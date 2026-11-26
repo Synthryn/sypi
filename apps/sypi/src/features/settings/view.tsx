@@ -1,12 +1,11 @@
-import { useEffect, useRef, type ReactElement } from "react";
-import { TextArea, useRenderContext, type DirectHandle } from "sytui";
+import { useEffect, useRef, type ReactElement, type RefObject } from "react";
+import { TextArea, useFocusManagerRef, type DirectHandle } from "sytui";
 import type { SettingDefinition } from "../../config/registry.ts";
 import { Slot } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { KeyHints } from "../key-hints.tsx";
-import { wrapRows } from "../page-shell.tsx";
 import { Button, Card, Chip, Refocus } from "../ui.tsx";
 import { describeSource, shownValue, show, slug } from "./model.ts";
 import { pressed } from "./panels/chords.ts";
@@ -19,11 +18,6 @@ interface KeyEvent {
   preventDefault(): void;
   stopPropagation(): void;
 }
-
-/** Rows around the list: shell header and status line, title, tabs, notice, hints and buttons. */
-const CHROME_ROWS = 10;
-/** Rows a group card adds around its settings: border, heading, border. */
-const CARD_ROWS = 3;
 
 function ValueChip({
   value,
@@ -48,10 +42,13 @@ function SettingRow({
   page,
   definition,
   selected,
+  rowRef,
 }: {
   readonly page: SettingsPage;
   readonly definition: SettingDefinition;
   readonly selected: boolean;
+  /** Set on the selected row, for the page to scroll it into view. */
+  readonly rowRef: RefObject<DirectHandle | null>;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const ui = config.settingsUi;
@@ -68,6 +65,7 @@ function SettingRow({
   return (
     <div
       className={`flex flex-col px-1 ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
+      {...(selected ? { ref: rowRef } : {})}
       onClick={() => page.select(definition.id)}
     >
       <div className="flex flex-row items-center gap-2">
@@ -109,44 +107,6 @@ function Tabs({ page }: { readonly page: SettingsPage }): ReactElement {
   );
 }
 
-/** The settings drawn in the rows left: the selection stays in view, each group under its card. */
-function windowOf(
-  list: readonly SettingDefinition[],
-  at: number,
-  budget: number,
-  width: number,
-  descriptions: boolean,
-): { readonly first: number; readonly last: number } {
-  const cost = (index: number, first: number): number => {
-    const definition = list[index];
-    if (definition === undefined) return 0;
-    const heading = index === first || list[index - 1]?.ui.group !== definition.ui.group;
-    const text = descriptions ? definition.description : definition.id;
-    return (
-      1 +
-      wrapRows(text, Math.max(8, width - 8)).length +
-      (index === at ? 1 : 0) +
-      (heading ? CARD_ROWS : 0)
-    );
-  };
-  const used = (first: number, last: number): number => {
-    let sum = 0;
-    for (let index = first; index <= last; index++) sum += cost(index, first);
-    return sum;
-  };
-  let first = at;
-  let last = at;
-  // Grow around the selection, up first so it ends up near the middle, while rows are left.
-  for (;;) {
-    const up = first > 0 && used(first - 1, last) <= budget;
-    if (up) first--;
-    const down = last < list.length - 1 && used(first, last + 1) <= budget;
-    if (down) last++;
-    if (!up && !down) break;
-  }
-  return { first, last };
-}
-
 function shallow<T extends object>(a: T, b: T): boolean {
   return Object.entries(a).every(([key, value]) => Object.is(value, b[key as keyof T]));
 }
@@ -161,7 +121,6 @@ export function SettingsView({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const ui = config.settingsUi;
-  const { rows } = useRenderContext().viewport;
   const state = useStore(page.state, (s) => s);
   const list = page.visible(state);
   const editing = state.editing !== undefined;
@@ -171,6 +130,37 @@ export function SettingsView({
   const field = useRef<DirectHandle>(null);
   // The page took the composer's place: the field takes its focus, again after each mode switch.
   useEffect(() => field.current?.focus(), [editing]);
+  const body = useRef<DirectHandle>(null);
+  const section = useRef<DirectHandle>(null);
+  const sectionFocus = useFocusManagerRef(section);
+  const scrollBy = (rows: number): void => {
+    const at = body.current?.getScroll();
+    if (at !== null && at !== undefined) body.current?.scrollTo(Math.max(0, at.offset.row + rows));
+  };
+  const selectedRow = useRef<DirectHandle>(null);
+  const pending = useRef(true);
+  useEffect(() => {
+    pending.current = true;
+  }, [state.selected, state.tab]);
+  // A new selection is moved into view once a frame has placed its row, by only as many rows as it is off.
+  useEffect(() => {
+    const box = body.current?.getRect();
+    const row = selectedRow.current?.getRect();
+    if (
+      !pending.current ||
+      box === null ||
+      box === undefined ||
+      row === null ||
+      row === undefined
+    ) {
+      return;
+    }
+    pending.current = false;
+    const above = box.row - row.row;
+    const below = row.row + row.height - (box.row + box.height);
+    if (above > 0) scrollBy(-above);
+    else if (below > 0) scrollBy(below);
+  });
 
   const onKeyDown = (event: KeyEvent): void => {
     const consume = (): void => {
@@ -212,9 +202,15 @@ export function SettingsView({
     } else if (!editing && event.key === "Tab") {
       consume();
       page.nextTab(event.modifiers.includes("shift") ? -1 : 1);
+    } else if (!editing && plain && (event.key === "PageDown" || event.key === "PageUp")) {
+      consume();
+      const rows = Math.max(1, (body.current?.getRect()?.height ?? 2) - 1);
+      scrollBy(event.key === "PageDown" ? rows : -rows);
     } else if (!editing && plain && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       consume();
-      page.move(event.key === "ArrowDown" ? 1 : -1);
+      // Up from the first setting steps into the panel above it, when it has anything to focus.
+      const top = event.key === "ArrowUp" && list[0]?.id === state.selected && state.query === "";
+      if (!top || sectionFocus.focusFirst() === null) page.move(event.key === "ArrowDown" ? 1 : -1);
     } else if (
       !editing &&
       plain &&
@@ -226,16 +222,7 @@ export function SettingsView({
     }
   };
 
-  // Settings that fit in the rows left, around the selection.
-  const budget = Math.max(4, rows - CHROME_ROWS - (editing ? 4 : 0));
-  const at = Math.max(
-    0,
-    list.findIndex((d) => d.id === state.selected),
-  );
-  const columns = useRenderContext().viewport.columns;
-  const { first, last } = windowOf(list, at, budget, columns, ui.descriptions);
-  const shown = list.slice(first, last + 1);
-  const groups = shown.reduce<SettingDefinition[][]>((all, definition) => {
+  const groups = list.reduce<SettingDefinition[][]>((all, definition) => {
     const group = all.at(-1);
     if (group?.[0]?.ui.group === definition.ui.group) group.push(definition);
     else all.push([definition]);
@@ -276,34 +263,52 @@ export function SettingsView({
         {Active !== undefined ? (
           <Active />
         ) : (
-          <div className="flex flex-col flex-1 min-h-0 px-2">
-            {list.length === 0 && <span className="text-subtle">{ui.noMatches}</span>}
-            {groups.map((group) => {
-              const definition = group[0];
-              if (definition === undefined) return null;
-              return (
-                <Card
-                  key={definition.id}
-                  heading={
-                    state.query === ""
-                      ? definition.ui.group
-                      : `${definition.ui.tab} / ${definition.ui.group}`
-                  }
+          <div
+            key={state.tab}
+            ref={body}
+            className="flex flex-col flex-1 min-h-0 px-2 overflow-y-auto"
+          >
+            <div className={`flex flex-col shrink-0 ${gap}`}>
+              {state.query === "" && (
+                <div
+                  ref={section}
+                  className="flex flex-col"
+                  onKeyDown={(event) => {
+                    if (event.key !== "Escape" || event.modifiers.length > 0) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    field.current?.focus();
+                  }}
                 >
-                  {group.map((item) => (
-                    <SettingRow
-                      key={item.id}
-                      page={page}
-                      definition={item}
-                      selected={item === selected}
-                    />
-                  ))}
-                </Card>
-              );
-            })}
-            {state.query === "" && (
-              <Slot id={`settings.section.${slug(state.tab)}`} props={{ tab: state.tab }} />
-            )}
+                  <Slot id={`settings.section.${slug(state.tab)}`} props={{ tab: state.tab }} />
+                </div>
+              )}
+              {list.length === 0 && <span className="text-subtle">{ui.noMatches}</span>}
+              {groups.map((group) => {
+                const definition = group[0];
+                if (definition === undefined) return null;
+                return (
+                  <Card
+                    key={definition.id}
+                    heading={
+                      state.query === ""
+                        ? definition.ui.group
+                        : `${definition.ui.tab} / ${definition.ui.group}`
+                    }
+                  >
+                    {group.map((item) => (
+                      <SettingRow
+                        key={item.id}
+                        page={page}
+                        definition={item}
+                        selected={item === selected}
+                        rowRef={selectedRow}
+                      />
+                    ))}
+                  </Card>
+                );
+              })}
+            </div>
           </div>
         )}
         <div className="flex flex-col px-2 bg-surface">

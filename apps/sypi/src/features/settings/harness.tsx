@@ -9,6 +9,7 @@ import { Settings } from "../../config/settings.ts";
 import { createStore } from "../../state/store.ts";
 import { buildCatalog } from "../../theme/registry.ts";
 import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import type { Feature } from "../feature.ts";
 import { mountFeature } from "../testing.tsx";
 import { settingsFeature, SETTINGS_OPEN } from "./index.tsx";
 
@@ -21,9 +22,21 @@ export const CTRL_S = "{Control>}s{/Control}";
 export const CTRL_R = "{Control>}r{/Control}";
 export const CTRL_L = "{Control>}l{/Control}";
 
+const together = (first: Feature, rest: readonly Feature[]): Feature => ({
+  id: first.id,
+  install(context) {
+    const undo = [first, ...rest].map((feature) => feature.install(context));
+    return () => {
+      for (const stop of undo.toReversed()) stop();
+    };
+  },
+});
+
 /** The page over real files in a throwaway home and workspace, bound to a live config store. */
 export async function mountSettings(
   files: { global?: string; project?: string; other?: string } = {},
+  /** Features that add a panel to a tab, installed after the page. */
+  also: readonly Feature[] = [],
 ) {
   const root = mkdtempSync(join(tmpdir(), "sypi-settings-"));
   const home = join(root, "home");
@@ -40,7 +53,7 @@ export async function mountSettings(
   const settings = new Settings({ registry: SETTINGS, home, workspace, pollMs: 50 });
   const config = createStore(configFrom(settings, home));
   const mounted = await mountFeature(
-    settingsFeature({ settings, catalog: buildCatalog(BUILTIN_THEMES) }),
+    together(settingsFeature({ settings, catalog: buildCatalog(BUILTIN_THEMES) }), also),
     ["transcript", "composer"],
     {
       config,
@@ -58,15 +71,20 @@ export async function mountSettings(
     await mounted.view.unmount();
     rmSync(root, { recursive: true, force: true });
   });
+  /** Two renders: the first places the rows, the second scrolls the selected one into view. */
+  const settled = async (): Promise<void> => {
+    await mounted.settle();
+    await mounted.settle();
+  };
   const open = async (id?: string): Promise<void> => {
     await mounted.actions.run(SETTINGS_OPEN, id);
-    await mounted.settle();
+    await settled();
   };
   const read = (scope: "global" | "project"): string =>
     existsSync(fileOf(scope)) ? readFileSync(fileOf(scope), "utf8") : "";
   const keys = async (text: string): Promise<void> => {
     await mounted.view.user.keyboard(text);
-    await mounted.settle();
+    await settled();
   };
   return {
     ...mounted,

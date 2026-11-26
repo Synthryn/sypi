@@ -37,7 +37,10 @@ export function Field({
 }): ReactElement {
   const { theme } = useEnvironment();
   return (
-    <div className={`flex-1 px-2 bg-raised ${theme.radius.control}`} style={{ height: "1rem" }}>
+    <div
+      className={`flex-1 px-2 bg-raised focus-within:ring-2 focus-within:ring-accent ${theme.radius.control}`}
+      style={{ height: "1rem" }}
+    >
       <TextArea
         autoFocus={autoFocus}
         className="h-full w-full text-ink"

@@ -3,9 +3,51 @@ import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("extensionOps", "Extensions", "Extension updates and removal", {
   updateProgress: [
-    "Update progress",
+    "Update details",
     "Update: {state}; retained runs: {runs}; writers: {writers}",
-    "Shown while an update settles; {state}, {runs} and {writers} come from the runtime.",
+    "Shown in the update's details; {state}, {runs} and {writers} come from the runtime.",
+  ],
+  updateStaged: [
+    "Update staged text",
+    "Update to {version} is ready to switch on",
+    "Shown while an update waits to start; {name} and {version} name the package.",
+  ],
+  updateActivating: [
+    "Update starting text",
+    "Switching {name} to {version}",
+    "Shown while an update starts; {name} and {version} name the package.",
+  ],
+  updateDraining: [
+    "Update finishing text",
+    "{name} {version} is on; the old version is still finishing its work",
+    "Shown while the old version's work winds down; {name} and {version} name the package.",
+  ],
+  updateDone: [
+    "Update done text",
+    "{name} is up to date at {version}",
+    "Shown once an update settled; {name} and {version} name the package.",
+  ],
+  updateRefused: [
+    "Update refused text",
+    "The update of {name} was not applied",
+    "Shown when the runtime refused an update; {name} names the package.",
+  ],
+  detailsShow: ["Show details button", "Details", "Button that unfolds the technical details."],
+  detailsHide: ["Hide details button", "Hide details", "Button that folds the technical details."],
+  installedNotice: [
+    "Installed text",
+    "Installed {name} {version}",
+    "Shown after an install; {name} and {version} name the package.",
+  ],
+  updatedNotice: [
+    "Updated text",
+    "Updated {name} to {version}",
+    "Shown after an update; {name} and {version} name the package.",
+  ],
+  profileRefreshed: [
+    "Profile refreshed text",
+    "Profile refreshed",
+    "Shown when the profile changed while an action ran and was read again.",
   ],
   drainLabel: [
     "Drain button",

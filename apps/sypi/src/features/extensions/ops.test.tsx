@@ -13,6 +13,7 @@ import { configWith, mountFeature } from "../testing.tsx";
 import { fakeViews, layoutRecord, componentRecord } from "../plugin-views/testing.ts";
 import { EXTENSIONS_OPEN, extensionsFeature } from "./index.tsx";
 import { createPluginProfile } from "./profile.ts";
+import { framesWhileScrolling } from "./scroll-frames.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -120,12 +121,18 @@ describe("update progress", () => {
     const held = source({ update: { state: "draining", runs: 2, writers: 1 } });
     const m = await mount(held, { extensionOps: { pollMs: 20 } });
     await install(m);
+    expect(m.view.frame()).toContain("Installed Clock 1.0.0");
+    expect(m.view.frame()).toContain("Clock 1.0.0 is on; the old version is still finishing");
+    expect(m.view.frame()).not.toContain("retained runs");
+    await press(m, /^Details$/u);
     expect(m.view.frame()).toContain("Update: draining; retained runs: 2; writers: 1");
+    await press(m, /^Hide details$/u);
+    expect(m.view.frame()).not.toContain("retained runs");
     await press(m, /^Drain old work$/u);
     expect(held.settled).toEqual(["drain"]);
     // Keyboard: Tab through the controls (Review, Drain, then Cancel) pressing Enter on each, until
     // the cancellation went out; the removal controls come after it.
-    for (let tabs = 0; tabs < 4 && held.settled.at(-1) !== "cancel"; tabs += 1) {
+    for (let tabs = 0; tabs < 6 && held.settled.at(-1) !== "cancel"; tabs += 1) {
       await m.view.user.keyboard("{Tab}{Enter}");
       await m.settle();
     }
@@ -153,6 +160,7 @@ describe("update progress", () => {
       extensionOps: { drainLabel: "Wait for it", updateProgress: "{state}: {runs}/{writers}" },
     });
     await install(d);
+    await press(d, /^Details$/u);
     expect(d.view.frame()).toContain("draining: 1/0");
     expect(d.view.frame()).toContain("Wait for it");
   });
@@ -209,7 +217,7 @@ describe("command collisions", () => {
     await m.view.user.keyboard("/ext/clock");
     await m.settle();
     await press(m, /^Review$/u);
-    const frame = m.view.frame();
+    const frame = await framesWhileScrolling(m.view, m.settle, /^Permissions$/u);
     expect(frame).toContain("Name clash");
     expect(frame).toContain("profile work: /status also offered by fixture/neighbor:status");
     expect((await held.source.list()).ok && (await held.source.list())).toMatchObject({

@@ -1,156 +1,15 @@
 import { useEffect, type ReactElement } from "react";
 import { Dialog, Modal, ModalOverlay } from "sytui";
-import type { ExtensionsConfig } from "../../config/domains/extensions.ts";
-import type {
-  ExtensionDetails,
-  ExtensionReview,
-  InstalledExtension,
-} from "../../runtime/extensions.ts";
+import type { InstalledExtension } from "../../runtime/extensions.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Extensions } from "./model.ts";
 import { Btn, Card, fill, Field, Heading, Row } from "./kit.tsx";
 import { Button, Chip } from "../ui.tsx";
+import { ReviewSheet } from "./review.tsx";
 import { DataDisclosure, PluginProfilePanel, UpdateProgress } from "./ops.tsx";
 import type { PluginProfile } from "./profile.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
-
-function Permissions({
-  details,
-  labels,
-}: {
-  readonly details: ExtensionDetails;
-  readonly labels: ExtensionsConfig;
-}): ReactElement {
-  const { permissions } = details;
-  return (
-    <div className="flex flex-col">
-      <Heading>{labels.permissionsLabel}</Heading>
-      {permissions.mode === "inherit-profile" ? (
-        <span className="text-ink">{labels.inheritLabel}</span>
-      ) : permissions.capabilities.length === 0 ? (
-        <span className="text-ink">{labels.noPermissionsLabel}</span>
-      ) : (
-        permissions.capabilities.map((capability) => (
-          <span key={capability} className="text-warning">
-            {capability}
-          </span>
-        ))
-      )}
-    </div>
-  );
-}
-
-function Listed({
-  heading,
-  lines,
-}: {
-  readonly heading: string;
-  readonly lines: readonly string[];
-}): ReactElement | null {
-  if (lines.length === 0) return null;
-  return (
-    <div className="flex flex-col">
-      <Heading>{heading}</Heading>
-      {lines.map((line, at) => (
-        <span key={`${at}:${line}`} className="text-ink break-words">
-          {line}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-/** Everything the install would give the package, shown before anything is installed. */
-function Review({
-  extensions,
-  review,
-}: {
-  readonly extensions: Extensions;
-  readonly review: ExtensionReview;
-}) {
-  const { config } = useEnvironment();
-  const labels = config.extensions;
-  const { details } = review;
-  const shownFiles = details.files.slice(0, labels.maxFiles);
-  const more = details.files.length - shownFiles.length;
-  const version = fill(labels.versionLabel, { version: details.version });
-  return (
-    <Card>
-      <Heading>{labels.reviewTitle}</Heading>
-      <span className="text-ink">
-        {details.name}{" "}
-        {review.installedVersion === undefined
-          ? version
-          : fill(labels.upgradeLabel, {
-              from: fill(labels.versionLabel, { version: review.installedVersion }),
-              to: version,
-            })}
-      </span>
-      <span className="text-subtle break-words">{details.description}</span>
-      <span className={details.program === undefined ? "text-subtle" : "text-warning"}>
-        {details.program === undefined
-          ? labels.declarativeLabel
-          : fill(labels.programLabel, { command: details.program })}
-      </span>
-      {details.trust !== undefined && (
-        <Listed heading={labels.trustLabel} lines={[details.trust]} />
-      )}
-      <Permissions details={details} labels={labels} />
-      {review.fetch !== undefined && (
-        <Listed
-          heading={labels.sourceLabel}
-          lines={[
-            review.fetch.from,
-            fill(labels.digestLabel, { digest: review.fetch.sha256 }),
-            ...(review.fetch.pinned === review.fetch.sha256 ? [labels.pinnedLabel] : []),
-            ...(review.fetch.downloads?.length
-              ? [labels.downloadsLabel, ...review.fetch.downloads]
-              : [labels.noDownloadsLabel]),
-          ]}
-        />
-      )}
-      <Listed
-        heading={config.extensionOps.collisionHeading}
-        lines={(review.collisions ?? []).map((collision) =>
-          fill(config.extensionOps.collisionLine, {
-            profile: collision.profile,
-            name: collision.name,
-            owners: collision.owners.join(", "),
-          }),
-        )}
-      />
-      <Listed
-        heading={labels.commandsLabel}
-        lines={details.commands.map((c) => `/${c.name}  ${c.description}`)}
-      />
-      <Listed
-        heading={labels.toolsLabel}
-        lines={details.tools.map((t) => `${t.name}  ${t.description}`)}
-      />
-      <Listed
-        heading={labels.segmentsLabel}
-        lines={details.surfaces.statusSegments.map((s) => `${s.id}: ${s.text}`)}
-      />
-      <Listed
-        heading={labels.actionsLabel}
-        lines={details.surfaces.actions.map((a) => `${a.title} (/${a.command})`)}
-      />
-      <Listed
-        heading={labels.filesLabel}
-        lines={[...shownFiles, ...(more > 0 ? [fill(labels.moreFiles, { count: more })] : [])]}
-      />
-      <Row>
-        <Btn
-          accent
-          label={review.installedVersion === undefined ? labels.installLabel : labels.updateLabel}
-          onClick={() => void extensions.install()}
-        />
-        <Btn label={labels.cancelLabel} onClick={extensions.cancelReview} />
-      </Row>
-    </Card>
-  );
-}
 
 function ExtensionCard({
   extensions,
@@ -193,6 +52,7 @@ function ExtensionCard({
       )}
       {extension.update !== undefined && (
         <UpdateProgress
+          extension={extension}
           progress={extension.update}
           onSettle={(mode) => void extensions.settleUpdate(extension.id, mode)}
         />
@@ -283,63 +143,54 @@ export function ExtensionsManager({
       </Row>
       {state.error !== undefined && <span className="text-danger">{state.error}</span>}
       {state.notice !== undefined && <span className="text-success">{state.notice}</span>}
-      {state.review !== undefined ? (
-        <Review extensions={extensions} review={state.review} />
-      ) : (
+      {state.review !== undefined && <ReviewSheet extensions={extensions} review={state.review} />}
+      <Row>
+        <span className="text-accent">{theme.icons.prompt}</span>
+        <Field
+          autoFocus={autoFocus}
+          placeholder={labels.pathPlaceholder}
+          value={state.path}
+          onChange={extensions.setPath}
+        />
+        <Btn
+          label={labels.reviewLabel}
+          onClick={() => void extensions.reviewTarget({ kind: "path", path: state.path.trim() })}
+        />
+      </Row>
+      <Heading>{labels.installedHeading}</Heading>
+      {state.installed.length === 0 && state.status !== "loading" && (
+        <span className="text-subtle">{labels.emptyLabel}</span>
+      )}
+      {state.installed.map((extension) => (
+        <ExtensionCard
+          key={extension.id}
+          extensions={extensions}
+          extension={extension}
+          confirming={state.confirming === extension.id}
+          purging={state.purging === extension.id}
+        />
+      ))}
+      {labels.showCatalog && offers.length > 0 && (
         <>
-          <Row>
-            <span className="text-accent">{theme.icons.prompt}</span>
-            <Field
-              autoFocus={autoFocus}
-              placeholder={labels.pathPlaceholder}
-              value={state.path}
-              onChange={extensions.setPath}
-            />
-            <Btn
-              label={labels.reviewLabel}
-              onClick={() =>
-                void extensions.reviewTarget({ kind: "path", path: state.path.trim() })
-              }
-            />
-          </Row>
-          <Heading>{labels.installedHeading}</Heading>
-          {state.installed.length === 0 && state.status !== "loading" && (
-            <span className="text-subtle">{labels.emptyLabel}</span>
-          )}
-          {state.installed.map((extension) => (
-            <ExtensionCard
-              key={extension.id}
-              extensions={extensions}
-              extension={extension}
-              confirming={state.confirming === extension.id}
-              purging={state.purging === extension.id}
-            />
+          <Heading>{labels.catalogHeading}</Heading>
+          {offers.map((offer) => (
+            <Card key={offer.id}>
+              <Row>
+                <span className={`${theme.typography.strong} text-ink`}>{offer.id}</span>
+                <Chip>{fill(labels.versionLabel, { version: offer.version })}</Chip>
+                <div className="flex-1" />
+                <Btn
+                  label={labels.catalogReviewLabel}
+                  onClick={() => void extensions.reviewTarget({ kind: "catalog", id: offer.id })}
+                />
+              </Row>
+              <span className="text-subtle break-words">{offer.description}</span>
+            </Card>
           ))}
-          {labels.showCatalog && offers.length > 0 && (
-            <>
-              <Heading>{labels.catalogHeading}</Heading>
-              {offers.map((offer) => (
-                <Card key={offer.id}>
-                  <Row>
-                    <span className={`${theme.typography.strong} text-ink`}>{offer.id}</span>
-                    <Chip>{fill(labels.versionLabel, { version: offer.version })}</Chip>
-                    <div className="flex-1" />
-                    <Btn
-                      label={labels.catalogReviewLabel}
-                      onClick={() =>
-                        void extensions.reviewTarget({ kind: "catalog", id: offer.id })
-                      }
-                    />
-                  </Row>
-                  <span className="text-subtle break-words">{offer.description}</span>
-                </Card>
-              ))}
-            </>
-          )}
-          {profile !== undefined && views !== undefined && (
-            <PluginProfilePanel profile={profile} views={views} />
-          )}
         </>
+      )}
+      {profile !== undefined && views !== undefined && (
+        <PluginProfilePanel profile={profile} views={views} />
       )}
     </div>
   );

@@ -1,7 +1,11 @@
-import { useEffect, useSyncExternalStore, type ReactElement } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactElement } from "react";
 import type { PluginSlotSelection } from "../../../../../packages/protocol/src/plugin-customization-contract.ts";
 import type { ExtensionOpsConfig } from "../../config/domains/extension-ops.ts";
-import type { ExtensionData, ExtensionUpdateProgress } from "../../runtime/extensions.ts";
+import type {
+  ExtensionData,
+  ExtensionUpdateProgress,
+  InstalledExtension,
+} from "../../runtime/extensions.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -11,24 +15,47 @@ import { orderLabel, type PluginProfile } from "./profile.ts";
 
 /** An update that is settling or has settled, with the two ways to end the old version's work. */
 export function UpdateProgress({
+  extension,
   progress,
   onSettle,
 }: {
+  readonly extension: Pick<InstalledExtension, "name" | "version">;
   readonly progress: ExtensionUpdateProgress;
   readonly onSettle: (mode: "drain" | "cancel") => void;
 }): ReactElement {
   const { config } = useEnvironment();
   const ops: ExtensionOpsConfig = config.extensionOps;
+  const [details, setDetails] = useState(false);
   const open = !["done", "refused"].includes(progress.state);
+  const headline = {
+    staged: ops.updateStaged,
+    activating: ops.updateActivating,
+    draining: ops.updateDraining,
+    done: ops.updateDone,
+    refused: ops.updateRefused,
+  }[progress.state];
   return (
     <div className="flex flex-col">
-      <span className="text-warning break-words">
-        {fill(ops.updateProgress, {
-          state: progress.state,
-          runs: progress.runs,
-          writers: progress.writers,
-        })}
-      </span>
+      <Row>
+        <span
+          className={`${progress.state === "refused" ? "text-danger" : "text-subtle"} break-words`}
+        >
+          {fill(headline, { name: extension.name, version: extension.version })}
+        </span>
+        <Btn
+          label={details ? ops.detailsHide : ops.detailsShow}
+          onClick={() => setDetails(!details)}
+        />
+      </Row>
+      {details && (
+        <span className="text-subtle break-words">
+          {fill(ops.updateProgress, {
+            state: progress.state,
+            runs: progress.runs,
+            writers: progress.writers,
+          })}
+        </span>
+      )}
       {progress.reason !== undefined && (
         <span className="text-subtle break-words">
           {fill(progress.state === "refused" ? ops.refusedNote : ops.cleanupNote, {

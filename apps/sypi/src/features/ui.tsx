@@ -15,7 +15,7 @@ const BUTTON_LOOK: Readonly<Record<ButtonKind, string>> = {
 
 /** The look of a standard button: one size everywhere, only the colours tell the kinds apart. */
 export function buttonClass(kind: ButtonKind, radius: string, disabled = false): string {
-  return `px-3 shrink-0 ${radius} ${disabled ? "bg-raised text-subtle" : BUTTON_LOOK[kind]}`;
+  return `px-3 shrink-0 focus-visible:ring-2 focus-visible:ring-accent ${radius} ${disabled ? "bg-raised text-subtle" : BUTTON_LOOK[kind]}`;
 }
 
 /** A standard button; pressing it runs `onClick`, then gives the focus back to the page's field. */

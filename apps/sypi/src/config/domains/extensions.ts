@@ -152,6 +152,15 @@ export const extensionsMaxFiles = intSetting({
   ui: { tab: "Extensions", group: "Extension manager", label: "Files in review" },
 });
 
+export const extensionsReviewWidth = intSetting({
+  id: "extensions.reviewWidth",
+  default: 80,
+  min: 40,
+  max: 300,
+  description: "Width of the review sheet, in cells; it never grows past the screen.",
+  ui: { tab: "Extensions", group: "Extension manager", label: "Review width" },
+});
+
 export const extensionsEnableScope = choiceSetting({
   id: "extensions.enableScope",
   default: "project",
@@ -180,6 +189,7 @@ export const EXTENSIONS_SETTINGS = [
   extensionsConfirmRemove,
   extensionsShowCatalog,
   extensionsMaxFiles,
+  extensionsReviewWidth,
   extensionsEnableScope,
   extensionsSettleMode,
   extensionsPurgeOnRemove,
@@ -189,6 +199,7 @@ export type ExtensionsConfig = ReturnType<typeof labels.read> & {
   readonly confirmRemove: boolean;
   readonly showCatalog: boolean;
   readonly maxFiles: number;
+  readonly reviewWidth: number;
   readonly enableScope: "project" | "global" | "profile";
   readonly settleMode: "drain" | "cancel";
   readonly purgeOnRemove: boolean;
@@ -202,6 +213,7 @@ export function extensionsConfig(
     confirmRemove: get(extensionsConfirmRemove),
     showCatalog: get(extensionsShowCatalog),
     maxFiles: get(extensionsMaxFiles),
+    reviewWidth: get(extensionsReviewWidth),
     enableScope: get(extensionsEnableScope),
     settleMode: get(extensionsSettleMode),
     purgeOnRemove: get(extensionsPurgeOnRemove),

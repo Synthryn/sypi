@@ -64,10 +64,13 @@ export interface Extensions {
   readonly dispose: () => void;
 }
 
-/** The extension manager's state over the source: every change goes to the source, then the list is read again. */
+/** The runtime's wording for a reply that a newer profile revision replaced. */
+const SUPERSEDED = /superseded|explicit readback/iu;
+
 const settling = (extension: InstalledExtension): boolean =>
   extension.update !== undefined && !["done", "refused"].includes(extension.update.state);
 
+/** The extension manager's state over the source: every change goes to the source, then the list is read again. */
 export function createExtensions(
   source: ExtensionsSource,
   config: () => ExtensionsConfig,
@@ -103,6 +106,16 @@ export function createExtensions(
     if (result.ok) {
       patch({ confirming: undefined, purging: undefined, error: undefined, ...after });
       await refresh();
+    } else if (result.reason !== undefined && SUPERSEDED.test(result.reason)) {
+      // The profile moved on while the action ran: the list read again is the truth.
+      patch({
+        confirming: undefined,
+        purging: undefined,
+        error: undefined,
+        notice: ops().profileRefreshed,
+        review: undefined,
+      });
+      await refresh();
     } else patch({ error: result.reason ?? "the runtime refused" });
   };
   const reviewTarget = async (target: ExtensionTarget): Promise<void> => {
@@ -135,8 +148,15 @@ export function createExtensions(
     cancelReview: () => patch({ review: undefined }),
     async install() {
       const { review } = state.get();
-      if (review !== undefined)
-        await change(source.install(review.token), { review: undefined, path: "" });
+      if (review === undefined) return;
+      const { name, version } = review.details;
+      const text =
+        review.installedVersion === undefined ? ops().installedNotice : ops().updatedNotice;
+      await change(source.install(review.token), {
+        review: undefined,
+        path: "",
+        notice: text.replace("{name}", name).replace("{version}", version),
+      });
     },
     setEnabled: (id, enabled) => change(source.setEnabled(id, enabled)),
     async remove(id) {

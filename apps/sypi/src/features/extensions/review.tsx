@@ -1,0 +1,203 @@
+import type { ReactElement } from "react";
+import { Dialog, Modal, ModalOverlay } from "sytui";
+import type { ExtensionsConfig } from "../../config/domains/extensions.ts";
+import type { ExtensionDetails, ExtensionReview } from "../../runtime/extensions.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { Chip } from "../ui.tsx";
+import type { Extensions } from "./model.ts";
+import { Btn, fill, Heading, Row } from "./kit.tsx";
+
+/** A line of a review section: plain text, or a name (in code type) with its description under it. */
+type Item = string | { readonly name: string; readonly detail: string };
+
+function Permissions({
+  details,
+  labels,
+}: {
+  readonly details: ExtensionDetails;
+  readonly labels: ExtensionsConfig;
+}): ReactElement {
+  const { permissions } = details;
+  return (
+    <div className="flex flex-col">
+      <Heading>{labels.permissionsLabel}</Heading>
+      {permissions.mode === "inherit-profile" ? (
+        <span className="text-ink break-words">{labels.inheritLabel}</span>
+      ) : permissions.capabilities.length === 0 ? (
+        <span className="text-ink break-words">{labels.noPermissionsLabel}</span>
+      ) : (
+        <Row>
+          {permissions.capabilities.map((capability) => (
+            <Chip key={capability} tone="warning">
+              {capability}
+            </Chip>
+          ))}
+        </Row>
+      )}
+    </div>
+  );
+}
+
+function Listed({
+  heading,
+  items,
+}: {
+  readonly heading: string;
+  readonly items: readonly Item[];
+}): ReactElement | null {
+  const { theme } = useEnvironment();
+  if (items.length === 0) return null;
+  return (
+    <div className="flex flex-col">
+      <Heading>{heading}</Heading>
+      {items.map((item, at) =>
+        typeof item === "string" ? (
+          <span key={`${at}:${item}`} className="text-ink break-words">
+            {item}
+          </span>
+        ) : (
+          <div key={`${at}:${item.name}`} className="flex flex-col">
+            <span className={`text-ink break-words ${theme.typography.mono}`}>{item.name}</span>
+            {item.detail !== "" && <span className="text-subtle break-words">{item.detail}</span>}
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
+
+/** Everything the install would give the package, shown before anything is installed. */
+function ReviewBody({
+  details,
+  review,
+}: {
+  readonly details: ExtensionDetails;
+  readonly review: ExtensionReview;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const labels = config.extensions;
+  const shownFiles = details.files.slice(0, labels.maxFiles);
+  const more = details.files.length - shownFiles.length;
+  return (
+    <>
+      <span className="text-subtle break-words">{details.description}</span>
+      <span
+        className={`break-words ${details.program === undefined ? "text-subtle" : "text-warning"}`}
+      >
+        {details.program === undefined
+          ? labels.declarativeLabel
+          : fill(labels.programLabel, { command: details.program })}
+      </span>
+      {details.trust !== undefined && (
+        <Listed heading={labels.trustLabel} items={[details.trust]} />
+      )}
+      <Permissions details={details} labels={labels} />
+      {review.fetch !== undefined && (
+        <Listed
+          heading={labels.sourceLabel}
+          items={[
+            review.fetch.from,
+            fill(labels.digestLabel, { digest: review.fetch.sha256 }),
+            ...(review.fetch.pinned === review.fetch.sha256 ? [labels.pinnedLabel] : []),
+            ...(review.fetch.downloads?.length
+              ? [labels.downloadsLabel, ...review.fetch.downloads]
+              : [labels.noDownloadsLabel]),
+          ]}
+        />
+      )}
+      <Listed
+        heading={config.extensionOps.collisionHeading}
+        items={(review.collisions ?? []).map((collision) =>
+          fill(config.extensionOps.collisionLine, {
+            profile: collision.profile,
+            name: collision.name,
+            owners: collision.owners.join(", "),
+          }),
+        )}
+      />
+      <Listed
+        heading={labels.commandsLabel}
+        items={details.commands.map((c) => ({ name: `/${c.name}`, detail: c.description }))}
+      />
+      <Listed
+        heading={labels.toolsLabel}
+        items={details.tools.map((t) => ({ name: t.name, detail: t.description }))}
+      />
+      <Listed
+        heading={labels.segmentsLabel}
+        items={details.surfaces.statusSegments.map((s) => ({ name: s.id, detail: s.text }))}
+      />
+      <Listed
+        heading={labels.actionsLabel}
+        items={details.surfaces.actions.map((a) => ({ name: `/${a.command}`, detail: a.title }))}
+      />
+      <Listed
+        heading={labels.filesLabel}
+        items={[
+          ...shownFiles.map((name) => ({ name, detail: "" })),
+          ...(more > 0 ? [fill(labels.moreFiles, { count: more })] : []),
+        ]}
+      />
+    </>
+  );
+}
+
+/**
+ * The review as a sheet over the page: a scrim, a card with the package's name, a body that
+ * scrolls and the Install and Cancel buttons that stay in view. Escape cancels.
+ */
+export function ReviewSheet({
+  extensions,
+  review,
+}: {
+  readonly extensions: Extensions;
+  readonly review: ExtensionReview;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const labels = config.extensions;
+  const { details } = review;
+  const { gap, pad } = theme.spacing[config.density];
+  const version = fill(labels.versionLabel, { version: details.version });
+  return (
+    <ModalOverlay isOpen onOpenChange={(next) => !next && extensions.cancelReview()}>
+      <Modal
+        className={`flex flex-col w-[${labels.reviewWidth}ch] max-w-full max-h-full border border-border bg-surface ${theme.radius.dialog}`}
+      >
+        <Dialog
+          aria-label={labels.reviewTitle}
+          className={`flex flex-col min-h-0 ${gap} ${pad} ${theme.typography.body}`}
+        >
+          <Row>
+            <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+              {details.name}
+            </span>
+            <Chip tone="accent">
+              {review.installedVersion === undefined
+                ? version
+                : fill(labels.upgradeLabel, {
+                    from: fill(labels.versionLabel, { version: review.installedVersion }),
+                    to: version,
+                  })}
+            </Chip>
+            <span className="text-subtle">{labels.reviewTitle}</span>
+          </Row>
+          <div className="flex flex-col min-h-0 overflow-y-auto">
+            <div className={`flex flex-col shrink-0 ${gap}`}>
+              <ReviewBody details={details} review={review} />
+            </div>
+          </div>
+          <Row>
+            <Btn
+              accent
+              label={
+                review.installedVersion === undefined ? labels.installLabel : labels.updateLabel
+              }
+              onClick={() => void extensions.install()}
+            />
+            <Btn label={labels.cancelLabel} onClick={extensions.cancelReview} />
+          </Row>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}

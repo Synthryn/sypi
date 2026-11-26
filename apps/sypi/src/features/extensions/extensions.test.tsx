@@ -11,6 +11,7 @@ import type { Feature } from "../feature.ts";
 import { statusline } from "../statusline/index.tsx";
 import { configWith, mountFeature } from "../testing.tsx";
 import { EXTENSIONS_OPEN, extensionsFeature } from "./index.tsx";
+import { framesWhileScrolling } from "./scroll-frames.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -98,7 +99,7 @@ describe("extension manager", () => {
     const m = await mount(source());
     await typePath(m, "/ext/clock");
     await press(m, /^Review$/u);
-    const frame = m.view.frame();
+    const frame = await framesWhileScrolling(m.view, m.settle, /^Permissions$/u);
     expect(frame).toContain("Review before installing");
     for (const text of [
       "network.fetch",
@@ -107,7 +108,7 @@ describe("extension manager", () => {
       "/time",
       "clock-now",
       "12:34 tick",
-      "Show the time (/time)",
+      "Show the time",
       "dist/main.js",
     ]) {
       expect(frame).toContain(text);
@@ -212,7 +213,7 @@ describe("extension manager", () => {
     const m = await mount(withFetch, { extensions: { sourceLabel: "Fetched from" } });
     await typePath(m, "/ext/clock");
     await press(m, /^Review$/u);
-    const frame = m.view.frame();
+    const frame = await framesWhileScrolling(m.view, m.settle, /^Permissions$/u);
     for (const text of [
       "Full user access, unsigned",
       "Fetched from",
@@ -252,5 +253,44 @@ describe("extension manager", () => {
     hook.notify();
     await m.settle();
     expect(await behindSheet(m)).toContain("12:34 tick");
+  });
+
+  it("is operable by keyboard alone: the path field has focus, Tab reaches Review, Escape leaves the review", async () => {
+    const m = await mount(source());
+    await typePath(m, "/ext/clock");
+    await m.view.user.keyboard("{Tab}{Enter}");
+    await m.settle();
+    expect(m.view.frame()).toContain("Review before installing");
+    // The sheet takes the focus: Install is the first stop.
+    await m.view.user.keyboard("{Enter}");
+    await m.settle();
+    expect(m.view.frame()).toContain("Installed Clock 1.0.0");
+    // Focus came back to Review; Shift+Tab goes to the path field.
+    await m.view.user.keyboard("{Shift>}{Tab}{/Shift}");
+    await typePath(m, "/ext/clock2");
+    await m.view.user.keyboard("{Tab}{Enter}");
+    await m.settle();
+    expect(m.view.frame()).toContain("Review before installing");
+    await m.view.user.keyboard("{Escape}");
+    await m.settle();
+    expect(m.view.frame()).not.toContain("Review before installing");
+  });
+
+  it("says Profile refreshed, not the runtime's wording, when a profile reply was superseded", async () => {
+    const stale = {
+      ...source(),
+      install: () =>
+        Promise.resolve({
+          ok: false as const,
+          reason: "profile reply superseded; explicit readback required",
+        }),
+    };
+    const m = await mount(stale);
+    await typePath(m, "/ext/clock");
+    await press(m, /^Review$/u);
+    await press(m, /^Install$/u);
+    expect(m.view.frame()).toContain("Profile refreshed");
+    expect(m.view.frame()).not.toContain("superseded");
+    expect(m.view.frame()).not.toContain("readback");
   });
 });
