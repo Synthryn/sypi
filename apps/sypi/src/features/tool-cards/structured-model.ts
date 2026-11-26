@@ -57,6 +57,25 @@ export function parseJsonResult(output: string): unknown {
 export function readingOf(value: unknown): Reading | undefined {
   if (!isObject(value)) return undefined;
   const type = text(value["type"]) || text(value["kind"]);
+  // A bare `{ text, truncated }` (command-style output) reads as its text, not as key/value rows.
+  const bareText =
+    typeof value["text"] === "string" &&
+    Object.keys(value).every((k) => k === "text" || k === "truncated");
+  if (type === "" && bareText) {
+    return {
+      type: "",
+      path: "",
+      size: undefined,
+      count: undefined,
+      summary: "",
+      text: text(value["text"]),
+      truncated: value["truncated"] === true,
+      columns: [],
+      rows: [],
+      entries: [],
+      meta: [],
+    };
+  }
   const known = ["summary", "path", "rows", "entries", "columns"].some((key) => key in value);
   if (type === "" || !known) return undefined;
   const rows = Array.isArray(value["rows"])

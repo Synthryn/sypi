@@ -93,6 +93,12 @@ export function renderHtml(items: readonly Item[], meta: Meta): string {
       : `<section class="msg ${item.role}"><div class="who">${item.role === "user" ? "You" : "Assistant"}</div><div class="prose">${markdownToHtml(item.text)}</div></section>`,
   );
   const stamp = meta.exportedAt.toISOString();
+  const when = new Intl.DateTimeFormat("en-US", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "UTC",
+  }).format(meta.exportedAt);
+  const count = `${items.length} ${items.length === 1 ? "entry" : "entries"}`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -105,7 +111,7 @@ export function renderHtml(items: readonly Item[], meta: Meta): string {
 </head>
 <body>
 <main>
-<header><h1>${escapeHtml(meta.title)}</h1><p class="meta">Exported <time datetime="${stamp}">${stamp}</time> · session ${escapeHtml(meta.sessionId)} · ${items.length} entries</p></header>
+<header><h1>${escapeHtml(meta.title)}</h1><p class="meta">Exported <time datetime="${stamp}">${when} UTC</time> · session ${escapeHtml(meta.sessionId.slice(0, 8))} · ${count}</p></header>
 ${body.join("\n")}
 </main>
 </body>

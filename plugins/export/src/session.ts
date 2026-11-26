@@ -58,7 +58,8 @@ export function callsIn(value: unknown, depth = 0): Call[] {
   if (Array.isArray(value)) return value.flatMap((item) => callsIn(item, depth + 1));
   if (!isRecord(value)) return [];
   const fn = isRecord(value["function"]) ? value["function"] : value;
-  const id = value["id"] ?? value["call_id"];
+  // A Responses call item has both: `call_id` is what its result is stored under.
+  const id = value["call_id"] ?? value["id"];
   const name = fn["name"];
   const args = fn["input"] ?? fn["args"] ?? fn["arguments"];
   if (typeof id === "string" && typeof name === "string" && args !== undefined)
@@ -88,6 +89,16 @@ function summarise(input: Readonly<Record<string, unknown>>): string {
     .join("\n");
 }
 
+/** A package tool's result names its package and tool; the model only ever saw an opaque alias. */
+function packageToolOf(result: Record<string, unknown>): string | undefined {
+  if (result["operation"] !== "plugin-tool") return undefined;
+  const key = asObject(asObject(result["provenance"])["key"]);
+  const pkg = text(key["packageId"]);
+  const tool = text(key["contributionId"]);
+  if (tool === "") return undefined;
+  return tool.startsWith(`${pkg}.`) ? tool : `${pkg}.${tool}`;
+}
+
 /**
  * The conversation as a reader sees it: messages in order, each tool call joined with its result.
  * An edit becomes a diff when an earlier read or write of the same file in this session is known.
@@ -111,7 +122,10 @@ export function buildItems(rows: readonly StoredRow[]): Item[] {
     const input = call?.input ?? {};
     const path = text(input["path"]) || text(result["path"]);
     const status = text(result["status"]) || "completed";
-    const body = text(result["text"]);
+    const packageTool = packageToolOf(result);
+    const body = text(
+      packageTool === undefined ? result["text"] : asObject(result["value"])["text"],
+    );
     let diff = "";
     if (path !== "") {
       const replacement = text(input["replacement"]) || text(input["content"]);
@@ -125,11 +139,16 @@ export function buildItems(rows: readonly StoredRow[]): Item[] {
     const replacementOnly = diff === "" ? text(input["replacement"]) || text(input["content"]) : "";
     items.push({
       kind: "tool",
-      name: call?.name ?? (text(result["operation"]) || "tool"),
+      name: packageTool ?? call?.name ?? (text(result["operation"]) || "tool"),
       target: path,
       status,
       summary: summarise(input),
-      output: clip(replacementOnly || (body === "" ? JSON.stringify(result) : body)),
+      output: clip(
+        replacementOnly ||
+          (body !== ""
+            ? body
+            : JSON.stringify(packageTool === undefined ? result : result["value"])),
+      ),
       diff,
     });
   }

@@ -12,6 +12,13 @@ import type { RuntimeCommandExecutionOwner } from "./command-execution.ts";
 export function readableOutput(text: string): string {
   return text.replaceAll("\\u000a", "\n").replaceAll("\\u0009", "\t");
 }
+/** `package.tool`, without repeating the package when the tool's own id already starts with it. */
+export function pluginToolLabel(packageId: string, contributionId: string): string {
+  return contributionId.startsWith(`${packageId}.`)
+    ? contributionId
+    : `${packageId}.${contributionId}`;
+}
+
 /** What a saved tool call shows a client: its arguments and, for a command, how it ended. */
 export interface RetainedCall {
   /** A built-in tool's name, or a plugin tool's `package.tool` label. */
@@ -75,7 +82,7 @@ export function retainedCall(
   ) {
     const key = isRecord(operation["binding"]) ? operation["binding"]["key"] : undefined;
     const label = isRecord(key)
-      ? `${String(key["packageId"])}.${String(key["contributionId"])}`
+      ? pluginToolLabel(String(key["packageId"]), String(key["contributionId"]))
       : "plugin";
     return {
       tool: label,

@@ -63,7 +63,7 @@ function ReadingCard({ reading }: { readonly reading: Reading }): ReactElement {
   return (
     <div className={`flex flex-col ${gap}`}>
       <div className={`flex flex-row flex-wrap items-center ${gap}`}>
-        <Chip tone="info">{reading.type}</Chip>
+        {reading.type !== "" && <Chip tone="info">{reading.type}</Chip>}
         {reading.path !== "" && (
           <span className={`${theme.typography.strong} text-ink break-words`}>{reading.path}</span>
         )}
@@ -96,7 +96,11 @@ function ReadingCard({ reading }: { readonly reading: Reading }): ReactElement {
         <div className={`flex flex-col bg-surface px-2 ${theme.radius.control}`}>
           <Limited
             items={lines}
-            render={(shown) => <span className="text-ink break-words">{shown.join("\n")}</span>}
+            render={(shown) => (
+              <span className={`text-ink break-words ${theme.typography.mono}`}>
+                {shown.join("\n")}
+              </span>
+            )}
           />
         </div>
       )}

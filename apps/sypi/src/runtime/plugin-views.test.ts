@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type {
   PublicParams,
   PublicResult,
@@ -116,5 +116,48 @@ describe("plugin views of the runtime connection", () => {
         value: { kind: "press" },
       }),
     ).toEqual({ ok: false, reason: expect.stringContaining("stale-target") });
+  });
+
+  it("recovers when the first subscription is refused instead of staying without plugins", async () => {
+    const { fake } = port();
+    let refusals = 2;
+    const flaky: PluginPort = {
+      ...fake,
+      subscribeContributions: (params, listener, onReset) => {
+        if (refusals-- > 0) return Promise.reject(new Error("runtime still loading"));
+        return fake.subscribeContributions(params, listener, onReset);
+      },
+    };
+    const surface = await openPluginSurface(flaky, IDENTITY, () => "p");
+    expect(surface.views.records()).toEqual([]);
+    await vi.waitFor(
+      () => expect(surface.views.records().map((r) => r.registrationId)).toEqual(["plan-plan"]),
+      {
+        timeout: 3000,
+      },
+    );
+    await surface.close();
+  });
+
+  it("subscribes again when the runtime asks for a repair, so its commands stay", async () => {
+    const { fake } = port();
+    const resets: ((error: unknown) => void)[] = [];
+    let subscriptions = 0;
+    const repairing: PluginPort = {
+      ...fake,
+      subscribeContributions: (params, listener, onReset) => {
+        subscriptions++;
+        resets.push(onReset);
+        return fake.subscribeContributions(params, listener, onReset);
+      },
+    };
+    const surface = await openPluginSurface(repairing, IDENTITY, () => "p");
+    resets[0]?.(new Error("repair"));
+    expect(surface.views.records()).toEqual([]);
+    await vi.waitFor(() =>
+      expect(surface.views.records().map((r) => r.registrationId)).toEqual(["plan-plan"]),
+    );
+    expect(subscriptions).toBe(2);
+    await surface.close();
   });
 });

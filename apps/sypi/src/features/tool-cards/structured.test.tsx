@@ -91,4 +91,16 @@ describe("a package's JSON result", () => {
     await toggle(m, /inner/u);
     expect(m.view.frame()).toContain("deep");
   });
+
+  it("draws a command-style { text, truncated } result as its text, with a chip only when cut", async () => {
+    const m = await mount(
+      [call({ text: "## main\n M a.txt", truncated: false }, "git_status")],
+      open,
+    );
+    const frame = m.view.frame();
+    expect(frame).toContain("## main");
+    expect(frame).toContain("M a.txt");
+    expect(frame).not.toContain("truncated");
+    expect(frame).not.toContain("false");
+  });
 });

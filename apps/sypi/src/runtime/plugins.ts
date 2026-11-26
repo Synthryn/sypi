@@ -9,9 +9,9 @@ import type {
 } from "../../../../packages/protocol/src/public-session-contract.ts";
 import type { ContributionFeed } from "./extensions-peer.ts";
 import { failure, type ControlResult, type GoalControl, type GoalView } from "./control.ts";
-import { unavailableMemory, type MemoryItem, type MemorySource } from "./memory.ts";
+import type { MemoryItem, MemorySource } from "./memory.ts";
 import { createOutcomeTracker, type PluginFailure } from "./plugin-outcomes.ts";
-import { bindingOf, noPluginViews, type PluginViews } from "./plugin-views.ts";
+import { bindingOf, type PluginViews } from "./plugin-views.ts";
 
 /** The part of the plugin client the surface needs; the real client and a test double both fit. */
 export type PluginPort = Pick<
@@ -24,6 +24,9 @@ type Replacement = PublicResult<"client.contributions.snapshot">;
 
 /** How long a command's published answer is awaited before the package is reported silent. */
 const ANSWER_WAIT_MS = 5000;
+/** Delay before the first re-attach after a refused subscription, doubling up to the maximum. */
+const RETRY_FIRST_MS = 250;
+const RETRY_MAX_MS = 4000;
 
 const NOOP = (): void => undefined;
 
@@ -124,39 +127,57 @@ export async function openPluginSurface(
   };
   const outcomes = createOutcomeTracker(port.onCommandOutcome?.bind(port));
   let unsubscribe: (() => Promise<void>) | undefined;
+  let generation = 0;
+  let closed = false;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** Subscribe to the registry and panels of `to`; what was read of the previous session is dropped. */
   const attach = async (to: PublicIdentity): Promise<void> => {
+    const mine = ++generation;
     await unsubscribe?.().catch(() => undefined);
     unsubscribe = undefined;
     current = undefined;
     probed = false;
     attachmentId = randomUUID();
-    unsubscribe = await port.subscribeContributions(
+    const stop = await port.subscribeContributions(
       { attachmentId, identity: to, afterCursor: "0" },
       (replacement) => {
+        if (mine !== generation) return;
         current = replacement;
         changed();
       },
       () => {
+        if (mine !== generation) return;
+        // The runtime asked for a repair or a frame did not parse: what was read is stale, so
+        // read it again instead of leaving the session without its packages for good.
         current = undefined;
         changed();
+        void settle(to);
       },
     );
+    if (mine === generation && !closed) unsubscribe = stop;
+    else await stop().catch(() => undefined);
   };
-  try {
-    await attach(identity);
-  } catch {
-    outcomes.close();
-    return {
-      goal: undefined,
-      memory: unavailableMemory(),
-      contributions: { records: () => [], subscribe: () => NOOP },
-      views: noPluginViews,
-      follow: () => Promise.resolve(),
-      onFailure: () => NOOP,
-      close: () => Promise.resolve(),
-    };
-  }
+  /**
+   * Attaches to `to`; a refusal (the runtime is still loading its packages) is retried with a
+   * growing delay, so one early failure never leaves the whole session without plugin commands.
+   */
+  const settle = async (to: PublicIdentity, delayMs: number = RETRY_FIRST_MS): Promise<void> => {
+    clearTimeout(retryTimer);
+    try {
+      await attach(to);
+    } catch {
+      current = undefined;
+      if (!closed) {
+        retryTimer = setTimeout(
+          () => void settle(to, Math.min(delayMs * 2, RETRY_MAX_MS)),
+          delayMs,
+        );
+        retryTimer.unref();
+      }
+    }
+    changed();
+  };
+  await settle(identity);
 
   const commandOf = (pkg: string, name: string) =>
     current?.snapshot.records.find(
@@ -347,15 +368,12 @@ export async function openPluginSurface(
     contributions,
     views,
     async follow(to) {
-      try {
-        await attach(to);
-      } catch {
-        current = undefined;
-      }
-      changed();
+      await settle(to);
     },
     onFailure: outcomes.onFailure,
     async close() {
+      closed = true;
+      clearTimeout(retryTimer);
       listeners.clear();
       outcomes.close();
       await unsubscribe?.().catch(() => undefined);

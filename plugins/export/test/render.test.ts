@@ -81,6 +81,40 @@ describe("session items", () => {
   });
 });
 
+describe("a package tool call", () => {
+  it("is named by its package and tool, with its arguments and text, not an alias", () => {
+    const [tool] = buildItems([
+      row(
+        "assistant-message",
+        { text: "" },
+        {
+          opaqueJson: JSON.stringify([
+            {
+              type: "function_call",
+              id: "item-1",
+              call_id: "call-1",
+              name: "t_h",
+              arguments: '{"path":"a"}',
+            },
+          ]),
+        },
+      ),
+      row(
+        "tool-result",
+        {
+          operation: "plugin-tool",
+          provenance: { key: { packageId: "git", contributionId: "git.status" } },
+          status: "completed",
+          value: { text: "## main\n", truncated: false },
+        },
+        { effectId: "call-1" },
+      ),
+    ]);
+    expect(tool).toMatchObject({ kind: "tool", name: "git.status", output: "## main\n" });
+    expect(tool).toMatchObject({ summary: "path: a" });
+  });
+});
+
 describe("rendering", () => {
   const items = buildItems([
     row("user-message", { text: "key sk-abcdefghijklmnopqrstuvwx0123 <b>" }),
@@ -99,6 +133,14 @@ describe("rendering", () => {
     expect(html.content).toContain('<span class="t-comment">// hi</span>');
     expect(html.content).toContain('href="https://example.com"');
     expect(html.content).not.toContain('javascript:alert(1)"');
+  });
+
+  it("shows the export time readably and counts entries in the singular", () => {
+    const one = buildItems([row("user-message", { text: "hi" })]);
+    const { content } = render("html", one, meta);
+    expect(content).toContain("Nov 26, 2026, 10:00 AM UTC");
+    expect(content).toContain("1 entry");
+    expect(content).toContain('datetime="2026-11-26T10:00:00.000Z"');
   });
 
   it("keeps tool calls collapsible in HTML and Markdown", () => {
