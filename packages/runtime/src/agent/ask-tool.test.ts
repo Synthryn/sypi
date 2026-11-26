@@ -85,7 +85,7 @@ function messages(blocks: readonly ControlObject[]): Response {
     { type: "message_stop" },
   ];
   return new Response(
-    events.map((e) => `event: ${String(e["type"])}\ndata: ${JSON.stringify(e)}\n\n`).join(""),
+    events.map((e) => `event: ${e["type"] as string}\ndata: ${JSON.stringify(e)}\n\n`).join(""),
     { headers: { "content-type": "text/event-stream" } },
   );
 }
@@ -179,7 +179,7 @@ async function withRun<T>(
           maxOutputTokens: 64,
           ...(signal ? { signal } : {}),
           fetcher: async (_url, init) => {
-            const request: { tools?: { name: string }[] } = JSON.parse(String(init?.body));
+            const request: { tools?: { name: string }[] } = JSON.parse(init?.body as string);
             requested = (request.tools ?? []).map((tool) => tool.name);
             return messages(round++ === 0 ? blocks : [{ type: "text", text: "done" }]);
           },
