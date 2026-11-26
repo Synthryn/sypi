@@ -66,6 +66,27 @@ export interface ApprovalPattern {
   readonly highRisk: boolean;
 }
 
+export interface AskOption {
+  readonly label: string;
+  readonly description: string | null;
+}
+
+/** A question the model asked the person mid-run; it leaves `pending` when answered, skipped, timed out or cancelled. */
+export interface AskEntity {
+  /** The runtime's question ID, the one an answer names. */
+  readonly id: string;
+  readonly sessionId: string;
+  readonly callId: string;
+  readonly mode: "single" | "multiple" | "text";
+  readonly question: string;
+  readonly options: readonly AskOption[];
+  /** Labels of the options the model recommends. */
+  readonly recommended: readonly string[];
+  /** Epoch milliseconds when the question answers itself; null waits for ever. */
+  readonly deadline: number | null;
+  readonly status: "pending" | "resolved";
+}
+
 export interface ApprovalEntity {
   readonly id: string;
   readonly sessionId: string;
@@ -120,6 +141,7 @@ export interface Entities {
   readonly blocks: Table<BlockEntity>;
   readonly toolCalls: Table<ToolCallEntity>;
   readonly approvals: Table<ApprovalEntity>;
+  readonly asks: Table<AskEntity>;
   readonly runs: Table<RunEntity>;
   readonly activity: Table<ActivityEntity>;
   readonly toolTimings: Table<ToolTimingEntity>;
@@ -131,6 +153,7 @@ export const EMPTY_ENTITIES: Entities = {
   blocks: {},
   toolCalls: {},
   approvals: {},
+  asks: {},
   runs: {},
   activity: {},
   toolTimings: {},

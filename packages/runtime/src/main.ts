@@ -50,7 +50,7 @@ interface RuntimeCommandOptions {
   readonly selectedSkillIds?: readonly string[];
   readonly fixtureProvider: boolean;
   /** Scripted behaviour of the fixture provider; `subagents` also seeds a profile that offers child roles. */
-  readonly fixtureScenario?: "subagents";
+  readonly fixtureScenario?: FixtureScenario;
   readonly provider?: PrivateRuntimeProvider;
   readonly additionalProviders?: readonly PrivateRuntimeProvider[];
   readonly commandPolicy?: RuntimeCommandPolicy;
@@ -103,7 +103,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
   const selectedSkillIds: string[] = [];
   let skillSelectionSpecified = false;
   let fixtureProvider = false;
-  let fixtureScenario: "subagents" | undefined;
+  let fixtureScenario: FixtureScenario | undefined;
   const providerArguments: string[] = [];
   const commandExecutables: string[] = [];
   let commandMode: CommandApprovalMode | undefined;
@@ -209,8 +209,12 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
       index++;
     } else if (option === "--fixture-provider") {
       fixtureProvider = true;
-    } else if (option === "--fixture-provider-scenario" && value === "subagents") {
-      fixtureScenario = value;
+    } else if (
+      option === "--fixture-provider-scenario" &&
+      value !== undefined &&
+      Object.hasOwn(FIXTURE_SCENARIOS, value)
+    ) {
+      fixtureScenario = value as FixtureScenario;
       index++;
     } else if (option?.startsWith("--provider-")) {
       if (value === undefined) throw new Error("provider launch option requires a value");
@@ -302,18 +306,24 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
   };
 }
 
+/** The scripted fixture models: the factory each exports from its file under `tests/fixtures`. */
+const FIXTURE_SCENARIOS = {
+  subagents: { file: "subagent-provider.ts", factory: "createSubagentProviderFixture" },
+  ask: { file: "ask-provider.ts", factory: "createAskProviderFixture" },
+} as const;
+export type FixtureScenario = keyof typeof FIXTURE_SCENARIOS;
+
 /** Loads the contributor fixture only when explicitly requested from a checkout. */
 export async function loadPrivateFixtureProvider(
-  scenario?: "subagents",
+  scenario?: FixtureScenario,
 ): Promise<PrivateRuntimeProvider> {
-  const factory =
-    scenario === "subagents" ? "createSubagentProviderFixture" : "createPrivateProviderFixture";
+  const { file, factory } =
+    scenario === undefined
+      ? { file: "private-provider.ts", factory: "createPrivateProviderFixture" }
+      : FIXTURE_SCENARIOS[scenario];
   let fixtureModule: unknown;
   try {
-    fixtureModule = await import(
-      fixtureSourceUrl(scenario === "subagents" ? "subagent-provider.ts" : "private-provider.ts")
-        .href
-    );
+    fixtureModule = await import(fixtureSourceUrl(file).href);
   } catch (cause) {
     throw new Error(
       "deterministic fixture provider source is available only from a SyPi checkout",
@@ -404,7 +414,7 @@ async function main(): Promise<void> {
   const provider = parsed.fixtureProvider
     ? await loadPrivateFixtureProvider(parsed.fixtureScenario)
     : parsed.provider;
-  if (parsed.fixtureScenario !== undefined) {
+  if (parsed.fixtureScenario === "subagents") {
     // The scenario's profile must exist before the runtime picks one; an existing one is left alone.
     const { openPrivateProfileStore } = await import("./profiles/private-store.ts");
     const { profile } = provider as unknown as { profile: ProfileDefinition };

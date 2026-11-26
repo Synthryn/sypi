@@ -77,6 +77,12 @@ export function fixtureSession(
             ? { ok: true }
             : { ok: false, reason: "that approval is no longer waiting" },
         ),
+      answerAsk: (askId, answer) =>
+        Promise.resolve(
+          runtime.resolveAsk(askId, answer)
+            ? { ok: true }
+            : { ok: false, reason: "that question is no longer waiting" },
+        ),
     },
     close: () => {
       runtime.cancel();

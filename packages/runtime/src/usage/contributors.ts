@@ -187,6 +187,7 @@ const builtinToolNames: readonly string[] = [
   "read_skill_resource",
   "todo",
   "har",
+  "ask",
 ];
 const selectedSkillOrigins = new WeakMap<object, RequestContributor["sourceId"]>();
 // Trusted admission registers only final immutable captures, never previews or user inputs.

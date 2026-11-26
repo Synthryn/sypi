@@ -41,6 +41,12 @@ import {
 import { parseTodoArguments, todoSessionKey, type TodoArguments } from "../tools/todo.ts";
 import type { HarCallResult } from "../tools/har/execute.ts";
 import { parseHarArguments, type HarArguments } from "../tools/har/tool.ts";
+import {
+  executeAsk,
+  parseAskArguments,
+  type AskArguments,
+  type AskToolResult,
+} from "../tools/ask.ts";
 export { withSessionTools } from "./session-tool-definitions.ts";
 export type { SelectedModelTool } from "../plugins/tools.ts";
 
@@ -200,7 +206,8 @@ export interface FileTurnToolResult {
     | McpToolResult
     | PluginModelToolResult
     | TodoToolResult
-    | HarCallResult;
+    | HarCallResult
+    | AskToolResult;
 }
 
 export interface CommandToolCall {
@@ -409,7 +416,8 @@ export type FileToolCall =
     }
   | CommandToolCall
   | { readonly kind: "todo"; readonly callId: string; readonly args: TodoArguments }
-  | { readonly kind: "har"; readonly callId: string; readonly args: HarArguments };
+  | { readonly kind: "har"; readonly callId: string; readonly args: HarArguments }
+  | { readonly kind: "ask"; readonly callId: string; readonly args: AskArguments };
 
 export interface ProviderFileToolCall {
   readonly callId: string;
@@ -561,6 +569,12 @@ export function prepareFileToolBatch(
       const args = parseHarArguments(value);
       if (!args) return { status: "invalid", reason: "malformed-call" };
       parsed.push(Object.freeze({ kind: "har", callId: call.callId, args }));
+      continue;
+    }
+    if (call.name === "ask") {
+      const args = parseAskArguments(value);
+      if (!args) return { status: "invalid", reason: "malformed-call" };
+      parsed.push(Object.freeze({ kind: "ask", callId: call.callId, args }));
       continue;
     }
     if (call.name === "command") {
@@ -799,7 +813,10 @@ export function prepareFileToolBatch(
   return { status: "valid", calls: Object.freeze(parsed) };
 }
 
-type TransformableCall = Exclude<FileToolCall, { readonly kind: "mcp-tool" | "todo" | "har" }>;
+type TransformableCall = Exclude<
+  FileToolCall,
+  { readonly kind: "mcp-tool" | "todo" | "har" | "ask" }
+>;
 
 function hookTool(call: TransformableCall): PluginHookTool {
   if (call.kind === "read")
@@ -864,6 +881,7 @@ async function runFileToolBatch(
       call.kind !== "mcp-tool" &&
       call.kind !== "todo" &&
       call.kind !== "har" &&
+      call.kind !== "ask" &&
       hasRequestTransforms(admitted, "tool.before_effect")
     ) {
       try {
@@ -909,7 +927,8 @@ async function runFileToolBatch(
       | McpToolResult
       | PluginModelToolResult
       | TodoToolResult
-      | HarCallResult;
+      | HarCallResult
+      | AskToolResult;
     try {
       if (call.kind === "mcp-tool") {
         const binding = call.binding;
@@ -1096,6 +1115,20 @@ async function runFileToolBatch(
         toolResult = admitted.tools.har
           ? await admitted.tools.har({ callId: call.callId, args: call.args })
           : { status: "denied", reason: "policy" };
+      } else if (call.kind === "ask") {
+        const tools = runToolsFor(journal);
+        toolResult =
+          journal && tools
+            ? await executeAsk({
+                journal,
+                scope: admitted.admission.scope,
+                callId: call.callId,
+                args: call.args,
+                broker: tools.asks,
+                sink: tools.sinkFor(admitted.admission.scope),
+                signal,
+              })
+            : { status: "denied", reason: "policy" };
       } else if (call.kind === "skill-resource") {
         toolResult = admitted.skillResources
           ? await admitted.skillResources.read({

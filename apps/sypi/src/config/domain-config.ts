@@ -3,6 +3,7 @@ import { appearanceConfig, type AppearanceConfig } from "./domains/appearance.ts
 import { editorsConfig, type EditorsConfig } from "./domains/editors.ts";
 import { emptyStateConfig, type EmptyStateConfig } from "./domains/empty-state.ts";
 import { approvalsConfig, type ApprovalsConfig } from "./domains/approvals.ts";
+import { askConfig, type AskConfig } from "./domains/ask.ts";
 import { intentConfig, type IntentConfig } from "./domains/intent.ts";
 import { sessionConfig, type SessionConfig } from "./domains/session.ts";
 import { subagentsConfig, type SubagentsConfig } from "./domains/subagents.ts";
@@ -80,6 +81,7 @@ export interface DomainConfig {
   readonly onboarding: OnboardingConfig;
   readonly emptyState: EmptyStateConfig;
   readonly approvals: ApprovalsConfig;
+  readonly ask: AskConfig;
   readonly subscription: SubscriptionConfig;
   readonly queue: QueueConfig;
   readonly quit: QuitConfig;
@@ -138,6 +140,7 @@ export function domainConfigFrom(
     onboarding: onboardingConfig(get),
     emptyState: emptyStateConfig(get),
     approvals: approvalsConfig(get),
+    ask: askConfig(get),
     subscription: subscriptionConfig(get),
     queue: queueConfig(get),
     quit: quitConfig(get),

@@ -27,6 +27,7 @@ import type { RuntimeSession } from "./runtime/connect.ts";
 import { systemEntryText } from "./features/session-commands/marker.ts";
 import { FEATURES, installFeatures } from "./features/index.ts";
 import { approvalsFeature } from "./features/approvals/index.ts";
+import { askFeature } from "./features/ask/index.tsx";
 import { subscriptionFeature } from "./features/subscription/index.ts";
 import { ProfileStore } from "./features/profiles/store.ts";
 import { createPaletteFeature } from "./features/palette/index.tsx";
@@ -61,7 +62,6 @@ import { connectRuntimeFor, fixtureName, stateDirectoryFor } from "./runtime/ope
 /** What SyTUI reads once at start: the keymap and the copy-on-select policy; a change remounts. */
 const bindingsKey = (c: SypiConfig): string =>
   JSON.stringify([keyBindings(c), c.environment.copyOnSelect]);
-
 async function main(): Promise<void> {
   const args = parseArguments(process.argv.slice(2));
   const env = process.env;
@@ -117,7 +117,6 @@ async function main(): Promise<void> {
   }
   // A bad key setting stops the launch with its reason; the first mount reuses this compile.
   let keymap = { key: bindingsKey(config), compiled: buildKeymap(config) };
-
   const client = createClientStore();
   const configStore = createStore(config);
   const open = (target: string): Promise<RuntimeSession> =>
@@ -270,6 +269,7 @@ async function main(): Promise<void> {
       harFeature(hars),
       runControl.feature,
       approvals.feature,
+      askFeature({ control }),
       subscription.feature,
       sessionCommands,
       subagents.feature,

@@ -129,6 +129,44 @@ const stream: FixtureScript = {
   },
 };
 
+/** The model asks three questions (single, multiple, free text); each answers itself if left alone. */
+const QUESTION_TIMEOUT_MS = 120_000;
+
+const asking: FixtureScript = {
+  async run(turn) {
+    turn.begin("Set up a new project for me.");
+    await turn.say("assistant-1", "assistant", "Before I start I need a few decisions. ");
+    await turn.ask("ask-1", {
+      mode: "single",
+      question: "Which package manager should the project use?",
+      options: [
+        { label: "pnpm", description: "Fast installs and a strict, shared store." },
+        { label: "npm", description: "Ships with Node; no extra setup." },
+        { label: "yarn", description: null },
+      ],
+      recommended: ["pnpm"],
+      timeoutMs: QUESTION_TIMEOUT_MS,
+    });
+    await turn.ask("ask-2", {
+      mode: "multiple",
+      question: "Which checks should run before every commit?",
+      options: [
+        { label: "Lint", description: "Static analysis of the source." },
+        { label: "Types", description: "The type checker, without emitting files." },
+        { label: "Tests", description: "The unit test suite." },
+      ],
+      recommended: ["Lint", "Types"],
+      timeoutMs: QUESTION_TIMEOUT_MS,
+    });
+    await turn.ask("ask-3", {
+      mode: "text",
+      question: "What should the project be called?",
+      timeoutMs: QUESTION_TIMEOUT_MS,
+    });
+    await turn.say("assistant-2", "assistant", `Thanks, that settles it. ${prose(10, 4)}.`);
+  },
+};
+
 export const HISTORY_LENGTH = 10_000;
 
 const history: FixtureScript = {
@@ -166,6 +204,7 @@ export const FIXTURE_SCRIPTS = {
   cancellation,
   history,
   stream,
+  ask: asking,
 } as const satisfies Record<string, FixtureScript>;
 
 export type FixtureScriptName = keyof typeof FIXTURE_SCRIPTS;

@@ -60,6 +60,14 @@ export interface RuntimeControl {
    * it the exact request is granted.
    */
   approve(approvalId: string, choice: ApprovalChoice, pattern?: string): Promise<ControlResult>;
+  /**
+   * Answer the question `askId` the model asked, with the options ticked and any words, or `null` to
+   * skip it. Refuses, answering nothing, when the question is no longer waiting.
+   */
+  answerAsk?(
+    askId: string,
+    answer: { readonly selected: readonly string[]; readonly text: string } | null,
+  ): Promise<ControlResult>;
   /** What the runtime says about the context window; `undefined` before any request measured it. */
   context?(): Promise<ContextView | undefined>;
   /** Called whenever the runtime reports a change in the context readback. Returns the unsubscribe. */

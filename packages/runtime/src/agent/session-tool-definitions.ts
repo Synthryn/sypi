@@ -1,5 +1,6 @@
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import { HAR_OPERATIONS } from "../tools/har/tool.ts";
+import { ASK_MODES } from "../tools/ask.ts";
 import { TODO_OPERATIONS } from "../tools/todo.ts";
 
 export type ToolProvider =
@@ -17,6 +18,9 @@ const TODO_DESCRIPTION =
 
 const HAR_DESCRIPTION =
   "Query a HAR capture the user attached (a .har file). list: entries matching the filters, each with an index; entry: one request/response by index (headers, cookies, text bodies up to maxBytes; secrets are hidden); timings: totals, percentiles and the slowest requests for the matching entries. Name the file as source when several are attached.";
+
+const ASK_DESCRIPTION =
+  "Ask the user a question and wait for the answer, which comes back as the result. mode single: pick one option; multiple: pick any; text: a free-text answer. Give each choice a short label and optionally a one-line description. Name the option you recommend in recommended; it is also taken if the question times out. The user may skip or answer in their own words, so handle both. Use it only when you cannot continue without a decision and a sensible default is not enough.";
 
 const nullable = (schema: ControlObject): ControlObject => ({
   ...schema,
@@ -118,6 +122,41 @@ const HAR_SCHEMA: ControlObject = {
   additionalProperties: false,
 };
 
+const ASK_SCHEMA: ControlObject = {
+  type: "object",
+  properties: {
+    question: { type: "string", description: "The question, at most 1000 characters." },
+    mode: { type: "string", enum: [...ASK_MODES] },
+    options: nullable({
+      type: "array",
+      maxItems: 16,
+      description: "single and multiple: the choices (unique labels). text: null.",
+      items: {
+        type: "object",
+        properties: {
+          label: { type: "string" },
+          description: nullable({ type: "string" }),
+        },
+        required: ["label", "description"],
+        additionalProperties: false,
+      },
+    }),
+    recommended: nullable({
+      type: "array",
+      maxItems: 16,
+      items: { type: "string" },
+      description: "Labels of the options you recommend; at most one for single.",
+    }),
+    timeoutSeconds: nullable({
+      type: "integer",
+      description:
+        "Seconds to wait before the recommended option is taken; null uses the user's default.",
+    }),
+  },
+  required: ["question", "mode", "options", "recommended", "timeoutSeconds"],
+  additionalProperties: false,
+};
+
 function wrapNamed(
   provider: ToolProvider,
   name: string,
@@ -145,6 +184,7 @@ function wrapNamed(
 const sessionTools = (provider: ToolProvider): ControlObject[] => [
   wrapNamed(provider, "todo", TODO_DESCRIPTION, TODO_SCHEMA),
   wrapNamed(provider, "har", HAR_DESCRIPTION, HAR_SCHEMA),
+  wrapNamed(provider, "ask", ASK_DESCRIPTION, ASK_SCHEMA),
 ];
 
 function isObject(value: ControlValue | undefined): value is ControlObject {

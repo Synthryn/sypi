@@ -3,7 +3,7 @@ import type { RuntimePolicy } from "./connect-shared.ts";
 
 /** What the runtime is told of the user's settings: it masks, resumes, falls back and edits by them. */
 export function runtimePolicy(config: SypiConfig): RuntimePolicy {
-  const { subscription: pause, redaction, subagents, edits } = config;
+  const { subscription: pause, redaction, subagents, edits, ask } = config;
   return {
     resumeJitterSeconds: pause.resumeJitterSeconds,
     unstatedBackoffSeconds: pause.unstatedBackoffSeconds,
@@ -19,5 +19,6 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
         chain.map((step) => ({ credentialReference: step.credential, modelReference: step.model })),
       ]),
     ),
+    ask: { enabled: ask.enabled, timeoutSeconds: ask.timeoutSeconds },
   };
 }

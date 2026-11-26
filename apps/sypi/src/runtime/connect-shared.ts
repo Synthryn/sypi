@@ -70,6 +70,8 @@ export interface RuntimePolicy {
       readonly { readonly credentialReference: string; readonly modelReference: string }[]
     >
   >;
+  /** Whether the agent may question the person and how long a question waits by default (0: for ever). */
+  readonly ask: { readonly enabled: boolean; readonly timeoutSeconds: number };
 }
 
 /** What a command approval asks for, in the words the approval dock shows. */

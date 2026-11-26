@@ -1,0 +1,140 @@
+import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { textTable, textValues, type TextValues } from "../text-table.ts";
+
+const ui = (group: string, label: string, tab = "Interface") => ({ tab, group, label });
+
+const askEnabled = boolSetting({
+  id: "ask.enabled",
+  default: true,
+  description:
+    "Let the agent stop and ask you a question (a choice or free text) when it cannot go on without a decision. Off: the agent is not offered the tool and decides alone.",
+  ui: ui("Questions from the agent", "Agent may ask questions"),
+});
+const askTimeoutSeconds = intSetting({
+  id: "ask.timeoutSeconds",
+  default: 0,
+  min: 0,
+  max: 3600,
+  description:
+    "Seconds a question waits before it answers itself with the agent's recommended option. 0 waits until you answer. A question that names its own timeout keeps it.",
+  ui: ui("Questions from the agent", "Default timeout (seconds)"),
+});
+const askMaxRows = intSetting({
+  id: "ask.maxRows",
+  default: 20,
+  min: 6,
+  max: 100,
+  description: "Tallest the question card grows above the composer before it scrolls.",
+  ui: ui("Questions from the agent", "Card max height"),
+});
+const askShowDescriptions = boolSetting({
+  id: "ask.showDescriptions",
+  default: true,
+  description: "Show the one-line description under each option.",
+  ui: ui("Questions from the agent", "Show option descriptions"),
+});
+const askShowCountdown = boolSetting({
+  id: "ask.showCountdown",
+  default: true,
+  description: "Show the time left on a question that answers itself.",
+  ui: ui("Questions from the agent", "Show countdown"),
+});
+const askShowKeys = boolSetting({
+  id: "ask.showKeys",
+  default: true,
+  description: "Show the key hints under the options.",
+  ui: ui("Questions from the agent", "Show key hints"),
+});
+
+export const ASK_TEXT = textTable(
+  "ask",
+  { tab: "Text", group: "Questions from the agent" },
+  {
+    title: ["Question", "Heading", "Heading of the question card."],
+    queue: [
+      "{count} more waiting",
+      "Queue label",
+      "Shown while several questions wait; {count} is the number after this one.",
+    ],
+    recommended: ["Recommended", "Recommended chip", "Chip on the option the agent recommends."],
+    countdown: [
+      "Answers itself in {time}",
+      "Countdown",
+      "Shown while the question has a timeout; {time} is minutes and seconds left.",
+    ],
+    otherLabel: ["Other", "Other label", "Label of the free-text field under the options."],
+    otherPlaceholder: [
+      "Or type your own answer",
+      "Other placeholder",
+      "Placeholder of the free-text field under the options.",
+    ],
+    textPlaceholder: [
+      "Type your answer",
+      "Text placeholder",
+      "Placeholder of the answer field of a free-text question.",
+    ],
+    submit: ["Submit", "Submit button", "Button that sends the answer."],
+    skip: ["Skip", "Skip button", "Button that tells the agent you chose not to answer."],
+    sending: ["Sending\u2026", "Sending", "Shown while an answer travels to the runtime."],
+    failed: [
+      "Not sent",
+      "Answer failed",
+      "Prefix before the reason when the runtime refuses an answer.",
+    ],
+    needAnswer: [
+      "Choose an option or type an answer first.",
+      "Nothing to send",
+      "Shown when Submit is pressed with nothing chosen and nothing typed.",
+    ],
+    radioOn: ["\u25CF", "Radio, chosen", "Marker of the chosen option of a single choice."],
+    radioOff: ["\u25CB", "Radio, not chosen", "Marker of an option of a single choice."],
+    checkOn: ["\u25A0", "Checkbox, ticked", "Marker of a ticked option of a multiple choice."],
+    checkOff: ["\u25A1", "Checkbox, empty", "Marker of an unticked option of a multiple choice."],
+    hintsSingle: [
+      "\u2191\u2193 move  Enter submit  Tab type  Esc skip",
+      "Hints, single choice",
+      "Key hints of a single choice: pairs of key, two spaces, meaning.",
+    ],
+    hintsMultiple: [
+      "\u2191\u2193 move  Space tick  Enter submit  Tab type  Esc skip",
+      "Hints, multiple choice",
+      "Key hints of a multiple choice: pairs of key, two spaces, meaning.",
+    ],
+    hintsText: [
+      "Enter submit  Esc skip",
+      "Hints, free text",
+      "Key hints of a free-text question: pairs of key, two spaces, meaning.",
+    ],
+  },
+);
+
+export const ASK_SETTINGS = [
+  askEnabled,
+  askTimeoutSeconds,
+  askMaxRows,
+  askShowDescriptions,
+  askShowCountdown,
+  askShowKeys,
+  ...Object.values(ASK_TEXT),
+] as const;
+
+export interface AskConfig extends TextValues<typeof ASK_TEXT> {
+  readonly enabled: boolean;
+  readonly timeoutSeconds: number;
+  readonly maxRows: number;
+  readonly showDescriptions: boolean;
+  readonly showCountdown: boolean;
+  readonly showKeys: boolean;
+}
+
+export function askConfig(get: <T>(definition: SettingDefinition<T>) => T): AskConfig {
+  return {
+    ...textValues(ASK_TEXT, get),
+    enabled: get(askEnabled),
+    timeoutSeconds: get(askTimeoutSeconds),
+    maxRows: get(askMaxRows),
+    showDescriptions: get(askShowDescriptions),
+    showCountdown: get(askShowCountdown),
+    showKeys: get(askShowKeys),
+  };
+}

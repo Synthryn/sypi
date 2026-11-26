@@ -187,10 +187,10 @@ describe("runtime adapter", () => {
     if (empty.status !== "applied") throw new Error("test snapshot must be valid");
     const todos = [{ name: "Plan", items: [{ content: "one", status: "pending" as const }] }];
     const base = { profile: { label: "Default" }, projection: empty.projection, transcript: [] };
-    adapter.ingest({ ...base, activity: { todos, intent: null, tools: [] } });
+    adapter.ingest({ ...base, activity: { todos, intent: null, tools: [], asks: [] } });
     client.flush();
     expect(client.get().entities.activity["s"]?.todos).toEqual(todos);
-    adapter.ingest({ ...base, activity: { todos: [], intent: null, tools: [] } });
+    adapter.ingest({ ...base, activity: { todos: [], intent: null, tools: [], asks: [] } });
     client.flush();
     expect(client.get().entities.activity["s"]?.todos).toEqual([]);
   });

@@ -11,6 +11,7 @@ import {
   type TodoStore,
   type TodoArguments,
 } from "../tools/todo.ts";
+import { AskBroker } from "../tools/ask.ts";
 
 export type ActivitySink = (event: ActivityEvent) => void;
 
@@ -32,6 +33,8 @@ export class RunTools {
   readonly redactor: Redactor;
   /** HAR captures the user attached, queried by the `har` tool; secrets are masked before the model sees them. */
   readonly hars: HarSources;
+  /** Questions the model asked the person; the service delivers their answers here. */
+  readonly asks = new AskBroker();
   readonly #sinks = new Map<string, ActivitySink>();
 
   constructor(options: RunToolsOptions) {
@@ -103,7 +106,7 @@ interface IntentSubject {
   };
   readonly arguments?: Readonly<Record<string, unknown>>;
   readonly input?: { readonly query?: string };
-  readonly args?: { readonly op?: string };
+  readonly args?: { readonly op?: string; readonly question?: string };
 }
 
 const clip = (value: string): string => (value.length > 80 ? `${value.slice(0, 79)}…` : value);
@@ -145,6 +148,8 @@ export function derivedIntent(call: IntentSubject): string {
       return `Update the todo list (${call.args?.op})`;
     case "har":
       return `Inspect the HAR capture (${call.args?.op})`;
+    case "ask":
+      return `Ask you: ${clip(call.args?.question ?? "")}`;
     default:
       return `Run ${call.kind}`;
   }

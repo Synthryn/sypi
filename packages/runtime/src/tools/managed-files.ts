@@ -170,6 +170,8 @@ export interface ManagedFileToolPort {
     readonly callId: string;
     readonly args: HarArguments;
   }) => Promise<HarCallResult>;
+  /** Present when the run may ask the person a question (interactive root runs only). */
+  readonly askUser?: true;
   readonly write?: (input: {
     readonly callId: string;
     readonly path: string;
@@ -1123,6 +1125,7 @@ export async function createManagedFileTools(input: {
   readonly journal: Journal;
   readonly originalStore?: OriginalStore;
   readonly skillSources?: readonly ManagedSkillSource[];
+  readonly askUser?: boolean;
   readonly consent?: {
     readonly enforcement: GrantEnforcement;
     readonly authority: AuthoritySnapshot;
@@ -2203,6 +2206,7 @@ export async function createManagedFileTools(input: {
   };
   return Object.freeze({
     ...(skillResources ? { skillResources } : {}),
+    ...(options.askUser === true ? { askUser: true as const } : {}),
     read: async (readInput: {
       readonly callId: string;
       readonly path: string;

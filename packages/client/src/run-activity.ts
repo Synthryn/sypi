@@ -1,4 +1,21 @@
-import type { ActivityEvent, TodoPhase, ToolOutcome } from "../../protocol/src/event-contract.ts";
+import type {
+  ActivityEvent,
+  AskMode,
+  AskOption,
+  TodoPhase,
+  ToolOutcome,
+} from "../../protocol/src/event-contract.ts";
+
+/** A question the model asked that nobody has answered yet. */
+export interface AskActivity {
+  readonly askId: string;
+  readonly callId: string;
+  readonly mode: AskMode;
+  readonly question: string;
+  readonly options: readonly AskOption[];
+  readonly recommended: readonly string[];
+  readonly deadline: number | null;
+}
 
 export interface ToolActivity {
   readonly callId: string;
@@ -16,9 +33,11 @@ export interface RunActivityView {
   readonly intent: { readonly callId: string; readonly text: string } | null;
   /** Tools of the current run in start order, oldest first. */
   readonly tools: readonly ToolActivity[];
+  /** Questions waiting for the person, oldest first; an answered, skipped or timed-out one leaves. */
+  readonly asks: readonly AskActivity[];
 }
 
-export const EMPTY_RUN_ACTIVITY: RunActivityView = { todos: [], intent: null, tools: [] };
+export const EMPTY_RUN_ACTIVITY: RunActivityView = { todos: [], intent: null, tools: [], asks: [] };
 
 const MAX_TOOLS = 64;
 
@@ -38,6 +57,20 @@ export function applyActivity(view: RunActivityView, event: ActivityEvent): RunA
   switch (event.kind) {
     case "todo.updated":
       return { ...view, todos: event.phases };
+    case "ask.requested": {
+      const ask: AskActivity = {
+        askId: event.askId,
+        callId: event.callId,
+        mode: event.mode,
+        question: event.question,
+        options: event.options,
+        recommended: event.recommended,
+        deadline: event.deadline,
+      };
+      return { ...view, asks: [...view.asks.filter((a) => a.askId !== ask.askId), ask] };
+    }
+    case "ask.resolved":
+      return { ...view, asks: view.asks.filter((ask) => ask.askId !== event.askId) };
     case "run.intent":
       return { ...view, intent: { callId: event.callId, text: event.text } };
     case "tool.started":

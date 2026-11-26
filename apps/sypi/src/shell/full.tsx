@@ -122,6 +122,9 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
           <Capped min={1} max={layout.dockMaxRows}>
             <Slot id="plugin.views" />
           </Capped>
+          <Capped min={1} max={config.ask.maxRows}>
+            <Slot id="ask" />
+          </Capped>
           <Capped min={layout.dockMinRows} max={layout.dockMaxRows}>
             <Slot id="approval" />
           </Capped>

@@ -11,6 +11,7 @@ import { lstat, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { createOriginalStore } from "../artifacts/originals.ts";
 import { registerSelectedSkillSnapshot } from "../usage/contributors.ts";
+import { runToolsFor } from "../agent/run-tools.ts";
 import type { Journal, JournalScope, JournalFrozenSelection } from "../storage/journal.ts";
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { PluginGenerationRegistry } from "../plugins/generations.ts";
@@ -917,6 +918,10 @@ export class RuntimeFileExecutionOwner {
                 }))
               : [],
           ...(originalStore === undefined ? {} : { originalStore }),
+          // Only a run the person is talking to may ask them questions; a child agent never does.
+          askUser:
+            admission.receipt.queue?.enqueue.child === undefined &&
+            runToolsFor(this.#journal)?.asks.settings.enabled === true,
         });
         return Object.freeze({
           status: "admitted" as const,

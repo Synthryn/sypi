@@ -45,6 +45,7 @@ import { peerQuit } from "./quit.ts";
 import { childEntries, followQueue } from "./queue-follow.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
 import { sideControl } from "./side-control.ts";
+import { askControl } from "./ask-control.ts";
 import { contextViewOf, libraryControl } from "./catalog.ts";
 import { readbackControls } from "./readbacks.ts";
 import { createExitPeer } from "../../../../packages/client/src/exit-peer.ts";
@@ -57,7 +58,6 @@ import {
   type RuntimePolicy,
   type RuntimeSession,
 } from "./connect-shared.ts";
-
 export type { RuntimePolicy, RuntimeSession };
 
 /**
@@ -180,7 +180,6 @@ export async function connectRuntime(
     const subscription = createSubscriptionSource(call);
     const subagents = createSubagentSource(call, childEntries(request));
     const queue = peerQueue(peer, subagents, () => activeTarget());
-
     const [opened, openCommand] = await read();
     if (opened.runtime.selectionRevision !== undefined) {
       await peer.loadDraft(opened.runtime.profile.id);
@@ -276,6 +275,7 @@ export async function connectRuntime(
         consent.owns(approvalId)
           ? consent.answer(approvalId, choice)
           : answerApproval({ peer, read, resync }, approvalId, choice, pattern),
+      ...askControl(call),
       async context(): Promise<ContextView | undefined> {
         const profileId = session.snapshot?.profile.id;
         const state = profileId === undefined ? null : await peer.getContextState(profileId);

@@ -304,6 +304,25 @@ export function createRuntimeAdapter(
         if (activity.intent !== null && activity.intent.text !== (known?.intent ?? "")) {
           emit({ type: "run.intent", text: activity.intent.text });
         }
+        const waitingAsks = new Set(activity.asks.map((ask) => ask.askId));
+        for (const ask of activity.asks) {
+          if (entities.asks[ask.askId] !== undefined) continue;
+          emit({
+            type: "ask.requested",
+            askId: ask.askId,
+            callId: ask.callId,
+            mode: ask.mode,
+            question: ask.question,
+            options: ask.options,
+            recommended: ask.recommended,
+            deadline: ask.deadline,
+          });
+        }
+        for (const ask of Object.values(entities.asks)) {
+          if (ask.sessionId === sessionId && ask.status === "pending" && !waitingAsks.has(ask.id)) {
+            emit({ type: "ask.resolved", askId: ask.id });
+          }
+        }
         for (const tool of activity.tools) {
           const timing = entities.toolTimings[tool.callId];
           if (timing === undefined) {

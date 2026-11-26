@@ -1,4 +1,4 @@
-import type { ApprovalDetail, Entities, TodoPhase, ToolOutcome } from "./entities.ts";
+import type { ApprovalDetail, AskEntity, Entities, TodoPhase, ToolOutcome } from "./entities.ts";
 
 /**
  * What the runtime projection reports, already addressed by stable IDs. `seq` is per session and
@@ -65,6 +65,17 @@ export type UiEvent =
       readonly approvalId: string;
       readonly approved: boolean;
     })
+  | (Base & {
+      readonly type: "ask.requested";
+      readonly askId: string;
+      readonly callId: string;
+      readonly mode: AskEntity["mode"];
+      readonly question: string;
+      readonly options: AskEntity["options"];
+      readonly recommended: readonly string[];
+      readonly deadline: number | null;
+    })
+  | (Base & { readonly type: "ask.resolved"; readonly askId: string })
   | (Base & {
       readonly type: "message.failed";
       readonly messageId: string;
@@ -262,6 +273,26 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
       case "approval.resolved": {
         const approval = edit("approvals", event.approvalId);
         if (approval !== undefined) approval.status = event.approved ? "approved" : "denied";
+        break;
+      }
+      case "ask.requested":
+        if (tables.asks[event.askId] === undefined) {
+          add("asks", {
+            id: event.askId,
+            sessionId: event.sessionId,
+            callId: event.callId,
+            mode: event.mode,
+            question: event.question,
+            options: event.options,
+            recommended: event.recommended,
+            deadline: event.deadline,
+            status: "pending",
+          });
+        }
+        break;
+      case "ask.resolved": {
+        const ask = edit("asks", event.askId);
+        if (ask !== undefined) ask.status = "resolved";
         break;
       }
       case "run.started":

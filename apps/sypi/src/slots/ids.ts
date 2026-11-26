@@ -7,6 +7,7 @@ export const FIXED_SLOTS = [
   "message.assistant",
   "message.thinking",
   "approval",
+  "ask",
   "composer",
   "composer.attachments",
   "composer.attachments.har",

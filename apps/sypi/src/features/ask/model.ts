@@ -1,0 +1,173 @@
+import type { SypiConfig } from "../../config/schema.ts";
+import type { ControlResult, RuntimeControl } from "../../runtime/control.ts";
+import type { AskEntity } from "../../state/entities.ts";
+import type { ClientState, ClientStore } from "../../state/client-store.ts";
+import { createStore, type Store } from "../../state/store.ts";
+
+/** What the card draws: the oldest question still waiting in the active session, and how many follow it. */
+export interface AskQueue {
+  readonly current: AskEntity | undefined;
+  readonly queued: number;
+}
+
+const NONE: AskQueue = { current: undefined, queued: 0 };
+
+export function selectAskQueue(state: ClientState): AskQueue {
+  const sessionId = state.activeSessionId;
+  if (sessionId === undefined) return NONE;
+  let current: AskEntity | undefined;
+  let queued = 0;
+  // Entities keep insertion order, which is the order the model asked in.
+  for (const ask of Object.values(state.entities.asks)) {
+    if (ask.sessionId !== sessionId || ask.status !== "pending") continue;
+    if (current === undefined) current = ask;
+    else queued += 1;
+  }
+  return current === undefined ? NONE : { current, queued };
+}
+
+export const sameQueue = (a: AskQueue, b: AskQueue): boolean =>
+  a.current === b.current && a.queued === b.queued;
+
+/** The person's work on the question on screen: what is ticked, what is typed, what is in flight. */
+export interface AskUi {
+  /** The question this state belongs to; a different one resets it. */
+  readonly askId: string | undefined;
+  /** The highlighted option. */
+  readonly cursor: number;
+  /** Indexes of the ticked options, ascending. */
+  readonly chosen: readonly number[];
+  readonly text: string;
+  readonly sending: boolean;
+  readonly failure: string | undefined;
+}
+
+const BLANK: AskUi = {
+  askId: undefined,
+  cursor: 0,
+  chosen: [],
+  text: "",
+  sending: false,
+  failure: undefined,
+};
+
+/** The options the model recommends start ticked, and the first of them is highlighted. */
+export function initialUi(ask: AskEntity): AskUi {
+  const chosen = ask.options.flatMap((option, index) =>
+    ask.recommended.includes(option.label) ? [index] : [],
+  );
+  return { ...BLANK, askId: ask.id, cursor: chosen[0] ?? 0, chosen };
+}
+
+export interface Asks {
+  readonly ui: Store<AskUi>;
+  /** Stops following the transcript. */
+  dispose(): void;
+  /** Moves the highlight; a single choice chooses what it lands on, like a radio group. */
+  move(delta: number): void;
+  /** Ticks (a multiple choice) or chooses (a single choice) option `index`; out of range does nothing. */
+  pick(index: number): void;
+  /** Ticks or chooses the highlighted option. */
+  pickCursor(): void;
+  setText(text: string): void;
+  /** Sends the answer; refused, with the reason, when nothing is chosen or typed. */
+  submit(): Promise<ControlResult>;
+  /** Tells the agent the person chose not to answer. */
+  skip(): Promise<ControlResult>;
+}
+
+export function createAsks(deps: {
+  readonly client: ClientStore;
+  readonly control: RuntimeControl;
+  readonly config: Store<SypiConfig>;
+}): Asks {
+  const { client, control, config } = deps;
+  const ui = createStore<AskUi>(BLANK);
+  const current = (): AskEntity | undefined => selectAskQueue(client.get()).current;
+
+  // A new question starts from its recommendation; none waiting clears the work.
+  const sync = (): void => {
+    const ask = current();
+    if (ask?.id === ui.get().askId) return;
+    ui.set(ask === undefined ? BLANK : initialUi(ask));
+  };
+  const stop = client.subscribe(sync);
+  sync();
+
+  const pick = (index: number): void => {
+    const ask = current();
+    if (ask === undefined || ask.mode === "text" || index < 0 || index >= ask.options.length)
+      return;
+    ui.set((state) => {
+      const ticked = state.chosen.includes(index);
+      const chosen =
+        ask.mode === "single"
+          ? [index]
+          : (ticked
+              ? state.chosen.filter((at) => at !== index)
+              : [...state.chosen, index]
+            ).toSorted((a, b) => a - b);
+      return { ...state, cursor: index, chosen, failure: undefined };
+    });
+  };
+
+  async function answer(
+    ask: AskEntity,
+    payload: { readonly selected: readonly string[]; readonly text: string } | null,
+  ): Promise<ControlResult> {
+    if (control.answerAsk === undefined)
+      return { ok: false, reason: "the runtime cannot take answers" };
+    if (ui.get().sending) return { ok: false, reason: "an answer is being sent" };
+    ui.set((state) => ({ ...state, sending: true, failure: undefined }));
+    const result = await control.answerAsk(ask.id, payload);
+    // The question leaving the transcript is what closes the card; a refusal keeps it with its reason.
+    ui.set((state) =>
+      state.askId === ask.id
+        ? { ...state, sending: false, failure: result.ok ? undefined : result.reason }
+        : state,
+    );
+    return result;
+  }
+
+  return {
+    ui,
+    dispose: stop,
+    pick,
+    pickCursor: () => pick(ui.get().cursor),
+    move(delta) {
+      const ask = current();
+      if (ask === undefined || ask.options.length === 0) return;
+      const count = ask.options.length;
+      const next = (((ui.get().cursor + delta) % count) + count) % count;
+      if (ask.mode === "single") pick(next);
+      else ui.set((state) => ({ ...state, cursor: next }));
+    },
+    setText: (text) => ui.set((state) => ({ ...state, text, failure: undefined })),
+    submit() {
+      const ask = current();
+      if (ask === undefined)
+        return Promise.resolve({ ok: false, reason: "no question is waiting" });
+      const { chosen, text } = ui.get();
+      const words = text.trim();
+      const selected = ask.mode === "text" ? [] : chosen.map((at) => ask.options[at]?.label ?? "");
+      if (selected.length === 0 && words === "") {
+        const reason = config.get().ask.needAnswer;
+        ui.set((state) => ({ ...state, failure: reason }));
+        return Promise.resolve({ ok: false, reason });
+      }
+      return answer(ask, { selected, text: words });
+    },
+    skip() {
+      const ask = current();
+      if (ask === undefined)
+        return Promise.resolve({ ok: false, reason: "no question is waiting" });
+      return answer(ask, null);
+    },
+  };
+}
+
+/** Minutes and seconds left until `deadline`, e.g. `1:05`; `0:00` once it has passed. */
+export function timeLeft(deadline: number, now: number): string {
+  const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}

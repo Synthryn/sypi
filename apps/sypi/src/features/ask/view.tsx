@@ -1,0 +1,251 @@
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { TextArea, type DirectHandle } from "sytui";
+import type { ActionRegistry } from "../../actions/registry.ts";
+import type { AskEntity } from "../../state/entities.ts";
+import type { ClientStore } from "../../state/client-store.ts";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { KeyHints } from "../key-hints.tsx";
+import { fill } from "../session-commands/model.ts";
+import { sameQueue, selectAskQueue, timeLeft, type Asks } from "./model.ts";
+
+interface KeyEvent {
+  readonly key: string;
+  readonly modifiers: readonly string[];
+  preventDefault(): void;
+  stopPropagation(): void;
+}
+
+const BUTTONS = {
+  primary: "px-3 bg-accent text-on-accent font-semibold",
+  secondary: "px-3 bg-raised text-ink",
+} as const;
+
+/** The seconds clock of a countdown: re-reads the time every second while `active`. */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return undefined;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [active]);
+  return now;
+}
+
+/** A chip: small proportional label on a soft background. */
+function Chip({ tone, children }: { readonly tone: string; readonly children: ReactNode }) {
+  const { theme } = useEnvironment();
+  return (
+    <span className={`px-1 ${tone} ${theme.radius.control} ${theme.typography.chrome}`}>
+      {children}
+    </span>
+  );
+}
+
+/**
+ * The question card above the composer: the oldest question the model asked and is waiting on,
+ * its options as radio or checkbox cards, a free-text field, and Submit and Skip.
+ */
+export function AskDock({
+  client,
+  asks,
+  actions,
+}: {
+  readonly client: ClientStore;
+  readonly asks: Asks;
+  readonly actions: ActionRegistry;
+}): ReactElement | null {
+  const { current, queued } = useStore(client, selectAskQueue, sameQueue);
+  return current === undefined ? null : (
+    <AskCard key={current.id} ask={current} queued={queued} asks={asks} actions={actions} />
+  );
+}
+
+function AskCard({
+  ask,
+  queued,
+  asks,
+  actions,
+}: {
+  readonly ask: AskEntity;
+  readonly queued: number;
+  readonly asks: Asks;
+  readonly actions: ActionRegistry;
+}): ReactElement {
+  const { theme, config } = useEnvironment();
+  const settings = config.ask;
+  const ui = useStore(asks.ui, (state) => state);
+  const text = ask.mode === "text";
+  const multiple = ask.mode === "multiple";
+  const keys = useRef<DirectHandle>(null);
+  const field = useRef<DirectHandle>(null);
+  const now = useNow(ask.deadline !== null && settings.showCountdown);
+  const { gap, padCard } = theme.spacing[config.density];
+
+  // The card takes the keys when it appears and hands them back to the composer when it goes.
+  useEffect(() => {
+    (text ? field : keys).current?.focus();
+    return () => {
+      if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
+    };
+  }, [actions, text]);
+  const refocus = (): void => (text ? field : keys).current?.focus();
+
+  const onKeyDown = (event: KeyEvent): void => {
+    if (event.modifiers.length > 0) return;
+    const handled = (run: () => void): void => {
+      event.preventDefault();
+      event.stopPropagation();
+      run();
+    };
+    if (event.key === "Escape") {
+      handled(() => void asks.skip());
+    } else if (event.key === "Enter") {
+      handled(() => void asks.submit());
+    } else if (event.key === "Tab" && !text) {
+      handled(() => field.current?.focus());
+    }
+  };
+  const onChoiceKey = (event: KeyEvent): void => {
+    if (event.modifiers.length > 0) return;
+    const digit = /^[1-9]$/u.test(event.key) ? Number(event.key) - 1 : undefined;
+    const run: (() => void) | undefined =
+      event.key === "ArrowDown"
+        ? () => asks.move(1)
+        : event.key === "ArrowUp"
+          ? () => asks.move(-1)
+          : event.key === " "
+            ? () => asks.pickCursor()
+            : digit === undefined
+              ? undefined
+              : () => asks.pick(digit);
+    if (run === undefined) return onKeyDown(event);
+    event.preventDefault();
+    event.stopPropagation();
+    run();
+  };
+  const onFieldKey = (event: KeyEvent): void => {
+    if (event.key === "Escape" && !text) {
+      event.preventDefault();
+      event.stopPropagation();
+      keys.current?.focus();
+      return;
+    }
+    if (event.key === "Tab" && !text) {
+      event.preventDefault();
+      event.stopPropagation();
+      keys.current?.focus();
+      return;
+    }
+    onKeyDown(event);
+  };
+
+  const hints = text
+    ? settings.hintsText
+    : multiple
+      ? settings.hintsMultiple
+      : settings.hintsSingle;
+  const press = (run: () => void) => () => {
+    run();
+    refocus();
+  };
+
+  return (
+    <div
+      className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${padCard} ${theme.typography.body}`}
+    >
+      <div className={`flex flex-row items-center ${gap} ${theme.typography.chrome}`}>
+        <span className="text-accent">{theme.icons.info}</span>
+        <span className={`${theme.typography.strong} text-accent flex-1`}>{settings.title}</span>
+        {queued > 0 && (
+          <Chip tone="bg-raised text-subtle">{fill(settings.queue, { count: queued })}</Chip>
+        )}
+        {ask.deadline !== null && settings.showCountdown && (
+          <Chip tone="bg-warning-soft text-warning">
+            {fill(settings.countdown, { time: timeLeft(ask.deadline, now) })}
+          </Chip>
+        )}
+      </div>
+      <span className={`${theme.typography.strong} text-ink break-words pb-1`}>{ask.question}</span>
+      {!text && (
+        <div className="flex flex-col pb-1">
+          {ask.options.map((option, index) => {
+            const chosen = ui.chosen.includes(index);
+            const marker = multiple
+              ? chosen
+                ? settings.checkOn
+                : settings.checkOff
+              : chosen
+                ? settings.radioOn
+                : settings.radioOff;
+            const ring = index === ui.cursor ? "bg-selected" : "bg-surface";
+            return (
+              <div
+                key={option.label}
+                className={`flex flex-row items-start ${gap} px-2 ${ring} ${theme.radius.control}`}
+                onClick={press(() => asks.pick(index))}
+              >
+                <span className={chosen ? "text-accent" : "text-subtle"}>{marker}</span>
+                <div className="flex flex-col flex-1 min-w-0">
+                  <div className={`flex flex-row items-center ${gap}`}>
+                    <span
+                      className={`${theme.typography.strong} ${chosen ? "text-accent" : "text-ink"}`}
+                    >
+                      {option.label}
+                    </span>
+                    {ask.recommended.includes(option.label) && (
+                      <Chip tone="bg-success-soft text-success">{settings.recommended}</Chip>
+                    )}
+                  </div>
+                  {settings.showDescriptions && option.description !== null && (
+                    <span className="text-subtle break-words">{option.description}</span>
+                  )}
+                </div>
+                {index < 9 && <span className="text-subtle">{String(index + 1)}</span>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div
+        className={`flex flex-col border border-border bg-raised px-2 ${theme.radius.control}`}
+        style={{ height: text ? "5rem" : "3rem" }}
+      >
+        <TextArea
+          ref={field}
+          className="h-full w-full text-ink"
+          placeholder={text ? settings.textPlaceholder : settings.otherPlaceholder}
+          value={ui.text}
+          onChange={(value) => asks.setText(value)}
+          onKeyDown={onFieldKey}
+        />
+      </div>
+      {settings.showKeys && <KeyHints hints={hints} />}
+      {ui.sending && <span className="text-subtle">{settings.sending}</span>}
+      {ui.failure !== undefined && (
+        <span className="text-danger">{`${settings.failed}: ${ui.failure}`}</span>
+      )}
+      <div className={`flex flex-row items-center justify-end ${gap}`}>
+        {!text && (
+          <div style={{ width: "1rem", height: "1rem" }}>
+            <TextArea ref={keys} className="h-full w-full text-ink" onKeyDown={onChoiceKey} />
+          </div>
+        )}
+        <div className="flex-1" />
+        <button
+          className={`${BUTTONS.secondary} ${theme.radius.control}`}
+          onClick={press(() => void asks.skip())}
+        >
+          {settings.skip}
+        </button>
+        <button
+          className={`${BUTTONS.primary} ${theme.radius.control}`}
+          onClick={press(() => void asks.submit())}
+        >
+          {settings.submit}
+        </button>
+      </div>
+    </div>
+  );
+}

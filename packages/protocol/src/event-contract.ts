@@ -38,9 +38,42 @@ export interface TodoPhase {
 }
 export type ToolOutcome = "completed" | "failed" | "denied" | "stopped";
 
+export const ASK_MODES = ["single", "multiple", "text"] as const;
+export type AskMode = (typeof ASK_MODES)[number];
+export const ASK_OUTCOMES = ["answered", "skipped", "timed-out", "cancelled"] as const;
+export type AskOutcome = (typeof ASK_OUTCOMES)[number];
+export interface AskOption {
+  readonly label: string;
+  readonly description: string | null;
+}
+const MAX_ASK_OPTIONS = 16;
+
 /** Observational run activity: it never changes the replay projection, only the cursor. */
 export type ActivityEvent =
   | { readonly kind: "todo.updated"; readonly phases: readonly TodoPhase[] }
+  | {
+      readonly kind: "ask.requested";
+      readonly clientId: string;
+      readonly submissionId: string;
+      readonly callId: string;
+      /** Names this question in `client.ask.answer`; unique per question. */
+      readonly askId: string;
+      readonly mode: AskMode;
+      readonly question: string;
+      readonly options: readonly AskOption[];
+      /** Labels of the options the model recommends; also what a timeout answers. */
+      readonly recommended: readonly string[];
+      /** Epoch milliseconds when the question answers itself, or null when it waits for ever. */
+      readonly deadline: number | null;
+    }
+  | {
+      readonly kind: "ask.resolved";
+      readonly clientId: string;
+      readonly submissionId: string;
+      readonly callId: string;
+      readonly askId: string;
+      readonly outcome: AskOutcome;
+    }
   | {
       readonly kind: "run.intent";
       readonly clientId: string;
@@ -381,6 +414,21 @@ export function parseTodoPhases(value: ControlValue | undefined): readonly TodoP
   return todoPhases(value);
 }
 
+function askOptions(value: ControlValue | undefined): readonly AskOption[] | undefined {
+  const raw = arrayValues(value);
+  if (!raw || raw.length > MAX_ASK_OPTIONS) return undefined;
+  const options: AskOption[] = [];
+  for (const entry of raw) {
+    const option = asObject(entry);
+    if (!option || !exactKeys(option, ["label", "description"])) return undefined;
+    const label = activityText(option["label"]);
+    const description = option["description"] === null ? null : activityText(option["description"]);
+    if (!label || description === undefined) return undefined;
+    options.push({ label, description });
+  }
+  return options;
+}
+
 function activityEvent(
   kind: ControlValue | undefined,
   fields: ControlObject,
@@ -410,6 +458,45 @@ function activityEvent(
       ? { kind, clientId, submissionId, callId, tool, startedAt, timeoutMs }
       : undefined;
   }
+  if (
+    kind === "ask.requested" &&
+    exactKeys(fields, [...ids, "askId", "mode", "question", "options", "recommended", "deadline"])
+  ) {
+    const askId = text(fields["askId"]);
+    const mode = oneOf(fields["mode"], ASK_MODES);
+    const question = activityText(fields["question"]);
+    const options = askOptions(fields["options"]);
+    const recommended = arrayValues(fields["recommended"]);
+    const deadline = fields["deadline"] === null ? null : millis(fields["deadline"]);
+    if (
+      !askId ||
+      !mode ||
+      !question ||
+      !options ||
+      !recommended ||
+      recommended.length > MAX_ASK_OPTIONS ||
+      !recommended.every((label) => typeof label === "string" && activityText(label)) ||
+      deadline === undefined
+    )
+      return undefined;
+    return {
+      kind,
+      clientId,
+      submissionId,
+      callId,
+      askId,
+      mode,
+      question,
+      options,
+      recommended: recommended as readonly string[],
+      deadline,
+    };
+  }
+  if (kind === "ask.resolved" && exactKeys(fields, [...ids, "askId", "outcome"])) {
+    const askId = text(fields["askId"]);
+    const outcome = oneOf(fields["outcome"], ASK_OUTCOMES);
+    return askId && outcome ? { kind, clientId, submissionId, callId, askId, outcome } : undefined;
+  }
   if (kind === "tool.elapsed" && exactKeys(fields, [...ids, "elapsedMs"])) {
     const elapsedMs = millis(fields["elapsedMs"]);
     return elapsedMs === undefined
@@ -430,6 +517,8 @@ function activityEvent(
 export function isActivity(event: LifecycleEvent): event is ActivityEvent {
   return (
     event.kind === "todo.updated" ||
+    event.kind === "ask.requested" ||
+    event.kind === "ask.resolved" ||
     event.kind === "run.intent" ||
     event.kind === "tool.started" ||
     event.kind === "tool.elapsed" ||
@@ -441,7 +530,7 @@ function lifecycleEvent(value: ControlValue | undefined): LifecycleEvent | undef
   const fields = asObject(value);
   if (!fields) return undefined;
   const kind = fields["kind"];
-  if (typeof kind === "string" && /^(?:todo|run|tool)\./u.test(kind))
+  if (typeof kind === "string" && /^(?:todo|run|tool|ask)\./u.test(kind))
     return activityEvent(kind, fields);
   const clientId = text(fields["clientId"]) ?? "";
   if (kind !== "stream.completed" && kind !== "runtime.quiescence" && !clientId) return undefined;

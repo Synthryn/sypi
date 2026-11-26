@@ -19,6 +19,7 @@ import {
   labelTitle,
 } from "./domains/labels.ts";
 import { APPROVALS_SETTINGS } from "./domains/approvals.ts";
+import { ASK_SETTINGS } from "./domains/ask.ts";
 import { INTENT_SETTINGS } from "./domains/intent.ts";
 import { SESSION_SETTINGS } from "./domains/session.ts";
 import { SUBAGENTS_SETTINGS } from "./domains/subagents.ts";
@@ -239,6 +240,7 @@ export const SETTINGS = createRegistry([
   ...SEARCH_SETTINGS,
   ...SETTINGS_UI_SETTINGS,
   ...APPROVALS_SETTINGS,
+  ...ASK_SETTINGS,
   ...SUBSCRIPTION_SETTINGS,
   ...QUEUE_SETTINGS,
   ...QUIT_SETTINGS,

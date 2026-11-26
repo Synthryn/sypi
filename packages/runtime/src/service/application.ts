@@ -71,6 +71,7 @@ import {
 } from "../permissions/grants.ts";
 import { captureSelectedMcpTools, type SelectedMcpTool } from "../agent/file-turn-core.ts";
 import { configureRunTools, RunTools, runToolsFor } from "../agent/run-tools.ts";
+import type { AskAnswer } from "../tools/ask.ts";
 import { Redactor } from "../redaction/redactor.ts";
 import { TodoStore, todoSessionKey } from "../tools/todo.ts";
 import { createPluginRuntime } from "../plugins/runtime.ts";
@@ -2107,14 +2108,12 @@ export async function startPrivateRuntimeApplication(
   } catch (error) {
     throw new Error("could not open the private runtime journal", { cause: error });
   }
-  configureRunTools(
-    journal,
-    new RunTools({
-      todos: new TodoStore(join(stateDirectory, "todos")),
-      redactor,
-      ...(options.toolHeartbeatMs === undefined ? {} : { heartbeatMs: options.toolHeartbeatMs }),
-    }),
-  );
+  const runTools = new RunTools({
+    todos: new TodoStore(join(stateDirectory, "todos")),
+    redactor,
+    ...(options.toolHeartbeatMs === undefined ? {} : { heartbeatMs: options.toolHeartbeatMs }),
+  });
+  configureRunTools(journal, runTools);
   const assistantText = new Map<string, string>();
   const userText = new Map<string, string>();
   const toolResults = new Map<string, PrivateRuntimeSnapshot["transcript"]>();
@@ -5284,6 +5283,7 @@ export async function startPrivateRuntimeApplication(
       "client.context.compact.request",
       "client.side.ask",
       "client.side.cancel",
+      "client.ask.answer",
       "client.profile.authReferences.follow",
       "client.profile.authReferences.freeze",
       "client.profile.authReferences.detach",
@@ -5455,6 +5455,26 @@ export async function startPrivateRuntimeApplication(
       const pending = sideAsks.get(params["askId"]);
       pending?.abort();
       return response(call, { cancelled: pending !== undefined });
+    }
+    if (call.method === "client.ask.answer") {
+      const params = objectParams(call.params, ["askId", "answer"]);
+      const answer = params?.["answer"];
+      const shape =
+        isRecord(answer) &&
+        exactKeys(answer, ["selected", "text"]) &&
+        typeof answer["text"] === "string" &&
+        Array.isArray(answer["selected"]) &&
+        answer["selected"].every((label) => typeof label === "string");
+      if (!params || !identifier(params["askId"]) || (answer !== null && !shape))
+        return rpcError(call, -32602, "invalid answer");
+      const verdict = runTools.asks.answer(
+        params["askId"],
+        answer === null ? null : (answer as unknown as AskAnswer),
+      );
+      if (verdict === "invalid") return rpcError(call, -32602, "invalid answer");
+      return verdict === "accepted"
+        ? response(call, { status: "ok" })
+        : rpcError(call, -32008, "that question is no longer waiting");
     }
     if (call.method === "client.context.consent.decide") {
       const params = objectParams(call.params, ["target", "choice"]);
@@ -6636,7 +6656,7 @@ export async function startPrivateRuntimeApplication(
           const params = objectParamsWithOptional(
             call.params,
             ["resumeJitterSeconds", "redaction"],
-            ["childFallbacks", "unstatedBackoffSeconds", "editFormats"],
+            ["childFallbacks", "unstatedBackoffSeconds", "editFormats", "ask"],
           );
           const backoff = params?.["unstatedBackoffSeconds"];
           const rules = params?.["redaction"];
@@ -6653,6 +6673,18 @@ export async function startPrivateRuntimeApplication(
           } catch {
             return rpcError(call, -32602, "invalid edit formats");
           }
+          const ask = params?.["ask"];
+          if (
+            ask !== undefined &&
+            (!isRecord(ask) ||
+              !exactKeys(ask, ["enabled", "timeoutSeconds"]) ||
+              typeof ask["enabled"] !== "boolean" ||
+              typeof ask["timeoutSeconds"] !== "number" ||
+              !Number.isInteger(ask["timeoutSeconds"]) ||
+              ask["timeoutSeconds"] < 0 ||
+              ask["timeoutSeconds"] > 3600)
+          )
+            return rpcError(call, -32602, "invalid ask settings");
           if (
             !isRecord(rules) ||
             !exactKeys(rules, ["transcript", "log", "patterns"]) ||
@@ -6675,6 +6707,11 @@ export async function startPrivateRuntimeApplication(
           accounts.pause.setJitter(seconds * 1000);
           childFallbacks = fallbacks;
           editFormats = formats;
+          if (isRecord(ask))
+            runTools.asks.configure({
+              enabled: ask["enabled"] as boolean,
+              timeoutSeconds: ask["timeoutSeconds"] as number,
+            });
           redactor.configure({
             surfaces: { transcript: rules["transcript"], log: rules["log"] },
             patterns: rules["patterns"] as string[],

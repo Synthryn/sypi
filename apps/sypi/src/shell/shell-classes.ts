@@ -10,12 +10,13 @@ export const cappedClass = (min: number, max: number): string =>
 export const sidebarClass = (width: number): string =>
   `flex flex-col shrink-0 min-h-0 overflow-y-auto border-border bg-surface w-[${width}ch]`;
 
-/** Every class string the shell derives from `layout`. */
-export function layoutClasses(layout: SypiConfig["layout"]): string[] {
+/** Every class string the shell derives from `layout` and the question card's height. */
+export function layoutClasses(layout: SypiConfig["layout"], askMaxRows: number): string[] {
   return [
     transcriptClass(layout.minTranscriptRows),
     cappedClass(1, layout.todoMaxRows),
     cappedClass(1, layout.dockMaxRows),
+    cappedClass(1, askMaxRows),
     cappedClass(layout.dockMinRows, layout.dockMaxRows),
     sidebarClass(layout.leftSidebarWidth),
     sidebarClass(layout.rightSidebarWidth),

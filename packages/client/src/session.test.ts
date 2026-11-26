@@ -215,6 +215,7 @@ it("client projection folds todos, intent and tool timing from activity events",
         outcome: null,
       },
     ],
+    asks: [],
   });
   // Re-delivered frames are not folded twice.
   const count = seen.length;
@@ -224,6 +225,63 @@ it("client projection folds todos, intent and tool timing from activity events",
     eventFrame("5", { kind: "tool.finished", ...ids, elapsedMs: 2600, outcome: "completed" }),
   ]);
   expect(session.activity.tools[0]).toMatchObject({ elapsedMs: 2600, outcome: "completed" });
+});
+
+it("client projection keeps a question until it is resolved", () => {
+  const session = createClientSession(
+    () => undefined,
+    () => undefined,
+  );
+  const base = snapshotFrame();
+  session.replaceSnapshot(base, runtimeSnapshot(base, "Work", "answer"));
+  const ids = { clientId: "client-1", submissionId: "s-1", callId: "call-1", askId: "ask-1" };
+  session.receiveEventFrames([
+    eventFrame("1", {
+      kind: "ask.requested",
+      ...ids,
+      mode: "multiple",
+      question: "Which checks?",
+      options: [
+        { label: "unit", description: "fast" },
+        { label: "e2e", description: null },
+      ],
+      recommended: ["unit"],
+      deadline: null,
+    }),
+  ]);
+  expect(session.activity.asks).toEqual([
+    {
+      askId: "ask-1",
+      callId: "call-1",
+      mode: "multiple",
+      question: "Which checks?",
+      options: [
+        { label: "unit", description: "fast" },
+        { label: "e2e", description: null },
+      ],
+      recommended: ["unit"],
+      deadline: null,
+    },
+  ]);
+  session.receiveEventFrames([
+    eventFrame("2", { kind: "ask.resolved", ...ids, outcome: "skipped" }),
+  ]);
+  expect(session.activity.asks).toEqual([]);
+  // A malformed question (an unknown mode) is refused, not folded.
+  const refused = session.receiveEventFrames([
+    eventFrame("3", {
+      kind: "ask.requested",
+      ...ids,
+      askId: "ask-2",
+      mode: "dial",
+      question: "?",
+      options: [],
+      recommended: [],
+      deadline: null,
+    }),
+  ]);
+  expect(refused.status).not.toBe("applied");
+  expect(session.activity.asks).toEqual([]);
 });
 
 it("a client that attaches mid-run starts from the snapshot's todos and later events replace them", () => {
