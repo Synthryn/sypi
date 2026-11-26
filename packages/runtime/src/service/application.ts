@@ -37,7 +37,11 @@ import {
 import { parseProviderAuthRequest } from "../../../protocol/src/provider-auth-contract.ts";
 import { isPluginSlotSelections } from "../../../protocol/src/plugin-customization-contract.ts";
 import { isPluginExecutionOrder, resolvePluginExecutionOrder } from "../profiles/plugin-order.ts";
-import { workspaceProfileSelection } from "../profiles/workspace-selection.ts";
+import {
+  workspaceModelSelection,
+  workspaceProfileSelection,
+} from "../profiles/workspace-selection.ts";
+import { describeRejection, describeTransportFailure } from "./provider-failure.ts";
 import { createContextControl } from "./context-control.ts";
 import { askSide } from "./side-question.ts";
 import { modelContextLimits, type ModelContextLimits } from "../context/capacity.ts";
@@ -1469,6 +1473,10 @@ const STATUS_MESSAGES: Readonly<Record<string, string>> = {
     "The model asked for tools in a way the runtime could not run, so nothing ran.",
 };
 
+/** The provider's own short reason, when one was recorded, follows the standing explanation. */
+const withReason = (message: string, detail: string | undefined): string =>
+  detail === undefined ? message : `${message}\nReason: ${detail}`;
+
 function assistantDisplayKey(scope: ConversationScope): string {
   return JSON.stringify([
     scope.identity.runtimeId,
@@ -1518,12 +1526,15 @@ function visibleTranscriptEntries(
               0,
               MAX_HISTORY_TEXT,
             ) ??
-            (view.failure === undefined ? undefined : FAILURE_MESSAGES[view.failure]) ??
-            (view.effectStatus === "outcome-unknown"
-              ? "Operation outcome unknown. No automatic replay was attempted."
-              : view.status === "provider-failed"
-                ? "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying."
-                : (STATUS_MESSAGES[view.status] ?? view.status))),
+            withReason(
+              (view.failure === undefined ? undefined : FAILURE_MESSAGES[view.failure]) ??
+                (view.effectStatus === "outcome-unknown"
+                  ? "Operation outcome unknown. No automatic replay was attempted."
+                  : view.status === "provider-failed"
+                    ? "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying."
+                    : (STATUS_MESSAGES[view.status] ?? view.status)),
+              view.detail,
+            )),
     },
   }));
   for (const submission of recovery?.submissions ?? []) {
@@ -1897,6 +1908,7 @@ async function storeView(
   currentJournal: Journal,
   viewStore: SessionViewStore,
   failure?: SessionViewFailure,
+  detail?: string,
 ): Promise<boolean> {
   const { scope } = admitted.admission;
   const journalEntry = await currentJournal.readSubmission(scope);
@@ -1912,6 +1924,7 @@ async function storeView(
       status: savedStatus,
       ...(text === undefined ? {} : { text }),
       ...(failure === undefined || savedStatus !== "provider-failed" ? {} : { failure }),
+      ...(detail === undefined || savedStatus !== "provider-failed" ? {} : { detail }),
       journal: journalEntry,
     }) === "saved"
   );
@@ -2025,6 +2038,7 @@ export async function startPrivateRuntimeApplication(
     }
   };
   const profileSelection = workspaceProfileSelection(stateDirectory, workspaceDirectory);
+  const modelSelection = workspaceModelSelection(stateDirectory, workspaceDirectory);
   const rememberedProfileId = profileSelection.read();
   let onboarding: PrivateRuntimeSnapshot["onboarding"] =
     profileCatalog.listProfiles().length === 0 ? "first-run" : undefined;
@@ -2901,6 +2915,69 @@ export async function startPrivateRuntimeApplication(
       throw new SavedPluginReconciliationError(error);
     } finally {
       publishSavedChange();
+    }
+  };
+  /** Applies a provider binding (and its controls) to the connection's draft of the profile. */
+  const applyBinding = (
+    connectionId: string,
+    profileId: string,
+    credentialReference: string,
+    modelReference: string,
+    binding: PrivateRuntimeProvider,
+    controls: ModelControls,
+  ): boolean => {
+    const draft = profileCatalog.getDraft(connectionId, profileId);
+    if (!draft) return false;
+    const authReferences = draft.sections.authReferences ?? {};
+    profileCatalog.updateDraft(connectionId, profileId, {
+      ...draft.sections,
+      authReferences: {
+        ...authReferences,
+        local: {
+          ...authReferences.local,
+          credentialReference,
+          modelReference,
+          providerChoice: { kind: "core", bindingId: providerBindingIdentity(binding) },
+          modelControls: Object.keys(controls).length ? JSON.stringify(controls) : REMOVE,
+        },
+      },
+    });
+    return true;
+  };
+  /** A model chosen for the session before a restart is the draft's choice again once reopened. */
+  const restoreSessionModel = (connectionId: string, profileId: string): void => {
+    const remembered = modelSelection.read(profileId);
+    const local = profileCatalog.getDraft(connectionId, profileId)?.sections.authReferences?.local;
+    if (
+      !remembered ||
+      (local?.["credentialReference"] === remembered.credentialReference &&
+        local["modelReference"] === remembered.modelReference)
+    )
+      return;
+    const binding = providerBindingForReferences(
+      remembered.credentialReference,
+      remembered.modelReference,
+      providers,
+    );
+    if (!binding) return;
+    try {
+      const controls = validateModelControls(
+        providerFamily(binding),
+        binding.selection.model,
+        remembered.modelControls === undefined ? {} : JSON.parse(remembered.modelControls),
+      );
+      withModelControls(binding, controls);
+      applyBinding(
+        connectionId,
+        profileId,
+        remembered.credentialReference,
+        remembered.modelReference,
+        binding,
+        controls,
+      );
+    } catch {
+      // A choice that no longer validates is dropped; the picker asks again.
+      modelSelection.forget(profileId);
     }
   };
   function sessionPluginEvent(
@@ -4753,7 +4830,8 @@ export async function startPrivateRuntimeApplication(
         execution: actualExecution,
         text: warningPrefix,
       });
-    const observed: { rejection?: SessionViewFailure } = {};
+    const observed: { rejection?: SessionViewFailure; detail?: string } = {};
+    const credentials = providers.map((item) => item.selection.apiKey);
     const peerOptions = {
       ...(options.pluginRoute ? { pluginDispatcher: options.pluginRoute.dispatcher } : {}),
       ...(mcpTools === undefined
@@ -4847,13 +4925,17 @@ export async function startPrivateRuntimeApplication(
           try {
             reply = await permitted(input, init);
           } catch (error) {
-            if (!activeTurn.controller.signal.aborted && connectionNeverMade(error))
-              observed.rejection = "provider-unreachable";
+            if (!activeTurn.controller.signal.aborted) {
+              observed.detail = describeTransportFailure(error, credentials);
+              if (connectionNeverMade(error)) observed.rejection = "provider-unreachable";
+            }
             throw error;
           }
           if (reply.status === 401 || reply.status === 403)
             observed.rejection = "provider-unauthorized";
           else if (reply.status === 429) observed.rejection = "provider-rate-limited";
+          if (reply.ok) delete observed.detail;
+          else observed.detail = await describeRejection(reply, credentials);
           return reply;
         }
       )(
@@ -5076,6 +5158,7 @@ export async function startPrivateRuntimeApplication(
       journal,
       views,
       observed.rejection,
+      observed.detail,
     );
     await refreshAssistantWindow(current);
     if (!saved) {
@@ -5859,10 +5942,12 @@ export async function startPrivateRuntimeApplication(
                       },
               });
             status = "saved";
+            modelSelection.forget(profileId);
             await persistedProfileChanged();
             skillSettingsGeneration++;
           } else if (call.method === "client.profile.discard") {
             profileCatalog.discardDraft(connectionId, profileId);
+            modelSelection.forget(profileId);
             status = "discarded";
             skillSettingsGeneration++;
           } else if (patch) {
@@ -7579,6 +7664,7 @@ export async function startPrivateRuntimeApplication(
           if (entry?.status !== "available")
             return rpcError(call, -32004, "profile is unavailable");
           profileCatalog.openDraft(connectionId, profileId);
+          restoreSessionModel(connectionId, profileId);
           return response(
             call,
             resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
@@ -7622,21 +7708,22 @@ export async function startPrivateRuntimeApplication(
           if (profileCatalog.loadProfile(profileId)?.status !== "available")
             return rpcError(call, -32004, "profile is unavailable");
           profileCatalog.openDraft(connectionId, profileId);
-          const draft = profileCatalog.getDraft(connectionId, profileId);
-          if (!draft) return rpcError(call, -32004, "profile draft is unavailable");
-          const authReferences = draft.sections.authReferences ?? {};
-          profileCatalog.updateDraft(connectionId, profileId, {
-            ...draft.sections,
-            authReferences: {
-              ...authReferences,
-              local: {
-                ...authReferences.local,
-                credentialReference: params["credentialReference"],
-                modelReference: params["modelReference"],
-                providerChoice: { kind: "core", bindingId: providerBindingIdentity(binding) },
-                modelControls: Object.keys(controls).length ? JSON.stringify(controls) : REMOVE,
-              },
-            },
+          if (
+            !applyBinding(
+              connectionId,
+              profileId,
+              params["credentialReference"],
+              params["modelReference"],
+              binding,
+              controls,
+            )
+          )
+            return rpcError(call, -32004, "profile draft is unavailable");
+          modelSelection.remember({
+            profileId,
+            credentialReference: params["credentialReference"],
+            modelReference: params["modelReference"],
+            ...(Object.keys(controls).length ? { modelControls: JSON.stringify(controls) } : {}),
           });
           return response(
             call,
@@ -8327,6 +8414,7 @@ export async function startPrivateRuntimeApplication(
           const profileId = params["profileId"];
           const discarded = profileCatalog.discardDraft(connectionId, profileId);
           if (discarded) {
+            modelSelection.forget(profileId);
             profileCatalog.openDraft(connectionId, profileId);
             skillSettingsGeneration++;
           }
@@ -8344,6 +8432,7 @@ export async function startPrivateRuntimeApplication(
             params["profileId"],
           );
           if (result.status === "saved") {
+            modelSelection.forget(params["profileId"]);
             await persistedProfileChanged();
             skillSettingsGeneration++;
           }

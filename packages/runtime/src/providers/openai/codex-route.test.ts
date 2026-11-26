@@ -435,3 +435,84 @@ describe("codex subscription: streaming", () => {
     expect(await pending).toMatchObject({ error: { kind: "cancelled" } });
   });
 });
+
+const message = { id: "m-1", type: "message", role: "assistant", content: [] };
+const replyStream = () =>
+  sse([
+    [
+      "response.output_item.added",
+      { type: "response.output_item.added", response_id: "resp-2", output_index: 0, item: message },
+    ],
+    [
+      "response.output_text.delta",
+      {
+        type: "response.output_text.delta",
+        response_id: "resp-2",
+        item_id: "m-1",
+        output_index: 0,
+        content_index: 0,
+        delta: "ok",
+      },
+    ],
+    [
+      "response.output_item.done",
+      {
+        type: "response.output_item.done",
+        response_id: "resp-2",
+        output_index: 0,
+        item: { ...message, content: [{ type: "output_text", text: "ok" }] },
+      },
+    ],
+    [
+      "response.completed",
+      {
+        type: "response.completed",
+        response_id: "resp-2",
+        response: {
+          id: "resp-2",
+          status: "completed",
+          output: [
+            {
+              id: "m-1",
+              type: "message",
+              role: "assistant",
+              content: [{ type: "output_text", text: "ok" }],
+            },
+          ],
+          usage: { input_tokens: 4, output_tokens: 1 },
+        },
+      },
+    ],
+  ]).body;
+
+describe("codex subscription: live backend wire shape", () => {
+  it("accepts the stream the plan endpoint sends without a content type", async () => {
+    // The live backend answers 200 with the event stream and no content-type header at all.
+    const box = routeFixture(() => new Response(replyStream(), { status: 200 }));
+    signedIn(box.accounts);
+    const provider = box.accounts.providers()[0];
+    if (provider?.kind !== "responses") throw new Error("expected a Responses provider");
+    const result = await requestResponses(
+      {
+        selection: provider.selection,
+        body: {
+          instructions: "You are a helpful assistant.",
+          input: [{ role: "user", content: [{ type: "input_text", text: "Reply with: ok" }] }],
+        },
+      },
+      provider.fetcher,
+    );
+    expect(result).toMatchObject({ status: "completed", text: "ok" });
+    const sent = box.seen[0];
+    expect(JSON.parse(sent?.body ?? "{}")).toEqual({
+      model: provider.selection.model,
+      instructions: "You are a helpful assistant.",
+      input: [{ role: "user", content: [{ type: "input_text", text: "Reply with: ok" }] }],
+      stream: true,
+      store: false,
+    });
+    expect(sent?.headers.get("accept")).toBe("text/event-stream");
+    expect(sent?.headers.get("openai-beta")).toBe("responses=experimental");
+    expect(sent?.headers.get("originator")).toBe(openaiSubscription.headers.originator);
+  });
+});

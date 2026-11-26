@@ -18,6 +18,7 @@ import type {
 } from "./journal-worker.ts";
 
 const SESSION_VIEW_LIMIT = 4 * 1_048_576;
+const MAX_FAILURE_DETAIL = 400;
 const SEQUENCE_PATTERN = /^(?:0|[1-9]\d{0,127})$/u;
 const STATUSES = new Set([
   "completed",
@@ -64,6 +65,8 @@ export interface SessionViewInput {
   readonly text?: string;
   /** Allowlisted cause of a `provider-failed` view; never provider text. */
   readonly failure?: SessionViewFailure;
+  /** Short, redacted provider status/code/message of a `provider-failed` view. */
+  readonly detail?: string;
   readonly journal: JournalSubmission;
 }
 
@@ -258,6 +261,14 @@ function makeSavedView(input: SessionViewInput): SavedSessionView {
     (input.status !== "provider-failed" || !FAILURES.has(input.failure))
   )
     throw new TypeError("saved session view failure is invalid");
+  if (
+    input.detail !== undefined &&
+    (input.status !== "provider-failed" ||
+      typeof input.detail !== "string" ||
+      input.detail.length === 0 ||
+      input.detail.length > MAX_FAILURE_DETAIL)
+  )
+    throw new TypeError("saved session view failure detail is invalid");
   const submission = input.journal;
   if (
     sessionKey(submission.scope.identity) !== sessionKey(input.identity) ||
@@ -314,6 +325,7 @@ function makeSavedView(input: SessionViewInput): SavedSessionView {
     status: input.status,
     ...(input.text === undefined ? {} : { text: input.text }),
     ...(input.failure === undefined ? {} : { failure: input.failure }),
+    ...(input.detail === undefined ? {} : { detail: input.detail }),
     canonicalSequence: canonicalSequence(submission),
     effectStatus: submission.recovery,
     effects,
@@ -338,7 +350,7 @@ function validateSavedView(raw: unknown, path: string): SavedSessionView {
         "effectStatus",
         "effects",
       ],
-      ["text", "failure"],
+      ["text", "failure", "detail"],
     ) ||
     raw["kind"] !== "session-view" ||
     raw["schemaVersion"] !== 1 ||

@@ -648,6 +648,13 @@ export class ProviderAccounts {
                   redirect: "error",
                 });
           const protectedResponse = protectResponse(response, protectedValues);
+          // The plan endpoint streams events without naming the media type the request asked for.
+          if (
+            binding.provider === "openai-codex" &&
+            protectedResponse.ok &&
+            !protectedResponse.headers.has("content-type")
+          )
+            protectedResponse.headers.set("content-type", "text/event-stream");
           if (credential.secret.type === "oauth")
             subscriptionUsage = readSubscriptionUsage(binding.provider, protectedResponse.headers);
           if (credential.secret.type === "oauth" || protectedResponse.status === 429)
@@ -665,8 +672,8 @@ export class ProviderAccounts {
             );
           if (protectedResponse.ok) this.pause.succeeded(binding.provider, binding.accountId);
           return protectedResponse;
-        } catch {
-          throw new Error("Provider transport failed (details withheld)");
+        } catch (error) {
+          throw transportFailure(error);
         }
       };
       const response = await send(captured);
@@ -699,6 +706,15 @@ export class ProviderAccounts {
       throw new Error("Provider kind conflicts with account provider");
     return { ...provider, subscriptionUsage: () => subscriptionUsage };
   }
+}
+
+/** Names why a send failed by error name and code only; the text may carry request details. */
+function transportFailure(error: unknown): Error {
+  const code = error instanceof Error && "code" in error ? error.code : undefined;
+  const why = [error instanceof Error ? error.name : "", code]
+    .filter((part): part is string => typeof part === "string" && /^\w{1,64}$/u.test(part))
+    .join(" ");
+  return new Error(`Provider transport failed${why === "" ? "" : ` (${why})`}`);
 }
 
 function requireModels(
