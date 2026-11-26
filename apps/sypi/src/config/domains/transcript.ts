@@ -126,3 +126,15 @@ export const transcriptCopyDetailsLabel = failedText(
   "Copy details button",
   "Button on a failed turn that copies the provider's reason.",
 );
+export const transcriptBlockedTitle = failedText(
+  "blockedTitle",
+  "This session can't continue",
+  "Blocked session title",
+  "Title of the card shown when a session cannot rebuild its earlier messages into a request.",
+);
+export const transcriptNewSessionLabel = failedText(
+  "newSessionLabel",
+  "Start new session",
+  "Start new session button",
+  "Button on the blocked-session card that opens a fresh session.",
+);

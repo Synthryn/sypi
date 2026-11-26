@@ -69,6 +69,8 @@ export type UiEvent =
       readonly type: "message.failed";
       readonly messageId: string;
       readonly reason?: string;
+      /** The session cannot continue: retrying the same request cannot work. */
+      readonly blocked?: true;
     })
   | (Base & { readonly type: "run.started"; readonly runId: string })
   | (Base & {
@@ -190,7 +192,10 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
         ensureMessage(event, event.messageId, "assistant");
         const failed = edit("messages", event.messageId);
         if (failed !== undefined) {
-          failed.failure = event.reason === undefined ? {} : { reason: event.reason };
+          failed.failure = {
+            ...(event.reason === undefined ? {} : { reason: event.reason }),
+            ...(event.blocked === true ? { blocked: true } : {}),
+          };
         }
         break;
       }

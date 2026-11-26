@@ -235,6 +235,7 @@ function FailedCard({
   const { gap } = theme.spacing[config.density];
   const copy = useCopy();
   const reason = useStore(client, (s) => selectMessage(s, messageId)?.failure?.reason);
+  const blocked = useStore(client, (s) => selectMessage(s, messageId)?.failure?.blocked === true);
   const text = useStore(client, (s) => joinBlocks(s, messageId));
   const request = useStore(client, (s) => requestBefore(s, messageId));
   const details = reason ?? text;
@@ -243,11 +244,21 @@ function FailedCard({
     <div className={`flex flex-col ${gap}`}>
       <div className={`flex flex-row ${gap}`}>
         <span className="text-danger">{theme.icons.danger}</span>
-        <span className={`${theme.typography.strong} text-danger`}>{t.failedTitle}</span>
+        <span className={`${theme.typography.strong} text-danger`}>
+          {blocked ? t.blockedTitle : t.failedTitle}
+        </span>
       </div>
       {details !== "" && <p className="break-words text-ink">{details}</p>}
       <div className={`flex flex-row flex-wrap ${gap}`}>
-        {request !== undefined && request !== "" && t.retryLabel !== "" && (
+        {blocked && t.newSessionLabel !== "" && (
+          <button
+            className={`${button} bg-accent text-on-accent`}
+            onClick={() => void actions.run("session.new")}
+          >
+            {t.newSessionLabel}
+          </button>
+        )}
+        {!blocked && request !== undefined && request !== "" && t.retryLabel !== "" && (
           <button
             className={`${button} bg-accent text-on-accent`}
             onClick={() => void actions.run("session.send", request)}

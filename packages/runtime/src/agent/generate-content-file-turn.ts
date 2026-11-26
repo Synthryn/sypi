@@ -30,6 +30,7 @@ import {
   completeRefusedConversationIfSafe,
   hasCurrentSkillAuthority,
   closeStoppedConversation,
+  closeFailedProviderRequest,
   completeConversationSubmission,
   ProviderRequestContextError,
   validateProviderRequestCapacity,
@@ -93,6 +94,8 @@ export type AdmittedGenerateContentFileTurnResult =
         | "provider-outcome"
         | "tool-outcome"
         | "session-suspended";
+      /** The submission was closed, so only the request's own outcome is unknown. */
+      readonly closed?: true;
       readonly responses: readonly GenerateContentResult[];
       readonly toolResults: readonly FileTurnToolResult[];
     };
@@ -415,7 +418,8 @@ export function runAdmittedGenerateContentFileLoop(input: {
         mcpTools,
       ),
     shouldSuspend: (turn) =>
-      turn.status === "continuation-required" || turn.status === "reconciliation-required",
+      turn.status === "continuation-required" ||
+      (turn.status === "reconciliation-required" && !turn.closed),
     suspendedResult,
     conflictResult: ({ sameProvider, previous }) => {
       const prior = sameProvider ? (previous as AdmittedGenerateContentFileTurnResult) : undefined;
@@ -644,8 +648,14 @@ async function executeGenerateContentFileLoop(
     }
     if (round.status === "reconcile") {
       if (round.response) responses.push(round.response);
+      // A model request has no workspace effect: once it is closed, the session carries on with its
+      // next message and the client shows a plain provider failure.
+      const closed =
+        round.reason === "provider-outcome" &&
+        (await closeFailedProviderRequest(journal, admitted, requestId, round.response));
       return result("reconciliation-required", {
         reason: round.reason,
+        ...(closed ? { closed: true as const } : {}),
         responses: Object.freeze(responses),
         toolResults: Object.freeze(toolResults),
       });

@@ -2585,7 +2585,7 @@ it("foreground file loops queue captured profiles per session", async () => {
     const suppressedAdmission = await admit(
       submitFor("session-unknown", "client-unknown"),
       "queue-suppressed",
-      "do not run before reconciliation",
+      "a request that never produced a reply does not block the next message",
     );
     let suppressedFetches = 0;
     const suppressed = await runAdmittedResponsesFileLoop({
@@ -2595,15 +2595,14 @@ it("foreground file loops queue captured profiles per session", async () => {
       maxModelRequests: 3,
       fetcher: async () => {
         suppressedFetches++;
-        return syntheticResponse("must-not-run", [messageItem("must-not-run", "wrong")]);
+        return syntheticResponse("next-message", [messageItem("next-message", "carried on")]);
       },
     });
-    expect(suppressed).toMatchObject({
-      status: "reconciliation-required",
-      reason: "session-suspended",
-    });
+    // A model request has no workspace effect, so its unknown outcome closed the submission.
+    expect(unknownResult).toMatchObject({ closed: true });
+    expect(suppressed).toMatchObject({ status: "completed", text: "carried on" });
     expect(unknownFetches).toBe(1);
-    expect(suppressedFetches).toBe(0);
+    expect(suppressedFetches).toBe(1);
 
     const controlAdmission = await admit(
       submitFor("session-after-unknown", "client-after-unknown"),

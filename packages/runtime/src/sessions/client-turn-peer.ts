@@ -69,12 +69,14 @@ type TurnOutcome =
 function turnOutcome(
   turn:
     | { readonly status: "completed"; readonly text: string }
-    | { readonly status: Exclude<TurnOutcome["status"], "completed"> },
+    | { readonly status: Exclude<TurnOutcome["status"], "completed">; readonly closed?: true },
   signal: AbortSignal | undefined,
 ): TurnOutcome {
   if (turn.status === "completed") return { status: "completed", text: turn.text };
   if (turn.status === "stopped") return { status: "stopped" };
   if (signal?.aborted) return { status: "reconciliation-required" };
+  if (turn.status === "reconciliation-required" && turn.closed)
+    return { status: "provider-failed" };
   return { status: turn.status } as TurnOutcome;
 }
 

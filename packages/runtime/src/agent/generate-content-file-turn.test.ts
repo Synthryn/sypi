@@ -660,7 +660,7 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
     );
     const afterUnknownAdmission = await admit(
       "generate-content-after-unknown",
-      "do not overtake an unknown provider result",
+      "a request with no reply does not block the next message",
       "session-generate-content-unknown",
     );
     let suppressedRequests = 0;
@@ -672,14 +672,16 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
       maxOutputTokens: 32,
       fetcher: async () => {
         suppressedRequests++;
-        throw new Error("suspended session must not request another result");
+        throw new Error("synthetic second delivery outcome is unknown");
       },
     });
+    // The model request has no workspace effect, so the session was not suspended: the next
+    // message reached the provider (and failed in its own right).
     expect(suppressed).toMatchObject({
       status: "reconciliation-required",
-      reason: "session-suspended",
+      reason: "provider-outcome",
     });
-    expect(suppressedRequests).toBe(0);
+    expect(suppressedRequests).toBe(1);
   } finally {
     releaseFirst?.();
     await Promise.allSettled(outstanding);

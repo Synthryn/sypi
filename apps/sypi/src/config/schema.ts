@@ -52,6 +52,8 @@ import {
   transcriptCodeLineNumbers,
   transcriptCopyDetailsLabel,
   transcriptFailedTitle,
+  transcriptBlockedTitle,
+  transcriptNewSessionLabel,
   transcriptJumpLabel,
   transcriptRetryLabel,
   transcriptRoleLabels,
@@ -178,6 +180,8 @@ export interface SypiConfig extends DomainConfig {
     readonly thinkingClosedGlyph: string;
     readonly jumpLabel: string;
     readonly failedTitle: string;
+    readonly blockedTitle: string;
+    readonly newSessionLabel: string;
     readonly retryLabel: string;
     readonly copyDetailsLabel: string;
     readonly codeLineNumbers: boolean;
@@ -290,6 +294,8 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       thinkingClosedGlyph: get(transcriptThinkingClosedGlyph),
       jumpLabel: get(transcriptJumpLabel),
       failedTitle: get(transcriptFailedTitle),
+      blockedTitle: get(transcriptBlockedTitle),
+      newSessionLabel: get(transcriptNewSessionLabel),
       retryLabel: get(transcriptRetryLabel),
       copyDetailsLabel: get(transcriptCopyDetailsLabel),
       codeLineNumbers: get(transcriptCodeLineNumbers),

@@ -1,3 +1,4 @@
+import { BLOCKED_SESSION_TITLE } from "../../../protocol/src/blocked-session.ts";
 import { confirmReadConsent } from "../../../../tests/fixtures/private-read-consent.ts";
 import { object, result } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -359,9 +360,9 @@ it("configured azure file turn preserves target authority and history", async ()
         .find((entry) => entry["id"] === `assistant-${staleSubmissionId}`);
       expect(savedFailure).toMatchObject({
         status: "failed",
-        title: "saved run status",
-        content:
-          "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying.",
+        // A session whose history belongs to another account cannot continue: the client offers a new one.
+        title: BLOCKED_SESSION_TITLE,
+        content: expect.stringContaining("Start a new session"),
       });
     }
 

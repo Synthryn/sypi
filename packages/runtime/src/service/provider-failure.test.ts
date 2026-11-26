@@ -99,6 +99,50 @@ const noNetwork: typeof fetch = async () => {
   throw new Error("No network expected");
 };
 
+const sse = (body: string) =>
+  new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+const frame = (type: string, data: object) =>
+  `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+const answer = () => {
+  const item = {
+    id: "ok-item",
+    type: "message",
+    status: "completed",
+    role: "assistant",
+    content: [{ type: "output_text", text: "Recovered." }],
+  };
+  return sse(
+    frame("response.output_item.added", {
+      response_id: "ok",
+      output_index: 0,
+      item: { ...item, content: [] },
+    }) +
+      frame("response.output_text.done", {
+        response_id: "ok",
+        output_index: 0,
+        content_index: 0,
+        item_id: "ok-item",
+        text: "Recovered.",
+      }) +
+      frame("response.output_item.done", { response_id: "ok", output_index: 0, item }) +
+      frame("response.completed", {
+        response_id: "ok",
+        response: { id: "ok", status: "completed", output: [item] },
+      }),
+  );
+};
+const failures: ReadonlyArray<readonly [string, () => Response]> = [
+  ["an HTTP 400", () => new Response('{"error":{"message":"nope"}}', { status: 400 })],
+  ["an HTTP 500", () => new Response("oops", { status: 500 })],
+  ["a stream that ends early", () => sse(frame("response.created", { response: { id: "x" } }))],
+  [
+    "a dropped connection",
+    () => {
+      throw Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+    },
+  ],
+];
+
 describe("a failed provider turn", () => {
   it("tells the client the provider's status, code and message, without secrets", async () => {
     const dirs = directories();
@@ -122,6 +166,20 @@ describe("a failed provider turn", () => {
         expect(shown).toContain("Reason: HTTP 400 invalid_request: Instructions are required");
         expect(shown).not.toContain(API_KEY);
         expect(shown).not.toContain("sk-abcdefghijklmnopqrstuvwx");
+      },
+    );
+  });
+
+  it.each(failures)("lets the next message through after %s", async (_name, failure) => {
+    const replies = [failure, answer];
+    await launch(
+      directories(),
+      async () => (replies.shift() ?? answer)(),
+      async (peer, profileId, say) => {
+        await peer.selectProviderBinding(profileId, "fixture-credential", "fixture-model");
+        await peer.loadDraft(profileId);
+        expect(await say()).not.toBe("Recovered.");
+        expect(await say()).toBe("Recovered.");
       },
     );
   });

@@ -1812,6 +1812,23 @@ export async function closeStoppedConversation(
   }
 }
 
+/**
+ * A model request has no workspace effect, so a transport or protocol failure leaves only its own
+ * outcome unknown: close the submission so the next message continues. A response that echoed the
+ * credential stays fenced.
+ */
+export async function closeFailedProviderRequest(
+  journal: OpenJournal,
+  admitted: AdmittedSubmission,
+  requestId: string,
+  response: object | undefined,
+): Promise<boolean> {
+  const error = (response as { readonly error?: { readonly reason?: unknown } | null } | undefined)
+    ?.error;
+  if (error?.reason === "credential-reflected-in-response") return false;
+  return closeStoppedConversation(journal, admitted, requestId);
+}
+
 export async function completeRefusedConversationIfSafe(
   journal: OpenJournal,
   admitted: AdmittedSubmission,

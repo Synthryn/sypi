@@ -21,6 +21,37 @@ export interface PromptDeps {
 /** Sends to whichever session the runtime serves at the moment of the call. */
 export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "shell"> {
   const { connection, peer } = deps;
+  /** One submission under a selection token; resolves to the runtime's status word. */
+  const submit = async (
+    text: string,
+    attachments: Parameters<RuntimeControl["send"]>[1],
+    images: Parameters<RuntimeControl["send"]>[2],
+    selectionRevision: string,
+  ): Promise<unknown> => {
+    const sequenceId = randomUUID();
+    const reply = parseRpcEnvelope(
+      await connection.sendFrame(
+        encodeRpcRequest("client.session.submit", `sypi-${randomUUID()}`, {
+          sequenceId,
+          payload: {
+            text,
+            ...(attachments === undefined || attachments.length === 0
+              ? {}
+              : { attachments: attachments.map((reference) => ({ ...reference })) }),
+            ...(images === undefined || images.length === 0
+              ? {}
+              : { images: images.map((image) => ({ ...image })) }),
+          },
+          selectionRevision,
+        }),
+      ),
+    );
+    if (reply.kind !== "response") throw new Error("no reply from the runtime");
+    if ("error" in reply) throw new Error(reply.error.message);
+    const status = record(reply.result)?.["status"];
+    if (status === "admitted") deps.admitted(sequenceId, text);
+    return status;
+  };
   return {
     async send(text, attachments, images): Promise<ControlResult> {
       // The peer holds the freshest token: opening the profile draft re-issues it.
@@ -37,32 +68,24 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
           reason: "no model is selected for this session; choose one with /model",
         };
       }
-      const sequenceId = randomUUID();
       try {
-        const reply = parseRpcEnvelope(
-          await connection.sendFrame(
-            encodeRpcRequest("client.session.submit", `sypi-${randomUUID()}`, {
-              sequenceId,
-              payload: {
-                text,
-                ...(attachments === undefined || attachments.length === 0
-                  ? {}
-                  : { attachments: attachments.map((reference) => ({ ...reference })) }),
-                ...(images === undefined || images.length === 0
-                  ? {}
-                  : { images: images.map((image) => ({ ...image })) }),
-              },
-              selectionRevision,
-            }),
-          ),
-        );
-        if (reply.kind !== "response") return { ok: false, reason: "no reply from the runtime" };
-        if ("error" in reply) return { ok: false, reason: reply.error.message };
-        const status = record(reply.result)?.["status"];
+        let status = await submit(text, attachments, images, selectionRevision);
+        if (status === "conflict") {
+          // The runtime's selection moved since the last read (a package was installed or removed, a
+          // setting changed elsewhere). Read it again; the same model means the same message may go.
+          const destination = JSON.stringify(peer.getNextDestination(profileId) ?? null);
+          await peer.loadDraft(profileId);
+          const fresh = peer.getSelectionRevision?.(profileId);
+          if (
+            fresh !== undefined &&
+            fresh !== selectionRevision &&
+            JSON.stringify(peer.getNextDestination(profileId) ?? null) === destination
+          )
+            status = await submit(text, attachments, images, fresh);
+        }
         if (status !== "admitted") {
           return { ok: false, reason: `the runtime did not admit the message (${String(status)})` };
         }
-        deps.admitted(sequenceId, text);
         return { ok: true };
       } catch (error) {
         return failure(error);

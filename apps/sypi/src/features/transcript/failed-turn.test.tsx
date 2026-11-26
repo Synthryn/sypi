@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { BLOCKED_SESSION_TITLE } from "../../../../../packages/protocol/src/blocked-session.ts";
 import { createRuntimeAdapter, type RuntimeEntry } from "../../runtime/adapter.ts";
 import { copySink } from "../tool-cards/copy.ts";
 import { configWith, mountFeature } from "../testing.tsx";
@@ -36,6 +37,7 @@ async function failedTurn(reason: Partial<RuntimeEntry>, settings = {}) {
         title: "Send",
         run: (text) => void sent.push(text ?? ""),
       });
+      actions.register({ id: "session.new", title: "New", run: () => void sent.push("<new>") });
     },
   });
   mounted = m;
@@ -99,6 +101,16 @@ describe("a failed turn", () => {
     expect(frame).toContain("Oops");
     expect(frame).toContain("Again");
     expect(frame).not.toContain("Copy details");
+  });
+
+  it("a session that cannot continue offers a new session instead of a retry that cannot work", async () => {
+    const m = await failedTurn({ title: BLOCKED_SESSION_TITLE, content: "Start a new session." });
+    const frame = m.view.frame();
+    expect(frame).toContain("This session can't continue");
+    expect(frame).not.toContain("Request failed");
+    expect(frame).not.toContain("Retry");
+    await m.view.user.press(m.view.getByRole("button", { name: "Start new session" }));
+    expect(sent).toEqual(["<new>"]);
   });
 
   it("a completed reply stays a plain bubble", async () => {

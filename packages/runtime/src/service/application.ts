@@ -235,6 +235,7 @@ import {
   type ConversationScope,
   type JournalDiscoveryBatch,
 } from "../storage/journal.ts";
+import { BLOCKED_SESSION_TITLE } from "../../../protocol/src/blocked-session.ts";
 import {
   openSessionViewStore,
   type SavedSessionView,
@@ -1459,6 +1460,8 @@ const FAILURE_MESSAGES: Readonly<Record<string, string>> = {
     "The provider rejected the API key (HTTP 401/403). Check the key under Choose model → Provider login, then retry.",
   "provider-rate-limited":
     "The provider rate-limited the request (HTTP 429). Wait and retry, or check the account's limits.",
+  "context-unavailable":
+    "This session can't continue: its earlier messages could not be rebuilt into a request, so nothing was sent. Start a new session to carry on.",
   "provider-unreachable":
     "Could not connect to the provider (connection refused or network error). Nothing was sent. Check that the provider is running and its base URL, then retry.",
 };
@@ -1518,7 +1521,11 @@ function visibleTranscriptEntries(
             ? ("cancelled" as const)
             : ("failed" as const),
       title:
-        view.status === "completed" || view.status === "stopped" ? "assistant" : "saved run status",
+        view.status === "completed" || view.status === "stopped"
+          ? "assistant"
+          : view.failure === "context-unavailable"
+            ? BLOCKED_SESSION_TITLE
+            : "saved run status",
       content:
         view.status === "stopped" && !view.text
           ? "Stopped before any reply"
@@ -1914,6 +1921,8 @@ async function storeView(
   const journalEntry = await currentJournal.readSubmission(scope);
   if (!journalEntry) return false;
   const savedStatus = status === "context-unavailable" ? "provider-failed" : status;
+  const savedFailure =
+    failure ?? (status === "context-unavailable" ? "context-unavailable" : undefined);
   return (
     viewStore.saveSessionView({
       identity: current.identity,
@@ -1923,7 +1932,9 @@ async function storeView(
       sequence: admitted.admission.sequence,
       status: savedStatus,
       ...(text === undefined ? {} : { text }),
-      ...(failure === undefined || savedStatus !== "provider-failed" ? {} : { failure }),
+      ...(savedFailure === undefined || savedStatus !== "provider-failed"
+        ? {}
+        : { failure: savedFailure }),
       ...(detail === undefined || savedStatus !== "provider-failed" ? {} : { detail }),
       journal: journalEntry,
     }) === "saved"

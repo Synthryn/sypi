@@ -2,21 +2,16 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { c } from "tar";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PluginManagementPeer } from "../../../../packages/client/src/plugins.ts";
 import { createPluginClient } from "../../../../packages/client/src/plugin-client.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
-import {
-  portableContributionMode,
-  type ContributionDescriptor,
-} from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
+import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import {
   encodeRpcRequest,
   parseRpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
-import type { PluginManifest } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import {
   startPrivateRuntimeApplication,
@@ -26,91 +21,14 @@ import { makePluginFixtureWritable } from "../../../../tests/helpers/plugin-acti
 import { peerExtensions, type ExtensionPolicy } from "./extensions-peer.ts";
 import type { ExtensionsSource } from "./extensions.ts";
 import { findCheckout, readArchive, type Checkout } from "./extensions-artifact.ts";
+import { buildPackage, packageArchive } from "./extensions-fixture.ts";
 import { openPluginSurface, type PluginSurface } from "./plugins.ts";
 
-const ROOT = new URL("../../../../", import.meta.url);
 const POLICY: ExtensionPolicy = {
   enableScope: "project",
   settleMode: "drain",
   purgeOnRemove: false,
 };
-
-const contributions: ContributionDescriptor[] = [
-  {
-    kind: "command",
-    contributionId: "ping",
-    name: "ping",
-    description: "Ping the clock",
-    placement: { surface: "command-palette", position: 0 },
-    handler: { id: "ping", inputContract: "json-v1", outputContract: "json-v1" },
-  },
-  {
-    kind: "component",
-    contributionId: "tick",
-    placement: { slot: "bottom", position: 0 },
-    requiredInteractions: ["text"],
-    fallback: { kind: "text", text: "tick" },
-    root: { kind: "text", nodeId: "tick", text: "12:34 tick" },
-  },
-];
-const tool: Extract<ContributionDescriptor, { kind: "tool" }> = {
-  kind: "tool",
-  contributionId: "clock-now",
-  description: "Read the clock",
-  handler: { id: "clock-now", inputContract: "now-in", outputContract: "now-out" },
-  inputSchemaRevision: "now-in",
-  outputSchemaRevision: "now-out",
-  inputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
-  outputSchema: {
-    type: "object",
-    properties: { now: { type: "string" } },
-    required: ["now"],
-    additionalProperties: false,
-  },
-  consent: { family: "plugin", capability: "tool.invoke" },
-};
-
-/** A real package archive: a manifest, the live test peer that publishes `contributions`, and nothing else. */
-function buildPackage(
-  root: string,
-  version: string,
-): { archive: string; manifest: PluginManifest } {
-  const source = join(root, `src-${version}`);
-  mkdirSync(source);
-  const base = JSON.parse(
-    readFileSync(new URL("plugins/notifications/sypi-plugin.json", ROOT), "utf8"),
-  ) as PluginManifest;
-  const published = [...contributions, tool];
-  const manifest: PluginManifest = {
-    ...base,
-    identity: { ...base.identity, origin: "fixture", id: "clock", version },
-    entry: {
-      kind: "process",
-      command: "node",
-      args: [
-        "peer.mjs",
-        "route",
-        "null",
-        JSON.stringify(published),
-        JSON.stringify(portableContributionMode),
-      ],
-    },
-    commands: [{ id: "ping", name: "ping", description: "Ping the clock" }],
-    tools: [tool],
-    hooks: [],
-    ui: { portable: true, surfaces: ["bottom", "command-palette"] },
-  };
-  writeFileSync(join(source, "plugin-manifest.json"), JSON.stringify(manifest));
-  writeFileSync(
-    join(source, "peer.mjs"),
-    readFileSync(new URL("tests/fixtures/protocol-peer/live-peer.mjs", ROOT)),
-  );
-  const archive = join(root, `clock-${version}.tgz`);
-  c({ cwd: source, gzip: true, sync: true, file: archive }, ["plugin-manifest.json", "peer.mjs"]);
-  return { archive, manifest };
-}
-const packageArchive = (root: string, version: string): string =>
-  buildPackage(root, version).archive;
 
 interface World {
   readonly source: ExtensionsSource;

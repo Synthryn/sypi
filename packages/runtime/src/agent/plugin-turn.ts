@@ -1043,6 +1043,12 @@ export async function runPluginTurn(
           await completeConversationSubmission(journal, admitted);
           return { status: "provider-failed" as const };
         }
+        // A model request has no workspace effect: once closed, it is a plain provider failure.
+        if (
+          interruptedRequestId &&
+          (await closeStoppedConversation(journal, admitted, interruptedRequestId))
+        )
+          return { status: "provider-failed" as const };
         return { status: "reconciliation-required" as const };
       } finally {
         input.publishUsage?.(usageCalls);
