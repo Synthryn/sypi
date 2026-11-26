@@ -122,6 +122,7 @@ function configFor(pathFromRoot) {
       "plugins/subagents/test/",
       "plugins/code-intelligence/test/",
       "plugins/reducer/test/",
+      "plugins/git/test/",
       "plugins/export/test/",
       "plugins/theme-pack/test/",
     ].some((root) => pathFromRoot.startsWith(root))

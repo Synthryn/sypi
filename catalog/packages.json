@@ -111,6 +111,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/deb68e8cc4d6c6bc28c3ad7170a7a7ba90fae1c4/plugins/theme-pack",
       "manifestSha256": "sha256:e2e5366db412bef4515e1051fd5eec05e0f3ede5a4eaa0f9d08a2cae34ba9f94",
       "artifactSha256": "sha256:cdbb40de3d61b3f1fd05b9f8bdcd144c2dc7c62b5c6791e7d962afd80bde3630"
+    },
+    {
+      "id": "git",
+      "origin": "local:sypi-git",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Git tools for the model (status, diff, log, show, blame, branch) and /commit with a reviewed message",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/b12ce99d9f9b1e546294f7033556ea0ddc413f35/plugins/git",
+      "manifestSha256": "sha256:e4405cc63010a8c8bd83187222a6d4eb326ad2f9846fa52b0e114301176c530c",
+      "artifactSha256": "sha256:489983e4905b29e2796719fcfcb39aa5f8de284fa20eb89d7de3377d920b1526"
     }
   ]
 }
