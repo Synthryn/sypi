@@ -122,6 +122,8 @@ function configFor(pathFromRoot) {
       "plugins/subagents/test/",
       "plugins/code-intelligence/test/",
       "plugins/reducer/test/",
+      "plugins/export/test/",
+      "plugins/theme-pack/test/",
     ].some((root) => pathFromRoot.startsWith(root))
   ) {
     return { id: "s00", root: ROOT, config: join(ROOT, "vitest.base.ts"), runner: VITEST };

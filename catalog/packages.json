@@ -91,6 +91,26 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/465bdb0a10851e0aa5070626b07da135a923534c/plugins/browser",
       "manifestSha256": "sha256:1fe1b6ac4f6c96d8a1201eca9756c838663b83ecef244963e2bc991a31fae8cd",
       "artifactSha256": "sha256:5b0ae5a7c1ae399cc32403856792f584ab98f73b738e585983736fab690466d3"
+    },
+    {
+      "id": "export",
+      "origin": "local:sypi-export",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Export a session to a styled HTML or Markdown file",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/deb68e8cc4d6c6bc28c3ad7170a7a7ba90fae1c4/plugins/export",
+      "manifestSha256": "sha256:2cf32c535848aa4771be6419c9f0ebd5e23fb161edc8a54ce1cf1ad2c7a6bbbf",
+      "artifactSha256": "sha256:bb8864efda7dea1d661e0d3c286f5a3271b980e93c68a92f1372225973a57bc9"
+    },
+    {
+      "id": "theme-pack",
+      "origin": "local:sypi-theme-pack",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Eight extra themes: GitHub, Nord, Catppuccin, Tokyo Night, Solarized",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/deb68e8cc4d6c6bc28c3ad7170a7a7ba90fae1c4/plugins/theme-pack",
+      "manifestSha256": "sha256:e2e5366db412bef4515e1051fd5eec05e0f3ede5a4eaa0f9d08a2cae34ba9f94",
+      "artifactSha256": "sha256:cdbb40de3d61b3f1fd05b9f8bdcd144c2dc7c62b5c6791e7d962afd80bde3630"
     }
   ]
 }
