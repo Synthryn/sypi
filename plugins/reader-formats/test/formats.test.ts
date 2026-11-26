@@ -1,0 +1,297 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { gzipSync } from "node:zlib";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { c } from "tar";
+import { openPdf } from "../src/pdf.ts";
+import { queryJson, parseJson } from "../src/json.ts";
+import { checkSql, querySqlite, runQuery } from "../src/sqlite.ts";
+import { fit, parsePages, runTool, type Context, type Output } from "../src/tools.ts";
+import { makeZip, objectStreamPdf, samplePdf } from "./fixtures.ts";
+
+let root: string;
+let outside: string;
+let ctx: Context;
+const run = (tool: string, input: Record<string, unknown>): Promise<Output> =>
+  runTool(ctx, tool, input);
+
+beforeAll(async () => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-reader-")));
+  outside = join(root, "outside.json");
+  const workspace = join(root, "ws");
+  mkdirSync(join(workspace, "pack/inner"), { recursive: true });
+  ctx = { workspace, queryEntry: "" };
+  writeFileSync(outside, '{"secret":true}');
+  symlinkSync(outside, join(workspace, "link.json"));
+  writeFileSync(join(workspace, "a.pdf"), samplePdf());
+  writeFileSync(join(workspace, "os.pdf"), objectStreamPdf());
+  writeFileSync(
+    join(workspace, "a.zip"),
+    makeZip([
+      { name: "docs/", data: Buffer.alloc(0) },
+      { name: "docs/readme.txt", data: Buffer.from("hello from zip\n".repeat(50)), deflate: true },
+      { name: "bin.dat", data: Buffer.from([1, 2, 0, 3]) },
+    ]),
+  );
+  writeFileSync(join(workspace, "pack/inner/note.txt"), "tar note ünï\n");
+  writeFileSync(join(workspace, "pack/top.txt"), "x".repeat(40000));
+  await c({ cwd: workspace, file: join(workspace, "a.tar"), portable: true }, ["pack"]);
+  await c({ cwd: workspace, file: join(workspace, "a.tgz"), gzip: true, portable: true }, ["pack"]);
+  writeFileSync(
+    join(workspace, "data.json"),
+    JSON.stringify({
+      users: [
+        { name: "ann", tags: ["a", "b"] },
+        { name: "bob", tags: [] },
+      ],
+      "odd key": 1,
+    }),
+  );
+  writeFileSync(join(workspace, "lines.jsonl"), '{"a":1}\n{"a":2}\n');
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(join(workspace, "app.db"));
+  db.exec(
+    "CREATE TABLE people(id INTEGER PRIMARY KEY, name TEXT, blob BLOB); CREATE VIEW names AS SELECT name FROM people;",
+  );
+  const insert = db.prepare("INSERT INTO people(name, blob) VALUES (?, ?)");
+  for (let i = 0; i < 300; i++) insert.run(`person ${i}`, i === 0 ? Buffer.from([1, 2, 3]) : null);
+  db.close();
+  writeFileSync(join(workspace, "notes.txt"), gzipSync("not an archive").toString("latin1"));
+});
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+describe("pdf.read", () => {
+  it("extracts lines, escapes, kerning gaps and ToUnicode text per page, with metadata", async () => {
+    const out = await run("pdf.read", { path: "a.pdf" });
+    expect(out.count).toBe(2);
+    expect(out.text).toBe(
+      "--- page 1 ---\nHello (PDF) world\nSecond line\n\n--- page 2 ---\nCabbc",
+    );
+    expect(out.meta).toContainEqual({ key: "Title", value: "Quarterly (draft)" });
+    expect(out.meta).toContainEqual({ key: "Author", value: "Ada" });
+  });
+
+  it("reads only the requested pages and rejects nonsense ranges", async () => {
+    expect((await run("pdf.read", { path: "a.pdf", pages: "2" })).text).toBe(
+      "--- page 2 ---\nCabbc",
+    );
+    await expect(run("pdf.read", { path: "a.pdf", pages: "9" })).rejects.toThrow(
+      "none of the requested pages",
+    );
+    await expect(run("pdf.read", { path: "a.pdf", pages: "x" })).rejects.toThrow(
+      "Invalid page range",
+    );
+    expect(parsePages("2-", 4)).toEqual([2, 3, 4]);
+  });
+
+  it("finds pages inside object streams", () => {
+    expect(openPdf(objectStreamPdf()).text(0)).toBe("From object stream");
+  });
+
+  it("refuses files that are not PDFs or are encrypted", async () => {
+    expect(() => openPdf(Buffer.from("hello"))).toThrow("Not a PDF");
+    expect(() => openPdf(Buffer.from("%PDF-1.4\ntrailer << /Encrypt 5 0 R >>"))).toThrow(
+      "Encrypted",
+    );
+  });
+});
+
+describe("archives", () => {
+  it.each(["a.zip", "a.tar", "a.tgz"])("lists %s with sizes and directories", async (path) => {
+    const out = await run("archive.list", { path });
+    const files = out.entries.filter((e) => !e.dir).map((e) => e.path);
+    expect(files.some((f) => f.endsWith("readme.txt") || f.endsWith("note.txt"))).toBe(true);
+    expect(out.entries.some((e) => e.dir)).toBe(true);
+    expect(out.kind).toBe(path === "a.zip" ? "zip" : path === "a.tar" ? "tar" : "tar.gz");
+  });
+
+  it("caps a long listing at 128 entries but reports the full count", async () => {
+    writeFileSync(
+      join(ctx.workspace, "many.zip"),
+      makeZip(
+        Array.from({ length: 200 }, (_, i) => ({ name: `f${i}.txt`, data: Buffer.from("x") })),
+      ),
+    );
+    const out = await run("archive.list", { path: "many.zip" });
+    expect(out).toMatchObject({ count: 200, truncated: true });
+    expect(out.entries).toHaveLength(128);
+  });
+
+  it("filters by prefix", async () => {
+    expect(
+      (await run("archive.list", { path: "a.tar", prefix: "pack/inner" })).entries.map(
+        (e) => e.path,
+      ),
+    ).toEqual(["pack/inner/", "pack/inner/note.txt"]);
+  });
+
+  it("reads a deflated zip entry and caps it with a truncated flag", async () => {
+    const full = await run("archive.read", { path: "a.zip", entry: "docs/readme.txt" });
+    expect(full.text).toBe("hello from zip\n".repeat(50));
+    const part = await run("archive.read", {
+      path: "a.zip",
+      entry: "docs/readme.txt",
+      maxBytes: 10,
+    });
+    expect(part).toMatchObject({ text: "hello from", truncated: true, count: 750 });
+  });
+
+  it.each(["a.tar", "a.tgz"])(
+    "reads tar entries from %s, including UTF-8 and large bodies",
+    async (path) => {
+      expect((await run("archive.read", { path, entry: "pack/inner/note.txt" })).text).toBe(
+        "tar note ünï\n",
+      );
+      const big = await run("archive.read", { path, entry: "pack/top.txt", maxBytes: 100 });
+      expect(big).toMatchObject({ truncated: true, count: 40000 });
+      expect(big.text).toBe("x".repeat(100));
+    },
+  );
+
+  it("refuses binary, missing, directory and non-archive inputs clearly", async () => {
+    await expect(run("archive.read", { path: "a.zip", entry: "bin.dat" })).rejects.toThrow(
+      "binary",
+    );
+    await expect(run("archive.read", { path: "a.zip", entry: "nope" })).rejects.toThrow(
+      "No entry nope",
+    );
+    await expect(run("archive.read", { path: "a.tar", entry: "pack/" })).rejects.toThrow(
+      "directory",
+    );
+    await expect(run("archive.list", { path: "data.json" })).rejects.toThrow("Unsupported archive");
+    await expect(run("archive.list", { path: "notes.txt" })).rejects.toThrow("Unsupported archive");
+  });
+});
+
+describe("sqlite", () => {
+  it("allows only one SELECT or PRAGMA table_info", () => {
+    expect(checkSql(" select 1; ")).toBe("select 1");
+    for (const bad of [
+      "DELETE FROM people",
+      "select 1; select 2",
+      "PRAGMA journal_mode=off",
+      "attach 'x' as y",
+      "",
+    ])
+      expect(() => checkSql(bad)).toThrow(/SQL statement|Only SELECT/u);
+  });
+
+  it("returns columns, stringified cells and caps rows", async () => {
+    const file = join(ctx.workspace, "app.db");
+    const result = await runQuery({
+      file,
+      sql: "SELECT id, name, blob FROM people ORDER BY id",
+      limit: 3,
+    });
+    expect(result).toEqual({
+      columns: ["id", "name", "blob"],
+      rows: [
+        ["1", "person 0", "<blob 3 bytes>"],
+        ["2", "person 1", "NULL"],
+        ["3", "person 2", "NULL"],
+      ],
+      more: true,
+    });
+    expect(
+      (await runQuery({ file, sql: "PRAGMA table_info(people)", limit: 10 })).rows.map((r) => r[1]),
+    ).toEqual(["id", "name", "blob"]);
+  });
+
+  it("cannot write even through a SELECT-led statement", async () => {
+    await expect(
+      runQuery({
+        file: join(ctx.workspace, "app.db"),
+        sql: "WITH x AS (SELECT 1) DELETE FROM people",
+        limit: 5,
+      }),
+    ).rejects.toThrow("readonly database");
+  });
+});
+
+describe("sqlite deadline", () => {
+  it("stops a runaway query in its child process and stays usable afterwards", async () => {
+    const entry = resolve(import.meta.dirname, "../dist/main.js");
+    const file = join(ctx.workspace, "app.db");
+    const sql =
+      "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n) SELECT count(*) FROM n";
+    await expect(querySqlite({ file, sql, limit: 5 }, entry, 400)).rejects.toThrow(
+      "exceeded 400 ms",
+    );
+    expect(
+      (await querySqlite({ file, sql: "SELECT 1 AS one", limit: 5 }, entry, 5000)).rows,
+    ).toEqual([["1"]]);
+  });
+});
+
+describe("json.query", () => {
+  it("walks paths, fan-out, slices and functions", async () => {
+    expect(
+      JSON.parse((await run("json.query", { path: "data.json", query: ".users[0].name" })).text),
+    ).toBe("ann");
+    expect(
+      JSON.parse((await run("json.query", { path: "data.json", query: ".users[*].name" })).text),
+    ).toEqual(["ann", "bob"]);
+    expect(
+      JSON.parse((await run("json.query", { path: "data.json", query: '["odd key"]' })).text),
+    ).toBe(1);
+    expect(
+      JSON.parse((await run("json.query", { path: "data.json", query: ".users | length" })).text),
+    ).toBe(2);
+    expect(
+      JSON.parse((await run("json.query", { path: "data.json", query: ".users[-1].name" })).text),
+    ).toBe("bob");
+    expect(
+      JSON.parse((await run("json.query", { path: "data.json", query: ". | keys" })).text),
+    ).toEqual(["users", "odd key"]);
+    expect(
+      JSON.parse((await run("json.query", { path: "lines.jsonl", query: "[*].a" })).text),
+    ).toEqual([1, 2]);
+  });
+
+  it("pages long output with offset and reports a missing path", async () => {
+    const data = { big: "y".repeat(40000) };
+    const first = queryJson(data, ".big", 0, 16000);
+    expect(first.total).toBe(40002);
+    expect(queryJson(data, ".big", 16000, 16000).text).toHaveLength(16000);
+    expect(() => queryJson(data, ".nope", 0, 10)).toThrow("matched nothing");
+    expect(() => parseJson("{bad")).toThrow("Invalid JSON");
+  });
+});
+
+describe("workspace confinement and caps", () => {
+  it("refuses symlinks that leave the workspace, parent paths and absolute paths", async () => {
+    await expect(run("json.query", { path: "link.json" })).rejects.toThrow("inside the workspace");
+    await expect(run("json.query", { path: "../outside.json" })).rejects.toThrow(
+      "inside the workspace",
+    );
+    await expect(run("json.query", { path: outside })).rejects.toThrow("inside the workspace");
+    await expect(run("json.query", { path: "missing.json" })).rejects.toThrow("No such file");
+    await expect(run("json.query", { path: "pack" })).rejects.toThrow("Not a regular file");
+  });
+
+  it("rejects malformed inputs and unknown tools", async () => {
+    await expect(run("sqlite.query", { path: "app.db", limit: 5000 })).rejects.toThrow("limit");
+    await expect(run("constructor", {})).rejects.toThrow("Unknown tool");
+    await expect(runTool(ctx, "json.query", "x")).rejects.toThrow("Invalid input");
+  });
+
+  it("fits oversized tables into the frame budget and marks them truncated", () => {
+    const out: Output = {
+      kind: "sqlite",
+      path: "x",
+      size: 1,
+      count: 0,
+      summary: "",
+      text: "",
+      truncated: false,
+      meta: [],
+      columns: ["c"],
+      rows: Array.from({ length: 128 }, () => ["z".repeat(500)]),
+      entries: [],
+    };
+    const fitted = fit(out);
+    expect(Buffer.byteLength(JSON.stringify(fitted))).toBeLessThanOrEqual(40000);
+    expect(fitted.truncated).toBe(true);
+  });
+});

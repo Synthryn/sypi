@@ -1,0 +1,34 @@
+import { realpathSync, statSync } from "node:fs";
+import { isAbsolute, relative, resolve } from "node:path";
+
+export interface Located {
+  readonly abs: string;
+  readonly rel: string;
+  readonly size: number;
+}
+
+/** Resolves a user path to a regular file inside the workspace; symlinks are followed before the containment check. */
+export function locate(workspace: string, input: unknown, maxBytes: number): Located {
+  if (
+    typeof input !== "string" ||
+    input.length === 0 ||
+    input.length > 4096 ||
+    input.includes("\0")
+  )
+    throw new Error("path must be a non-empty string");
+  const root = realpathSync(workspace);
+  let abs: string;
+  try {
+    abs = realpathSync(resolve(root, input));
+  } catch {
+    throw new Error(`No such file: ${input}`);
+  }
+  const rel = relative(root, abs);
+  if (rel === "" || rel.startsWith("..") || isAbsolute(rel))
+    throw new Error("Path must stay inside the workspace");
+  const stat = statSync(abs);
+  if (!stat.isFile()) throw new Error(`Not a regular file: ${rel}`);
+  if (stat.size > maxBytes)
+    throw new Error(`${rel} is ${stat.size} bytes; the limit is ${maxBytes} bytes`);
+  return { abs, rel, size: stat.size };
+}
