@@ -78,6 +78,8 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
       const words = (): SwitchingConfig => config.get().switching;
       const library = createLibrary({
         control: () => control.library,
+        forks: () => control.fork?.links() ?? Promise.resolve([]),
+        nest: () => config.get().fork.nest,
         config: () => config.get().library,
         onOpen: (session) => resumeSession(control, client, session),
         onShow: (item, title) => showAdmission(control, client, item, title),

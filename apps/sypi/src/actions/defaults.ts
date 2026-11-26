@@ -124,6 +124,9 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "workspace.cd", title: "Change working directory", slash: ["cd", "move"] },
     { id: "session.side", title: "Side question", slash: ["side", "btw"] },
     { id: "session.compact", title: "Compact context", slash: ["compact"] },
+    { id: "session.fork", title: "Fork session", slash: ["fork"] },
+    { id: "session.fork.pick", title: "Fork from a message", slash: ["fork-from"] },
+    { id: "session.tree", title: "Session tree", slash: ["tree"] },
     { id: "help.open", title: "Help", slash: ["help"] },
   ];
 }

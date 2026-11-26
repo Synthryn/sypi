@@ -7,6 +7,7 @@ import { goalFeature } from "./features/goal/index.tsx";
 import { grantsFeature } from "./features/grants/index.tsx";
 import { instructionsFeature } from "./features/instructions/index.tsx";
 import { libraryFeature } from "./features/library/index.tsx";
+import { forkFeature } from "./features/fork/index.tsx";
 import { mcpFeature } from "./features/mcp/index.tsx";
 import { memoryFeature } from "./features/memory/index.ts";
 import { modelsFeature } from "./features/models/index.tsx";
@@ -75,6 +76,7 @@ export function lateFeatures(deps: {
     }),
     modelsFeature({ source: session.models }),
     libraryFeature({ control }),
+    forkFeature({ control }),
     usageFeature({ control }),
     originalsFeature({ control }),
     instructionsFeature({ control }),

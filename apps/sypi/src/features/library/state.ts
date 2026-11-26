@@ -6,12 +6,14 @@ import type {
   LibraryControl,
   LibrarySession,
 } from "../../runtime/control.ts";
+import type { SessionForkLink } from "../../runtime/fork-control.ts";
 import { createStore, type Store } from "../../state/store.ts";
 import { fill } from "../session-commands/model.ts";
 import { changeEach } from "./bulk.ts";
 import { parseFilter, remoteKey } from "./filter.ts";
 import type { SavedItem, SavedView } from "./recorded.ts";
 import { createSaved } from "./saved.ts";
+import { arrange, loadForks, type Arranged } from "./order.ts";
 
 export type LibraryOrder = LibraryConfig["order"];
 export type LibraryView = LibraryConfig["view"];
@@ -39,6 +41,8 @@ export interface LibraryState {
   readonly matchingFor: string | undefined;
   /** The runtime is still answering the profile and state words. */
   readonly filtering: boolean;
+  /** Where each forked session came from, by session id. */
+  readonly forks: ReadonlyMap<string, SessionForkLink>;
 }
 
 export interface Library {
@@ -76,28 +80,11 @@ export interface Library {
   back(): void;
   /** What the saved view is called. */
   savedHeading(): string;
+  /** How many listed ancestors the session has: its indent. */
+  depthOf(id: string): number;
 }
 
 const VIEWS: readonly LibraryView[] = ["active", "archived", "all"];
-
-/** Larger admission sequence first; sequences are decimal strings of any length. */
-const recent = (a: LibrarySession, b: LibrarySession): number =>
-  b.sequence.length - a.sequence.length || b.sequence.localeCompare(a.sequence);
-
-export function sortSessions(
-  sessions: readonly LibrarySession[],
-  order: LibraryOrder,
-  untitled: (session: LibrarySession) => string,
-): LibrarySession[] {
-  return sessions.toSorted(
-    (a, b) =>
-      Number(b.pinned) - Number(a.pinned) ||
-      (order === "title"
-        ? sessionTitleKey(untitled(a)).localeCompare(sessionTitleKey(untitled(b)))
-        : recent(a, b)) ||
-      a.id.localeCompare(b.id),
-  );
-}
 
 export function createLibrary(deps: {
   readonly control: () => LibraryControl | undefined;
@@ -106,6 +93,10 @@ export function createLibrary(deps: {
   readonly onOpen: (session: LibrarySession) => Promise<ControlResult>;
   /** Shows one saved admission's messages in place of the live transcript, read-only. */
   readonly onShow: (item: SavedItem, title: string) => Promise<ControlResult>;
+  /** Where the forked sessions came from. */
+  readonly forks: () => Promise<readonly SessionForkLink[]>;
+  /** Whether a fork is listed under the session it was forked from. */
+  readonly nest: () => boolean;
 }): Library {
   const state = createStore<LibraryState>({
     open: false,
@@ -122,12 +113,13 @@ export function createLibrary(deps: {
     matching: undefined,
     matchingFor: undefined,
     filtering: false,
+    forks: new Map(),
   });
   const patch = (next: Partial<LibraryState>): void => state.set((s) => ({ ...s, ...next }));
   const titleOf = (session: LibrarySession): string => session.title ?? deps.config().untitled;
 
   // One sort per change of the inputs: moving the selection reuses it.
-  let cache: { key: readonly unknown[]; list: readonly LibrarySession[] } | undefined;
+  let cache: ({ key: readonly unknown[] } & Arranged) | undefined;
   const visible = (s: LibraryState = state.get()): readonly LibrarySession[] => {
     const key = [
       s.sessions,
@@ -140,8 +132,10 @@ export function createLibrary(deps: {
       deps.config().filterProfile,
       deps.config().filterState,
       deps.config().filterPinned,
+      s.forks,
+      deps.nest(),
     ];
-    if (cache !== undefined && key.every((part, at) => part === cache?.key[at])) return cache.list;
+    if (cache !== undefined && key.every((part, at) => part === cache?.key[at])) return cache.rows;
     const filter = parseFilter(s.query, deps.config());
     const remote = remoteKey(filter);
     const query = sessionTitleKey(filter.text);
@@ -154,8 +148,8 @@ export function createLibrary(deps: {
           sessionTitleKey(titleOf(session)).includes(query) ||
           session.id.includes(query)),
     );
-    cache = { key, list: sortSessions(shown, s.order, titleOf) };
-    return cache.list;
+    cache = { key, ...arrange(shown, s.order, titleOf, deps.nest() ? s.forks : undefined) };
+    return cache.rows;
   };
   /** Keeps the selection and the marks on listed sessions, the selection on the first when it fell out. */
   const reselect = (): void => {
@@ -305,7 +299,11 @@ export function createLibrary(deps: {
       }
       patch({ status: "loading" });
       try {
-        patch({ status: "ready", sessions: await control.list() });
+        patch({
+          status: "ready",
+          sessions: await control.list(),
+          forks: await loadForks(deps.forks),
+        });
       } catch (error) {
         patch({ status: "ready", notice: error instanceof Error ? error.message : String(error) });
       }
@@ -382,6 +380,7 @@ export function createLibrary(deps: {
     moreSaved: () => saved.more(),
     back: () => saved.close(),
     savedHeading: () => saved.heading(),
+    depthOf: (id) => cache?.depth.get(id) ?? 0,
     async activate() {
       if (state.get().saved !== undefined) {
         await saved.open();

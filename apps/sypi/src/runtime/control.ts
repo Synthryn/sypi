@@ -1,3 +1,4 @@
+import type { ForkControl } from "./fork-control.ts";
 import type { InstructionPreviewControl } from "./instructions.ts";
 import type { OriginalsControl } from "./originals.ts";
 import type { PluginFailure } from "./plugin-outcomes.ts";
@@ -95,6 +96,8 @@ export interface RuntimeControl {
   library?: LibraryControl | undefined;
   /** Start a fresh session named `name` under the active session's profile and serve it from now on. */
   newSession?: (name: string) => Promise<SessionSwitch>;
+  /** Fork the active session through a message into a new session; absent when the runtime cannot. */
+  fork?: ForkControl | undefined;
   /** Called when a plugin command the runtime admitted failed or was refused; returns the unsubscribe. */
   onPluginFailure?: (listener: (failure: PluginFailure) => void) => () => void;
   /** Older saved messages of the active session; absent when the runtime keeps none. */

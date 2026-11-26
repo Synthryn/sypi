@@ -46,6 +46,8 @@ import { describeRejection, describeTransportFailure } from "./provider-failure.
 import { createContextControl } from "./context-control.ts";
 import { askSide } from "./side-question.ts";
 import { modelContextLimits, type ModelContextLimits } from "../context/capacity.ts";
+import { MAX_FORK_EXCERPT } from "../../../protocol/src/session-fork.ts";
+import { forkSession } from "./session-fork.ts";
 import { DEFAULT_CONTEXT_SETTINGS, contextSettings } from "../profiles/context-settings.ts";
 import { selectPluginTools, type SelectedModelTool } from "../plugins/tools.ts";
 import { resolvePluginCustomization } from "../profiles/customization.ts";
@@ -5358,6 +5360,8 @@ export async function startPrivateRuntimeApplication(
       "client.session.usage.get",
       "client.session.usage.requests.list",
       "client.session.usage.requests.page",
+      "client.session.fork",
+      "client.session.forks.list",
       "client.session.catalog.page",
       "client.session.metadata.update",
       "client.session.metadata.get",
@@ -9350,6 +9354,60 @@ export async function startPrivateRuntimeApplication(
             truncated: page.truncated,
             metadataTiming: "current-records",
           });
+        }
+        case "client.session.fork": {
+          const params = objectParamsWithOptional(
+            call.params,
+            ["targetProfileId", "excerptChars"],
+            ["messageId", "title"],
+          );
+          const messageId = params?.["messageId"];
+          const excerptChars = params?.["excerptChars"];
+          const title = params?.["title"];
+          if (
+            !params ||
+            !identifier(params["targetProfileId"]) ||
+            (messageId !== undefined && !identifier(messageId)) ||
+            (title !== undefined && (typeof title !== "string" || title.length > 128)) ||
+            !Number.isSafeInteger(excerptChars) ||
+            (excerptChars as number) < 1 ||
+            (excerptChars as number) > MAX_FORK_EXCERPT
+          )
+            return rpcError(call, -32602, "invalid fork request");
+          if (activeTurns.size > 0 || userShellRun !== undefined)
+            return rpcError(call, -32009, "a run is active; stop it before forking a session");
+          if (
+            params["targetProfileId"] === session.profile.id ||
+            profileCatalog.loadProfile(params["targetProfileId"])?.status !== "available"
+          )
+            return rpcError(call, -32004, "the fork's profile is unavailable");
+          try {
+            const fork = await forkSession(
+              { journal, views },
+              { identity: session.identity, profileId: session.profile.id },
+              {
+                targetProfileId: params["targetProfileId"],
+                messageId: typeof messageId === "string" ? messageId : null,
+                excerptChars: excerptChars as number,
+                ...(typeof title === "string" ? { title } : {}),
+              },
+            );
+            return response(call, {
+              messageId: fork.messageId,
+              excerpt: fork.excerpt,
+              copied: fork.submissions.length,
+            });
+          } catch (error) {
+            return rpcError(
+              call,
+              -32009,
+              error instanceof Error ? error.message : "the session could not be forked",
+            );
+          }
+        }
+        case "client.session.forks.list": {
+          if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+          return response(call, { forks: await journal.readForkLinks() });
         }
         case "client.session.catalog.page": {
           const params = objectParamsWithOptional(call.params, ["query"], ["cursor"]);

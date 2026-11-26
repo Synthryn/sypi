@@ -5,6 +5,7 @@ import type {
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import type { ClientStore } from "../state/client-store.ts";
+import type { ForkControl } from "./fork-control.ts";
 import { failure, type LibrarySession, type SessionSwitch } from "./control.ts";
 import { loadRecordedSession } from "./recorded.ts";
 
@@ -38,6 +39,7 @@ type Refusal = { readonly ok: false; readonly reason: string };
 export function sessionSwitching(deps: SessionSwitchDeps): {
   resume: (target: Pick<LibrarySession, "id" | "title">) => Promise<SessionSwitch>;
   newSession: (name: string) => Promise<SessionSwitch>;
+  fork: ForkControl;
 } {
   const leave = (): { readonly now: ActiveSession } | { readonly refusal: Refusal } => {
     const now = deps.active();
@@ -84,6 +86,38 @@ export function sessionSwitching(deps: SessionSwitchDeps): {
       } catch (error) {
         return failure(error);
       }
+    },
+    fork: {
+      async fork({ messageId, name, excerptChars }) {
+        const left = leave();
+        if ("refusal" in left) return left.refusal;
+        try {
+          const copy = await deps.peer.saveDraftAsCopy(left.now.profileId, name);
+          if (copy.status === "conflict") {
+            return { ok: false, reason: "the profile changed elsewhere; try again" };
+          }
+          if (copy.status === "invalid") return { ok: false, reason: copy.error };
+          const target = copy.profile.id;
+          let forked;
+          try {
+            forked = await deps.peer.forkSession({
+              targetProfileId: target,
+              excerptChars,
+              title: name,
+              ...(messageId === undefined ? {} : { messageId }),
+            });
+          } catch (error) {
+            // No history was copied, so the profile made for it has nothing to keep.
+            await deps.peer.deleteProfile(target).catch(() => undefined);
+            return failure(error);
+          }
+          const arrival = await arrived(await deps.peer.selectProfile(target, { whileIdle: true }));
+          return arrival.ok ? { ...arrival, excerpt: forked.excerpt } : arrival;
+        } catch (error) {
+          return failure(error);
+        }
+      },
+      links: () => deps.peer.listSessionForks(),
     },
   };
 }

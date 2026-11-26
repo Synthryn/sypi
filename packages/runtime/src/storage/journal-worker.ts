@@ -66,6 +66,11 @@ import {
   type StoredConversationCut,
   type StoredConversationRecord,
 } from "./conversation.ts";
+import {
+  forkConversation,
+  readForkLinks,
+  type ConversationForkInput,
+} from "./conversation-fork.ts";
 
 const SQLITE_VERSION = "3.51.3";
 const SQLITE_SOURCE_ID =
@@ -417,6 +422,8 @@ export type JournalCommand =
       readonly afterSequence: string;
       readonly offset: number;
     }
+  | { readonly type: "conversation-fork"; readonly input: ConversationForkInput }
+  | { readonly type: "conversation-fork-links" }
   | {
       readonly type: "conversation-history-page";
       readonly identity: EventHistoryIdentity;
@@ -3321,6 +3328,12 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "conversation-text-page":
             value = readConversationTextPage(database, message);
+            break;
+          case "conversation-fork":
+            value = transaction(database, () => forkConversation(database, message.input));
+            break;
+          case "conversation-fork-links":
+            value = readForkLinks(database);
             break;
           case "conversation-history-page":
             value = readConversationHistoryPage(database, message);

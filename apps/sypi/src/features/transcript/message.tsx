@@ -258,6 +258,14 @@ function FailedCard({
             {t.newSessionLabel}
           </button>
         )}
+        {blocked && config.fork.blockedLabel !== "" && (
+          <button
+            className={`${button} bg-canvas text-ink`}
+            onClick={() => void actions.run("session.fork")}
+          >
+            {config.fork.blockedLabel}
+          </button>
+        )}
         {!blocked && request !== undefined && request !== "" && t.retryLabel !== "" && (
           <button
             className={`${button} bg-accent text-on-accent`}

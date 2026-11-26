@@ -1,3 +1,5 @@
+import type { ConversationFork, ConversationForkInput } from "./conversation-fork.ts";
+import type { SessionForkLink as ForkLink } from "../../../protocol/src/session-fork.ts";
 import type { HistoryPosition, HistoryRead } from "../sessions/history-page.ts";
 import {
   SESSION_CATALOG_PAGE_SIZE,
@@ -927,6 +929,9 @@ export interface PrivateJournal extends QueueJournal {
     clientId: string | null,
     cursor?: string,
   ): Promise<ConversationAdmissionPage>;
+  /** Copies a session's history up to one message into a session that has none; see `forkConversation`. */
+  forkConversation(input: ConversationForkInput): Promise<ConversationFork>;
+  readForkLinks(): Promise<readonly ForkLink[]>;
   pageConversationHistory(
     identity: EventHistoryIdentity,
     profileId: string,
@@ -1209,6 +1214,8 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
           command: { kind: "attempts", scope, requestId },
         }),
     },
+    forkConversation: (input) => request({ type: "conversation-fork", input }),
+    readForkLinks: () => request({ type: "conversation-fork-links" }),
     pageConversationHistory: (identity, profileId, before, limit, beforeMessageId) =>
       request({
         type: "conversation-history-page",

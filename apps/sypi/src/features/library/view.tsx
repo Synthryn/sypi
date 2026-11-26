@@ -1,11 +1,13 @@
 import { useEffect, useRef, type ReactElement } from "react";
 import { TextArea, useRenderContext, type DirectHandle } from "sytui";
 import type { LibrarySession } from "../../runtime/control.ts";
+import type { SessionForkLink } from "../../runtime/fork-control.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { SHELL_ROWS, wrapRows } from "../page-shell.tsx";
 import { fill } from "../session-commands/model.ts";
+import { windowOf } from "./order.ts";
 import { SavedList, previewRows } from "./saved-view.tsx";
 import type { Library } from "./state.ts";
 
@@ -24,40 +26,57 @@ function Row({
   session,
   selected,
   marked,
+  link,
 }: {
   readonly library: Library;
   readonly session: LibrarySession;
   readonly selected: boolean;
   /** Set while sessions are marked: whether this one is. */
   readonly marked: boolean | undefined;
+  /** Where the session was forked from, when forks are nested. */
+  readonly link: SessionForkLink | undefined;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const ui = config.library;
   const marks = [session.pinned ? ui.pinned : "", session.archived ? ui.archived : ""].filter(
     (mark) => mark !== "",
   );
+  const depth = link === undefined ? 0 : library.depthOf(session.id);
+  const indent = config.fork.treeIndent.repeat(Math.max(0, depth - 1));
   return (
     <div
-      className={`flex flex-row gap-2 px-2 ${selected ? "bg-raised" : ""}`}
+      className={`flex flex-col ${selected ? "bg-raised" : ""}`}
       onClick={() => library.select(session.id)}
     >
-      <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
-      {marked !== undefined && (
-        <span className={marked ? "text-accent" : "text-subtle"}>
-          {marked ? ui.marked : ui.unmarked}
+      <div className="flex flex-row gap-2 px-2">
+        <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
+        {marked !== undefined && (
+          <span className={marked ? "text-accent" : "text-subtle"}>
+            {marked ? ui.marked : ui.unmarked}
+          </span>
+        )}
+        <span
+          className={`flex-1 ${selected ? `${theme.typography.strong} text-accent` : "text-ink"}`}
+        >
+          {indent}
+          {depth > 0 ? config.fork.treeBranch : ""}
+          {session.title ?? ui.untitled}
+        </span>
+        {marks.map((mark) => (
+          <span key={mark} className="text-warning">
+            {mark}
+          </span>
+        ))}
+        <span className="text-subtle">{session.id}</span>
+      </div>
+      {link !== undefined && (
+        <span className="px-2 text-subtle">
+          {config.fork.treeIndent}
+          {indent}
+          {depth > 0 ? config.fork.treeIndent : ""}
+          {fill(config.fork.forkedFrom, { excerpt: link.excerpt })}
         </span>
       )}
-      <span
-        className={`flex-1 ${selected ? `${theme.typography.strong} text-accent` : "text-ink"}`}
-      >
-        {session.title ?? ui.untitled}
-      </span>
-      {marks.map((mark) => (
-        <span key={mark} className="text-warning">
-          {mark}
-        </span>
-      ))}
-      <span className="text-subtle">{session.id}</span>
     </div>
   );
 }
@@ -156,8 +175,13 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
     0,
     list.findIndex((session) => session.id === state.selected),
   );
-  const first = Math.min(Math.max(0, at - fit + 1), Math.max(0, list.length - fit));
-  const shown = list.slice(first, first + fit);
+  const nested = config.fork.nest;
+  const [first, end] = windowOf(
+    list.map((session) => (nested && state.forks.has(session.id) ? 2 : 1)),
+    at,
+    fit,
+  );
+  const shown = list.slice(first, end);
   const viewName = { active: ui.active, archived: ui.archivedView, all: ui.all }[state.view];
   const summary = fill(ui.summary, {
     shown: list.length,
@@ -220,6 +244,7 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
               session={session}
               selected={session.id === state.selected}
               marked={state.marked.size === 0 ? undefined : state.marked.has(session.id)}
+              link={nested ? state.forks.get(session.id) : undefined}
             />
           ))}
         </div>

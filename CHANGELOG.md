@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Forking sessions
+
+- `/fork` copies the conversation up to the last finished reply into a new session (same profile
+  and model selection) and switches to it; `/fork pick` (or `/fork-from`, or the palette entry)
+  lists the messages and forks from the one you choose. The original session is untouched, and
+  nothing the original did is replayed: the copy holds the conversation text, attachments included,
+  not the tool receipts, so a fork shows its messages but not the original's tool cards.
+- The library lists a fork under the session it was forked from, with a `forked from "<excerpt>"`
+  line (`fork.nest`, `fork.forkedFrom`, `fork.excerptChars`); `/tree` draws the session family of the
+  current session and opens the one you pick.
+- The card of a session that cannot continue has a `Fork from last good message` button
+  (`fork.blockedLabel`) beside `Start new session`.
+- Runtime: `client.session.fork` and `client.session.forks.list` (user only); the fork link is kept
+  in the journal's metadata table, so no schema upgrade is needed.
+
 ### Panes and subagents
 
 - A pane whose program ended no longer leaves a blank tab holding the keyboard: with

@@ -20,6 +20,12 @@ import {
   type SessionMetadataResult,
   type SessionMetadataValues,
 } from "../../protocol/src/session-catalog.ts";
+import {
+  parseSessionForkLinks,
+  parseSessionForkResult,
+  type SessionForkLink,
+  type SessionForkResult,
+} from "../../protocol/src/session-fork.ts";
 import type { McpConnectionStatus } from "../../runtime/src/mcp/connection-runtime.ts";
 import type { ModelControls } from "../../protocol/src/model-controls.ts";
 import { parseSubscriptionUsage } from "../../protocol/src/subscription-usage.ts";
@@ -836,6 +842,19 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   confirmStarter(offer: StarterOffer): Promise<ProfileGrants>;
   deleteProfile(profileId: string): Promise<RemoteWorkspaceSnapshot>;
   saveDraftAsCopy(sourceProfileId: string, displayName: string): Promise<ProfileDraftCopyResult>;
+  /**
+   * Copies the served session's history through `messageId` (the last finished reply when absent)
+   * into the session `targetProfileId`, which must have no history; see `client.session.fork`.
+   */
+  forkSession(request: {
+    readonly targetProfileId: string;
+    readonly excerptChars: number;
+    readonly messageId?: string;
+    /** The library title of the new session. */
+    readonly title?: string;
+  }): Promise<SessionForkResult>;
+  /** Where every forked session came from. */
+  listSessionForks(): Promise<readonly SessionForkLink[]>;
   getApprovalOffers(approval: PrivateRuntimeApproval): Promise<ApprovalOffers>;
   getCommandApprovalOffers(target: PrivateRuntimeCommandApprovalTarget): Promise<ApprovalOffers>;
   getMcpApprovalOffers(approval: McpApproval): Promise<ApprovalOffers>;
@@ -4283,6 +4302,23 @@ export function createRemoteProfilePeer(
       if (result["status"] === "invalid" && typeof result["error"] === "string")
         return { status: "invalid", error: result["error"] };
       throw new Error("private runtime returned an invalid profile copy result");
+    },
+    async forkSession(request): Promise<SessionForkResult> {
+      const result = parseSessionForkResult(
+        await call("client.session.fork", {
+          targetProfileId: request.targetProfileId,
+          excerptChars: request.excerptChars,
+          ...(request.messageId === undefined ? {} : { messageId: request.messageId }),
+          ...(request.title === undefined ? {} : { title: request.title }),
+        }),
+      );
+      if (result === undefined) throw new Error("private runtime returned an invalid fork result");
+      return result;
+    },
+    async listSessionForks(): Promise<readonly SessionForkLink[]> {
+      const forks = parseSessionForkLinks(await call("client.session.forks.list", {}));
+      if (forks === undefined) throw new Error("private runtime returned an invalid fork list");
+      return forks;
     },
     async getStarterOffer(profileId) {
       const value = await call("client.profile.starter.offer", { profileId });

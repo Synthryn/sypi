@@ -14,31 +14,34 @@ Type `/` at the start of a prompt for the command list. Typing narrows it (fuzzy
 `composer.completionMatch`), Tab or Enter completes, and an argument follows the name
 (`/theme paper`). `composer.slashPrefix` changes the character.
 
-| Command                    | Action id              | What it does                                                        |
-| -------------------------- | ---------------------- | ------------------------------------------------------------------- |
-| `/model`                   | `model.pick`           | Choose the model (and its effort/thinking where it has them)        |
-| `/login`                   | `provider.login`       | Sign in to a provider: OAuth, device code or API key                |
-| `/profile`                 | `profile.pick`         | Choose the profile; the profile editor opens from here              |
-| `/new`                     | `session.new`          | Start a new session (Ctrl+N)                                        |
-| `/sessions`                | `session.switch`       | Session library: find, resume, pin, archive, rename (Ctrl+O)        |
-| `/settings`                | `settings.open`        | The settings page (Ctrl+,)                                          |
-| `/cd <dir>`, `/move <dir>` | `workspace.cd`         | Move the session to another working directory                       |
-| `/side <q>`, `/btw <q>`    | `session.side`         | Ask a side question without disturbing the conversation             |
-| `/compact`                 | `session.compact`      | Compact the conversation context                                    |
-| `/help`                    | `help.open`            | Help                                                                |
-| `/stop`                    | `run.stop`             | Stop the current task (Esc)                                         |
-| `/theme <id>`              | `theme.set`            | Switch theme                                                        |
-| `/usage`                   | `usage.open`           | Token, cost and context-window use of the session                   |
-| `/receipts`                | `usage.receipts.open`  | Saved requests and their receipts                                   |
-| `/instructions`            | `instructions.preview` | Preview the instructions of the next request                        |
-| `/prompts`                 | `prompts.open`         | Insert one of your prompt templates                                 |
-| `/older`                   | `transcript.older`     | Load older saved messages                                           |
-| `/continue-queue`          | `queue.continue`       | Resume a paused queue                                               |
-| `/quit-settings`           | `quit.settings`        | What quitting does with work still running                          |
-| `/resume-subscription`     | `subscription.resume`  | Resume a paused subscription now                                    |
-| `/cancel-subscription`     | `subscription.cancel`  | Cancel the requests waiting on a paused subscription                |
-| `/onboarding`              | `onboarding.run`       | Run the first-run flow again                                        |
-| `/goal ...`                | `goal.run`             | Set, resume, stop or show the session goal (needs the goal package) |
+| Command                    | Action id              | What it does                                                                                                  |
+| -------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `/model`                   | `model.pick`           | Choose the model (and its effort/thinking where it has them)                                                  |
+| `/login`                   | `provider.login`       | Sign in to a provider: OAuth, device code or API key                                                          |
+| `/profile`                 | `profile.pick`         | Choose the profile; the profile editor opens from here                                                        |
+| `/new`                     | `session.new`          | Start a new session (Ctrl+N)                                                                                  |
+| `/sessions`                | `session.switch`       | Session library: find, resume, pin, archive, rename (Ctrl+O)                                                  |
+| `/fork`, `/fork pick`      | `session.fork`         | Copy the conversation up to the last finished reply (or a picked message) into a new session and switch to it |
+| `/fork-from`               | `session.fork.pick`    | Pick the message to fork from                                                                                 |
+| `/tree`                    | `session.tree`         | The session family of the current session as a tree; Enter opens one                                          |
+| `/settings`                | `settings.open`        | The settings page (Ctrl+,)                                                                                    |
+| `/cd <dir>`, `/move <dir>` | `workspace.cd`         | Move the session to another working directory                                                                 |
+| `/side <q>`, `/btw <q>`    | `session.side`         | Ask a side question without disturbing the conversation                                                       |
+| `/compact`                 | `session.compact`      | Compact the conversation context                                                                              |
+| `/help`                    | `help.open`            | Help                                                                                                          |
+| `/stop`                    | `run.stop`             | Stop the current task (Esc)                                                                                   |
+| `/theme <id>`              | `theme.set`            | Switch theme                                                                                                  |
+| `/usage`                   | `usage.open`           | Token, cost and context-window use of the session                                                             |
+| `/receipts`                | `usage.receipts.open`  | Saved requests and their receipts                                                                             |
+| `/instructions`            | `instructions.preview` | Preview the instructions of the next request                                                                  |
+| `/prompts`                 | `prompts.open`         | Insert one of your prompt templates                                                                           |
+| `/older`                   | `transcript.older`     | Load older saved messages                                                                                     |
+| `/continue-queue`          | `queue.continue`       | Resume a paused queue                                                                                         |
+| `/quit-settings`           | `quit.settings`        | What quitting does with work still running                                                                    |
+| `/resume-subscription`     | `subscription.resume`  | Resume a paused subscription now                                                                              |
+| `/cancel-subscription`     | `subscription.cancel`  | Cancel the requests waiting on a paused subscription                                                          |
+| `/onboarding`              | `onboarding.run`       | Run the first-run flow again                                                                                  |
+| `/goal ...`                | `goal.run`             | Set, resume, stop or show the session goal (needs the goal package)                                           |
 
 `/cd` asks before moving according to `session.cdConfirm` (`always`, `dirty` or `never`). `/compact`
 can also run by itself before a message when `session.autoCompact` is on and the context use

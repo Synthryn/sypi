@@ -38,6 +38,7 @@ async function failedTurn(reason: Partial<RuntimeEntry>, settings = {}) {
         run: (text) => void sent.push(text ?? ""),
       });
       actions.register({ id: "session.new", title: "New", run: () => void sent.push("<new>") });
+      actions.register({ id: "session.fork", title: "Fork", run: () => void sent.push("<fork>") });
     },
   });
   mounted = m;
@@ -111,6 +112,30 @@ describe("a failed turn", () => {
     expect(frame).not.toContain("Retry");
     await m.view.user.press(m.view.getByRole("button", { name: "Start new session" }));
     expect(sent).toEqual(["<new>"]);
+  });
+
+  it("a session that cannot continue also offers to fork from its last good message", async () => {
+    const m = await failedTurn({ title: BLOCKED_SESSION_TITLE, content: "Start a new session." });
+    await m.view.user.press(m.view.getByRole("button", { name: "Fork from last good message" }));
+    expect(sent).toEqual(["<fork>"]);
+  });
+
+  it("words the fork button from the setting", async () => {
+    const m = await failedTurn(
+      { title: BLOCKED_SESSION_TITLE, content: "Start a new session." },
+      { fork: { blockedLabel: "Branch off" } },
+    );
+    expect(m.view.frame()).toContain("Branch off");
+    expect(m.view.frame()).not.toContain("Fork from last good message");
+  });
+
+  it("hides the fork button when its label is empty", async () => {
+    const m = await failedTurn(
+      { title: BLOCKED_SESSION_TITLE, content: "Start a new session." },
+      { fork: { blockedLabel: "" } },
+    );
+    expect(m.view.frame()).toContain("Start new session");
+    expect(m.view.frame()).not.toContain("Fork from");
   });
 
   it("a completed reply stays a plain bubble", async () => {

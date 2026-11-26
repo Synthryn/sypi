@@ -229,7 +229,6 @@ export async function connectRuntime(
           );
 
     const activeTarget = () => activeRunTarget(session.snapshot?.projection);
-
     const activeSessionId = () => session.snapshot?.projection.identity.sessionId ?? "";
     const adopt = async (arrival: RemoteWorkspaceSnapshot): Promise<void> => {
       apply(arrival, await commandWaiting(peer));
@@ -283,6 +282,7 @@ export async function connectRuntime(
       },
       library: libraryControl(peer, switching.resume, () => session.snapshot?.projection.identity),
       newSession: switching.newSession,
+      fork: switching.fork,
       ...(plugins === undefined ? {} : { onPluginFailure: plugins.onFailure }),
       ...(plugins?.goal === undefined ? {} : { goal: plugins.goal }),
       ...readbackControls(peer, () => session.snapshot),

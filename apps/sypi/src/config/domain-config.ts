@@ -23,6 +23,7 @@ import { originalsConfig, type OriginalsConfig } from "./domains/originals.ts";
 import { instructionsConfig, type InstructionsConfig } from "./domains/instructions.ts";
 import { changesConfig, type ChangesConfig } from "./domains/changes.ts";
 import { copyConfig, type CopyConfig } from "./domains/copy.ts";
+import { forkConfig, type ForkConfig } from "./domains/fork.ts";
 import { headerConfig, type HeaderConfig } from "./domains/header.ts";
 import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts";
 import { todosConfig, type TodosConfig } from "./domains/todos.ts";
@@ -106,6 +107,7 @@ export interface DomainConfig {
   readonly instructions: InstructionsConfig;
   readonly changes: ChangesConfig;
   readonly copy: CopyConfig;
+  readonly fork: ForkConfig;
 }
 
 /** Reads every feature domain from `get`, the applied value of a setting; `home` places default folders. */
@@ -164,5 +166,6 @@ export function domainConfigFrom(
     instructions: instructionsConfig(get),
     changes: changesConfig(get),
     copy: copyConfig(get),
+    fork: forkConfig(get),
   };
 }
