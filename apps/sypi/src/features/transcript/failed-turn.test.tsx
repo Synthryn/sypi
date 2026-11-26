@@ -1,0 +1,109 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { createRuntimeAdapter, type RuntimeEntry } from "../../runtime/adapter.ts";
+import { copySink } from "../tool-cards/copy.ts";
+import { configWith, mountFeature } from "../testing.tsx";
+import { transcriptFeature } from "./index.ts";
+
+const S = "s1";
+let mounted: Awaited<ReturnType<typeof mountFeature>> | undefined;
+const sent: string[] = [];
+const copied: string[] = [];
+copySink.current = (text) => void copied.push(text);
+
+const entry = (id: string, fields: Partial<RuntimeEntry>): RuntimeEntry => ({
+  id,
+  kind: "assistant",
+  status: "completed",
+  content: "",
+  ...fields,
+});
+
+/** What the runtime view looks like around one failed turn. */
+const view = (entries: readonly RuntimeEntry[]) =>
+  ({
+    profile: { id: "p", label: "Default" },
+    projection: { identity: { sessionId: S }, submissions: [], waitingApprovals: [], recent: [] },
+    transcript: entries,
+  }) as never;
+
+async function failedTurn(reason: Partial<RuntimeEntry>, settings = {}) {
+  const m = await mountFeature(transcriptFeature, ["transcript"], {
+    settings,
+    columns: 100,
+    before: ({ actions }) => {
+      actions.register({
+        id: "session.send",
+        title: "Send",
+        run: (text) => void sent.push(text ?? ""),
+      });
+    },
+  });
+  mounted = m;
+  sent.length = 0;
+  copied.length = 0;
+  m.client.switchSession(S);
+  createRuntimeAdapter(m.client).ingest(
+    view([
+      entry("user-1", { kind: "user", content: "build the thing" }),
+      entry("assistant-1", {
+        status: "failed",
+        content: "Provider request failed or saved context was incompatible.",
+        ...reason,
+      }),
+    ]),
+  );
+  m.client.flush();
+  await m.settle();
+  return m;
+}
+
+afterEach(async () => {
+  await mounted?.view.unmount();
+  mounted = undefined;
+});
+
+describe("a failed turn", () => {
+  it("is an error card with the provider's reason, not a plain reply", async () => {
+    const m = await failedTurn({ error: "429 rate limit exceeded" });
+    const frame = m.view.frame();
+    expect(frame).toContain("Request failed");
+    expect(frame).toContain("429 rate limit exceeded");
+    expect(frame).not.toContain("saved context was incompatible");
+    expect(frame).toContain("Retry");
+    expect(frame).toContain("Copy details");
+  });
+
+  it("falls back to the saved text when the runtime gave no reason", async () => {
+    const m = await failedTurn({});
+    expect(m.view.frame()).toContain("saved context was incompatible");
+    expect(m.view.frame()).toContain("Request failed");
+  });
+
+  it("Retry sends the request it answers again, and Copy details copies the reason", async () => {
+    const m = await failedTurn({ reason: "overloaded" });
+    await m.view.user.press(m.view.getByRole("button", { name: "Retry" }));
+    expect(sent).toEqual(["build the thing"]);
+    await m.view.user.press(m.view.getByRole("button", { name: "Copy details" }));
+    expect(copied).toEqual(["overloaded"]);
+  });
+
+  it("takes its words from the settings as they change", async () => {
+    const m = await failedTurn({ error: "boom" });
+    m.config.set(
+      configWith({
+        transcript: { failedTitle: "Oops", retryLabel: "Again", copyDetailsLabel: "" },
+      }),
+    );
+    await m.settle();
+    const frame = m.view.frame();
+    expect(frame).toContain("Oops");
+    expect(frame).toContain("Again");
+    expect(frame).not.toContain("Copy details");
+  });
+
+  it("a completed reply stays a plain bubble", async () => {
+    const m = await failedTurn({ status: "completed", content: "all good" });
+    expect(m.view.frame()).toContain("all good");
+    expect(m.view.frame()).not.toContain("Request failed");
+  });
+});

@@ -1,4 +1,10 @@
-import { choiceSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
 
 const IDS = /^(\s*[a-z][a-z0-9.-]*\s*(,\s*[a-z][a-z0-9.-]*\s*)*)?$/u;
 
@@ -54,6 +60,12 @@ export const statuslineSeparator = text(
   "Drawn between segments of a group.",
   "Separator",
 );
+export const statuslineChips = boolSetting({
+  id: "statusline.chips",
+  default: true,
+  description: "Draw each segment as a small filled chip instead of text joined by the separator.",
+  ui: { tab: "Appearance", group: "Status line", label: "Segments as chips" },
+});
 export const statuslineEllipsis = text(
   "ellipsis",
   "\u2026",
@@ -111,6 +123,7 @@ export const STATUSLINE_SETTINGS = [
   statuslinePriority,
   statuslineUnlisted,
   statuslineSeparator,
+  statuslineChips,
   statuslineEllipsis,
   statuslineWorkspaceMax,
   statuslineRuntimeLabel,
@@ -127,6 +140,7 @@ export interface StatuslineConfig {
   readonly priority: readonly string[];
   readonly unlisted: "right" | "left" | "hidden";
   readonly separator: string;
+  readonly chips: boolean;
   readonly ellipsis: string;
   readonly workspaceMax: number;
   readonly runtimeLabel: string;
@@ -154,6 +168,7 @@ export function statuslineConfig(
     priority: list(get(statuslinePriority)),
     unlisted: get(statuslineUnlisted),
     separator: get(statuslineSeparator),
+    chips: get(statuslineChips),
     ellipsis: get(statuslineEllipsis),
     workspaceMax: get(statuslineWorkspaceMax),
     runtimeLabel: get(statuslineRuntimeLabel),

@@ -30,6 +30,19 @@ describe("status line", () => {
     expect(frame).not.toContain("runtime");
   });
 
+  it("draws each segment as its own chip, or joined by the separator when chips are off", async () => {
+    const t = await mount({ statusline: { left: "theme,profile", right: "" } });
+    const row = () =>
+      t.view
+        .frame()
+        .split("\n")
+        .find((line) => line.includes("Default")) ?? "";
+    expect(row()).not.toContain("\u00b7");
+    t.config.set(configWith({ statusline: { left: "theme,profile", right: "", chips: false } }));
+    await t.settle();
+    expect(row()).toContain("\u00b7");
+  });
+
   it("a segment left out of the settings is hidden, and applying settings redraws live", async () => {
     const { view, config, settle } = await mount();
     expect(view.frame()).toContain("Default");

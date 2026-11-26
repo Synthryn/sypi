@@ -65,6 +65,11 @@ export type UiEvent =
       readonly approvalId: string;
       readonly approved: boolean;
     })
+  | (Base & {
+      readonly type: "message.failed";
+      readonly messageId: string;
+      readonly reason?: string;
+    })
   | (Base & { readonly type: "run.started"; readonly runId: string })
   | (Base & {
       readonly type: "run.finished";
@@ -181,6 +186,14 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
       case "message.started":
         ensureMessage(event, event.messageId, event.role, event.before);
         break;
+      case "message.failed": {
+        ensureMessage(event, event.messageId, "assistant");
+        const failed = edit("messages", event.messageId);
+        if (failed !== undefined) {
+          failed.failure = event.reason === undefined ? {} : { reason: event.reason };
+        }
+        break;
+      }
       case "block.delta": {
         ensureMessage(event, event.messageId, "assistant");
         const block = edit("blocks", event.blockId);

@@ -23,22 +23,40 @@ export function QueuePanel({
   const open = !narrow || ui.expanded;
   const { gap, padCard } = theme.spacing[config.density];
   const button = `px-2 shrink-0 ${theme.radius.control}`;
+  const resume = (
+    <button
+      className={`${button} bg-accent text-on-accent`}
+      onClick={() => void control.continue()}
+    >
+      {settings.continueLabel}
+    </button>
+  );
+  const pill = (
+    <div
+      className={`flex flex-row items-center self-start px-3 border border-warning ${gap} bg-warning-soft ${theme.radius.dialog} ${theme.typography.chrome}`}
+    >
+      <span className="text-warning">{theme.icons.warning}</span>
+      <span className="text-ink">{titleLine(settings, view)}</span>
+      {resume}
+    </div>
+  );
+  // A held queue with nothing in it is only the way out: one pill, no card.
+  if (view.paused && view.rows.length === 0) {
+    return (
+      <div className="flex flex-col">
+        {pill}
+        {ui.failure !== undefined && (
+          <span className="text-danger">{`${settings.failed}: ${ui.failure}`}</span>
+        )}
+      </div>
+    );
+  }
   return (
     <div
       className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${padCard} ${theme.typography.chrome}`}
     >
-      <span className={view.paused ? "text-warning" : "text-subtle"}>
-        {titleLine(settings, view)}
-      </span>
+      {view.paused ? pill : <span className="text-subtle">{titleLine(settings, view)}</span>}
       <div className={`flex flex-row flex-wrap items-center ${gap}`}>
-        {view.paused && (
-          <button
-            className={`${button} bg-accent text-on-accent`}
-            onClick={() => void control.continue()}
-          >
-            {settings.continueLabel}
-          </button>
-        )}
         {view.rows.some((row) => row.state === "running") && (
           <button
             className={`${button} bg-raised text-ink`}

@@ -32,6 +32,7 @@ import { COPY_SETTINGS } from "./domains/copy.ts";
 import { RECEIPTS_SETTINGS } from "./domains/receipts.ts";
 import { ORIGINALS_SETTINGS } from "./domains/originals.ts";
 import { INSTRUCTIONS_SETTINGS } from "./domains/instructions.ts";
+import { HEADER_SETTINGS } from "./domains/header.ts";
 import { STATUSLINE_SETTINGS } from "./domains/statusline.ts";
 import { TODOS_SETTINGS } from "./domains/todos.ts";
 import { GOAL_SETTINGS } from "./domains/goal.ts";
@@ -96,9 +97,13 @@ import {
 import { themeDirectory, themeId, themeOverrides } from "./domains/theme.ts";
 import {
   transcriptAssistantLabel,
+  transcriptBubblePaddingY,
   transcriptBubbleWidth,
   transcriptCodeLineNumbers,
+  transcriptCopyDetailsLabel,
+  transcriptFailedTitle,
   transcriptJumpLabel,
+  transcriptRetryLabel,
   transcriptRoleLabels,
   transcriptSpacing,
   transcriptStyle,
@@ -159,9 +164,13 @@ export {
   themeId,
   themeOverrides,
   transcriptAssistantLabel,
+  transcriptBubblePaddingY,
   transcriptBubbleWidth,
   transcriptCodeLineNumbers,
+  transcriptCopyDetailsLabel,
+  transcriptFailedTitle,
   transcriptJumpLabel,
+  transcriptRetryLabel,
   transcriptRoleLabels,
   transcriptSpacing,
   transcriptStyle,
@@ -202,6 +211,7 @@ export const SETTINGS = createRegistry([
   keyThemeNext,
   keyQuit,
   ...STATUSLINE_SETTINGS,
+  ...HEADER_SETTINGS,
   ...INTENT_SETTINGS,
   ...TODOS_SETTINGS,
   ...GOAL_SETTINGS,
@@ -255,9 +265,13 @@ export const SETTINGS = createRegistry([
   ...INSTRUCTIONS_SETTINGS,
   ...Object.values(composer),
   transcriptAssistantLabel,
+  transcriptBubblePaddingY,
   transcriptBubbleWidth,
   transcriptCodeLineNumbers,
+  transcriptCopyDetailsLabel,
+  transcriptFailedTitle,
   transcriptJumpLabel,
+  transcriptRetryLabel,
   transcriptRoleLabels,
   transcriptSpacing,
   transcriptStyle,

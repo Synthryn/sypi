@@ -11,6 +11,9 @@ export interface RuntimeEntry {
   readonly status: "queued" | "running" | "completed" | "failed" | "cancelled" | "unknown";
   readonly title?: string;
   readonly content: string;
+  /** Why a failed turn failed, in the provider's words: either field, when the runtime has one. */
+  readonly reason?: string;
+  readonly error?: string;
   readonly tool?: string;
   /** The tool call's JSON arguments, when the runtime could read them back. */
   readonly input?: string;
@@ -206,6 +209,16 @@ export function createRuntimeAdapter(
             }
           }
           continue;
+        }
+        if (
+          entry.kind === "assistant" &&
+          entry.status === "failed" &&
+          entities.messages[messageId]?.failure === undefined
+        ) {
+          const reason = [entry.reason, entry.error].find(
+            (text) => text !== undefined && text !== "",
+          );
+          emit({ type: "message.failed", messageId, ...(reason === undefined ? {} : { reason }) });
         }
         const kind = entry.kind === "reasoning" ? "thinking" : "text";
         const blockId = `${messageId}:${kind}`;

@@ -50,7 +50,7 @@ const shrink = (t: Awaited<ReturnType<typeof mount>>, items: number) =>
 describe("follow tail", () => {
   it("keeps the newest message visible when a sibling takes rows and gives them back", async () => {
     const t = await mount(40);
-    shrink(t, 19);
+    shrink(t, 16);
     await t.settle();
     expect(t.view.frame()).toContain("last line 39");
     shrink(t, 0);
@@ -61,7 +61,7 @@ describe("follow tail", () => {
 
   it("follows messages that arrive after the viewport shrank", async () => {
     const t = await mount(2);
-    shrink(t, 19);
+    shrink(t, 16);
     await t.settle();
     t.emit(...say(2, "assistant"));
     await t.settle();
@@ -73,7 +73,7 @@ describe("follow tail", () => {
 
   it("follows when the viewport shrinks and a message arrives in the same pass", async () => {
     const t = await mount(2);
-    shrink(t, 19);
+    shrink(t, 16);
     t.emit(...say(2, "assistant"));
     await t.settle();
     expect(t.view.frame()).toContain("last line 2");

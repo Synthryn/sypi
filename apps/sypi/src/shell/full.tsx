@@ -9,8 +9,13 @@ import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { GemMark } from "./gem-mark.tsx";
 
-function Header(): ReactElement {
+function Header({ app }: { readonly app: AppStore }): ReactElement {
   const { theme, config } = useEnvironment();
+  const runtime = useStore(app, (state) => state.runtime);
+  const chips = [
+    config.header.showSession ? runtime?.profile : undefined,
+    config.header.showModel ? runtime?.model : undefined,
+  ].filter((text): text is string => text !== undefined && text !== "");
   const { columns } = useRenderContext().viewport;
   const compact = columns < config.layout.compactHeaderColumns;
   const { gap } = theme.spacing[config.density];
@@ -23,13 +28,22 @@ function Header(): ReactElement {
       <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
         {config.labels.title}
       </span>
+      <div className="flex-1" />
+      {chips.map((text) => (
+        <span
+          key={text}
+          className={`bg-raised text-subtle px-1 ${theme.radius.control} ${theme.typography.chrome}`}
+        >
+          {text}
+        </span>
+      ))}
     </div>
   );
 }
 
 /** The shell's own surface: the header. Features declare the rest. */
-export function declareShellDefaults(slots: SlotRegistry): void {
-  slots.declare("header", () => <Header />);
+export function declareShellDefaults(slots: SlotRegistry, app: AppStore): void {
+  slots.declare("header", () => <Header app={app} />);
 }
 
 /** Whether anything draws in the slot right now. */

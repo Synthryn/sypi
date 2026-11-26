@@ -10,6 +10,7 @@ import {
 } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useCopy } from "../tool-cards/copy.ts";
 import { CopyCodeBlocks } from "./code-copy.tsx";
 
 /** What the message slots receive: the entity to draw. */
@@ -28,8 +29,11 @@ const BUBBLE_WIDTH = {
   full: "max-w-full",
 } as const;
 
+/** One row is 1 rem, which is spacing step 4. */
+const PADDING_Y = ["py-0", "py-4", "py-8", "py-12"] as const;
+
 /** Rows of padding under a message, by the `spacing` setting. */
-export const SPACING_CLASS = ["pb-0", "pb-1", "pb-2", "pb-3"] as const;
+export const SPACING_CLASS = ["pb-0", "pb-4", "pb-8", "pb-12"] as const;
 
 interface MessageItemProps {
   readonly client: ClientStore;
@@ -55,9 +59,12 @@ function isStreaming(state: ClientState, messageId: string): boolean {
 function Frame({
   role,
   wide = false,
+  failed = false,
   children,
 }: {
   role: "user" | "assistant";
+  /** A failed turn: the bubble takes the danger tint. */
+  failed?: boolean;
   /** Fills the bubble's maximum width: tool cards need the room a text reply does not. */
   wide?: boolean;
   children: ReactNode;
@@ -80,7 +87,7 @@ function Frame({
   if (t.style === "compact") {
     return (
       <div className={`flex flex-row ${gap}`}>
-        {t.roleLabels && <span className="shrink-0">{marker}</span>}
+        {t.roleLabels && marker}
         <div className="flex flex-1 flex-col min-w-0">{children}</div>
       </div>
     );
@@ -93,8 +100,8 @@ function Frame({
       </div>
     );
   }
-  const bubble = `flex flex-col ${wide ? "w-full " : ""}${BUBBLE_WIDTH[t.bubbleWidth]} ${theme.radius.card} ${padCard} ${
-    role === "user" ? "bg-raised" : "bg-surface"
+  const bubble = `flex flex-col ${wide ? "w-full " : ""}${BUBBLE_WIDTH[t.bubbleWidth]} ${theme.radius.card} ${padCard.replace(/^p-/u, "px-")} ${PADDING_Y[t.bubblePaddingY] ?? ""} ${
+    failed ? "bg-danger-soft" : role === "user" ? "bg-raised" : "bg-surface"
   }`;
   return (
     <div className={`flex flex-row ${role === "user" ? "justify-end" : "justify-start"}`}>
@@ -144,6 +151,23 @@ function ToolCall({ client, id }: { client: ClientStore; id: string }): ReactEle
   return call === undefined ? null : <Slot id={toolSlot(call.name)} props={{ toolCallId: id }} />;
 }
 
+function ToolCalls({
+  client,
+  messageId,
+}: {
+  client: ClientStore;
+  messageId: string;
+}): ReactElement {
+  const message = useStore(client, (s) => selectMessage(s, messageId));
+  return (
+    <>
+      {message?.toolCallIds.map((id) => (
+        <ToolCall key={id} client={client} id={id} />
+      ))}
+    </>
+  );
+}
+
 /** The blocks of a message in order, then its tool calls. Thinking blocks go through their own slot. */
 function Body({ client, messageId }: { client: ClientStore; messageId: string }): ReactElement {
   const message = useStore(client, (s) => selectMessage(s, messageId));
@@ -153,9 +177,7 @@ function Body({ client, messageId }: { client: ClientStore; messageId: string })
       {message?.blockIds.map((blockId) => (
         <Block key={blockId} client={client} blockId={blockId} streaming={streaming} />
       ))}
-      {message?.toolCallIds.map((id) => (
-        <ToolCall key={id} client={client} id={id} />
-      ))}
+      <ToolCalls client={client} messageId={messageId} />
     </>
   );
 }
@@ -190,15 +212,76 @@ export function userMessage(client: ClientStore): (props: MessageProps) => React
   };
 }
 
+/** The words of the user message this turn answers: what Retry sends again. */
+function requestBefore(state: ClientState, messageId: string): string | undefined {
+  const ids = state.entities.sessions[selectMessage(state, messageId)?.sessionId ?? ""]?.messageIds;
+  const at = ids?.indexOf(messageId) ?? -1;
+  const asked = ids
+    ?.slice(0, Math.max(at, 0))
+    .findLast((id) => selectMessage(state, id)?.role === "user");
+  return asked === undefined ? undefined : joinBlocks(state, asked);
+}
+
+/** The error card of a failed turn: what happened, in the provider's words when it gave them. */
+function FailedCard({
+  client,
+  messageId,
+}: {
+  client: ClientStore;
+  messageId: string;
+}): ReactElement {
+  const { theme, config, actions } = useEnvironment();
+  const t = config.transcript;
+  const { gap } = theme.spacing[config.density];
+  const copy = useCopy();
+  const reason = useStore(client, (s) => selectMessage(s, messageId)?.failure?.reason);
+  const text = useStore(client, (s) => joinBlocks(s, messageId));
+  const request = useStore(client, (s) => requestBefore(s, messageId));
+  const details = reason ?? text;
+  const button = `px-2 shrink-0 ${theme.radius.control}`;
+  return (
+    <div className={`flex flex-col ${gap}`}>
+      <div className={`flex flex-row ${gap}`}>
+        <span className="text-danger">{theme.icons.danger}</span>
+        <span className={`${theme.typography.strong} text-danger`}>{t.failedTitle}</span>
+      </div>
+      {details !== "" && <p className="break-words text-ink">{details}</p>}
+      <div className={`flex flex-row flex-wrap ${gap}`}>
+        {request !== undefined && request !== "" && t.retryLabel !== "" && (
+          <button
+            className={`${button} bg-accent text-on-accent`}
+            onClick={() => void actions.run("session.send", request)}
+          >
+            {t.retryLabel}
+          </button>
+        )}
+        {details !== "" && t.copyDetailsLabel !== "" && (
+          <button className={`${button} bg-canvas text-ink`} onClick={() => copy(details)}>
+            {t.copyDetailsLabel}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function assistantMessage(client: ClientStore): (props: MessageProps) => ReactElement {
   return function AssistantMessage({ messageId }) {
     const hasTools = useStore(
       client,
       (s) => (selectMessage(s, messageId)?.toolCallIds.length ?? 0) > 0,
     );
+    const failed = useStore(client, (s) => selectMessage(s, messageId)?.failure !== undefined);
     return (
-      <Frame role="assistant" wide={hasTools}>
-        <Body client={client} messageId={messageId} />
+      <Frame role="assistant" wide={hasTools} failed={failed}>
+        {failed ? (
+          <>
+            <FailedCard client={client} messageId={messageId} />
+            <ToolCalls client={client} messageId={messageId} />
+          </>
+        ) : (
+          <Body client={client} messageId={messageId} />
+        )}
       </Frame>
     );
   };

@@ -112,7 +112,7 @@ describe("the live fixture through the whole shell", () => {
   });
 
   it("at 40 columns the stack is one summary line and the approval stays reachable", async () => {
-    const t = await waiting({ columns: 40, rows: 30 });
+    const t = await waiting({ columns: 40, rows: 36 });
     const frame = t.view.frame();
     expect(frame).toContain("Todos 0/3");
     expect(frame).not.toContain("Change the greeting");

@@ -22,6 +22,7 @@ import { originalsConfig, type OriginalsConfig } from "./domains/originals.ts";
 import { instructionsConfig, type InstructionsConfig } from "./domains/instructions.ts";
 import { changesConfig, type ChangesConfig } from "./domains/changes.ts";
 import { copyConfig, type CopyConfig } from "./domains/copy.ts";
+import { headerConfig, type HeaderConfig } from "./domains/header.ts";
 import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts";
 import { todosConfig, type TodosConfig } from "./domains/todos.ts";
 import { goalConfig, type GoalConfig } from "./domains/goal.ts";
@@ -55,6 +56,7 @@ import { profilesConfig, type ProfilesConfig } from "./domains/profiles.ts";
 /** Each feature domain's view of the applied settings (`config/domains/<area>.ts`). */
 export interface DomainConfig {
   readonly statusline: StatuslineConfig;
+  readonly header: HeaderConfig;
   readonly appearance: AppearanceConfig;
   readonly editors: EditorsConfig;
   readonly intent: IntentConfig;
@@ -112,6 +114,7 @@ export function domainConfigFrom(
   return {
     prompts: promptsConfig(get, home),
     statusline: statuslineConfig(get),
+    header: headerConfig(get),
     appearance: appearanceConfig(get),
     editors: editorsConfig(get),
     intent: intentConfig(get),

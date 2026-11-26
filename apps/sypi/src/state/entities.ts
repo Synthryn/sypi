@@ -18,6 +18,8 @@ export interface MessageEntity {
   readonly role: "user" | "assistant" | "system";
   readonly blockIds: readonly string[];
   readonly toolCallIds: readonly string[];
+  /** Set when the provider failed this turn; `reason` is what it said, when it said anything. */
+  readonly failure?: { readonly reason?: string };
 }
 
 export interface BlockEntity {

@@ -47,9 +47,13 @@ import {
   themeId,
   themeOverrides,
   transcriptAssistantLabel,
+  transcriptBubblePaddingY,
   transcriptBubbleWidth,
   transcriptCodeLineNumbers,
+  transcriptCopyDetailsLabel,
+  transcriptFailedTitle,
   transcriptJumpLabel,
+  transcriptRetryLabel,
   transcriptRoleLabels,
   transcriptSpacing,
   transcriptStyle,
@@ -164,6 +168,7 @@ export interface SypiConfig extends DomainConfig {
     readonly bubbleWidth: "1/2" | "2/3" | "3/4" | "4/5" | "full";
     /** Empty rows between messages. */
     readonly spacing: number;
+    readonly bubblePaddingY: number;
     readonly roleLabels: boolean;
     readonly userLabel: string;
     readonly assistantLabel: string;
@@ -172,6 +177,9 @@ export interface SypiConfig extends DomainConfig {
     readonly thinkingOpenGlyph: string;
     readonly thinkingClosedGlyph: string;
     readonly jumpLabel: string;
+    readonly failedTitle: string;
+    readonly retryLabel: string;
+    readonly copyDetailsLabel: string;
     readonly codeLineNumbers: boolean;
   };
   /** The user's `actions.keymap` and `actions.commands` edits, parsed. */
@@ -272,6 +280,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       style: get(transcriptStyle),
       bubbleWidth: get(transcriptBubbleWidth),
       spacing: get(transcriptSpacing),
+      bubblePaddingY: get(transcriptBubblePaddingY),
       roleLabels: get(transcriptRoleLabels),
       userLabel: get(transcriptUserLabel),
       assistantLabel: get(transcriptAssistantLabel),
@@ -280,6 +289,9 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       thinkingOpenGlyph: get(transcriptThinkingOpenGlyph),
       thinkingClosedGlyph: get(transcriptThinkingClosedGlyph),
       jumpLabel: get(transcriptJumpLabel),
+      failedTitle: get(transcriptFailedTitle),
+      retryLabel: get(transcriptRetryLabel),
+      copyDetailsLabel: get(transcriptCopyDetailsLabel),
       codeLineNumbers: get(transcriptCodeLineNumbers),
     },
     actions: actionOverrides(get(actionsKeymap), get(actionsCommands)),

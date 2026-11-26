@@ -79,13 +79,13 @@ describe("the message queue", () => {
 
   it("marks waiting rows paused after a stop until the queue is resumed", async () => {
     const t = await mount(TWO());
-    expect(t.view.frame()).not.toContain("PAUSED");
+    expect(t.view.frame()).not.toContain("Queue paused");
     await t.publish({ paused: true });
-    expect(t.view.frame()).toContain("Queue PAUSED \u00b7 2 items");
+    expect(t.view.frame()).toContain("Queue paused");
     expect(t.view.frame()).toContain("1. paused");
     await t.press("Resume queue");
     expect(t.runtime.log).toEqual(["continue"]);
-    expect(t.view.frame()).not.toContain("PAUSED");
+    expect(t.view.frame()).not.toContain("Queue paused");
     expect(t.view.frame()).toContain("1. queued");
   });
 
@@ -100,7 +100,7 @@ describe("the message queue", () => {
 
   it("keeps a paused queue visible even when it is empty, so the way out stays", async () => {
     const t = await mount(queueOf([], 1, true));
-    expect(t.view.frame()).toContain("Queue PAUSED \u00b7 0 items");
+    expect(t.view.frame()).toContain("Queue paused");
     expect(t.view.frame()).toContain("Resume queue");
   });
 

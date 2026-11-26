@@ -36,7 +36,7 @@ describe("host segment", () => {
   it("over SSH survives a narrow bar that drops the theme name", async () => {
     stub({ SSH_TTY: "/dev/pts/3" });
     const narrow = await mountFeature(statusline, ["statusline"], {
-      settings: { statusline: { left: "runtime", right: "theme,host" } },
+      settings: { statusline: { left: "runtime", right: "theme,host", chips: false } },
       columns: hostname().length + 22,
     });
     try {

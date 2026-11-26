@@ -39,9 +39,9 @@ export const queueTitle = text(
 );
 export const queuePausedTitle = text(
   "pausedTitle",
-  "Queue PAUSED \u00b7 {count} items",
+  "Queue paused",
   "Paused title",
-  "Heading while the runtime holds the queue back after a stop; {count} is filled in.",
+  "Banner while the runtime holds the queue back after a stop; {count} is filled in if used.",
 );
 export const queueRow = text(
   "row",

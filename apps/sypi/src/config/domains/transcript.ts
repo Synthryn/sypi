@@ -28,6 +28,15 @@ export const transcriptSpacing = intSetting({
   ui: ui("Message spacing"),
 });
 
+export const transcriptBubblePaddingY = intSetting({
+  id: "transcript.bubblePaddingY",
+  default: 1,
+  min: 0,
+  max: 3,
+  description: "Empty rows above and below the text inside a chat bubble.",
+  ui: ui("Bubble padding (rows)"),
+});
+
 export const transcriptRoleLabels = boolSetting({
   id: "transcript.roleLabels",
   default: true,
@@ -95,3 +104,25 @@ export const transcriptCodeLineNumbers = boolSetting({
   description: "Number the lines of fenced code in messages.",
   ui: ui("Code line numbers"),
 });
+
+const failedText = (id: string, value: string, label: string, description: string) =>
+  textSetting({ id: `transcript.${id}`, default: value, empty: true, description, ui: ui(label) });
+
+export const transcriptFailedTitle = failedText(
+  "failedTitle",
+  "Request failed",
+  "Failed turn title",
+  "Title of the card that replaces the reply of a turn the provider failed.",
+);
+export const transcriptRetryLabel = failedText(
+  "retryLabel",
+  "Retry",
+  "Retry button",
+  "Button on a failed turn that sends the request again.",
+);
+export const transcriptCopyDetailsLabel = failedText(
+  "copyDetailsLabel",
+  "Copy details",
+  "Copy details button",
+  "Button on a failed turn that copies the provider's reason.",
+);

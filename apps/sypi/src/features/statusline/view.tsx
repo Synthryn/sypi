@@ -51,7 +51,9 @@ export function StatusLine({
   const group = (ids: readonly string[]): Placed[] =>
     ids.map(place).filter((item): item is Placed => item !== undefined);
 
-  const { separator } = config.statusline;
+  const { chips } = config.statusline;
+  // A chip is its text between a cell of padding each side, with a cell between chips.
+  const separator = chips ? "   " : config.statusline.separator;
   const { priority, left, right, unlisted } = layout ?? config.statusline;
   const extra = slots
     .contributedUnder("statusline.segment.")
@@ -62,14 +64,25 @@ export function StatusLine({
     group(unlisted === "right" ? [...right, ...extra] : right),
     priority,
     separator,
-    viewport.columns - PADDING,
+    viewport.columns - PADDING - (chips ? 4 : 0),
   );
-  const join = (items: readonly Placed[]): string => items.map((item) => item.text).join(separator);
+  const draw = (items: readonly Placed[]): ReactElement =>
+    chips ? (
+      <div className="flex flex-row gap-1">
+        {items.map((item) => (
+          <div key={item.id} className={`bg-raised px-1 ${theme.radius.control}`}>
+            <Prose text={item.text} />
+          </div>
+        ))}
+      </div>
+    ) : (
+      <Prose text={items.map((item) => item.text).join(separator)} />
+    );
   return (
     <div className={`flex flex-row bg-surface px-2 ${theme.typography.chrome} text-subtle`}>
-      <Prose text={join(fit.left)} />
+      {draw(fit.left)}
       <div className="flex-1" />
-      <Prose text={join(fit.right)} />
+      {draw(fit.right)}
     </div>
   );
 }

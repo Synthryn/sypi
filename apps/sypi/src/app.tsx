@@ -40,9 +40,9 @@ export function App({
   const config = useStore(configStore, (current) => current);
   const slotRegistry = useMemo(() => {
     const registry = slots ?? createSlotRegistry();
-    declareShellDefaults(registry);
+    declareShellDefaults(registry, store);
     return registry;
-  }, [slots]);
+  }, [slots, store]);
   useEffect(
     () =>
       actions.register({
