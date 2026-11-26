@@ -1,5 +1,6 @@
 import { boolSetting, textSetting, type SettingDefinition } from "../registry.ts";
 import { ONBOARDING_PROFILE_SETTINGS, onboardingProfileText } from "./onboarding-profile.ts";
+import { ONBOARDING_UI_SETTINGS, onboardingCardWidth, onboardingUiText } from "./onboarding-ui.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Interface", group, label });
 const STEP_IDS = "welcome|starter|import|provider|model|grants|theme|keys|done";
@@ -244,6 +245,7 @@ export const ONBOARDING_SETTINGS = [
   onboardingKeyActions,
   ...TEXTS,
   ...ONBOARDING_PROFILE_SETTINGS,
+  ...ONBOARDING_UI_SETTINGS,
 ] as const;
 
 export interface OnboardingConfig {
@@ -252,6 +254,7 @@ export interface OnboardingConfig {
   readonly themes: readonly string[];
   readonly starters: readonly string[];
   readonly keyActions: readonly string[];
+  readonly cardWidth: number;
   readonly text: Readonly<Record<string, string>>;
 }
 
@@ -270,9 +273,11 @@ export function onboardingConfig(
     themes: list(get(onboardingThemes)),
     starters: list(get(onboardingStarters)),
     keyActions: list(get(onboardingKeyActions)),
+    cardWidth: get(onboardingCardWidth),
     text: {
       ...Object.fromEntries(TEXTS.map((d) => [d.id.slice("onboarding.".length), get(d)])),
       ...onboardingProfileText(get),
+      ...onboardingUiText(get),
     },
   };
 }

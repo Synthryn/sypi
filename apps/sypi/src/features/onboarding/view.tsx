@@ -2,11 +2,14 @@ import { useEffect, useRef, type ReactElement } from "react";
 import { TextArea, useRenderContext, type DirectHandle } from "sytui";
 import { defaultCatalog } from "../../actions/defaults.ts";
 import { useStore } from "../../state/store.ts";
+import { GemMark } from "../../shell/gem-mark.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { describeSelector } from "../grants/describe.ts";
+import { KeyHints } from "../key-hints.tsx";
 import { wrapRows } from "../page-shell.tsx";
 import { fill } from "../session-commands/model.ts";
+import { GrantsBody, ImportPreview } from "./bodies.tsx";
 import type { OnboardingPage } from "./page.ts";
+import { Btn, OptionCard, Refocus, StepDots } from "./parts.tsx";
 
 interface KeyEvent {
   readonly key: string;
@@ -16,8 +19,13 @@ interface KeyEvent {
 }
 
 const ACTION_STEPS = { provider: "providerAction", model: "modelAction" } as const;
+/** Rows around the step's list: card border and padding, progress row, title, footer, field gaps. */
+const CHROME_ROWS = 12;
 
-/** The full-page first-run flow: one step at a time, every step skippable. */
+/** The label of a starter in the text settings: `starterNoneLabel`, `starterGeneralLabel`, ... */
+const startKey = (starter: string): string => (starter === "none" ? "None" : starter);
+
+/** The first-run flow: one step at a time on a centred card, every step skippable. */
 export function OnboardingView({
   page,
   current,
@@ -79,188 +87,154 @@ export function OnboardingView({
   };
 
   const { rows: screenRows, columns } = useRenderContext().viewport;
+  const cardColumns = Math.min(config.onboarding.cardWidth, columns - 2);
   const starters = page.starters();
-  // Chrome: header, top bar, padding, title, body gap, footer and status line; a list that does
-  // not fit shows only the highlighted starter's summary.
+  // A starter list that does not fit shows only the chosen card's description.
   const chrome =
-    8 +
-    wrapRows(text[`${id}Body`] ?? "", columns - 6).length +
-    wrapRows(text["hints"] ?? "", columns - 2).length;
-  const starterRows = starters.reduce((sum, starter) => {
-    const key = starter === "none" ? "None" : starter;
-    const label = text[`starter${key}Label`] ?? "";
-    const summary = text[`starter${key}Summary`] ?? "";
-    return sum + wrapRows(summary, Math.max(1, columns - 10 - label.length)).length;
-  }, 0);
+    CHROME_ROWS +
+    wrapRows(text[`${id}Body`] ?? "", cardColumns - 4).length +
+    wrapRows(text["hints"] ?? "", cardColumns - 4).length;
+  const starterRows = starters.reduce(
+    (sum, starter) =>
+      sum + 3 + wrapRows(text[`starter${startKey(starter)}Summary`] ?? "", cardColumns - 10).length,
+    0,
+  );
   const compact = chrome + starterRows > screenRows;
   const keys = defaultCatalog(config).actions.filter((a) =>
     config.onboarding.keyActions.includes(a.id),
   );
-  const button = `px-2 bg-raised text-ink ${theme.radius.control}`;
-  const primary = `px-2 bg-accent text-on-accent ${theme.radius.control}`;
+  const { gap, padCard } = theme.spacing[config.density];
+  const importing = id === "import";
+  const keyField = (
+    <TextArea
+      ref={field}
+      className="h-full w-full text-ink"
+      placeholder={importing ? (text["importPlaceholder"] ?? "") : ""}
+      value={importing ? flow.path : ""}
+      onChange={(value) => importing && page.setPath(value.replaceAll("\n", ""))}
+      onKeyDown={onKeyDown}
+    />
+  );
   return (
-    <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
-      <div className="flex flex-row gap-2 px-2 bg-surface">
-        <span className="flex-1 text-subtle">
-          {fill(text["stepCount"] ?? "", { n: step + 1, total: steps.length })}
-        </span>
-        <button className={button} onClick={() => page.skipAll()}>
-          {text["skipAll"]}
-        </button>
-      </div>
-      <div className="flex flex-col flex-1 min-h-0 overflow-y-auto px-4 py-1">
-        <span className={`${theme.typography.title} ${theme.typography.strong} text-accent`}>
-          {text[`${id}Title`] ?? id}
-        </span>
-        <div className="pb-1">
-          <span className="text-ink">{text[`${id}Body`] ?? ""}</span>
-        </div>
-        {action !== undefined && actionKey !== undefined && (
-          <div className="flex flex-row">
-            <button className={primary} onClick={() => void page.act(action)}>
-              {text[id === "provider" ? "providerButton" : "modelButton"]}
-            </button>
-          </div>
-        )}
-        {id === "provider" && signedIn !== undefined && (
-          <span className="text-success">{signedIn}</span>
-        )}
-        {id === "theme" &&
-          page.themes().map((name) => (
-            <div
-              key={name}
-              className={`flex flex-row gap-2 ${name === current ? "bg-raised" : ""}`}
-            >
-              <span className="text-accent">{name === current ? theme.icons.prompt : " "}</span>
-              <span className={name === current ? "text-accent" : "text-ink"}>{name}</span>
-            </div>
-          ))}
-        {id === "keys" &&
-          keys.map((a) => (
-            <div key={a.id} className="flex flex-row gap-2">
-              <span className="text-ink w-32">{a.title}</span>
-              <span className="text-accent">{a.keys[0] ?? `/${a.slash[0] ?? ""}`}</span>
-            </div>
-          ))}
-        {id === "starter" &&
-          starters.map((starter, at) => {
-            const key = starter === "none" ? "None" : starter;
-            return (
-              <div
-                key={starter}
-                className={`flex flex-row gap-2 ${at === flow.choice ? "bg-raised" : ""}`}
-              >
-                <span className="text-accent">{at === flow.choice ? theme.icons.prompt : " "}</span>
-                <span className={at === flow.choice ? "text-accent shrink-0" : "text-ink shrink-0"}>
-                  {text[`starter${key}Label`]}
-                </span>
-                {(!compact || at === flow.choice) && (
-                  <span className="text-subtle flex-1">{text[`starter${key}Summary`]}</span>
-                )}
-              </div>
-            );
-          })}
-        {id === "grants" && (
-          <>
-            {flow.created === undefined ? (
-              <span className="text-ink">{text["grantsNoStarter"]}</span>
-            ) : (
-              <>
-                <span className="text-accent">
-                  {fill(text["grantsStarter"] ?? "", { starter: flow.created.offer.starter })}
-                </span>
-                <span className="text-subtle">{text["grantsRequested"]}</span>
-                {flow.created.offer.selectors.map((selector) => (
-                  <span key={JSON.stringify(selector)} className="text-ink break-words">
-                    {describeSelector(selector, config.grants)}
-                  </span>
-                ))}
-                <span className="text-warning break-words">
-                  {fill(text["grantsRisk"] ?? "", { risk: flow.created.offer.risk })}
-                </span>
-                {!flow.confirmed && (
-                  <div className="flex flex-row">
-                    <button className={primary} onClick={() => void page.confirmStarter()}>
-                      {text["grantsConfirm"]}
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-            <span className="text-subtle">{text["grantsEffective"]}</span>
-            {(flow.grants ?? []).length === 0 && (
-              <span className="text-ink">{text["grantsNone"]}</span>
-            )}
-            {(flow.grants ?? []).map((grant) => (
-              <span key={grant.id} className="text-ink break-words">
-                {describeSelector(grant.selector, config.grants)}
+    <Refocus.Provider value={() => field.current?.focus()}>
+      <div
+        className={`flex flex-col flex-1 min-h-0 items-center justify-center px-1 bg-canvas text-ink ${theme.typography.body}`}
+      >
+        <div
+          className={`flex flex-col min-h-0 w-[${config.onboarding.cardWidth}ch] max-w-full border border-border bg-surface ${theme.radius.dialog} ${padCard}`}
+        >
+          <div className="flex flex-row flex-wrap items-center gap-x-2 pb-1">
+            <div className="flex flex-row flex-1 items-center gap-2">
+              <StepDots step={step} total={steps.length} />
+              <span className={`text-subtle ${theme.typography.chrome}`}>
+                {fill(text["stepCount"] ?? "", { n: step + 1, total: steps.length })}
               </span>
-            ))}
-          </>
-        )}
-        {id === "import" && flow.preview !== undefined && (
-          <>
-            <span className="text-success">{text["importNothing"]}</span>
-            {(
-              [
-                ["importTaken", flow.preview.mapped],
-                ["importLeft", flow.preview.unsupported],
-                ["importSecrets", flow.preview.secretReferences],
-                ["importServers", flow.preview.servers.map((server) => server.id)],
-              ] as const
-            ).map(([heading, items]) =>
-              items.length === 0 ? null : (
-                <div key={heading} className="flex flex-col">
-                  <span className="text-accent">{text[heading]}</span>
-                  {items.map((item) => (
-                    <span key={item} className="text-ink break-words">
-                      {item}
-                    </span>
-                  ))}
-                </div>
-              ),
-            )}
-            <div className="flex flex-row gap-2">
-              <button className={primary} onClick={() => void page.confirmImport()}>
-                {text["importConfirm"]}
-              </button>
-              <button className={button} onClick={() => page.cancelImport()}>
-                {text["importCancel"]}
-              </button>
             </div>
-          </>
-        )}
-        {id === "import" && flow.preview === undefined && flow.path !== "" && (
-          <div className="flex flex-row">
-            <button className={button} onClick={() => void page.previewImport()}>
-              {text["importPreview"]}
-            </button>
+            <Btn kind="ghost" onPress={() => page.skipAll()}>
+              {text["skipAll"]}
+            </Btn>
           </div>
-        )}
-        {notice !== undefined && <span className="text-warning">{notice}</span>}
-      </div>
-      {id !== "import" && <span className="px-2 text-subtle break-words">{text["hints"]}</span>}
-      <div className="flex flex-row gap-2 px-2 bg-surface">
-        <div className="flex-1 min-w-0" style={{ height: "1rem" }}>
-          <TextArea
-            ref={field}
-            className="h-full w-full text-subtle"
-            placeholder={id === "import" ? (text["importPlaceholder"] ?? "") : ""}
-            value={id === "import" ? flow.path : ""}
-            onChange={(value) => id === "import" && page.setPath(value.replaceAll("\n", ""))}
-            onKeyDown={onKeyDown}
-          />
+          {id === "welcome" && (
+            <div className="flex flex-row justify-center">
+              <GemMark />
+            </div>
+          )}
+          <div className="flex flex-col pb-1">
+            <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+              {text[`${id}Title`] ?? id}
+            </span>
+            <span className="text-subtle break-words">{text[`${id}Body`] ?? ""}</span>
+          </div>
+          <div className="flex flex-col shrink min-h-0 overflow-y-auto pb-1">
+            {action !== undefined && actionKey !== undefined && (
+              <div className="flex flex-row">
+                <Btn kind="primary" onPress={() => void page.act(action)}>
+                  {text[id === "provider" ? "providerButton" : "modelButton"]}
+                </Btn>
+              </div>
+            )}
+            {id === "provider" && signedIn !== undefined && (
+              <span className="text-success">{signedIn}</span>
+            )}
+            {id === "theme" && (
+              <div className={`flex flex-row flex-wrap ${gap}`}>
+                {page.themes().map((name) => (
+                  <OptionCard
+                    key={name}
+                    chosen={name === current}
+                    title={name}
+                    onPress={() => page.selectTheme(name)}
+                  />
+                ))}
+              </div>
+            )}
+            {id === "keys" &&
+              keys.map((a) => (
+                <div key={a.id} className="flex flex-row items-center gap-2">
+                  <span className="flex-1 text-ink">{a.title}</span>
+                  <span className={`px-1 bg-raised text-ink ${theme.radius.control}`}>
+                    {a.keys[0] ?? `/${a.slash[0] ?? ""}`}
+                  </span>
+                </div>
+              ))}
+            {id === "starter" && (
+              <div className={`flex ${compact ? "flex-row flex-wrap" : "flex-col"}`}>
+                {starters.map((starter, at) => (
+                  <OptionCard
+                    key={starter}
+                    chosen={at === flow.choice}
+                    title={text[`starter${startKey(starter)}Label`] ?? ""}
+                    description={compact ? undefined : text[`starter${startKey(starter)}Summary`]}
+                    onPress={() => page.chooseStarter(at)}
+                  />
+                ))}
+              </div>
+            )}
+            {id === "starter" && compact && (
+              <span className="text-subtle break-words">
+                {text[`starter${startKey(starters[flow.choice] ?? "none")}Summary`]}
+              </span>
+            )}
+            {id === "grants" && <GrantsBody page={page} flow={flow} />}
+            {importing && <ImportPreview page={page} flow={flow} />}
+            {importing && flow.preview === undefined && flow.path !== "" && (
+              <div className="flex flex-row">
+                <Btn kind="secondary" onPress={() => void page.previewImport()}>
+                  {text["importPreview"]}
+                </Btn>
+              </div>
+            )}
+          </div>
+          {notice !== undefined && <span className="text-warning">{notice}</span>}
+          {!importing && (
+            <div className="pt-1">
+              <KeyHints hints={text["hints"] ?? ""} />
+            </div>
+          )}
+          <div className={`flex flex-row flex-wrap items-center justify-end ${gap}`}>
+            <div
+              className={
+                importing
+                  ? `w-full border border-border bg-raised px-2 ${theme.radius.control}`
+                  : ""
+              }
+              style={{ width: importing ? undefined : "1rem", height: importing ? "3rem" : "1rem" }}
+            >
+              {keyField}
+            </div>
+            <div className="flex-1" />
+            <Btn kind="ghost" onPress={() => page.back()}>
+              {text["back"]}
+            </Btn>
+            <Btn kind="secondary" onPress={() => page.skipStep()}>
+              {text["skip"]}
+            </Btn>
+            <Btn kind="primary" onPress={() => void page.next()}>
+              {last ? text["finish"] : text["next"]}
+            </Btn>
+          </div>
         </div>
-        <button className={button} onClick={() => page.back()}>
-          {text["back"]}
-        </button>
-        <button className={button} onClick={() => page.skipStep()}>
-          {text["skip"]}
-        </button>
-        <button className={primary} onClick={() => void page.next()}>
-          {last ? text["finish"] : text["next"]}
-        </button>
       </div>
-    </div>
+    </Refocus.Provider>
   );
 }

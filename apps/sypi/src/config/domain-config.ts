@@ -1,6 +1,7 @@
 import type { SettingDefinition } from "./registry.ts";
 import { appearanceConfig, type AppearanceConfig } from "./domains/appearance.ts";
 import { editorsConfig, type EditorsConfig } from "./domains/editors.ts";
+import { emptyStateConfig, type EmptyStateConfig } from "./domains/empty-state.ts";
 import { approvalsConfig, type ApprovalsConfig } from "./domains/approvals.ts";
 import { intentConfig, type IntentConfig } from "./domains/intent.ts";
 import { sessionConfig, type SessionConfig } from "./domains/session.ts";
@@ -75,6 +76,7 @@ export interface DomainConfig {
   readonly settingsUi: SettingsUiConfig;
   readonly profiles: ProfilesConfig;
   readonly onboarding: OnboardingConfig;
+  readonly emptyState: EmptyStateConfig;
   readonly approvals: ApprovalsConfig;
   readonly subscription: SubscriptionConfig;
   readonly queue: QueueConfig;
@@ -131,6 +133,7 @@ export function domainConfigFrom(
     settingsUi: settingsUiConfig(get),
     profiles: profilesConfig(get),
     onboarding: onboardingConfig(get),
+    emptyState: emptyStateConfig(get),
     approvals: approvalsConfig(get),
     subscription: subscriptionConfig(get),
     queue: queueConfig(get),

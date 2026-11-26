@@ -31,12 +31,16 @@ export interface OnboardingPage {
   skipAll(): void;
   /** Move through the themes, previewing each live. */
   moveTheme(delta: number): void;
+  /** Preview this theme live (a click on its card). */
+  selectTheme(id: string): void;
   themes(): string[];
   /** Run the step's button action; its refusal becomes the notice. */
   act(action: string): Promise<void>;
   /** The starters on offer, the blank choice first. */
   starters(): readonly string[];
   moveStarter(delta: number): void;
+  /** Choose the starter at this index of `starters()` (a click on its card). */
+  chooseStarter(at: number): void;
   setPath(text: string): void;
   previewImport(): Promise<void>;
   confirmImport(): Promise<void>;
@@ -138,6 +142,8 @@ export function createOnboardingPage(deps: {
     },
     starters,
     moveStarter: (delta) => flow.move(delta),
+    chooseStarter: (at) => flow.move(at - state.get().flow.choice),
+    selectTheme: showTheme,
     setPath: (text) => flow.setPath(text),
     previewImport: () => flow.preview(),
     confirmImport: () => flow.confirmImport(),

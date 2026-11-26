@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { VirtualFeed, type VirtualFeedHandle } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
+import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessageIds } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { EmptyState } from "./empty.tsx";
 import { MessageItem } from "./message.tsx";
 import type { HistoryPaging } from "./paging.ts";
 
@@ -126,30 +128,23 @@ const NO_MESSAGES: readonly string[] = [];
 
 export function Transcript({
   client,
+  app,
   actions,
   control,
   paging,
 }: {
   client: ClientStore;
+  app: AppStore;
   actions: ActionRegistry;
   control: TailControl;
   paging?: HistoryPaging;
 }): ReactElement {
-  const { theme, config } = useEnvironment();
   const sessionId = useStore(client, (s) => s.activeSessionId);
   const ids = useStore(client, (s) =>
     sessionId === undefined ? NO_MESSAGES : selectMessageIds(s, sessionId),
   );
   if (sessionId === undefined || ids.length === 0) {
-    return (
-      <div
-        className={`flex flex-1 flex-col items-center justify-center ${theme.spacing[config.density].pad}`}
-      >
-        <span className={`${theme.typography.body} text-subtle`}>
-          {config.labels.emptyTranscript}
-        </span>
-      </div>
-    );
+    return <EmptyState client={client} app={app} actions={actions} />;
   }
   return (
     <Feed

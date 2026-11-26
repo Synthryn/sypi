@@ -18,7 +18,7 @@ export function createTranscriptFeature(
 ): Feature {
   return {
     id: "transcript",
-    install({ slots, client, actions, config }) {
+    install({ slots, client, app, actions, config }) {
       const control: TailControl = { jump: () => undefined, reveal: () => undefined };
       const paging = createHistoryPaging({
         client,
@@ -26,7 +26,7 @@ export function createTranscriptFeature(
         config: () => config.get().history,
       });
       slots.declare("transcript", () =>
-        createElement(Transcript, { client, actions, control, paging }),
+        createElement(Transcript, { client, app, actions, control, paging }),
       );
       slots.declare("message.user", userMessage(client) as never);
       slots.declare("message.assistant", assistantMessage(client) as never);

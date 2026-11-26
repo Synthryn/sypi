@@ -56,6 +56,7 @@ import { DIFF_SETTINGS } from "./domains/diff.ts";
 import { IMAGES_SETTINGS } from "./domains/images.ts";
 import { EDITS_SETTINGS } from "./domains/edits.ts";
 import { HAR_SETTINGS } from "./domains/har.ts";
+import { EMPTY_STATE_SETTINGS } from "./domains/empty-state.ts";
 import { ONBOARDING_SETTINGS, onboardingDone } from "./domains/onboarding.ts";
 import { PROFILES_SETTINGS, profilesActive } from "./domains/profiles.ts";
 import { PROFILE_EDITOR_SETTINGS } from "./domains/profile-editor.ts";
@@ -241,6 +242,7 @@ export const SETTINGS = createRegistry([
   ...EDITS_SETTINGS,
   ...HAR_SETTINGS,
   ...ONBOARDING_SETTINGS,
+  ...EMPTY_STATE_SETTINGS,
   ...LIBRARY_SETTINGS,
   ...HISTORY_SETTINGS,
   ...SWITCHING_SETTINGS,

@@ -77,6 +77,9 @@ export function freshRoot(globalToml?: string): string {
   return root;
 }
 
+/** What `mountOnboarding` returns: the mounted feature, its settings and key helpers. */
+export type Mounted = Awaited<ReturnType<typeof mountOnboarding>>;
+
 /** `models`: also install the model picker and sign-in, which the provider and model steps run. */
 export async function mountOnboarding(
   root: string,

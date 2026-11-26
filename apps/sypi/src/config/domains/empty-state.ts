@@ -1,0 +1,89 @@
+import { intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+
+const ui = (label: string) => ({ tab: "Appearance", group: "Empty state", label });
+
+export const emptyStateTitle = textSetting({
+  id: "emptyState.title",
+  default: "Welcome to SyPi",
+  empty: true,
+  description: "Heading of the welcome card shown while a conversation has no messages.",
+  ui: ui("Title"),
+});
+
+export const emptyStateSuggestions = textSetting({
+  id: "emptyState.suggestions",
+  default:
+    "Explain this codebase | Find and fix a bug | Write tests for a module | Review my recent changes",
+  empty: true,
+  description:
+    "Suggestion chips on the welcome card, separated by |; choosing one fills the composer. Empty shows none.",
+  ui: ui("Suggestions"),
+});
+
+export const emptyStateModel = textSetting({
+  id: "emptyState.model",
+  default: "Model: {model}",
+  empty: true,
+  description: "Model chip on the welcome card; {model} is the model in use.",
+  ui: ui("Model chip"),
+});
+
+export const emptyStateChooseModel = textSetting({
+  id: "emptyState.chooseModel",
+  default: "Choose a model",
+  empty: true,
+  description: "Button on the welcome card while no model is selected; it opens the model picker.",
+  ui: ui("Choose-model button"),
+});
+
+export const emptyStateHints = textSetting({
+  id: "emptyState.hints",
+  default: "Enter send  / commands  @ files  ctrl+shift+p palette",
+  empty: true,
+  description:
+    "Key hints under the welcome card: entries separated by two spaces, each a key then its meaning.",
+  ui: ui("Key hints"),
+});
+
+export const emptyStateWidth = intSetting({
+  id: "emptyState.width",
+  default: 64,
+  min: 24,
+  max: 200,
+  description: "Widest the welcome card grows, in terminal columns.",
+  ui: ui("Card width"),
+});
+
+export const EMPTY_STATE_SETTINGS = [
+  emptyStateTitle,
+  emptyStateSuggestions,
+  emptyStateModel,
+  emptyStateChooseModel,
+  emptyStateHints,
+  emptyStateWidth,
+] as const;
+
+export interface EmptyStateConfig {
+  readonly title: string;
+  readonly suggestions: readonly string[];
+  readonly model: string;
+  readonly chooseModel: string;
+  readonly hints: string;
+  readonly width: number;
+}
+
+export function emptyStateConfig(
+  get: <T>(definition: SettingDefinition<T>) => T,
+): EmptyStateConfig {
+  return {
+    title: get(emptyStateTitle),
+    suggestions: get(emptyStateSuggestions)
+      .split("|")
+      .map((part) => part.trim())
+      .filter((part) => part !== ""),
+    model: get(emptyStateModel),
+    chooseModel: get(emptyStateChooseModel),
+    hints: get(emptyStateHints),
+    width: get(emptyStateWidth),
+  };
+}
