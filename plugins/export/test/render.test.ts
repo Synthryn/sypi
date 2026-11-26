@@ -1,0 +1,156 @@
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { diffLines } from "../src/diff.ts";
+import { markdownToHtml } from "../src/markdown.ts";
+import { render } from "../src/render.ts";
+import { buildItems, callsIn, type StoredRow } from "../src/session.ts";
+import { parseRequest } from "../src/target.ts";
+
+const meta = { title: "T", exportedAt: new Date("2026-11-26T10:00:00Z"), sessionId: "s1" };
+const row = (
+  kind: StoredRow["kind"],
+  content: unknown,
+  extra: Partial<StoredRow> = {},
+): StoredRow => ({
+  kind,
+  effectId: null,
+  contentJson: JSON.stringify(content),
+  opaqueJson: null,
+  ...extra,
+});
+
+describe("session items", () => {
+  const rows: StoredRow[] = [
+    row("user-message", { text: "fix it" }),
+    row(
+      "assistant-message",
+      { text: "" },
+      {
+        opaqueJson: JSON.stringify([
+          { type: "tool_use", id: "c1", name: "read", input: { path: "a.ts" } },
+        ]),
+      },
+    ),
+    row(
+      "tool-result",
+      { status: "completed", operation: "read", text: "one\ntwo\nthree\n" },
+      { effectId: "c1" },
+    ),
+    row(
+      "assistant-message",
+      { text: "" },
+      {
+        opaqueJson: JSON.stringify([
+          {
+            type: "tool_use",
+            id: "c2",
+            name: "edit",
+            input: { path: "a.ts", expectedRevision: "r", replacement: "one\n2\nthree\n" },
+          },
+        ]),
+      },
+    ),
+    row("tool-result", { status: "completed", operation: "edit" }, { effectId: "c2" }),
+    row("assistant-message", { text: "Changed line two." }),
+  ];
+
+  it("joins calls to results and turns an edit after a read into a line diff", () => {
+    const items = buildItems(rows);
+    expect(items.map((item) => item.kind)).toEqual(["message", "tool", "tool", "message"]);
+    const edit = items[2];
+    expect(edit).toMatchObject({ kind: "tool", name: "edit", target: "a.ts" });
+    expect(edit?.kind === "tool" ? edit.diff : "").toBe(" one\n-two\n+2\n three\n ");
+  });
+
+  it("finds calls in Chat Completions and Google shapes", () => {
+    expect(
+      callsIn({ tool_calls: [{ id: "x", function: { name: "n", arguments: '{"q":1}' } }] }),
+    ).toEqual([{ id: "x", name: "n", input: { q: 1 } }]);
+    expect(callsIn({ functionCall: { id: "y", name: "m", args: { a: 1 } } })).toHaveLength(1);
+  });
+
+  it("limits a diff to hunks with context", () => {
+    const before = Array.from({ length: 30 }, (_, i) => `l${i}`).join("\n");
+    const after = before.replace("l15", "changed");
+    const diff = diffLines(before, after).split("\n");
+    expect(diff).toContain("-l15");
+    expect(diff).toContain("+changed");
+    expect(diff.length).toBeLessThan(12);
+  });
+});
+
+describe("rendering", () => {
+  const items = buildItems([
+    row("user-message", { text: "key sk-abcdefghijklmnopqrstuvwx0123 <b>" }),
+    row("assistant-message", {
+      text: "```js\nconst a = 'x'; // hi\n```\n[bad](javascript:alert(1)) [ok](https://example.com)",
+    }),
+  ]);
+
+  it("masks secrets and escapes markup in both formats", () => {
+    const html = render("html", items, meta);
+    const md = render("md", items, meta);
+    expect(html.redactions).toBe(1);
+    for (const { content } of [html, md])
+      expect(content).not.toContain("sk-abcdefghijklmnopqrstuvwx0123");
+    expect(html.content).toContain("&lt;b&gt;");
+    expect(html.content).toContain('<span class="t-comment">// hi</span>');
+    expect(html.content).toContain('href="https://example.com"');
+    expect(html.content).not.toContain('javascript:alert(1)"');
+  });
+
+  it("keeps tool calls collapsible in HTML and Markdown", () => {
+    const tool = buildItems([
+      row("tool-result", { status: "failed", text: "boom ``` end" }, { effectId: "z" }),
+    ]);
+    expect(render("html", tool, meta).content).toContain(
+      '<details class="tool"><summary class="failed">',
+    );
+    const md = render("md", tool, meta).content;
+    expect(md).toContain("<details>");
+    expect(md).toContain("````");
+  });
+
+  it("renders lists, headings and quotes", () => {
+    const out = markdownToHtml("# Title\n\n- a\n- b\n\n1. x\n\n> q");
+    expect(out).toContain("<h3>Title</h3>");
+    expect(out).toContain("<ul><li>a</li><li>b</li></ul>");
+    expect(out).toContain("<ol><li>x</li></ol>");
+    expect(out).toContain("<blockquote><p>q</p></blockquote>");
+  });
+});
+
+describe("request parsing", () => {
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "sypi-export-args-")));
+  const now = new Date("2026-11-26T10:11:12Z");
+
+  it("defaults to HTML under the workspace and infers the format from the extension", () => {
+    expect(parseRequest("", workspace, now, "abcdef123456")).toEqual({
+      format: "html",
+      path: join(workspace, "sypi-exports", "session-20261126T101112-abcdef12.html"),
+    });
+    expect(parseRequest("out/x.md", workspace, now, "s")).toMatchObject({ format: "md" });
+    expect(parseRequest("out/x --format=md", workspace, now, "s")).toEqual({
+      format: "md",
+      path: join(workspace, "out", "x.md"),
+    });
+  });
+
+  it("refuses unknown formats, options, conflicts, escapes and symlinked escapes", () => {
+    for (const bad of [
+      "--format pdf",
+      "--bogus",
+      "a.md --format html",
+      "../x.md",
+      "/etc/x.md",
+      "a b",
+    ])
+      expect(() => parseRequest(bad, workspace, now, "s"), bad).toThrow(/.+/u);
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "sypi-export-out-")));
+    mkdirSync(join(workspace, "d"));
+    symlinkSync(outside, join(workspace, "d", "link"));
+    expect(() => parseRequest("d/link/x.md", workspace, now, "s")).toThrow("inside the workspace");
+  });
+});

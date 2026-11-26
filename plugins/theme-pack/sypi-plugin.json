@@ -1,0 +1,35 @@
+{
+  "manifestVersion": 1,
+  "identity": {
+    "origin": "local:sypi-theme-pack",
+    "id": "theme-pack",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": { "kind": "process", "command": "node", "args": ["dist/main.js"] },
+  "runtimes": [{ "kind": "node", "range": "^22.23.2", "managed": false }],
+  "commands": [
+    {
+      "id": "themes",
+      "name": "themes",
+      "description": "Install the SyPi theme pack into your user themes folder"
+    }
+  ],
+  "tools": [],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },
+  "state": { "schema": 1, "concurrentGenerationWrites": true },
+  "requestedCapabilities": ["presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": { "beforeInvocation": "none", "afterInvocation": "none" },
+    "contextBytes": { "status": "estimated", "value": 0 },
+    "tokens": { "status": "estimated", "value": 0 }
+  }
+}

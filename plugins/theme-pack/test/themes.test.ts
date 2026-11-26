@@ -1,0 +1,87 @@
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { CHOICES } from "../../../apps/sypi/src/features/approvals/model.ts";
+import { DIFF_CLASSES } from "../../../apps/sypi/src/features/tool-cards/diff-body.tsx";
+import { contrast, flatten } from "../../../apps/sypi/src/theme/color.ts";
+import { buildCatalog } from "../../../apps/sypi/src/theme/registry.ts";
+import { loadUserThemes } from "../../../apps/sypi/src/theme/spec.ts";
+import { BUILTIN_THEMES } from "../../../apps/sypi/src/theme/themes/builtin.ts";
+import { THEMES } from "../src/themes.ts";
+import { installThemes, planInstall } from "../src/install.ts";
+
+const AA = 4.5;
+const role = (token: string) =>
+  token.replace(/-(\w)/gu, (_all, letter: string) => letter.toUpperCase());
+
+function load() {
+  const folder = mkdtempSync(join(tmpdir(), "sypi-themes-"));
+  for (const theme of THEMES)
+    writeFileSync(join(folder, `${theme.id}.json`), JSON.stringify(theme));
+  return { folder, loaded: loadUserThemes(folder) };
+}
+
+describe("theme pack", () => {
+  it("ships at least six themes in both schemes that load through the user-theme mechanism", async () => {
+    const { folder, loaded } = load();
+    const user = await loaded;
+    rmSync(folder, { recursive: true });
+    expect(user.problems).toEqual([]);
+    expect(user.specs.length).toBeGreaterThanOrEqual(6);
+    const catalog = buildCatalog(BUILTIN_THEMES, user.specs, user.problems);
+    expect(catalog.problems).toEqual([]);
+    const schemes = THEMES.map((t) => catalog.get(t.id)?.scheme);
+    expect(schemes).toEqual(THEMES.map((t) => t.scheme));
+  });
+
+  const catalog = buildCatalog(
+    BUILTIN_THEMES,
+    THEMES.map((t) => ({ ...t })),
+  );
+  it.each(THEMES.map((t) => [t.id] as const))(
+    "%s reaches WCAG AA like the built-in themes",
+    (id) => {
+      const theme = catalog.get(id);
+      if (!theme) throw new Error(`${id} did not resolve`);
+      const c = theme.colors;
+      for (const ground of [c.canvas, c.surface, c.raised])
+        for (const text of [c.ink, c.subtle, c.success, c.warning, c.danger, c.info])
+          expect(contrast(flatten(text, ground), ground)).toBeGreaterThanOrEqual(AA);
+      expect(contrast(c.onAccent, c.accent)).toBeGreaterThanOrEqual(AA);
+      for (const [, tone] of CHOICES) {
+        const [fill, ink] = [/bg-([\w-]+)/u, /text-([\w-]+)/u].map((p) =>
+          role(p.exec(tone)?.[1] ?? ""),
+        ) as [keyof typeof c, keyof typeof c];
+        const ground = flatten(c[fill], c.surface);
+        expect(contrast(flatten(c[ink], ground), ground), tone).toBeGreaterThanOrEqual(AA);
+      }
+      for (const [row, soft, hue] of [
+        [DIFF_CLASSES.lineAdded, "successSoft", "success"],
+        [DIFF_CLASSES.lineRemoved, "dangerSoft", "danger"],
+      ] as const) {
+        expect(role(/bg-([\w-]+)/u.exec(row)?.[1] ?? "")).toBe(soft);
+        const ground = flatten(c[soft], c.surface);
+        expect(contrast(flatten(c.ink, ground), ground)).toBeGreaterThanOrEqual(AA);
+        expect(contrast(flatten(c[hue], ground), ground)).toBeGreaterThanOrEqual(3);
+      }
+    },
+  );
+
+  it("installs only missing themes and never overwrites a file the user changed", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "sypi-themes-"));
+    writeFileSync(join(folder, "nord.json"), '{"mine":true}');
+    const plan = planInstall(folder);
+    expect(plan.install.map((t) => t.id)).not.toContain("nord");
+    expect(plan.kept).toEqual(["nord"]);
+    installThemes(folder, plan);
+    expect(readFileSync(join(folder, "nord.json"), "utf8")).toBe('{"mine":true}');
+    expect(readdirSync(folder)).toHaveLength(THEMES.length);
+    const again = planInstall(folder);
+    expect(again.install).toEqual([]);
+    expect(again.present).toHaveLength(THEMES.length - 1);
+    const user = await loadUserThemes(folder);
+    expect(user.specs.map((s) => s.id)).toContain("tokyo-night");
+    rmSync(folder, { recursive: true });
+  });
+});

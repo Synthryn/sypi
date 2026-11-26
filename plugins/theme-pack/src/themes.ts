@@ -1,0 +1,138 @@
+/** The pack's themes in the user-theme file format (one `<id>.json` each); `extends` is unused so each file stands alone. */
+export interface PackTheme {
+  readonly id: string;
+  readonly name: string;
+  readonly scheme: "dark" | "light";
+  readonly colors: Readonly<Record<string, string>>;
+}
+
+export const THEMES: readonly PackTheme[] = [
+  {
+    id: "github-dark",
+    name: "GitHub Dark",
+    scheme: "dark",
+    colors: {
+      canvas: "#0d1117",
+      surface: "#161b22",
+      raised: "#21262d",
+      ink: "#e6edf3",
+      subtle: "#9198a1",
+      border: "#30363d",
+      accent: "#1f6feb",
+      focus: "#58a6ff",
+      mist: "#ffffff0d",
+    },
+  },
+  {
+    id: "github-light",
+    name: "GitHub Light",
+    scheme: "light",
+    colors: {
+      canvas: "#ffffff",
+      surface: "#f6f8fa",
+      raised: "#eaeef2",
+      ink: "#1f2328",
+      subtle: "#59636e",
+      border: "#d1d9e0",
+      accent: "#0969da",
+      focus: "#0969da",
+      mist: "#1f23280d",
+    },
+  },
+  {
+    id: "nord",
+    name: "Nord",
+    scheme: "dark",
+    colors: {
+      canvas: "#2e3440",
+      surface: "#3b4252",
+      raised: "#434c5e",
+      ink: "#eceff4",
+      subtle: "#c0c9d8",
+      border: "#4c566a",
+      accent: "#88c0d0",
+      focus: "#81a1c1",
+      mist: "#ffffff0d",
+    },
+  },
+  {
+    id: "catppuccin-mocha",
+    name: "Catppuccin Mocha",
+    scheme: "dark",
+    colors: {
+      canvas: "#181825",
+      surface: "#1e1e2e",
+      raised: "#313244",
+      ink: "#cdd6f4",
+      subtle: "#a6adc8",
+      border: "#45475a",
+      accent: "#cba6f7",
+      focus: "#89b4fa",
+      mist: "#ffffff0d",
+    },
+  },
+  {
+    id: "catppuccin-latte",
+    name: "Catppuccin Latte",
+    scheme: "light",
+    colors: {
+      canvas: "#e6e9ef",
+      surface: "#eff1f5",
+      raised: "#ffffff",
+      ink: "#4c4f69",
+      subtle: "#5c5f77",
+      border: "#bcc0cc",
+      accent: "#8839ef",
+      focus: "#1e66f5",
+      mist: "#4c4f690d",
+    },
+  },
+  {
+    id: "tokyo-night",
+    name: "Tokyo Night",
+    scheme: "dark",
+    colors: {
+      canvas: "#1a1b26",
+      surface: "#24283b",
+      raised: "#292e42",
+      ink: "#c0caf5",
+      subtle: "#a0abd6",
+      border: "#3b4261",
+      accent: "#7aa2f7",
+      focus: "#bb9af7",
+      mist: "#ffffff0d",
+    },
+  },
+  {
+    id: "solarized-dark",
+    name: "Solarized Dark",
+    scheme: "dark",
+    colors: {
+      canvas: "#002b36",
+      surface: "#073642",
+      raised: "#0d4350",
+      ink: "#d6dddd",
+      subtle: "#a9b5b5",
+      border: "#586e75",
+      accent: "#268bd2",
+      focus: "#2aa198",
+      mist: "#ffffff0d",
+    },
+  },
+  {
+    id: "solarized-light",
+    name: "Solarized Light",
+    scheme: "light",
+    colors: {
+      canvas: "#fdf6e3",
+      surface: "#eee8d5",
+      raised: "#f7f1de",
+      ink: "#073642",
+      subtle: "#4f6870",
+      border: "#d3cbb4",
+      accent: "#1f6fa8",
+      focus: "#268bd2",
+      mist: "#0736420d",
+    },
+  },
+];
