@@ -1001,6 +1001,7 @@ export class PluginCommandDispatcher {
             "child.await",
             "child.start",
             "child.cancel",
+            "child.worktree",
             "child.handoff",
           ]
         : this.registry
@@ -1267,6 +1268,7 @@ export async function createPluginEffectLedger(input: {
             "child.status": input.children,
             "child.await": input.children,
             "child.cancel": input.children,
+            "child.worktree": input.children,
             "child.handoff": input.children,
           }
         : {}),

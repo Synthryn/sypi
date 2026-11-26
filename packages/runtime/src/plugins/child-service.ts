@@ -190,6 +190,9 @@ export class PluginChildBackend implements EffectBackend {
           case "child.cancel":
             value = await owner.cancel(effect, caller);
             break;
+          case "child.worktree":
+            value = await owner.worktree(effect, caller, () => context.assertCurrent());
+            break;
           case "child.handoff":
             value = await owner.handoff(effect, caller, () => context.assertCurrent());
             break;

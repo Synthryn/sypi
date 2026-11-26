@@ -146,6 +146,9 @@ it.each([
   ["a backoff schedule that is too long", { unstatedBackoffSeconds: Array(17).fill(30) }],
   ["a fallback step with an unknown key", { childFallbacks: { review: [{ model: "x" }] } }],
   ["a fallback chain that is not a list", { childFallbacks: { review: "x" } }],
+  ["no agent running at once", { childParallel: 0 }],
+  ["more agents at once than there are slots", { childParallel: 17 }],
+  ["a fractional parallelism", { childParallel: 2.5 }],
 ])("refuses %s without changing anything", async (_name, over) => {
   const run = await start();
   const reply = await run.call("client.runtime.policy.set", policy(over as ControlObject));

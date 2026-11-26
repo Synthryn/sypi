@@ -70,6 +70,8 @@ export interface RuntimePolicy {
       readonly { readonly credentialReference: string; readonly modelReference: string }[]
     >
   >;
+  /** Agents that run at once; the rest of a parallel call waits its turn. */
+  readonly childParallel: number;
   /** Whether the agent may question the person and how long a question waits by default (0: for ever). */
   readonly ask: {
     readonly enabled: boolean;

@@ -89,6 +89,7 @@ const effectCapabilities: readonly EffectCapability[] = [
   "child.delegate",
   "child.start",
   "child.cancel",
+  "child.worktree",
   "child.handoff",
 ];
 const packageKey = (origin: string, id: string) => JSON.stringify([origin, id]);

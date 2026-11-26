@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { promisify } from "node:util";
 import { createServer } from "node:http";
@@ -26,7 +27,7 @@ import {
 } from "../../../packages/client/src/local-connection.ts";
 import { createPluginClient } from "../../../packages/client/src/plugin-client.ts";
 import { createRemoteProfilePeer } from "../../../packages/client/src/remote-profile-peer.ts";
-import { portableContributionMode } from "../../../packages/runtime/src/plugins/runtime.ts";
+import { portableContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { ProcessPluginHost } from "../../../packages/runtime/src/plugins/process-host.ts";
 import { PluginEffectLedger } from "../../../packages/runtime/src/plugins/effects.ts";
 import { PluginEventPublisher } from "../../../packages/runtime/src/plugins/hooks.ts";
@@ -84,11 +85,24 @@ async function fixture(
   executeCommand = false,
   invalidCodeConfig = false,
   childFailure = false,
+  modelInput: ControlObject = { role: "review", task: "Model delegated sentinel" },
+  repository = false,
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-subagents-package-")));
   const workspaceDirectory = join(root, "workspace");
   const stateDirectory = join(root, "state");
   mkdirSync(workspaceDirectory);
+  if (repository) {
+    writeFileSync(join(workspaceDirectory, "README.md"), "hello\n");
+    for (const args of [
+      ["init", "-q"],
+      ["add", "README.md"],
+      ["commit", "-qm", "init"],
+    ])
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+        cwd: workspaceDirectory,
+      });
+  }
   mkdirSync(stateDirectory, { mode: 0o700 });
   if (invalidCodeConfig) writeFileSync(join(stateDirectory, "code-intelligence.json"), "{");
   const selector = {
@@ -200,14 +214,14 @@ async function fixture(
       messages.push(text);
       if (text.includes("Use child model tool") && !text.includes("tool_result")) {
         const tool = body.tools.find((entry) =>
-          entry.description.includes("Spawn and await one pre-approved"),
+          entry.description.includes("Spawn and await pre-approved"),
         );
         if (!tool) throw new Error("Selected child model tool missing");
         return reply({
           type: "tool_use",
           id: "child-call",
           name: tool.name,
-          input: { role: "review", task: "Model delegated sentinel" },
+          input: modelInput,
         });
       }
       return reply({ type: "text", text: "Parent response" });
@@ -958,3 +972,91 @@ it("packed core omits subagents code and package dependencies", () => {
   ) as { dependencies?: Record<string, unknown> };
   expect(manifest.dependencies?.["@sypi/subagents"]).toBeUndefined();
 });
+
+const waitFor = async (check: () => boolean) => {
+  for (let attempt = 0; attempt < 200 && !check(); attempt++)
+    await new Promise((done) => setTimeout(done, 25));
+  expect(check()).toBe(true);
+};
+
+it("one call runs several children through a pool bounded by the active limit", async () => {
+  const f = await fixture(true, false, false, false, false, false, {
+    tasks: ["Task A", "Task B", "Task C"].map((task) => ({ role: "review", task })),
+  });
+  try {
+    const turn = await f.submit("Use child model tool");
+    await waitFor(() => f.childMessages.length === 2);
+    // The third waits for a slot: two are active (the profile's limit) while all three are asked for.
+    await new Promise((done) => setTimeout(done, 300));
+    expect(f.childMessages).toHaveLength(2);
+    f.release.resolve();
+    expect(await turn.terminal).toMatchObject({ params: { status: "completed" } });
+    expect(f.childMessages).toHaveLength(3);
+    for (const task of ["Task A", "Task B", "Task C"])
+      expect(f.childMessages.some((message) => message.includes(task))).toBe(true);
+    const summary = f.messages.at(-1) ?? "";
+    expect(summary).toContain("Delegated 3 tasks, up to 2 at once");
+    for (const index of [1, 2, 3])
+      expect(summary).toContain(`[${index}/3 Chosen reviewer: completed]`);
+    expect(summary.match(/Chosen role handoff sentinel/gu)).toHaveLength(3);
+    const children = (await f.rpc("client.queue.snapshot"))["children"] as ControlObject[];
+    expect(children).toHaveLength(3);
+  } finally {
+    await f.close();
+  }
+}, 30000);
+
+it("Stop cancels every child of a parallel call and starts no more", async () => {
+  const f = await fixture(true, false, false, false, false, false, {
+    tasks: ["Task A", "Task B", "Task C"].map((task) => ({ role: "review", task })),
+  });
+  try {
+    await f.submit("Use child model tool");
+    await waitFor(() => f.childMessages.length === 2);
+    const opened = await f.rpc("client.runtime.open");
+    const { status: _status, ...target } = opened["activeStop"] as ControlObject;
+    await f.rpc("client.session.stop", target);
+    await waitFor(() => f.aborted === 2);
+    await new Promise((done) => setTimeout(done, 300));
+    expect(f.childMessages).toHaveLength(2);
+    const children = (await f.rpc("client.queue.snapshot"))["children"] as ControlObject[];
+    expect(children.every((child) => child["lifecycle"] === "terminal")).toBe(true);
+  } finally {
+    await f.close();
+  }
+}, 30000);
+
+it("an isolated child needs a git workspace and works in its own worktree there", async () => {
+  const plain = await fixture(false, false, false, false, false, false, {
+    tasks: [{ role: "review", task: "Isolated task", isolate: true }],
+  });
+  try {
+    await (
+      await plain.submit("Use child model tool")
+    ).terminal;
+    expect(plain.childMessages).toHaveLength(0);
+    expect(plain.messages.at(-1)).toContain("worktree isolation failed");
+  } finally {
+    await plain.close();
+  }
+  const repo = await fixture(
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    { tasks: [{ role: "review", task: "Isolated task", isolate: true }] },
+    true,
+  );
+  try {
+    await (
+      await repo.submit("Use child model tool")
+    ).terminal;
+    expect(repo.childMessages).toHaveLength(1);
+    expect(repo.messages.at(-1)).toContain("[1/1 Chosen reviewer: completed]");
+    expect(repo.messages.at(-1)).toContain("the child changed no files");
+  } finally {
+    await repo.close();
+  }
+}, 30000);

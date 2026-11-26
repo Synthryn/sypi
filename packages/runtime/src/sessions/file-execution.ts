@@ -552,6 +552,8 @@ export class RuntimeFileExecutionOwner {
     readonly role: ChildRoleBinding;
     /** The provider binding to run on in place of the role's own (a fallback attempt). */
     readonly binding?: ChildModelRef;
+    /** An isolated child's own checkout: its file tools are rooted here and it runs no commands. */
+    readonly workspaceRoot?: string;
     readonly scope: JournalScope;
     readonly message: ControlValue;
     readonly record: ChildAdmissionRecord;
@@ -612,6 +614,7 @@ export class RuntimeFileExecutionOwner {
     );
     const childExecution: FrozenFileSelection = {
       ...frozen,
+      ...(input.workspaceRoot === undefined ? {} : { workspaceRoot: input.workspaceRoot }),
       executionIdentity: record.snapshot.child.execution,
       policy: {
         ...(frozen.policy.searchExcludes ? { searchExcludes: frozen.policy.searchExcludes } : {}),
@@ -627,7 +630,9 @@ export class RuntimeFileExecutionOwner {
           })),
       },
       commandAuthorityAvailable:
-        frozen.commandAuthorityAvailable === true && allowed.has("command"),
+        frozen.commandAuthorityAvailable === true &&
+        allowed.has("command") &&
+        input.workspaceRoot === undefined,
       skills: [],
       skillStatus: "ready",
       selection: { ...frozen.selection, selectedSkillIds: [], disabledSkillIds: [] },
@@ -898,7 +903,7 @@ export class RuntimeFileExecutionOwner {
           ),
         });
         const tools = await createManagedFileTools({
-          root: this.#workspaceRoot,
+          root: frozen?.workspaceRoot ?? this.#workspaceRoot,
           execution,
           scope: admission.scope,
           policy: frozen?.policy ?? this.#policy,

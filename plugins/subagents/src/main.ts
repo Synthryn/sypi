@@ -9,15 +9,13 @@ import {
   type PluginHostInstance,
   type PluginHostEffectSpec,
   type PluginHostScope,
-  type ChildRoleBinding,
-  type ChildWorkLimits,
-  type ChildWorkSnapshot,
 } from "sypi/sdk/host";
 import type { ContributionDescriptor, ContributionMode } from "sypi/sdk/contributions";
 import manifest from "../sypi-plugin.json" with { type: "json" };
+import { delegate, parseTasks, settleWorktree, type DelegateHost } from "./delegate.ts";
 
 const commandHandler = { id: "delegate", inputContract: "json-v1", outputContract: "json-v1" };
-const tool = manifest.tools[0] as ContributionDescriptor;
+const tools = manifest.tools as ContributionDescriptor[];
 const declarations: readonly ContributionDescriptor[] = [
   {
     kind: "command",
@@ -44,8 +42,9 @@ const declarations: readonly ContributionDescriptor[] = [
       text: "Use /delegate <role> <task>. Pre-approved roles only; one level; parent joins; Stop cascades; no automatic resume. Default provider/active/queued/total limits: 2/2/8/16; host configuration may narrow or raise them.",
     },
   },
-  tool,
+  ...tools,
 ];
+const cancelledInvocations = new Set<string>();
 const pending = new Map<
   string,
   {
@@ -134,6 +133,7 @@ async function publish(occurrenceId: string, scope: PluginHostScope, text: strin
   })) as { revision: string };
   presentationRevisions.set(occurrenceId, published.revision);
 }
+const host: DelegateHost = { effect, publish };
 async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>) {
   await initialized;
   const p = frame.params;
@@ -162,38 +162,17 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
       })) as { text: string };
       text = result.text;
     } else if (p.handler.id === "delegate-tool") {
-      const input = p.input as { role: string; task: string };
-      const offered = (await effect(p.occurrenceId, {
-        kind: "child.roles",
-        parentRunId: p.scope.runId,
-      })) as unknown as {
-        contextRevision: string;
-        roles: ChildRoleBinding[];
-        effectiveLimits: ChildWorkLimits;
-      };
-      const role = offered.roles.find((candidate) => candidate.roleId === input.role);
-      const disclosure = `Effective limits: ${JSON.stringify(offered.effectiveLimits)}. One level; parent joins; Stop cascades; no automatic resume.`;
-      if (!role)
-        text = `Role not offered. Offered roles: ${offered.roles.map((candidate) => candidate.roleId).join(", ")}. ${disclosure}`;
-      else {
-        await publish(p.occurrenceId, p.scope, `${role.label}: awaiting child. ${disclosure}`);
-        const started = (await effect(p.occurrenceId, {
-          kind: "child.start",
-          parentRunId: p.scope.runId,
-          expectedContextRevision: offered.contextRevision,
-          delegationKey: p.invocationId,
-          roleId: role.roleId,
-          expectedRoleBindingRevision: role.revision,
-          task: input.task,
-          context: [],
-        })) as unknown as ChildWorkSnapshot;
-        const child = (await effect(p.occurrenceId, {
-          kind: "child.await",
-          parentRunId: p.scope.runId,
-          childRunId: started.child.execution.runId,
-        })) as unknown as ChildWorkSnapshot;
-        text = `${role.label}: ${child.outcome ?? child.lifecycle}; ${disclosure}\n[Untrusted child result]\n${child.result?.text ?? "No result"}`;
-      }
+      text = await delegate(
+        host,
+        p.occurrenceId,
+        p.scope,
+        p.invocationId,
+        parseTasks(p.input as Record<string, unknown>),
+        () => cancelledInvocations.has(p.invocationId),
+      );
+    } else if (p.handler.id === "delegate-apply") {
+      const input = p.input as { child: string; action: "apply" | "discard" };
+      text = await settleWorktree(host, p.occurrenceId, p.scope, input.child, input.action);
     } else throw new Error("Unknown handler");
     text = text.slice(0, 24000);
     await publish(p.occurrenceId, p.scope, text);
@@ -222,6 +201,7 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
       },
     });
   } finally {
+    cancelledInvocations.delete(p.invocationId);
     if (p.occurrenceId) presentationRevisions.delete(p.occurrenceId);
   }
 }
@@ -256,7 +236,8 @@ lines.on("line", (line) => {
         id: frame.id,
         result: { instanceId: frame.params.instanceId, nonce: frame.params.nonce, status: "alive" },
       });
-    else if (frame.method === "plugin.cancel")
+    else if (frame.method === "plugin.cancel") {
+      cancelledInvocations.add(frame.params.invocationId);
       send({
         jsonrpc: "2.0",
         id: frame.id,
@@ -266,7 +247,7 @@ lines.on("line", (line) => {
           status: "accepted",
         },
       });
-    else if (frame.method === "plugin.shutdown") {
+    } else if (frame.method === "plugin.shutdown") {
       send({
         jsonrpc: "2.0",
         id: frame.id,

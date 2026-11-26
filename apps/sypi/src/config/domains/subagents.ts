@@ -116,6 +116,14 @@ export const subagentsViewMessages = intSetting({
   description: "Newest messages of an agent its live view shows.",
   ui: ui("Viewer", "Messages shown"),
 });
+export const subagentsParallel = intSetting({
+  id: "subagents.parallel",
+  default: 4,
+  min: 1,
+  max: 16,
+  description: "Agents that run at once; a call that starts more queues the rest.",
+  ui: ui("Pool", "Parallel agents"),
+});
 export const subagentsShowElapsed = boolSetting({
   id: "subagents.showElapsed",
   default: true,
@@ -123,6 +131,13 @@ export const subagentsShowElapsed = boolSetting({
   ui: ui("Tray", "Show elapsed time"),
 });
 export const subagentsTitle = text("title", "Agents", "Title", "Heading of the tray.", "Tray");
+export const subagentsIsolatedLabel = text(
+  "isolatedLabel",
+  "worktree",
+  "Isolated tag",
+  "Tag on an agent that works in its own git worktree; empty hides it.",
+  "Tray",
+);
 export const subagentsSegmentLabel = text(
   "segmentLabel",
   "agents",
@@ -246,6 +261,8 @@ export const SUBAGENTS_SETTINGS = [
   subagentsShowIntent,
   subagentsShowElapsed,
   subagentsTitle,
+  subagentsIsolatedLabel,
+  subagentsParallel,
   subagentsSegmentLabel,
   subagentsSegmentFormat,
   subagentsViewTitle,
@@ -266,6 +283,8 @@ export interface SubagentsConfig {
   readonly enabled: boolean;
   readonly title: string;
   readonly maxRows: number;
+  readonly parallel: number;
+  readonly isolatedLabel: string;
   readonly hideFinishedSeconds: number;
   readonly showModel: boolean;
   readonly showIntent: boolean;
@@ -293,6 +312,8 @@ export function subagentsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     enabled: get(subagentsEnabled),
     title: get(subagentsTitle),
     maxRows: get(subagentsMaxRows),
+    parallel: get(subagentsParallel),
+    isolatedLabel: get(subagentsIsolatedLabel),
     hideFinishedSeconds: get(subagentsHideFinished),
     showModel: get(subagentsShowModel),
     showIntent: get(subagentsShowIntent),

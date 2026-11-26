@@ -46,6 +46,11 @@ describe("agentsFromQueue", () => {
     ]);
   });
 
+  it("marks the children the runtime says work in their own worktree", () => {
+    const agents = agentsFromQueue([status("a", { isolated: true }), status("b")], [], 1000);
+    expect(agents.map((agent) => agent.isolated)).toEqual([true, undefined]);
+  });
+
   it("keeps the first sight of start and end across readbacks", () => {
     const first = agentsFromQueue([status("a", { lifecycle: "queued" })], [], 1000);
     expect(first[0]?.startedAt).toBeUndefined();

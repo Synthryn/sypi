@@ -1,6 +1,6 @@
 # Subagents
 
-Separately installed `@sypi/subagents`; absent from the core artifact and default prompt. It declares `/delegate`, the `delegate-tool` model tool (per-tool consent), and a portable session-panel status view. It has no runtime package dependencies beyond the user-provided Node 22 runtime; SDK code is bundled at build time. Child provider calls, context bytes and token cost depend on the chosen role/task and are not zero or known in advance.
+Separately installed `@sypi/subagents`; absent from the core artifact and default prompt. It declares `/delegate`, the `delegate-tool` and `delegate-apply` model tools (per-tool consent), and a portable session-panel status view. It has no runtime package dependencies beyond the user-provided Node 22 runtime; SDK code is bundled at build time. Child provider calls, context bytes and token cost depend on the chosen role/task and are not zero or known in advance.
 
 ## Build and install
 
@@ -27,6 +27,12 @@ Optional fallback chains: `pluginConfiguration.local.hostChildWork.fallbacks` ma
 `/delegate <role> <task>` admits a package-attributed, model-free structured root in the current session. Only its child calls the selected role provider. The host awaits and joins the child, durably accepts its handoff, and records the untrusted result in the session transcript; the next user request sees it. Unknown/unoffered roles are refused. This effect is unavailable to model tools, observations, view actions, initialization and unsolicited package work.
 
 During a model turn, `delegate-tool` takes `{ "role": "review", "task": "Review the explicit task" }`, requests consent for that exact tool invocation, discovers the role offers and effective limits, starts one child and awaits its result. Results are untrusted context, never execution approval. It does not invoke the command-only effect.
+
+### Parallel children and worktrees
+
+`delegate-tool` also takes `{ "tasks": [{ "role", "task", "isolate"? }, ...] }` (1 to 16): the children run through a pool bounded by the effective `active` limit (the SyPi client's `subagents.parallel` setting, default 4, overrides the profile's `active`; the rest of the call waits for a slot). The tool result summarises every child in order; one failing child never discards its siblings' results. Stop (or cancelling the call) cancels every child and starts no more; no completed child is replayed. A call's budget is 15 minutes by default (`tool-deadlines`).
+
+`isolate: true` (per task, or beside a single `role`/`task`) runs that child in its own git worktree on its own branch, branched from the workspace's HEAD, under the runtime's managed `worktrees` directory. It needs a git workspace and gets file tools only, no commands. The result shows the child's changed files, a diff stat and a patch preview. The model then calls `delegate-apply` with `{ "child": "<id>", "action": "apply" | "discard" }`; each call needs the person's approval. Apply merges the patch into the workspace files and leaves them uncommitted; it is refused, keeping the worktree, when the files changed in a conflicting way. Apply and Discard remove the worktree and branch; a worktree still unsettled when the turn ends is removed too, so settle isolated children in the same turn.
 
 Both command handoffs and model-tool results disclose the effective provider-request, active, queued and total limits in the portable panel. The command-only capability is excluded from model-tool admission even when the profile's broader permission ceiling includes it.
 

@@ -10,6 +10,7 @@ const POLICY: RuntimePolicy = {
   redaction: { transcript: true, log: true, patterns: [] },
   editFormats: { profiles: {}, models: {} },
   childFallbacks: {},
+  childParallel: 4,
   ask: { enabled: true, timeoutSeconds: 0, unattendedMinutes: 10 },
 };
 

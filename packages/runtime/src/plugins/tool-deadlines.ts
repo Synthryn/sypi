@@ -33,6 +33,8 @@ export const DEFAULT_TOOL_DEADLINES: ToolDeadlinePolicy = Object.freeze({
       waitsForUser: ["forgejo.pr.comment", "forgejo.issue.comment", "forgejo.pr.create"],
     },
     "ssh-hosts": { tools: { "ssh.exec": 630_000 } },
+    // Several children work in parallel and each may run for minutes.
+    subagents: { tools: { "delegate-tool": 900_000 } },
   }),
 });
 

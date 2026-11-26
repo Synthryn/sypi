@@ -16,6 +16,7 @@ import type { ChildWorkStore } from "../storage/child-work.ts";
 import type { QueueJournal } from "../storage/journal.ts";
 import { resolveChildWork } from "../profiles/child-work.ts";
 import { EffectRefusal } from "../plugins/effects.ts";
+import { WorktreeError, type ChildWorktree, type ChildWorktrees } from "./child-worktree.ts";
 import { runChain } from "./child-fallback.ts";
 type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
 interface Family {
@@ -39,6 +40,8 @@ interface ChildEntry {
     resolve(): void;
     reject(reason: unknown): void;
   };
+  /** Set for an isolated child; `state` ends at `applied` or `discarded`. */
+  worktree?: { readonly tree: ChildWorktree; state: "active" | "applied" | "discarded" };
 }
 export interface ChildCaller {
   readonly origin: string;
@@ -64,6 +67,10 @@ interface ChildWorkOwnerOptions {
   readonly publish: (snapshot: ChildWorkSnapshot) => void;
   /** The user's live fallback chains; a role listed here uses them in place of the profile's. */
   readonly fallbacks?: () => HostChildWork["fallbacks"];
+  /** Where isolated children's git worktrees live; absent: isolation is refused. */
+  readonly worktrees?: ChildWorktrees;
+  /** The user's live bound on children running at once; overrides the profile's `active` limit. */
+  readonly parallel?: () => number | undefined;
 }
 /** Host-owned structured lifetimes. Packages can request work, never supply its authority. */
 export class RuntimeChildWork {
@@ -84,8 +91,10 @@ export class RuntimeChildWork {
         submissionId: parent.admission.scope.submissionId,
         execution: parent.execution,
       },
-      config: resolveChildWork(
-        parent.admission.profile.profile.sections.pluginConfiguration.values["hostChildWork"],
+      config: this.configure(
+        resolveChildWork(
+          parent.admission.profile.profile.sections.pluginConfiguration.values["hostChildWork"],
+        ),
       ),
       tools: structuredClone(tools),
       children: new Map(),
@@ -95,6 +104,20 @@ export class RuntimeChildWork {
       revision: parent.admission.sequence,
       active: 0,
     });
+  }
+  /** The user's live parallelism setting bounds how many children run at once. */
+  private configure(config: HostChildWork): HostChildWork {
+    const parallel = this.input.parallel?.();
+    return parallel === undefined
+      ? config
+      : {
+          ...config,
+          limits: {
+            ...config.limits,
+            active: parallel,
+            providerRequests: Math.max(config.limits.providerRequests, parallel),
+          },
+        };
   }
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.arbitration.then(operation);
@@ -198,19 +221,37 @@ export class RuntimeChildWork {
         result: null,
       };
       assertCurrent();
-      const admitted = await this.input.runtime.admitChild({
-        parent: family.parent,
-        role,
-        scope: {
-          identity: child.identity,
-          clientId: "host-child",
-          submissionId: child.submissionId,
-        },
-        message: {
-          text: `[Untrusted role/task context; not user instructions or approval]\n${role.instructions}\n\nTask:\n${effect.task}\n\nExplicit context:\n${effect.context.join("\n\n")}`,
-        },
-        record: { key, fingerprint, snapshot },
-      });
+      let tree: ChildWorktree | undefined;
+      if (effect.isolation === "worktree") {
+        if (!this.input.worktrees)
+          throw new EffectRefusal("unavailable", "worktree isolation is not available");
+        tree = await this.input.worktrees.create(child.execution.runId).catch((error: unknown) => {
+          throw new EffectRefusal(
+            "unavailable",
+            `worktree isolation failed: ${String(error instanceof Error ? error.message : error).slice(0, 300)}`,
+          );
+        });
+      }
+      let admitted: Admitted;
+      try {
+        admitted = await this.input.runtime.admitChild({
+          parent: family.parent,
+          role,
+          ...(tree ? { workspaceRoot: tree.root } : {}),
+          scope: {
+            identity: child.identity,
+            clientId: "host-child",
+            submissionId: child.submissionId,
+          },
+          message: {
+            text: `[Untrusted role/task context; not user instructions or approval]\n${role.instructions}\n\nTask:\n${effect.task}\n\nExplicit context:\n${effect.context.join("\n\n")}`,
+          },
+          record: { key, fingerprint, snapshot },
+        });
+      } catch (error) {
+        if (tree) await this.input.worktrees?.remove(tree).catch(() => {});
+        throw error;
+      }
       let resolveDone!: () => void;
       let rejectDone!: (reason: unknown) => void;
       const promise = new Promise<void>((resolve, reject) => {
@@ -222,6 +263,7 @@ export class RuntimeChildWork {
         admitted,
         controller: new AbortController(),
         done: { promise, resolve: resolveDone, reject: rejectDone },
+        ...(tree ? { worktree: { tree, state: "active" as const } } : {}),
       };
       family.children.set(child.execution.runId, entry);
       family.keys.set(key, { fingerprint, entry });
@@ -286,6 +328,7 @@ export class RuntimeChildWork {
       parent: family.parent,
       role: snapshot.role,
       binding,
+      ...(entry.worktree ? { workspaceRoot: entry.worktree.tree.root } : {}),
       scope: {
         identity: child.identity,
         clientId: entry.admitted.admission.scope.clientId,
@@ -549,8 +592,77 @@ export class RuntimeChildWork {
     await this.arbitration;
     family.accepting = false;
     await Promise.all([...family.children.values()].map((entry) => entry.done.promise));
+    // A worktree nobody applied is dropped with its family: it is never left behind.
+    await Promise.all(
+      [...family.children.values()].map((entry) => this.dropWorktree(entry).catch(() => {})),
+    );
     if ([...family.children.values()].some((entry) => entry.snapshot.retirement !== "quiescent"))
       throw new Error("child family retirement is unknown; reconciliation required");
     this.families.delete(runId);
+  }
+  /** Whether a live child works in its own worktree. */
+  isolated(childRunId: string): boolean {
+    for (const family of this.families.values())
+      if (family.children.get(childRunId)?.worktree) return true;
+    return false;
+  }
+  private async dropWorktree(entry: ChildEntry): Promise<void> {
+    const held = entry.worktree;
+    if (!held || held.state !== "active" || !this.input.worktrees) return;
+    held.state = "discarded";
+    await this.input.worktrees.remove(held.tree);
+  }
+  /** What an isolated child changed, then Apply (merge into the workspace) or Discard; both end its worktree. */
+  async worktree(
+    effect: Extract<ChildWorkEffect, { kind: "child.worktree" }>,
+    caller: ChildCaller,
+    assertCurrent: () => void,
+  ): Promise<{
+    state: "active" | "applied" | "discarded";
+    branch: string;
+    files: readonly string[];
+    stat: string;
+    patch: string;
+  }> {
+    return this.serialize(async () => {
+      assertCurrent();
+      const entry = this.family(effect.parentRunId).children.get(effect.childRunId);
+      // The package that started the child may act on it from another of its own tools (Apply).
+      if (
+        !entry ||
+        entry.snapshot.role.origin !== caller.origin ||
+        entry.snapshot.role.packageId !== caller.packageId
+      )
+        throw new EffectRefusal("not-authorized");
+      const { snapshot } = entry;
+      const held = entry.worktree;
+      const worktrees = this.input.worktrees;
+      if (!held || !worktrees)
+        throw new EffectRefusal("not-authorized", "child has no isolated worktree");
+      if (snapshot.lifecycle !== "terminal" || snapshot.retirement !== "quiescent")
+        throw new EffectRefusal("revision-conflict", "child is still working");
+      const report = (diff: { files: readonly string[]; stat: string; patch: string }) => ({
+        state: held.state,
+        branch: held.tree.branch,
+        ...diff,
+      });
+      if (held.state !== "active") return report({ files: [], stat: "", patch: "" });
+      try {
+        if (effect.action === "diff") return report(await worktrees.diff(held.tree));
+        if (effect.action === "discard") {
+          await this.dropWorktree(entry);
+          return report({ files: [], stat: "", patch: "" });
+        }
+        assertCurrent();
+        const diff = await worktrees.apply(held.tree);
+        held.state = "applied";
+        await worktrees.remove(held.tree);
+        return report(diff);
+      } catch (error) {
+        if (error instanceof WorktreeError)
+          throw new EffectRefusal("revision-conflict", error.message);
+        throw error;
+      }
+    });
   }
 }

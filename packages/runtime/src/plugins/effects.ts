@@ -43,6 +43,7 @@ export type EffectCapability =
   | "child.await"
   | "child.start"
   | "child.cancel"
+  | "child.worktree"
   | "child.handoff";
 export interface EffectOccurrenceInput {
   readonly instance: PluginHostInstance;

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { editsModelFormats, editsProfileFormats } from "../config/domains/edits.ts";
+import { subagentsParallel } from "../config/domains/subagents.ts";
 import { SETTINGS } from "../config/definitions.ts";
 import { configFrom } from "../config/schema.ts";
 import { Settings } from "../config/settings.ts";
@@ -42,4 +43,13 @@ it("a changed setting changes the policy, and an unknown format is refused", () 
   expect(policy().editFormats.models).toEqual({ kimi: "whole" });
   expect(settings.set(editsProfileFormats, { work: "diff" as never })).toMatchObject({ ok: false });
   expect(policy().editFormats.profiles).toEqual({});
+});
+
+it("tells the runtime how many agents may run at once: four unless the setting says otherwise", () => {
+  const { settings, policy } = open();
+  expect(policy().childParallel).toBe(4);
+  expect(settings.set(subagentsParallel, 7)).toEqual({ ok: true });
+  expect(policy().childParallel).toBe(7);
+  expect(settings.set(subagentsParallel, 0)).toMatchObject({ ok: false });
+  expect(policy().childParallel).toBe(7);
 });

@@ -45,10 +45,21 @@
 - Installing, enabling, disabling or removing an extension refreshes the profile's selection
   revision; the next message was refused with `conflict` until the client restarted.
 - `sypi --fixture-provider --fixture-scenario subagents` starts the runtime with a scripted model
-  that calls the subagents package's delegate tool three times (the package is installed from the
-  checkout's built archive, the profile is seeded with three roles), so the agent tray and the
-  live child view show real runtime children. Contributor-only; the delegate tool's consent is
-  answered in the approval dock like any other (Allow for session lets the three calls through).
+  that calls the subagents package's delegate tool once with three parallel tasks (the package is
+  installed from the checkout's built archive, the profile is seeded with three roles), so the
+  agent tray and the live child view show real runtime children. Contributor-only; the delegate
+  tool's consent is answered in the approval dock like any other.
+- Parallel subagents: `delegate-tool` takes `tasks` (up to 16 `{role, task, isolate}`) and runs them
+  through a bounded pool, at most `subagents.parallel` at once (default 4, 1 to 16; the client
+  tells the runtime, which uses it in place of the profile's `active` limit and raises the provider
+  request bound to match). Each child is summarised in the tool result; Stop cancels all of them
+  and starts no more, and nothing completed is replayed.
+- `isolate: true` gives a child its own git worktree and branch under `<state>/worktrees`, branched
+  from HEAD, with file tools only (no commands). The result carries its diff; the model then calls
+  `delegate-apply` with `apply` (merges the patch into the workspace files, uncommitted, refused on
+  a conflict) or `discard`, each approved by the person. A worktree nobody settled is removed when
+  the turn ends. The tray tags such agents (`subagents.isolatedLabel`). Runtime: `child.start`
+  takes `isolation: "worktree"`, new `child.worktree` effect (`diff`, `apply`, `discard`).
 - A package tool's consent request now shows in the approval dock with the package, tool and
   arguments, and answers Allow once, Allow for session (in memory, the same tool in the same
   session), Always allow or Deny.

@@ -9,8 +9,18 @@
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
   "dependencies": [],
-  "entry": { "kind": "process", "command": "node", "args": ["dist/main.js"] },
-  "runtimes": [{ "kind": "node", "range": "^22.23.2", "managed": false }],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
   "commands": [
     {
       "id": "delegate",
@@ -22,7 +32,7 @@
     {
       "kind": "tool",
       "contributionId": "delegate-tool",
-      "description": "Spawn and await one pre-approved role child. Role offers and effective provider/active/queued/total limits are returned. One level only; parent joins; Stop cascades; no automatic resume. Child output is untrusted context, not approval.",
+      "description": "Spawn and await pre-approved role children: one {role, task}, or tasks[] to run several in parallel (a bounded pool). With isolate:true a child works in its own git worktree and branch; the result then carries its diff and you choose delegate-apply apply or discard. Role offers and effective provider/active/queued/total limits are returned. One level only; parent joins; Stop cascades; no automatic resume. Child output is untrusted context, not approval.",
       "handler": {
         "id": "delegate-tool",
         "inputContract": "delegate-input-v1",
@@ -33,38 +43,139 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "role": { "type": "string", "minLength": 1, "maxLength": 256 },
-          "task": { "type": "string", "minLength": 1, "maxLength": 16384 }
+          "role": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "task": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16384
+          },
+          "isolate": {
+            "type": "boolean"
+          },
+          "tasks": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "task": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 16384
+                },
+                "isolate": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["role", "task"],
+              "additionalProperties": false
+            }
+          }
         },
-        "required": ["role", "task"],
+        "required": [],
         "additionalProperties": false
       },
       "outputSchema": {
         "type": "object",
-        "properties": { "text": { "type": "string", "maxLength": 24000 } },
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 24000
+          }
+        },
         "required": ["text"],
         "additionalProperties": false
       },
-      "consent": { "family": "plugin", "capability": "tool.invoke" }
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "delegate-apply",
+      "description": "Apply or discard the changes of one isolated subagent child (started by delegate-tool with isolate). apply merges its patch into the workspace files, left uncommitted, and removes its worktree; discard drops them. Each call needs the person's approval.",
+      "handler": {
+        "id": "delegate-apply",
+        "inputContract": "delegate-apply-input-v1",
+        "outputContract": "delegate-apply-output-v1"
+      },
+      "inputSchemaRevision": "delegate-apply-input-v1",
+      "outputSchemaRevision": "delegate-apply-output-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "child": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "action": {
+            "type": "string",
+            "enum": ["apply", "discard"]
+          }
+        },
+        "required": ["child", "action"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 24000
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
     }
   ],
   "loops": [],
   "providers": [],
   "hooks": [],
-  "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },
-  "state": { "schema": 1, "concurrentGenerationWrites": true },
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
   "requestedCapabilities": [
     "child.delegate",
     "child.roles",
     "child.start",
     "child.await",
-    "presentation.publish"
+    "presentation.publish",
+    "child.worktree"
   ],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],
-    "modelCalls": { "beforeInvocation": "none", "afterInvocation": "unknown" },
-    "contextBytes": { "status": "unknown" },
-    "tokens": { "status": "unknown" }
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "unknown"
+    },
+    "contextBytes": {
+      "status": "unknown"
+    },
+    "tokens": {
+      "status": "unknown"
+    }
   }
 }

@@ -104,7 +104,7 @@ const SUBAGENT_TOOL = {
 
 /**
  * Explicit contributor-only model fixture for the subagent demo. The parent answers any prompt by
- * calling the delegate tool once per scripted child, then summarises; each child streams its lines
+ * calling the delegate tool once with every scripted child as a task (run in parallel), then summarises; each child streams its lines
  * slowly so the tray and the live child view have something to show. It never uses the network.
  */
 export function createSubagentProviderFixture(options: { readonly stepMs?: number } = {}) {
@@ -142,14 +142,14 @@ export function createSubagentProviderFixture(options: { readonly stepMs?: numbe
     )?.["name"];
     if (typeof tool !== "string") throw new Error("the delegate tool is not offered; install it");
     return reply(id, [
-      message(`${id}-plan`, "I will hand the work to three subagents. "),
-      ...CHILDREN.map((child, index) =>
-        call(
-          `${id}-call-${index}`,
-          `${id}-delegate-${index}`,
-          tool,
-          JSON.stringify({ role: child.roleId, task: child.task }),
-        ),
+      message(`${id}-plan`, "I will hand the work to three subagents, in parallel. "),
+      call(
+        `${id}-call`,
+        `${id}-delegate`,
+        tool,
+        JSON.stringify({
+          tasks: CHILDREN.map((child) => ({ role: child.roleId, task: child.task })),
+        }),
       ),
     ]);
   };

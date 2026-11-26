@@ -87,6 +87,8 @@ export interface ChildWorkStatus extends Pick<
   /** The role's own model reference, so a client can name the model before anything served. */
   readonly model?: string;
   readonly handoff?: "available" | "accepted" | null;
+  /** The child works in its own git worktree. */
+  readonly isolated?: boolean;
   /** The finished child's result text (bounded), for the client's child view. */
   readonly resultText?: string;
   /** What the running child says it is doing now (its latest tool intent). */
@@ -114,6 +116,15 @@ export type ChildWorkEffect =
       readonly expectedRoleBindingRevision: string;
       readonly task: string;
       readonly context: readonly string[];
+      /** `worktree`: the child works in its own git worktree and branch, never in the parent's files. */
+      readonly isolation?: "worktree";
+    }
+  | {
+      /** What an isolated child changed (`diff`), merging it into the workspace (`apply`), or dropping it (`discard`). */
+      readonly kind: "child.worktree";
+      readonly parentRunId: string;
+      readonly childRunId: string;
+      readonly action: "diff" | "apply" | "discard";
     }
   | {
       readonly kind: "child.cancel";
@@ -135,8 +146,13 @@ const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const id = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= 256 && !value.includes("\0");
-const keys = (value: Record<string, unknown>, names: readonly string[]) =>
-  Object.keys(value).length === names.length && names.every((name) => Object.hasOwn(value, name));
+const keys = (
+  value: Record<string, unknown>,
+  names: readonly string[],
+  optional: readonly string[] = [],
+) =>
+  names.every((name) => Object.hasOwn(value, name)) &&
+  Object.keys(value).every((name) => names.includes(name) || optional.includes(name));
 export function isChildWorkEffect(value: unknown): value is ChildWorkEffect {
   if (!object(value) || !id(value["parentRunId"])) return false;
   switch (value["kind"]) {
@@ -155,16 +171,21 @@ export function isChildWorkEffect(value: unknown): value is ChildWorkEffect {
       return keys(value, ["kind", "parentRunId", "childRunId"]) && id(value["childRunId"]);
     case "child.start":
       return (
-        keys(value, [
-          "kind",
-          "parentRunId",
-          "expectedContextRevision",
-          "delegationKey",
-          "roleId",
-          "expectedRoleBindingRevision",
-          "task",
-          "context",
-        ]) &&
+        keys(
+          value,
+          [
+            "kind",
+            "parentRunId",
+            "expectedContextRevision",
+            "delegationKey",
+            "roleId",
+            "expectedRoleBindingRevision",
+            "task",
+            "context",
+          ],
+          ["isolation"],
+        ) &&
+        (value["isolation"] === undefined || value["isolation"] === "worktree") &&
         [
           value["expectedContextRevision"],
           value["delegationKey"],
@@ -177,6 +198,12 @@ export function isChildWorkEffect(value: unknown): value is ChildWorkEffect {
         Array.isArray(value["context"]) &&
         value["context"].length <= 16 &&
         value["context"].every((text) => typeof text === "string" && text.length <= 16384)
+      );
+    case "child.worktree":
+      return (
+        keys(value, ["kind", "parentRunId", "childRunId", "action"]) &&
+        id(value["childRunId"]) &&
+        ["diff", "apply", "discard"].includes(value["action"] as string)
       );
     case "child.cancel":
       return (
@@ -252,6 +279,7 @@ export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
         "outcome",
         "retirement",
         "handoff",
+        "isolated",
         "model",
         "served",
         "resultText",
@@ -262,6 +290,7 @@ export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
       value["handoff"] === null ||
       value["handoff"] === "available" ||
       value["handoff"] === "accepted") &&
+    (value["isolated"] === undefined || typeof value["isolated"] === "boolean") &&
     (value["model"] === undefined || id(value["model"])) &&
     (value["intent"] === undefined ||
       (typeof value["intent"] === "string" && value["intent"].length <= 4096)) &&

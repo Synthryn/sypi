@@ -18,6 +18,9 @@ it("defaults give a tool a minute, a call that waits for the user ten, and a lon
     602_000,
   );
   expect(toolCallMs(DEFAULT_TOOL_DEADLINES, "ssh-hosts", "ssh.ls")).toBe(60_000);
+  // Parallel children may each run for minutes; applying their work is quick.
+  expect(toolCallMs(DEFAULT_TOOL_DEADLINES, "subagents", "delegate-tool")).toBeGreaterThan(300_000);
+  expect(toolCallMs(DEFAULT_TOOL_DEADLINES, "subagents", "delegate-apply")).toBe(60_000);
   expect(consentWaitMs(DEFAULT_TOOL_DEADLINES)).toBe(600_000);
 });
 

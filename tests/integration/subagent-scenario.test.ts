@@ -8,7 +8,7 @@ import { createPluginClient } from "../../packages/client/src/plugin-client.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
-import { portableContributionMode } from "../../packages/runtime/src/plugins/runtime.ts";
+import { portableContributionMode } from "../../packages/protocol/src/plugin-contribution-contract.ts";
 import { openPrivateProfileStore } from "../../packages/runtime/src/profiles/private-store.ts";
 import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";
 import { makePluginFixtureWritable } from "../helpers/plugin-activation.ts";
@@ -17,7 +17,7 @@ import { createSubagentProviderFixture } from "../fixtures/subagent-provider.ts"
 
 /**
  * The `--fixture-provider --fixture-scenario subagents` path: the scripted parent calls the real
- * subagents package's delegate tool three times and each child runs through the runtime's child
+ * subagents package's delegate tool once with three parallel tasks and each child runs through the runtime's child
  * machinery, so the client's tray and live child view are fed real queue data.
  */
 it("the scripted provider spawns three children through the subagents package and joins them", async () => {

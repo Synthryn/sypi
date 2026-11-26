@@ -205,6 +205,7 @@ export async function pluginToolFixture(
           "child.status": dispatcher.children,
           "child.await": dispatcher.children,
           "child.cancel": dispatcher.children,
+          "child.worktree": dispatcher.children,
           "child.handoff": dispatcher.children,
         },
         undefined,

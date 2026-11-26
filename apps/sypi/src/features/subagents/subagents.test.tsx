@@ -76,6 +76,19 @@ describe("agents tray", () => {
     expect(t.frame()).not.toContain("Reviewer");
   });
 
+  it("tags an agent that works in its own worktree, with the label from settings", async () => {
+    const t = await mount();
+    await t.set(agent({ isolated: true }), agent({ id: "run-2", name: "Planner" }));
+    expect(t.frame()).toContain("Reviewer worktree");
+    expect(t.frame()).not.toContain("Planner worktree");
+    t.config.set(configWith({ subagents: { isolatedLabel: "own branch" } }));
+    await t.settle();
+    expect(t.frame()).toContain("Reviewer own branch");
+    t.config.set(configWith({ subagents: { isolatedLabel: "" } }));
+    await t.settle();
+    expect(t.frame()).not.toContain("own branch");
+  });
+
   it("the status segment counts active agents and follows its format setting", async () => {
     const t = await mount();
     expect(t.frame()).not.toContain("agents ");

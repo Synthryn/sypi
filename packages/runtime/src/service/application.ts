@@ -28,6 +28,7 @@ import type {
   ChildWorkStatus,
 } from "../../../protocol/src/child-work-contract.ts";
 import { RuntimeChildWork } from "../sessions/child-work.ts";
+import { ChildWorktrees } from "../sessions/child-worktree.ts";
 import { ProviderPermits } from "../sessions/provider-permits.ts";
 import { resolveChildWork, resolveFallbacks } from "../profiles/child-work.ts";
 import { openQuitSettings } from "./quit-settings.ts";
@@ -3276,6 +3277,7 @@ export async function startPrivateRuntimeApplication(
           outcome,
           retirement,
           handoff: handoffs?.length ? "accepted" : result ? "available" : null,
+          ...(childWork.isolated(child.execution.runId) ? { isolated: true } : {}),
           ...(served === undefined ? {} : { served }),
           ...(lifecycle === "terminal" || !childIntents.has(child.identity.sessionId)
             ? {}
@@ -4509,9 +4511,12 @@ export async function startPrivateRuntimeApplication(
   });
   const providerPermits = new ProviderPermits(2);
   let childFallbacks: HostChildWork["fallbacks"];
+  let childParallel: number | undefined;
   let editFormats: EditFormatPolicy | undefined;
   const childWork = new RuntimeChildWork({
     fallbacks: () => childFallbacks,
+    parallel: () => childParallel,
+    worktrees: new ChildWorktrees(workspaceDirectory, join(stateDirectory, "worktrees")),
     runtime,
     validateRole: (role) => assertChildProviderBinding(role, providers),
     journal,
@@ -5008,8 +5013,11 @@ export async function startPrivateRuntimeApplication(
       )(
         providerPermits.wrap(
           selectedProvider.fetcher,
-          resolveChildWork(admittedProfile.sections.pluginConfiguration.values["hostChildWork"])
-            .limits.providerRequests,
+          Math.max(
+            resolveChildWork(admittedProfile.sections.pluginConfiguration.values["hostChildWork"])
+              .limits.providerRequests,
+            childParallel ?? 0,
+          ),
         ),
       ),
       ...(selectedProvider.toolDescriptions === undefined
@@ -6788,6 +6796,7 @@ export async function startPrivateRuntimeApplication(
               "editFormats",
               "ask",
               "pluginToolDeadlines",
+              "childParallel",
             ],
           );
           const backoff = params?.["unstatedBackoffSeconds"];
@@ -6821,6 +6830,15 @@ export async function startPrivateRuntimeApplication(
               ask["unattendedMinutes"] > 1440)
           )
             return rpcError(call, -32602, "invalid ask settings");
+          const parallel = params?.["childParallel"];
+          if (
+            parallel !== undefined &&
+            (typeof parallel !== "number" ||
+              !Number.isInteger(parallel) ||
+              parallel < 1 ||
+              parallel > 16)
+          )
+            return rpcError(call, -32602, "invalid child parallelism");
           const rawDeadlines = params?.["pluginToolDeadlines"];
           const deadlines =
             rawDeadlines === undefined ? undefined : parseToolDeadlinePolicy(rawDeadlines);
@@ -6847,6 +6865,7 @@ export async function startPrivateRuntimeApplication(
           }
           accounts.pause.setJitter(seconds * 1000);
           childFallbacks = fallbacks;
+          childParallel = parallel;
           editFormats = formats;
           if (deadlines)
             (managedPlugins?.dispatcher ?? options.pluginRoute?.dispatcher)?.setToolDeadlines(

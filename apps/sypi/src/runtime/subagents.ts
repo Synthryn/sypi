@@ -27,6 +27,8 @@ export interface SubagentView {
   /** Epoch milliseconds of the first sight of it running, and of it ending. */
   readonly startedAt: number | undefined;
   readonly endedAt: number | undefined;
+  /** The child works in its own git worktree. */
+  readonly isolated?: boolean;
   /** What the child says it is doing now, when the source knows. */
   readonly intent: string | undefined;
   /** Set when a fallback chain was in play: which model served and which were passed over, and why. */
@@ -151,6 +153,7 @@ export function agentsFromQueue(
       state,
       startedAt: before?.startedAt ?? (state === "queued" ? undefined : now),
       endedAt: before?.endedAt ?? (ended ? now : undefined),
+      ...(child.isolated === true ? { isolated: true } : {}),
       intent: child.intent,
       served: child.served,
       transcript:

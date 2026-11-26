@@ -19,6 +19,7 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
         chain.map((step) => ({ credentialReference: step.credential, modelReference: step.model })),
       ]),
     ),
+    childParallel: subagents.parallel,
     ask: {
       enabled: ask.enabled,
       timeoutSeconds: ask.timeoutSeconds,

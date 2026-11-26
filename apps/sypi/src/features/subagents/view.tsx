@@ -55,6 +55,9 @@ export function AgentTray({ source, subagents }: Props): ReactElement | null {
                   {`${settings.glyphs[agent.state]} `}
                 </span>
                 <span className="text-ink">{agent.name}</span>
+                {agent.isolated === true && settings.isolatedLabel !== "" && (
+                  <span className="text-subtle">{` ${settings.isolatedLabel}`}</span>
+                )}
                 <div className="flex-1" />
                 {settings.showElapsed && elapsed !== undefined && (
                   <Chip>{formatElapsed(elapsed)}</Chip>
