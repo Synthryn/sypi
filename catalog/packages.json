@@ -141,6 +141,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/86025bf34a8da52bcb2adc5db66ce433405da00d/plugins/ssh-hosts",
       "manifestSha256": "sha256:cffbea692df2c4e29c3c09c69bc23a81b5a977649e1c82c6b677080284d33493",
       "artifactSha256": "sha256:a210dfffa9efcd80f7298380bd503f323efeac67df267f1317e9b666aefd01ef"
+    },
+    {
+      "id": "forgejo",
+      "origin": "local:sypi-forgejo",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Forgejo pull requests, issues and Actions runs with approval-gated comments and PR creation",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e9f9e9d9b5cccb3df5bafe6cebfef24dabf957be/plugins/forgejo",
+      "manifestSha256": "sha256:634accba9e4da1d296b67c732c0d55a5ba43434c4c46e7f13a8b4a4a867ebea4",
+      "artifactSha256": "sha256:6ea04e2f27ce13a54d7d2bff8eebe4061cf6995ff04ada7ab9e312a4973eecaa"
     }
   ]
 }
