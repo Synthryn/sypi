@@ -27,7 +27,7 @@ import type { RuntimeSession } from "./runtime/connect.ts";
 import { systemEntryText } from "./features/session-commands/marker.ts";
 import { FEATURES, installFeatures } from "./features/index.ts";
 import { approvalsFeature } from "./features/approvals/index.ts";
-import { askFeature } from "./features/ask/index.tsx";
+import { agentToolFeatures } from "./features/agent-tools/index.ts";
 import { subscriptionFeature } from "./features/subscription/index.ts";
 import { ProfileStore } from "./features/profiles/store.ts";
 import { createPaletteFeature } from "./features/palette/index.tsx";
@@ -269,7 +269,7 @@ async function main(): Promise<void> {
       harFeature(hars),
       runControl.feature,
       approvals.feature,
-      askFeature({ control }),
+      ...agentToolFeatures({ control }),
       subscription.feature,
       sessionCommands,
       subagents.feature,

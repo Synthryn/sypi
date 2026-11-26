@@ -8,7 +8,13 @@ import {
 
 type Get = <T>(definition: SettingDefinition<T>) => T;
 
-export const NOTIFICATION_EVENTS = ["runFinished", "approval", "subscription", "error"] as const;
+export const NOTIFICATION_EVENTS = [
+  "runFinished",
+  "approval",
+  "subscription",
+  "error",
+  "jobFinished",
+] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 export const NOTIFICATION_CHANNELS = ["terminal", "native", "ntfy"] as const;
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
@@ -23,12 +29,17 @@ const EVENT_LABELS: Record<NotificationEvent, string> = {
   approval: "a tool needs approval",
   subscription: "a subscription pauses or resumes",
   error: "a run fails",
+  jobFinished: "a background job ends",
 };
 const TITLES: Record<NotificationEvent, readonly [string, string]> = {
   runFinished: ["SyPi: run finished", "The agent is done."],
   approval: ["SyPi: approval needed", "A tool is waiting for your answer."],
   subscription: ["SyPi: subscription {state}", "The provider usage window is {state}."],
   error: ["SyPi: run failed", "The run ended with an error."],
+  jobFinished: [
+    "SyPi: background job {state}",
+    "A command the agent ran in the background {state}.",
+  ],
 };
 
 const eventFlag = (event: NotificationEvent) =>
@@ -49,7 +60,7 @@ const eventText = (event: NotificationEvent, part: "title" | "body") =>
   textSetting({
     id: `notifications.text${cap(event)}${cap(part)}`,
     default: TITLES[event][part === "title" ? 0 : 1],
-    description: `The ${part} of the ${event} notification; {state} is filled in for subscription events. Never include secrets.`,
+    description: `The ${part} of the ${event} notification; {state} is filled in for subscription and job events. Never include secrets.`,
     ui: ui(`${event} ${part}`, "Text"),
   });
 
@@ -64,6 +75,7 @@ export const notificationEvents = {
   approval: eventFlag("approval"),
   subscription: eventFlag("subscription"),
   error: eventFlag("error"),
+  jobFinished: eventFlag("jobFinished"),
 };
 export const notificationChannels = {
   terminal: channelFlag(
@@ -174,6 +186,7 @@ export function notificationsConfig(get: Get): NotificationsConfig {
       approval: get(notificationEvents.approval),
       subscription: get(notificationEvents.subscription),
       error: get(notificationEvents.error),
+      jobFinished: get(notificationEvents.jobFinished),
     },
     channels: {
       terminal: get(notificationChannels.terminal),
@@ -196,6 +209,7 @@ export function notificationsConfig(get: Get): NotificationsConfig {
       approval: text("approval"),
       subscription: text("subscription"),
       error: text("error"),
+      jobFinished: text("jobFinished"),
     },
   };
 }

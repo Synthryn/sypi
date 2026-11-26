@@ -2,6 +2,7 @@ import type {
   ActivityEvent,
   AskMode,
   AskOption,
+  JobStatus,
   TodoPhase,
   ToolOutcome,
 } from "../../protocol/src/event-contract.ts";
@@ -15,6 +16,20 @@ export interface AskActivity {
   readonly options: readonly AskOption[];
   readonly recommended: readonly string[];
   readonly deadline: number | null;
+}
+
+/** A background command, as of its latest `job.updated`. */
+export interface JobActivity {
+  readonly jobId: string;
+  readonly callId: string;
+  readonly label: string;
+  readonly status: JobStatus;
+  readonly startedAt: number;
+  readonly endedAt: number | null;
+  readonly exitCode: number | null;
+  readonly signal: string | null;
+  readonly outputBytes: number;
+  readonly tail: string;
 }
 
 export interface ToolActivity {
@@ -35,11 +50,20 @@ export interface RunActivityView {
   readonly tools: readonly ToolActivity[];
   /** Questions waiting for the person, oldest first; an answered, skipped or timed-out one leaves. */
   readonly asks: readonly AskActivity[];
+  /** Background commands, oldest first; an ended job stays until the runtime forgets it. */
+  readonly jobs: readonly JobActivity[];
 }
 
-export const EMPTY_RUN_ACTIVITY: RunActivityView = { todos: [], intent: null, tools: [], asks: [] };
+export const EMPTY_RUN_ACTIVITY: RunActivityView = {
+  todos: [],
+  intent: null,
+  tools: [],
+  asks: [],
+  jobs: [],
+};
 
 const MAX_TOOLS = 64;
+const MAX_JOBS = 64;
 
 function withTool(
   view: RunActivityView,
@@ -71,6 +95,17 @@ export function applyActivity(view: RunActivityView, event: ActivityEvent): RunA
     }
     case "ask.resolved":
       return { ...view, asks: view.asks.filter((ask) => ask.askId !== event.askId) };
+    case "job.updated": {
+      const { kind: _kind, clientId: _client, submissionId: _submission, ...job } = event;
+      const known = view.jobs.some((entry) => entry.jobId === job.jobId);
+      return {
+        ...view,
+        jobs: (known
+          ? view.jobs.map((entry) => (entry.jobId === job.jobId ? job : entry))
+          : [...view.jobs, job]
+        ).slice(-MAX_JOBS),
+      };
+    }
     case "run.intent":
       return { ...view, intent: { callId: event.callId, text: event.text } };
     case "tool.started":

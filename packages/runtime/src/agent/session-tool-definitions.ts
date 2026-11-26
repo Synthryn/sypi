@@ -1,6 +1,7 @@
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import { HAR_OPERATIONS } from "../tools/har/tool.ts";
 import { ASK_MODES } from "../tools/ask.ts";
+import { WAIT_UNTIL } from "../tools/wait.ts";
 import { TODO_OPERATIONS } from "../tools/todo.ts";
 
 export type ToolProvider =
@@ -21,6 +22,9 @@ const HAR_DESCRIPTION =
 
 const ASK_DESCRIPTION =
   "Ask the user a question and wait for the answer, which comes back as the result. mode single: pick one option; multiple: pick any; text: a free-text answer. Give each choice a short label and optionally a one-line description. Name the option you recommend in recommended; it is also taken if the question times out. The user may skip or answer in their own words, so handle both. Use it only when you cannot continue without a decision and a sensible default is not enough.";
+
+const WAIT_DESCRIPTION =
+  "Wait for background commands (started with command background: true) and get their status, exit code and the end of their output. Returns when a watched job ends, every one has (until: all), or the timeout runs out; jobs keep running after a timeout, so call wait again or carry on with other work. A job that ended before the call is reported once, by the next wait; output beyond the tail is not repeated.";
 
 const nullable = (schema: ControlObject): ControlObject => ({
   ...schema,
@@ -122,6 +126,38 @@ const HAR_SCHEMA: ControlObject = {
   additionalProperties: false,
 };
 
+/** The `command` tool's `background` property; strict dialects list it as required (null = foreground). */
+export const COMMAND_BACKGROUND_PROPERTY: ControlObject = {
+  type: ["boolean", "null"],
+  description:
+    "true starts the command as a background job and returns its job id at once (same grant and approval); follow it with the wait tool. false or null runs it to completion.",
+};
+
+const WAIT_SCHEMA: ControlObject = {
+  type: "object",
+  properties: {
+    jobs: nullable({
+      type: "array",
+      maxItems: 16,
+      items: { type: "string" },
+      description: "Job ids from background commands; null waits for every job still running.",
+    }),
+    timeoutSeconds: nullable({
+      type: "integer",
+      minimum: 1,
+      maximum: 600,
+      description: "Longest wait in seconds (default 60). Jobs keep running when it runs out.",
+    }),
+    until: nullable({
+      type: "string",
+      enum: [...WAIT_UNTIL],
+      description: "any (default): return when one watched job ends; all: when every one has.",
+    }),
+  },
+  required: ["jobs", "timeoutSeconds", "until"],
+  additionalProperties: false,
+};
+
 const ASK_SCHEMA: ControlObject = {
   type: "object",
   properties: {
@@ -185,6 +221,7 @@ const sessionTools = (provider: ToolProvider): ControlObject[] => [
   wrapNamed(provider, "todo", TODO_DESCRIPTION, TODO_SCHEMA),
   wrapNamed(provider, "har", HAR_DESCRIPTION, HAR_SCHEMA),
   wrapNamed(provider, "ask", ASK_DESCRIPTION, ASK_SCHEMA),
+  wrapNamed(provider, "wait", WAIT_DESCRIPTION, WAIT_SCHEMA),
 ];
 
 function isObject(value: ControlValue | undefined): value is ControlObject {
@@ -269,8 +306,10 @@ export function withSessionTools(
 export function pluginOfferSchema(name: string, schema: ControlObject): ControlObject {
   const properties = isObject(schema["properties"]) ? { ...schema["properties"] } : {};
   delete properties["intent"];
+  // A plugin loop runs commands to completion; background jobs belong to the host's own loops.
+  delete properties["background"];
   const required = Array.isArray(schema["required"])
-    ? schema["required"].filter((key) => key !== "intent")
+    ? schema["required"].filter((key) => key !== "intent" && key !== "background")
     : [];
   return { ...schema, properties, required: name === "todo" ? ["op"] : required };
 }

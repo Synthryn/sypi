@@ -53,4 +53,39 @@ describe("activity events", () => {
     const next = applyEvents(once, [{ type: "run.intent", sessionId: s, seq: 2, text: "B" }]);
     expect(next.toolTimings["c"]).toBe(once.toolTimings["c"]);
   });
+
+  it("keeps a job's latest report, ignores reports after it ended, and a replay changes nothing", () => {
+    const job = {
+      id: "j",
+      callId: "c",
+      label: "pnpm test",
+      startedAt: 1,
+      signal: null,
+      outputBytes: 0,
+      tail: "",
+    };
+    const events: UiEvent[] = [
+      {
+        type: "job.updated",
+        sessionId: s,
+        seq: 1,
+        job: { ...job, status: "running", endedAt: null, exitCode: null },
+      },
+      {
+        type: "job.updated",
+        sessionId: s,
+        seq: 2,
+        job: { ...job, status: "exited", endedAt: 4, exitCode: 1, outputBytes: 7 },
+      },
+      {
+        type: "job.updated",
+        sessionId: s,
+        seq: 3,
+        job: { ...job, status: "running", endedAt: null, exitCode: null, outputBytes: 9 },
+      },
+    ];
+    const once = applyEvents(EMPTY_ENTITIES, events);
+    expect(once.jobs["j"]).toMatchObject({ status: "exited", exitCode: 1, outputBytes: 7 });
+    expect(applyEvents(once, events)).toBe(once);
+  });
 });

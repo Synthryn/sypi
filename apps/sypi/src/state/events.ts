@@ -1,4 +1,11 @@
-import type { ApprovalDetail, AskEntity, Entities, TodoPhase, ToolOutcome } from "./entities.ts";
+import type {
+  ApprovalDetail,
+  AskEntity,
+  Entities,
+  JobEntity,
+  TodoPhase,
+  ToolOutcome,
+} from "./entities.ts";
 
 /**
  * What the runtime projection reports, already addressed by stable IDs. `seq` is per session and
@@ -76,6 +83,7 @@ export type UiEvent =
       readonly deadline: number | null;
     })
   | (Base & { readonly type: "ask.resolved"; readonly askId: string })
+  | (Base & { readonly type: "job.updated"; readonly job: Omit<JobEntity, "sessionId"> })
   | (Base & {
       readonly type: "message.failed";
       readonly messageId: string;
@@ -293,6 +301,14 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
       case "ask.resolved": {
         const ask = edit("asks", event.askId);
         if (ask !== undefined) ask.status = "resolved";
+        break;
+      }
+      case "job.updated": {
+        const known = tables.jobs[event.job.id];
+        // A job that ended stays as it ended, whatever a late running report says.
+        if (known !== undefined && known.status !== "running") break;
+        if (known === undefined) add("jobs", { ...event.job, sessionId: event.sessionId });
+        else Object.assign(edit("jobs", event.job.id) ?? {}, event.job);
         break;
       }
       case "run.started":

@@ -45,7 +45,7 @@ import { peerQuit } from "./quit.ts";
 import { childEntries, followQueue } from "./queue-follow.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
 import { sideControl } from "./side-control.ts";
-import { askControl } from "./ask-control.ts";
+import { agentControls } from "./agent-controls.ts";
 import { contextViewOf, libraryControl } from "./catalog.ts";
 import { readbackControls } from "./readbacks.ts";
 import { createExitPeer } from "../../../../packages/client/src/exit-peer.ts";
@@ -274,7 +274,7 @@ export async function connectRuntime(
         consent.owns(approvalId)
           ? consent.answer(approvalId, choice)
           : answerApproval({ peer, read, resync }, approvalId, choice, pattern),
-      ...askControl(call),
+      ...agentControls(call, request),
       async context(): Promise<ContextView | undefined> {
         const profileId = session.snapshot?.profile.id;
         const state = profileId === undefined ? null : await peer.getContextState(profileId);

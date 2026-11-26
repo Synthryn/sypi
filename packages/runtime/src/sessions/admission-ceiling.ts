@@ -23,11 +23,20 @@ function nameOf(tool: ControlValue): ControlValue | undefined {
   );
 }
 
-function withoutAsk(
+function withoutUnusable(
   admitted: Admitted,
   definitions: readonly ControlValue[],
 ): readonly ControlValue[] {
-  if (admitted.tools.askUser === true) return definitions;
+  const names = definitions.flatMap((tool) => {
+    const declarations = object(tool)?.["functionDeclarations"];
+    return Array.isArray(declarations) ? declarations.map(nameOf) : [nameOf(tool)];
+  });
+  // `wait` only follows background commands, so a run that cannot run commands never sees it.
+  const dropped = new Set<ControlValue | undefined>([
+    ...(admitted.tools.askUser === true ? [] : ["ask"]),
+    ...(names.includes("command") ? [] : ["wait"]),
+  ]);
+  if (dropped.size === 0) return definitions;
   return definitions.flatMap<ControlValue>((tool) => {
     const descriptor = object(tool);
     const declarations = descriptor?.["functionDeclarations"];
@@ -35,22 +44,22 @@ function withoutAsk(
       return [
         {
           ...descriptor,
-          functionDeclarations: declarations.filter((entry) => nameOf(entry) !== "ask"),
+          functionDeclarations: declarations.filter((entry) => !dropped.has(nameOf(entry))),
         },
       ];
-    return nameOf(tool) === "ask" ? [] : [tool];
+    return dropped.has(nameOf(tool)) ? [] : [tool];
   });
 }
 
 /**
  * Keep only host-owned read definitions, across native provider schema shapes, for a read-only
- * submission. Every run also loses the `ask` tool unless it may question the person.
+ * submission. Every run also loses the `ask` tool unless it may question the person, and `wait` unless it may run commands.
  */
 export function readOnlyToolDefinitions(
   admitted: Admitted,
   offered: readonly ControlValue[],
 ): readonly ControlValue[] {
-  const definitions = withoutAsk(admitted, offered);
+  const definitions = withoutUnusable(admitted, offered);
   if (!isReadOnlySubmission(admitted)) return definitions;
   const permitted = (tool: ControlValue): boolean => {
     const descriptor = object(tool);

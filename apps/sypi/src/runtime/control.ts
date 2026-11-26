@@ -1,5 +1,6 @@
 import type { ForkControl } from "./fork-control.ts";
 import type { InstructionPreviewControl } from "./instructions.ts";
+import type { JobOutputResult } from "./job-control.ts";
 import type { OriginalsControl } from "./originals.ts";
 import type { PluginFailure } from "./plugin-outcomes.ts";
 import type { SavedRequestsControl } from "./saved-requests.ts";
@@ -69,6 +70,10 @@ export interface RuntimeControl {
     askId: string,
     answer: { readonly selected: readonly string[]; readonly text: string } | null,
   ): Promise<ControlResult>;
+  /** Stop the background command `jobId`; refuses when it is no longer running. */
+  cancelJob?(jobId: string): Promise<ControlResult>;
+  /** Up to `limit` bytes of the output of background job `jobId` from `offset`. */
+  jobOutput?(jobId: string, offset: number, limit: number): Promise<JobOutputResult>;
   /** What the runtime says about the context window; `undefined` before any request measured it. */
   context?(): Promise<ContextView | undefined>;
   /** Called whenever the runtime reports a change in the context readback. Returns the unsubscribe. */

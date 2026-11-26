@@ -9,6 +9,8 @@ import type {
 import type { ExecutionIdentity } from "../../../../../packages/protocol/src/handshake-contract.ts";
 import type { ApprovalDetail } from "../../state/entities.ts";
 import { realClock, type Clock } from "./clock.ts";
+import { FixtureAsks, type AskAnswerInput } from "./asks.ts";
+import { FixtureJobs, type FixtureJobOutput } from "./jobs.ts";
 
 /** An agent-side transcript row: the same fields as the client's stream entries. */
 export interface StreamEntry {
@@ -58,11 +60,6 @@ export const FIXTURE_IDENTITY: EventHistoryIdentity = {
   sessionId: "fixture-session",
 };
 const CLIENT_ID = "fixture-client";
-/** What a person answers a question with: the options ticked and their own words. */
-export interface AskAnswerInput {
-  readonly selected: readonly string[];
-  readonly text: string;
-}
 const EXECUTION: ExecutionIdentity = {
   profileId: "fixture-profile",
   runId: "run-1",
@@ -77,12 +74,14 @@ class Cancelled extends Error {}
 /** What a script does during its one submission; every call emits the same shapes the runtime does. */
 export class FixtureTurn {
   readonly clock: Clock;
+  /** Questions the script asks, and the background jobs it starts. */
+  readonly asks: FixtureAsks;
+  readonly jobs: FixtureJobs;
   readonly #emit: (event: LifecycleEvent) => void;
   readonly #entry: (entry: FixtureEntry) => void;
   readonly #detail: (approvalId: string, detail: ApprovalDetail) => void;
   readonly #open = new Map<string, FixtureEntry>();
   readonly #toolStarts = new Map<string, number>();
-  readonly #asking = new Map<string, (answer: AskAnswerInput | null) => void>();
   readonly #cancelled: Promise<never>;
   readonly #waiting = new Map<string, (decision: ApprovalDecision) => void>();
   readonly #options: FixtureOptions;
@@ -98,6 +97,9 @@ export class FixtureTurn {
     this.#options = options;
     this.clock = options.clock ?? realClock;
     this.#emit = emit;
+    const ids = (callId: string) => this.#call(callId);
+    this.asks = new FixtureAsks(this.clock, emit, ids, cancelled);
+    this.jobs = new FixtureJobs(this.clock, emit, ids);
     this.#entry = entry;
     this.#detail = detail;
     this.#cancelled = cancelled;
@@ -224,54 +226,6 @@ export class FixtureTurn {
     return decision;
   }
 
-  /** Asks the person a question and waits for their answer (`null`: skipped); the run's stop cancels it. */
-  async ask(
-    askId: string,
-    question: {
-      readonly mode: "single" | "multiple" | "text";
-      readonly question: string;
-      readonly options?: readonly { readonly label: string; readonly description: string | null }[];
-      readonly recommended?: readonly string[];
-      readonly timeoutMs?: number;
-    },
-  ): Promise<AskAnswerInput | null | "timed-out" | "cancelled"> {
-    const ids = { ...this.#call(`call-${askId}`), askId };
-    const deadline =
-      question.timeoutMs === undefined ? null : this.clock.now() + question.timeoutMs;
-    this.#emit({
-      kind: "ask.requested",
-      ...ids,
-      mode: question.mode,
-      question: question.question,
-      options: question.options ?? [],
-      recommended: question.recommended ?? [],
-      deadline,
-    });
-    let outcome: AskAnswerInput | null | "timed-out" | "cancelled" = "cancelled";
-    try {
-      outcome = await Promise.race([
-        new Promise<AskAnswerInput | null>((resolve) => this.#asking.set(askId, resolve)),
-        this.#cancelled,
-        ...(question.timeoutMs === undefined
-          ? []
-          : [this.clock.sleep(question.timeoutMs).then(() => "timed-out" as const)]),
-      ]);
-      return outcome;
-    } finally {
-      this.#asking.delete(askId);
-      this.#emit({
-        kind: "ask.resolved",
-        ...ids,
-        outcome: typeof outcome === "string" ? outcome : outcome === null ? "skipped" : "answered",
-      });
-    }
-  }
-  /** Answers `askId` only; false when it is not waiting. */
-  resolveAsk(askId: string, answer: AskAnswerInput | null): boolean {
-    const waiting = this.#asking.get(askId);
-    waiting?.(answer);
-    return waiting !== undefined;
-  }
   /** Same as the person pressing stop. */
   stop(): never {
     throw new Cancelled();
@@ -328,6 +282,10 @@ export interface FixtureRuntime {
   run(): Promise<void>;
   resolveApproval(decision: ApprovalDecision, approvalId: string): boolean;
   resolveAsk(askId: string, answer: AskAnswerInput | null): boolean;
+  /** Stops the background job `jobId`; false when it is not running. */
+  cancelJob(jobId: string): boolean;
+  /** A range of a background job's output; `undefined` for an unknown job. */
+  jobOutput(jobId: string, offset: number, limit: number): FixtureJobOutput | undefined;
   cancel(): void;
 }
 
@@ -394,7 +352,9 @@ export function createFixtureRuntime(options: FixtureOptions): FixtureRuntime {
       }
     },
     resolveApproval: (decision, approvalId) => turn.resolveApproval(decision, approvalId),
-    resolveAsk: (askId, answer) => turn.resolveAsk(askId, answer),
+    resolveAsk: (askId, answer) => turn.asks.resolve(askId, answer),
+    cancelJob: (jobId) => turn.jobs.cancel(jobId),
+    jobOutput: (jobId, offset, limit) => turn.jobs.output(jobId, offset, limit),
     cancel: () => cancel(new Cancelled()),
   };
 }

@@ -30,14 +30,17 @@ it("a question the model asked is pending until the runtime stops reporting it",
     recommended: ["a"],
     deadline: null,
   };
-  adapter.ingest({ ...base, activity: { todos: [], intent: null, tools: [], asks: [question] } });
+  adapter.ingest({
+    ...base,
+    activity: { todos: [], intent: null, tools: [], asks: [question], jobs: [] },
+  });
   client.flush();
   expect(client.get().entities.asks["ask-1"]).toMatchObject({
     sessionId: "s",
     question: "Which one?",
     status: "pending",
   });
-  adapter.ingest({ ...base, activity: { todos: [], intent: null, tools: [], asks: [] } });
+  adapter.ingest({ ...base, activity: { todos: [], intent: null, tools: [], asks: [], jobs: [] } });
   client.flush();
   expect(client.get().entities.asks["ask-1"]?.status).toBe("resolved");
 });

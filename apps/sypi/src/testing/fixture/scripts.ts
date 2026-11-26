@@ -136,7 +136,7 @@ const asking: FixtureScript = {
   async run(turn) {
     turn.begin("Set up a new project for me.");
     await turn.say("assistant-1", "assistant", "Before I start I need a few decisions. ");
-    await turn.ask("ask-1", {
+    await turn.asks.ask("ask-1", {
       mode: "single",
       question: "Which package manager should the project use?",
       options: [
@@ -147,7 +147,7 @@ const asking: FixtureScript = {
       recommended: ["pnpm"],
       timeoutMs: QUESTION_TIMEOUT_MS,
     });
-    await turn.ask("ask-2", {
+    await turn.asks.ask("ask-2", {
       mode: "multiple",
       question: "Which checks should run before every commit?",
       options: [
@@ -158,7 +158,7 @@ const asking: FixtureScript = {
       recommended: ["Lint", "Types"],
       timeoutMs: QUESTION_TIMEOUT_MS,
     });
-    await turn.ask("ask-3", {
+    await turn.asks.ask("ask-3", {
       mode: "text",
       question: "What should the project be called?",
       timeoutMs: QUESTION_TIMEOUT_MS,
@@ -166,6 +166,37 @@ const asking: FixtureScript = {
     await turn.say("assistant-2", "assistant", `Thanks, that settles it. ${prose(10, 4)}.`);
   },
 };
+
+/** The model starts a build and a watcher in the background, carries on, and one job ends while the other keeps running. */
+const jobs: FixtureScript = {
+  async run(turn) {
+    turn.begin("Build the project and keep the tests running.");
+    await turn.say("assistant-1", "assistant", "I will start both in the background. ");
+    turn.intent("tool-job-1", "Starting the build in the background");
+    await turn.tool("tool-job-1", "command", "pnpm run build (background)", [
+      "started job job-build\n",
+    ]);
+    const build = turn.jobs.start("job-build", "tool-job-1", "pnpm run build");
+    await turn.tool("tool-job-2", "command", "pnpm test --watch (background)", [
+      "started job job-tests\n",
+    ]);
+    const tests = turn.jobs.start("job-tests", "tool-job-2", "pnpm test --watch");
+    for (const line of lines(4, "build")) {
+      await turn.sleep(300);
+      build.write(line);
+    }
+    tests.write("watching for changes\n");
+    await turn.sleep(300);
+    build.end(0);
+    await turn.say(
+      "assistant-2",
+      "assistant",
+      `The build passed; tests keep running. ${prose(12, 2)}.`,
+    );
+    await turn.sleep(JOB_HOLD_MS);
+  },
+};
+const JOB_HOLD_MS = 600_000;
 
 export const HISTORY_LENGTH = 10_000;
 
@@ -205,6 +236,7 @@ export const FIXTURE_SCRIPTS = {
   history,
   stream,
   ask: asking,
+  jobs,
 } as const satisfies Record<string, FixtureScript>;
 
 export type FixtureScriptName = keyof typeof FIXTURE_SCRIPTS;

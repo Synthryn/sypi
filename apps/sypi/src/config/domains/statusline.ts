@@ -36,13 +36,13 @@ export const statuslineLeft = ids(
 );
 export const statuslineRight = ids(
   "right",
-  "subscription,context,agents,run,theme,host",
+  "subscription,context,agents,jobs,run,theme,host",
   "Segments in the right group, in order. A segment left out of both groups is hidden.",
   "Right segments",
 );
 export const statuslinePriority = ids(
   "priority",
-  "runtime,subscription,run,host,agents,context,model,profile,workspace,theme",
+  "runtime,subscription,run,host,agents,jobs,context,model,profile,workspace,theme",
   "Segments from most to least important; on a narrow terminal the last ones drop first. The host segment (empty on a local terminal) ranks high so a remote session keeps naming its machine.",
   "Truncation priority",
 );

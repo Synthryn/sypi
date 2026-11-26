@@ -42,12 +42,18 @@ import { parseTodoArguments, todoSessionKey, type TodoArguments } from "../tools
 import type { HarCallResult } from "../tools/har/execute.ts";
 import { parseHarArguments, type HarArguments } from "../tools/har/tool.ts";
 import {
+  executeWait,
+  parseWaitArguments,
+  type WaitArguments,
+  type WaitToolResult,
+} from "../tools/wait.ts";
+import {
   executeAsk,
   parseAskArguments,
   type AskArguments,
   type AskToolResult,
 } from "../tools/ask.ts";
-export { withSessionTools } from "./session-tool-definitions.ts";
+export { COMMAND_BACKGROUND_PROPERTY, withSessionTools } from "./session-tool-definitions.ts";
 export type { SelectedModelTool } from "../plugins/tools.ts";
 
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
@@ -207,7 +213,8 @@ export interface FileTurnToolResult {
     | PluginModelToolResult
     | TodoToolResult
     | HarCallResult
-    | AskToolResult;
+    | AskToolResult
+    | WaitToolResult;
 }
 
 export interface CommandToolCall {
@@ -226,6 +233,8 @@ export interface CommandToolCall {
    */
   readonly secretEnvironment?: Readonly<Record<string, string>>;
   readonly why: string;
+  /** Start the command as a background job and answer with its id instead of its output. */
+  readonly background?: true;
 }
 
 export type CommandToolResult =
@@ -262,6 +271,17 @@ export type CommandToolResult =
           readonly model: string;
           readonly decision: "allow" | "deny";
         };
+      };
+    }
+  | {
+      /** A background command is running; `wait` and the client's jobs panel follow it. */
+      readonly status: "started";
+      readonly operation: "command";
+      readonly jobId: string;
+      readonly startedAt: number;
+      readonly decision: {
+        readonly mode: "always-ask" | "auto-approve" | "approve-all";
+        readonly source: "mode" | "user" | "review";
       };
     }
   | {
@@ -318,7 +338,23 @@ function capturedCommandCall(value: unknown): CommandToolCall | undefined {
     !value ||
     typeof value !== "object" ||
     Array.isArray(value) ||
-    !hasExactKeys(value as ControlObject, ["kind", "callId", "executable", "argv", "cwd", "why"])
+    (!hasExactKeys(value as ControlObject, [
+      "kind",
+      "callId",
+      "executable",
+      "argv",
+      "cwd",
+      "why",
+    ]) &&
+      !hasExactKeys(value as ControlObject, [
+        "kind",
+        "callId",
+        "executable",
+        "argv",
+        "cwd",
+        "why",
+        "background",
+      ]))
   ) {
     return undefined;
   }
@@ -353,7 +389,8 @@ function capturedCommandCall(value: unknown): CommandToolCall | undefined {
     cwd.includes("\0") ||
     typeof why !== "string" ||
     Buffer.byteLength(why, "utf8") > 4 * 1024 ||
-    why.includes("\0")
+    why.includes("\0") ||
+    (Object.hasOwn(call, "background") && call["background"] !== true)
   ) {
     return undefined;
   }
@@ -364,6 +401,7 @@ function capturedCommandCall(value: unknown): CommandToolCall | undefined {
     argv: Object.freeze([...argv]) as readonly string[],
     cwd,
     why,
+    ...(call["background"] === true ? { background: true as const } : {}),
   });
 }
 
@@ -417,7 +455,8 @@ export type FileToolCall =
   | CommandToolCall
   | { readonly kind: "todo"; readonly callId: string; readonly args: TodoArguments }
   | { readonly kind: "har"; readonly callId: string; readonly args: HarArguments }
-  | { readonly kind: "ask"; readonly callId: string; readonly args: AskArguments };
+  | { readonly kind: "ask"; readonly callId: string; readonly args: AskArguments }
+  | { readonly kind: "wait"; readonly callId: string; readonly args: WaitArguments };
 
 export interface ProviderFileToolCall {
   readonly callId: string;
@@ -577,9 +616,21 @@ export function prepareFileToolBatch(
       parsed.push(Object.freeze({ kind: "ask", callId: call.callId, args }));
       continue;
     }
+    if (call.name === "wait") {
+      if (!allowCommand) return { status: "invalid", reason: "unsupported-tool" };
+      const args = parseWaitArguments(value);
+      if (!args) return { status: "invalid", reason: "malformed-call" };
+      parsed.push(Object.freeze({ kind: "wait", callId: call.callId, args }));
+      continue;
+    }
     if (call.name === "command") {
       if (!allowCommand) return { status: "invalid", reason: "unsupported-tool" };
-      if (!hasExactKeys(value, ["executable", "argv", "cwd", "why"])) {
+      // Strict schemas send `background` every time (null for a foreground command); older shapes omit it.
+      const { background = null, ...command } = value;
+      if (
+        !hasExactKeys(command, ["executable", "argv", "cwd", "why"]) ||
+        (background !== null && typeof background !== "boolean")
+      ) {
         return { status: "invalid", reason: "malformed-call" };
       }
       const executable = value["executable"];
@@ -617,6 +668,7 @@ export function prepareFileToolBatch(
           argv: Object.freeze([...argv]),
           cwd,
           why,
+          ...(background === true ? { background: true as const } : {}),
         }),
       );
       continue;
@@ -815,12 +867,17 @@ export function prepareFileToolBatch(
 
 type TransformableCall = Exclude<
   FileToolCall,
-  { readonly kind: "mcp-tool" | "todo" | "har" | "ask" }
+  { readonly kind: "mcp-tool" | "todo" | "har" | "ask" | "wait" }
 >;
 
 function hookTool(call: TransformableCall): PluginHookTool {
   if (call.kind === "read")
     return { kind: "read", callId: call.callId, path: call.path, range: call.range ?? null };
+  // Hooks see the command itself; whether it runs in the background is not theirs to read or change.
+  if (call.kind === "command") {
+    const { background: _background, ...rest } = call;
+    return rest as PluginHookTool;
+  }
   return call as PluginHookTool;
 }
 
@@ -882,11 +939,20 @@ async function runFileToolBatch(
       call.kind !== "todo" &&
       call.kind !== "har" &&
       call.kind !== "ask" &&
+      call.kind !== "wait" &&
       hasRequestTransforms(admitted, "tool.before_effect")
     ) {
       try {
         // Authorization and approval below bind to the transformed operation.
-        call = fileToolCall(await transformToolCall(admitted, batchId, hookTool(call), signal));
+        const transformed = fileToolCall(
+          await transformToolCall(admitted, batchId, hookTool(call), signal),
+        );
+        call =
+          original.kind === "command" &&
+          original.background === true &&
+          transformed.kind === "command"
+            ? Object.freeze({ ...transformed, background: true as const })
+            : transformed;
       } catch (error) {
         if (!(error instanceof RequestTransformRefusal)) throw error;
         // Nothing started, so the no-effect refusal keeps provider history paired.
@@ -928,7 +994,8 @@ async function runFileToolBatch(
       | PluginModelToolResult
       | TodoToolResult
       | HarCallResult
-      | AskToolResult;
+      | AskToolResult
+      | WaitToolResult;
     try {
       if (call.kind === "mcp-tool") {
         const binding = call.binding;
@@ -1126,6 +1193,20 @@ async function runFileToolBatch(
                 args: call.args,
                 broker: tools.asks,
                 sink: tools.sinkFor(admitted.admission.scope),
+                signal,
+              })
+            : { status: "denied", reason: "policy" };
+      } else if (call.kind === "wait") {
+        const tools = runToolsFor(journal);
+        toolResult =
+          journal && tools && commandExecutor
+            ? await executeWait({
+                journal,
+                scope: admitted.admission.scope,
+                sessionKey: sessionKey(admitted.admission.scope),
+                callId: call.callId,
+                args: call.args,
+                jobs: tools.jobs,
                 signal,
               })
             : { status: "denied", reason: "policy" };

@@ -4358,6 +4358,8 @@ export async function startPrivateRuntimeApplication(
     publishQueue();
     const startedStopping = !active.controller.signal.aborted;
     if (startedStopping) active.controller.abort();
+    // A stopped session leaves no command running behind it.
+    await runTools.jobs.cancelSession(todoSessionKey(active.identity));
     childWork.stop(active.execution.runId);
     for (const [approvalId, entry] of approvalRecords) {
       if (!entry.receipt && sameExecution(entry.execution, active.execution))
@@ -4727,6 +4729,10 @@ export async function startPrivateRuntimeApplication(
       const owned = commandExecution.createTurnExecutor({
         admitted,
         journal,
+        jobs: {
+          manager: runTools.jobs,
+          sink: () => runToolsFor(journal)?.sinkFor(admitted.admission.scope),
+        },
         approval: approvalSettingsForRequest,
         ...(usageReceipts === undefined ? {} : { usageReceipts }),
         requestUserApproval: requestCommandApproval,
@@ -4736,6 +4742,8 @@ export async function startPrivateRuntimeApplication(
         timeoutMs: commandExecution.commandTimeoutMs,
         execute: async (input: Parameters<typeof owned.execute>[0]) => {
           const result = await owned.execute(input);
+          // A started job has no result to show yet; its `job.updated` events carry it.
+          if (result.status === "started") return result;
           try {
             notify(
               sendFrame,
@@ -5301,6 +5309,8 @@ export async function startPrivateRuntimeApplication(
       "client.side.ask",
       "client.side.cancel",
       "client.ask.answer",
+      "client.job.cancel",
+      "client.job.output",
       "client.profile.authReferences.follow",
       "client.profile.authReferences.freeze",
       "client.profile.authReferences.detach",
@@ -5494,6 +5504,36 @@ export async function startPrivateRuntimeApplication(
       return verdict === "accepted"
         ? response(call, { status: "ok" })
         : rpcError(call, -32008, "that question is no longer waiting");
+    }
+    if (call.method === "client.job.cancel") {
+      const params = objectParams(call.params, ["jobId"]);
+      if (!params || !identifier(params["jobId"])) return rpcError(call, -32602, "invalid job");
+      const owner = runTools.jobs.owner(params["jobId"]);
+      return owner !== undefined && runTools.jobs.cancel(owner, params["jobId"])
+        ? response(call, { status: "cancelling" })
+        : rpcError(call, -32008, "that job is not running");
+    }
+    if (call.method === "client.job.output") {
+      const params = objectParams(call.params, ["jobId", "offset", "limit"]);
+      const { offset, limit } = params ?? {};
+      if (
+        !params ||
+        !identifier(params["jobId"]) ||
+        typeof offset !== "number" ||
+        !Number.isSafeInteger(offset) ||
+        offset < 0 ||
+        typeof limit !== "number" ||
+        !Number.isSafeInteger(limit) ||
+        limit < 1 ||
+        limit > 256 * 1024
+      )
+        return rpcError(call, -32602, "invalid job output range");
+      const owner = runTools.jobs.owner(params["jobId"]);
+      const range =
+        owner === undefined
+          ? undefined
+          : runTools.jobs.output(owner, params["jobId"], { offset, limit });
+      return range ? response(call, range) : rpcError(call, -32008, "that job is gone");
     }
     if (call.method === "client.context.consent.decide") {
       const params = objectParams(call.params, ["target", "choice"]);
@@ -10278,6 +10318,7 @@ export async function startPrivateRuntimeApplication(
       closing = true;
       cancelMcpConnectionRequests();
       updateIdle();
+      await runTools.jobs.cancelAll();
       accounts.auth.close();
       await mcpConnections.close();
       clearInterval(retentionTimer);

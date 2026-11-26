@@ -17,6 +17,24 @@
 - Runtime: `client.session.fork` and `client.session.forks.list` (user only); the fork link is kept
   in the journal's metadata table, so no schema upgrade is needed.
 
+### Background commands
+
+- The model can start a long command in the background: `command` with `background: true` goes
+  through the same grant and approval as a foreground command and answers at once with a job id.
+  The new `wait` tool waits for one, several or all jobs (`until: any|all`, timeout up to ten
+  minutes; jobs keep running when it times out) and returns each job's status, exit code and the end
+  of its output; a job that ended before the call is reported once, by the next wait. Jobs belong to a session, are capped (8 running, 32 finished kept, 1 MiB of output
+  each, one hour), stop when the session stops or a grant is revoked, and their output only ever
+  leaves redacted. The runtime reports them as `job.updated` activity events and answers
+  `client.job.output` (a range of a job's output) and `client.job.cancel`.
+- The client lists background jobs in a Jobs tray (state glyph, command, running time, exit
+  chip, the newest output lines, Cancel), opens one in a viewer above the composer (`/jobs`, action
+  `jobs.open`), shows a `jobs` status segment counting what still runs, and sends a notification
+  when a job ends (`notifications.onJobFinished`). Every glyph, chip, colour, size and text is a
+  `jobs.*` setting. `sypi --fixture-provider --fixture-scenario jobs` runs the real runtime with a
+  scripted model that starts a build and a watcher in the background; `--fixture jobs` is the
+  scripted client-only version.
+
 ### Panes and subagents
 
 - A pane whose program ended no longer leaves a blank tab holding the keyboard: with

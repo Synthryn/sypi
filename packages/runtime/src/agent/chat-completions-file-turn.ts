@@ -55,6 +55,7 @@ import {
   type CommandToolExecutor,
   type SelectedModelTool,
   type FileTurnToolResult,
+  COMMAND_BACKGROUND_PROPERTY,
   withSessionTools,
 } from "./file-turn-core.ts";
 
@@ -248,8 +249,9 @@ const TOOL_DEFINITIONS = freezeFileTurnValue(
             argv: { type: "array", items: { type: "string" }, maxItems: 256 },
             cwd: { type: "string", minLength: 1 },
             why: { type: "string", maxLength: 4096 },
+            background: COMMAND_BACKGROUND_PROPERTY,
           },
-          required: ["executable", "argv", "cwd", "why"],
+          required: ["executable", "argv", "cwd", "why", "background"],
           additionalProperties: false,
         },
         strict: true,

@@ -77,6 +77,18 @@ export function fixtureSession(
             ? { ok: true }
             : { ok: false, reason: "that approval is no longer waiting" },
         ),
+      cancelJob: (jobId) =>
+        Promise.resolve(
+          runtime.cancelJob(jobId)
+            ? { ok: true }
+            : { ok: false, reason: "that job is not running" },
+        ),
+      jobOutput: (jobId, offset, limit) => {
+        const range = runtime.jobOutput(jobId, offset, limit);
+        return Promise.resolve(
+          range === undefined ? { ok: false, reason: "that job is gone" } : { ok: true, range },
+        );
+      },
       answerAsk: (askId, answer) =>
         Promise.resolve(
           runtime.resolveAsk(askId, answer)

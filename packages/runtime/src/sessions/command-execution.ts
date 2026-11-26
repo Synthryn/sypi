@@ -31,6 +31,8 @@ import {
   type OwnedCommandInput,
   type OwnedCommandResult,
 } from "../commands/process-runner.ts";
+import type { JobManager } from "../commands/jobs.ts";
+import { todoSessionKey } from "../tools/todo.ts";
 import {
   createOriginalStore,
   isExpiredOriginal,
@@ -47,7 +49,7 @@ import {
   type JournalEffect,
   type OpenJournal,
 } from "../storage/journal.ts";
-import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
+import type { ActivityEvent, EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import { createReviewerAccounting } from "../usage/reviewer.ts";
 import type { UsageReceiptStore } from "../storage/usage-receipts.ts";
@@ -488,7 +490,8 @@ export function projectRuntimeCommandResult(input: {
   readonly submissionId: string;
   readonly call: CommandToolCall;
   readonly execution: CommandUserApprovalRequest["execution"];
-  readonly result: CommandToolResult;
+  /** A started background job has no result to project; its `job.updated` events stand for it. */
+  readonly result: Exclude<CommandToolResult, { readonly status: "started" }>;
   readonly workspaceRoot: string;
 }): RuntimeCommandResultProjection {
   const action = approvalDisplayAction({
@@ -913,6 +916,12 @@ export class RuntimeCommandExecutionOwner {
       readonly onSession: (session: OwnedSession) => void;
     };
     readonly journal: OpenJournal;
+    /** Where `background` commands run; without it they are denied. */
+    readonly jobs?: {
+      readonly manager: JobManager;
+      /** Looked up when a job's state changes, since the run's activity stream binds after this. */
+      readonly sink: () => ((event: ActivityEvent) => void) | undefined;
+    };
     readonly approval: RuntimeCommandApprovalOptions;
     readonly reviewBackends?: CommandReviewBackends;
     readonly grants?: GrantEnforcement;
@@ -948,6 +957,7 @@ export class RuntimeCommandExecutionOwner {
     const authority = admitted.grantAuthority;
     const claims = new Map<string, { claim?: GrantClaim; readonly remembered: boolean }>();
     const secrets = new Map<string, Readonly<Record<string, string>>>();
+    const backgroundCalls = new Set<string>();
     const authorize = (call: {
       readonly callId: string;
       readonly execution: AdmittedSubmission["execution"];
@@ -1113,6 +1123,18 @@ export class RuntimeCommandExecutionOwner {
       ) {
         return { status: "reconcile", operation: "command", reason: "prior-effect" };
       }
+      if (stored["result"]["background"] === true) {
+        const { jobId, startedAt } = stored["result"];
+        return typeof jobId === "string" && typeof startedAt === "number"
+          ? {
+              status: "started",
+              operation: "command",
+              jobId,
+              startedAt,
+              decision: { mode: settings.mode, source: "mode" },
+            }
+          : { status: "reconcile", operation: "command", reason: "result-unavailable" };
+      }
       const result = originalResult(stored["result"]);
       return result?.status === "completed"
         ? modelResult(result, call.callId)
@@ -1263,6 +1285,16 @@ export class RuntimeCommandExecutionOwner {
           cleanupBudgetMs: this.#limits.cleanupBudgetMs,
           terminationGraceMs: this.#limits.terminationGraceMs,
         };
+        if (backgroundCalls.has(inputCommand.callId) && input.jobs) {
+          return await startBackground({
+            jobs: input.jobs,
+            inputCommand,
+            effect: intent.effect,
+            operation,
+            runnerInput,
+            grantId,
+          });
+        }
         if (input.session) {
           streaming = startOwnedSession({
             ...runnerInput,
@@ -1399,6 +1431,132 @@ export class RuntimeCommandExecutionOwner {
       };
     };
 
+    const startBackground = async (started: {
+      readonly jobs: NonNullable<typeof input.jobs>;
+      readonly inputCommand: Parameters<typeof executeEffect>[0];
+      readonly effect: JournalEffect;
+      readonly operation: ControlObject;
+      readonly runnerInput: OwnedCommandInput;
+      readonly grantId: string;
+    }): Promise<ExecutionOutcome> => {
+      const { jobs, inputCommand, runnerInput, grantId } = started;
+      const revoked = new AbortController();
+      const live = this.#active.get(grantId) ?? new Set<AbortController>();
+      this.#active.set(grantId, live);
+      live.add(revoked);
+      const { callId, action, decision } = inputCommand;
+      const display = approvalDisplayAction(action);
+      const argv = Array.isArray(display["argv"]) ? display["argv"] : [];
+      const sessionKey = todoSessionKey(scope.identity);
+      const job = jobs.manager.start({
+        sessionKey,
+        scope: { clientId: scope.clientId, submissionId: scope.submissionId },
+        callId,
+        label: [basename(action.executable), ...argv.map(String)].join(" ").slice(0, 512),
+        sink: jobs.sink(),
+        command: {
+          executable: runnerInput.executable,
+          argv: runnerInput.argv,
+          cwd: runnerInput.cwd,
+          env: runnerInput.env,
+          ...(runnerInput.terminationGraceMs === undefined
+            ? {}
+            : { terminationGraceMs: runnerInput.terminationGraceMs }),
+          ...(runnerInput.cleanupBudgetMs === undefined
+            ? {}
+            : { cleanupBudgetMs: runnerInput.cleanupBudgetMs }),
+        },
+        // A revoked grant stops the commands it allowed, background ones included.
+        onEnd: () => {
+          live.delete(revoked);
+          if (live.size === 0 && this.#active.get(grantId) === live) this.#active.delete(grantId);
+        },
+      });
+      const record = async (outcome: "completed" | "failed" | "cancelled"): Promise<boolean> => {
+        try {
+          await input.journal.recordResult(scope, callId, outcome);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      if (!job) {
+        live.delete(revoked);
+        const limit = jobs.manager.limits.maxRunning;
+        const ok = await record("failed");
+        return {
+          kind: "command-result",
+          value: ok
+            ? {
+                status: "failed",
+                operation: "command",
+                reason: "runner-rejected",
+                stdout: "",
+                stderr: `${limit} background jobs are already running; wait for one to end or cancel it first.`,
+                stdoutRedacted: false,
+                stderrRedacted: false,
+                stdoutTransformed: false,
+                stderrTransformed: false,
+                stdoutTruncated: false,
+                stderrTruncated: false,
+                cleanup: { status: "not_started", scope: "none" },
+                decision: { mode: decision.mode, source: decision.source },
+              }
+            : { status: "reconcile", operation: "command", reason: "result-unavailable" },
+        };
+      }
+      revoked.signal.addEventListener("abort", () => jobs.manager.cancel(sessionKey, job.jobId), {
+        once: true,
+      });
+      try {
+        // The transcript card reads the command back from this original; its output is where the job is.
+        await originalStore.capture(started.effect, {
+          operation: started.operation,
+          result: {
+            status: "partial",
+            operation: "command",
+            captureStatus: "partial",
+            reason: "background",
+            background: true,
+            jobId: job.jobId,
+            startedAt: job.startedAt,
+            exitCode: null,
+            signal: null,
+            stdout: `Started in the background as job ${job.jobId}.\n`,
+            stderr: "",
+            stdoutRedacted: false,
+            stderrRedacted: false,
+            stdoutTransformed: false,
+            stderrTransformed: false,
+            stdoutTruncated: false,
+            stderrTruncated: false,
+            cleanup: { status: "not_started", scope: "none", signalSent: null },
+            decision: decisionForTool(decision) as unknown as ControlObject,
+          },
+        });
+        const receipt = await input.journal.recordResult(scope, callId, "completed");
+        const claim = claims.get(callId)?.claim;
+        if (claim && receipt.effect)
+          this.#originalClaims.set(receipt.effect.operationDigest, claim);
+      } catch {
+        jobs.manager.cancel(sessionKey, job.jobId);
+        return {
+          kind: "command-result",
+          value: { status: "reconcile", operation: "command", reason: "result-unavailable" },
+        };
+      }
+      return {
+        kind: "command-result",
+        value: {
+          status: "started",
+          operation: "command",
+          jobId: job.jobId,
+          startedAt: job.startedAt,
+          decision: { mode: decision.mode, source: decision.source },
+        },
+      };
+    };
+
     return Object.freeze({
       execute: async ({
         call,
@@ -1407,6 +1565,10 @@ export class RuntimeCommandExecutionOwner {
       }: Parameters<CommandToolExecutor["execute"]>[0]): Promise<CommandToolResult> => {
         const action = actionForCall(call, this.#workspaceRoot);
         if (!action) return { status: "denied", reason: "policy" };
+        if (call.background === true) {
+          if (!input.jobs) return { status: "denied", reason: "policy" };
+          backgroundCalls.add(call.callId);
+        }
         if (consent) {
           if (!authority) return { status: "denied", reason: "policy" };
           const selector = commandConsentSelectors(action, this.#workspaceRoot)[0];

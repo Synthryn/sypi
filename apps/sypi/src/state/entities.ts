@@ -87,6 +87,28 @@ export interface AskEntity {
   readonly status: "pending" | "resolved";
 }
 
+export type JobStatus = "running" | "exited" | "failed" | "cancelled" | "timed_out";
+
+/** A command the agent started in the background, as of the runtime's latest report of it. */
+export interface JobEntity {
+  /** The runtime's job ID, the one cancel and output name. */
+  readonly id: string;
+  readonly sessionId: string;
+  /** The tool call that started it. */
+  readonly callId: string;
+  /** The command as the approval card showed it, already redacted. */
+  readonly label: string;
+  readonly status: JobStatus;
+  readonly startedAt: number;
+  readonly endedAt: number | null;
+  readonly exitCode: number | null;
+  readonly signal: string | null;
+  /** Bytes the job wrote in all. */
+  readonly outputBytes: number;
+  /** The newest output, redacted. */
+  readonly tail: string;
+}
+
 export interface ApprovalEntity {
   readonly id: string;
   readonly sessionId: string;
@@ -142,6 +164,7 @@ export interface Entities {
   readonly toolCalls: Table<ToolCallEntity>;
   readonly approvals: Table<ApprovalEntity>;
   readonly asks: Table<AskEntity>;
+  readonly jobs: Table<JobEntity>;
   readonly runs: Table<RunEntity>;
   readonly activity: Table<ActivityEntity>;
   readonly toolTimings: Table<ToolTimingEntity>;
@@ -154,6 +177,7 @@ export const EMPTY_ENTITIES: Entities = {
   toolCalls: {},
   approvals: {},
   asks: {},
+  jobs: {},
   runs: {},
   activity: {},
   toolTimings: {},

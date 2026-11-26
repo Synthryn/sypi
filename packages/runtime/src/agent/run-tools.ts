@@ -12,6 +12,7 @@ import {
   type TodoArguments,
 } from "../tools/todo.ts";
 import { AskBroker } from "../tools/ask.ts";
+import { JobManager, type JobLimits } from "../commands/jobs.ts";
 
 export type ActivitySink = (event: ActivityEvent) => void;
 
@@ -23,6 +24,8 @@ export interface RunToolsOptions {
   /** Interval between `tool.elapsed` events for a running tool; 0 disables heartbeats. */
   readonly heartbeatMs?: number;
   readonly redactor?: Redactor;
+  /** Caps on background commands; defaults suit a person at a keyboard. */
+  readonly jobs?: Partial<JobLimits>;
 }
 
 /** Runtime-owned services the tool loop reads per journal; set once at startup. */
@@ -35,12 +38,15 @@ export class RunTools {
   readonly hars: HarSources;
   /** Questions the model asked the person; the service delivers their answers here. */
   readonly asks = new AskBroker();
+  /** Commands the model started in the background; they belong to one session each. */
+  readonly jobs: JobManager;
   readonly #sinks = new Map<string, ActivitySink>();
 
   constructor(options: RunToolsOptions) {
     this.todos = options.todos;
     this.heartbeatMs = options.heartbeatMs ?? DEFAULT_TOOL_HEARTBEAT_MS;
     this.redactor = options.redactor ?? new Redactor();
+    this.jobs = new JobManager(options.jobs);
     this.hars = new HarSources((text) => this.redactor.text("transcript", builtinRedact(text)));
     if (!Number.isSafeInteger(this.heartbeatMs) || this.heartbeatMs < 0)
       throw new RangeError("heartbeatMs must be a non-negative integer");
@@ -96,6 +102,7 @@ interface IntentSubject {
   readonly query?: string;
   readonly executable?: string;
   readonly argv?: readonly string[];
+  readonly background?: boolean;
   readonly skillId?: string;
   readonly alias?: string;
   readonly binding?: {
@@ -106,7 +113,11 @@ interface IntentSubject {
   };
   readonly arguments?: Readonly<Record<string, unknown>>;
   readonly input?: { readonly query?: string };
-  readonly args?: { readonly op?: string; readonly question?: string };
+  readonly args?: {
+    readonly op?: string;
+    readonly question?: string;
+    readonly until?: string;
+  };
 }
 
 const clip = (value: string): string => (value.length > 80 ? `${value.slice(0, 79)}…` : value);
@@ -137,7 +148,7 @@ export function derivedIntent(call: IntentSubject): string {
     case "write":
       return `Write ${call.path}`;
     case "command":
-      return `Run ${clip([basename(call.executable ?? ""), ...(call.argv ?? [])].join(" "))}`;
+      return `Run ${clip([basename(call.executable ?? ""), ...(call.argv ?? [])].join(" "))}${call.background === true ? " in the background" : ""}`;
     case "skill-resource":
       return `Read skill resource ${call.skillId}/${call.path}`;
     case "mcp-tool":
@@ -150,6 +161,8 @@ export function derivedIntent(call: IntentSubject): string {
       return `Inspect the HAR capture (${call.args?.op})`;
     case "ask":
       return `Ask you: ${clip(call.args?.question ?? "")}`;
+    case "wait":
+      return "Wait for background jobs";
     default:
       return `Run ${call.kind}`;
   }
@@ -158,7 +171,7 @@ export function derivedIntent(call: IntentSubject): string {
 type ToolResultLike = { readonly status: string; readonly reason?: string };
 
 function outcomeOf(result: ToolResultLike): ToolOutcome {
-  if (result.status === "completed") return "completed";
+  if (result.status === "completed" || result.status === "started") return "completed";
   if (result.status === "denied") return result.reason === "stopped" ? "stopped" : "denied";
   return "failed";
 }

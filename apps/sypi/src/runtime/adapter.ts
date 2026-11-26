@@ -323,6 +323,26 @@ export function createRuntimeAdapter(
             emit({ type: "ask.resolved", askId: ask.id });
           }
         }
+        for (const job of activity.jobs) {
+          const seen = entities.jobs[job.jobId];
+          if (seen !== undefined && seen.status !== "running") continue;
+          if (seen?.outputBytes === job.outputBytes && seen.status === job.status) continue;
+          emit({
+            type: "job.updated",
+            job: {
+              id: job.jobId,
+              callId: job.callId,
+              label: job.label,
+              status: job.status,
+              startedAt: job.startedAt,
+              endedAt: job.endedAt,
+              exitCode: job.exitCode,
+              signal: job.signal,
+              outputBytes: job.outputBytes,
+              tail: job.tail,
+            },
+          });
+        }
         for (const tool of activity.tools) {
           const timing = entities.toolTimings[tool.callId];
           if (timing === undefined) {

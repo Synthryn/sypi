@@ -311,6 +311,7 @@ const FIXTURE_SCENARIOS = {
   subagents: { file: "subagent-provider.ts", factory: "createSubagentProviderFixture" },
   ask: { file: "ask-provider.ts", factory: "createAskProviderFixture" },
   tools: { file: "tool-provider.ts", factory: "createToolProviderFixture" },
+  jobs: { file: "jobs-provider.ts", factory: "createJobsProviderFixture" },
 } as const;
 export type FixtureScenario = keyof typeof FIXTURE_SCENARIOS;
 

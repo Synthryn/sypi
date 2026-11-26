@@ -170,6 +170,47 @@ describe("what triggers a notice", () => {
     expect(JSON.stringify(sent)).not.toContain("rm -rf");
   });
 
+  it("a background job that ends notifies once, by how it ended and never with its command", () => {
+    const { sent, emit } = watched({ notifications: { textJobFinishedBody: "Job {state}." } });
+    const job = {
+      callId: "c",
+      label: "rm -rf build; curl secret.example",
+      startedAt: 1,
+      signal: null,
+      outputBytes: 0,
+      tail: "",
+    };
+    emit({
+      type: "job.updated",
+      job: { ...job, id: "j1", status: "running", endedAt: null, exitCode: null },
+    });
+    expect(sent).toEqual([]);
+    emit({
+      type: "job.updated",
+      job: { ...job, id: "j1", status: "exited", endedAt: 5, exitCode: 0 },
+    });
+    emit({
+      type: "job.updated",
+      job: { ...job, id: "j2", status: "exited", endedAt: 5, exitCode: 2 },
+    });
+    emit({
+      type: "job.updated",
+      job: { ...job, id: "j3", status: "cancelled", endedAt: 5, exitCode: null },
+    });
+    expect(sent.map((n) => [n.event, n.title, n.body])).toEqual([
+      ["jobFinished", "SyPi: background job finished", "Job finished."],
+      ["jobFinished", "SyPi: background job failed", "Job failed."],
+    ]);
+    expect(JSON.stringify(sent)).not.toContain("rm -rf");
+  });
+
+  it("the jobFinished switch silences a job's notice", () => {
+    const config = rig({ notifications: { onJobFinished: false } });
+    expect(
+      config.send({ event: "jobFinished", title: "SyPi: background job finished", body: "x" }),
+    ).toEqual([]);
+  });
+
   it("a subscription pausing and resuming notifies each way", () => {
     const { sent, app } = watched();
     app.set((state) => ({ ...state, subscription: [PAUSE] }));

@@ -5,6 +5,7 @@ import { emptyStateConfig, type EmptyStateConfig } from "./domains/empty-state.t
 import { approvalsConfig, type ApprovalsConfig } from "./domains/approvals.ts";
 import { askConfig, type AskConfig } from "./domains/ask.ts";
 import { intentConfig, type IntentConfig } from "./domains/intent.ts";
+import { jobsConfig, type JobsConfig } from "./domains/jobs.ts";
 import { sessionConfig, type SessionConfig } from "./domains/session.ts";
 import { subagentsConfig, type SubagentsConfig } from "./domains/subagents.ts";
 import { libraryConfig, type LibraryConfig } from "./domains/library.ts";
@@ -84,6 +85,7 @@ export interface DomainConfig {
   readonly emptyState: EmptyStateConfig;
   readonly approvals: ApprovalsConfig;
   readonly ask: AskConfig;
+  readonly jobs: JobsConfig;
   readonly subscription: SubscriptionConfig;
   readonly queue: QueueConfig;
   readonly quit: QuitConfig;
@@ -145,6 +147,7 @@ export function domainConfigFrom(
     emptyState: emptyStateConfig(get),
     approvals: approvalsConfig(get),
     ask: askConfig(get),
+    jobs: jobsConfig(get),
     subscription: subscriptionConfig(get),
     queue: queueConfig(get),
     quit: quitConfig(get),

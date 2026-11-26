@@ -38,6 +38,9 @@ export interface TodoPhase {
 }
 export type ToolOutcome = "completed" | "failed" | "denied" | "stopped";
 
+export const JOB_STATUSES = ["running", "exited", "failed", "cancelled", "timed_out"] as const;
+export type JobStatus = (typeof JOB_STATUSES)[number];
+
 export const ASK_MODES = ["single", "multiple", "text"] as const;
 export type AskMode = (typeof ASK_MODES)[number];
 export const ASK_OUTCOMES = ["answered", "skipped", "timed-out", "cancelled"] as const;
@@ -73,6 +76,25 @@ export type ActivityEvent =
       readonly callId: string;
       readonly askId: string;
       readonly outcome: AskOutcome;
+    }
+  | {
+      /** A background command started, wrote output or ended; each event is the job's whole state. */
+      readonly kind: "job.updated";
+      readonly clientId: string;
+      readonly submissionId: string;
+      /** The `command` call that started the job. */
+      readonly callId: string;
+      readonly jobId: string;
+      readonly label: string;
+      readonly status: JobStatus;
+      readonly startedAt: number;
+      readonly endedAt: number | null;
+      readonly exitCode: number | null;
+      readonly signal: string | null;
+      /** Bytes the job wrote in all. */
+      readonly outputBytes: number;
+      /** The newest output, possibly empty. */
+      readonly tail: string;
     }
   | {
       readonly kind: "run.intent";
@@ -506,6 +528,59 @@ function activityEvent(
     const outcome = oneOf(fields["outcome"], ASK_OUTCOMES);
     return askId && outcome ? { kind, clientId, submissionId, callId, askId, outcome } : undefined;
   }
+  if (
+    kind === "job.updated" &&
+    exactKeys(fields, [
+      ...ids,
+      "jobId",
+      "label",
+      "status",
+      "startedAt",
+      "endedAt",
+      "exitCode",
+      "signal",
+      "outputBytes",
+      "tail",
+    ])
+  ) {
+    const jobId = text(fields["jobId"]);
+    const label = activityText(fields["label"]);
+    const status = oneOf(fields["status"], JOB_STATUSES);
+    const startedAt = millis(fields["startedAt"]);
+    const endedAt = fields["endedAt"] === null ? null : millis(fields["endedAt"]);
+    const exitCode = fields["exitCode"];
+    const signal = fields["signal"] === null ? null : text(fields["signal"]);
+    const outputBytes = millis(fields["outputBytes"]);
+    const tail = fields["tail"];
+    if (
+      !jobId ||
+      !label ||
+      !status ||
+      startedAt === undefined ||
+      endedAt === undefined ||
+      (exitCode !== null && (typeof exitCode !== "number" || !Number.isSafeInteger(exitCode))) ||
+      signal === undefined ||
+      outputBytes === undefined ||
+      typeof tail !== "string" ||
+      tail.length > MAX_ACTIVITY_TEXT
+    )
+      return undefined;
+    return {
+      kind,
+      clientId,
+      submissionId,
+      callId,
+      jobId,
+      label,
+      status,
+      startedAt,
+      endedAt,
+      exitCode,
+      signal,
+      outputBytes,
+      tail,
+    };
+  }
   if (kind === "tool.elapsed" && exactKeys(fields, [...ids, "elapsedMs"])) {
     const elapsedMs = millis(fields["elapsedMs"]);
     return elapsedMs === undefined
@@ -528,6 +603,7 @@ export function isActivity(event: LifecycleEvent): event is ActivityEvent {
     event.kind === "todo.updated" ||
     event.kind === "ask.requested" ||
     event.kind === "ask.resolved" ||
+    event.kind === "job.updated" ||
     event.kind === "run.intent" ||
     event.kind === "tool.started" ||
     event.kind === "tool.elapsed" ||
@@ -539,7 +615,7 @@ function lifecycleEvent(value: ControlValue | undefined): LifecycleEvent | undef
   const fields = asObject(value);
   if (!fields) return undefined;
   const kind = fields["kind"];
-  if (typeof kind === "string" && /^(?:todo|run|tool|ask)\./u.test(kind))
+  if (typeof kind === "string" && /^(?:todo|run|tool|ask|job)\./u.test(kind))
     return activityEvent(kind, fields);
   const clientId = text(fields["clientId"]) ?? "";
   if (kind !== "stream.completed" && kind !== "runtime.quiescence" && !clientId) return undefined;

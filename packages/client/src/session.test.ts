@@ -216,6 +216,7 @@ it("client projection folds todos, intent and tool timing from activity events",
       },
     ],
     asks: [],
+    jobs: [],
   });
   // Re-delivered frames are not folded twice.
   const count = seen.length;
@@ -225,6 +226,53 @@ it("client projection folds todos, intent and tool timing from activity events",
     eventFrame("5", { kind: "tool.finished", ...ids, elapsedMs: 2600, outcome: "completed" }),
   ]);
   expect(session.activity.tools[0]).toMatchObject({ elapsedMs: 2600, outcome: "completed" });
+});
+
+it("client projection keeps each background job at its latest state", () => {
+  const session = createClientSession(
+    () => undefined,
+    () => undefined,
+  );
+  const base = snapshotFrame();
+  session.replaceSnapshot(base, runtimeSnapshot(base, "Work", "answer"));
+  const job = {
+    kind: "job.updated",
+    clientId: "client-1",
+    submissionId: "s-1",
+    callId: "call-1",
+    jobId: "job-1",
+    label: "pnpm test",
+    startedAt: 5,
+    endedAt: null,
+    exitCode: null,
+    signal: null,
+    outputBytes: 0,
+    tail: "",
+  } as const;
+  expect(
+    session.receiveEventFrames([
+      eventFrame("1", { ...job, status: "running" }),
+      eventFrame("2", { ...job, status: "running", outputBytes: 12, tail: "all green\n" }),
+      eventFrame("3", { ...job, jobId: "job-2", label: "pnpm lint", status: "running" }),
+    ]).status,
+  ).toBe("applied");
+  expect(session.activity.jobs.map((entry) => [entry.jobId, entry.outputBytes])).toEqual([
+    ["job-1", 12],
+    ["job-2", 0],
+  ]);
+  session.receiveEventFrames([
+    eventFrame("4", { ...job, status: "exited", endedAt: 9, exitCode: 1, outputBytes: 20 }),
+  ]);
+  expect(session.activity.jobs[0]).toMatchObject({
+    jobId: "job-1",
+    status: "exited",
+    exitCode: 1,
+    endedAt: 9,
+  });
+  // A malformed job event (an exit code that is not an integer) never reaches the view.
+  const before = session.activity;
+  session.receiveEventFrames([eventFrame("5", { ...job, status: "exited", exitCode: 1.5 })]);
+  expect(session.activity).toBe(before);
 });
 
 it("client projection keeps a question until it is resolved", () => {

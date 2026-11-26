@@ -1,0 +1,273 @@
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
+import { TODO_COLORS, type TodoColor } from "./todos.ts";
+
+/** How a job reads on screen: an exit code of 0 is `done`, any other ending that is not a stop is `failed`. */
+export const JOB_STATES = ["running", "done", "failed", "cancelled", "timed_out"] as const;
+export type JobState = (typeof JOB_STATES)[number];
+
+const GLYPHS: Record<JobState, string> = {
+  running: "\u25d0",
+  done: "\u25cf",
+  failed: "\u2715",
+  cancelled: "\u25a0",
+  timed_out: "\u25f7",
+};
+const COLORS: Record<JobState, TodoColor> = {
+  running: "accent",
+  done: "success",
+  failed: "danger",
+  cancelled: "subtle",
+  timed_out: "warning",
+};
+const CHIPS: Record<JobState, string> = {
+  running: "running",
+  done: "exit {code}",
+  failed: "exit {code}",
+  cancelled: "cancelled",
+  timed_out: "timed out",
+};
+
+const ui = (group: string, label: string) => ({ tab: "Agents", group, label });
+const cap = (word: string) =>
+  word.replace(/(^|_)(\w)/gu, (_all, _sep: string, c: string) => c.toUpperCase());
+const text = (key: string, value: string, label: string, description: string, group = "Text") =>
+  textSetting({
+    id: `jobs.${key}`,
+    default: value,
+    empty: true,
+    description,
+    ui: ui(group, label),
+  });
+const forEach = <K extends string, V>(keys: readonly K[], make: (key: K) => V) =>
+  Object.fromEntries(keys.map((key) => [key, make(key)])) as Record<K, V>;
+
+export const jobsEnabled = boolSetting({
+  id: "jobs.enabled",
+  default: true,
+  description:
+    "Show the jobs tray and its status segment, and open job output; commands the agent runs in the background keep running when off.",
+  ui: ui("Jobs", "Show background jobs"),
+});
+export const jobsMaxRows = intSetting({
+  id: "jobs.maxRows",
+  default: 6,
+  min: 1,
+  max: 50,
+  description: "Jobs the tray lists before it summarises the rest.",
+  ui: ui("Jobs", "Rows"),
+});
+export const jobsHideFinished = intSetting({
+  id: "jobs.hideFinishedSeconds",
+  default: 300,
+  min: 0,
+  max: 86400,
+  description: "Seconds a finished job stays in the tray; 0 keeps it until the session ends.",
+  ui: ui("Jobs", "Keep finished for (s)"),
+});
+export const jobsShowTail = boolSetting({
+  id: "jobs.showTail",
+  default: true,
+  description: "Show the newest lines of each job's output under it.",
+  ui: ui("Jobs", "Show output preview"),
+});
+export const jobsTailLines = intSetting({
+  id: "jobs.tailLines",
+  default: 2,
+  min: 1,
+  max: 10,
+  description: "Lines of output the preview under each job shows.",
+  ui: ui("Jobs", "Preview lines"),
+});
+export const jobsShowElapsed = boolSetting({
+  id: "jobs.showElapsed",
+  default: true,
+  description: "Show how long each job has run.",
+  ui: ui("Jobs", "Show elapsed time"),
+});
+export const jobsTickMs = intSetting({
+  id: "jobs.tickMs",
+  default: 1000,
+  min: 100,
+  max: 60000,
+  description: "Milliseconds between redraws of the running time of active jobs.",
+  ui: ui("Jobs", "Elapsed redraw (ms)"),
+});
+export const jobsSegmentIdle = boolSetting({
+  id: "jobs.segmentWhenIdle",
+  default: false,
+  description: "Keep the status segment with nothing running (it reads 0) instead of hiding it.",
+  ui: ui("Jobs", "Segment when none run"),
+});
+export const jobsViewBytes = intSetting({
+  id: "jobs.viewBytes",
+  default: 16384,
+  min: 1024,
+  max: 262144,
+  description: "Bytes of a job's newest output its viewer loads.",
+  ui: ui("Viewer", "Output loaded (bytes)"),
+});
+export const jobsViewMaxRows = intSetting({
+  id: "jobs.viewMaxRows",
+  default: 14,
+  min: 3,
+  max: 100,
+  description: "Lines of output the viewer shows at once; it follows the end while the job runs.",
+  ui: ui("Viewer", "Output lines"),
+});
+export const jobsTitle = text("title", "Jobs", "Title", "Heading of the tray.", "Jobs");
+export const jobsSegmentLabel = text(
+  "segmentLabel",
+  "jobs",
+  "Segment label",
+  "Word the jobs status segment starts with.",
+);
+export const jobsSegmentFormat = text(
+  "segmentFormat",
+  "{label} {running}",
+  "Segment format",
+  "Jobs segment; {label}, {running} (jobs still running) and {total} (jobs listed) are replaced.",
+);
+export const jobsViewTitle = text("viewTitle", "Job", "Viewer title", "Heading of an open job.");
+export const jobsCancelLabel = text(
+  "cancelLabel",
+  "Cancel",
+  "Cancel button",
+  "Button that stops one job.",
+);
+export const jobsCloseLabel = text(
+  "closeLabel",
+  "Close",
+  "Close button",
+  "Button that closes the viewer.",
+);
+export const jobsEmptyOutput = text(
+  "emptyOutput",
+  "No output yet.",
+  "Empty output",
+  "Shown while a job has written nothing.",
+);
+export const jobsEarlierNote = text(
+  "earlierNote",
+  "\u2026 earlier output not shown",
+  "Earlier output note",
+  "First line of the viewer when the job wrote more than it loaded.",
+);
+export const jobsLoadFailed = text(
+  "loadFailed",
+  "Output unavailable",
+  "Output failure",
+  "Prefix before the reason when the runtime cannot return a job's output.",
+);
+
+export const jobsGlyphs = forEach(JOB_STATES, (state) =>
+  text(
+    `glyph${cap(state)}`,
+    GLYPHS[state],
+    `Glyph: ${state}`,
+    `Marker of a job that is ${state}.`,
+    "Glyphs",
+  ),
+);
+export const jobsColors = forEach(JOB_STATES, (state) =>
+  choiceSetting({
+    id: `jobs.color${cap(state)}`,
+    default: COLORS[state],
+    options: TODO_COLORS,
+    description: `Theme colour of a job that is ${state}.`,
+    ui: ui("Colours", `Colour: ${state}`),
+  }),
+);
+export const jobsChips = forEach(JOB_STATES, (state) =>
+  text(
+    `chip${cap(state)}`,
+    CHIPS[state],
+    `Status chip: ${state}`,
+    `Status chip of a job that is ${state}; {code} is its exit code.`,
+    "Status chips",
+  ),
+);
+
+export const JOBS_SETTINGS = [
+  jobsEnabled,
+  jobsMaxRows,
+  jobsHideFinished,
+  jobsShowTail,
+  jobsTailLines,
+  jobsShowElapsed,
+  jobsTickMs,
+  jobsSegmentIdle,
+  jobsViewBytes,
+  jobsViewMaxRows,
+  jobsTitle,
+  jobsSegmentLabel,
+  jobsSegmentFormat,
+  jobsViewTitle,
+  jobsCancelLabel,
+  jobsCloseLabel,
+  jobsEmptyOutput,
+  jobsEarlierNote,
+  jobsLoadFailed,
+  ...Object.values(jobsGlyphs),
+  ...Object.values(jobsColors),
+  ...Object.values(jobsChips),
+] as const;
+
+export interface JobsConfig {
+  readonly enabled: boolean;
+  readonly maxRows: number;
+  readonly hideFinishedSeconds: number;
+  readonly showTail: boolean;
+  readonly tailLines: number;
+  readonly showElapsed: boolean;
+  readonly tickMs: number;
+  readonly segmentWhenIdle: boolean;
+  readonly viewBytes: number;
+  readonly viewMaxRows: number;
+  readonly title: string;
+  readonly segmentLabel: string;
+  readonly segmentFormat: string;
+  readonly viewTitle: string;
+  readonly cancelLabel: string;
+  readonly closeLabel: string;
+  readonly emptyOutput: string;
+  readonly earlierNote: string;
+  readonly loadFailed: string;
+  readonly glyphs: Readonly<Record<JobState, string>>;
+  readonly colors: Readonly<Record<JobState, TodoColor>>;
+  readonly chips: Readonly<Record<JobState, string>>;
+}
+
+export function jobsConfig(get: <T>(definition: SettingDefinition<T>) => T): JobsConfig {
+  const pick = <V>(table: Record<JobState, SettingDefinition<V>>) =>
+    forEach(JOB_STATES, (state) => get(table[state]));
+  return {
+    enabled: get(jobsEnabled),
+    maxRows: get(jobsMaxRows),
+    hideFinishedSeconds: get(jobsHideFinished),
+    showTail: get(jobsShowTail),
+    tailLines: get(jobsTailLines),
+    showElapsed: get(jobsShowElapsed),
+    tickMs: get(jobsTickMs),
+    segmentWhenIdle: get(jobsSegmentIdle),
+    viewBytes: get(jobsViewBytes),
+    viewMaxRows: get(jobsViewMaxRows),
+    title: get(jobsTitle),
+    segmentLabel: get(jobsSegmentLabel),
+    segmentFormat: get(jobsSegmentFormat),
+    viewTitle: get(jobsViewTitle),
+    cancelLabel: get(jobsCancelLabel),
+    closeLabel: get(jobsCloseLabel),
+    emptyOutput: get(jobsEmptyOutput),
+    earlierNote: get(jobsEarlierNote),
+    loadFailed: get(jobsLoadFailed),
+    glyphs: pick(jobsGlyphs),
+    colors: pick(jobsColors),
+    chips: pick(jobsChips),
+  };
+}

@@ -22,13 +22,15 @@ export interface WatchDeps {
 
 /**
  * Turns what the stores report into notices: a run that finished (after the configured minimum
- * duration), a failed run, a new approval request, a subscription pausing or resuming. Whatever
+ * duration), a failed run, a new approval request, a subscription pausing or resuming, a
+ * background job ending (a cancelled one is the person's own doing and says nothing). Whatever
  * already existed when it started is not announced.
  */
 export function watchEvents(deps: WatchDeps): () => void {
   const now = deps.now ?? Date.now;
   const runs = new Map<string, { status: string; startedAt: number }>();
   const approvals = new Set<string>();
+  const jobs = new Map<string, string>();
   let paused = (deps.app.get().subscription?.length ?? 0) > 0;
   const say = (event: NotificationEvent, state?: string) =>
     deps.send(noticeFor(deps.config.get(), event, state));
@@ -39,6 +41,7 @@ export function watchEvents(deps: WatchDeps): () => void {
       runs.set(run.id, { status: run.status, startedAt: now() });
     }
     for (const approval of Object.values(entities.approvals)) approvals.add(approval.id);
+    for (const job of Object.values(entities.jobs)) jobs.set(job.id, job.status);
   };
   seed();
 
@@ -63,13 +66,26 @@ export function watchEvents(deps: WatchDeps): () => void {
       if (approval.status === "pending") say("approval");
     }
   };
+  const onJobs = () => {
+    for (const job of Object.values(deps.client.get().entities.jobs)) {
+      const before = jobs.get(job.id);
+      if (before === job.status) continue;
+      jobs.set(job.id, job.status);
+      if (job.status === "running" || job.status === "cancelled") continue;
+      say("jobFinished", job.status === "exited" && job.exitCode === 0 ? "finished" : "failed");
+    }
+  };
   const onApp = () => {
     const nowPaused = (deps.app.get().subscription?.length ?? 0) > 0;
     if (nowPaused === paused) return;
     paused = nowPaused;
     say("subscription", paused ? "paused" : "resumed");
   };
-  const stops = [deps.client.subscribe(onClient), deps.app.subscribe(onApp)];
+  const stops = [
+    deps.client.subscribe(onClient),
+    deps.client.subscribe(onJobs),
+    deps.app.subscribe(onApp),
+  ];
   return () => {
     for (const stop of stops) stop();
   };
