@@ -264,15 +264,33 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 // Every built-in tool also carries the optional intent argument, and todo is always offered.
+function toolName(tool: unknown): unknown {
+  const entry = tool as {
+    name?: unknown;
+    function?: { name?: unknown };
+    toolSpec?: { name?: unknown };
+  };
+  return entry.name ?? entry.function?.name ?? entry.toolSpec?.name;
+}
+
 function expectedToolDefinitions(
   provider: Provider,
   descriptions: FileToolDescriptions,
   enabled: { readonly write?: boolean; readonly command?: boolean } = {},
 ): readonly Record<string, unknown>[] {
+  // `ask` is offered only to interactive root runs; these admissions are not interactive.
   return withSessionTools(
     provider,
     baseToolDefinitions(provider, descriptions, enabled) as ControlValue[],
-  ) as Record<string, unknown>[];
+  ).flatMap((tool) => {
+    const entry = tool as Record<string, unknown>;
+    const declarations = entry["functionDeclarations"];
+    if (Array.isArray(declarations))
+      return [
+        { ...entry, functionDeclarations: declarations.filter((d) => toolName(d) !== "ask") },
+      ];
+    return toolName(entry) === "ask" ? [] : [entry];
+  });
 }
 
 function baseToolDefinitions(

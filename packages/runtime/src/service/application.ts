@@ -1463,7 +1463,7 @@ const FAILURE_MESSAGES: Readonly<Record<string, string>> = {
   "provider-rate-limited":
     "The provider rate-limited the request (HTTP 429). Wait and retry, or check the account's limits.",
   "context-unavailable":
-    "This session can't continue: its earlier messages could not be rebuilt into a request, so nothing was sent. Start a new session to carry on.",
+    "This session can't continue: its earlier messages could not be rebuilt into a request for the selected provider or account, so nothing was sent. Check the provider/account, or start a new session to carry on.",
   "provider-unreachable":
     "Could not connect to the provider (connection refused or network error). Nothing was sent. Check that the provider is running and its base URL, then retry.",
 };
