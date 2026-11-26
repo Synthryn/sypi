@@ -414,6 +414,15 @@ export function parseTodoPhases(value: ControlValue | undefined): readonly TodoP
   return todoPhases(value);
 }
 
+/** Validates one waiting question received outside an event frame, e.g. in a session snapshot. */
+export function parseAskRequest(
+  value: ControlValue | undefined,
+): Extract<ActivityEvent, { kind: "ask.requested" }> | undefined {
+  const fields = asObject(value);
+  const event = fields ? activityEvent(fields["kind"], fields) : undefined;
+  return event?.kind === "ask.requested" ? event : undefined;
+}
+
 function askOptions(value: ControlValue | undefined): readonly AskOption[] | undefined {
   const raw = arrayValues(value);
   if (!raw || raw.length > MAX_ASK_OPTIONS) return undefined;

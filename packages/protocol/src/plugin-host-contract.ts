@@ -88,6 +88,8 @@ export const PLUGIN_HOST_BOOTSTRAP_LIMITS: PluginHostLimits = Object.freeze({
   identifierBytes: 256,
   collectionEntries: 128,
 });
+/** Longest a plugin invocation may be given; effects inside it keep their own, shorter caps. */
+export const PLUGIN_HOST_MAX_DEADLINE_MS = 1_800_000;
 export type PluginHostAction =
   | "operation.read"
   | "operation.state.write"
@@ -1048,7 +1050,7 @@ const params: Partial<Record<PluginHostMethod, Guard>> = {
         invocationId: isPluginHostId,
         scope: isPluginHostScope,
         handler: isPluginHostHandler,
-        remainingMs: integer(1, 120000),
+        remainingMs: integer(1, PLUGIN_HOST_MAX_DEADLINE_MS),
         input: (input) => json(input, PLUGIN_HOST_BOOTSTRAP_LIMITS, 1),
       },
       { occurrenceId: isPluginHostId },

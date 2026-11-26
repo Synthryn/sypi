@@ -10,7 +10,7 @@ const POLICY: RuntimePolicy = {
   redaction: { transcript: true, log: true, patterns: [] },
   editFormats: { profiles: {}, models: {} },
   childFallbacks: {},
-  ask: { enabled: true, timeoutSeconds: 0 },
+  ask: { enabled: true, timeoutSeconds: 0, unattendedMinutes: 10 },
 };
 
 describe("a session whose runtime attaches after the screen was drawn", () => {

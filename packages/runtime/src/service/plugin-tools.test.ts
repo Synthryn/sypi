@@ -26,6 +26,7 @@ import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
 import { resolvePluginCustomization } from "../profiles/customization.ts";
 import { selectPluginTools } from "../plugins/tools.ts";
+import { DEFAULT_TOOL_DEADLINES } from "../plugins/tool-deadlines.ts";
 import { openJournal } from "../storage/journal.ts";
 import { runAdmittedMessagesFileLoop } from "../agent/messages-file-turn.ts";
 import { openPrivateProfileStore } from "../profiles/private-store.ts";
@@ -646,175 +647,190 @@ it.each(["core", "fallback", "provider", "stale-core", "reselect", "inherited-re
   },
 );
 
-it("application submit delivers the permitted peer result into the next provider request", async () => {
-  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-app-tool-")));
-  const stateDirectory = join(root, "state");
-  mkdirSync(stateDirectory, { mode: 0o700 });
-  const runtimeId = `private-${createHash("sha256").update(stateDirectory).digest("hex").slice(0, 32)}`;
-  const fixture = await pluginToolFixture("profile", undefined, runtimeId);
-  const workspaceDirectory = join(fixture.root, "workspace");
-  const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
-  expect(
-    store.create(
-      {
-        id: "profile",
-        displayName: "Profile",
-        revision: "saved",
-        sections: {
-          authReferences: { local: { credentialReference: "credential", modelReference: "model" } },
-          pluginConfiguration: {
-            local: { hostSelections: { loop: { kind: "core" }, tools: [toolSelector] } },
-          },
-        },
-      },
-      [],
-    ),
-  ).toEqual([]);
-  const requests: ControlObject[] = [];
-  const app = await startPrivateRuntimeApplication({
-    stateDirectory,
-    workspaceDirectory,
-    pluginRoute: {
-      dispatcher: fixture.dispatcher,
-      events: fixture.events,
-      authenticateAttachment: () => false,
-      permissions: () => [],
-    },
-    provider: {
-      kind: "messages",
-      label: "Offline",
-      credentialReference: "credential",
-      modelReference: "model",
-      selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
-      maxOutputTokens: 32,
-      fetcher: async (_url, init) => {
-        if (typeof init?.body !== "string") throw new Error("expected JSON request body");
-        const body = JSON.parse(init.body) as ControlObject;
-        requests.push(body);
-        const tools = body["tools"] as ControlObject[];
-        const selected = tools.find((tool) => JSON.stringify(tool).includes("schema-sentinel"));
-        if (!selected) throw new Error("selected plugin tool absent");
-        const tool = requests.length === 1;
-        const events = [
-          {
-            type: "message_start",
-            message: {
-              id: "message",
-              type: "message",
-              role: "assistant",
-              model: "synthetic-model",
-              content: [],
-              usage: { input_tokens: 1, output_tokens: 0 },
+it.each([
+  ["the default budget", DEFAULT_TOOL_DEADLINES, 60_000],
+  [
+    "a per-tool setting",
+    { ...DEFAULT_TOOL_DEADLINES, packages: { route: { tools: { inspect: 90_000 } } } },
+    90_000,
+  ],
+] as const)(
+  "application submit delivers the permitted peer result into the next provider request with %s",
+  async (_label, deadlines, budget) => {
+    const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-app-tool-")));
+    const stateDirectory = join(root, "state");
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    const runtimeId = `private-${createHash("sha256").update(stateDirectory).digest("hex").slice(0, 32)}`;
+    const fixture = await pluginToolFixture("profile", undefined, runtimeId);
+    const workspaceDirectory = join(fixture.root, "workspace");
+    const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+    expect(
+      store.create(
+        {
+          id: "profile",
+          displayName: "Profile",
+          revision: "saved",
+          sections: {
+            authReferences: {
+              local: { credentialReference: "credential", modelReference: "model" },
+            },
+            pluginConfiguration: {
+              local: { hostSelections: { loop: { kind: "core" }, tools: [toolSelector] } },
             },
           },
-          ...(tool
-            ? [
-                {
-                  type: "content_block_start",
-                  index: 0,
-                  content_block: {
-                    type: "tool_use",
-                    id: "plugin-call",
-                    name: selected["name"],
-                    input: {},
-                  },
-                },
-                {
-                  type: "content_block_delta",
-                  index: 0,
-                  delta: { type: "input_json_delta", partial_json: "{}" },
-                },
-                { type: "content_block_stop", index: 0 },
-              ]
-            : []),
-          {
-            type: "message_delta",
-            delta: { stop_reason: tool ? "tool_use" : "end_turn", stop_sequence: null },
-            usage: { output_tokens: 1 },
-          },
-          { type: "message_stop" },
-        ];
-        return new Response(
-          events
-            .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
-            .join(""),
-          { headers: { "content-type": "text/event-stream" } },
-        );
-      },
-    },
-  });
-  const client = await connectPrivateLocalService({
-    socketPath: app.socketPath,
-    credentialPath: app.credentialPaths.user,
-  });
-  const peer = createRemoteProfilePeer(client);
-  const calls = vi.spyOn(fixture.host, "invoke");
-  let decide!: (approval: PluginApproval) => void;
-  const approval = new Promise<PluginApproval>((resolve) => {
-    decide = resolve;
-  });
-  const detach = peer.onPluginApproval(decide);
-  try {
-    const opened = parseRpcEnvelope(
-      await client.sendFrame(encodeRpcRequest("client.runtime.open", "open", {})),
-    );
-    if (opened.kind !== "response" || "error" in opened) throw new Error("open failed");
-    const terminal = notification(client, "runtime.session.terminal");
-    const submitted = parseRpcEnvelope(
-      await client.sendFrame(
-        encodeRpcRequest("client.session.submit", "submit", {
-          sequenceId: "submit",
-          selectionRevision: (opened.result as ControlObject)["selectionRevision"],
-          payload: { text: "Use selected tool" },
-        }),
-      ),
-    );
-    expect(submitted).toMatchObject({ result: { status: "admitted" } });
-    const requested = await Promise.race([
-      approval,
-      terminal.then(() => {
-        throw new Error(
-          `turn ended before consent; requests=${JSON.stringify(requests.map((body) => ({ tools: body["tools"], messages: body["messages"] })))}`,
-        );
-      }),
-    ]);
-    await peer.decidePluginApproval(requested, "allow-once");
-    expect(await terminal).toMatchObject({ params: { status: "completed" } });
-    expect(calls).toHaveBeenCalledTimes(1);
-    expect(await calls.mock.results[0]?.value).toEqual({
-      status: "completed",
-      output: { marker: "executed" },
-    });
-    expect(requests).toHaveLength(2);
-    const messages = requests[1]?.["messages"] as ControlObject[];
-    const blocks = messages.flatMap((message) =>
-      Array.isArray(message["content"]) ? message["content"] : [],
-    ) as ControlObject[];
-    const result = blocks.find(
-      (block) => block["type"] === "tool_result" && block["tool_use_id"] === "plugin-call",
-    );
-    expect(result?.["is_error"]).not.toBe(true);
-    expect(JSON.parse(result?.["content"] as string)).toEqual({
-      status: "completed",
-      operation: "plugin-tool",
-      value: { marker: "executed" },
-      trust: "untrusted",
-      provenance: {
-        key: {
-          ...toolSelector,
-          generation: fixture.scope.generation,
         },
-        version: { major: 1, minor: 0, patch: 0 },
-        registrationId: expect.any(String),
-        registrationRevision: expect.any(String),
+        [],
+      ),
+    ).toEqual([]);
+    const requests: ControlObject[] = [];
+    const app = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      pluginRoute: {
+        dispatcher: fixture.dispatcher,
+        events: fixture.events,
+        authenticateAttachment: () => false,
+        permissions: () => [],
+      },
+      provider: {
+        kind: "messages",
+        label: "Offline",
+        credentialReference: "credential",
+        modelReference: "model",
+        selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+        maxOutputTokens: 32,
+        fetcher: async (_url, init) => {
+          if (typeof init?.body !== "string") throw new Error("expected JSON request body");
+          const body = JSON.parse(init.body) as ControlObject;
+          requests.push(body);
+          const tools = body["tools"] as ControlObject[];
+          const selected = tools.find((tool) => JSON.stringify(tool).includes("schema-sentinel"));
+          if (!selected) throw new Error("selected plugin tool absent");
+          const tool = requests.length === 1;
+          const events = [
+            {
+              type: "message_start",
+              message: {
+                id: "message",
+                type: "message",
+                role: "assistant",
+                model: "synthetic-model",
+                content: [],
+                usage: { input_tokens: 1, output_tokens: 0 },
+              },
+            },
+            ...(tool
+              ? [
+                  {
+                    type: "content_block_start",
+                    index: 0,
+                    content_block: {
+                      type: "tool_use",
+                      id: "plugin-call",
+                      name: selected["name"],
+                      input: {},
+                    },
+                  },
+                  {
+                    type: "content_block_delta",
+                    index: 0,
+                    delta: { type: "input_json_delta", partial_json: "{}" },
+                  },
+                  { type: "content_block_stop", index: 0 },
+                ]
+              : []),
+            {
+              type: "message_delta",
+              delta: { stop_reason: tool ? "tool_use" : "end_turn", stop_sequence: null },
+              usage: { output_tokens: 1 },
+            },
+            { type: "message_stop" },
+          ];
+          return new Response(
+            events
+              .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+              .join(""),
+            { headers: { "content-type": "text/event-stream" } },
+          );
+        },
       },
     });
-  } finally {
-    detach();
-    calls.mockRestore();
-    await client.close();
-    await app.close();
-    await fixture.close();
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+    const client = await connectPrivateLocalService({
+      socketPath: app.socketPath,
+      credentialPath: app.credentialPaths.user,
+    });
+    const peer = createRemoteProfilePeer(client);
+    const calls = vi.spyOn(fixture.host, "invoke");
+    fixture.dispatcher.setToolDeadlines(deadlines);
+    let decide!: (approval: PluginApproval) => void;
+    const approval = new Promise<PluginApproval>((resolve) => {
+      decide = resolve;
+    });
+    const detach = peer.onPluginApproval(decide);
+    try {
+      const opened = parseRpcEnvelope(
+        await client.sendFrame(encodeRpcRequest("client.runtime.open", "open", {})),
+      );
+      if (opened.kind !== "response" || "error" in opened) throw new Error("open failed");
+      const terminal = notification(client, "runtime.session.terminal");
+      const submitted = parseRpcEnvelope(
+        await client.sendFrame(
+          encodeRpcRequest("client.session.submit", "submit", {
+            sequenceId: "submit",
+            selectionRevision: (opened.result as ControlObject)["selectionRevision"],
+            payload: { text: "Use selected tool" },
+          }),
+        ),
+      );
+      expect(submitted).toMatchObject({ result: { status: "admitted" } });
+      const requested = await Promise.race([
+        approval,
+        terminal.then(() => {
+          throw new Error(
+            `turn ended before consent; requests=${JSON.stringify(requests.map((body) => ({ tools: body["tools"], messages: body["messages"] })))}`,
+          );
+        }),
+      ]);
+      await peer.decidePluginApproval(requested, "allow-once");
+      expect(await terminal).toMatchObject({ params: { status: "completed" } });
+      expect(calls).toHaveBeenCalledTimes(1);
+      // The host passes the call's budget as the invocation's deadline.
+      expect(calls.mock.calls[0]?.[4]).toBe(budget);
+      expect(await calls.mock.results[0]?.value).toEqual({
+        status: "completed",
+        output: { marker: "executed" },
+      });
+      expect(requests).toHaveLength(2);
+      const messages = requests[1]?.["messages"] as ControlObject[];
+      const blocks = messages.flatMap((message) =>
+        Array.isArray(message["content"]) ? message["content"] : [],
+      ) as ControlObject[];
+      const result = blocks.find(
+        (block) => block["type"] === "tool_result" && block["tool_use_id"] === "plugin-call",
+      );
+      expect(result?.["is_error"]).not.toBe(true);
+      expect(JSON.parse(result?.["content"] as string)).toEqual({
+        status: "completed",
+        operation: "plugin-tool",
+        value: { marker: "executed" },
+        trust: "untrusted",
+        provenance: {
+          key: {
+            ...toolSelector,
+            generation: fixture.scope.generation,
+          },
+          version: { major: 1, minor: 0, patch: 0 },
+          registrationId: expect.any(String),
+          registrationRevision: expect.any(String),
+        },
+      });
+    } finally {
+      detach();
+      calls.mockRestore();
+      await client.close();
+      await app.close();
+      await fixture.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);

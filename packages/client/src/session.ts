@@ -14,7 +14,7 @@ export type ClientSessionResult =
 
 type RuntimeData = Pick<
   RuntimeClientSnapshot,
-  "profile" | "transcript" | "selectionRevision" | "queue" | "todos"
+  "profile" | "transcript" | "selectionRevision" | "queue" | "todos" | "asks"
 >;
 type ResyncRequest = (reason: string) => void;
 type SnapshotSink = (snapshot: RuntimeClientSnapshot) => void;
@@ -67,6 +67,7 @@ export function createClientSession(
       transcript: [...data.transcript],
       ...(data.queue === undefined ? {} : { queue: data.queue }),
       ...(data.todos === undefined ? {} : { todos: data.todos }),
+      ...(data.asks === undefined ? {} : { asks: data.asks }),
       ...(data.selectionRevision === undefined
         ? {}
         : { selectionRevision: data.selectionRevision }),
@@ -119,8 +120,14 @@ export function createClientSession(
       activityCursor = BigInt(result.projection.cursor);
       // ...so the todo list it carries seeds the view of a client that attached mid-run.
       const todos = runtime.todos ?? [];
-      if (todos.length > 0 || activity.todos.length > 0) {
-        activity = { ...activity, todos };
+      const asks = runtime.asks ?? [];
+      if (
+        todos.length > 0 ||
+        asks.length > 0 ||
+        activity.todos.length > 0 ||
+        activity.asks.length > 0
+      ) {
+        activity = { ...activity, todos, asks };
         onActivity?.(activity);
       }
       publish(result.projection, runtime);

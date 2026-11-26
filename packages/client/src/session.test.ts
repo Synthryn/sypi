@@ -306,3 +306,30 @@ it("a client that attaches mid-run starts from the snapshot's todos and later ev
   expect(session.activity.todos).toEqual([]);
   expect(seen).toHaveLength(3);
 });
+
+it("a client that attaches while a question waits shows it and drops it when it resolves", () => {
+  const session = createClientSession(
+    () => undefined,
+    () => undefined,
+  );
+  const base = snapshotFrame();
+  const ask = {
+    askId: "ask-1",
+    callId: "call-1",
+    mode: "single" as const,
+    question: "Which?",
+    options: [{ label: "a", description: null }],
+    recommended: ["a"],
+    deadline: null,
+  };
+  session.replaceSnapshot(base, { ...runtimeSnapshot(base, "Work", "answer"), asks: [ask] });
+  expect(session.activity.asks).toEqual([ask]);
+  const ids = { clientId: "client-1", submissionId: "s-1", callId: "call-1", askId: "ask-1" };
+  session.receiveEventFrames([
+    eventFrame("1", { kind: "ask.resolved", ...ids, outcome: "answered" }),
+  ]);
+  expect(session.activity.asks).toEqual([]);
+  // A re-snapshot after the answer shows none.
+  session.replaceSnapshot(base, runtimeSnapshot(base, "Work", "answer"));
+  expect(session.activity.asks).toEqual([]);
+});

@@ -20,6 +20,9 @@ import { createOriginalCollector, createOriginalStore } from "../artifacts/origi
 import { ORIGINAL_DAY_MS } from "../artifacts/retention.ts";
 
 const older = "Older factual conversation. ".repeat(500);
+// The tool definitions alone are about 2700 tokens and every request carries them, so a window
+// that models "the first request fits, the one after `older` does not" must sit between the two.
+const SMALL_WINDOW = 5000;
 const customPrompt = "Preserve the unique acceptance task and decisions.";
 type Family =
   | "responses"
@@ -226,6 +229,10 @@ async function fixture(
     return terminal;
   };
   const established = await submit("Establish previous conversation.");
+  const firstTokens = Math.ceil(Buffer.byteLength(JSON.stringify(requests[0])) / 3);
+  const window = options.limits?.contextWindow;
+  if (typeof window === "number" && window < 30000 && firstTokens >= window * 0.8)
+    throw new Error(`the first request (${firstTokens} tokens) must fit the ${window} window`);
   if (options.seedHistory) {
     const journal = await openJournal(join(root, "state", "journal.sqlite"));
     const scope: ConversationScope = {
@@ -502,7 +509,7 @@ it("next-run stages the checkpoint while preserving the creating request and act
 it("estimated overflow pauses and Send unchanged sends the original request", async () => {
   const f = await fixture({
     limits: {
-      contextWindow: 2000,
+      contextWindow: SMALL_WINDOW,
       maxInputTokens: null,
       maxOutputTokens: null,
       source: "small selected limit",
@@ -546,7 +553,7 @@ for (const scenario of ["decline", "summary-failure", "next-run"] as const) {
     const f = await fixture({
       failSummary: scenario === "summary-failure",
       limits: {
-        contextWindow: scenario === "summary-failure" ? 30000 : 2000,
+        contextWindow: scenario === "summary-failure" ? 30000 : SMALL_WINDOW,
         maxInputTokens: null,
         maxOutputTokens: null,
         source: "continuation boundary",

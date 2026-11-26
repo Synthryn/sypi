@@ -1,3 +1,4 @@
+import { setImmediate as tick } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DIFF,
@@ -51,6 +52,18 @@ const harness = (options: Partial<HarnessOptions> = {}) => {
   open.push(made);
   return made;
 };
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** The write call has published its Post / Discard card (real I/O settles between polls). */
+async function cardShown(h: { panelIds(): string[] }): Promise<void> {
+  for (let poll = 0; poll < 200; poll++) {
+    if (h.panelIds().includes("approve-w1")) return;
+    await tick();
+  }
+  throw new Error("the approval card never appeared");
+}
 afterEach(() => {
   for (const made of open.splice(0)) made.cleanup();
 });
@@ -238,6 +251,31 @@ describe("approval-gated writes", () => {
     expect(h.panel()).toContain("Expired: Comment on pull request #9");
     expect(h.panelIds()).not.toContain("approve-w1");
     await expect(h.press("approve-w1")).rejects.toThrow("Unsupported Forgejo action");
+  });
+
+  it("keeps the card for as long as the host's budget allows and posts a late Post", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const h = harness();
+    const call = h.invoke("forgejo.issue.comment", { number: 9, body: "Late" }, 600_000);
+    await cardShown(h);
+    // Far past the 30 s the host used to allow.
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(h.panelIds()).toContain("approve-w1");
+    await h.press("approve-w1");
+    expect(await call).toMatchObject({ status: "posted" });
+    expect(h.sent).toHaveLength(1);
+  });
+
+  it("expires three seconds before a long budget runs out, not earlier", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const h = harness();
+    const call = h.invoke("forgejo.pr.comment", { number: 9, body: "Never" }, 600_000);
+    await cardShown(h);
+    await vi.advanceTimersByTimeAsync(596_999);
+    expect(h.panelIds()).toContain("approve-w1");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await call).toMatchObject({ status: "expired" });
+    expect(h.sent).toEqual([]);
   });
 
   it("refuses a write the user has not provisioned a destination for, before showing any card", async () => {

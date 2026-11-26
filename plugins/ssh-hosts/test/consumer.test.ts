@@ -2,7 +2,8 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { SshConsumer, type Request } from "../src/consumer.ts";
-import { fakeSsh, scratch } from "./helpers.ts";
+import { plan } from "../src/tools.ts";
+import { fakeSsh, scratch, settings } from "./helpers.ts";
 
 const root = scratch("consumer");
 const fake = fakeSsh(join(root, "bin"));
@@ -215,6 +216,17 @@ describe("tools", () => {
     });
     expect(result).toMatchObject({ timedOut: true, exitCode: null });
     expect(Date.now() - started).toBeLessThan(6000);
+  });
+
+  it("lets a long command run for its requested time once the host grants a long deadline", () => {
+    const long = settings({ maxTimeout: 600 });
+    const args = { host: "web", command: "make deploy", timeoutSeconds: 600 };
+    // The host leaves two seconds to answer; a 10 s deadline (the old host default) cut this to 8 s.
+    expect(plan("ssh.exec", args, long, 10_000).timeoutSeconds).toBe(8);
+    expect(plan("ssh.exec", args, long, 60_000).timeoutSeconds).toBe(58);
+    expect(plan("ssh.exec", args, long, 630_000).timeoutSeconds).toBe(600);
+    // The user's maxTimeout still wins over any deadline.
+    expect(plan("ssh.exec", args, settings({ maxTimeout: 120 }), 630_000).timeoutSeconds).toBe(120);
   });
 });
 

@@ -76,6 +76,7 @@ import type { AskAnswer } from "../tools/ask.ts";
 import { Redactor } from "../redaction/redactor.ts";
 import { TodoStore, todoSessionKey } from "../tools/todo.ts";
 import { createPluginRuntime } from "../plugins/runtime.ts";
+import { parseToolDeadlinePolicy } from "../plugins/tool-deadlines.ts";
 import { PrivateNetworkDestinations } from "../plugins/backends/destinations.ts";
 import { consentMcpTools, type McpConsentTarget } from "../mcp/tool-consent.ts";
 import type { McpContextConsentTarget } from "../mcp/context-consent.ts";
@@ -518,6 +519,8 @@ export interface PrivateRuntimeSnapshot {
   readonly frame: string;
   /** The conversation's current todo list, so a client attaching mid-run starts from it. */
   readonly todos?: readonly TodoPhase[];
+  /** Questions the model asked that nobody has answered, so a client attaching mid-run shows them. */
+  readonly asks?: readonly ControlValue[];
   readonly profile: { readonly id: string; readonly label: string };
   readonly profiles: readonly PrivateRuntimeProfileSummary[];
   readonly transcript: readonly {
@@ -2115,6 +2118,7 @@ export async function startPrivateRuntimeApplication(
     ...(options.toolHeartbeatMs === undefined ? {} : { heartbeatMs: options.toolHeartbeatMs }),
   });
   configureRunTools(journal, runTools);
+  runTools.asks.attached = () => controllingUsers.size > 0;
   const assistantText = new Map<string, string>();
   const userText = new Map<string, string>();
   const toolResults = new Map<string, PrivateRuntimeSnapshot["transcript"]>();
@@ -2344,9 +2348,11 @@ export async function startPrivateRuntimeApplication(
       userText,
     );
     const todos = runToolsFor(journal)?.todos.read(todoSessionKey(session.identity));
+    const asks = runToolsFor(journal)?.asks.pendingFor(session.identity) ?? [];
     return {
       ...snapshot,
       ...(todos === undefined || todos.length === 0 ? {} : { todos }),
+      ...(asks.length === 0 ? {} : { asks: asks as unknown as readonly ControlValue[] }),
       // Saved publications have their own bound and cannot evict the conversation window.
       transcript: [
         ...viewStore
@@ -6691,7 +6697,13 @@ export async function startPrivateRuntimeApplication(
           const params = objectParamsWithOptional(
             call.params,
             ["resumeJitterSeconds", "redaction"],
-            ["childFallbacks", "unstatedBackoffSeconds", "editFormats", "ask"],
+            [
+              "childFallbacks",
+              "unstatedBackoffSeconds",
+              "editFormats",
+              "ask",
+              "pluginToolDeadlines",
+            ],
           );
           const backoff = params?.["unstatedBackoffSeconds"];
           const rules = params?.["redaction"];
@@ -6712,14 +6724,23 @@ export async function startPrivateRuntimeApplication(
           if (
             ask !== undefined &&
             (!isRecord(ask) ||
-              !exactKeys(ask, ["enabled", "timeoutSeconds"]) ||
+              !exactKeys(ask, ["enabled", "timeoutSeconds", "unattendedMinutes"]) ||
               typeof ask["enabled"] !== "boolean" ||
               typeof ask["timeoutSeconds"] !== "number" ||
               !Number.isInteger(ask["timeoutSeconds"]) ||
               ask["timeoutSeconds"] < 0 ||
-              ask["timeoutSeconds"] > 3600)
+              ask["timeoutSeconds"] > 3600 ||
+              typeof ask["unattendedMinutes"] !== "number" ||
+              !Number.isInteger(ask["unattendedMinutes"]) ||
+              ask["unattendedMinutes"] < 0 ||
+              ask["unattendedMinutes"] > 1440)
           )
             return rpcError(call, -32602, "invalid ask settings");
+          const rawDeadlines = params?.["pluginToolDeadlines"];
+          const deadlines =
+            rawDeadlines === undefined ? undefined : parseToolDeadlinePolicy(rawDeadlines);
+          if (rawDeadlines !== undefined && deadlines === undefined)
+            return rpcError(call, -32602, "invalid plugin tool deadlines");
           if (
             !isRecord(rules) ||
             !exactKeys(rules, ["transcript", "log", "patterns"]) ||
@@ -6742,10 +6763,15 @@ export async function startPrivateRuntimeApplication(
           accounts.pause.setJitter(seconds * 1000);
           childFallbacks = fallbacks;
           editFormats = formats;
+          if (deadlines)
+            (managedPlugins?.dispatcher ?? options.pluginRoute?.dispatcher)?.setToolDeadlines(
+              deadlines,
+            );
           if (isRecord(ask))
             runTools.asks.configure({
               enabled: ask["enabled"] as boolean,
               timeoutSeconds: ask["timeoutSeconds"] as number,
+              unattendedMinutes: ask["unattendedMinutes"] as number,
             });
           redactor.configure({
             surfaces: { transcript: rules["transcript"], log: rules["log"] },

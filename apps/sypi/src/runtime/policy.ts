@@ -19,6 +19,10 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
         chain.map((step) => ({ credentialReference: step.credential, modelReference: step.model })),
       ]),
     ),
-    ask: { enabled: ask.enabled, timeoutSeconds: ask.timeoutSeconds },
+    ask: {
+      enabled: ask.enabled,
+      timeoutSeconds: ask.timeoutSeconds,
+      unattendedMinutes: ask.unattendedMinutes,
+    },
   };
 }

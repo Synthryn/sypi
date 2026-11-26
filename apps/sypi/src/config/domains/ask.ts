@@ -19,6 +19,15 @@ const askTimeoutSeconds = intSetting({
     "Seconds a question waits before it answers itself with the agent's recommended option. 0 waits until you answer. A question that names its own timeout keeps it.",
   ui: ui("Questions from the agent", "Default timeout (seconds)"),
 });
+const askUnattendedMinutes = intSetting({
+  id: "ask.unattendedMinutes",
+  default: 10,
+  min: 0,
+  max: 1440,
+  description:
+    "Minutes a question that never times out keeps waiting while no SyPi window is attached before it is skipped, so an unattended run does not hang for ever. 0 waits until a window returns.",
+  ui: ui("Questions from the agent", "Skip when unattended (minutes)"),
+});
 const askMaxRows = intSetting({
   id: "ask.maxRows",
   default: 20,
@@ -111,6 +120,7 @@ export const ASK_TEXT = textTable(
 export const ASK_SETTINGS = [
   askEnabled,
   askTimeoutSeconds,
+  askUnattendedMinutes,
   askMaxRows,
   askShowDescriptions,
   askShowCountdown,
@@ -121,6 +131,7 @@ export const ASK_SETTINGS = [
 export interface AskConfig extends TextValues<typeof ASK_TEXT> {
   readonly enabled: boolean;
   readonly timeoutSeconds: number;
+  readonly unattendedMinutes: number;
   readonly maxRows: number;
   readonly showDescriptions: boolean;
   readonly showCountdown: boolean;
@@ -132,6 +143,7 @@ export function askConfig(get: <T>(definition: SettingDefinition<T>) => T): AskC
     ...textValues(ASK_TEXT, get),
     enabled: get(askEnabled),
     timeoutSeconds: get(askTimeoutSeconds),
+    unattendedMinutes: get(askUnattendedMinutes),
     maxRows: get(askMaxRows),
     showDescriptions: get(askShowDescriptions),
     showCountdown: get(askShowCountdown),

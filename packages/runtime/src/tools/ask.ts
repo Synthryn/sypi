@@ -5,9 +5,11 @@ import {
   type AskMode,
   type AskOption,
   type AskOutcome,
+  type EventHistoryIdentity,
 } from "../../../protocol/src/event-contract.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
+import { todoSessionKey } from "./todo.ts";
 
 export { ASK_MODES };
 
@@ -91,7 +93,13 @@ export interface AskSettings {
   readonly enabled: boolean;
   /** Seconds a question without its own timeout waits; 0 waits for ever. */
   readonly timeoutSeconds: number;
+  /** Minutes with no interactive client attached before a question without a deadline is skipped; 0 never skips. */
+  readonly unattendedMinutes?: number;
 }
+
+/** Minutes without an attached client before a waiting question is skipped, unless configured. */
+export const DEFAULT_UNATTENDED_MINUTES = 10;
+const WATCH_INTERVAL_MS = 5000;
 
 export type AskResult = {
   readonly outcome: Exclude<AskOutcome, "cancelled">;
@@ -99,8 +107,12 @@ export type AskResult = {
   readonly text: string | null;
 };
 
+type AskRequest = Extract<ActivityEvent, { kind: "ask.requested" }>;
+
 type Pending = {
   readonly args: AskArguments;
+  readonly sessionKey: string;
+  readonly request: AskRequest;
   readonly settle: (result: AskResult | "cancelled") => void;
 };
 
@@ -112,10 +124,46 @@ export type AskVerdict = "accepted" | "unknown" | "invalid";
  */
 export class AskBroker {
   settings: AskSettings = { enabled: true, timeoutSeconds: 0 };
+  /** Whether some interactive client is attached; the service sets it, absent means always. */
+  attached: () => boolean = () => true;
   readonly #pending = new Map<string, Pending>();
+  #watch: NodeJS.Timeout | undefined;
+  #detachedSince: number | null = null;
 
   configure(settings: AskSettings): void {
     this.settings = settings;
+  }
+
+  /** The questions of one conversation still waiting, so a client attaching late can show them. */
+  pendingFor(identity: EventHistoryIdentity): readonly AskRequest[] {
+    const key = todoSessionKey(identity);
+    return [...this.#pending.values()].filter((p) => p.sessionKey === key).map((p) => p.request);
+  }
+
+  /** Skips every deadline-less question once no client has been attached for the configured time. */
+  #sweep(): void {
+    if (this.#pending.size === 0) {
+      this.#stopWatch();
+      return;
+    }
+    if (this.attached()) {
+      this.#detachedSince = null;
+      return;
+    }
+    const now = Date.now();
+    this.#detachedSince ??= now;
+    const minutes = this.settings.unattendedMinutes ?? DEFAULT_UNATTENDED_MINUTES;
+    if (minutes <= 0 || now - this.#detachedSince < minutes * 60_000) return;
+    for (const pending of this.#pending.values()) {
+      if (pending.request.deadline === null)
+        pending.settle({ outcome: "skipped", selected: [], text: null });
+    }
+  }
+
+  #stopWatch(): void {
+    clearInterval(this.#watch);
+    this.#watch = undefined;
+    this.#detachedSince = null;
   }
 
   /** Publishes the question and waits for its answer; `cancelled` when `signal` aborts first. */
@@ -140,6 +188,7 @@ export class AskBroker {
     let timer: NodeJS.Timeout | undefined;
     const settle = (result: AskResult | "cancelled"): void => {
       if (!this.#pending.delete(askId)) return;
+      if (this.#pending.size === 0) this.#stopWatch();
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
       sink({
@@ -150,15 +199,7 @@ export class AskBroker {
       resolve(result);
     };
     const onAbort = (): void => settle("cancelled");
-    this.#pending.set(askId, { args, settle });
-    signal?.addEventListener("abort", onAbort, { once: true });
-    if (deadline !== null) {
-      timer = setTimeout(
-        () => settle({ outcome: "timed-out", selected: args.recommended, text: null }),
-        seconds * 1000,
-      );
-    }
-    sink({
+    const request: AskRequest = {
       kind: "ask.requested",
       ...ids,
       mode: args.mode,
@@ -166,7 +207,18 @@ export class AskBroker {
       options: args.options,
       recommended: args.recommended,
       deadline,
-    });
+    };
+    this.#pending.set(askId, { args, sessionKey: todoSessionKey(scope.identity), request, settle });
+    this.#watch ??= setInterval(() => this.#sweep(), WATCH_INTERVAL_MS);
+    this.#watch.unref();
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (deadline !== null) {
+      timer = setTimeout(
+        () => settle({ outcome: "timed-out", selected: args.recommended, text: null }),
+        seconds * 1000,
+      );
+    }
+    sink(request);
     return promise;
   }
 

@@ -1,5 +1,6 @@
 import type { EventProjection, TodoPhase } from "../../protocol/src/event-contract.ts";
 import type { PrivateRuntimeSnapshot } from "../../runtime/src/service/application.ts";
+import type { AskActivity } from "./run-activity.ts";
 
 /** One streamed transcript entry, independent of any UI toolkit. */
 export interface StreamEntry {
@@ -55,5 +56,7 @@ export interface RuntimeClientSnapshot {
   readonly selectionRevision?: string;
   /** The todo list at snapshot time; later `todo.updated` events replace it. */
   readonly todos?: readonly TodoPhase[];
+  /** Questions waiting for an answer at snapshot time; a late attach shows them. */
+  readonly asks?: readonly AskActivity[];
   readonly queue?: NonNullable<PrivateRuntimeSnapshot["queue"]>;
 }

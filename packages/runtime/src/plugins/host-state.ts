@@ -6,6 +6,7 @@ import {
   isPluginHostScope,
   negotiatePluginHost,
   PLUGIN_HOST_BOOTSTRAP_LIMITS,
+  PLUGIN_HOST_MAX_DEADLINE_MS,
   type PluginHostEnvelope,
   type PluginHostGrants,
   type PluginHostHandler,
@@ -621,7 +622,7 @@ export class PluginHostStateModel {
     if (
       !Number.isSafeInteger(remainingMs) ||
       remainingMs < 1 ||
-      remainingMs > 120_000 ||
+      remainingMs > PLUGIN_HOST_MAX_DEADLINE_MS ||
       !validators.input(input)
     )
       refuse("invalid invocation input");

@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import {
   PLUGIN_HOST_BOOTSTRAP_LIMITS,
+  PLUGIN_HOST_MAX_DEADLINE_MS,
   type PluginHostInstance,
   type PluginHostScope,
 } from "../../../protocol/src/plugin-host-contract.ts";
@@ -98,6 +99,24 @@ function invoke(model: PluginHostStateModel, id = "invocation", now = 3) {
     now,
   );
 }
+
+it("an invocation may carry a long deadline but never more than the host maximum", () => {
+  const send = (remainingMs: number) =>
+    active().invoke(
+      "long",
+      scope,
+      handler,
+      { value: "input" },
+      { input: echo, output: echo },
+      remainingMs,
+      "waiter",
+      3,
+    );
+  expect(send(PLUGIN_HOST_MAX_DEADLINE_MS).method).toBe("plugin.invoke");
+  expect(send(600_000).method).toBe("plugin.invoke");
+  expect(() => send(PLUGIN_HOST_MAX_DEADLINE_MS + 1)).toThrow("invalid invocation input");
+  expect(() => send(0)).toThrow("invalid invocation input");
+});
 
 it("plugin host lifecycle retains reservations until owned retirement is proven", () => {
   const ledger = new PluginHostReservationModel({ ...PLUGIN_HOST_MODEL_CAPACITY, instances: 1 });

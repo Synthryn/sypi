@@ -136,6 +136,7 @@ import {
   replayEventProjection,
   type EventHistoryIdentity,
   parseTodoPhases,
+  parseAskRequest,
 } from "../../protocol/src/event-contract.ts";
 import {
   isDisplayableProviderModelIdentifier,
@@ -3039,6 +3040,13 @@ export function createRemoteProfilePeer(
         : parseTodoPhases(snapshot["todos"] as ControlValue);
     if (snapshot["todos"] !== undefined && todos === undefined)
       throw new Error("private runtime returned an invalid todo list");
+    const askValues = snapshot["asks"];
+    const asks = (Array.isArray(askValues) ? askValues : []).map((entry) => {
+      const request = parseAskRequest(entry as ControlValue);
+      if (!request) throw new Error("private runtime returned an invalid question");
+      const { askId, callId, mode, question, options, recommended, deadline } = request;
+      return { askId, callId, mode, question, options, recommended, deadline };
+    });
     const runtime: RuntimeClientSnapshot = {
       connection: "connected",
       profile: { id: profile["id"], label: profile["label"] },
@@ -3046,6 +3054,7 @@ export function createRemoteProfilePeer(
       transcript: transcriptEntries(snapshot["transcript"]),
       ...(snapshot["queue"] === undefined ? {} : { queue: privateRuntimeQueue(snapshot["queue"]) }),
       ...(todos === undefined ? {} : { todos }),
+      ...(asks.length === 0 ? {} : { asks }),
       ...(text(snapshot["selectionRevision"])
         ? { selectionRevision: snapshot["selectionRevision"] }
         : {}),

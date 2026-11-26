@@ -17,6 +17,12 @@ import type {
   PluginHostInstance,
   PluginHostEffectSpec,
 } from "../../../protocol/src/plugin-host-contract.ts";
+import {
+  consentWaitMs,
+  DEFAULT_TOOL_DEADLINES,
+  toolCallMs,
+  type ToolDeadlinePolicy,
+} from "./tool-deadlines.ts";
 import type { ContributionRegistry, ContributionRecord } from "./contribution-registry.ts";
 import type { GenerationLease, PluginGeneration, PluginGenerationRegistry } from "./generations.ts";
 import type { ProcessPluginHost, PluginInvocationResult } from "./process-host.ts";
@@ -375,6 +381,11 @@ export class PluginCommandDispatcher {
     request: (target: PluginConsentTarget, context: EffectBackendContext) => Promise<boolean>,
   ): void {
     this.toolConsent = { grants, request };
+  }
+  private toolDeadlines: ToolDeadlinePolicy = DEFAULT_TOOL_DEADLINES;
+  /** Budgets of later tool calls; a call already running keeps the ones it started with. */
+  setToolDeadlines(policy: ToolDeadlinePolicy): void {
+    this.toolDeadlines = policy;
   }
   private readonly operations = new Map<
     string,
@@ -786,6 +797,8 @@ export class PluginCommandDispatcher {
       runId,
       operationId,
     };
+    const deadlines = this.toolDeadlines;
+    const callMs = toolCallMs(deadlines, record.key.packageId, descriptor.contributionId);
     const controller = new AbortController();
     let dispatched = false;
     let settled = false;
@@ -793,7 +806,7 @@ export class PluginCommandDispatcher {
       controller.abort();
       if (dispatched && !settled) binding.host.cancel(invocationId, scope);
     };
-    const timer = setTimeout(abort, 30000);
+    const timer = setTimeout(abort, consentWaitMs(deadlines) + callMs);
     timer.unref();
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) controller.abort();
@@ -815,7 +828,7 @@ export class PluginCommandDispatcher {
       permissionMode: "inherit-profile",
       requestedCapabilities: [],
       permissionCeiling: owner.permissionCeiling,
-      deadline: performance.now() + 30000,
+      deadline: performance.now() + consentWaitMs(deadlines),
       admittedConfig: owner.admittedConfig,
       registryLease: lease.id,
     };
@@ -858,7 +871,13 @@ export class PluginCommandDispatcher {
       });
       this.loopSettlements.set(operationId, { done, settle: finish, cancel: abort });
       dispatched = true;
-      const result = await binding.host.invoke(invocationId, scope, descriptor.handler, args);
+      const result = await binding.host.invoke(
+        invocationId,
+        scope,
+        descriptor.handler,
+        args,
+        callMs,
+      );
       settled = true;
       current();
       if (!claim.current() && !(await claim.revalidate()))
