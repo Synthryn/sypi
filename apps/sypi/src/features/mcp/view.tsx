@@ -8,6 +8,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Card, Field, fill, Heading, Row } from "../extensions/kit.tsx";
 import type { McpContext } from "./context.ts";
 import { joinArgs, type Mcp, type McpForm } from "./model.ts";
+import { SignInButtons, SignInPanel, SignInStatus } from "./oauth-view.tsx";
 
 const statusText = (server: McpServerView, labels: McpConfig): string =>
   !server.enabled
@@ -174,6 +175,7 @@ function Server({
         </span>
         <span className="text-subtle">{fill(labels.scopeLabel, { scope: server.scope })}</span>
         {server.hasSecret && <span className="text-subtle">{labels.tokenSet}</span>}
+        <SignInStatus server={server} />
         {transport.kind === "stdio" && (transport.env ?? []).length > 0 && (
           <span className="text-subtle">
             {fill(labels.envCount, { count: (transport.env ?? []).length })}
@@ -185,6 +187,7 @@ function Server({
           ? `${transport.command} ${joinArgs(transport.argv)}`.trim()
           : transport.url}
       </span>
+      <SignInPanel mcp={mcp} server={server} />
       {testing ? (
         <span className="text-subtle">{labels.testing}</span>
       ) : shown.length === 0 ? (
@@ -215,6 +218,7 @@ function Server({
           />
           <Btn label={labels.editLabel} onClick={() => mcp.startEdit(server.id)} />
           <Btn label={labels.removeLabel} onClick={() => void mcp.remove(server.id)} />
+          <SignInButtons mcp={mcp} server={server} />
         </Row>
       )}
     </Card>

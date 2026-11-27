@@ -7,6 +7,7 @@ import { RuntimeProvisioner } from "../provisioning/provision.ts";
 import { SessionHistoryPages } from "../sessions/history-pages.ts";
 import { historyIdentifier, historyMessageIdentifier } from "../sessions/history-page.ts";
 import { McpHttpConnectionError } from "../mcp/streamable-http-transport.ts";
+import { McpOAuth } from "../mcp/oauth.ts";
 import { McpCredentials } from "../mcp/credentials.ts";
 import { NetworkSecrets } from "../plugins/backends/network-secrets.ts";
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
@@ -4214,6 +4215,7 @@ export async function startPrivateRuntimeApplication(
     });
   const mcpAdmission = new RuntimeSubmissionAdmission({ profiles: profileCatalog, journal });
   const mcpCredentials = new McpCredentials(stateDirectory, workspaceDirectory);
+  const mcpOAuth = new McpOAuth({ credentials: mcpCredentials });
   const mcpConnections = new McpConnectionRuntime({
     workspaceIdentity,
     credential: (profileId, server) => mcpCredentials.read(profileId, server),
@@ -5547,6 +5549,11 @@ export async function startPrivateRuntimeApplication(
       "client.mcp.env.status",
       "client.mcp.env.clear",
       "client.mcp.credential.status",
+      "client.mcp.oauth.begin",
+      "client.mcp.oauth.complete",
+      "client.mcp.oauth.status",
+      "client.mcp.oauth.cancel",
+      "client.mcp.oauth.signout",
       "client.skills.settings.get",
       "client.skills.settings.set",
       "client.skills.settings.clear",
@@ -7456,6 +7463,17 @@ export async function startPrivateRuntimeApplication(
               owned.add(controller);
               updateIdle();
               try {
+                const target = resolveEffectiveMcpSettings(
+                  mcpSettingsStore.read(),
+                  workspaceIdentity,
+                  profileId,
+                ).servers[params["serverId"] as string]?.definition;
+                if (target?.transport.kind === "remote")
+                  await mcpOAuth.ensureFresh(
+                    profileId,
+                    target as typeof target & { transport: { kind: "remote" } },
+                    controller.signal,
+                  );
                 await mcpConnections.connect(
                   profileId,
                   params["serverId"] as string,
@@ -7765,9 +7783,72 @@ export async function startPrivateRuntimeApplication(
               "MCP server origin changed; refresh before setting a token",
             );
           if (set) mcpCredentials.set(profileId, server, params["token"] as string);
+          else if (mcpCredentials.readGrant(profileId, server) !== undefined)
+            await mcpOAuth.signOut(
+              profileId,
+              server as typeof server & { transport: { kind: "remote" } },
+              AbortSignal.timeout(15_000),
+            );
           else mcpCredentials.clear(profileId, server);
           await mcpConnections.reconcile();
           return response(call, {});
+        }
+        case "client.mcp.oauth.begin":
+        case "client.mcp.oauth.complete":
+        case "client.mcp.oauth.status":
+        case "client.mcp.oauth.cancel":
+        case "client.mcp.oauth.signout": {
+          const complete = call.method === "client.mcp.oauth.complete";
+          const params = objectParams(
+            call.params,
+            complete ? ["profileId", "serverId", "pasted"] : ["profileId", "serverId"],
+          );
+          if (
+            !params ||
+            !identifier(params["profileId"]) ||
+            !identifier(params["serverId"]) ||
+            (complete && typeof params["pasted"] !== "string")
+          )
+            return rpcError(call, -32602, "invalid MCP OAuth parameters");
+          if (!workspaceIdentityIsCurrent())
+            return rpcError(call, -32004, "runtime workspace identity changed");
+          const profileId = params["profileId"];
+          if (profileCatalog.loadProfile(profileId)?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          const server = resolveEffectiveMcpSettings(
+            mcpSettingsStore.read(),
+            workspaceIdentity,
+            profileId,
+          ).servers[params["serverId"]]?.definition;
+          if (!server || server.transport.kind !== "remote")
+            return rpcError(call, -32602, "configured remote MCP server required");
+          const remote = server as typeof server & { transport: { kind: "remote" } };
+          const deadline = AbortSignal.timeout(60_000);
+          try {
+            switch (call.method) {
+              case "client.mcp.oauth.begin":
+                return response(call, await mcpOAuth.begin(profileId, remote, deadline));
+              case "client.mcp.oauth.complete":
+                await mcpOAuth.complete(profileId, remote, params["pasted"] as string);
+                await mcpConnections.reconcile();
+                return response(call, mcpOAuth.status(profileId, remote));
+              case "client.mcp.oauth.cancel":
+                mcpOAuth.cancel(profileId, remote.id);
+                return response(call, mcpOAuth.status(profileId, remote));
+              case "client.mcp.oauth.signout":
+                await mcpOAuth.signOut(profileId, remote, deadline);
+                await mcpConnections.reconcile();
+                return response(call, mcpOAuth.status(profileId, remote));
+              default:
+                return response(call, mcpOAuth.status(profileId, remote));
+            }
+          } catch (error) {
+            return rpcError(
+              call,
+              -32004,
+              error instanceof Error ? error.message : "MCP sign-in failed",
+            );
+          }
         }
         case "client.mcp.env.set":
         case "client.mcp.env.status":
@@ -10681,6 +10762,7 @@ export async function startPrivateRuntimeApplication(
       updateIdle();
       await runTools.jobs.cancelAll();
       accounts.auth.close();
+      mcpOAuth.close();
       await mcpConnections.close();
       clearInterval(retentionTimer);
       await retentionPending;

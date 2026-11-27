@@ -130,6 +130,68 @@ const labels = labelSettings("mcp", "MCP", "MCP servers", {
     "Shown on a server started with variables; {count} is how many.",
   ],
   testing: ["Testing text", "Connecting...", "Shown while a test connection is running."],
+  signInLabel: ["Sign in button", "Sign in", "Label of the button that starts an OAuth sign-in."],
+  signOutLabel: [
+    "Sign out button",
+    "Sign out",
+    "Label of the button that revokes and forgets a sign-in.",
+  ],
+  signedInAs: [
+    "Signed in text",
+    "Signed in as {account}",
+    "Shown for a signed-in server; {account} is who signed in.",
+  ],
+  expiredLabel: [
+    "Expired text",
+    "sign-in expired",
+    "Shown for a server whose sign-in lapsed and cannot be renewed.",
+  ],
+  consentText: [
+    "Sign-in consent text",
+    "{name} asks you to sign in at {origin}. Continue only if you trust that address.",
+    "Shown before a sign-in; {name} is the server and {origin} the authorization server.",
+  ],
+  scopeText: [
+    "Requested access text",
+    "Access requested: {scope}",
+    "Shown in the sign-in consent when scopes are requested; {scope} lists them.",
+  ],
+  addressLabel: [
+    "Sign-in address heading",
+    "Open this address in a browser",
+    "Heading over the sign-in address.",
+  ],
+  copyAddress: [
+    "Copy address button",
+    "Copy address",
+    "Label of the button that copies the sign-in address.",
+  ],
+  copied: ["Copied text", "Copied", "Shown after the sign-in address was copied."],
+  pasteHint: [
+    "Paste hint",
+    "Paste the code, or the address the browser ended on",
+    "Hint in the field that takes a pasted sign-in code.",
+  ],
+  finishLabel: [
+    "Finish sign-in button",
+    "Finish sign-in",
+    "Label of the button that completes a sign-in with the pasted code.",
+  ],
+  waitingLabel: [
+    "Waiting text",
+    "Waiting for the browser...",
+    "Shown while the runtime waits for the browser to come back.",
+  ],
+  exchangingLabel: [
+    "Completing text",
+    "Completing sign-in...",
+    "Shown while the runtime trades the code for tokens.",
+  ],
+  signInFailed: [
+    "Sign-in failure text",
+    "Sign-in failed: {error}",
+    "Shown when a sign-in failed; {error} is why.",
+  ],
 });
 
 export const mcpMaskGlyph = textSetting({
@@ -152,6 +214,20 @@ export const mcpMaxTools = intSetting({
   description: "Tools of a server listed before 'and N more'.",
   ui: { tab: "MCP", group: "MCP servers", label: "Tools listed" },
 });
+export const mcpSignInPollMs = intSetting({
+  id: "mcp.signInPollMs",
+  default: 1000,
+  min: 100,
+  max: 10_000,
+  description: "How often a waiting sign-in asks the runtime whether the browser came back (ms).",
+  ui: { tab: "MCP", group: "Sign-in", label: "Sign-in poll interval" },
+});
+export const mcpShowScopes = boolSetting({
+  id: "mcp.showScopes",
+  default: true,
+  description: "List the access a sign-in requests before the person continues.",
+  ui: { tab: "MCP", group: "Sign-in", label: "Show requested access" },
+});
 export const mcpNewScope = choiceSetting({
   id: "mcp.newScope",
   default: "global",
@@ -166,6 +242,8 @@ export const MCP_SETTINGS = [
   mcpConfirmRemove,
   mcpMaxTools,
   mcpNewScope,
+  mcpSignInPollMs,
+  mcpShowScopes,
 ] as const;
 
 export type McpConfig = ReturnType<typeof labels.read> & {
@@ -173,6 +251,8 @@ export type McpConfig = ReturnType<typeof labels.read> & {
   readonly confirmRemove: boolean;
   readonly maxTools: number;
   readonly newScope: "global" | "project" | "profile";
+  readonly signInPollMs: number;
+  readonly showScopes: boolean;
 };
 
 export function mcpConfig(get: <T>(definition: SettingDefinition<T>) => T): McpConfig {
@@ -182,5 +262,7 @@ export function mcpConfig(get: <T>(definition: SettingDefinition<T>) => T): McpC
     confirmRemove: get(mcpConfirmRemove),
     maxTools: get(mcpMaxTools),
     newScope: get(mcpNewScope),
+    signInPollMs: get(mcpSignInPollMs),
+    showScopes: get(mcpShowScopes),
   };
 }

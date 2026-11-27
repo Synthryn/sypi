@@ -61,7 +61,7 @@ attached, and the old one stays until it is idle.
 - A _command_ (stdio) server has a command line and environment variables. Values you type are
   stored by the runtime, kept out of approval and review text, and shown only as `value stored`.
 - A _remote_ server uses HTTP(S) with destinations pinned and private addresses refused unless
-  you allow them. Bearer tokens are supported; MCP OAuth is not.
+  you allow them. Bearer tokens are supported; MCP OAuth is supported per server.
 - Connecting is explicit, and each server's tools are listed (`mcp.maxTools` at a time) and admitted
   one by one.
 - **Resources and prompts.** A server's advertised resources and prompts are listed without

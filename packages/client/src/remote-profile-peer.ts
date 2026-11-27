@@ -27,6 +27,8 @@ import {
   type SessionForkResult,
 } from "../../protocol/src/session-fork.ts";
 import type { McpConnectionStatus } from "../../runtime/src/mcp/connection-runtime.ts";
+import type { McpOAuthChallenge, McpOAuthView } from "../../runtime/src/mcp/oauth.ts";
+import { parseMcpOAuthChallenge, parseMcpOAuthView } from "./mcp-oauth.ts";
 import type { ModelControls } from "../../protocol/src/model-controls.ts";
 import type { PluginSelector } from "../../protocol/src/plugin-customization-contract.ts";
 import { parseSubscriptionUsage } from "../../protocol/src/subscription-usage.ts";
@@ -716,6 +718,12 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   ): Promise<void>;
   clearMcpCredential(profileId: string, serverId: string): Promise<void>;
   getMcpCredentialStatus(profileId: string, serverId: string): Promise<boolean>;
+  /** OAuth sign-in to a remote MCP server: what to open, then the pasted code if the browser cannot call back. */
+  beginMcpOAuth(profileId: string, serverId: string): Promise<McpOAuthChallenge>;
+  completeMcpOAuth(profileId: string, serverId: string, pasted: string): Promise<McpOAuthView>;
+  getMcpOAuthStatus(profileId: string, serverId: string): Promise<McpOAuthView>;
+  cancelMcpOAuth(profileId: string, serverId: string): Promise<McpOAuthView>;
+  signOutMcpOAuth(profileId: string, serverId: string): Promise<McpOAuthView>;
   /** Values of a stdio server's declared environment variables; the runtime never returns them. */
   setMcpEnvValue(profileId: string, serverId: string, name: string, value: string): Promise<void>;
   clearMcpEnvValue(profileId: string, serverId: string, name: string): Promise<void>;
@@ -3962,6 +3970,23 @@ export function createRemoteProfilePeer(
       if (!record(result) || typeof result["stored"] !== "boolean")
         throw new Error("private runtime returned an invalid MCP credential status");
       return result["stored"];
+    },
+    async beginMcpOAuth(profileId, serverId) {
+      return parseMcpOAuthChallenge(await call("client.mcp.oauth.begin", { profileId, serverId }));
+    },
+    async completeMcpOAuth(profileId, serverId, pasted) {
+      return parseMcpOAuthView(
+        await call("client.mcp.oauth.complete", { profileId, serverId, pasted }),
+      );
+    },
+    async getMcpOAuthStatus(profileId, serverId) {
+      return parseMcpOAuthView(await call("client.mcp.oauth.status", { profileId, serverId }));
+    },
+    async cancelMcpOAuth(profileId, serverId) {
+      return parseMcpOAuthView(await call("client.mcp.oauth.cancel", { profileId, serverId }));
+    },
+    async signOutMcpOAuth(profileId, serverId) {
+      return parseMcpOAuthView(await call("client.mcp.oauth.signout", { profileId, serverId }));
     },
     async setMcpEnvValue(profileId, serverId, name, value) {
       await call("client.mcp.env.set", { profileId, serverId, name, value });

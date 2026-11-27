@@ -1,5 +1,26 @@
 import { failure, type ControlResult } from "./control.ts";
 
+/** Where a remote server's OAuth sign-in stands; tokens never reach the client. */
+export interface McpOAuthInfo {
+  readonly state: "none" | "signed-in" | "expired";
+  /** Who signed in, as the authorization server names them. */
+  readonly account?: string;
+  /** A sign-in under way: the browser step, the code exchange, or why it failed. */
+  readonly pending?:
+    | { readonly phase: "waiting" | "exchanging" }
+    | { readonly phase: "failed"; readonly error: string };
+}
+
+/** What the person sees before approving a sign-in, and the address to open. */
+export interface McpSignIn {
+  readonly url: string;
+  /** The authorization server the browser goes to. */
+  readonly authorizationOrigin: string;
+  readonly scope?: string;
+  /** The runtime listens for the browser's redirect; otherwise a pasted code finishes it. */
+  readonly callbackListening: boolean;
+}
+
 export type McpScope = "global" | "project" | "profile";
 export type McpStatus = "connecting" | "connected" | "disconnected" | "unavailable";
 
@@ -22,6 +43,8 @@ export interface McpServerView {
   readonly transport: McpTransport;
   /** A bearer token is stored for it; the token itself never reaches the client. */
   readonly hasSecret: boolean;
+  /** OAuth sign-in of a remote server; absent means not signed in. */
+  readonly oauth?: McpOAuthInfo;
   /** The declared environment variables that have a stored value; the values never reach the client. */
   readonly envSet: readonly string[];
   readonly status: McpStatus;
@@ -54,6 +77,20 @@ export interface McpSource {
   setEnabled(id: string, enabled: boolean): Promise<ControlResult>;
   /** Connect to the server; the listing afterwards says whether it worked and which tools it has. */
   test(id: string): Promise<ControlResult>;
+  /** Start an OAuth sign-in: the address to open and what it asks for. */
+  beginSignIn(
+    id: string,
+  ): Promise<
+    | { readonly ok: true; readonly signIn: McpSignIn }
+    | { readonly ok: false; readonly reason: string }
+  >;
+  /** Finish with what the person pasted back (the redirect address or the code). */
+  finishSignIn(id: string, pasted: string): Promise<ControlResult>;
+  /** Where the sign-in stands, for waiting on the browser's redirect. */
+  signInStatus(id: string): Promise<McpOAuthInfo>;
+  cancelSignIn(id: string): Promise<ControlResult>;
+  /** Revoke at the authorization server when it can, and forget the tokens. */
+  signOut(id: string): Promise<ControlResult>;
 }
 
 const UNAVAILABLE = "this runtime does not expose its MCP settings";
@@ -66,6 +103,11 @@ export function unavailableMcp(): McpSource {
     remove: refuse,
     setEnabled: refuse,
     test: refuse,
+    beginSignIn: () => Promise.resolve({ ok: false, reason: UNAVAILABLE }),
+    finishSignIn: refuse,
+    signInStatus: () => Promise.resolve({ state: "none" }),
+    cancelSignIn: refuse,
+    signOut: refuse,
   };
 }
 
@@ -74,10 +116,27 @@ export type McpConnect = (
   server: McpServerView,
 ) => Promise<{ readonly tools: readonly string[] } | { readonly error: string }>;
 
+/** The authorization server a fake sign-in stands in for: the address it offers, what a pasted code yields. */
+export interface McpFakeSignIn {
+  begin(server: McpServerView): McpSignIn;
+  finish(pasted: string): { readonly account: string } | { readonly error: string };
+}
+
+const DEFAULT_SIGN_IN: McpFakeSignIn = {
+  begin: (server) => ({
+    url: `https://auth.example.com/authorize?server=${server.id}`,
+    authorizationOrigin: "https://auth.example.com",
+    callbackListening: false,
+  }),
+  finish: (pasted) =>
+    pasted.trim() === "" ? { error: "paste the code first" } : { account: "ada@example.com" },
+};
+
 /** MCP settings held in this process, for the scripted fixture and tests. */
 export function inMemoryMcp(
   initial: readonly McpServerView[] = [],
   connect: McpConnect = () => Promise.resolve({ tools: [] }),
+  fakeSignIn: McpFakeSignIn = DEFAULT_SIGN_IN,
 ): McpSource & {
   readonly secrets: ReadonlyMap<string, string>;
   /** Stored environment values by `<server id>:<name>`. */
@@ -90,6 +149,7 @@ export function inMemoryMcp(
   const replace = (id: string, change: (server: McpServerView) => McpServerView): void => {
     servers = servers.map((server) => (server.id === id ? change(server) : server));
   };
+  const auth = fakeSignIn;
   return {
     secrets,
     envValues,
@@ -114,6 +174,7 @@ export function inMemoryMcp(
         scope: previous?.scope ?? draft.scope,
         transport: draft.transport,
         hasSecret: secrets.has(draft.id),
+        ...(previous?.oauth === undefined ? {} : { oauth: previous.oauth }),
         envSet,
         status: "disconnected",
         tools: [],
@@ -148,6 +209,46 @@ export function inMemoryMcp(
       } catch (error) {
         return failure(error);
       }
+    },
+    beginSignIn(id) {
+      const server = servers.find((candidate) => candidate.id === id);
+      if (server === undefined)
+        return Promise.resolve({ ok: false, reason: "that server no longer exists" });
+      replace(id, (s) => ({
+        ...s,
+        oauth: { state: s.oauth?.state ?? "none", pending: { phase: "waiting" } },
+      }));
+      return Promise.resolve({ ok: true, signIn: auth.begin(server) });
+    },
+    finishSignIn(id, pasted) {
+      const outcome = auth.finish(pasted);
+      if ("error" in outcome) {
+        replace(id, (s) => ({
+          ...s,
+          oauth: {
+            state: s.oauth?.state ?? "none",
+            pending: { phase: "failed", error: outcome.error },
+          },
+        }));
+        return Promise.resolve({ ok: false, reason: outcome.error });
+      }
+      replace(id, (s) => ({
+        ...s,
+        hasSecret: false,
+        oauth: { state: "signed-in", account: outcome.account },
+      }));
+      return Promise.resolve({ ok: true });
+    },
+    signInStatus(id) {
+      return Promise.resolve(servers.find((s) => s.id === id)?.oauth ?? { state: "none" });
+    },
+    cancelSignIn(id) {
+      replace(id, (s) => ({ ...s, oauth: { state: s.oauth?.state ?? "none" } }));
+      return Promise.resolve({ ok: true });
+    },
+    signOut(id) {
+      replace(id, (s) => ({ ...s, oauth: { state: "none" } }));
+      return Promise.resolve({ ok: true });
     },
   };
 }

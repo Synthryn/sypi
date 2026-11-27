@@ -246,6 +246,7 @@ function peer() {
     connectMcpServer: () =>
       Promise.resolve([{ serverId: "docs", status: "connected", toolNames: ["search"] }]),
     getMcpCredentialStatus: (_p: string, id: string) => Promise.resolve(tokens.has(id)),
+    getMcpOAuthStatus: () => Promise.resolve({ state: "none" as const }),
     setMcpBearerToken: (_p: string, id: string, token: string) => {
       tokens.set(id, token);
       return Promise.resolve();

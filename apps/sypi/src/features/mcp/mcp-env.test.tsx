@@ -122,6 +122,7 @@ describe("MCP environment over the runtime peer", () => {
       getMcpEnvStatus: (_p: string, id: string, name: string) =>
         Promise.resolve(values.has(`${id}:${name}`)),
       getMcpCredentialStatus: () => Promise.resolve(false),
+      getMcpOAuthStatus: () => Promise.resolve({ state: "none" as const }),
     };
     const source = peerMcp(peer as never, () => "p");
     const draft = {

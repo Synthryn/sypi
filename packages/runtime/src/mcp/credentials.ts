@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { CredentialStore, type CredentialBinding } from "../providers/_shared/credentials.ts";
 import type { McpServerSetting } from "./settings.ts";
+import { decodeGrant, encodeGrant, type McpOAuthGrant } from "./oauth-grant.ts";
 import type { McpHttpAuthentication } from "./streamable-http-transport.ts";
 
 export interface McpCredential {
@@ -28,7 +29,7 @@ export class McpCredentials {
       optionsJson,
     };
   }
-  read(profileId: string, server: McpServerSetting): McpCredential | undefined {
+  #record(profileId: string, server: McpServerSetting) {
     if (server.transport.kind !== "remote") return undefined;
     const binding = this.#binding(profileId, server);
     const record = this.#store
@@ -43,12 +44,31 @@ export class McpCredentials {
     if (record.secret.type !== "api-key") throw new Error("Invalid MCP credential type");
     return {
       revision: record.revision,
+      secret: record.secret.apiKey,
+      origin: new URL(server.transport.url).origin,
+    };
+  }
+  read(profileId: string, server: McpServerSetting): McpCredential | undefined {
+    const record = this.#record(profileId, server);
+    if (!record) return undefined;
+    const grant = decodeGrant(record.secret);
+    return {
+      revision: record.revision,
       authentication: {
-        origin: new URL(server.transport.url).origin,
+        origin: record.origin,
         header: "authorization",
-        value: "Bearer " + record.secret.apiKey,
+        value: "Bearer " + (grant?.accessToken ?? record.secret),
       },
     };
+  }
+  /** The OAuth grant stored for the server, when the credential is a sign-in and not a pasted token. */
+  readGrant(profileId: string, server: McpServerSetting): McpOAuthGrant | undefined {
+    const record = this.#record(profileId, server);
+    return record === undefined ? undefined : decodeGrant(record.secret);
+  }
+  /** A sign-in replaces any pasted token, and a pasted token replaces a sign-in. */
+  saveGrant(profileId: string, server: McpServerSetting, grant: McpOAuthGrant): void {
+    this.set(profileId, server, encodeGrant(grant));
   }
   set(profileId: string, server: McpServerSetting, token: string): void {
     this.#store.save(this.#binding(profileId, server), { type: "api-key", apiKey: token });

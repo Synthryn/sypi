@@ -2,6 +2,7 @@ import type { McpConfig } from "../../config/domains/mcp.ts";
 import type { McpScope, McpServerView, McpSource } from "../../runtime/mcp.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { createStore, type Store } from "../../state/store.ts";
+import { createSignIn, type SignIn } from "./signin.ts";
 
 /** Arguments as typed in one line: separated by spaces, with "double quotes" around one that holds spaces. */
 export function splitArgs(line: string): string[] {
@@ -92,6 +93,10 @@ export interface Mcp {
   readonly cancelRemove: () => void;
   readonly setEnabled: (id: string, enabled: boolean) => Promise<void>;
   readonly test: (id: string) => Promise<void>;
+  /** The OAuth sign-in on screen, if any. */
+  readonly signIn: SignIn;
+  /** Revoke and forget a server's OAuth sign-in. */
+  readonly signOut: (id: string) => Promise<void>;
 }
 
 export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
@@ -117,14 +122,19 @@ export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
     const { form } = state.get();
     if (form !== undefined) patch({ form: { ...form, ...next } });
   };
+  const signIn = createSignIn({ source, config, changed: refresh });
   return {
+    signIn,
     state,
     refresh,
     async open() {
       patch({ open: true });
       await refresh();
     },
-    close: () => patch({ open: false, form: undefined, confirming: undefined }),
+    close() {
+      signIn.dispose();
+      patch({ open: false, form: undefined, confirming: undefined });
+    },
     startAdd: () =>
       patch({
         error: undefined,
@@ -265,5 +275,6 @@ export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
       patch({ testing: undefined, ...(result.ok ? {} : { error: result.reason }) });
       await refresh();
     },
+    signOut: (id) => change(source.signOut(id)),
   };
 }

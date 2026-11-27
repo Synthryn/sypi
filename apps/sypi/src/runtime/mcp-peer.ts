@@ -4,7 +4,21 @@ import type {
   McpSettingsScope,
 } from "../../../../packages/runtime/src/mcp/settings.ts";
 import { failure, type ControlResult } from "./control.ts";
-import type { McpListing, McpServerDraft, McpServerView, McpSource, McpStatus } from "./mcp.ts";
+import type { McpOAuthView } from "../../../../packages/runtime/src/mcp/oauth.ts";
+import type {
+  McpListing,
+  McpOAuthInfo,
+  McpServerDraft,
+  McpServerView,
+  McpSource,
+  McpStatus,
+} from "./mcp.ts";
+
+const oauthInfo = (view: McpOAuthView): McpOAuthInfo => ({
+  state: view.state,
+  ...(view.account === undefined ? {} : { account: view.account }),
+  ...(view.pending === undefined ? {} : { pending: view.pending }),
+});
 
 type Peer = ReturnType<typeof createRemoteProfilePeer>;
 
@@ -32,6 +46,9 @@ const settingOf = (draft: McpServerDraft, previous?: McpServerSetting): McpServe
           url: draft.transport.url,
           ...(previous?.transport.kind === "remote" && previous.transport.allowPrivateAddresses
             ? { allowPrivateAddresses: true }
+            : {}),
+          ...(previous?.transport.kind === "remote" && previous.transport.oauth
+            ? { oauth: previous.transport.oauth }
             : {}),
           ...(previous?.transport.protocolVersion === undefined
             ? {}
@@ -120,6 +137,17 @@ export function peerMcp(peer: Peer, profile: () => string | undefined): McpSourc
       }
       return outcome;
     });
+  const remoteAuth = async (
+    profileId: string,
+    definition: McpServerSetting,
+  ): Promise<Pick<McpServerView, "hasSecret" | "oauth">> => {
+    if (definition.transport.kind !== "remote") return { hasSecret: false };
+    const [stored, oauth] = await Promise.all([
+      peer.getMcpCredentialStatus(profileId, definition.id),
+      peer.getMcpOAuthStatus(profileId, definition.id),
+    ]);
+    return { hasSecret: stored && oauth.state === "none", oauth: oauthInfo(oauth) };
+  };
   return {
     async list(): Promise<McpListing> {
       const profileId = profile();
@@ -134,9 +162,7 @@ export function peerMcp(peer: Peer, profile: () => string | undefined): McpSourc
             const connection = connections.find((entry) => entry.serverId === definition.id);
             const view: McpServerView = {
               ...draftOf(definition, source, definition.enabled),
-              hasSecret:
-                definition.transport.kind === "remote" &&
-                (await peer.getMcpCredentialStatus(profileId, definition.id)),
+              ...(await remoteAuth(profileId, definition)),
               envSet:
                 definition.transport.kind === "stdio"
                   ? await storedEnv(profileId, definition.id, definition.transport.env ?? [])
@@ -189,6 +215,35 @@ export function peerMcp(peer: Peer, profile: () => string | undefined): McpSourc
         return status === "connected"
           ? { ok: true }
           : { ok: false, reason: `the server is ${status ?? "not configured"}` };
+      }),
+    async beginSignIn(id) {
+      const profileId = profile();
+      if (profileId === undefined) return { ok: false, reason: "no profile is open" };
+      try {
+        return { ok: true, signIn: await peer.beginMcpOAuth(profileId, id) };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    finishSignIn: (id, pasted) =>
+      guard(async (profileId) => {
+        await peer.completeMcpOAuth(profileId, id, pasted);
+        return { ok: true };
+      }),
+    async signInStatus(id) {
+      const profileId = profile();
+      if (profileId === undefined) return { state: "none" };
+      return oauthInfo(await peer.getMcpOAuthStatus(profileId, id));
+    },
+    cancelSignIn: (id) =>
+      guard(async (profileId) => {
+        await peer.cancelMcpOAuth(profileId, id);
+        return { ok: true };
+      }),
+    signOut: (id) =>
+      guard(async (profileId) => {
+        await peer.signOutMcpOAuth(profileId, id);
+        return { ok: true };
       }),
   };
 }

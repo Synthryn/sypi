@@ -19,6 +19,10 @@ export function isMcpServerProtocolVersion(value: unknown): value is McpServerPr
 }
 
 export type McpSettingsScope = "global" | "project" | "profile";
+export interface McpOAuthSetting {
+  readonly clientId?: string;
+  readonly scopes?: readonly string[];
+}
 export interface McpServerSetting {
   readonly id: string;
   readonly name: string;
@@ -45,6 +49,11 @@ export interface McpServerSetting {
         readonly url: string;
         /** Explicit consent to connect to private/local HTTPS addresses. */
         readonly allowPrivateAddresses?: boolean;
+        /**
+         * OAuth sign-in preferences. `clientId` is for authorization servers without dynamic
+         * client registration; `scopes` override what the server advertises.
+         */
+        readonly oauth?: McpOAuthSetting;
         readonly protocolVersion?: McpServerProtocolVersion;
       };
 }
@@ -130,6 +139,20 @@ export function envNames(value: unknown): readonly string[] {
     throw new TypeError("duplicate MCP env name");
   return Object.freeze(names);
 }
+function oauthSetting(value: unknown): McpOAuthSetting {
+  const input = object(value);
+  keys(input, ["clientId", "scopes"]);
+  const clientId = input["clientId"] === undefined ? undefined : text(input["clientId"]);
+  const scopes = input["scopes"];
+  if (scopes !== undefined && (!Array.isArray(scopes) || scopes.length > 32))
+    throw new TypeError("invalid MCP OAuth scopes");
+  return Object.freeze({
+    ...(clientId === undefined ? {} : { clientId }),
+    ...(scopes === undefined
+      ? {}
+      : { scopes: Object.freeze(scopes.map((scope: unknown) => text(scope))) }),
+  });
+}
 export function parseMcpServerSetting(value: unknown): McpServerSetting {
   const input = object(value);
   keys(input, ["id", "name", "enabled", "transport", "promptCommands", "discovery"]);
@@ -180,10 +203,11 @@ export function parseMcpServerSetting(value: unknown): McpServerSetting {
       }),
     });
   }
-  keys(transport, ["kind", "url", "protocolVersion", "allowPrivateAddresses"]);
+  keys(transport, ["kind", "url", "protocolVersion", "allowPrivateAddresses", "oauth"]);
   const allowPrivateAddresses = transport["allowPrivateAddresses"];
   if (allowPrivateAddresses !== undefined && typeof allowPrivateAddresses !== "boolean")
     throw new TypeError("MCP allowPrivateAddresses must be boolean");
+  const oauth = transport["oauth"] === undefined ? undefined : oauthSetting(transport["oauth"]);
   if (transport["kind"] !== "remote") throw new TypeError("invalid MCP transport");
   const url = text(transport["url"]);
   const parsed = new URL(url);
@@ -199,6 +223,7 @@ export function parseMcpServerSetting(value: unknown): McpServerSetting {
       kind: "remote",
       url,
       ...(allowPrivateAddresses === undefined ? {} : { allowPrivateAddresses }),
+      ...(oauth === undefined ? {} : { oauth }),
       ...(protocolVersion === undefined ? {} : { protocolVersion }),
     }),
   });
