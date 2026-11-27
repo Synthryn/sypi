@@ -15,12 +15,14 @@ const PROMPT =
   "and decision; merge duplicates; drop what the notes contradict or supersede in favour of the " +
   "newer note. Answer with only the memory text: plain prose or a short list, under 1500 " +
   "characters, no preface, no ids.";
+/** True for the text of a reflection request: the model's exchange about the notes is not the user's turn. */
+export const isReflectionRequest = (text: string): boolean => text.includes(PROMPT);
 const SETUP =
   'No reflection model is configured. Bind the "reflect" role of the memory package to a model ' +
   "under Plugins → Child work in the profile editor (enabling the package binds it to the " +
   "profile's own model when the profile has none).";
 
-interface Proposal {
+export interface Proposal {
   id: string;
   text: string;
   sources: string[];
@@ -164,6 +166,11 @@ export class Reflection {
     const { proposal } = await this.load(occurrenceId);
     if (proposal) await this.store(occurrenceId, { proposal: null });
     return { result: JSON.stringify({ kind: "discarded", existed: proposal !== null }) };
+  }
+
+  /** The summary waiting for approval, for the list panel. */
+  async pending(occurrenceId: string): Promise<Proposal | null> {
+    return (await this.load(occurrenceId)).proposal;
   }
 
   private async load(occurrenceId: string): Promise<{ proposal: Proposal | null }> {

@@ -82,3 +82,27 @@ it("the role asked and how many memories are read are settings", async () => {
   const tool = await host.call("memory.reflect", { topic: "style" });
   expect(tool).toMatchObject({ kind: "refused" });
 });
+
+it("the list panel carries the pending summary until it is approved or discarded", async () => {
+  const host = fakeHost({ reflection: SUMMARY });
+  await seed(host);
+  const pending = () => {
+    const shown = host.effects.filter((effect) => effect.kind === "presentation.publish").at(-1);
+    const root = (
+      shown as unknown as { delivery: { view: { root: { children: { nodeId: string }[] } } } }
+    ).delivery.view.root;
+    return root.children.find((child) => child.nodeId === "pending");
+  };
+  await stored(host);
+  expect(pending()).toBeUndefined();
+  await host.call("memory-reflect", { arguments: { text: "style" } });
+  await stored(host);
+  expect(JSON.stringify(pending())).toContain(SUMMARY);
+  await host.call("memory-reflect-discard", null);
+  await stored(host);
+  expect(pending()).toBeUndefined();
+  await host.call("memory-reflect", { arguments: { text: "style" } });
+  await host.call("memory-reflect-apply", null);
+  await stored(host);
+  expect(pending()).toBeUndefined();
+});

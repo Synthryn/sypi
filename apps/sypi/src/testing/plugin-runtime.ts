@@ -65,6 +65,7 @@ export const memoryRoot = (
   items: readonly Memory[],
   total: number = items.length,
   next?: string,
+  pending?: { id: string; text: string; sources: readonly string[] },
 ): PublicClientNode => ({
   kind: "group",
   nodeId: "memory",
@@ -75,6 +76,23 @@ export const memoryRoot = (
       nodeId: "count",
       text: `Showing ${items.length} of ${total} memories${next === undefined ? "" : " (more)"}.${next === undefined ? "" : `\nNext: ${next}`}`,
     },
+    ...(pending === undefined
+      ? []
+      : [
+          {
+            kind: "group",
+            nodeId: "pending",
+            label: pending.id,
+            children: [
+              { kind: "text", nodeId: "pending-text", text: pending.text },
+              {
+                kind: "text",
+                nodeId: "pending-sources",
+                text: `From: ${pending.sources.join(", ")}`,
+              },
+            ],
+          } satisfies PublicClientNode,
+        ]),
     ...items.map(
       (item, index): PublicClientNode => ({
         kind: "group",
@@ -98,8 +116,8 @@ export const memoryRoot = (
   ],
 });
 
-/** Records a package lists per panel page; the real package fills 31 of the view's 32 children. */
-const PAGE = 31;
+/** Records a package lists per panel page; the real package fills 30 of the view's 32 children. */
+const PAGE = 30;
 
 /**
  * A runtime that holds the goal and memory packages' commands and answers them the way the
@@ -118,12 +136,17 @@ export function fakeRuntime(packages: { goal?: boolean; memory?: boolean }) {
   let memories: Memory[] = [
     { id: "tea", text: "likes green tea", source: "chat", writtenAt: 1000 },
   ];
+  let pending: { id: string; text: string; sources: readonly string[] } | undefined;
   const records = (): ContributionRecord[] => [
     ...(packages.goal === true ? [command("goal", "goal", revision)] : []),
     ...(packages.memory === true
-      ? ["memory-list", "memory-delete", "memory-update"].map((name) =>
-          command("memory", name, revision),
-        )
+      ? [
+          "memory-list",
+          "memory-delete",
+          "memory-update",
+          "memory-reflect-apply",
+          "memory-reflect-discard",
+        ].map((name) => command("memory", name, revision))
       : []),
   ];
   const replacement = (): Replacement => ({
@@ -157,7 +180,7 @@ export function fakeRuntime(packages: { goal?: boolean; memory?: boolean }) {
       view(
         "memory",
         "memory",
-        memoryRoot(page, memories.length, more ? page.at(-1)?.id : undefined),
+        memoryRoot(page, memories.length, more ? page.at(-1)?.id : undefined, pending),
       ),
     );
   };
@@ -179,6 +202,17 @@ export function fakeRuntime(packages: { goal?: boolean; memory?: boolean }) {
         memories = memories.map((item) =>
           item.id === args?.id ? { ...item, text: String(args.text) } : item,
         );
+        break;
+      case "memory/memory-reflect-apply":
+        if (pending !== undefined)
+          memories = [
+            ...memories,
+            { id: pending.id, text: pending.text, source: "reflection", writtenAt: 2000 },
+          ];
+        pending = undefined;
+        break;
+      case "memory/memory-reflect-discard":
+        pending = undefined;
         break;
       default:
         publishMemoryPage(args?.after);
@@ -222,6 +256,9 @@ export function fakeRuntime(packages: { goal?: boolean; memory?: boolean }) {
     },
     setGoal: (text: string, phase: string, step: number) => {
       goal = { text, phase, step };
+    },
+    propose: (summary: { id: string; text: string; sources: readonly string[] }) => {
+      pending = summary;
     },
     setMemories: (items: Memory[]) => {
       memories = items;

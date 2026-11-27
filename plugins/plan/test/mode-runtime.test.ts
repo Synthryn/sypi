@@ -11,7 +11,12 @@ type Action = PluginHostMethodMap["plugin.view.action"]["params"];
 /** The host's state and presentation effects, in memory. */
 class FakeEffects extends Effects {
   readonly state = new Map<string, { revision: string; value: unknown }>();
-  readonly published: { status: string; phase: string; controls: string[] }[] = [];
+  readonly published: {
+    status: string;
+    phase: string;
+    transition: string;
+    controls: string[];
+  }[] = [];
   failReads = false;
   constructor() {
     super({ package: { id: "plan" }, generation: "g" } as unknown as PluginHostInstance, () => {
@@ -39,6 +44,7 @@ class FakeEffects extends Effects {
       };
       this.published.push({
         phase: text("phase").replace("Phase: ", ""),
+        transition: /^Transition: (\d+)$/mu.exec(effect.delivery.view.fallback.text)?.[1] ?? "",
         status: text("status"),
         controls: nodes
           .filter((n) => n.kind === "button" || n.kind === "input")
@@ -120,6 +126,27 @@ it("each command word makes its transition and publishes the panel with the cont
   expect(t.last()?.phase).toBe("approved");
   await t.said("cancel");
   expect(t.last()).toMatchObject({ phase: "off", controls: [] });
+});
+
+it("the panel names each transition once and repeats it for a view that is only refreshed", async () => {
+  const t = app();
+  await t.said("status");
+  expect(t.last()?.transition).toBe("0");
+  await t.said("");
+  await t.mode.submit("occ", scope(), PLAN);
+  await t.press("feedback", { kind: "input", text: "cover logout" });
+  await t.said("status");
+  expect(t.last()?.transition).toBe("2");
+  await t.said("approve");
+  await t.said("approve");
+  expect(t.last()?.transition).toBe("3");
+  await t.said("cancel");
+  await t.said("cancel");
+  expect(t.last()?.transition).toBe("4");
+  // The count survives a restart of the process: it is stored with the mode.
+  const again = app(t.effects);
+  await again.said("");
+  expect(again.last()?.transition).toBe("5");
 });
 
 it("a transition the phase does not allow leaves the mode and says why in the panel", async () => {

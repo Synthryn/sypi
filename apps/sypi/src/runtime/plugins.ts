@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PluginContributionClient } from "../../../../packages/client/src/plugin-client.ts";
 import type {
-  PublicClientNode,
   PublicIdentity,
   PublicParams,
   PublicResult,
@@ -9,7 +8,13 @@ import type {
 } from "../../../../packages/protocol/src/public-session-contract.ts";
 import type { ContributionFeed } from "./extensions-peer.ts";
 import { failure, type ControlResult, type GoalControl, type GoalView } from "./control.ts";
-import type { MemoryItem, MemorySource } from "./memory.ts";
+import type { MemoryItem, MemorySource, PendingReflection } from "./memory.ts";
+import {
+  nextMemoryPage,
+  parseMemoryPanel,
+  parsePendingReflection,
+  textOf,
+} from "./memory-panel.ts";
 import { createOutcomeTracker, type PluginFailure } from "./plugin-outcomes.ts";
 import { bindingOf, type PluginViews } from "./plugin-views.ts";
 
@@ -51,34 +56,6 @@ export function parseGoalPanel(text: string): GoalView | undefined {
   };
 }
 
-const textOf = (node: PublicClientNode): string => (node.kind === "text" ? node.text : "");
-
-/** Reads the memory package's list panel (one labelled group per record) back into items. */
-export function parseMemoryPanel(root: PublicClientNode): MemoryItem[] {
-  if (root.kind !== "group") return [];
-  return root.children.flatMap((group) => {
-    if (group.kind !== "group" || !group.nodeId.startsWith("record-")) return [];
-    const part = (suffix: string): string =>
-      textOf(group.children.find((child) => child.nodeId.endsWith(suffix)) ?? group);
-    let provenance: { writtenAt?: unknown; sessionId?: unknown } = {};
-    try {
-      provenance = JSON.parse(part("-by").replace(/^Written by: /u, "")) as typeof provenance;
-    } catch {
-      // A record without readable provenance is still listed.
-    }
-    const { writtenAt, sessionId } = provenance;
-    return [
-      {
-        id: group.label,
-        text: part("-text"),
-        source: part("-source").replace(/^Source \(package-supplied\): /u, ""),
-        ...(typeof writtenAt === "number" ? { learnedAt: writtenAt } : {}),
-        ...(typeof sessionId === "string" ? { where: sessionId } : {}),
-      },
-    ];
-  });
-}
-
 export interface PluginSurface {
   /**
    * The goal package's command; present whenever the plugin connection is, because the package may
@@ -100,13 +77,6 @@ export interface PluginSurface {
 /** The most panel pages read for one memory list; a package that keeps naming a next page stops here. */
 const MAX_MEMORY_PAGES = 200;
 
-/** The cursor of the page after this one, from the list panel's count line; `undefined` on the last. */
-export function nextMemoryPage(root: PublicClientNode): string | undefined {
-  if (root.kind !== "group") return undefined;
-  const count = root.children.find((child) => child.nodeId === "count");
-  return /\nNext: (.+)$/u.exec(count === undefined ? "" : textOf(count))?.[1];
-}
-
 /**
  * Goal and memory through the packages' own commands and published panels. Every command names
  * the registration and revision it was read at and the configuration revision of the snapshot, so
@@ -121,6 +91,9 @@ export async function openPluginSurface(
   let attachmentId = randomUUID();
   let current: Replacement | undefined;
   let probed = false;
+  /** Counts the sessions opened: it moves when a session's first snapshot lands, never for later changes. */
+  let epoch = 0;
+  let opening = false;
   const listeners = new Set<() => void>();
   const changed = (): void => {
     for (const listener of listeners) listener();
@@ -138,7 +111,10 @@ export async function openPluginSurface(
     const mine = ++generation;
     await unsubscribe?.().catch(() => undefined);
     unsubscribe = undefined;
-    if (!keep) current = undefined;
+    if (!keep) {
+      current = undefined;
+      opening = true;
+    }
     probed = false;
     attachmentId = randomUUID();
     const stop = await port.subscribeContributions(
@@ -146,6 +122,10 @@ export async function openPluginSurface(
       (replacement) => {
         if (mine !== generation) return;
         current = replacement;
+        if (opening) {
+          opening = false;
+          epoch++;
+        }
         changed();
       },
       () => {
@@ -256,7 +236,12 @@ export async function openPluginSurface(
   const memoryPage = async (
     after: string | undefined,
   ): Promise<
-    | { readonly ok: true; readonly items: MemoryItem[]; readonly next: string | undefined }
+    | {
+        readonly ok: true;
+        readonly items: MemoryItem[];
+        readonly next: string | undefined;
+        readonly pending: PendingReflection | undefined;
+      }
     | { readonly ok: false; readonly reason: string }
   > => {
     const before = revisionOf("memory", "memory");
@@ -267,16 +252,23 @@ export async function openPluginSurface(
       : undefined;
     return view === undefined
       ? { ok: false, reason: "the memory package did not answer" }
-      : { ok: true, items: parseMemoryPanel(view.root), next: nextMemoryPage(view.root) };
+      : {
+          ok: true,
+          items: parseMemoryPanel(view.root),
+          next: nextMemoryPage(view.root),
+          pending: parsePendingReflection(view.root),
+        };
   };
   const listMemory: MemorySource["list"] = async () => {
     const items: MemoryItem[] = [];
     let after: string | undefined;
+    let pending: PendingReflection | undefined;
     for (let pages = 0; pages < MAX_MEMORY_PAGES; pages++) {
       const page = await memoryPage(after);
       if (!page.ok) return page;
       items.push(...page.items);
-      if (page.next === undefined) return { ok: true, items };
+      pending ??= page.pending;
+      if (page.next === undefined) return { ok: true, items, ...(pending ? { pending } : {}) };
       if (page.next === after) break;
       after = page.next;
     }
@@ -285,28 +277,40 @@ export async function openPluginSurface(
   /** Runs a change, then reads the list back: the package acknowledges commands, it does not report them. */
   const changeMemory = async (
     run: Promise<ControlResult>,
-    holds: (items: readonly MemoryItem[]) => boolean,
+    holds: (listing: { items: readonly MemoryItem[]; pending?: PendingReflection }) => boolean,
     refusal: string,
   ): Promise<ControlResult> => {
     const result = await run;
     if (!result.ok) return result;
     const listing = await listMemory();
     if (!listing.ok) return listing;
-    return holds(listing.items) ? { ok: true } : { ok: false, reason: refusal };
+    return holds(listing) ? { ok: true } : { ok: false, reason: refusal };
   };
   const memory: MemorySource = {
     list: listMemory,
     update: (id, text) =>
       changeMemory(
         invoke("memory", "memory-update", { id, text }),
-        (items) => items.some((item) => item.id === id && item.text === text),
+        ({ items }) => items.some((item) => item.id === id && item.text === text),
         "the memory package did not change that memory",
       ),
     forget: (id) =>
       changeMemory(
         invoke("memory", "memory-delete", { text: id }),
-        (items) => items.every((item) => item.id !== id),
+        ({ items }) => items.every((item) => item.id !== id),
         "the memory package did not delete that memory",
+      ),
+    approveReflection: () =>
+      changeMemory(
+        invoke("memory", "memory-reflect-apply", null),
+        ({ pending }) => pending === undefined,
+        "the memory package did not save that summary",
+      ),
+    discardReflection: () =>
+      changeMemory(
+        invoke("memory", "memory-reflect-discard", null),
+        ({ pending }) => pending === undefined,
+        "the memory package did not discard that summary",
       ),
   };
 
@@ -344,6 +348,7 @@ export async function openPluginSurface(
   };
   const views: PluginViews = {
     ...contributions,
+    epoch: () => epoch,
     deliveries: () =>
       current === undefined
         ? []

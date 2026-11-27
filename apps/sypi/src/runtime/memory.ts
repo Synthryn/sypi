@@ -12,8 +12,20 @@ export interface MemoryItem {
   readonly where?: string;
 }
 
+/** A consolidated summary the reflection model proposed; nothing is saved until it is approved. */
+export interface PendingReflection {
+  readonly id: string;
+  readonly text: string;
+  /** The ids of the memories it consolidates. */
+  readonly sources: readonly string[];
+}
+
 export type MemoryListing =
-  | { readonly ok: true; readonly items: readonly MemoryItem[] }
+  | {
+      readonly ok: true;
+      readonly items: readonly MemoryItem[];
+      readonly pending?: PendingReflection;
+    }
   | { readonly ok: false; readonly reason: string };
 
 /** What the Memory panel asks of the runtime. */
@@ -22,6 +34,10 @@ export interface MemorySource {
   /** Replace the text of `id`; the provenance stays. */
   update(id: string, text: string): Promise<ControlResult>;
   forget(id: string): Promise<ControlResult>;
+  /** Save the pending reflection as a memory. */
+  approveReflection(): Promise<ControlResult>;
+  /** Drop the pending reflection without saving it. */
+  discardReflection(): Promise<ControlResult>;
 }
 
 const UNAVAILABLE = "this runtime does not expose its memory";
@@ -32,15 +48,21 @@ export function unavailableMemory(): MemorySource {
     list: () => Promise.resolve({ ok: false, reason: UNAVAILABLE }),
     update: () => Promise.resolve({ ok: false, reason: UNAVAILABLE }),
     forget: () => Promise.resolve({ ok: false, reason: UNAVAILABLE }),
+    approveReflection: () => Promise.resolve({ ok: false, reason: UNAVAILABLE }),
+    discardReflection: () => Promise.resolve({ ok: false, reason: UNAVAILABLE }),
   };
 }
 
 /** Memory held in this process, for the scripted fixture and tests. */
-export function inMemoryMemory(initial: readonly MemoryItem[] = []): MemorySource {
+export function inMemoryMemory(
+  initial: readonly MemoryItem[] = [],
+  proposed?: PendingReflection,
+): MemorySource {
   let items = [...initial];
+  let pending = proposed;
   const missing: ControlResult = { ok: false, reason: "that memory no longer exists" };
   return {
-    list: () => Promise.resolve({ ok: true, items }),
+    list: () => Promise.resolve({ ok: true, items, ...(pending ? { pending } : {}) }),
     update(id, text) {
       if (!items.some((item) => item.id === id)) return Promise.resolve(missing);
       items = items.map((item) => (item.id === id ? { ...item, text } : item));
@@ -49,6 +71,16 @@ export function inMemoryMemory(initial: readonly MemoryItem[] = []): MemorySourc
     forget(id) {
       if (!items.some((item) => item.id === id)) return Promise.resolve(missing);
       items = items.filter((item) => item.id !== id);
+      return Promise.resolve({ ok: true });
+    },
+    approveReflection() {
+      if (!pending) return Promise.resolve({ ok: false, reason: "no summary is waiting" });
+      items = [...items, { id: pending.id, text: pending.text, source: "reflection" }];
+      pending = undefined;
+      return Promise.resolve({ ok: true });
+    },
+    discardReflection() {
+      pending = undefined;
       return Promise.resolve({ ok: true });
     },
   };

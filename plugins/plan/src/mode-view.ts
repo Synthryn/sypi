@@ -56,6 +56,8 @@ export const modeViewDeclaration = (actionHandler: {
 
 /** The phase line a client reads back; it is also plain words for anyone else. */
 export const phaseLine = (mode: Mode): string => `Phase: ${mode.phase}`;
+/** The transition counter a client reads back from the fallback text, so it acts once per transition and never on a replay. */
+export const transitionLine = (mode: Mode): string => `Transition: ${mode.transition}`;
 
 function planNodes(mode: Mode): Node[] {
   const { plan } = mode;
@@ -163,7 +165,7 @@ export class ModePanel {
           viewRevision: randomUUID(),
         },
         requiredInteractions: used,
-        fallback: { kind: "text", text: `${phaseLine(mode)}\n${status}` },
+        fallback: { kind: "text", text: `${phaseLine(mode)}\n${transitionLine(mode)}\n${status}` },
         root: root(nodes),
       },
     };

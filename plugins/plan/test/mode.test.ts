@@ -34,7 +34,8 @@ it("walks off → planning → review → approved; cancel leaves, revise sends 
   expect(planning).toMatchObject({ phase: "planning", plan: null });
   expect(review).toMatchObject({ phase: "review", plan });
   expect(approved).toMatchObject({ phase: "approved", plan });
-  expect(cancel()).toBe(OFF);
+  expect(cancel(review)).toMatchObject({ phase: "off", plan: null });
+  expect(cancel(OFF)).toBe(OFF);
   expect(revise(review, "Cover logout")).toMatchObject({
     phase: "planning",
     feedback: "Cover logout",
@@ -169,6 +170,17 @@ it("checks a submitted plan against the limits and trims it", () => {
     },
   ])
     expect(() => parsePlan(bad)).toThrow(ModeError);
+});
+
+it("every real transition counts one more, and a refused or repeated one does not", () => {
+  expect([OFF, planning, review, approved].map((mode) => mode.transition)).toEqual([0, 1, 2, 3]);
+  expect(enter(planning)).toBe(planning);
+  expect(revise(review, "Cover logout").transition).toBe(3);
+  expect(cancel(approved).transition).toBe(4);
+  expect(enter(cancel(approved)).transition).toBe(5);
+  expect(parseMode({ ...review, transition: undefined }).transition).toBe(0);
+  expect(() => parseMode({ ...review, transition: -1 })).toThrow("retained unchanged");
+  expect(() => parseMode({ ...review, transition: "2" })).toThrow("retained unchanged");
 });
 
 it("stored data round-trips and invalid data is refused, not repaired", () => {

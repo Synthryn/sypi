@@ -4,6 +4,7 @@ import { rank, type Ranked } from "./rank.ts";
 import type { Port, Recall } from "./recall.ts";
 import type { Settings } from "./settings.ts";
 import { CHIP_PHASE } from "./declarations.ts";
+import { isReflectionRequest } from "./reflect.ts";
 
 export type Outcome =
   | { readonly status: "unchanged" }
@@ -63,6 +64,8 @@ export class AutoRecall {
   private readonly added = new Map<string, { runId: string; ids: string[]; tokens: number }>();
   /** The chip last shown per session (run and memories), so a tool loop does not republish it. */
   private readonly shown = new Map<string, string>();
+  /** Runs whose request is a reflection: it asks about saved notes and must see no other memories. */
+  private readonly reflecting = new Set<string>();
   constructor(
     private readonly port: Port,
     private readonly recall: Recall,
@@ -74,7 +77,11 @@ export class AutoRecall {
       const { scope } = input;
       if (input.phase === "message.before_request") {
         const last = input.messages.filter((message) => message.role === "user").at(-1);
-        if (last) {
+        if (last && isReflectionRequest(last.text)) {
+          this.reflecting.add(scope.runId);
+          for (const old of [...this.reflecting].slice(0, -MAX_SESSIONS))
+            this.reflecting.delete(old);
+        } else if (last) {
           this.queries.delete(scope.sessionId);
           this.queries.set(scope.sessionId, last.text);
           for (const old of [...this.queries.keys()].slice(0, -MAX_SESSIONS))
@@ -88,6 +95,7 @@ export class AutoRecall {
         input.phase !== "model.before_request" ||
         !query ||
         !snapshot ||
+        this.reflecting.has(scope.runId) ||
         input.instructions.length >= MAX_INSTRUCTIONS
       )
         return UNCHANGED;

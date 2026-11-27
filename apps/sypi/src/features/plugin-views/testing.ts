@@ -24,6 +24,8 @@ export interface FakeViews {
     deliveries?: readonly ViewDelivery[];
     layout?: readonly PluginSlotSelection[];
   }): void;
+  /** A session opened: its snapshot lands, so what `next` publishes is what it already held. */
+  open(next: Parameters<FakeViews["set"]>[0]): void;
   readonly actions: Sent[];
   readonly runs: { packageId: string; name: string; text: string | undefined }[];
 }
@@ -33,20 +35,27 @@ export function fakeViews(): FakeViews {
   let records: readonly ContributionRecord[] = [];
   let deliveries: readonly ViewDelivery[] = [];
   let layout: readonly PluginSlotSelection[] = [];
+  let epoch = 0;
   const listeners = new Set<() => void>();
   const actions: Sent[] = [];
   const runs: FakeViews["runs"] = [];
   const ok: Promise<ControlResult> = Promise.resolve({ ok: true });
+  const set: FakeViews["set"] = (next) => {
+    records = next.records ?? records;
+    deliveries = next.deliveries ?? deliveries;
+    layout = next.layout ?? layout;
+    for (const listener of listeners) listener();
+  };
   return {
     actions,
     runs,
-    set(next) {
-      records = next.records ?? records;
-      deliveries = next.deliveries ?? deliveries;
-      layout = next.layout ?? layout;
-      for (const listener of listeners) listener();
+    set,
+    open(next) {
+      epoch++;
+      set(next);
     },
     views: {
+      epoch: () => epoch,
       records: () => records,
       deliveries: () => deliveries,
       layout: () => layout,

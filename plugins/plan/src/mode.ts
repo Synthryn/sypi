@@ -19,6 +19,8 @@ export interface Mode {
   readonly plan: ModePlan | null;
   /** What the user asked to change when they sent the plan back. */
   readonly feedback: string | null;
+  /** Counts the transitions of this session's mode; a client acts once per new value. */
+  readonly transition: number;
 }
 
 export const OFF: Mode = {
@@ -27,6 +29,7 @@ export const OFF: Mode = {
   objective: null,
   plan: null,
   feedback: null,
+  transition: 0,
 };
 
 /** A transition the current phase does not allow; the message is for the person or the model. */
@@ -94,12 +97,16 @@ export function parseMode(value: unknown): Mode {
   const phase = value["phase"] as Phase;
   if ((phase === "review" || phase === "approved") && plan === null)
     throw new Error("Invalid plan-mode data; retained unchanged");
+  const transition = value["transition"] ?? 0;
+  if (!Number.isSafeInteger(transition) || (transition as number) < 0)
+    throw new Error("Invalid plan-mode data; retained unchanged");
   return {
     schemaVersion: 1,
     phase,
     objective: optional(value["objective"]),
     plan,
     feedback: optional(value["feedback"]),
+    transition: transition as number,
   };
 }
 
@@ -110,7 +117,12 @@ export function enter(mode: Mode, objective?: string): Mode {
   if (active(mode)) return mode;
   const said = objective?.trim() ?? "";
   if (bytes(said) > MAX_TEXT_BYTES) throw new ModeError("Say what to plan in under 2000 bytes");
-  return { ...OFF, phase: "planning", objective: said === "" ? null : said };
+  return {
+    ...OFF,
+    phase: "planning",
+    objective: said === "" ? null : said,
+    transition: mode.transition + 1,
+  };
 }
 
 /** The agent's plan; a second one while the first awaits the decision replaces it. */
@@ -121,11 +133,12 @@ export function submit(mode: Mode, plan: ModePlan): Mode {
     throw new ModeError(
       "The plan is already approved. Carry it out; the user can start a new one.",
     );
-  return { ...mode, phase: "review", plan, feedback: null };
+  return { ...mode, phase: "review", plan, feedback: null, transition: mode.transition + 1 };
 }
 
 export function approve(mode: Mode): Mode {
-  if (mode.phase === "review") return { ...mode, phase: "approved", feedback: null };
+  if (mode.phase === "review")
+    return { ...mode, phase: "approved", feedback: null, transition: mode.transition + 1 };
   throw new ModeError(
     mode.phase === "planning"
       ? "No plan to approve yet: the agent has not submitted one"
@@ -141,11 +154,12 @@ export function revise(mode: Mode, feedback: string): Mode {
   if (mode.phase !== "review") throw new ModeError("There is no submitted plan to revise");
   if (said === "") throw new ModeError("Say what should change");
   if (bytes(said) > MAX_TEXT_BYTES) throw new ModeError("Keep the feedback under 2000 bytes");
-  return { ...mode, phase: "planning", feedback: said };
+  return { ...mode, phase: "planning", feedback: said, transition: mode.transition + 1 };
 }
 
-/** Leaves plan mode and drops the plan, approved or not. */
-export const cancel = (): Mode => OFF;
+/** Leaves plan mode and drops the plan, approved or not; already off stays as it is. */
+export const cancel = (mode: Mode): Mode =>
+  mode.phase === "off" ? mode : { ...OFF, transition: mode.transition + 1 };
 
 /** Tool kinds plan mode refuses: everything that changes the workspace or runs a program. */
 const HELD: readonly PluginHookTool["kind"][] = ["edit", "write", "command"];
@@ -179,7 +193,7 @@ export function instruction(mode: Mode, held?: string): string | undefined {
   const parts: string[] = [];
   if (mode.phase === "planning") {
     parts.push(
-      "Plan mode is on. You may read, search and think. Edits, writes and commands are refused until the user approves a plan. When you understand the task, call the plan submit tool (plan__submit) once with a title, ordered steps (each with the files it touches) and the risks, then stop and wait; do not only describe the plan in prose.",
+      "Plan mode is on. You may read, search and think. Edits, writes and commands are refused until the user approves a plan; MCP and package tools that change anything are not refused, so do not call them either. When you understand the task, call the plan submit tool (plan__submit) once with a title, ordered steps (each with the files it touches) and the risks, then stop and wait; do not only describe the plan in prose.",
     );
     if (mode.objective) parts.push(`What the user wants planned: ${mode.objective}`);
     if (mode.feedback)
@@ -188,7 +202,7 @@ export function instruction(mode: Mode, held?: string): string | undefined {
       );
   } else if (mode.phase === "review" && mode.plan) {
     parts.push(
-      `Plan mode: your plan "${mode.plan.title}" is waiting for the user to approve, revise or cancel it. Do not edit files or run commands. Answer questions briefly; if the user asks for changes, call plan__submit again with the revised plan.`,
+      `Plan mode: your plan "${mode.plan.title}" is waiting for the user to approve, revise or cancel it. Do not edit files, run commands or call MCP and package tools that change anything. Answer questions briefly; if the user asks for changes, call plan__submit again with the revised plan.`,
     );
   } else if (mode.phase === "approved" && mode.plan) {
     parts.push(

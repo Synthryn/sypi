@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, type SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("planMode", "Plugins", "Plan mode", {
@@ -42,22 +42,7 @@ export const planModeSendObjective = boolSetting({
     "Send what follows /plan (for example `/plan fix the login bug`) to the agent as your message.",
   ui: { tab: "Plugins", group: "Plan mode", label: "Send the /plan task" },
 });
-export const planModeSettleMs = intSetting({
-  id: "planMode.settleMs",
-  default: 1500,
-  min: 0,
-  max: 60_000,
-  description:
-    "Milliseconds after opening a session during which its plan mode is only shown, never acted on, so a plan found there is not taken for a new one.",
-  ui: { tab: "Plugins", group: "Plan mode", label: "Quiet time after opening a session" },
-});
-
-export const PLAN_MODE_SETTINGS = [
-  ...labels.list,
-  planModeEnabled,
-  planModeSendObjective,
-  planModeSettleMs,
-] as const;
+export const PLAN_MODE_SETTINGS = [...labels.list, planModeEnabled, planModeSendObjective] as const;
 
 export interface PlanModeConfig {
   readonly chipPlanning: string;
@@ -67,7 +52,6 @@ export interface PlanModeConfig {
   readonly revisedMessage: string;
   readonly enabled: boolean;
   readonly sendObjective: boolean;
-  readonly settleMs: number;
 }
 
 export function planModeConfig(get: <T>(definition: SettingDefinition<T>) => T): PlanModeConfig {
@@ -75,6 +59,5 @@ export function planModeConfig(get: <T>(definition: SettingDefinition<T>) => T):
     ...labels.read(get),
     enabled: get(planModeEnabled),
     sendObjective: get(planModeSendObjective),
-    settleMs: get(planModeSettleMs),
   };
 }

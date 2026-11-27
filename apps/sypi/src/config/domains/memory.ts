@@ -117,6 +117,30 @@ export const memoryCloseLabel = text(
   "Close",
   "Label of the button that closes the panel.",
 );
+export const memoryPendingLabel = text(
+  "pendingLabel",
+  "Proposed summary heading",
+  "Proposed summary",
+  "Heading above a consolidated summary the reflection model proposed and that waits for you.",
+);
+export const memoryPendingSourcesLabel = text(
+  "pendingSourcesLabel",
+  "Proposed summary sources",
+  "from {sources}",
+  "Line naming the memories a proposed summary consolidates; {sources} lists their ids.",
+);
+export const memoryApproveLabel = text(
+  "approveLabel",
+  "Approve button",
+  "Approve",
+  "Label of the button that saves the proposed summary as a memory.",
+);
+export const memoryDiscardLabel = text(
+  "discardLabel",
+  "Discard button",
+  "Discard",
+  "Label of the button that drops the proposed summary without saving it.",
+);
 export const memoryConfirmForget = boolSetting({
   id: "memory.confirmForget",
   default: true,
@@ -164,6 +188,10 @@ export const MEMORY_SETTINGS = [
   memorySaveLabel,
   memoryCancelLabel,
   memoryCloseLabel,
+  memoryPendingLabel,
+  memoryPendingSourcesLabel,
+  memoryApproveLabel,
+  memoryDiscardLabel,
   memoryConfirmForget,
   memoryShowProvenance,
   memoryPreviewLines,
@@ -189,6 +217,10 @@ export interface MemoryConfig {
   readonly saveLabel: string;
   readonly cancelLabel: string;
   readonly closeLabel: string;
+  readonly pendingLabel: string;
+  readonly pendingSourcesLabel: string;
+  readonly approveLabel: string;
+  readonly discardLabel: string;
   readonly confirmForget: boolean;
   readonly showProvenance: boolean;
   readonly previewLines: number;
@@ -215,6 +247,10 @@ export function memoryConfig(get: <T>(definition: SettingDefinition<T>) => T): M
     saveLabel: get(memorySaveLabel),
     cancelLabel: get(memoryCancelLabel),
     closeLabel: get(memoryCloseLabel),
+    pendingLabel: get(memoryPendingLabel),
+    pendingSourcesLabel: get(memoryPendingSourcesLabel),
+    approveLabel: get(memoryApproveLabel),
+    discardLabel: get(memoryDiscardLabel),
     confirmForget: get(memoryConfirmForget),
     showProvenance: get(memoryShowProvenance),
     previewLines: get(memoryPreviewLines),

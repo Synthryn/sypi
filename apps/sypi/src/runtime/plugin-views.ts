@@ -24,6 +24,11 @@ export interface PluginViews {
   deliveries(): readonly ViewDelivery[];
   /** The sidebar and region choices the active profile made. */
   layout(): readonly PluginSlotSelection[];
+  /**
+   * Moves when the snapshot of a newly opened session lands, so everything published before it is
+   * what the session already held; later changes are new.
+   */
+  epoch(): number;
   /** Calls `listener` whenever the registry or a published view changes. */
   subscribe(listener: () => void): () => void;
   /** Sends one control's value to its package; the runtime refuses a stale or used handle. */
@@ -33,6 +38,7 @@ export interface PluginViews {
 }
 
 export const noPluginViews: PluginViews = {
+  epoch: () => 0,
   records: () => [],
   deliveries: () => [],
   layout: () => [],

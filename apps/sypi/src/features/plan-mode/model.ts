@@ -7,18 +7,23 @@ export interface PlanPanel {
   /** The session the panel belongs to, so another session's panel is not taken for this one's. */
   readonly session: string;
   readonly phase: PlanPhase | "off";
+  /** The package's count of this session's transitions; a panel with a higher one is a new transition. */
+  readonly transition: number;
   /** What the person asked to plan with `/plan <task>`, when they said. */
   readonly objective: string | undefined;
 }
 
 const PHASE = /^Phase: (off|planning|review|approved)$/u;
+const TRANSITION = /^Transition: (\d+)$/mu;
 
 /**
- * The newest plan-mode panel the plan package published, read back from its `phase` and
- * `objective` text nodes; `undefined` when the package has published none.
+ * The plan-mode panel the plan package published last, read back from its `phase` and
+ * `objective` text nodes and the transition in its fallback text: the one with the highest transition, the newest among equals;
+ * `undefined` when the package has published none.
  */
 export function readPlanPanel(deliveries: readonly ViewDelivery[]): PlanPanel | undefined {
-  for (const { delivery } of deliveries.toReversed()) {
+  let found: PlanPanel | undefined;
+  for (const { delivery } of deliveries) {
     if (delivery.kind !== "panel") continue;
     const { view } = delivery;
     if (view.scope.pluginId !== "plan" || view.scope.viewId !== "plan-mode") continue;
@@ -29,13 +34,16 @@ export function readPlanPanel(deliveries: readonly ViewDelivery[]): PlanPanel | 
     };
     const phase = PHASE.exec(text("phase") ?? "")?.[1] as PlanPanel["phase"] | undefined;
     if (phase === undefined) continue;
-    return {
-      session: view.target.identity.sessionId,
-      phase,
-      objective: text("objective")?.replace(/^Objective: /u, ""),
-    };
+    const transition = Number(TRANSITION.exec(view.fallback.text)?.[1] ?? 0);
+    if (found === undefined || transition >= found.transition)
+      found = {
+        session: view.target.identity.sessionId,
+        phase,
+        transition,
+        objective: text("objective")?.replace(/^Objective: /u, ""),
+      };
   }
-  return undefined;
+  return found;
 }
 
 /** The status-line text for a phase; empty or `null` hides the chip. */
@@ -51,7 +59,7 @@ export function chipText(phase: PlanPhase | undefined, config: PlanModeConfig): 
 /**
  * The message the agent gets because the person moved plan mode on: the task they gave when it
  * starts, a nudge to begin when they approve, one to revise when they send the plan back. A
- * session with no panel yet has plan mode off.
+ * session with no panel yet has plan mode off. The caller passes only a new transition.
  */
 export function followUp(
   before: PlanPanel | undefined,

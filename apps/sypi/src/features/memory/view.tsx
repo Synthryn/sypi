@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { Dialog, Modal, ModalOverlay, TextArea } from "sytui";
-import type { MemoryItem } from "../../runtime/memory.ts";
+import type { MemoryItem, PendingReflection } from "../../runtime/memory.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../ui.tsx";
@@ -64,6 +64,34 @@ function Row({ memory, item }: { readonly memory: Memory; readonly item: MemoryI
   );
 }
 
+/** A summary the reflection model proposed: shown apart from the saved memories until the person decides. */
+function Pending({
+  memory,
+  pending,
+}: {
+  readonly memory: Memory;
+  readonly pending: PendingReflection;
+}) {
+  const { config, theme } = useEnvironment();
+  const labels = config.memory;
+  const { gap, padCard } = theme.spacing[config.density];
+  return (
+    <div className={`flex flex-col bg-raised ${theme.radius.card} ${padCard}`}>
+      <span className={`text-accent ${theme.typography.strong}`}>{labels.pendingLabel}</span>
+      <p className="text-ink break-words">{pending.text}</p>
+      {pending.sources.length > 0 && (
+        <span className="text-subtle">
+          {labels.pendingSourcesLabel.replace("{sources}", pending.sources.join(", "))}
+        </span>
+      )}
+      <div className={`flex flex-row items-center ${gap} ${theme.typography.chrome}`}>
+        <Button onClick={() => void memory.approveReflection()}>{labels.approveLabel}</Button>
+        <Button onClick={() => void memory.discardReflection()}>{labels.discardLabel}</Button>
+      </div>
+    </div>
+  );
+}
+
 /** The Memory sheet: a search field over what the agent remembers, each memory with provenance, edit and forget. */
 export function MemorySheet({ memory }: { readonly memory: Memory }): ReactElement | null {
   const { config, theme } = useEnvironment();
@@ -113,6 +141,7 @@ export function MemorySheet({ memory }: { readonly memory: Memory }): ReactEleme
           {state.error !== undefined && <span className="px-2 text-danger">{state.error}</span>}
           {note !== "" && <span className="px-2 text-subtle">{note}</span>}
           <div className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${gap} px-2`}>
+            {state.pending !== undefined && <Pending memory={memory} pending={state.pending} />}
             {shown.map((item) => (
               <Row key={item.id} memory={memory} item={item} />
             ))}

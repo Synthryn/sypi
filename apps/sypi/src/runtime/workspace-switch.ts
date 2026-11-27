@@ -111,6 +111,8 @@ export function withWorkspaceSwitch(options: {
   const extensionListeners = new Set<() => void>();
   let unsubscribeExtensions = current.extensions.onChanged?.(() => fireAll(extensionListeners));
   const viewListeners = new Set<() => void>();
+  // Each runtime counts its own sessions, so a move to another runtime is a new session too.
+  let runtimes = 0;
   let unsubscribeViews = current.pluginViews?.subscribe(() => fireAll(viewListeners));
   const attach = (next: RuntimeSession): void => {
     unsubscribe?.();
@@ -118,6 +120,7 @@ export function withWorkspaceSwitch(options: {
     unsubscribeFailures?.();
     unsubscribeExtensions?.();
     current = next;
+    runtimes++;
     mirror(next);
     unsubscribe = next.control.onContextChanged?.(fire);
     unsubscribeFailures = next.control.onPluginFailure?.(fireFailure);
@@ -212,6 +215,7 @@ export function withWorkspaceSwitch(options: {
     mcpContext: follow(() => current.mcpContext ?? unavailableMcpContext()),
     pluginProfile: follow(() => current.pluginProfile ?? unavailablePluginProfile()),
     pluginViews: follow(() => current.pluginViews ?? noPluginViews, {
+      epoch: () => runtimes * 1_000_000 + (current.pluginViews?.epoch() ?? 0),
       subscribe: (listener: () => void) => {
         viewListeners.add(listener);
         return () => void viewListeners.delete(listener);

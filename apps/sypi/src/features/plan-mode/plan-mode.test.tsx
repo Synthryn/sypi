@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import { delivery, fakeViews } from "../plugin-views/testing.ts";
@@ -12,7 +12,6 @@ let mounted: Mounted | undefined;
 afterEach(async () => {
   await mounted?.view.unmount();
   mounted = undefined;
-  vi.useRealTimers();
 });
 
 const text = (nodeId: string, body: string): PublicClientNode => ({
@@ -21,10 +20,13 @@ const text = (nodeId: string, body: string): PublicClientNode => ({
   text: body,
 });
 
+/** The transition a plan reaches `phase` by when it walks off, planning, review, approved. */
+const WALK = ["off", "planning", "review", "approved"];
+
 /** The plan package's plan-mode panel in `phase`, as the package publishes it. */
 function planPanel(
   phase: string,
-  options: { objective?: string; session?: string; revision?: string } = {},
+  options: { objective?: string; session?: string; revision?: string; transition?: number } = {},
 ): ViewDelivery {
   const base = delivery({
     packageId: "plan",
@@ -44,12 +46,14 @@ function planPanel(
   });
   if (base.delivery.kind !== "panel") throw new Error("a panel was expected");
   const { view } = base.delivery;
+  const transition = options.transition ?? WALK.indexOf(phase);
   return {
     ...base,
     delivery: {
       kind: "panel",
       view: {
         ...view,
+        fallback: { kind: "text", text: `Phase: ${phase}\nTransition: ${transition}\nstatus` },
         scope: { ...view.scope, viewId: "plan-mode" },
         target: {
           ...view.target,
@@ -60,13 +64,13 @@ function planPanel(
   };
 }
 
-/** `settings` are the plan-mode ones; the quiet time after opening a session is off unless a test sets it. */
+/** `settings` are the plan-mode ones; `first` is what the session already held when it opened. */
 async function mount(settings: Record<string, unknown> = {}, first?: ViewDelivery) {
   const fake = fakeViews();
   if (first) fake.set({ deliveries: [first] });
   const sent: string[] = [];
   const m = await mountFeature(planModeFeature({ views: fake.views }), ["statusline"], {
-    settings: { planMode: { settleMs: 0, ...settings } },
+    settings: { planMode: settings },
     columns: 120,
     before: ({ actions }) => {
       actions.register({
@@ -84,7 +88,7 @@ async function mount(settings: Record<string, unknown> = {}, first?: ViewDeliver
     fake.set({ deliveries: panels });
     await m.settle();
   };
-  return { ...m, sent, publish };
+  return { ...m, sent, publish, open: (next: Parameters<typeof fake.open>[0]) => fake.open(next) };
 }
 
 describe("the plan-mode chip", () => {
@@ -140,7 +144,7 @@ describe("what the agent is told when the person moves plan mode", () => {
 
   it("revising sends the revise message", async () => {
     const t = await mount({}, planPanel("review"));
-    await t.publish(planPanel("planning"));
+    await t.publish(planPanel("planning", { transition: 3 }));
     expect(t.sent).toEqual(["Revise the plan as I asked, then submit it again."]);
   });
 
@@ -154,45 +158,63 @@ describe("what the agent is told when the person moves plan mode", () => {
     const t = await mount();
     await t.publish(planPanel("planning"));
     await t.publish(planPanel("review"));
-    await t.publish(planPanel("off"));
+    await t.publish(planPanel("off", { transition: 3 }));
     expect(t.sent).toEqual([]);
   });
 
   it("each message is a setting: wording, empty to send nothing, or the whole surface off", async () => {
     const t = await mount({ approvedMessage: "Go.", revisedMessage: "" }, planPanel("review"));
-    await t.publish(planPanel("planning"));
+    await t.publish(planPanel("planning", { transition: 3 }));
     expect(t.sent).toEqual([]);
-    await t.publish(planPanel("review", { revision: "2" }));
-    await t.publish(planPanel("approved"));
+    await t.publish(planPanel("review", { transition: 4 }));
+    await t.publish(planPanel("approved", { transition: 5 }));
     expect(t.sent).toEqual(["Go."]);
 
     t.config.set(configWith({ planMode: { sendObjective: false } }));
-    await t.publish(planPanel("planning", { objective: "fix the login bug", revision: "3" }));
+    await t.publish(planPanel("planning", { objective: "fix the login bug", transition: 6 }));
     expect(t.sent).toEqual(["Go."]);
 
     t.config.set(configWith({ planMode: { enabled: false, approvedMessage: "Go." } }));
-    await t.publish(planPanel("review", { revision: "4" }));
-    await t.publish(planPanel("approved", { revision: "5" }));
+    await t.publish(planPanel("review", { transition: 7 }));
+    await t.publish(planPanel("approved", { transition: 8 }));
     expect(t.sent).toEqual(["Go."]);
   });
 
-  it("a plan found when the screen opens, or when another session is opened, is not a change", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.parse("2026-11-27T12:00:00Z"));
-    const t = await mount({ settleMs: 1000 }, planPanel("approved", { objective: "old task" }));
+  it("a plan a session already held when it was opened is not a change, however late it is shown", async () => {
+    const t = await mount({}, planPanel("approved", { objective: "old task" }));
     expect(t.sent).toEqual([]);
-    // The other session's plan arrives just after it opens: it is shown, not acted on.
+    // Another session is opened: the snapshot it holds lands, then the client shows it.
     t.client.switchSession("s2");
-    await t.publish(
-      planPanel("planning", { session: "s2", objective: "task of the other session" }),
-    );
+    t.open({
+      deliveries: [
+        planPanel("planning", { session: "s2", objective: "task of the other session" }),
+      ],
+    });
+    await t.settle();
     expect(t.sent).toEqual([]);
     expect(t.view.frame()).toContain("Plan mode");
-    // Later changes in it are the person's.
-    vi.setSystemTime(Date.now() + 2000);
+    // The package repeating the same transition (a refreshed panel) is not a new one either.
+    await t.publish(planPanel("planning", { session: "s2", revision: "again" }));
+    expect(t.sent).toEqual([]);
+    // Only what the person does from here on counts.
     await t.publish(planPanel("review", { session: "s2" }));
     await t.publish(planPanel("approved", { session: "s2" }));
     expect(t.sent).toHaveLength(1);
+  });
+
+  it("a session opened with nothing is told its first /plan task", async () => {
+    const t = await mount({}, planPanel("approved", { objective: "old task" }));
+    t.client.switchSession("s2");
+    t.open({ deliveries: [] });
+    await t.settle();
+    await t.publish(planPanel("planning", { session: "s2", objective: "fix the login bug" }));
+    expect(t.sent).toEqual(["fix the login bug"]);
+  });
+
+  it("the sessions of other panels are not acted on", async () => {
+    const t = await mount();
+    await t.publish(planPanel("planning", { session: "other", objective: "not mine" }));
+    expect(t.sent).toEqual([]);
   });
 });
 
@@ -224,5 +246,9 @@ describe("reading the package's panel", () => {
     ).toBe("review");
     expect(readPlanPanel([unrelated, unreadable])).toBeUndefined();
     expect(readPlanPanel([])).toBeUndefined();
+    // The highest transition wins over a later panel that is only a refresh of an older state.
+    expect(
+      readPlanPanel([planPanel("approved"), planPanel("planning", { revision: "late" })])?.phase,
+    ).toBe("approved");
   });
 });

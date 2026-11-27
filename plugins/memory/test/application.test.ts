@@ -246,8 +246,13 @@ it("auto-recall puts the matching memory in the model's request and shows a chip
     const proposed = await app.command("memory-reflect", "style guides");
     expect(app.reflectBodies.join("\n")).toContain("100 column limit");
     expect(app.reflectBodies.join("\n")).not.toContain("5432");
+    // Auto-recall adds nothing to the reflection's own request.
+    expect(app.reflectBodies.join("\n")).not.toContain("Memories recalled");
     expect(proposed).toContain("Proposed summary (not saved)");
-    expect(await app.command("memory-list")).not.toContain('"label":"summary-');
+    // The list panel shows it as pending, not as a saved memory.
+    const pendingList = await app.command("memory-list");
+    expect(pendingList).toContain('"nodeId":"pending"');
+    expect(pendingList).not.toContain('"nodeId":"record-3"');
     // Approving saves it as a memory beside its sources.
     await app.command("memory-reflect-apply");
     const listed = await app.command("memory-list");

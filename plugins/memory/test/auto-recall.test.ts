@@ -122,3 +122,34 @@ it("invalid package settings never fail the request", async () => {
   host.config.value = { autoRecall: "yes" };
   expect(await host.hook(request())).toEqual({ status: "unchanged" });
 });
+
+it("a reflection request is given no recalled memories and does not become the user's query", async () => {
+  const host = fakeHost({ config: { autoRecall: true }, reflection: "Summary." });
+  await seed(host);
+  await host.hook(message("Which port does the database listen on?"));
+  // The reflection's own run (another run of the same session) asks about the saved style notes.
+  await host.call("memory-reflect", { arguments: { text: "style" } });
+  const task = host.children[0] ?? "";
+  const reflection = scope("session", "reflection-run");
+  await host.hook({
+    phase: "message.before_request",
+    scope: reflection,
+    messages: [
+      {
+        id: "r1",
+        role: "user",
+        text: `[Package local:sypi-memory/memory; delegate reflect]\n${task}`,
+      },
+    ],
+  });
+  expect(
+    await host.hook({
+      phase: "model.before_request",
+      scope: reflection,
+      requestId: "r-q1",
+      instructions: [],
+    }),
+  ).toEqual({ status: "unchanged" });
+  // The user's own next request is still ranked against what the user said.
+  expect(await added(host)).toContain("5432");
+});

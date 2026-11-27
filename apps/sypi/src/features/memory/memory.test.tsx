@@ -22,8 +22,13 @@ const seed = () =>
     { id: "m2", text: "Deploys go through the staging cluster", source: "assistant" },
   ]);
 
-async function mount(settings: Record<string, Record<string, unknown>> = {}) {
-  const source = seed();
+const PROPOSED = {
+  id: "summary-style",
+  text: "Prefers tabs and deploys through staging",
+  sources: ["m1", "m2"],
+};
+
+async function mount(settings: Record<string, Record<string, unknown>> = {}, source = seed()) {
   const m = await mountFeature(memoryFeature({ source }), ["palette"], { settings });
   unmount = () => m.view.unmount();
   await m.actions.run(MEMORY_OPEN);
@@ -112,6 +117,8 @@ describe("memory panel", () => {
           list: () => Promise.resolve({ ok: false, reason: "memory is off" }),
           update: () => Promise.resolve({ ok: true }),
           forget: () => Promise.resolve({ ok: true }),
+          approveReflection: () => Promise.resolve({ ok: true }),
+          discardReflection: () => Promise.resolve({ ok: true }),
         },
       }),
       ["palette"],
@@ -120,5 +127,51 @@ describe("memory panel", () => {
     await m.actions.run(MEMORY_OPEN);
     await m.settle();
     expect(m.view.frame()).toContain("memory is off");
+  });
+});
+
+describe("a proposed reflection", () => {
+  const withProposal = () =>
+    mount(
+      {},
+      inMemoryMemory([{ id: "m1", text: "Prefers tabs over spaces", source: "user" }], PROPOSED),
+    );
+
+  it("waits apart from the memories until approved, then is saved as one", async () => {
+    const m = await withProposal();
+    expect(m.view.frame()).toContain("Proposed summary");
+    expect(m.view.frame()).toContain("Prefers tabs and deploys through staging");
+    expect(m.view.frame()).toContain("from m1, m2");
+    expect(m.view.frame()).toContain("1 of 1");
+    await press(m, /^Approve$/u);
+    expect(m.view.frame()).not.toContain("Proposed summary");
+    expect(await m.source.list()).toMatchObject({
+      items: [{ id: "m1" }, { id: "summary-style", text: PROPOSED.text }],
+    });
+    expect(m.view.frame()).toContain("2 of 2");
+  });
+
+  it("is dropped without saving when discarded", async () => {
+    const m = await withProposal();
+    await press(m, /^Discard$/u);
+    expect(m.view.frame()).not.toContain("Proposed summary");
+    expect(await m.source.list()).toMatchObject({ items: [{ id: "m1" }] });
+  });
+
+  it("takes its labels from settings", async () => {
+    const m = await withProposal();
+    m.config.set(
+      configWith({
+        memory: {
+          pendingLabel: "Waiting for you",
+          approveLabel: "Keep it",
+          discardLabel: "Bin it",
+        },
+      }),
+    );
+    await m.settle();
+    expect(m.view.frame()).toContain("Waiting for you");
+    expect(m.view.frame()).toContain("Keep it");
+    expect(m.view.frame()).toContain("Bin it");
   });
 });

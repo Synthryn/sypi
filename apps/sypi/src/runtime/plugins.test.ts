@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { PublicClientNode } from "../../../../packages/protocol/src/public-session-contract.ts";
-import { fakeRuntime, goalPanelText, open, type Memory } from "../testing/plugin-runtime.ts";
-import { parseGoalPanel, parseMemoryPanel } from "./plugins.ts";
+import {
+  IDENTITY,
+  fakeRuntime,
+  goalPanelText,
+  open,
+  type Memory,
+} from "../testing/plugin-runtime.ts";
+import { parseMemoryPanel } from "./memory-panel.ts";
+import { parseGoalPanel } from "./plugins.ts";
 
 describe("goal through the goal package", () => {
   it("has no state and refuses its commands while the package is not installed", async () => {
@@ -68,6 +75,21 @@ describe("goal through the goal package", () => {
   });
 });
 
+describe("opening a session", () => {
+  it("moves the views' epoch when a session's snapshot lands, not for later changes", async () => {
+    const runtime = fakeRuntime({ memory: true });
+    const surface = await open(runtime);
+    const first = surface.views.epoch();
+    runtime.announce();
+    runtime.setMemories([]);
+    expect(surface.views.epoch()).toBe(first);
+    await surface.follow(IDENTITY);
+    expect(surface.views.epoch()).toBe(first + 1);
+    runtime.announce();
+    expect(surface.views.epoch()).toBe(first + 1);
+  });
+});
+
 describe("memory through the memory package", () => {
   it("says so when the package is not installed", async () => {
     const surface = await open(fakeRuntime({}));
@@ -111,7 +133,22 @@ describe("memory through the memory package", () => {
     const { memory } = await open(runtime);
     const listing = await memory.list();
     expect(listing.ok && listing.items.map((item) => item.id)).toEqual(many.map((m) => m.id));
-    expect(runtime.invoked.map((call) => call.arguments)).toEqual([null, { after: "m30" }]);
+    expect(runtime.invoked.map((call) => call.arguments)).toEqual([null, { after: "m29" }]);
+  });
+
+  it("reads the pending reflection and approves or discards it, reading each change back", async () => {
+    const runtime = fakeRuntime({ memory: true });
+    const summary = { id: "summary-tea", text: "likes tea", sources: ["tea", "coffee"] };
+    runtime.propose(summary);
+    const { memory } = await open(runtime);
+    expect(await memory.list()).toMatchObject({ ok: true, pending: summary });
+    expect(await memory.approveReflection()).toEqual({ ok: true });
+    const approved = await memory.list();
+    expect(approved).toMatchObject({ ok: true, items: [{ id: "tea" }, { id: "summary-tea" }] });
+    expect(approved.ok && approved.pending).toBeUndefined();
+    runtime.propose(summary);
+    expect(await memory.discardReflection()).toEqual({ ok: true });
+    expect(await memory.list()).toMatchObject({ items: [{ id: "tea" }, { id: "summary-tea" }] });
   });
 
   it("reports an update the package did not apply", async () => {

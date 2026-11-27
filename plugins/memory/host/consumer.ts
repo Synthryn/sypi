@@ -27,8 +27,8 @@ import {
   type MemorySnapshot,
 } from "./state-model.ts";
 
-/** Records per panel page: the view allows 32 children and the count line takes one. */
-const LIST_PAGE = 31;
+/** Records per panel page: the view allows 32 children; the count line and a pending summary take two. */
+const LIST_PAGE = 30;
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
@@ -245,6 +245,7 @@ export class MemoryConsumer implements Port {
       if (listing.status !== "ok" || listing.value.kind !== "exported")
         throw new Error("Memory listing exceeds host envelope");
       const exported = listing.value.export;
+      const proposal = args?.arguments?.after ? null : await this.reflection.pending(occurrenceId);
       const listed = [...exported.records];
       // Records left for a later page: the store held more, or the envelope forced some out.
       const hasMore = () =>
@@ -258,6 +259,19 @@ export class MemoryConsumer implements Port {
               "count",
               `Showing ${listed.length} of ${snapshot.records.length} memories${hasMore() ? " (more)" : ""}.${hasMore() ? `\nNext: ${listed.at(-1)?.id}` : ""}`,
             ),
+            ...(proposal
+              ? [
+                  {
+                    kind: "group" as const,
+                    nodeId: "pending",
+                    label: proposal.id,
+                    children: [
+                      textNode("pending-text", proposal.text),
+                      textNode("pending-sources", `From: ${proposal.sources.join(", ")}`),
+                    ],
+                  },
+                ]
+              : []),
             ...listed.map((record, index) => ({
               kind: "group" as const,
               nodeId: `record-${index}`,

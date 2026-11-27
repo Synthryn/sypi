@@ -18,7 +18,9 @@ function optionalSchemas(body: ControlObject): ControlObject[] {
   const tools = body["tools"];
   if (!Array.isArray(tools)) throw new Error("Provider request omitted tool catalogue");
   // Package tools are exposed as `<package>__<tool>`; the core tools never contain a double underscore.
-  return tools.map(object).filter((tool) => String(tool["name"]).includes("__"));
+  return tools
+    .map(object)
+    .filter((tool) => typeof tool["name"] === "string" && tool["name"].includes("__"));
 }
 
 function toolIdentities(body: ControlObject): string[] {
@@ -220,16 +222,19 @@ it("one admitted optional composition preserves run ownership", async () => {
       toolIdentities({ tools: schemas }),
     );
     await peer.selectProfile("plain");
-    const removal = await plugins.removePlugin("local:sypi-plan", "plan", "drain", true);
-    expect(removal.status).toBe("removal-incomplete");
-    expect(removal.remaining.length).toBeGreaterThan(0);
-    expect(removal.remaining.every((reason) => reason.startsWith("generation lease "))).toBe(true);
+    // Plan's request hooks bind it to the held run, so a drain waits for that run to finish.
+    const removing = plugins.removePlugin("local:sypi-plan", "plan", "drain", true);
+    const early = await Promise.race([
+      removing.then(() => "settled"),
+      new Promise<string>((wake) => setTimeout(() => wake("waiting"), 300)),
+    ]);
+    expect(early).toBe("waiting");
     release?.();
     expect(await terminal).toMatchObject({ params: { status: "completed" } });
     // The terminal notice precedes the lease release by a scheduling turn; removal is repeatable
     // and completes once the run's generation lease is gone.
     const deadline = Date.now() + 10_000;
-    let settled = await plugins.removePlugin("local:sypi-plan", "plan", "drain", true);
+    let settled = await removing;
     while (settled.status === "removal-incomplete" && Date.now() < deadline) {
       await new Promise((wake) => setTimeout(wake, 25));
       settled = await plugins.removePlugin("local:sypi-plan", "plan", "drain", true);

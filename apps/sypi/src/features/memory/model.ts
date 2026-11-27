@@ -1,11 +1,13 @@
 import type { MemoryConfig } from "../../config/domains/memory.ts";
-import type { MemoryItem, MemorySource } from "../../runtime/memory.ts";
+import type { MemoryItem, MemorySource, PendingReflection } from "../../runtime/memory.ts";
 import { createStore, type Store } from "../../state/store.ts";
 
 export interface MemoryState {
   readonly open: boolean;
   readonly status: "idle" | "loading" | "ready" | "failed";
   readonly items: readonly MemoryItem[];
+  /** A summary the reflection model proposed, waiting for approval. */
+  readonly pending: PendingReflection | undefined;
   /** The runtime's reason when the last list, edit or forget failed. */
   readonly error: string | undefined;
   readonly query: string;
@@ -18,6 +20,7 @@ const CLOSED: MemoryState = {
   open: false,
   status: "idle",
   items: [],
+  pending: undefined,
   error: undefined,
   query: "",
   editing: undefined,
@@ -79,6 +82,8 @@ export interface Memory {
   /** Forgets `id`, after a yes when `confirmForget` is on. */
   readonly forget: (id: string) => Promise<void>;
   readonly cancelForget: () => void;
+  readonly approveReflection: () => Promise<void>;
+  readonly discardReflection: () => Promise<void>;
 }
 
 /** The Memory panel's state over the runtime's memory: every change goes to the runtime, then the list is read again. */
@@ -90,8 +95,8 @@ export function createMemory(source: MemorySource, config: () => MemoryConfig): 
     if (!state.get().open) return;
     patch(
       listing.ok
-        ? { status: "ready", items: listing.items, error: undefined }
-        : { status: "failed", items: [], error: listing.reason },
+        ? { status: "ready", items: listing.items, pending: listing.pending, error: undefined }
+        : { status: "failed", items: [], pending: undefined, error: listing.reason },
     );
   };
   const change = async (done: Promise<{ ok: boolean; reason?: string }>): Promise<void> => {
@@ -130,5 +135,7 @@ export function createMemory(source: MemorySource, config: () => MemoryConfig): 
       await change(source.forget(id));
     },
     cancelForget: () => patch({ confirming: undefined }),
+    approveReflection: () => change(source.approveReflection()),
+    discardReflection: () => change(source.discardReflection()),
   };
 }
