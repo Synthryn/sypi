@@ -58,3 +58,4 @@ Dockerfile.bench
 
 # Private benchmark harness, corpus, and results (never committed)
 benchmarks/
+plugins/*/pnpm-lock.yaml
