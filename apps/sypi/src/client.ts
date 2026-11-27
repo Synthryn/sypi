@@ -1,5 +1,5 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { createElement } from "react";
 import { detectEnvironment, run, type SytuiHandle } from "sytui";
 import { hostname } from "node:os";
@@ -319,7 +319,6 @@ async function main(): Promise<void> {
           keymap: keymap.compiled,
           copyOnSelect: current.environment.copyOnSelect,
           onCommitted: firstCommit,
-          nativeTrustCache: join(home, "cache", "native-digests.json"),
           tailwind: tailwindOptions(
             tailwindThemeCss(applyOverrides(theme, current.theme.overrides)),
           ),
