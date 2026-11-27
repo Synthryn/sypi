@@ -11,6 +11,13 @@
   package origin and id settings: the setup writes into the installed package that declares it.
   The code-intelligence package now reads `SYPI_PLUGIN_SETTINGS`. Plugins need a repin.
 
+### The runtime stops on SIGTERM
+
+- SIGTERM or SIGINT on a runtime with an unanswered approval (or running work) now cancels that work,
+  records the approval as cancelled (it is never replayed), and releases `runtime.sock` within seconds;
+  before, the runtime kept the socket and only `kill -9` freed it. A shutdown that has not finished in
+  15 s exits anyway.
+
 ### Failed plugin calls say why
 
 - A plugin tool call that fails no longer shows as a bare "tool" card or "Operation outcome unknown".

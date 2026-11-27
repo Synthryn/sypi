@@ -600,6 +600,8 @@ interface McpContextOperationOwner {
 export interface PrivateRuntimeApplication {
   readonly socketPath: string;
   readonly credentialPaths: PrivateLocalService["credentialPaths"];
+  /** Cancels every running turn, parks its approvals durably (no replay) and waits for the dispatches. */
+  stopActiveWork(): Promise<void>;
   waitForActiveDispatches(): Promise<void>;
   waitForIdle(): Promise<void>;
   close(): Promise<void>;
@@ -4561,6 +4563,15 @@ export async function startPrivateRuntimeApplication(
     }
     return startedStopping;
   };
+  const stopAllWork = async () => {
+    for (const pending of pendingPluginApprovals.values()) pending.settle(false);
+    await serializeQueue(async () => {
+      pauseAllSessions();
+      for (const active of activeTurns.values()) await stopActiveTurn(active);
+      publishQueue();
+    });
+    while (activeDispatches.size > 0) await Promise.all(activeDispatches);
+  };
   const stopDetachedWork = () => {
     pauseAllSessions();
     void serializeQueue(async () => {
@@ -6417,14 +6428,7 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid quit behavior");
           clearDetachTimer();
           detachSettings.behavior = behavior;
-          if (behavior === "stop") {
-            await serializeQueue(async () => {
-              pauseAllSessions();
-              for (const active of activeTurns.values()) await stopActiveTurn(active);
-              publishQueue();
-            });
-            while (activeDispatches.size > 0) await Promise.all(activeDispatches);
-          }
+          if (behavior === "stop") await stopAllWork();
           return response(call, { status: behavior === "stop" ? "stopped" : "continuing" });
         }
         case "client.network.destinations.list": {
@@ -10626,6 +10630,7 @@ export async function startPrivateRuntimeApplication(
         updateIdle();
       });
     },
+    stopActiveWork: stopAllWork,
     async waitForActiveDispatches(): Promise<void> {
       closing = true;
       cancelMcpConnectionRequests();

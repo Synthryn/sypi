@@ -30,20 +30,8 @@ export async function sshHosts({ run, out, model, log }) {
   const client = await connect(run.state);
   await useFakeModel(client, model.provider);
   await installPlugin(client, "ssh-hosts");
-  // A panel is usable once the plugin answers an action; the first ones can land before it is ready.
-  const act = async (what, pattern, value) => {
-    let last;
-    for (let attempt = 1; attempt <= 12; attempt++) {
-      try {
-        const found = await until(what, () => findAction(client, "ssh", pattern));
-        return await viewAction(client, found, value);
-      } catch (error) {
-        last = error;
-        await sleep(500);
-      }
-    }
-    throw last;
-  };
+  const act = async (what, pattern, value) =>
+    viewAction(client, await until(what, () => findAction(client, "ssh", pattern)), value);
   const press = (pattern) => act(`the ${pattern} button`, pattern, { kind: "press" });
   const type = (nodeId, text) =>
     act(`the ${nodeId} field`, new RegExp(`^${nodeId}$`, "u"), { kind: "input", text });

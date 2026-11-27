@@ -228,6 +228,13 @@ export async function pluginCommand({ plugins, profileId }, name, text) {
     submissionId: `qualify-${++submissions}`,
     arguments: text === undefined ? null : { text },
   });
+  // The command presents a new view revision; acting on an older one would press a handle it supersedes.
+  const seen = new Set(snapshot.viewBindings.map((binding) => binding.scope.viewRevision));
+  await until(`/${name} to present its view`, async () =>
+    (await plugins.contributionSnapshot("qualify")).viewBindings.some(
+      (binding) => !seen.has(binding.scope.viewRevision),
+    ),
+  );
   return admitted.operationId;
 }
 

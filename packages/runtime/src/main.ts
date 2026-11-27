@@ -372,14 +372,21 @@ export async function loadPrivateFixtureProvider(
   return provider as unknown as PrivateRuntimeProvider;
 }
 
+/** A signalled runtime that has not released its socket by then exits anyway; the lease dies with it. */
+const SHUTDOWN_GRACE_MS = 15_000;
+
 /** Runs the separate headless runtime until shutdown, retaining ownership until work settles. */
 export async function runPrivateHeadlessRuntime(
   options: PrivateRuntimeApplicationOptions,
 ): Promise<void> {
   const runtime = await startPrivateRuntimeApplication(options);
+  let signalled = false;
   let stop!: () => void;
   const stopped = new Promise<void>((resolveStop) => {
-    stop = resolveStop;
+    stop = () => {
+      signalled = true;
+      resolveStop();
+    };
   });
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
@@ -397,6 +404,11 @@ export async function runPrivateHeadlessRuntime(
     );
     // A terminal can disappear without sending a quit request.
     await Promise.race([stopped, runtime.waitForIdle()]);
+    if (signalled) {
+      // Unanswered approvals and running work are cancelled durably, never replayed.
+      setTimeout(() => process.exit(1), SHUTDOWN_GRACE_MS).unref();
+      await runtime.stopActiveWork();
+    }
     process.stdout.write("Waiting for admitted work to settle before shutdown.\n");
     await runtime.waitForActiveDispatches();
   } finally {
