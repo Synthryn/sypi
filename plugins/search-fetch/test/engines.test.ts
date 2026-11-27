@@ -35,7 +35,7 @@ const tokens = { tavily: "tvly-secret", exa: "exa-secret" };
 const consumer = (
   config: Configuration,
   caps: Record<string, number> = { searxng: 49152, ddg: 49152, pages: 49152 },
-  t = tokens,
+  t: Record<string, string> = tokens,
 ) => new WebConsumer("i", hostOver({ tokens: t, caps }), config);
 const search = (c: WebConsumer, args: Record<string, unknown>) =>
   c.invoke("o", "web.search", { query: "rust", ...args } as never) as Promise<

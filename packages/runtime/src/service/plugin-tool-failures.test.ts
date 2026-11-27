@@ -70,7 +70,7 @@ const heardByModel = (requests: readonly ControlObject[]): unknown => {
     Array.isArray(message["content"]) ? (message["content"] as ControlObject[]) : [],
   );
   const result = blocks.find((block) => block["tool_use_id"] === "plugin-call");
-  return result === undefined ? undefined : JSON.parse(String(result["content"]));
+  return result === undefined ? undefined : JSON.parse(result["content"] as string);
 };
 
 it.each([
@@ -145,7 +145,7 @@ it.each([
         selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
         maxOutputTokens: 32,
         fetcher: async (_url, init) => {
-          const body = JSON.parse(String(init?.body)) as ControlObject;
+          const body = JSON.parse(init?.body as string) as ControlObject;
           requests.push(body);
           const tools = body["tools"] as ControlObject[];
           const selected = tools.find((tool) => JSON.stringify(tool).includes("schema-sentinel"));

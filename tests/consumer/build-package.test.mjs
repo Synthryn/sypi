@@ -930,7 +930,9 @@ void test("private package installs its commands and launches the client", async
       sypi: join(packageRoot, "dist/apps/sypi/src/main.js"),
       "sypi-runtime": join(packageRoot, "dist/packages/runtime/src/main.js"),
     };
-    for (const [name, targetPath] of Object.entries(commandPaths)) {
+    const commands = Object.entries(commandPaths);
+    assert.ok(commands.length > 0);
+    for (const [name, targetPath] of commands) {
       const commandPath = join(binDirectory, name);
       assert.equal(realpathSync(commandPath), realpathSync(targetPath));
       assert.equal(readFileSync(targetPath, "utf8").split(/\r?\n/u, 1)[0], "#!/usr/bin/env node");

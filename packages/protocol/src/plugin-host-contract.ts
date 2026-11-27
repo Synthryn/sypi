@@ -1220,13 +1220,13 @@ function invalid(): never {
 }
 export type PluginHostDecodeContext = {
   readonly direction: "plugin-to-host" | "host-to-plugin";
-  readonly responseMethod?: PluginHostMethod;
-  readonly limits?: PluginHostLimits;
-  readonly protocol?: PluginHostProtocol;
-  readonly features?: readonly PluginHostFeature[];
-  readonly contributionMode?: ContributionMode;
-  readonly responseParams?: PluginHostMethodMap[PluginHostMethod]["params"];
-  readonly responseId?: PluginHostId;
+  readonly responseMethod?: PluginHostMethod | undefined;
+  readonly limits?: PluginHostLimits | undefined;
+  readonly protocol?: PluginHostProtocol | undefined;
+  readonly features?: readonly PluginHostFeature[] | undefined;
+  readonly contributionMode?: ContributionMode | undefined;
+  readonly responseParams?: PluginHostMethodMap[PluginHostMethod]["params"] | undefined;
+  readonly responseId?: PluginHostId | undefined;
 };
 function validate(value: unknown, context: PluginHostDecodeContext): PluginHostEnvelope {
   const limits = context.limits ?? PLUGIN_HOST_BOOTSTRAP_LIMITS;

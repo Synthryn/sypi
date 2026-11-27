@@ -1,6 +1,9 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": {
+    "lib": ["ES2024"],
+    "erasableSyntaxOnly": false,
+    "noPropertyAccessFromIndexSignature": false,
     "paths": { "sypi/sdk/*": ["../packages/plugin-sdk/src/*.ts"] }
   },
   "include": ["*/src/**/*.ts", "*/host/**/*.ts", "*/test/**/*.ts"]

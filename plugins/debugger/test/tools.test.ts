@@ -66,7 +66,7 @@ it("setting, replacing and clearing breakpoints edits one list", async () => {
     );
   await set(2);
   await set(8, "i > 0");
-  expect((await set(2, "b === 2")).rows.map((r) => r[1] + r[2])).toEqual([
+  expect((await set(2, "b === 2")).rows.map((r) => (r[1] ?? "") + (r[2] ?? ""))).toEqual([
     "8if i > 0",
     "2if b === 2",
   ]);
@@ -125,7 +125,9 @@ it("hideInternalFrames decides whether Node.js internals appear in the stack tab
     return out;
   };
   const hidden = await stackAt2(true);
-  expect(hidden.rows.map((row) => row[2]).every((place) => !place?.startsWith("node:"))).toBe(true);
+  const places = hidden.rows.map((row) => row[2]);
+  expect(places.length).toBeGreaterThan(0);
+  expect(places.every((place) => !place?.startsWith("node:"))).toBe(true);
   expect(hidden.summary).toContain("Node.js internal frames hidden");
   const all = await stackAt2(false);
   expect(all.rows.some((row) => row[2]?.startsWith("node:"))).toBe(true);

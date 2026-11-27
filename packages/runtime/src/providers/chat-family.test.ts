@@ -204,18 +204,24 @@ describe("chat provider registry", () => {
     expect(new Set(CHAT_PROVIDERS.map((provider) => provider.label)).size).toBe(
       EXPECTED_IDS.length,
     );
+    expect(CHAT_PROVIDERS.length).toBeGreaterThan(0);
     expect(CHAT_PROVIDERS.every((provider) => provider.status === "offline-tested")).toBe(true);
     expect(chatProvider("xai")?.endpoint).toBe("https://api.x.ai/v1/chat/completions");
     expect(chatProvider("nope")).toBeUndefined();
   });
 
   it("names a credential variable for every keyed provider and none for keyless ones", () => {
-    for (const provider of CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required"))
+    const keyed = CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required");
+    expect(keyed.length).toBeGreaterThan(0);
+    for (const provider of keyed) {
+      expect(provider.auth.envKeys.length).toBeGreaterThan(0);
       expect(
         provider.auth.envKeys.every((name) => /^[A-Z][A-Z0-9_]*_(KEY|TOKEN)$/u.test(name)),
       ).toBe(true);
-    for (const provider of CHAT_PROVIDERS.filter((entry) => entry.auth.key === "none"))
-      expect(provider.auth.envKeys).toEqual([]);
+    }
+    const keyless = CHAT_PROVIDERS.filter((entry) => entry.auth.key === "none");
+    expect(keyless.length).toBeGreaterThan(0);
+    for (const provider of keyless) expect(provider.auth.envKeys).toEqual([]);
     expect(CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required")).toHaveLength(34);
   });
 });
@@ -357,7 +363,9 @@ const WITHOUT_REASONING = STREAMED.filter(
 
 describe.each(WITH_REASONING)("$id reasoning field", (descriptor) => {
   it("reassembles every field the host may stream reasoning in", async () => {
-    for (const field of reasoningFieldsFor(serviceOf(descriptor))) {
+    const fields = reasoningFieldsFor(serviceOf(descriptor));
+    expect(fields.length).toBeGreaterThan(0);
+    for (const field of fields) {
       const { fetcher } = recorder(() => streamFor(descriptor, field));
       const result = await requestChatCompletions(requestOf(descriptor), fetcher);
       expect(result).toMatchObject({ status: "completed", reasoningContent: "Thinking." });

@@ -1,6 +1,11 @@
 import { expect, it } from "vitest";
 import type { PluginHookTool, PluginTransformInput } from "sypi/sdk/hooks";
-import type { PluginHostInstance, PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import type {
+  PluginHostInstance,
+  PluginHostJson,
+  PluginHostMethodMap,
+  PluginHostScope,
+} from "sypi/sdk/host";
 import { PlanMode, type Outcome } from "../src/mode-runtime.ts";
 import { Effects, ModeStore } from "../src/mode-store.ts";
 import { ModePanel } from "../src/mode-view.ts";
@@ -10,7 +15,7 @@ type Action = PluginHostMethodMap["plugin.view.action"]["params"];
 
 /** The host's state and presentation effects, in memory. */
 class FakeEffects extends Effects {
-  readonly state = new Map<string, { revision: string; value: unknown }>();
+  readonly state = new Map<string, { revision: string; value: PluginHostJson }>();
   readonly published: {
     status: string;
     phase: string;
@@ -23,7 +28,7 @@ class FakeEffects extends Effects {
       throw new Error("no host");
     });
   }
-  override async run(_occurrenceId: string, effect: EffectSpec): Promise<unknown> {
+  override async run(_occurrenceId: string, effect: EffectSpec): Promise<PluginHostJson> {
     if (effect.kind === "state.read") {
       if (this.failReads) throw new Error("state.read: refused");
       return this.state.get(effect.key) ?? { revision: null, value: null };

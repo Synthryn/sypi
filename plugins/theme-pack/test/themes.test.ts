@@ -49,6 +49,7 @@ describe("theme pack", () => {
         for (const text of [c.ink, c.subtle, c.success, c.warning, c.danger, c.info])
           expect(contrast(flatten(text, ground), ground)).toBeGreaterThanOrEqual(AA);
       expect(contrast(c.onAccent, c.accent)).toBeGreaterThanOrEqual(AA);
+      expect(CHOICES.length).toBeGreaterThan(0);
       for (const [, tone] of CHOICES) {
         const [fill, ink] = [/bg-([\w-]+)/u, /text-([\w-]+)/u].map((p) =>
           role(p.exec(tone)?.[1] ?? ""),

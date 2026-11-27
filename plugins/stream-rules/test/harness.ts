@@ -71,7 +71,7 @@ export type Script = (raw: string, body: Body) => Response;
 
 export interface Options {
   /** Package settings for stream-rules; `undefined` leaves the defaults. */
-  readonly settings?: Record<string, unknown>;
+  readonly settings?: ControlObject;
   readonly parent: Script;
 }
 

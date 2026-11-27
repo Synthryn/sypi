@@ -833,7 +833,7 @@ it.each([
         (item) => item["kind"] === "tool",
       );
       expect(entry).toMatchObject({ tool: "route.inspect", status: "completed", input: "{}" });
-      expect(JSON.parse(String(entry?.["content"]))).toEqual({ marker: "executed" });
+      expect(JSON.parse(entry?.["content"] as string)).toEqual({ marker: "executed" });
     } finally {
       detach();
       calls.mockRestore();

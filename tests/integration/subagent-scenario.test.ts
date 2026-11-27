@@ -83,6 +83,7 @@ it("the scripted provider spawns three children through the subagents package an
         .map((child) => child["roleLabel"])
         .toSorted((a, b) => String(a).localeCompare(String(b))),
     ).toEqual(["Reviewer", "Scout", "Tester"]);
+    expect(children).toHaveLength(3);
     expect(children.every((child) => child["outcome"] === "completed")).toBe(true);
     // Every child's answer reached the parent's last request, which is what the tray and handoffs show.
     const last = bodies.at(-1) ?? "";
@@ -149,6 +150,7 @@ it("approving the subagents package gives a fresh profile default roles on its o
         .filter((role) => role.contributionId === "delegate-tool")
         .map((role) => role.roleId),
     ).toEqual(["general", "reviewer"]);
+    expect(work.roles.length).toBeGreaterThan(0);
     expect(work.roles.every((role) => role.modelReference === provider.modelReference)).toBe(true);
   } finally {
     await client.close();

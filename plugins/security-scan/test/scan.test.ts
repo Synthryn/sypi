@@ -64,7 +64,9 @@ describe("risky code", () => {
   });
 
   it("gives every finding a fix and a snippet at its line", () => {
-    for (const f of scan().report.findings) {
+    const { findings } = scan().report;
+    expect(findings.length).toBeGreaterThan(0);
+    for (const f of findings) {
       expect(f.fix.length).toBeGreaterThan(20);
       expect(f.fix.length).toBeLessThanOrEqual(128);
       expect(f.snippet.length).toBeGreaterThan(0);

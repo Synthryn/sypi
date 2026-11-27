@@ -56,7 +56,7 @@ interface Context {
   viewRevision: string;
   status: string;
   preview: string;
-  pending?: { folder: string; plan: InstallPlan; elsewhere: boolean };
+  pending?: { folder: string; plan: InstallPlan; elsewhere: boolean } | undefined;
 }
 
 /** One line per theme: what the install will do with it. */

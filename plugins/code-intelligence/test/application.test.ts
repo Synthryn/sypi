@@ -321,7 +321,7 @@ it("installed language tools require separate consent, propose managed edits, an
       file: "main.ts",
       position: text.indexOf("answer"),
       name: "renamed",
-    })) as { summary: string; text: string; edits: Edit[] };
+    })) as unknown as { summary: string; text: string; edits: Edit[] };
     const edits = renamed.edits;
     expect(renamed.summary).toBe("Rename answer → renamed: 3 edits in 1 file");
     expect(renamed.text).toContain("-export const answer: number = 42;");
@@ -347,7 +347,7 @@ it("installed language tools require separate consent, propose managed edits, an
         end: text.indexOf("answer +") + "answer + 1".length,
         refactor: refactorName,
         action: actionName,
-      })) as { text: string; edits: Edit[] }
+      })) as unknown as { text: string; edits: Edit[] }
     ).edits;
     expect(Array.isArray(proposals)).toBe(true);
     expect(proposals.length).toBeGreaterThan(0);

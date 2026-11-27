@@ -244,9 +244,9 @@ describe("native provider accounts", () => {
     expect(live.seen[0]?.url).not.toContain(KEY);
     const down = setup(unavailable);
     const record = down.accounts.saveCredential(account("generate-content"), KEY);
-    expect(
-      (await down.accounts.models(record.id)).every((model) => model.source === "built-in"),
-    ).toBe(true);
+    const models = await down.accounts.models(record.id);
+    expect(models.length).toBeGreaterThan(0);
+    expect(models.every((model) => model.source === "built-in")).toBe(true);
   });
 
   it("lists Anthropic API models with x-api-key, not a bearer token", async () => {

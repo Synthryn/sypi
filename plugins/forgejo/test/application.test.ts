@@ -35,7 +35,7 @@ const revisionOf = (list: Record<string, unknown>, id: string) =>
 const API = "/api/v1/repos/acme/app";
 const TOKEN = "forgejo-token-0123456789";
 
-const sse = (events: readonly { type: string }[]) =>
+const sse = (events: readonly { type: string; [key: string]: unknown }[]) =>
   new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), {
     headers: { "content-type": "text/event-stream" },
   });

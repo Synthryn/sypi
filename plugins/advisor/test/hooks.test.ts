@@ -76,7 +76,8 @@ it("holds the first risky call until the advisor was consulted, then explains on
   });
   const next = await f.model(["base"]);
   expect(next).toMatchObject({ status: "replaced" });
-  const instructions = (next as { value: { instructions: string[] } }).value.instructions;
+  const instructions = (next as { status: "replaced"; value: { instructions: readonly string[] } })
+    .value.instructions;
   expect(instructions[0]).toBe("base");
   expect(instructions[1]).toContain("src/auth/login.ts");
   expect(instructions[1]).toContain("advisor.consult");

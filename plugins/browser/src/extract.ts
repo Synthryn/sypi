@@ -1,18 +1,35 @@
+/** The part of the page's DOM this file reads; it runs in the page, so the Node-hosted build declares it here. */
+interface PageNode {
+  readonly nodeType: number;
+  readonly textContent: string | null;
+  readonly childNodes: ArrayLike<PageNode>;
+}
+interface PageElement extends PageNode {
+  readonly tagName: string;
+  readonly hidden: boolean;
+  readonly href: string;
+  readonly children: ArrayLike<PageElement>;
+  getAttribute(name: string): string | null;
+}
+declare const document: { readonly title: string; readonly body: PageElement };
+declare const location: { readonly href: string };
+declare function getComputedStyle(element: PageElement): { readonly display: string };
+
 /** Runs inside the page: the readable text as Markdown plus up to 50 links. Must stay self-contained. */
 export function extractPage(limit: number): string {
   const skipped = ["script", "style", "noscript", "template", "svg", "head", "iframe"];
   const links: { text: string; url: string }[] = [];
   const seen = new Set<string>();
-  const children = (node: Node, depth: number): string =>
+  const children = (node: PageNode, depth: number): string =>
     Array.from(node.childNodes, (child) => render(child, depth)).join("");
-  const render = (node: Node, depth: number): string => {
+  const render = (node: PageNode, depth: number): string => {
     if (node.nodeType === 3) return (node.textContent ?? "").replace(/\s+/gu, " ");
     if (node.nodeType !== 1) return "";
-    const element = node as Element;
+    const element = node as PageElement;
     const tag = element.tagName.toLowerCase();
     if (
       skipped.includes(tag) ||
-      (element as HTMLElement).hidden === true ||
+      element.hidden ||
       element.getAttribute("aria-hidden") === "true" ||
       getComputedStyle(element).display === "none"
     )
@@ -66,7 +83,7 @@ export function extractPage(limit: number): string {
         return element.getAttribute("alt") ?? "";
       case "a": {
         const text = inner();
-        const url = (element as HTMLAnchorElement).href;
+        const url = element.href;
         if (!/^https?:/u.test(url) || text === "") return text;
         if (!seen.has(url) && links.length < 50) {
           seen.add(url);

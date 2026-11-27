@@ -54,6 +54,7 @@ describe("theme token derivation", () => {
   it.each(catalog.themes.map((theme) => [theme.id, theme] as const))(
     "%s: every approval dock button's text reaches WCAG AA on its own fill",
     (_id, theme) => {
+      expect(CHOICES.length).toBeGreaterThan(0);
       for (const [, tone] of CHOICES) {
         const [fill, ink] = [/bg-([\w-]+)/u, /text-([\w-]+)/u].map((pattern) =>
           role(pattern.exec(tone)?.[1] ?? ""),

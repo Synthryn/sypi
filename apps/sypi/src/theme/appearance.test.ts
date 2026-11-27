@@ -15,8 +15,11 @@ describe("ASCII mode", () => {
 
   it("leaves no non-ASCII character in any theme icon or drawn string", () => {
     const config = testConfig({ appearance: { ascii: true } });
+    expect(themes.length).toBeGreaterThan(0);
     for (const theme of themes) {
-      for (const glyph of Object.values(asciiTheme(theme, config.appearance).icons)) {
+      const glyphs = Object.values(asciiTheme(theme, config.appearance).icons);
+      expect(glyphs.length).toBeGreaterThan(0);
+      for (const glyph of glyphs) {
         expect(glyph).toMatch(/^\p{ASCII}+$/u);
       }
     }
@@ -39,6 +42,7 @@ describe("ASCII mode", () => {
 
 describe("high contrast", () => {
   it("lifts every text role to the ratio over every surface in every built-in theme", () => {
+    expect(themes.length).toBeGreaterThan(0);
     for (const theme of themes) {
       const lifted = highContrastTheme(theme, 7);
       const { canvas, surface, raised } = lifted.colors;

@@ -17,7 +17,7 @@ import { startPrivateRuntimeApplication } from "./application.ts";
 function toolCallingModel(toolDescription: string): typeof fetch {
   let requests = 0;
   return async (_url, init) => {
-    const body = JSON.parse(String(init?.body)) as {
+    const body = JSON.parse(init?.body as string) as {
       tools: { name: string; description: string }[];
     };
     const tool = body.tools.find((item) => item.description === toolDescription);

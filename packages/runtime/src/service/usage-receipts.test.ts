@@ -421,6 +421,7 @@ it("trusted usage readback binds all native request receipts without replay", as
       expect(readFileSync(join(workspaceDirectory, "allowed/note.txt"), "utf8")).toBe(replacement);
       const live = await peer.getSessionUsage(profileId, submissionId);
       // The read-back receipt carries the finish time; the live usage notice does not.
+      expect(live.calls.length).toBeGreaterThan(0);
       expect(live.calls.every((entry) => typeof entry.call["finishedAtMs"] === "number")).toBe(
         true,
       );

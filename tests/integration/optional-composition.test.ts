@@ -190,6 +190,7 @@ it(
         "memory",
         "subagents",
       ]);
+      expect(rest.packages).toHaveLength(3);
       expect(rest.packages.every(({ state }) => state === "active")).toBe(true);
       // Only the removed family's commands disappear; unrelated families keep working.
       expect(await commandNames()).toEqual(

@@ -17,9 +17,12 @@ const request = (instructions: string[] = []) => ({
 const published = (host: FakeHost) =>
   host.effects.filter((effect) => effect.kind === "presentation.publish");
 const added = async (host: FakeHost) =>
-  ((await host.hook(request())) as { value: { instructions: string[] } }).value.instructions.join(
-    "\n",
-  );
+  (
+    (await host.hook(request())) as {
+      status: "replaced";
+      value: { instructions: readonly string[] };
+    }
+  ).value.instructions.join("\n");
 
 it("is off until the setting is on, then adds the best matches to the request", async () => {
   const host = fakeHost();
@@ -30,7 +33,9 @@ it("is off until the setting is on, then adds the best matches to the request", 
   host.config.value = { autoRecall: true };
   const outcome = await host.hook(request(["Be brief."]));
   expect(outcome).toMatchObject({ status: "replaced" });
-  const instructions = (outcome as { value: { instructions: string[] } }).value.instructions;
+  const instructions = (
+    outcome as { status: "replaced"; value: { instructions: readonly string[] } }
+  ).value.instructions;
   expect(instructions[0]).toBe("Be brief.");
   expect(instructions).toHaveLength(2);
   expect(instructions[1]).toContain("[db-port]");

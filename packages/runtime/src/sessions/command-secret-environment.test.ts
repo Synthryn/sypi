@@ -141,7 +141,9 @@ it("stored MCP environment values reach only the spawn", async () => {
     assert.equal(surface.includes("rotated-value"), false);
   } finally {
     await journal.close();
-    for (const file of filesUnder(temporary).filter((path) => !path.startsWith(workspace))) {
+    const outside = filesUnder(temporary).filter((path) => !path.startsWith(workspace));
+    assert.ok(outside.length > 0);
+    for (const file of outside) {
       assert.equal(readFileSync(file).includes(secret), false, `${file} leaked the secret`);
     }
     rmSync(temporary, { recursive: true, force: true });

@@ -145,7 +145,11 @@ export class Engine {
   private refuse(live: Live, operationId: string, stop: Why): Outcome {
     live.stopped.set(operationId, stop);
     live.state.stopped = stop.why;
-    return { status: "refused", reason: "policy", message: [...stop.shown].slice(0, 400).join("") };
+    return {
+      status: "refused",
+      reason: "policy",
+      message: Array.from(stop.shown).slice(0, 400).join(""),
+    };
   }
 
   private messages(

@@ -43,7 +43,10 @@ import {
   type PrivateLocalConnection,
 } from "../../../packages/client/src/local-connection.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/src/rpc-envelope.ts";
-import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
+import type {
+  ControlObject,
+  ControlValue,
+} from "../../../packages/protocol/src/session-contract.ts";
 import type { PublicResult } from "../../../packages/protocol/src/public-session-contract.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
@@ -353,7 +356,7 @@ async function fixture(
         submissionId: `command-${++serial}`,
         profileId: scope.profileId,
         expectedConfigRevision: scope.configRevision,
-        arguments: preferences === undefined ? {} : { preferences },
+        arguments: preferences === undefined ? {} : { preferences: preferences as ControlValue },
       });
       return calls.mock.results.at(-1)?.value;
     };

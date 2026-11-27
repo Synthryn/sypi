@@ -30,7 +30,7 @@ export function diffLines(before: string, after: string): string {
       rows.push(`-${a[i++]}`);
     else rows.push(`+${b[j++]}`);
   }
-  const keep = rows.map((row, index) =>
+  const keep = rows.map((_row, index) =>
     rows.slice(Math.max(0, index - CONTEXT), index + CONTEXT + 1).some((near) => near[0] !== " "),
   );
   const out: string[] = [];

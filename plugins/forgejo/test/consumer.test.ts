@@ -93,6 +93,7 @@ describe("read tools", () => {
       ["GET", READ.destinationId],
       ["GET", READ.destinationId],
     ]);
+    expect(h.sent.length).toBeGreaterThan(0);
     expect(h.sent.every((s) => s.body === "")).toBe(true);
   });
 

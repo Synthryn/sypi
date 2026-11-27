@@ -199,7 +199,7 @@ it("installed notifications consent to a host destination, dedup real approval p
       blocked,
       terminal.then((value) => {
         throw new Error(
-          `Command ended before approval; calls=${calls}; status=${String(value.params["status"])}`,
+          `Command ended before approval; calls=${calls}; status=${JSON.stringify((value.params as ControlObject)["status"])}`,
         );
       }),
     ]);

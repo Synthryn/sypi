@@ -30,6 +30,7 @@ it("any package's suggested roles bind to the profile's own model", () => {
     "run/plain",
     "run/scout",
   ]);
+  expect(work.roles).toHaveLength(3);
   expect(work.roles.every((role) => role.origin === "local:acme-helpers")).toBe(true);
   expect(work.roles.every((role) => role.credentialReference === "cred")).toBe(true);
   expect(work.roles.every((role) => role.fileGrantIds.length === 0)).toBe(true);

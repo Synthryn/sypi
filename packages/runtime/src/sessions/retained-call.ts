@@ -141,9 +141,12 @@ export function retainedCall(
     matchesJournalOperation(effect, operation)
   ) {
     const key = isRecord(operation["binding"]) ? operation["binding"]["key"] : undefined;
-    const label = isRecord(key)
-      ? pluginToolLabel(String(key["packageId"]), String(key["contributionId"]))
-      : "plugin";
+    const label =
+      isRecord(key) &&
+      typeof key["packageId"] === "string" &&
+      typeof key["contributionId"] === "string"
+        ? pluginToolLabel(key["packageId"], key["contributionId"])
+        : "plugin";
     const reason = typeof result["reason"] === "string" ? result["reason"] : undefined;
     return {
       tool: label,

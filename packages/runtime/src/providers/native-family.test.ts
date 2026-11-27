@@ -97,6 +97,7 @@ describe("native provider registry", () => {
     ]);
     expect(new Set(NATIVE_PROVIDERS.map((p) => p.id)).size).toBe(NATIVE_PROVIDERS.length);
     expect(new Set(NATIVE_PROVIDERS.map((p) => p.label)).size).toBe(NATIVE_PROVIDERS.length);
+    expect(NATIVE_PROVIDERS.length).toBeGreaterThan(0);
     expect(NATIVE_PROVIDERS.every((p) => p.status === "offline-tested")).toBe(true);
     expect(nativeProvider("nope")).toBeUndefined();
   });

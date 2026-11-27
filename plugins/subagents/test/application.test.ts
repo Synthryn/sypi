@@ -180,7 +180,7 @@ async function fixture(
       input &&
       typeof input === "object" &&
       !Array.isArray(input) &&
-      input["commandId"] === "delegate"
+      (input as Record<string, unknown>)["commandId"] === "delegate"
     ) {
       commandCancel = () => this.cancel(args[0], args[1]);
       commandEntered.resolve();
@@ -432,7 +432,7 @@ async function fixture(
     async enableNotifications(url: string) {
       const profilePeer = createRemoteProfilePeer(client);
       const destination = (
-        await profilePeer.setNetworkDestination({
+        await profilePeer.setNetworkDestination?.({
           id: "child-alerts",
           url,
           method: "POST",
@@ -440,7 +440,7 @@ async function fixture(
           loopbackDevelopment: true,
           credentialReference: null,
         })
-      )[0];
+      )?.[0];
       if (!destination) throw new Error("Missing notification destination");
       await detach?.();
       detach = undefined;
@@ -690,13 +690,14 @@ it("model tool requires consent and cannot invoke command-only delegation", asyn
   const spy = vi
     .spyOn(PluginEffectLedger.prototype, "admit")
     .mockImplementation(function (this: PluginEffectLedger, params) {
-      if (params.effect.kind === "child.roles") {
+      const { effect } = params;
+      if (effect.kind === "child.roles") {
         expect(() =>
           original.call(this, {
             ...params,
             effect: {
               kind: "child.delegate",
-              parentRunId: params.effect.parentRunId,
+              parentRunId: effect.parentRunId,
               roleId: "review",
               task: "Forbidden model command",
             },
@@ -886,7 +887,7 @@ it("disable reports unresolved process cleanup instead of clean disabled status"
     .spyOn(ProcessPluginHost.prototype, "shutdown")
     .mockImplementation(async function (this: ProcessPluginHost, ...args) {
       const result = await shutdown.apply(this, args);
-      return { ...result, cleanup: { ...result.cleanup, status: "unknown" } };
+      return { ...result, cleanup: { ...result.cleanup, status: "unknown" } } as typeof result;
     });
   try {
     const result = await f.rpc("client.plugins.enabled.set", {
@@ -1020,6 +1021,7 @@ it("Stop cancels every child of a parallel call and starts no more", async () =>
     await new Promise((done) => setTimeout(done, 300));
     expect(f.childMessages).toHaveLength(2);
     const children = (await f.rpc("client.queue.snapshot"))["children"] as ControlObject[];
+    expect(children.length).toBeGreaterThan(0);
     expect(children.every((child) => child["lifecycle"] === "terminal")).toBe(true);
   } finally {
     await f.close();

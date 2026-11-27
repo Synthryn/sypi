@@ -63,7 +63,7 @@ interface Context {
   viewRevision: string;
   status: string;
   preview: string;
-  pending?: Pending;
+  pending?: Pending | undefined;
 }
 
 const PREVIEW_ENTRIES = 24;

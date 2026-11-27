@@ -42,7 +42,7 @@ const revisionOf = (list: Record<string, unknown>, id: string) =>
   (list["destinations"] as { id: string; revision: string }[]).find((d) => d.id === id)?.revision ??
   "";
 
-const sse = (events: readonly { type: string }[]) =>
+const sse = (events: readonly { type: string; [key: string]: unknown }[]) =>
   new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), {
     headers: { "content-type": "text/event-stream" },
   });

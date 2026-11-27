@@ -86,6 +86,8 @@ it("external adapters require destination consent, report failures, suppress qui
       deadline: performance.now() + 30000,
       purpose: "observation",
       admittedConfig: {},
+      operationId: null,
+      runId: null,
       registryLease: "lease",
     });
     let preferences: unknown;
@@ -95,14 +97,15 @@ it("external adapters require destination consent, report failures, suppress qui
       if (method === "host.effect.admit") {
         const effect = params.effect as PluginHostEffectSpec;
         if (effect.kind === "network.request")
-          return ledger.admit(params as Parameters<typeof ledger.admit>[0]);
+          return ledger.admit(params as unknown as Parameters<typeof ledger.admit>[0]);
         const actionId = `local-${++serial}`;
         effects.set(actionId, effect);
         return { actionId, actionRevision: "revision", remainingMs: 5000 };
       }
       if (method === "host.effect.execute") {
         const effect = effects.get(params.actionId as string);
-        if (!effect) return ledger.execute(params as Parameters<typeof ledger.execute>[0]);
+        if (!effect)
+          return ledger.execute(params as unknown as Parameters<typeof ledger.execute>[0]);
         const value =
           effect.kind === "state.read"
             ? { revision: "preferences", value: preferences }

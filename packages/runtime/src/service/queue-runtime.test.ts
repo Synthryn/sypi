@@ -1030,12 +1030,12 @@ it("a stop holds only its own session's queue: a new session sends, and resume r
   const firstB = f.hold(2);
   const pausedIn = async (client: PrivateLocalConnection) =>
     ((await f.rpc(client, "client.queue.snapshot"))["pausedSessions"] as ControlObject[]).map(
-      (identity) => identity["sessionId"],
+      (identity) => identity["sessionId"] as string,
     );
   try {
     const client = await f.connect("sessions");
     const opened = await f.rpc(client, "client.runtime.open");
-    const profileA = object(opened["profile"])["id"];
+    const profileA = object(opened["profile"])["id"] as string;
     await f.submit(client, "a-running");
     await firstA.started;
     await f.submit(client, "a-held");
@@ -1047,7 +1047,7 @@ it("a stop holds only its own session's queue: a new session sends, and resume r
       profileId: profileA,
       displayName: "Fresh",
     });
-    const profileB = object(object(created["result"])["profile"])["id"];
+    const profileB = object(object(created["result"])["profile"])["id"] as string;
     await f.rpc(client, "client.profile.select", { profileId: profileB, whileIdle: true });
     await f.submit(client, "b-sent");
     await f.state(client, "b-sent", "completed");
@@ -1060,7 +1060,9 @@ it("a stop holds only its own session's queue: a new session sends, and resume r
     await f.submit(client, "b-held");
     await f.stop(client);
     await f.state(client, "b-running", "cancelled");
-    expect((await pausedIn(client)).toSorted()).toEqual([profileA, profileB].toSorted());
+    expect((await pausedIn(client)).toSorted((a, b) => a.localeCompare(b))).toEqual(
+      [profileA, profileB].toSorted((a, b) => a.localeCompare(b)),
+    );
 
     const identity = object(
       ((await f.rpc(client, "client.queue.snapshot"))["pausedSessions"] as ControlObject[]).find(

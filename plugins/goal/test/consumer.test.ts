@@ -226,9 +226,10 @@ it("installed goal uses application commands and consented model checkpoints acr
       });
       expect(submission).toMatchObject({ status: "admitted" });
       const result = await terminal;
-      if (result.params["status"] !== "completed")
+      const outcome = result.params as ControlObject;
+      if (outcome["status"] !== "completed")
         throw new Error(
-          `${text}: ${JSON.stringify({ status: result.params["status"], text: result.params["text"] })}; profile=${JSON.stringify(await rpc("client.profile.open", { profileId: "profile" }))}`,
+          `${text}: ${JSON.stringify({ status: outcome["status"], text: outcome["text"] })}; profile=${JSON.stringify(await rpc("client.profile.open", { profileId: "profile" }))}`,
         );
       await Promise.all(decisions);
     };

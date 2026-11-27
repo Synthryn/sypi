@@ -70,8 +70,10 @@ function fixture(initial: Record<string, unknown> | null) {
     },
   };
 }
-const instructionsOf = (outcome: { status: string; value?: { instructions: string[] } }) =>
-  "value" in outcome ? (outcome.value?.instructions ?? []) : [];
+const instructionsOf = (outcome: {
+  status: string;
+  value?: { readonly instructions: readonly string[] };
+}) => ("value" in outcome ? (outcome.value?.instructions ?? []) : []);
 const push = (...argv: string[]): PluginHookTool => ({
   kind: "command",
   callId: `c-${argv.join("-")}`,

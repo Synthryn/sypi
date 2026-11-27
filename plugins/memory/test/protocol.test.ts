@@ -99,7 +99,13 @@ it("SyPi memory admits only nontruncating round trip records and progressing byt
   const large = record("\u0000".repeat(256), "\u0000".repeat(8192));
   large.source.label = "\u0000".repeat(1024);
   large.source.reference = "\u0000".repeat(256);
-  for (const key of Object.keys(large.writtenBy) as (keyof MemoryRecord["writtenBy"])[])
+  for (const key of [
+    "runId",
+    "operationId",
+    "occurrenceId",
+    "packageDigest",
+    "generation",
+  ] as const)
     large.writtenBy[key] = "\u0000".repeat(256);
   expect(() => assertMemoryRecordRoundTrip(large, revision, policy)).toThrowError(
     expect.objectContaining({ code: "limit-exceeded" }),

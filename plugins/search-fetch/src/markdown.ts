@@ -32,7 +32,7 @@ function noisy(el: El): boolean {
 function prune(el: El): void {
   for (let i = el.children.length - 1; i >= 0; i -= 1) {
     const child = el.children[i];
-    if (typeof child === "string") continue;
+    if (child === undefined || typeof child === "string") continue;
     if (noisy(child)) el.children.splice(i, 1);
     else prune(child);
   }
