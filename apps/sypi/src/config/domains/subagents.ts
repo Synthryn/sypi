@@ -30,8 +30,8 @@ export interface FallbackModel {
 
 const GLYPHS: Record<SubagentState, string> = {
   queued: "\u25cb",
-  running: "\u25d0",
-  stopping: "\u25d1",
+  running: "\u25c6",
+  stopping: "\u25c7",
   completed: "\u25cf",
   failed: "\u2715",
   stopped: "\u25a0",

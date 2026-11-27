@@ -12,11 +12,11 @@ export const JOB_STATES = ["running", "done", "failed", "cancelled", "timed_out"
 export type JobState = (typeof JOB_STATES)[number];
 
 const GLYPHS: Record<JobState, string> = {
-  running: "\u25d0",
+  running: "\u25c6",
   done: "\u25cf",
   failed: "\u2715",
   cancelled: "\u25a0",
-  timed_out: "\u25f7",
+  timed_out: "\u25b2",
 };
 const COLORS: Record<JobState, TodoColor> = {
   running: "accent",

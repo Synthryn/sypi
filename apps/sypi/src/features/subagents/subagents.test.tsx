@@ -29,7 +29,7 @@ describe("agents tray", () => {
     ]) {
       expect(t.frame()).toContain(text);
     }
-    expect(t.frame()).toContain("\u25d0 Reviewer");
+    expect(t.frame()).toContain("\u25c6 Reviewer");
     await t.set(
       agent({ state: "completed", endedAt: NOW - 5_000, intent: undefined }),
       agent({ id: "run-2", name: "Planner", intent: "Now writing" }),

@@ -17,10 +17,11 @@ const OPTIONS = Array.from({ length: 14 }, (_, at) => ({
 }));
 
 async function mount(settings: Record<string, Record<string, unknown>> = {}) {
-  const m = await mountFeature(askFeature({ control }), ["ask"], {
+  const m = await mountFeature(askFeature({ control }), ["ask", "composer"], {
     settings,
     columns: 80,
     rows: 24,
+    before: ({ slots }) => slots.declare("composer", () => <span>COMPOSER-BOX</span>),
   });
   m.emit({ type: "session.opened", sessionId: "s1", seq: 1, title: "Work" });
   m.client.switchSession("s1");
@@ -42,6 +43,32 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}) {
 
 const shown = (frame: string): number =>
   frame.split("\n").filter((l) => /Choice \d\d/u.test(l)).length;
+
+describe("composer while a question waits", () => {
+  it("steps aside for the card and returns when the question is gone", async () => {
+    const m = await mount();
+    try {
+      expect(m.view.frame()).not.toContain("COMPOSER-BOX");
+      m.emit({ type: "ask.resolved", sessionId: "s1", seq: 3, askId: "q1" });
+      await m.settle();
+      expect(m.view.frame()).toContain("COMPOSER-BOX");
+    } finally {
+      await m.view.unmount();
+    }
+  });
+
+  it("stays when the setting is off, and follows the setting live", async () => {
+    const m = await mount({ ask: { hideComposer: false } });
+    try {
+      expect(m.view.frame()).toContain("COMPOSER-BOX");
+      m.config.set(configWith({ ask: { hideComposer: true } }));
+      await m.settle();
+      expect(m.view.frame()).not.toContain("COMPOSER-BOX");
+    } finally {
+      await m.view.unmount();
+    }
+  });
+});
 
 describe("question card height", () => {
   it("keeps the question, the key hints and the buttons in view and scrolls the options", async () => {

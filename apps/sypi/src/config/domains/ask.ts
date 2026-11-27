@@ -54,6 +54,13 @@ const askMinRows = intSetting({
     "Rows the question card keeps on a short screen, so its question, a few options and its buttons stay in reach even when the share of the screen is smaller.",
   ui: ui("Questions from the agent", "Card min height"),
 });
+const askHideComposer = boolSetting({
+  id: "ask.hideComposer",
+  default: true,
+  description:
+    "Hide the message box while a question waits, so the card has the room on a short screen. The draft is kept and the box returns when the question is answered.",
+  ui: ui("Questions from the agent", "Hide the composer while asking"),
+});
 const askShowDescriptions = boolSetting({
   id: "ask.showDescriptions",
   default: true,
@@ -142,6 +149,7 @@ export const ASK_SETTINGS = [
   askMaxRows,
   askMaxHeightPercent,
   askMinRows,
+  askHideComposer,
   askShowDescriptions,
   askShowCountdown,
   askShowKeys,
@@ -155,6 +163,7 @@ export interface AskConfig extends TextValues<typeof ASK_TEXT> {
   readonly maxRows: number;
   readonly maxHeightPercent: number;
   readonly minRows: number;
+  readonly hideComposer: boolean;
   readonly showDescriptions: boolean;
   readonly showCountdown: boolean;
   readonly showKeys: boolean;
@@ -169,6 +178,7 @@ export function askConfig(get: <T>(definition: SettingDefinition<T>) => T): AskC
     maxRows: get(askMaxRows),
     maxHeightPercent: get(askMaxHeightPercent),
     minRows: get(askMinRows),
+    hideComposer: get(askHideComposer),
     showDescriptions: get(askShowDescriptions),
     showCountdown: get(askShowCountdown),
     showKeys: get(askShowKeys),

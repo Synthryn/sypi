@@ -54,13 +54,13 @@ export const quitRememberLabel = text(
 );
 export const quitMarkOn = text(
   "markOn",
-  "\u2611",
+  "\u25A0",
   "Ticked mark",
   "Drawn before the remember label while it is ticked.",
 );
 export const quitMarkOff = text(
   "markOff",
-  "\u2610",
+  "\u25A1",
   "Unticked mark",
   "Drawn before the remember label while it is not ticked.",
 );

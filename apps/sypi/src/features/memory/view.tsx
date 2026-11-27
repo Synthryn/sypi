@@ -76,7 +76,9 @@ function Pending({
   const labels = config.memory;
   const { gap, padCard } = theme.spacing[config.density];
   return (
-    <div className={`flex flex-col bg-raised ${theme.radius.card} ${padCard}`}>
+    <div
+      className={`flex flex-col border border-accent bg-surface ${theme.radius.card} ${padCard}`}
+    >
       <span className={`text-accent ${theme.typography.strong}`}>{labels.pendingLabel}</span>
       <p className="text-ink break-words">{pending.text}</p>
       {pending.sources.length > 0 && (
@@ -85,7 +87,9 @@ function Pending({
         </span>
       )}
       <div className={`flex flex-row items-center ${gap} ${theme.typography.chrome}`}>
-        <Button onClick={() => void memory.approveReflection()}>{labels.approveLabel}</Button>
+        <Button kind="primary" onClick={() => void memory.approveReflection()}>
+          {labels.approveLabel}
+        </Button>
         <Button onClick={() => void memory.discardReflection()}>{labels.discardLabel}</Button>
       </div>
     </div>

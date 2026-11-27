@@ -122,7 +122,7 @@ describe("jobs tray", () => {
     }
     // The preview is the last two lines, not the whole tail.
     expect(t.frame()).not.toContain("compiling a");
-    expect(t.frame()).toContain("\u25d0 pnpm run build");
+    expect(t.frame()).toContain("\u25c6 pnpm run build");
   });
 
   it("shows how a job ended: exit chip for success and failure, cancelled and timed out", async () => {

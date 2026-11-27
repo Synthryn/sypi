@@ -58,15 +58,25 @@ if (SCENARIOS[name] === undefined) {
 mkdirSync(out, { recursive: true });
 const log = (line) => console.log(`[qualify] ${line}`);
 
-const provider = await freeLoopbackProvider();
-const fake = await spawnHelper(
-  "fake-model.mjs",
-  {
-    QUALIFY_SCRIPTS: JSON.stringify(SCENARIOS[name].scripts),
-    QUALIFY_MODEL_PORT: String(provider.port),
-  },
-  "fake model on",
-);
+// A scenario without model scripts (the fixture surfaces) needs no provider port, which stay scarce.
+// Another run can take a port between the probe and the listen: probe again until the model is up.
+async function startModel(scripts) {
+  for (;;) {
+    const provider = await freeLoopbackProvider();
+    try {
+      const fake = await spawnHelper(
+        "fake-model.mjs",
+        { QUALIFY_SCRIPTS: JSON.stringify(scripts), QUALIFY_MODEL_PORT: String(provider.port) },
+        "fake model on",
+      );
+      return { provider, fake };
+    } catch (error) {
+      if (!String(error).includes("EADDRINUSE")) throw error;
+    }
+  }
+}
+const { provider, fake } =
+  Object.keys(SCENARIOS[name].scripts).length > 0 ? await startModel(SCENARIOS[name].scripts) : {};
 const run = await startRuntime(`${out}/run`, SCENARIOS[name].runtimeArgs);
 let failed = false;
 try {
@@ -76,6 +86,6 @@ try {
   console.error(error);
 } finally {
   run.stop();
-  fake.stop();
+  fake?.stop();
 }
 process.exit(failed || failures.length > 0 ? 1 : 0);
