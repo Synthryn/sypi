@@ -155,10 +155,10 @@ describe("plugin views of the runtime connection", () => {
     resets[0]?.(new Error("repair"));
     // The commands already known stay until the new read lands.
     expect(surface.views.records().map((r) => r.registrationId)).toEqual(["plan-plan"]);
+    await vi.waitFor(() => expect(subscriptions).toBe(2));
     await vi.waitFor(() =>
       expect(surface.views.records().map((r) => r.registrationId)).toEqual(["plan-plan"]),
     );
-    expect(subscriptions).toBe(2);
     await surface.close();
   });
 });
