@@ -111,10 +111,11 @@ export function panelChildren(
                 : []),
             ],
     },
+    { kind: "text", nodeId: "add-hint", text: "Add a host as [alias] [user@]host[:port]." },
     {
       kind: "input",
       nodeId: "add",
-      label: "Add host: [alias] [user@]host[:port]",
+      label: "Add host",
       value: "",
       maxBytes: 512,
     },
@@ -139,9 +140,14 @@ export function panelChildren(
             })),
     },
     {
+      kind: "text",
+      nodeId: "set-hint",
+      text: `Change a setting as <name> <value>: ${SETTING_NAMES.join(", ")}.`,
+    },
+    {
       kind: "input",
       nodeId: "set",
-      label: `Setting: <name> <value> (${SETTING_NAMES.join(", ")})`,
+      label: "Setting",
       value: "",
       maxBytes: 1100,
     },

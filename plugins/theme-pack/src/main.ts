@@ -5,8 +5,8 @@ import {
   type PluginHostMethod,
   type PluginHostRequest,
 } from "sypi/sdk/host";
-import { basename, dirname, join } from "node:path";
 import type { ContributionMode } from "sypi/sdk/contributions";
+import { defaultThemesFolder } from "./install.ts";
 import { ThemesConsumer, declarations, type Request } from "./consumer.ts";
 
 const pending = new Map<
@@ -204,11 +204,8 @@ initialized = (async () => {
   const view = described.results[1];
   if (!view) throw new Error("Missing themes view registration");
   const stateDirectory = process.env["SYPI_PLUGIN_STATE_DIR"];
-  // By default SyPi keeps its state in <home>/state and user themes in <home>/themes; any other layout needs an explicit folder.
-  const state = stateDirectory === undefined ? undefined : dirname(stateDirectory);
-  const folder =
-    state !== undefined && basename(state) === "state" ? join(dirname(state), "themes") : undefined;
-  consumer = new ThemesConsumer(handshake.instance, request, view, folder);
+  const fallback = stateDirectory === undefined ? undefined : defaultThemesFolder(stateDirectory);
+  consumer = new ThemesConsumer(handshake.instance, request, view, fallback);
 })();
 void initialized.catch((error) => {
   diagnostic(error);

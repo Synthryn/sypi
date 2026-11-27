@@ -56,7 +56,7 @@ interface Context {
   viewRevision: string;
   status: string;
   preview: string;
-  pending?: { folder: string; plan: InstallPlan };
+  pending?: { folder: string; plan: InstallPlan; elsewhere: boolean };
 }
 
 /** One line per theme: what the install will do with it. */
@@ -78,8 +78,8 @@ export class ThemesConsumer {
     readonly instance: PluginHostInstance,
     private readonly request: Request,
     private readonly view: { registrationId: string; revision: string },
-    /** The user themes folder SyPi reads by default, or undefined when it cannot be derived. */
-    private readonly defaultFolder: string | undefined,
+    /** The default themes folder; `standard` is false when SyPi's own folder cannot be derived. */
+    private readonly fallback: { readonly folder: string; readonly standard: boolean } | undefined,
   ) {}
   private key(scope: PluginHostScope) {
     return JSON.stringify([scope.operationId, scope.runId]);
@@ -167,17 +167,19 @@ export class ThemesConsumer {
     this.contexts.set(key, context);
     try {
       const folder =
-        typeof text === "string" && text.trim() !== "" ? text.trim() : this.defaultFolder;
+        typeof text === "string" && text.trim() !== "" ? text.trim() : this.fallback?.folder;
+      const elsewhere =
+        !(typeof text === "string" && text.trim() !== "") && this.fallback?.standard === false;
       if (folder === undefined || !isAbsolute(folder))
         throw new Error(
           "Cannot tell where your themes folder is; pass it: /themes /absolute/path/to/themes",
         );
       const plan = planInstall(folder);
-      context.pending = plan.install.length > 0 ? { folder, plan } : undefined;
+      context.pending = plan.install.length > 0 ? { folder, plan, elsewhere } : undefined;
       context.preview = describePlan(plan);
       context.status =
         plan.install.length > 0
-          ? `Ready to add ${plan.install.length} theme file(s) to ${folder}. Nothing is written until you choose Install themes; then restart SyPi and pick them in Settings > Appearance.`
+          ? `Ready to add ${plan.install.length} theme file(s) to ${folder}. Nothing is written until you choose Install themes; then restart SyPi and pick them in Settings > Appearance.${elsewhere ? ` SyPi's state is not in the usual place, so set Settings > Appearance > User themes folder to ${folder}.` : ""}`
           : `Nothing to install in ${folder}: every pack theme is already there or kept.`;
     } catch (error) {
       context.status = error instanceof Error ? error.message : String(error);
@@ -194,7 +196,7 @@ export class ThemesConsumer {
       try {
         // Plan again: a file added since the preview is kept, not replaced.
         const written = installThemes(pending.folder, planInstall(pending.folder));
-        context.status = `Installed ${written} theme(s) in ${pending.folder}. Restart SyPi, then choose one in Settings > Appearance.`;
+        context.status = `Installed ${written} theme(s) in ${pending.folder}. Restart SyPi, then choose one in Settings > Appearance.${pending.elsewhere ? ` Set Settings > Appearance > User themes folder to ${pending.folder} first.` : ""}`;
         context.preview = "";
         context.pending = undefined;
       } catch (error) {

@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { THEMES, type PackTheme } from "./themes.ts";
 
 export interface InstallPlan {
@@ -39,4 +39,19 @@ export function installThemes(folder: string, plan: InstallPlan): number {
     }
   }
   return written;
+}
+
+/**
+ * Where /themes installs by default. SyPi reads <home>/themes and keeps plugin state in
+ * <home>/state/<key>; any other state layout has no known home, so the folder sits beside the
+ * state and the user points the "User themes folder" setting at it.
+ */
+export function defaultThemesFolder(pluginStateDirectory: string): {
+  readonly folder: string;
+  readonly standard: boolean;
+} {
+  const state = dirname(pluginStateDirectory);
+  return basename(state) === "state"
+    ? { folder: join(dirname(state), "themes"), standard: true }
+    : { folder: join(state, "themes"), standard: false };
 }

@@ -9,7 +9,7 @@ import { buildCatalog } from "../../../apps/sypi/src/theme/registry.ts";
 import { loadUserThemes } from "../../../apps/sypi/src/theme/spec.ts";
 import { BUILTIN_THEMES } from "../../../apps/sypi/src/theme/themes/builtin.ts";
 import { THEMES } from "../src/themes.ts";
-import { installThemes, planInstall } from "../src/install.ts";
+import { defaultThemesFolder, installThemes, planInstall } from "../src/install.ts";
 
 const AA = 4.5;
 const role = (token: string) =>
@@ -83,5 +83,17 @@ describe("theme pack", () => {
     const user = await loadUserThemes(folder);
     expect(user.specs.map((s) => s.id)).toContain("tokyo-night");
     rmSync(folder, { recursive: true });
+  });
+});
+
+describe("default themes folder", () => {
+  it("is <home>/themes for the usual <home>/state layout", () => {
+    expect(defaultThemesFolder("/h/state/abc")).toEqual({ folder: "/h/themes", standard: true });
+  });
+  it("sits beside any other state directory and says it is not the standard place", () => {
+    expect(defaultThemesFolder("/tmp/run-1/abc")).toEqual({
+      folder: "/tmp/run-1/themes",
+      standard: false,
+    });
   });
 });
