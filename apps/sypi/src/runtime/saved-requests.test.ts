@@ -24,6 +24,7 @@ const usage = (overrides: Record<string, unknown> = {}) => ({
         cachedPromptTokens: null,
         reasoningTokens: null,
         costUsd: 0.5,
+        finishedAtMs: 1_700_000_000_000,
       },
     },
     {
@@ -87,6 +88,11 @@ describe("saved request control", () => {
     await expect(savedRequestsControl(peer(), () => undefined)?.page()).rejects.toThrow(
       /no session/u,
     );
+  });
+
+  it("carries the finish time the runtime recorded and none for an older receipt", async () => {
+    const receipt = await savedRequestsControl(peer(), () => scope)?.receipt("sub-1");
+    expect(receipt?.calls.map((call) => call.finishedAt)).toEqual([1_700_000_000_000, null]);
   });
 
   it("reduces a receipt to counts, spend and the reviewer's captured model", async () => {

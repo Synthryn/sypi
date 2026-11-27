@@ -1,8 +1,8 @@
 /**
  * The stats ledger: daily totals of what the runtime's saved requests, the session catalogue and
- * live activity showed. The runtime stores no wall-clock time for a request, so a request is dated
- * when this client sees it finish; requests read from history that nobody watched land under
- * `UNDATED` and are counted but never drawn on a day.
+ * live activity showed. A request is dated by the finish time the runtime recorded on its receipt;
+ * receipts saved before that was recorded land under `UNDATED` and are counted but never drawn on
+ * a day.
  */
 
 /** The day key of requests whose date nobody observed. */
@@ -50,7 +50,7 @@ export interface SessionMark {
 }
 
 export interface Ledger {
-  readonly version: 1;
+  readonly version: 2;
   readonly days: Record<string, DayStats>;
   readonly sessions: Record<string, SessionMark>;
 }
@@ -65,7 +65,7 @@ export interface RequestRow {
   readonly cost: number | null;
 }
 
-export const emptyLedger = (): Ledger => ({ version: 1, days: {}, sessions: {} });
+export const emptyLedger = (): Ledger => ({ version: 2, days: {}, sessions: {} });
 
 const emptyDay = (): DayStats => ({ models: {}, tools: {}, messages: 0, sessions: [] });
 
@@ -134,17 +134,27 @@ export function prune(ledger: Ledger, today: string, keep: number): void {
   }
 }
 
-/** Reads a stored ledger; anything that is not one reads as empty. */
+/**
+ * Reads a stored ledger; anything that is not one reads as empty. A version 1 ledger dated requests
+ * by when this client saw them finish; its request tallies and read marks are dropped so history is
+ * read again under the runtime's own finish times, while live tool and message counts stay.
+ */
 export function parseLedger(text: string | undefined): Ledger {
   if (text === undefined) return emptyLedger();
   try {
     const value: unknown = JSON.parse(text);
     if (typeof value !== "object" || value === null) return emptyLedger();
-    const record = value as Partial<Ledger>;
-    if (record.version !== 1 || typeof record.days !== "object" || record.days === null) {
-      return emptyLedger();
+    const record = value as Partial<Ledger> & { version?: number };
+    if (typeof record.days !== "object" || record.days === null) return emptyLedger();
+    if (record.version === 2) {
+      return { version: 2, days: record.days, sessions: record.sessions ?? {} };
     }
-    return { version: 1, days: record.days, sessions: record.sessions ?? {} };
+    if (record.version !== 1) return emptyLedger();
+    const days: Record<string, DayStats> = {};
+    for (const [key, stats] of Object.entries(record.days)) {
+      if (key !== UNDATED) days[key] = { ...stats, models: {} };
+    }
+    return { version: 2, days, sessions: {} };
   } catch {
     return emptyLedger();
   }

@@ -21,6 +21,7 @@ export const callOf = (
   provider: string,
   counts: Readonly<Record<string, number>>,
   costUsd: number | null = null,
+  finishedAt: number | null = null,
 ): ReceiptCall => ({
   effectId: "effect",
   provider,
@@ -29,6 +30,7 @@ export const callOf = (
   status: "available",
   sequence: null,
   costUsd,
+  finishedAt,
   counts: Object.entries(counts).map(([field, value]) => ({ field, value })),
   reviewer: undefined,
 });

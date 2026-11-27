@@ -78,10 +78,17 @@ function validObservation(value: UsageObservation): boolean {
     parseReportedUsage(value.call) !== undefined
   );
 }
+// A repeated record of one result may carry a later clock reading; the usage itself must match.
+function withoutFinish(call: UsageObservation["call"]): Record<string, unknown> {
+  const { finishedAtMs: _finished, ...rest } = call;
+  return rest;
+}
 function equalCalls(left: UsageObservation["call"], right: UsageObservation["call"]): boolean {
+  const a = withoutFinish(left);
+  const b = withoutFinish(right);
   return (
-    Object.keys(left).length === Object.keys(right).length &&
-    Object.entries(left).every(([key, value]) => Reflect.get(right, key) === value)
+    Object.keys(a).length === Object.keys(b).length &&
+    Object.entries(a).every(([key, value]) => b[key] === value)
   );
 }
 function parseReceipt(

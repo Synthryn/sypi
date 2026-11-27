@@ -34,7 +34,7 @@ interface Counted {
 /**
  * Counts what happens while the client is open: when a run ends, the session's new messages and
  * finished tool calls go on today's page of the ledger, and the requests the run made are read
- * and dated now. History opened from the library is not live and is never counted here.
+ * and counted. History opened from the library is not live and is never counted here.
  */
 export function watchRuns(deps: {
   readonly client: ClientStore;
@@ -86,7 +86,6 @@ export function watchRuns(deps: {
         source: found,
         book,
         budget: ui.readBudget,
-        stamp: now(),
         model: app.get().runtime?.model ?? null,
         utc: ui.utc,
       });
@@ -97,8 +96,8 @@ export function watchRuns(deps: {
     const ui = config.get().stats;
     const found = source();
     const session = found?.active();
-    // A session never read has no mark: read what it already holds, undated, so the request this
-    // run makes is the only one dated today.
+    // A session never read has no mark: read what it already holds before this run adds to it, so
+    // the model of the open session is only credited to the requests this run makes.
     if (
       found === undefined ||
       session === undefined ||
@@ -111,7 +110,6 @@ export function watchRuns(deps: {
         source: found,
         book,
         budget: ui.readBudget,
-        stamp: null,
         model: null,
         utc: ui.utc,
       });

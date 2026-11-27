@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `node scripts/qualify/run.mjs <forgejo|ssh-hosts|reader-formats|ast-search|eval-kernel> [--out <dir>]`:
+// `node scripts/qualify/run.mjs <forgejo|ssh-hosts|reader-formats|ast-search|eval-kernel|plan|stats> [--out <dir>]`:
 // headless end-to-end qualification with a scripted model, auto-approved plugin requests and
 // screenshots at checkpoints only. Build and pack first (`pnpm run build`; in the plugin:
 // `pnpm run build && pnpm run pack`).
@@ -10,6 +10,7 @@ import * as forgejo from "./forgejo.mjs";
 import * as plan from "./plan.mjs";
 import * as readerFormats from "./reader-formats.mjs";
 import * as sshHosts from "./ssh-hosts.mjs";
+import * as stats from "./stats.mjs";
 import { failures, freeLoopbackProvider, spawnHelper, startRuntime } from "./lib.mjs";
 
 const SCENARIOS = {
@@ -19,6 +20,7 @@ const SCENARIOS = {
   "eval-kernel": { run: evalKernel.evalKernel, scripts: evalKernel.scripts },
   "reader-formats": { run: readerFormats.readerFormats, scripts: readerFormats.scripts },
   plan: { run: plan.plan, scripts: plan.scripts },
+  stats: { run: stats.stats, scripts: stats.scripts },
 };
 const name = process.argv[2];
 const flag = process.argv.indexOf("--out");

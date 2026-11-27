@@ -8,8 +8,10 @@ const PORT = Number(process.env.QUALIFY_MODEL_PORT ?? 1234);
 const log = (...parts) => process.stderr.write(`${parts.join(" ")}\n`);
 const squash = (name) => name.replace(/[^a-z0-9]/giu, "").toLowerCase();
 
+// Every reply reports usage, so a receipt carries counts as well as a finish time.
+const USAGE = { prompt_tokens: 1200, completion_tokens: 80, total_tokens: 1280 };
 const chunk = (delta, finish) =>
-  `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", model: "fake-model", choices: [{ index: 0, delta, finish_reason: finish ?? null }] })}\n\n`;
+  `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", model: "fake-model", choices: [{ index: 0, delta, finish_reason: finish ?? null }], ...(finish ? { usage: USAGE } : {}) })}\n\n`;
 
 function say(res, text) {
   res.write(chunk({ role: "assistant", content: text }));

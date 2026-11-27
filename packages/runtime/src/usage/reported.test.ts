@@ -1,5 +1,13 @@
-import { expect, it } from "vitest";
-import { chatCompletionsUsageCalls, reportedUsage } from "./reported.ts";
+import { expect, it, vi } from "vitest";
+import type { Journal, JournalScope } from "../storage/journal.ts";
+import {
+  chatCompletionsUsageCalls,
+  hasReportedCounts,
+  parseReportedUsage,
+  reportedUsage,
+  settleProviderUsage,
+  type UsageObservation,
+} from "./reported.ts";
 
 it("only a provider contract establishing USD makes reported cost dollar evidence", () => {
   for (const [provider, usage, expected] of [
@@ -12,4 +20,46 @@ it("only a provider contract establishing USD makes reported cost dollar evidenc
     expect(reportedUsage("chat-completions", 1, source).costUsd).toBe(expected);
     expect(chatCompletionsUsageCalls([source])[0]?.costUsd).toBe(expected);
   }
+});
+
+const scope: JournalScope = {
+  identity: { runtimeId: "r", historyId: "h", sessionId: "s" },
+  clientId: "c",
+  submissionId: "u",
+};
+
+it("stamps the wall-clock finish on the usage a settled call records", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(1_700_000_000_000);
+  try {
+    const seen: UsageObservation[] = [];
+    const journal = { recordResult: () => Promise.resolve({ created: true, sequence: "4" }) };
+    await settleProviderUsage({
+      journal: journal as unknown as Journal,
+      scope,
+      effectId: "e",
+      outcome: "completed",
+      call: reportedUsage("responses", 1, { usage: { input_tokens: 3 } }),
+      recordUsage: (observation) => void seen.push(observation),
+    });
+    expect(seen[0]?.call).toMatchObject({ inputTokens: 3, finishedAtMs: 1_700_000_000_000 });
+    expect(parseReportedUsage(seen[0]?.call)?.finishedAtMs).toBe(1_700_000_000_000);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("reads receipts saved without a finish time and refuses a malformed one", () => {
+  const old = reportedUsage("responses", 1, { usage: { input_tokens: 3 } });
+  expect(parseReportedUsage(old)).toBeDefined();
+  expect(parseReportedUsage(old)?.finishedAtMs).toBeUndefined();
+  expect(parseReportedUsage({ ...old, finishedAtMs: 5 })?.finishedAtMs).toBe(5);
+  expect(parseReportedUsage({ ...old, finishedAtMs: -1 })).toBeUndefined();
+  expect(parseReportedUsage({ ...old, finishedAtMs: null })).toBeUndefined();
+  expect(parseReportedUsage({ ...old, finishedAtMs: 1.5 })).toBeUndefined();
+});
+
+it("a finish time alone is not a reported count", () => {
+  const empty = reportedUsage("responses", 1, {});
+  expect(hasReportedCounts({ ...empty, finishedAtMs: 5 })).toBe(false);
 });

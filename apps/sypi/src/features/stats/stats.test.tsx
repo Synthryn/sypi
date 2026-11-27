@@ -159,7 +159,23 @@ describe("stats page", () => {
     );
   });
 
-  it("counts a finished run's tools and messages and dates the request it made", async () => {
+  it("draws saved history on the days its receipts finished and leaves older receipts undated", async () => {
+    const source = new FakeSource();
+    const old = session("old", "20");
+    const day = 86_400_000;
+    source.add(old, 1, [callOf("responses", { inputTokens: 10 })]);
+    source.add(old, 2, [callOf("responses", { inputTokens: 100 }, null, NOW - 2 * day)]);
+    source.add(old, 3, [callOf("responses", { inputTokens: 1000 }, null, NOW)]);
+    const m = await mountStats({ stats: source }, memoryStorage(), {
+      stats: { ...UTC.stats, readBudget: 10 },
+    });
+    await vi.waitFor(() => expect(source.reads).toHaveLength(3));
+    await vi.waitFor(() => expect(m.line("Requests")).toMatch(/Requests 2\b/u));
+    expect(m.line("Input")).toMatch(/Input 1,100\b/u);
+    expect(m.view.frame()).toContain("1 earlier requests have no date");
+  });
+
+  it("counts a finished run's tools and messages and counts the request it made on its finish day", async () => {
     const source = new FakeSource();
     const live = session("a", "1");
     source.activeId = "a";
@@ -169,9 +185,9 @@ describe("stats page", () => {
     await m.view.user.keyboard("{Escape}");
     m.emit({ ...at(1), type: "session.opened", title: "t" });
     m.emit({ ...at(2), type: "run.started", runId: "r1" });
-    // The session held one request before the run; reading it first keeps it out of today.
+    // The session held one request before the run; its receipt has no date, so it is not drawn.
     await vi.waitFor(() => expect(source.reads).toEqual(["a-1"]));
-    source.add(live, 2, [callOf("responses", { inputTokens: 300, outputTokens: 20 }, 0.5)]);
+    source.add(live, 2, [callOf("responses", { inputTokens: 300, outputTokens: 20 }, 0.5, NOW)]);
     m.emit(
       { ...at(3), type: "message.started", messageId: "u1", role: "user" },
       { ...at(4), type: "message.started", messageId: "m1", role: "assistant" },

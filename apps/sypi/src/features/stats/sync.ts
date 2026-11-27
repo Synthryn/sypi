@@ -39,8 +39,6 @@ export interface SyncOptions {
   readonly book: StatsBook;
   /** Receipts to read for requests older than anything read before. */
   readonly budget: number;
-  /** When the requests found now were made; `null` when nobody watched them happen. */
-  readonly stamp: number | null;
   /** The model behind requests read now; `null` for history. */
   readonly model: string | null;
   readonly utc: boolean;
@@ -69,9 +67,8 @@ interface Pass {
  * session's mark spans one unbroken range, so nothing is counted twice.
  */
 async function syncSession(pass: Pass, session: StatsSession): Promise<void> {
-  const { source, book, stamp, model, utc, signal } = pass.options;
+  const { source, book, model, utc, signal } = pass.options;
   const { ledger } = book;
-  const day = stamp === null ? UNDATED : dayKey(stamp, utc);
   const before = ledger.sessions[session.id];
   // The range read before this pass, and the range read by the end of it.
   const oldHigh = before === undefined ? undefined : BigInt(before.high);
@@ -101,6 +98,8 @@ async function syncSession(pass: Pass, session: StatsSession): Promise<void> {
       const receipt = await source.receipt(session, request.submissionId);
       pass.read += 1;
       for (const call of receipt.calls) {
+        // A receipt saved before the runtime recorded finish times has no date to give.
+        const day = call.finishedAt === null ? UNDATED : dayKey(call.finishedAt, utc);
         addRequest(ledger, day, session.id, rowOf(call, model));
       }
       high = high === undefined || seq > high ? seq : high;
@@ -121,7 +120,7 @@ async function syncSession(pass: Pass, session: StatsSession): Promise<void> {
   }
 }
 
-/** Reads the open session's requests that are new since the last read, dated `stamp`. */
+/** Reads the open session's requests that are new since the last read. */
 export async function syncActive(options: SyncOptions): Promise<SyncResult> {
   const session = options.source.active();
   const pass: Pass = { options, left: options.budget, read: 0, more: false };

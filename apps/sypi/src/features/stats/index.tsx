@@ -45,7 +45,6 @@ export function statsFeature(deps: {
               source: found,
               book,
               budget: ui.readBudget,
-              stamp: null,
               model: null,
               utc: ui.utc,
               signal,

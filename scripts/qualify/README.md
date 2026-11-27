@@ -19,6 +19,7 @@ runtime and client without a screen, and without fighting timing:
 | `ssh-hosts`   | Add `lh=jarod@localhost`, approve it, **Use my SSH agent**, check reachability, `ssh.exec uname -a`, `ssh.read /etc/hosts`, cards expanded. Needs Remote Login and a key in the agent.             |
 | `eval-kernel` | A Python cell that returns a table, one that draws a PNG (saved under `.sypi/eval`, shown inline) and one that does both; the `/eval` kernel panel. Needs a `python3`.                             |
 
+| `stats` | Four turns, their receipts moved to earlier days, then `/stats` in a fresh client: history is drawn on the days of the runtime's recorded finish times. |
 | `ast-search` | `code.ast-search` over a two-file TypeScript sample (`$LOG.info($$$ARGS)`); the match card grouped by file with snippets at their line numbers. |
 
 Prerequisites: `pnpm run build` at the root; in the plugin `pnpm run build && pnpm run pack`; Node 22;

@@ -47,7 +47,11 @@ export type ClientTurnUsageCall = (
       readonly reasoningTokens: number | null;
       readonly cacheWritePromptTokens?: number | null;
     }
-) & { readonly costUsd?: number | null };
+) & {
+  readonly costUsd?: number | null;
+  /** Wall-clock finish of the provider call, epoch ms; absent on receipts saved before it was recorded. */
+  readonly finishedAtMs?: number;
+};
 
 type UsageSource = {
   readonly provider?: unknown;
@@ -227,7 +231,8 @@ export function reportedUsage(
 }
 export function hasReportedCounts(call: ClientTurnUsageCall): boolean {
   return Object.entries(call).some(
-    ([key, value]) => key !== "request" && key !== "provider" && value !== null,
+    ([key, value]) =>
+      key !== "request" && key !== "provider" && key !== "finishedAtMs" && value !== null,
   );
 }
 export function parseReportedUsage(value: unknown): ClientTurnUsageCall | undefined {
@@ -251,6 +256,7 @@ export function parseReportedUsage(value: unknown): ClientTurnUsageCall | undefi
   if (provider === "chat-completions" && Object.hasOwn(value, "cacheWritePromptTokens"))
     keys.push("cacheWritePromptTokens");
   if (Object.hasOwn(value, "costUsd")) keys.push("costUsd");
+  if (Object.hasOwn(value, "finishedAtMs")) keys.push("finishedAtMs");
   if (Object.keys(value).length !== keys.length || keys.some((key) => !Object.hasOwn(value, key)))
     return undefined;
   if (
@@ -258,10 +264,12 @@ export function parseReportedUsage(value: unknown): ClientTurnUsageCall | undefi
       (key) =>
         key !== "request" &&
         key !== "provider" &&
-        value[key] !== null &&
-        (key === "costUsd"
-          ? typeof value[key] !== "number" || !Number.isFinite(value[key]) || value[key] < 0
-          : reportedCount(value[key]) === null),
+        (key === "finishedAtMs"
+          ? reportedCount(value[key]) === null
+          : value[key] !== null &&
+            (key === "costUsd"
+              ? typeof value[key] !== "number" || !Number.isFinite(value[key]) || value[key] < 0
+              : reportedCount(value[key]) === null)),
     )
   )
     return undefined;
@@ -282,7 +290,10 @@ export async function settleProviderUsage(input: {
         scope: input.scope,
         effectId: input.effectId,
         resultSequence: receipt.sequence,
-        call: typeof input.call === "function" ? input.call() : input.call,
+        call: Object.freeze({
+          ...(typeof input.call === "function" ? input.call() : input.call),
+          finishedAtMs: Date.now(),
+        }),
       });
     } catch {
       /* Usage storage failure cannot change a known provider outcome. */
