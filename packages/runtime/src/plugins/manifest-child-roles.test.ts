@@ -72,3 +72,59 @@ it.each([
 ])("refuses %s", async (_name, childRoles) => {
   expect(await disclose(childRoles)).toEqual({ status: "rejected", reason: "invalid-metadata" });
 });
+
+async function discloseValues(hostValues: unknown) {
+  const root = await mkdtemp(join(await realpath(tmpdir()), "sypi-host-values-"));
+  try {
+    await writeFile(join(root, "plugin.json"), JSON.stringify({ ...base, hostValues }));
+    return await readPluginManifestImpact({
+      rootDirectory: root,
+      manifestPaths: ["plugin.json"],
+      requested: [identity],
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+it("accepts declared host values from the closed list", async () => {
+  const result = await discloseValues(["sshAgentSocket", "packageSettings"]);
+  expect(result.status === "disclosed" && result.manifests[0]?.hostValues).toEqual([
+    "sshAgentSocket",
+    "packageSettings",
+  ]);
+});
+
+it.each([
+  ["an unknown value", ["homeDirectory"]],
+  ["a duplicate", ["sshAgentSocket", "sshAgentSocket"]],
+  ["a non-list", "sshAgentSocket"],
+])("refuses host values with %s", async (_name, hostValues) => {
+  expect(await discloseValues(hostValues)).toEqual({
+    status: "rejected",
+    reason: "invalid-metadata",
+  });
+});
+
+async function discloseWith(extra: Record<string, unknown>) {
+  const root = await mkdtemp(join(await realpath(tmpdir()), "sypi-guided-setup-"));
+  try {
+    await writeFile(join(root, "plugin.json"), JSON.stringify({ ...base, ...extra }));
+    return await readPluginManifestImpact({
+      rootDirectory: root,
+      manifestPaths: ["plugin.json"],
+      requested: [identity],
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+it("accepts a known guided setup and refuses an unknown one", async () => {
+  const known = await discloseWith({ guidedSetup: "git-host" });
+  expect(known.status === "disclosed" && known.manifests[0]?.guidedSetup).toBe("git-host");
+  expect(await discloseWith({ guidedSetup: "mail" })).toEqual({
+    status: "rejected",
+    reason: "invalid-metadata",
+  });
+});

@@ -1,6 +1,6 @@
-import { trackEffects } from "./touched.ts";
 import {
   decodePluginHostFrame,
+  trackEffects,
   encodePluginHostFrame,
   type PluginHostEnvelope,
   type PluginHostMethodMap,

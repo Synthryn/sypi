@@ -404,6 +404,7 @@
     "concurrentGenerationWrites": true
   },
   "requestedCapabilities": ["state.read", "state.write", "presentation.publish"],
+  "hostValues": ["sshAgentSocket"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],

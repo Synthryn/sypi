@@ -184,6 +184,7 @@
   "ui": { "portable": false, "surfaces": [], "layouts": [] },
   "state": { "schema": 1, "concurrentGenerationWrites": true },
   "requestedCapabilities": [],
+  "hostValues": ["packageSettings"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],

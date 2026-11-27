@@ -11,11 +11,15 @@ import {
   MAX_CONTROL_FRAME_BYTES,
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
-import type {
-  PluginManifest,
-  PluginManifestChildRole,
-  PluginManifestContributionDeclaration,
-  PluginManifestIdentity,
+import {
+  PLUGIN_GUIDED_SETUPS,
+  PLUGIN_HOST_VALUES,
+  type PluginGuidedSetup,
+  type PluginHostValue,
+  type PluginManifest,
+  type PluginManifestChildRole,
+  type PluginManifestContributionDeclaration,
+  type PluginManifestIdentity,
 } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import {
   projectStaticPluginImpact,
@@ -409,7 +413,7 @@ function parseManifest(value: ControlValue): PluginManifest {
   ] as const;
   const keys = [
     ...rootKeys,
-    ...["permissionMode", "loops", "providers", "childRoles"].filter(
+    ...["permissionMode", "loops", "providers", "childRoles", "hostValues", "guidedSetup"].filter(
       (key) => fields && Object.hasOwn(fields, key),
     ),
   ];
@@ -481,6 +485,18 @@ function parseManifest(value: ControlValue): PluginManifest {
   } else {
     reject("invalid-metadata");
   }
+
+  const hostValues = fields["hostValues"] ?? [];
+  if (
+    !Array.isArray(hostValues) ||
+    new Set(hostValues).size !== hostValues.length ||
+    !hostValues.every(isHostValue)
+  )
+    reject("invalid-metadata");
+
+  const guidedSetup = fields["guidedSetup"];
+  if (guidedSetup !== undefined && !PLUGIN_GUIDED_SETUPS.some((known) => known === guidedSetup))
+    reject("invalid-metadata");
 
   const permissionMode = fields["permissionMode"];
   if (
@@ -603,6 +619,8 @@ function parseManifest(value: ControlValue): PluginManifest {
       ...(migrateFrom && migration ? { migrateFrom, migration } : {}),
     },
     requestedCapabilities,
+    ...(Object.hasOwn(fields, "hostValues") ? { hostValues: hostValues.filter(isHostValue) } : {}),
+    ...(guidedSetup === undefined ? {} : { guidedSetup: guidedSetup as PluginGuidedSetup }),
     ...(permissionMode === "inherit-profile" ? { permissionMode } : {}),
     impact: {
       staticPrompt,
@@ -612,6 +630,10 @@ function parseManifest(value: ControlValue): PluginManifest {
       tokens,
     },
   };
+}
+
+function isHostValue(value: unknown): value is PluginHostValue {
+  return PLUGIN_HOST_VALUES.some((known) => known === value);
 }
 
 function pluginIdentity(identity: PluginManifestIdentity): PluginIdentity {

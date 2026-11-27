@@ -1,7 +1,7 @@
-import { trackEffects } from "./touched.ts";
 import { createInterface } from "node:readline";
 import {
   decodePluginHostFrame,
+  trackEffects,
   type PluginHostEnvelope,
   type PluginHostInstance,
   type PluginHostMethod,

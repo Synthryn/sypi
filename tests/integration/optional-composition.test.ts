@@ -71,9 +71,7 @@ it(
           expect(readFileSync(path, "utf8"), path).not.toMatch(
             new RegExp(`plugins/${other}/|sypi-${other}\\b`, "u"),
           );
-      // The core imports and names no optional package, with one known exception: the runtime
-      // passes the code-intelligence config file to that package's process (a name-keyed env
-      // injection, no package code). It is pinned here so any further coupling fails.
+      // The core imports and names no optional package; the host hands packages what they declare.
       const coupled = core
         .filter(([, text]) =>
           new RegExp(`from\\s+["'][^"']*plugins/${entry.id}/|local:sypi-${entry.id}\\b`, "u").test(
@@ -81,9 +79,7 @@ it(
           ),
         )
         .map(([path]) => path.slice(resolve(".").length + 1));
-      expect(coupled).toEqual(
-        entry.id === "code-intelligence" ? ["packages/runtime/src/plugins/runtime.ts"] : [],
-      );
+      expect(coupled).toEqual([]);
       const artifact = resolve(".cache", "catalog", `sypi-${entry.id}-${entry.version}.tgz`);
       expect(`sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`).toBe(
         entry.artifactSha256,

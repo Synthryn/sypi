@@ -52,7 +52,11 @@ export function lateFeatures(deps: {
     grantsFeature({ source: session.admin.grants }),
     destinationsFeature({ source: session.admin.destinations }),
     pluginCredentialsFeature({ source: session.admin.destinations }),
-    forgeSetupFeature({ destinations: session.admin.destinations, editor: session.admin.editor }),
+    forgeSetupFeature({
+      destinations: session.admin.destinations,
+      editor: session.admin.editor,
+      extensions: session.extensions,
+    }),
     onboardingFeature({
       settings,
       themes: () => catalog.themes.map((t) => t.id),

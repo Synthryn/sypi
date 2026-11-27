@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import { Dialog, Modal, ModalOverlay } from "sytui";
+import type { PluginHostValue } from "../../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { ExtensionsConfig } from "../../config/domains/extensions.ts";
 import type { ExtensionDetails, ExtensionReview } from "../../runtime/extensions.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -37,6 +38,12 @@ function Permissions({
     </div>
   );
 }
+
+const hostValueLabels = (labels: ExtensionsConfig): Record<PluginHostValue, string> => ({
+  userThemesDirectory: labels.hostValueUserThemesDirectory,
+  sshAgentSocket: labels.hostValueSshAgentSocket,
+  packageSettings: labels.hostValuePackageSettings,
+});
 
 function Listed({
   heading,
@@ -92,6 +99,10 @@ function ReviewBody({
         <Listed heading={labels.trustLabel} items={[details.trust]} />
       )}
       <Permissions details={details} labels={labels} />
+      <Listed
+        heading={labels.hostValuesLabel}
+        items={(details.hostValues ?? []).map((value) => hostValueLabels(labels)[value])}
+      />
       {review.fetch !== undefined && (
         <Listed
           heading={labels.sourceLabel}

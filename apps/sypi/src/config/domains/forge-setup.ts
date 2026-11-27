@@ -60,21 +60,14 @@ const labels = labelSettings("forgeSetup", "Destinations", "Git host setup", {
     "Give whole numbers separated by commas, e.g. 7, 9",
     "Shown for unusable comment targets.",
   ],
+  noPackage: [
+    "No package text",
+    "Install and turn on a Git host package first",
+    "Shown when no installed package supports the guided Git host setup.",
+  ],
   failed: ["Failure text", "{reason}", "Shown when a step is refused; {reason} is its words."],
 });
 
-export const forgeSetupOrigin = textSetting({
-  id: "forgeSetup.packageOrigin",
-  default: "local:sypi-forgejo",
-  description: "Origin of the Git host package whose settings the setup writes.",
-  ui: { tab: "Destinations", group: "Git host setup", label: "Package origin" },
-});
-export const forgeSetupPackage = textSetting({
-  id: "forgeSetup.packageId",
-  default: "forgejo",
-  description: "Id of the Git host package whose settings the setup writes.",
-  ui: { tab: "Destinations", group: "Git host setup", label: "Package id" },
-});
 export const forgeSetupReference = textSetting({
   id: "forgeSetup.credentialReference",
   default: "forgejo",
@@ -102,16 +95,12 @@ export const forgeSetupResponseBytes = intSetting({
 
 export const FORGE_SETUP_SETTINGS = [
   ...labels.list,
-  forgeSetupOrigin,
-  forgeSetupPackage,
   forgeSetupReference,
   forgeSetupPrefix,
   forgeSetupResponseBytes,
 ] as const;
 
 export type ForgeSetupConfig = ReturnType<typeof labels.read> & {
-  readonly packageOrigin: string;
-  readonly packageId: string;
   readonly credentialReference: string;
   readonly destinationPrefix: string;
   readonly maxResponseBytes: number;
@@ -122,8 +111,6 @@ export function forgeSetupConfig(
 ): ForgeSetupConfig {
   return {
     ...labels.read(get),
-    packageOrigin: get(forgeSetupOrigin),
-    packageId: get(forgeSetupPackage),
     credentialReference: get(forgeSetupReference),
     destinationPrefix: get(forgeSetupPrefix),
     maxResponseBytes: get(forgeSetupResponseBytes),

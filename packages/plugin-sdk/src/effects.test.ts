@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { trackEffects } from "../src/touched.ts";
+import { trackEffects } from "./effects.ts";
 
 type Reply = { status: string; effects: string } | Error;
 const fake = (reply: Reply) => async (_method: string, _params: { occurrenceId: string }) => {

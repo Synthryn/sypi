@@ -77,6 +77,9 @@ function detailsOf(manifest: PluginManifest, description: string): ExtensionDeta
       manifest.permissionMode === "inherit-profile"
         ? { mode: "inherit-profile" }
         : { mode: "required", capabilities: manifest.requestedCapabilities },
+    origin: identity.origin,
+    ...(manifest.guidedSetup === undefined ? {} : { guidedSetup: manifest.guidedSetup }),
+    hostValues: manifest.hostValues ?? [],
     program: entry.kind === "process" ? [entry.command, ...entry.args].join(" ") : undefined,
     files: [],
     commands: manifest.commands.map(({ name, description: about }) => ({

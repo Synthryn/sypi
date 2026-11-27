@@ -61,6 +61,29 @@ export interface PluginManifestChildRole {
   readonly contributionIds: readonly string[];
 }
 
+/**
+ * Values the host can hand a package at start, by name from this closed list. The host provides a
+ * declared value to any package that declares it and to no other; install review lists them.
+ * - userThemesDirectory: the user's themes folder (SYPI_PLUGIN_THEMES_DIR), when one is recorded.
+ * - sshAgentSocket: the runtime's SSH agent socket (SYPI_PLUGIN_SSH_AUTH_SOCK), only an offer.
+ * - packageSettings: the package's own settings file `<state>/<package id>.json` merged with the
+ *   workspace id, as JSON (SYPI_PLUGIN_SETTINGS).
+ */
+export const PLUGIN_HOST_VALUES = [
+  "userThemesDirectory",
+  "sshAgentSocket",
+  "packageSettings",
+] as const;
+export type PluginHostValue = (typeof PLUGIN_HOST_VALUES)[number];
+
+/**
+ * Guided setup recipes a package may declare it supports. The client's guided setup for a recipe
+ * writes its settings into whichever installed package declares it; no package is named in core.
+ * - git-host: settings `{baseUrl, repository?, read, writes}` over network destinations.
+ */
+export const PLUGIN_GUIDED_SETUPS = ["git-host"] as const;
+export type PluginGuidedSetup = (typeof PLUGIN_GUIDED_SETUPS)[number];
+
 export interface PluginManifest {
   readonly manifestVersion: 1;
   readonly identity: PluginManifestIdentity;
@@ -88,6 +111,10 @@ export interface PluginManifest {
     readonly migration?: Extract<PluginManifestEntry, { kind: "process" }>;
   };
   readonly requestedCapabilities: readonly string[];
+  /** Host-provided values the package receives at start; absent means none. At most one of each. */
+  readonly hostValues?: readonly PluginHostValue[];
+  /** The guided setup recipe the package supports, when it does. */
+  readonly guidedSetup?: PluginGuidedSetup;
   /** Absent means the exact requestedCapabilities list; inheritance requires an empty list. */
   readonly permissionMode?: "inherit-profile";
   readonly impact: {

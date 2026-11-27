@@ -1298,6 +1298,7 @@
     "concurrentGenerationWrites": true
   },
   "requestedCapabilities": ["network.request", "presentation.publish"],
+  "guidedSetup": "git-host",
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],

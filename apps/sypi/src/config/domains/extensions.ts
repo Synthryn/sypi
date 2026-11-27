@@ -63,6 +63,26 @@ const labels = labelSettings("extensions", "Extensions", "Extension manager", {
     "Asks for no permissions",
     "Shown for a package that asks for nothing.",
   ],
+  hostValuesLabel: [
+    "Host values heading",
+    "Receives from SyPi",
+    "Heading over the values SyPi hands a package when it starts.",
+  ],
+  hostValueUserThemesDirectory: [
+    "Themes folder text",
+    "Your themes folder",
+    "Shown for a package that receives the location of your user themes folder.",
+  ],
+  hostValueSshAgentSocket: [
+    "SSH agent text",
+    "Your SSH agent (used only if you turn it on in the package)",
+    "Shown for a package that is offered your SSH agent socket.",
+  ],
+  hostValuePackageSettings: [
+    "Package settings text",
+    "Its settings file and workspace",
+    "Shown for a package that receives its own settings file and the workspace id.",
+  ],
   programLabel: [
     "Program warning",
     "Runs {command} with full access to your account",

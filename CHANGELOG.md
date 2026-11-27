@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Packages declare what the host gives them
+
+- A manifest's `hostValues` names, from a closed list (`userThemesDirectory`, `sshAgentSocket`,
+  `packageSettings`), the values the host hands the package at start. Install review lists them; a
+  package that does not declare a value never receives it. The runtime no longer names any package
+  to provide them. `guidedSetup: "git-host"` likewise replaces the guided Git host setup's
+  package origin and id settings: the setup writes into the installed package that declares it.
+  The code-intelligence package now reads `SYPI_PLUGIN_SETTINGS`. Plugins need a repin.
+
 ### Failed plugin calls say why
 
 - A plugin tool call that fails no longer shows as a bare "tool" card or "Operation outcome unknown".

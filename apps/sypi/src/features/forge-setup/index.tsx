@@ -1,5 +1,6 @@
 import { createElement } from "react";
 import type { DestinationsSource } from "../../runtime/destinations.ts";
+import type { ExtensionsSource } from "../../runtime/extensions.ts";
 import type { ProfileEditorSource } from "../../runtime/profile-editor.ts";
 import type { Feature } from "../feature.ts";
 import { createForgeSetup } from "./model.ts";
@@ -15,6 +16,7 @@ export const FORGE_SETUP_OPEN = "forge-setup.open";
 export function forgeSetupFeature(deps: {
   readonly destinations: DestinationsSource;
   readonly editor: ProfileEditorSource;
+  readonly extensions: ExtensionsSource;
 }): Feature {
   return {
     id: "forge-setup",

@@ -1,9 +1,8 @@
 import { installedRuntimeVersions, managedRuntimeEnvironment } from "../provisioning/catalog.ts";
 import type { RuntimeProvisioner } from "../provisioning/provision.ts";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
-import { SSH_HOSTS_PACKAGE, offeredSshAgent } from "./ssh-agent.ts";
-import { userThemesDirectory } from "./user-themes.ts";
+import { existsSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { hostValueEnvironment } from "./host-values.ts";
 import { resolve, relative, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -721,38 +720,12 @@ export function createPluginRuntime(input: {
               SYPI_PLUGIN_PACKAGE: JSON.stringify(binding.instance.package),
               SYPI_PLUGIN_REGISTRY_REVISION: registry.revision,
               SYPI_PLUGIN_WORKSPACE: workspaceId,
-              ...(binding.instance.package.origin === "local:sypi-code-intelligence" &&
-              binding.instance.package.id === "code-intelligence"
-                ? {
-                    SYPI_CODE_INTELLIGENCE_CONFIG: JSON.stringify({
-                      ...(() => {
-                        try {
-                          return JSON.parse(
-                            readFileSync(
-                              join(input.stateDirectory, "code-intelligence.json"),
-                              "utf8",
-                            ),
-                          ) as Record<string, unknown>;
-                        } catch (error) {
-                          if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
-                          throw error;
-                        }
-                      })(),
-                      workspace: workspaceId,
-                    }),
-                  }
-                : {}),
-              ...(binding.instance.package.origin === "local:sypi-theme-pack" &&
-              binding.instance.package.id === "theme-pack"
-                ? (() => {
-                    const themes = userThemesDirectory(input.stateDirectory);
-                    return themes === undefined ? {} : { SYPI_PLUGIN_THEMES_DIR: themes };
-                  })()
-                : {}),
-              ...(binding.instance.package.origin === SSH_HOSTS_PACKAGE.origin &&
-              binding.instance.package.id === SSH_HOSTS_PACKAGE.id
-                ? offeredSshAgent(process.env)
-                : {}),
+              ...hostValueEnvironment(manifest.hostValues, {
+                stateDirectory: input.stateDirectory,
+                workspaceId,
+                packageId: binding.instance.package.id,
+                processEnv: process.env,
+              }),
             },
             stateRoot: input.stateDirectory,
             instance: binding.instance,

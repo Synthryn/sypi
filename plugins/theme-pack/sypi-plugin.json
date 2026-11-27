@@ -25,6 +25,7 @@
   "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },
   "state": { "schema": 1, "concurrentGenerationWrites": true },
   "requestedCapabilities": ["presentation.publish"],
+  "hostValues": ["userThemesDirectory"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],

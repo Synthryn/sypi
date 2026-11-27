@@ -110,6 +110,16 @@ workspace's real location; without `maxFileBytes`, outside paths, relative paths
 missing directories are refused before any request. See the
 [image package](../plugins/image-gen/README.md).
 
+### Reporting effects of a failed invocation
+
+`trackEffects(request)` from `sypi/sdk/host` wraps a plugin's host `request` function and
+remembers which occurrences ran a `host.effect.execute` that completed, reported an
+effect, or hit its deadline (outcome unknown). Pass `tracker.request` to the consumer and
+answer a failed `plugin.invoke` with `effects: tracker.effects(occurrenceId)`: `"none"`
+when the failure happened before any effect (admission refused, execution refused with
+`effects: "none"`), `"unknown"` otherwise. Call `tracker.finish(occurrenceId)` once the
+invocation reply is sent so the set stays bounded.
+
 ## Test-only language peers
 
 The Python and stdlib-only Rust peers in `tests/fixtures/protocol-peer/` are
@@ -154,6 +164,20 @@ commands or tools; unknown keys and duplicate role/contribution pairs refuse the
 suggestion is not a grant: when the package is enabled in a profile that binds none of its roles,
 the host binds them to that profile's own model, adds `read` and file grants only where the host
 already holds a read grant, and never replaces explicit `hostChildWork` bindings.
+
+A manifest may add `hostValues`: names from a closed list of values the host hands the package's
+process at start, each as an environment variable. The host provides a declared value to any package
+that declares it and to no other; unknown or duplicate names refuse the manifest, and install review
+lists what the package will receive. `userThemesDirectory` is the user's themes folder
+(`SYPI_PLUGIN_THEMES_DIR`, only when one is recorded); `sshAgentSocket` is the runtime's SSH agent
+socket (`SYPI_PLUGIN_SSH_AUTH_SOCK`), an offer the package may use only after the user opts in
+inside the package; `packageSettings` is JSON of `<state>/<package id>.json` plus the workspace id
+(`SYPI_PLUGIN_SETTINGS`). A value grants nothing beyond the environment variable.
+
+A manifest may add `guidedSetup` (currently only `"git-host"`): the client's guided setup for that
+recipe writes its settings into whichever installed, enabled package declares it, so core names no
+package. For `git-host` the package reads settings `{baseUrl, repository?, read, writes}` over
+network destinations.
 
 Portable publications retain a read-only text rendering in session history, including
 the producing package/version, digest and execution provenance. History does not

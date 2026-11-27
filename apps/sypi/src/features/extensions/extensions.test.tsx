@@ -110,6 +110,29 @@ describe("extension manager", () => {
     expect(frame).not.toContain("Clock v1.0.0 enabled");
   });
 
+  it("review lists the host values a package will receive, and none for a package without", async () => {
+    const withValues: ExtensionDetails = {
+      ...CLOCK,
+      hostValues: ["userThemesDirectory", "sshAgentSocket"],
+    };
+    const m = await mount(inMemoryExtensions({ "/ext/a": withValues }, []));
+    await typePath(m, "/ext/a");
+    await press(m, /^Review$/u);
+    const frame = await framesWhileScrolling(m.view, m.settle, /^Permissions$/u);
+    for (const text of ["Receives from SyPi", "Your themes folder", "Your SSH agent"])
+      expect(frame).toContain(text);
+    expect(frame).not.toContain("settings file");
+  });
+
+  it("review shows no host values section for a package that declares none", async () => {
+    const m = await mount(source());
+    await typePath(m, "/ext/clock");
+    await press(m, /^Review$/u);
+    expect(await framesWhileScrolling(m.view, m.settle, /^Permissions$/u)).not.toContain(
+      "Receives from SyPi",
+    );
+  });
+
   it("installing after review makes the segment appear live, and removing hides it", async () => {
     const m = await mount(source());
     await typePath(m, "/ext/clock");

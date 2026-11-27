@@ -1,11 +1,8 @@
 import { isAbsolute } from "node:path";
 
-/** The one plugin the user's SSH agent socket is offered to. */
-export const SSH_HOSTS_PACKAGE = { origin: "local:sypi-ssh-hosts", id: "ssh-hosts" } as const;
-
 /**
- * The runtime's own agent socket, as the one variable the ssh-hosts plugin is given. It is only an
- * offer: the plugin hands it to ssh after the user turns "Use my SSH agent" on in /ssh.
+ * The runtime's own agent socket, as the one variable a package declaring `sshAgentSocket` is given. It is only an
+ * offer: the package hands it to ssh after the user turns "Use my SSH agent" on in /ssh.
  */
 export function offeredSshAgent(
   env: Readonly<Record<string, string | undefined>>,

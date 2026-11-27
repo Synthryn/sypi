@@ -1,5 +1,6 @@
 import type { ForgeSetupConfig } from "../../config/domains/forge-setup.ts";
 import type { DestinationDraft, DestinationsSource } from "../../runtime/destinations.ts";
+import type { ExtensionsSource } from "../../runtime/extensions.ts";
 import type { ProfileEditorSource } from "../../runtime/profile-editor.ts";
 import { createStore, type Store } from "../../state/store.ts";
 import { fill } from "../extensions/kit.tsx";
@@ -45,7 +46,11 @@ class Refused extends Error {}
 
 /** The guided setup of a Git host: one form instead of destinations, package settings and token in turn. */
 export function createForgeSetup(
-  deps: { readonly destinations: DestinationsSource; readonly editor: ProfileEditorSource },
+  deps: {
+    readonly destinations: DestinationsSource;
+    readonly editor: ProfileEditorSource;
+    readonly extensions: ExtensionsSource;
+  },
   config: () => ForgeSetupConfig,
 ): ForgeSetup {
   const state = createStore<ForgeSetupState>(START);
@@ -53,6 +58,12 @@ export function createForgeSetup(
 
   async function run(): Promise<string> {
     const c = config();
+    const offered = await deps.extensions.list();
+    if (!offered.ok) throw new Refused(offered.reason);
+    const target = offered.installed.find(
+      (item) => item.enabled && item.guidedSetup === "git-host" && item.origin !== undefined,
+    );
+    if (target?.origin === undefined) throw new Refused(c.noPackage);
     const { form } = state.get();
     const url = URL.canParse(form.url.trim()) ? new URL(form.url.trim()) : undefined;
     if (
@@ -140,8 +151,8 @@ export function createForgeSetup(
     if (!opened.ok) throw new Refused(opened.reason);
     const set = await deps.editor.setPackage(
       profile,
-      c.packageOrigin,
-      c.packageId,
+      target.origin,
+      target.id,
       JSON.stringify(value),
     );
     if (!set.ok) throw new Refused(set.reason);

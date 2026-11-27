@@ -13,7 +13,7 @@ const manifest = JSON.parse(
   readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
 ) as { tools: ContributionDescriptor[] };
 const backend = new Backend(
-  JSON.parse(process.env["SYPI_CODE_INTELLIGENCE_CONFIG"] ?? "null") as Configuration,
+  JSON.parse(process.env["SYPI_PLUGIN_SETTINGS"] ?? "null") as Configuration,
 );
 let serial = 0;
 let mode: ContributionMode | undefined;

@@ -1,3 +1,7 @@
+import type {
+  PluginGuidedSetup,
+  PluginHostValue,
+} from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { ControlResult } from "./control.ts";
 
 /** What an extension adds to the screen; it grants nothing and is drawn only while the extension is on. */
@@ -21,6 +25,12 @@ export interface ExtensionDetails {
   readonly permissions:
     | { readonly mode: "required"; readonly capabilities: readonly string[] }
     | { readonly mode: "inherit-profile" };
+  /** The package's origin, which with `id` names its settings in a profile. */
+  readonly origin?: string;
+  /** The guided setup recipe the package supports. */
+  readonly guidedSetup?: PluginGuidedSetup;
+  /** Host-provided values the package receives at start, by their manifest names. */
+  readonly hostValues?: readonly PluginHostValue[];
   /** `program` is the command line the package runs with the user's full access; absent when it runs none. */
   readonly program: string | undefined;
   /** Every file the install would copy, relative to the package. */
