@@ -125,6 +125,23 @@ describe("Shell compositions", () => {
     expect(large).toBeGreaterThan(small + 8);
   });
 
+  it("holds the plugin panel to its share of a short window", async () => {
+    const shown = async (maxShare: number) => {
+      const { view, slots, settle } = await mount(
+        { pluginViews: { maxRows: 30, maxShare } },
+        { columns: 120, rows: 36 },
+      );
+      slots.declare("plugin.views", Tall);
+      await settle();
+      const count = (view.frame().match(/panel-row-\d+/gu) ?? []).length;
+      await view.unmount();
+      return count;
+    };
+    const share = await shown(30);
+    expect(share).toBeLessThanOrEqual(11);
+    expect(await shown(80)).toBeGreaterThan(share + 8);
+  });
+
   it("with nothing installed the regions draw nothing but the header", async () => {
     const config = testConfig();
     const store = createAppStore({ themeId: config.theme.id, runtime: undefined });

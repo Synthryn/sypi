@@ -48,12 +48,22 @@ const narrowTo = async (m: Mounted, text: string) => {
 };
 
 describe("memory panel", () => {
+  it("names the session a memory was learned in by the start of its id", async () => {
+    const session = "f30a108c-29ae-4159-b0cf-c2888d77d26c";
+    const m = await mount(
+      {},
+      inMemoryMemory([{ id: "m1", text: "Likes flat whites", source: "user", where: session }]),
+    );
+    expect(m.view.frame()).toContain("in f30a108c");
+    expect(m.view.frame()).not.toContain("29ae");
+  });
+
   it("lists memories with where and when they were learned", async () => {
     const m = await mount();
     const frame = m.view.frame();
     expect(frame).toContain("Prefers tabs over spaces");
     expect(frame).toContain("Deploys go through the staging cluster");
-    expect(frame).toContain("from user | learned 2 hours ago | in session alpha");
+    expect(frame).toContain("from user \u00b7 learned 2 hours ago \u00b7 in session alpha");
     expect(frame).toContain("2 of 2");
   });
 

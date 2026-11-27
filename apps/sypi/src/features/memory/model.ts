@@ -56,6 +56,10 @@ export function whenText(learnedAt: number, now: number, mode: MemoryConfig["whe
   return format.format(Math.round(elapsed / size), unit);
 }
 
+/** A session id is a UUID; its first group is enough to tell sessions apart in a one-line caption. */
+const shortSession = (where: string): string =>
+  /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(where) ? where.slice(0, 8) : where;
+
 /** The provenance line: source, when and where, each only when the runtime knows it. */
 export function provenance(item: MemoryItem, config: MemoryConfig, now: number): string {
   const parts = [
@@ -65,7 +69,7 @@ export function provenance(item: MemoryItem, config: MemoryConfig, now: number):
       : config.whenLabel.replace("{when}", whenText(item.learnedAt, now, config.whenFormat)),
     item.where === undefined || item.where === ""
       ? ""
-      : config.whereLabel.replace("{where}", item.where),
+      : config.whereLabel.replace("{where}", shortSession(item.where)),
   ];
   return parts.filter((part) => part !== "").join(config.separator);
 }

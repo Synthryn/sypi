@@ -1,6 +1,12 @@
 import type { FailureConfig } from "../../config/domains/failures.ts";
 import type { ClientState } from "../../state/client-store.ts";
-import { selectMessage } from "../../state/selectors.ts";
+import { selectBlock, selectMessage } from "../../state/selectors.ts";
+
+/** The text of every block of a message, one per line. */
+export const joinBlocks = (state: ClientState, messageId: string): string =>
+  (selectMessage(state, messageId)?.blockIds ?? [])
+    .map((id) => selectBlock(state, id)?.text ?? "")
+    .join("\n");
 
 /** Whether the turn the failed reply belongs to ran any tool: only then may workspace effects be unknown. */
 export function ranTools(state: ClientState, messageId: string): boolean {

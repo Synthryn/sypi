@@ -1,5 +1,8 @@
 // Scripted OpenAI-compatible chat server for qualification runs: the prompt text picks one tool
 // call from QUALIFY_SCRIPTS ({ "<prompt substring>": { tool, args } }); any tool result ends the turn.
+// A script may instead be { steps: [{ text?, tool?, args? }...], loop?, final?, error? }: one step per
+// model request of the turn (text is streamed before the step's tool call); `loop` repeats the last step
+// forever (a turn that never ends on its own); `error` answers with that HTTP status (a provider failure).
 // The built-in local providers use fixed loopback ports, so QUALIFY_MODEL_PORT must be one of them.
 import http from "node:http";
 
@@ -38,10 +41,48 @@ http
         "tools:",
         offered.join(","),
       );
+      const messages = request.messages ?? [];
+      const asked = messages.findLastIndex((message) => message.role === "user");
+      const prompt = messages[asked]?.content ?? "";
+      const promptText = typeof prompt === "string" ? prompt : JSON.stringify(prompt);
+      // The newest request in the prompt wins: earlier turns may be replayed in it.
+      const scripted = Object.keys(SCRIPTS)
+        .filter((candidate) => promptText.includes(candidate))
+        .toSorted(
+          (a, b) =>
+            promptText.lastIndexOf(b) + b.length - (promptText.lastIndexOf(a) + a.length) ||
+            b.length - a.length,
+        )[0];
+      if (scripted !== undefined && SCRIPTS[scripted].error !== undefined) {
+        res.writeHead(SCRIPTS[scripted].error, { "content-type": "application/json" });
+        return res.end(
+          JSON.stringify({ error: { message: SCRIPTS[scripted].message ?? "upstream failure" } }),
+        );
+      }
       res.writeHead(200, { "content-type": "text/event-stream" });
+      if (scripted !== undefined && SCRIPTS[scripted].steps !== undefined) {
+        const { steps, loop, final } = SCRIPTS[scripted];
+        const done = messages.slice(asked + 1).filter((message) => message.role === "tool").length;
+        const step = steps[loop ? Math.min(done, steps.length - 1) : done];
+        if (step === undefined) return say(res, final ?? "Done.");
+        if (step.tool === undefined) return say(res, step.text ?? "");
+        if (step.text !== undefined) res.write(chunk({ role: "assistant", content: step.text }));
+        const name = offered.find((candidate) => squash(candidate).endsWith(squash(step.tool)));
+        if (name === undefined)
+          return say(res, `tool ${step.tool} not offered; offered: ${offered.join(",")}`);
+        const call = {
+          index: 0,
+          id: `call_${done}_${Math.random().toString(36).slice(2, 8)}`,
+          type: "function",
+          function: { name, arguments: JSON.stringify(step.args ?? {}) },
+        };
+        res.write(chunk({ role: "assistant", tool_calls: [call] }));
+        res.write(chunk({}, "tool_calls"));
+        return res.end("data: [DONE]\n\n");
+      }
       if (last.role === "tool") return say(res, "Done.");
-      const text = typeof last.content === "string" ? last.content : JSON.stringify(last.content);
-      const key = Object.keys(SCRIPTS).find((candidate) => text.includes(candidate));
+      const text = promptText;
+      const key = scripted;
       if (key === undefined) return say(res, `no script for: ${text.slice(0, 60)}`);
       const { tool, args } = SCRIPTS[key];
       const name = offered.find((candidate) => squash(candidate).endsWith(squash(tool)));

@@ -84,6 +84,10 @@ function Capped({
   return <div className={cappedClass(min, max, scroll)}>{children}</div>;
 }
 
+/** The plugin panel's tallest size: its row setting, held to its share of a short window. */
+const panelRows = (views: { readonly maxRows: number; readonly maxShare: number }, rows: number) =>
+  Math.min(views.maxRows, Math.max(3, Math.floor((rows * views.maxShare) / 100)));
+
 /**
  * Both compositions share one tree so a slot's own state survives switching live: Minimal leaves
  * out the header and sidebars (and the todo stack), Full draws everything the width allows.
@@ -121,7 +125,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
           {show.dock && <Slot id="intent" />}
           <Slot id="stop" />
           <Slot id="session.dock" />
-          <Capped min={1} max={config.pluginViews.maxRows}>
+          <Capped min={1} max={panelRows(config.pluginViews, rows)}>
             <Slot id="plugin.views" />
           </Capped>
           <Capped min={config.ask.minRows} max={config.ask.maxRows} scroll={false}>

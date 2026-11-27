@@ -131,11 +131,7 @@ function Group({
         ),
       )
     );
-  const title = (
-    <span className={`${theme.typography.strong} ${depth === 0 ? "text-ink" : "text-accent"}`}>
-      {node.label}
-    </span>
-  );
+  const title = <span className={`${theme.typography.strong} text-ink`}>{node.label}</span>;
   // Only the first level of groups is a card: a card inside a card doubles the surfaces drawn.
   // A title sits on its body and cards pad sideways only: every blank row costs the panel a row of its height.
   const sides = padCard.replace(/(^|\s)p-/gu, "$1px-");

@@ -62,6 +62,7 @@ import {
   transcriptPackageRequestLabel,
   transcriptJumpLabel,
   transcriptRetryLabel,
+  transcriptGroupReplies,
   transcriptRoleLabels,
   transcriptSpacing,
   transcriptStyle,
@@ -182,6 +183,8 @@ export interface SypiConfig extends DomainConfig {
     /** Empty columns at each side of the transcript. */
     readonly gutter: number;
     readonly roleLabels: boolean;
+    /** One bubble for an assistant turn's consecutive messages. */
+    readonly groupReplies: boolean;
     readonly userLabel: string;
     readonly assistantLabel: string;
     readonly thinkingCollapsed: boolean;
@@ -302,6 +305,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       bubblePaddingY: get(transcriptBubblePaddingY),
       gutter: get(transcriptGutter),
       roleLabels: get(transcriptRoleLabels),
+      groupReplies: get(transcriptGroupReplies),
       userLabel: get(transcriptUserLabel),
       assistantLabel: get(transcriptAssistantLabel),
       thinkingCollapsed: get(transcriptThinkingCollapsed),

@@ -10,15 +10,16 @@ import {
 } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { useCopy } from "../tool-cards/copy.ts";
 import { CopyCodeBlocks } from "./code-copy.tsx";
-import { buttonClass } from "../ui.tsx";
 import { PackageRequestLine, isPackageReply, packageRequest } from "./package-request.tsx";
-import { failureText, ranTools } from "./failure.ts";
+import { joinBlocks } from "./failure.ts";
+import { FailedCard } from "./failed-card.tsx";
 
 /** What the message slots receive: the entity to draw. */
 export interface MessageProps {
   readonly messageId: string;
+  /** Messages that continue this one in the same bubble. */
+  readonly followers?: readonly string[];
 }
 export interface ThinkingProps {
   readonly blockId: string;
@@ -44,13 +45,9 @@ export const SPACING_CLASS = ["pb-0", "pb-4", "pb-8", "pb-12"] as const;
 interface MessageItemProps {
   readonly client: ClientStore;
   readonly messageId: string;
+  /** The messages drawn in this bubble, leader first; absent or one entry for a message alone. */
+  readonly group?: readonly string[] | undefined;
 }
-
-/** The text of every block of a message, one per line. */
-const joinBlocks = (state: ClientState, messageId: string): string =>
-  (selectMessage(state, messageId)?.blockIds ?? [])
-    .map((id) => selectBlock(state, id)?.text ?? "")
-    .join("\n");
 
 /** True while this message is the newest of its session and a run of that session is still going. */
 function isStreaming(state: ClientState, messageId: string): boolean {
@@ -220,96 +217,12 @@ export function userMessage(client: ClientStore): (props: MessageProps) => React
   };
 }
 
-/** The words of the user message this turn answers: what Retry sends again. */
-function requestBefore(state: ClientState, messageId: string): string | undefined {
-  const ids = state.entities.sessions[selectMessage(state, messageId)?.sessionId ?? ""]?.messageIds;
-  const at = ids?.indexOf(messageId) ?? -1;
-  const asked = ids
-    ?.slice(0, Math.max(at, 0))
-    .findLast((id) => selectMessage(state, id)?.role === "user");
-  return asked === undefined ? undefined : joinBlocks(state, asked);
-}
-
-/** The error card of a failed turn: what happened, in the provider's words when it gave them. */
-function FailedCard({
-  client,
-  messageId,
-}: {
-  client: ClientStore;
-  messageId: string;
-}): ReactElement {
-  const { theme, config, actions } = useEnvironment();
-  const t = config.transcript;
-  const { gap } = theme.spacing[config.density];
-  const copy = useCopy();
-  const reason = useStore(client, (s) => selectMessage(s, messageId)?.failure?.reason);
-  const blocked = useStore(client, (s) => selectMessage(s, messageId)?.failure?.blocked === true);
-  const limit = useStore(client, (s) => selectMessage(s, messageId)?.failure?.limit === true);
-  const text = useStore(client, (s) => joinBlocks(s, messageId));
-  const request = useStore(client, (s) => requestBefore(s, messageId));
-  const tools = useStore(client, (s) => ranTools(s, messageId));
-  const details = failureText(config.failures, { reason, text, ranTools: tools });
-  const raw = reason ?? text;
-  return (
-    <div className={`flex flex-col ${gap}`}>
-      <div className={`flex flex-row ${gap}`}>
-        <span className="text-danger">{theme.icons.danger}</span>
-        <span className={`${theme.typography.strong} text-danger`}>
-          {blocked ? t.blockedTitle : limit ? t.limitTitle : t.failedTitle}
-        </span>
-      </div>
-      {details !== "" && <p className="break-words text-ink">{details}</p>}
-      <div className={`flex flex-row flex-wrap ${gap}`}>
-        {blocked && t.newSessionLabel !== "" && (
-          <button
-            className={buttonClass("primary", theme.radius.control)}
-            onClick={() => void actions.run("session.new")}
-          >
-            {t.newSessionLabel}
-          </button>
-        )}
-        {blocked && config.fork.blockedLabel !== "" && (
-          <button
-            className={buttonClass("secondary", theme.radius.control)}
-            onClick={() => void actions.run("session.fork")}
-          >
-            {config.fork.blockedLabel}
-          </button>
-        )}
-        {limit && t.continueLabel !== "" && (
-          <button
-            className={buttonClass("primary", theme.radius.control)}
-            onClick={() => void actions.run("session.send", config.runtime.continueText)}
-          >
-            {t.continueLabel}
-          </button>
-        )}
-        {!blocked && !limit && request !== undefined && request !== "" && t.retryLabel !== "" && (
-          <button
-            className={buttonClass("primary", theme.radius.control)}
-            onClick={() => void actions.run("session.send", request)}
-          >
-            {t.retryLabel}
-          </button>
-        )}
-        {details !== "" && t.copyDetailsLabel !== "" && (
-          <button
-            className={buttonClass("secondary", theme.radius.control)}
-            onClick={() => copy(raw)}
-          >
-            {t.copyDetailsLabel}
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
 export function assistantMessage(client: ClientStore): (props: MessageProps) => ReactElement {
-  return function AssistantMessage({ messageId }) {
-    const hasTools = useStore(
-      client,
-      (s) => (selectMessage(s, messageId)?.toolCallIds.length ?? 0) > 0,
+  return function AssistantMessage({ messageId, followers = [] }) {
+    const { theme, config } = useEnvironment();
+    const ids = [messageId, ...followers];
+    const hasTools = useStore(client, (s) =>
+      ids.some((id) => (selectMessage(s, id)?.toolCallIds.length ?? 0) > 0),
     );
     const failed = useStore(client, (s) => selectMessage(s, messageId)?.failure !== undefined);
     return (
@@ -320,7 +233,11 @@ export function assistantMessage(client: ClientStore): (props: MessageProps) => 
             <ToolCalls client={client} messageId={messageId} />
           </>
         ) : (
-          <Body client={client} messageId={messageId} />
+          <div className={`flex flex-col ${theme.spacing[config.density].gap}`}>
+            {ids.map((id) => (
+              <Body key={id} client={client} messageId={id} />
+            ))}
+          </div>
         )}
       </Frame>
     );
@@ -374,6 +291,7 @@ function SystemText({ client, messageId }: MessageItemProps): ReactElement {
 export const MessageItem = memo(function MessageItem({
   client,
   messageId,
+  group,
 }: MessageItemProps): ReactElement {
   const { config } = useEnvironment();
   const role = useStore(client, (s) => selectMessage(s, messageId)?.role);
@@ -388,7 +306,7 @@ export const MessageItem = memo(function MessageItem({
       {slot === undefined ? (
         <SystemText client={client} messageId={messageId} />
       ) : (
-        <Slot id={slot} props={{ messageId }} />
+        <Slot id={slot} props={{ messageId, followers: group?.slice(1) ?? [] }} />
       )}
     </div>
   );

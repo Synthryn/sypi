@@ -2,8 +2,9 @@
 // setup (model, plugin install, auto-approval), scripted fakes, and virtual-Kitty captures taken only
 // at checkpoints. Needs `pnpm run build`; never touches ~/.sypi (every run gets its own home).
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { fork, spawn, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -18,8 +19,8 @@ const CLEAN = new Set(["NO_COLOR", "CI", "FORCE_COLOR"]);
 const cleanEnv = () =>
   Object.fromEntries(Object.entries(process.env).filter(([name]) => !CLEAN.has(name)));
 
-/** A private home with onboarding switched off, a workspace, and the runtime serving them. */
-export async function startRuntime(root) {
+/** A private home with onboarding switched off, a workspace, and the runtime serving them (`extraArgs`: runtime flags such as `--allow-files .`). */
+export async function startRuntime(root, extraArgs = []) {
   // Installed packages are read-only, so a previous run's tree needs write bits before it can go.
   spawnSync("chmod", ["-R", "u+w", root]);
   rmSync(root, { recursive: true, force: true });
@@ -29,23 +30,41 @@ export async function startRuntime(root) {
   mkdirSync(state, { recursive: true, mode: 0o700 });
   mkdirSync(join(home, "config"), { recursive: true });
   mkdirSync(workspace, { recursive: true });
-  await import("node:fs").then(({ writeFileSync }) =>
-    writeFileSync(join(home, "config", "settings.toml"), "[onboarding]\ndone = true\n"),
-  );
+  writeFileSync(join(home, "config", "settings.toml"), "[onboarding]\ndone = true\n");
   const cwd = realpathSync(workspace);
   const env = { ...cleanEnv(), SYPI_HOME: home, SYPI_CREDENTIAL_STORE: "file" };
-  const child = fork(
-    join(ROOT, "dist/packages/runtime/src/main.js"),
-    ["--state-directory", state, "--workspace", cwd, "--tool-heartbeat-ms", "2000"],
-    { stdio: ["ignore", "ignore", "inherit", "ipc"], execArgv: [], env },
-  );
-  await new Promise((ready, fail) => {
-    child.once("message", (message) =>
-      message?.kind === "runtime-ready" ? ready() : fail(new Error(JSON.stringify(message))),
+  const launch = async () => {
+    const child = fork(
+      join(ROOT, "dist/packages/runtime/src/main.js"),
+      ["--state-directory", state, "--workspace", cwd, "--tool-heartbeat-ms", "2000", ...extraArgs],
+      { stdio: ["ignore", "ignore", "inherit", "ipc"], execArgv: [], env },
     );
-    child.once("close", () => fail(new Error("runtime exited during startup")));
-  });
-  return { home, state, workspace: cwd, env, stop: () => child.kill("SIGTERM") };
+    const [message] = await Promise.race([
+      once(child, "message"),
+      once(child, "close").then(() => []),
+    ]);
+    if (message?.kind !== "runtime-ready")
+      throw new Error(
+        message === undefined ? "runtime exited during startup" : JSON.stringify(message),
+      );
+    return child;
+  };
+  let child = await launch();
+  const run = {
+    home,
+    state,
+    workspace: cwd,
+    env,
+    stop: () => child.kill("SIGTERM"),
+    /** Stops the runtime and starts it again on the same state, as after a crash; reconnect afterwards. */
+    async restart() {
+      const closed = new Promise((done) => child.once("close", done));
+      child.kill("SIGKILL");
+      await closed;
+      child = await launch();
+    },
+  };
+  return run;
 }
 
 /** Peer + plugin client on the runtime's private socket; every plugin approval is allowed once. */
@@ -141,6 +160,23 @@ export async function useFakeModel({ peer, profileId }, provider) {
   if (saved.status !== "saved") throw new Error(`profile not saved: ${JSON.stringify(saved)}`);
 }
 
+/** Allows every waiting file approval once, until the returned function is called. */
+export function autoApprove({ peer }) {
+  const stop = new AbortController();
+  void (async () => {
+    while (!stop.signal.aborted) {
+      try {
+        const { pendingApproval } = await peer.openWorkspace();
+        if (pendingApproval !== undefined) await peer.decideApproval(pendingApproval, "allow-once");
+      } catch {
+        // A decision the capture client made first, or a turn that just ended.
+      }
+      await sleep(300);
+    }
+  })();
+  return () => stop.abort();
+}
+
 /** Reviews and approves a packed plugin (`pnpm run pack` in its directory) for this runtime. */
 export async function installPlugin({ plugins }, name) {
   const dir = join(ROOT, "plugins", name);
@@ -175,9 +211,32 @@ export async function spawnHelper(file, env, ready, args = []) {
 export function capture(
   run,
   png,
-  { keys = [], settle = 4, cols = 130, rows = 40, timeout = 120, cellsOnly = false } = {},
+  {
+    keys = [],
+    settle = 4,
+    cols = 130,
+    rows = 40,
+    timeout = 120,
+    cellsOnly = false,
+    args: clientArgs = [],
+    home,
+  } = {},
 ) {
-  const env = { ...run.env, XDG_STATE_HOME: join(run.home, "xdg") };
+  // `home`: a private home of its own (onboarding off), so the client starts a runtime itself, as the fixture scenarios need.
+  if (home !== undefined) {
+    spawnSync("chmod", ["-R", "u+w", home]);
+    rmSync(home, { recursive: true, force: true });
+    mkdirSync(join(home, "config"), { recursive: true });
+    writeFileSync(
+      join(home, "config", "settings.toml"),
+      '[onboarding]\ndone = true\n[intent]\nspinner = ""\n',
+    );
+  }
+  const env = {
+    ...run.env,
+    ...(home === undefined ? {} : { SYPI_HOME: home }),
+    XDG_STATE_HOME: join(home ?? run.home, "xdg"),
+  };
   const pairs = Object.entries({
     SYPI_HOME: env.SYPI_HOME,
     SYPI_CREDENTIAL_STORE: "file",
@@ -204,6 +263,7 @@ export function capture(
     "--",
     process.execPath,
     join(ROOT, "scripts/start.mjs"),
+    ...clientArgs,
   ];
   const done = spawnSync(join(SHOT, ".venv/bin/python"), args, {
     env: cleanEnv(),

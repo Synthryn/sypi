@@ -54,6 +54,14 @@ export const transcriptRoleLabels = boolSetting({
   ui: ui("Role labels"),
 });
 
+export const transcriptGroupReplies = boolSetting({
+  id: "transcript.groupReplies",
+  default: true,
+  description:
+    "Draw an assistant turn's text, thinking and tool calls in one bubble under a single label; off gives each its own bubble.",
+  ui: ui("Group a turn's messages"),
+});
+
 export const transcriptUserLabel = textSetting({
   id: "transcript.userLabel",
   default: "You",

@@ -173,6 +173,15 @@ export const pluginViewsMaxRows = intSetting({
   description: "Tallest the plugin panel above the composer grows before it scrolls.",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Panel max height" },
 });
+export const pluginViewsMaxShare = intSetting({
+  id: "pluginViews.maxShare",
+  default: 40,
+  min: 10,
+  max: 100,
+  description:
+    "Tallest the plugin panel grows as a percentage of the window's rows, so the conversation keeps its room on a short window.",
+  ui: { tab: "Plugins", group: "Plugin surfaces", label: "Panel max height (% of window)" },
+});
 
 export const PLUGIN_VIEWS_SETTINGS = [
   ...labels.list,
@@ -189,6 +198,7 @@ export const PLUGIN_VIEWS_SETTINGS = [
   pluginViewsDestructiveWords,
   pluginViewsResultRows,
   pluginViewsMaxRows,
+  pluginViewsMaxShare,
 ] as const;
 
 export type PluginViewsConfig = ReturnType<typeof labels.read> & {
@@ -205,6 +215,7 @@ export type PluginViewsConfig = ReturnType<typeof labels.read> & {
   readonly destructiveWords: string;
   readonly resultRows: number;
   readonly maxRows: number;
+  readonly maxShare: number;
 };
 
 export function pluginViewsConfig(
@@ -225,5 +236,6 @@ export function pluginViewsConfig(
     destructiveWords: get(pluginViewsDestructiveWords),
     resultRows: get(pluginViewsResultRows),
     maxRows: get(pluginViewsMaxRows),
+    maxShare: get(pluginViewsMaxShare),
   };
 }

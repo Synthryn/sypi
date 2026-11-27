@@ -6,6 +6,7 @@ import {
   buttonLabel,
   rowLine,
   shown,
+  stateLabel,
   titleLine,
   type QueueControl,
   type SessionQueueView,
@@ -61,8 +62,14 @@ export function QueuePanel({
     <div
       className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${padCard} ${theme.typography.chrome}`}
     >
-      {view.paused ? pill : <span className="text-subtle">{titleLine(settings, view)}</span>}
       <div className={`flex flex-row flex-wrap items-center ${gap}`}>
+        {view.paused ? (
+          pill
+        ) : (
+          <span className={`flex-1 min-w-0 ${theme.typography.strong} text-ink`}>
+            {titleLine(settings, view)}
+          </span>
+        )}
         {view.rows.some((row) => row.state === "running") && (
           <button
             className={`${button} bg-raised text-ink`}
@@ -80,7 +87,12 @@ export function QueuePanel({
       {open &&
         view.rows.map((row, index) => (
           <div key={row.id} className={`flex flex-row items-center ${gap}`}>
-            <span className="text-ink flex-1 min-w-0 break-words">
+            <span
+              className={`px-2 shrink-0 ${theme.radius.control} ${row.state === "running" ? "bg-info-soft text-info" : "bg-raised text-subtle"}`}
+            >
+              {stateLabel(settings, row, view.paused)}
+            </span>
+            <span className="text-ink flex-1 min-w-0 truncate">
               {rowLine(settings, row, index, view.paused)}
             </span>
             {row.state === "suspended" && (

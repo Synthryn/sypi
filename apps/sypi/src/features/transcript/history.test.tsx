@@ -55,11 +55,13 @@ async function mount(
   liveCount: number,
   settings: Record<string, Record<string, unknown>> = {},
 ) {
+  // These paging tests read lists of same-role messages one item each; grouping has its own tests.
+  const own = { ...settings, transcript: { groupReplies: false } };
   const t = await mountFeature(
     createTranscriptFeature({ history: () => history }),
     ["transcript"],
     {
-      settings,
+      settings: own,
     },
   );
   mounted = t;

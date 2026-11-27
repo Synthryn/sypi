@@ -8,6 +8,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { buttonClass } from "../ui.tsx";
 import { EmptyState } from "./empty.tsx";
+import { createGrouper, type Group } from "./groups.ts";
 import { MessageItem } from "./message.tsx";
 import type { HistoryPaging } from "./paging.ts";
 
@@ -37,22 +38,25 @@ function chordMatches(event: FeedKeyEvent, chords: readonly string[]): boolean {
 function Feed({
   client,
   sessionId,
-  ids,
+  groups,
   actions,
   control,
   paging,
 }: {
   client: ClientStore;
   sessionId: string;
-  ids: readonly string[];
+  groups: readonly Group[];
   actions: ActionRegistry;
   control: TailControl;
   paging: HistoryPaging | undefined;
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const handle = useRef<VirtualFeedHandle>(null);
+  const ids = groups.map((group) => group[0] ?? "");
   const idsRef = useRef(ids);
   idsRef.current = ids;
+  const groupsRef = useRef(groups);
+  groupsRef.current = groups;
   const first = useRef(0);
   const savedAnchor = useRef(client.get().ui[sessionId]?.scrollAnchor);
   const [atTail, setAtTail] = useState(savedAnchor.current === undefined);
@@ -69,7 +73,7 @@ function Feed({
   useEffect(() => {
     control.jump = () => handle.current?.jumpToTail();
     control.reveal = (id) => {
-      const at = idsRef.current.indexOf(id);
+      const at = groupsRef.current.findIndex((group) => group.includes(id));
       if (at >= 0) handle.current?.scrollToIndex(at, "start");
     };
     const index = idsRef.current.indexOf(savedAnchor.current?.messageId ?? "");
@@ -94,7 +98,7 @@ function Feed({
         ref={handle}
         items={ids}
         getKey={(id) => id}
-        renderItem={(id) => <MessageItem client={client} messageId={id} />}
+        renderItem={(id, at) => <MessageItem client={client} messageId={id} group={groups[at]} />}
         initialPosition={savedAnchor.current === undefined ? "tail" : "head"}
         onTailChange={(tail) => {
           // Back at the live end: a page still on its way is no longer wanted.
@@ -141,10 +145,17 @@ export function Transcript({
   paging?: HistoryPaging;
 }): ReactElement {
   const sessionId = useStore(client, (s) => s.activeSessionId);
-  const ids = useStore(client, (s) =>
-    sessionId === undefined ? NO_MESSAGES : selectMessageIds(s, sessionId),
+  const merge = useEnvironment().config.transcript.groupReplies;
+  const [grouper] = useState(createGrouper);
+  const groups = useStore(client, (s) =>
+    grouper(
+      s,
+      sessionId,
+      sessionId === undefined ? NO_MESSAGES : selectMessageIds(s, sessionId),
+      merge,
+    ),
   );
-  if (sessionId === undefined || ids.length === 0) {
+  if (sessionId === undefined || groups.length === 0) {
     return <EmptyState client={client} app={app} actions={actions} />;
   }
   return (
@@ -152,7 +163,7 @@ export function Transcript({
       key={sessionId}
       client={client}
       sessionId={sessionId}
-      ids={ids}
+      groups={groups}
       actions={actions}
       control={control}
       paging={paging}

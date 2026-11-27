@@ -47,6 +47,10 @@ afterEach(async () => {
 
 const TWO = () => queueOf([queuedRow(0, "queued", "work"), queuedRow(1, "queued", "personal")]);
 
+/** The frame line holding `text`: a row's state badge and its text share it. */
+const rowOf = (frame: string, text: string): string =>
+  frame.split("\n").find((line) => line.includes(text)) ?? "";
+
 describe("the message queue", () => {
   it("shows the waiting messages in order, and nothing when none wait", async () => {
     const t = await mount(queueOf([]));
@@ -54,8 +58,8 @@ describe("the message queue", () => {
     await t.publish({ rows: TWO().rows });
     const frame = t.view.frame();
     expect(frame).toContain("Queue \u00b7 2 items");
-    expect(frame).toMatch(/1\. queued \u00b7 Draft 1/u);
-    expect(frame).toMatch(/2\. queued \u00b7 Draft 2/u);
+    expect(rowOf(frame, "Draft 1")).toContain("queued");
+    expect(rowOf(frame, "Draft 2")).toContain("queued");
     expect(frame.indexOf("Draft 1")).toBeLessThan(frame.indexOf("Draft 2"));
   });
 
@@ -82,11 +86,11 @@ describe("the message queue", () => {
     expect(t.view.frame()).not.toContain("Queue paused");
     await t.publish({ pausedSessions: queueOf([], 1, ["work"]).pausedSessions });
     expect(t.view.frame()).toContain("Queue paused");
-    expect(t.view.frame()).toContain("1. paused");
+    expect(rowOf(t.view.frame(), "Draft 1")).toContain("paused");
     await t.press("Resume queue");
     expect(t.runtime.log).toEqual(["continue"]);
     expect(t.view.frame()).not.toContain("Queue paused");
-    expect(t.view.frame()).toContain("1. queued");
+    expect(rowOf(t.view.frame(), "Draft 1")).toContain("queued");
   });
 
   it("draws no queue for a single running turn, and no profile id on a row", async () => {
@@ -117,7 +121,7 @@ describe("the message queue", () => {
 
   it("shows suspended messages without sending anything and says why a resume was refused", async () => {
     const t = await mount(queueOf([queuedRow(0, "suspended"), queuedRow(1, "suspended")]));
-    expect(t.view.frame()).toContain("1. suspended");
+    expect(rowOf(t.view.frame(), "Draft 1")).toContain("suspended");
     expect(t.runtime.log).toEqual([]);
     await t.press("Resume 2");
     expect(t.runtime.log).toEqual(["resume message-1"]);
@@ -192,12 +196,12 @@ describe("the queue across sessions", () => {
     await t.press("Resume queue");
     expect(t.runtime.log).toEqual(["continue fresh"]);
     expect(t.view.frame()).not.toContain("Queue paused");
-    expect(t.view.frame()).toContain("1. queued");
+    expect(rowOf(t.view.frame(), "Sent anew")).toContain("queued");
 
     t.client.switchSession("work");
     await t.settle();
     expect(t.view.frame()).toContain("Queue paused");
-    expect(t.view.frame()).toContain("1. paused");
+    expect(rowOf(t.view.frame(), "Draft 1")).toContain("paused");
   });
 });
 

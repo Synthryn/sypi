@@ -149,9 +149,9 @@ describe("quitting", () => {
   it("remembers the choice when ticked, and the next quit skips the dialog", async () => {
     const t = await mount();
     await t.run("app.quit");
-    expect(t.view.frame()).toContain("[ ] Remember my choice");
+    expect(t.view.frame()).toContain("\u2610 Remember my choice");
     await t.press(/Remember my choice/u);
-    expect(t.view.frame()).toContain("[x] Remember my choice");
+    expect(t.view.frame()).toContain("\u2611 Remember my choice");
     await t.press("Keep running in background");
     expect(t.log).toEqual(["remember continue", "quit continue"]);
     expect(t.exits).toEqual(["exit"]);

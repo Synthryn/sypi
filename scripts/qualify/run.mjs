@@ -7,22 +7,40 @@ import { mkdirSync } from "node:fs";
 import * as astSearch from "./ast-search.mjs";
 import * as codeIntel from "./code-intel.mjs";
 import * as evalKernel from "./eval-kernel.mjs";
+import * as failureCards from "./failure-cards.mjs";
+import * as fixtureSurfaces from "./fixture-surfaces.mjs";
 import * as forgejo from "./forgejo.mjs";
+import * as leftovers from "./leftovers.mjs";
 import * as plan from "./plan.mjs";
+import * as pluginPanels from "./plugin-panels.mjs";
 import * as readerFormats from "./reader-formats.mjs";
 import * as sshHosts from "./ssh-hosts.mjs";
 import * as stats from "./stats.mjs";
+import * as transcriptGroup from "./transcript-group.mjs";
 import { failures, freeLoopbackProvider, spawnHelper, startRuntime } from "./lib.mjs";
 
 const SCENARIOS = {
   "ast-search": { run: astSearch.astSearch, scripts: astSearch.scripts },
   "code-intel": { run: codeIntel.codeIntel, scripts: codeIntel.scripts },
+  "failure-cards": {
+    run: failureCards.failureCards,
+    scripts: failureCards.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
+  "fixture-surfaces": { run: fixtureSurfaces.fixtureSurfaces, scripts: fixtureSurfaces.scripts },
   forgejo: { run: forgejo.forgejo, scripts: forgejo.scripts },
   "ssh-hosts": { run: sshHosts.sshHosts, scripts: sshHosts.scripts },
   "eval-kernel": { run: evalKernel.evalKernel, scripts: evalKernel.scripts },
   "reader-formats": { run: readerFormats.readerFormats, scripts: readerFormats.scripts },
+  leftovers: { run: leftovers.leftovers, scripts: leftovers.scripts },
+  "plugin-panels": { run: pluginPanels.pluginPanels, scripts: pluginPanels.scripts },
   plan: { run: plan.plan, scripts: plan.scripts },
   stats: { run: stats.stats, scripts: stats.scripts },
+  "transcript-group": {
+    run: transcriptGroup.transcriptGroup,
+    scripts: transcriptGroup.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
 };
 const name = process.argv[2];
 const flag = process.argv.indexOf("--out");
@@ -43,7 +61,7 @@ const fake = await spawnHelper(
   },
   "fake model on",
 );
-const run = await startRuntime(`${out}/run`);
+const run = await startRuntime(`${out}/run`, SCENARIOS[name].runtimeArgs);
 let failed = false;
 try {
   await SCENARIOS[name].run({ run, out, model: provider, log, fakeModel: fake });

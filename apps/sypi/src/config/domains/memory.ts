@@ -66,7 +66,7 @@ export const memoryWhereLabel = text(
 export const memorySeparator = text(
   "separator",
   "Provenance separator",
-  " | ",
+  " \u00b7 ",
   "Text between the parts of a memory's provenance line.",
 );
 export const memoryEditLabel = text(
