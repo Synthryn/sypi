@@ -390,11 +390,19 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
       status: "reconcile",
       toolResults: [],
     });
-    // The generic installation grant and an approved fetch destination cannot authorize search's destination.
+    // The generic installation grant and an approved fetch destination cannot authorize search's destination;
+    // the refusal reaches the model as a named failed call with its reason, not a bare denial.
     expect(await invoke(search, "destination-denied", "local query & more")).toMatchObject({
       status: "completed",
       toolResults: [
-        { callId: "destination-denied", result: { status: "denied", reason: "policy" } },
+        {
+          callId: "destination-denied",
+          result: {
+            status: "failed",
+            operation: "plugin-tool",
+            reason: expect.stringContaining("Network refused; not retried"),
+          },
+        },
       ],
     });
     expect(seen).toEqual(["/", "/disconnect"]);

@@ -1268,9 +1268,12 @@ it("production admission retains frozen tools while another profile enables befo
           });
           return observationOffset;
         };
-        // A new production admission captures G2, whose selected host still belongs to G1.
+        // Selecting the profile again moves plugin hosting, so a new production admission captures
+        // the generation current after that (G2'), whose selected host still belongs to G1.
         await peer.selectProfile("profile");
-        await freshTurn("after-reconciliation", enabled.generation, true);
+        const reselected = await peer.listPlugins?.();
+        if (!reselected) throw new Error("plugin management unavailable");
+        await freshTurn("after-reconciliation", reselected.generation, true);
         const update = replacement();
         const next = await peer.reviewPlugin(update.artifactPath, update.sha256);
         const replaced = await peer.approvePlugin(next.reviewId);

@@ -2533,6 +2533,7 @@ export async function startPrivateRuntimeApplication(
   const queue = new Map<
     string,
     {
+      profileId?: string;
       receipt: JournalQueueReceipt;
       resumeAfterStop?: boolean;
       run?: () => Promise<void>;
@@ -2540,6 +2541,8 @@ export async function startPrivateRuntimeApplication(
       releaseCustomization?: () => void;
     }
   >();
+  /** Profiles with a submission between request and queue entry; their plugin hosts must stay. */
+  const submittingProfiles: string[] = [];
   const visibleQueue = new Map<string, JournalQueueReceipt>();
   const recentTerminal = new Map<string, JournalQueueReceipt>();
   const childSnapshots = new Map<string, ChildWorkSnapshot>();
@@ -2838,6 +2841,8 @@ export async function startPrivateRuntimeApplication(
           purgeProfiles: () => profileCatalog.listProfiles().map(({ id }) => id),
           hosted: (profileId) =>
             profileId === selectedId ||
+            submittingProfiles.includes(profileId) ||
+            [...queue.values()].some((entry) => entry.profileId === profileId) ||
             [...activeTurns.values()].some((turn) => turn.session.profile.id === profileId),
           profiles: () =>
             profileCatalog.listProfiles().flatMap(({ id }) => {
@@ -10267,6 +10272,7 @@ export async function startPrivateRuntimeApplication(
             }
             let untransferredLease: GenerationLease | undefined;
             let untransferredCustomization: (() => void) | undefined;
+            submittingProfiles.push(current.profile.id);
             try {
               if (!prior) {
                 try {
@@ -10348,6 +10354,7 @@ export async function startPrivateRuntimeApplication(
                       );
                 const capturedTools = [...(capturedMcpTools ?? []), ...preparedPlugins.tools];
                 queue.set(key, {
+                  profileId: current.profile.id,
                   releaseCustomization,
                   receipt,
                   resumeAfterStop:
@@ -10404,6 +10411,8 @@ export async function startPrivateRuntimeApplication(
                 -32009,
                 "runtime could not complete the admitted request; inspect saved status before retrying",
               );
+            } finally {
+              submittingProfiles.splice(submittingProfiles.indexOf(current.profile.id), 1);
             }
           });
         }

@@ -7680,7 +7680,14 @@ it("private runtime reopen surfaces interrupted work without replay or approval 
         .map(object)
         .some((entry) => entry["id"] === recoveryTranscriptId(liveSubmissionId)),
     ).toBe(false);
-    expect(JSON.stringify(transcript(liveSnapshot))).not.toContain(liveSubmissionId);
+    // A run still live in this runtime is restored on reattach as its own rows (not as interrupted work).
+    expect(
+      transcript(liveSnapshot)
+        .map(object)
+        .filter((entry) => JSON.stringify(entry).includes(liveSubmissionId)),
+    ).toEqual([
+      expect.objectContaining({ kind: "user", status: "completed", content: "A fresh submission" }),
+    ]);
     expect(providerCalls).toBe(1);
     expect(readFileSync(originalFile, "utf8")).toBe(originalBytes);
 

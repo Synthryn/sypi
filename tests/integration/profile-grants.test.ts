@@ -490,7 +490,7 @@ it("profile grants persist across restart and revoke fences the next exact dispa
     // Revocation can leave an interrupted turn paused for explicit user continuation.
     expect(await rpc(client.control, "client.queue.continue", {})).toMatchObject({
       kind: "response",
-      result: { paused: false },
+      result: { pausedSessions: [] },
     });
     held = { reached: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
     const unavailable = await begin("read", { path: "notes.txt" });

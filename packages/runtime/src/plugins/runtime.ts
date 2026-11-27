@@ -1207,10 +1207,12 @@ export function createPluginRuntime(input: {
         !selected.length &&
         !input
           .profiles()
-          .some((profile) =>
-            profile.packages.some(
-              (item) => item.origin === origin && item.packageId === id && item.enabled,
-            ),
+          .some(
+            (profile) =>
+              (input.hosted?.(profile.profileId) ?? true) &&
+              profile.packages.some(
+                (item) => item.origin === origin && item.packageId === id && item.enabled,
+              ),
           )
       )
         return { state: "disabled", remaining: [] };
