@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compileTailwindSnapshot } from "sytui";
 import { render } from "sytui/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { tailwindThemeCss } from "./css.ts";
 import { buildCatalog } from "./registry.ts";
 import { tailwindOptions } from "./snapshot.ts";
@@ -31,14 +31,18 @@ async function stored(css: string, classes: string[]): Promise<string> {
   return directory;
 }
 
-async function frameOf(tailwind: ReturnType<typeof tailwindOptions>): Promise<string> {
-  const view = await render(
+function mountRow(tailwind: ReturnType<typeof tailwindOptions>) {
+  return render(
     <div className="flex flex-row gap-3 p-1 bg-surface text-ink">
       <span>left</span>
       <span className="ml-2">right</span>
     </div>,
     { columns: 40, rows: 4, tailwind },
   );
+}
+
+async function frameOf(tailwind: ReturnType<typeof tailwindOptions>): Promise<string> {
+  const view = await mountRow(tailwind);
   const frame = view.frame();
   await view.unmount();
   return frame;
@@ -52,7 +56,10 @@ describe("precompiled theme stylesheet", () => {
     const warm = tailwindOptions(css, directory);
     expect(warm.snapshot?.candidates).toContain("gap-3");
     const live = await frameOf({ theme: css });
-    expect(await frameOf(warm)).toBe(live);
+    // A class outside the sheet is compiled off the frame and drawn on the next one.
+    const view = await mountRow(warm);
+    await vi.waitFor(() => expect(view.frame()).toBe(live));
+    await view.unmount();
     expect(live).toMatch(/ left\s{3,}\s*right/u); // padding, gap and margin all took effect
   });
 
