@@ -61,6 +61,18 @@ export const searchTruncatedLabel = text(
   "the tool returned only part of the results",
   "Shown when the search tool says it cut its results.",
 );
+export const searchMatchesLabel = text(
+  "matchesLabel",
+  "File matches text",
+  "{n} matches in {files} files",
+  "Count line of a file search card; {n} is the number of matches and {files} how many files hold them.",
+);
+export const searchOffsetLabel = text(
+  "offsetLabel",
+  "Match at offset text",
+  "{path} @{offset}",
+  "One match of a file search that knows only its byte position; {path} and {offset}.",
+);
 export const searchCopyLabel = text(
   "copyLabel",
   "Copy button",
@@ -145,6 +157,8 @@ export const SEARCH_SETTINGS = [
   searchResultsLabel,
   searchMoreLabel,
   searchTruncatedLabel,
+  searchMatchesLabel,
+  searchOffsetLabel,
   searchCopyLabel,
   searchCopiedLabel,
   fetchShowUrl,
@@ -168,6 +182,8 @@ export interface SearchConfig {
   readonly resultsLabel: string;
   readonly moreLabel: string;
   readonly truncatedLabel: string;
+  readonly matchesLabel: string;
+  readonly offsetLabel: string;
   readonly copyLabel: string;
   readonly copiedLabel: string;
   readonly fetchShowUrl: boolean;
@@ -192,6 +208,8 @@ export function searchConfig(get: <T>(definition: SettingDefinition<T>) => T): S
     resultsLabel: get(searchResultsLabel),
     moreLabel: get(searchMoreLabel),
     truncatedLabel: get(searchTruncatedLabel),
+    matchesLabel: get(searchMatchesLabel),
+    offsetLabel: get(searchOffsetLabel),
     copyLabel: get(searchCopyLabel),
     copiedLabel: get(searchCopiedLabel),
     fetchShowUrl: get(fetchShowUrl),

@@ -1,5 +1,17 @@
-import { describe, expect, it } from "vitest";
-import { pluginToolLabel } from "./retained-call.ts";
+import { describe, expect, it, vi } from "vitest";
+import type * as Journal from "../storage/journal.ts";
+import { pluginToolLabel, retainedCall } from "./retained-call.ts";
+
+vi.mock("../storage/journal.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof Journal>()),
+  matchesJournalOperation: () => true,
+}));
+
+const describeOriginal = (value: unknown) =>
+  retainedCall(
+    { retainedOriginal: () => undefined } as never,
+    { value, effect: {}, scope: {}, profileId: "p", root: "/w", policy: {} } as never,
+  );
 
 describe("a package tool's card label", () => {
   it("names the package and the tool", () => {
@@ -13,5 +25,31 @@ describe("a package tool's card label", () => {
 
   it("keeps a package that only shares a prefix with the tool", () => {
     expect(pluginToolLabel("git", "github.status")).toBe("git.github.status");
+  });
+});
+
+describe("a built-in search or write call a client lists", () => {
+  it("names a workspace search with its request and its bounded matches", () => {
+    const matches = Array.from({ length: 300 }, (_, at) => ({ path: `f${at}.ts`, offset: at }));
+    const call = describeOriginal({
+      operation: {
+        kind: "managed-workspace-search",
+        request: { callId: "c1", query: "greeting", excludes: [], maxFiles: 9 },
+      },
+      result: { status: "completed", operation: "workspace-search", matches, truncated: false },
+    });
+    expect(call?.tool).toBe("workspace_search");
+    expect(call?.input).toEqual({ query: "greeting", excludes: [], maxFiles: 9 });
+    const output = JSON.parse(call?.output ?? "{}") as { matches: unknown[] };
+    expect(output.matches).toHaveLength(200);
+  });
+
+  it("keeps a file search's path and query, and a write's path and mode, without a result", () => {
+    expect(
+      describeOriginal({ operation: { kind: "managed-file-search", path: "a.ts", query: "x" } }),
+    ).toEqual({ tool: "search", input: { path: "a.ts", query: "x" } });
+    expect(
+      describeOriginal({ operation: { kind: "managed-file-write", path: "n.md", mode: "create" } }),
+    ).toEqual({ tool: "write", input: { path: "n.md", mode: "create" } });
   });
 });

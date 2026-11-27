@@ -32,6 +32,7 @@ import {
   str,
   type Call,
 } from "./model.ts";
+import { searchMatches } from "./search-model.ts";
 
 interface RowsProps {
   readonly client: ClientStore;
@@ -226,8 +227,21 @@ export function Body(props: BodyProps): ReactElement | null {
         </div>
       );
     }
-    case "search":
-      return rows(linesOf(output), mono);
+    case "search": {
+      const found = searchMatches(output, config.search);
+      if (found === undefined) return rows(linesOf(output), mono);
+      return (
+        <div className="flex flex-col">
+          <span className="text-subtle">
+            {config.search.matchesLabel
+              .replace("{n}", String(found.lines.length))
+              .replace("{files}", String(found.files))}
+          </span>
+          {rows(found.lines, mono)}
+          {found.truncated && <span className="text-warning">{config.search.truncatedLabel}</span>}
+        </div>
+      );
+    }
     case "mcp": {
       const result = prettyJson(output);
       const structured = resultOf(output);

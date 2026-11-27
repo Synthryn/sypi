@@ -162,7 +162,14 @@ export function RuntimeProfilesView({
     footer +
     hintLines;
   const shown = Math.max(1, Math.min(text.visibleRows, screenRows - chrome));
-  const start = Math.max(0, Math.min(state.row - shown + 1, rows.length - shown));
+  // The window moves only when the selected row leaves it, so the list does not slide on every key.
+  const top = useRef(0);
+  top.current = Math.max(
+    0,
+    Math.min(top.current, state.row, rows.length - shown),
+    state.row - shown + 1,
+  );
+  const start = top.current;
   const keyField = (
     <TextArea
       key={typing ? "input" : "keys"}

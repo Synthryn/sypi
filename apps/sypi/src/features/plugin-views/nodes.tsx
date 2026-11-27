@@ -131,15 +131,18 @@ function Group({
     </span>
   );
   // Only the first level of groups is a card: a card inside a card doubles the surfaces drawn.
+  // A title sits on its body and cards pad sideways only: every blank row costs the panel a row of its height.
+  const sides = padCard.replace(/(^|\s)p-/gu, "$1px-");
+  const stack = <div className={`flex flex-col ${gap}`}>{body}</div>;
   return depth !== 1 ? (
-    <div className={`flex flex-col ${gap} ${depth === 0 ? "" : "pl-1"}`}>
+    <div className={`flex flex-col ${depth === 0 ? "" : "pl-1"}`}>
       {title}
-      {body}
+      {stack}
     </div>
   ) : (
-    <div className={`flex flex-col ${gap} bg-raised ${theme.radius.card} ${padCard}`}>
+    <div className={`flex flex-col bg-raised ${theme.radius.card} ${sides}`}>
       {title}
-      {body}
+      {stack}
     </div>
   );
 }
@@ -213,9 +216,10 @@ export function PortableView({
     }
   };
   const { gap, padCard } = theme.spacing[config.density];
+  const sides = padCard.replace(/(^|\s)p-/gu, "$1px-");
   return (
     <div
-      className={`flex flex-col ${gap} border border-border bg-surface ${theme.radius.card} ${padCard} ${theme.typography.body}`}
+      className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${sides} ${theme.typography.body}`}
     >
       <div className={`flex flex-row items-center ${gap}`}>
         <Chip tone="info">{fill(labels.frameTitle, { package: packageId })}</Chip>
@@ -242,7 +246,7 @@ export function ViewsSurface({ model }: { readonly model: PluginViewsModel }): R
   const deliveries = useStore(model.state, (s) => s.deliveries);
   if (!config.pluginViews.show || deliveries.length === 0) return null;
   return (
-    <div className="flex flex-col shrink-0 overflow-y-auto">
+    <div className="flex flex-col shrink-0 px-1">
       {newestPerView(deliveries).map(({ delivery, earlier }) => (
         <Fragment key={delivery.deliveryId}>
           {earlier > 0 && (

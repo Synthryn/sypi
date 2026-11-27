@@ -115,18 +115,27 @@ export function ImageView({
     rows: rows ?? t.maxRows,
     ratio: t.cellRatio,
   });
+  const caption = fill(t.caption, {
+    name: image.name,
+    width: dimension(image.width, t),
+    height: dimension(image.height, t),
+    size: formatSize(image.bytes),
+  });
   return (
-    <div className="flex flex-row w-full" ref={holder}>
-      <Image
-        alt={fill(t.alt, { name: image.name })}
-        bounds={box}
-        source={{
-          mimeType: image.mimeType as "image/png" | "image/jpeg",
-          data: image.data,
-          ...(image.width === undefined ? {} : { width: image.width }),
-          ...(image.height === undefined ? {} : { height: image.height }),
-        }}
-      />
+    <div className="flex flex-col w-full">
+      <div className="flex flex-row w-full" ref={holder}>
+        <Image
+          alt={fill(t.alt, { name: image.name })}
+          bounds={box}
+          source={{
+            mimeType: image.mimeType as "image/png" | "image/jpeg",
+            data: image.data,
+            ...(image.width === undefined ? {} : { width: image.width }),
+            ...(image.height === undefined ? {} : { height: image.height }),
+          }}
+        />
+      </div>
+      {caption !== "" && <span className="text-subtle break-words">{caption}</span>}
     </div>
   );
 }

@@ -287,10 +287,11 @@ export const profileEditorRevealLimit = intSetting({
 
 export const profileEditorVisibleRows = intSetting({
   id: "profileEditor.visibleRows",
-  default: 12,
+  default: 40,
   min: 3,
   max: 100,
-  description: "Rows of the selected profile shown at once; the list follows the selected row.",
+  description:
+    "Most rows of the selected profile shown at once (fewer when the screen is shorter); the list scrolls with the selected row.",
   ui: { tab: "Profiles", group: "Profile editor", label: "Visible rows" },
 });
 

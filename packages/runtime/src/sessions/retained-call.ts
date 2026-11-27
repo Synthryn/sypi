@@ -29,6 +29,64 @@ export interface RetainedCall {
   readonly output?: string;
 }
 
+/** Most matches a retained search keeps for a client to list. */
+const MAX_RETAINED_MATCHES = 200;
+
+/**
+ * The built-in tools whose originals carry no grant checks a client needs: a file search, a
+ * workspace search and a write. Arguments always; the bounded matches only while the original lives.
+ */
+function describeSearchOrWrite(
+  operation: Record<string, unknown>,
+  result: Record<string, unknown> | undefined,
+): RetainedCall | undefined {
+  const matches = (list: unknown): unknown[] =>
+    Array.isArray(list) ? list.slice(0, MAX_RETAINED_MATCHES) : [];
+  switch (operation["kind"]) {
+    case "managed-workspace-search": {
+      const request = isRecord(operation["request"]) ? operation["request"] : {};
+      const { callId: _callId, ...input } = request;
+      return {
+        tool: "workspace_search",
+        input,
+        ...(result?.["operation"] === "workspace-search"
+          ? {
+              output: JSON.stringify({
+                matches: matches(result["matches"]),
+                filesScanned: result["filesScanned"],
+                truncated: result["truncated"] === true,
+              }),
+            }
+          : {}),
+      };
+    }
+    case "managed-file-search":
+      return {
+        tool: "search",
+        input: { path: operation["path"], query: operation["query"] },
+        ...(result?.["operation"] === "search"
+          ? {
+              output: JSON.stringify({
+                matches: matches(result["matches"]).map((offset) => ({
+                  path: operation["path"],
+                  offset,
+                })),
+                truncated: result["truncated"] === true,
+              }),
+            }
+          : {}),
+      };
+    case "todo": {
+      const { kind: _kind, ...input } = operation;
+      return { tool: "todo", input };
+    }
+    case "managed-file-write":
+      return { tool: "write", input: { path: operation["path"], mode: operation["mode"] } };
+    default:
+      return undefined;
+  }
+}
+
 /**
  * Reads the arguments (and a command's exit code and output) back from a call's retained original.
  * Only originals the owning tool still accepts as its own are described; anything else is `undefined`.
@@ -99,6 +157,10 @@ export function retainedCall(
   ) {
     const { kind, ...input } = operation;
     return { tool: kind, input, output: JSON.stringify(result["value"]) };
+  }
+  if (operation !== undefined && matchesJournalOperation(effect, operation)) {
+    const described = describeSearchOrWrite(operation, live ? result : undefined);
+    if (described !== undefined) return described;
   }
 
   const edit = retainedFileEditOriginal(original);

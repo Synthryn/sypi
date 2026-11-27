@@ -131,6 +131,11 @@ const IMAGES_TEXT = textTable(
       "Shown when the viewer could not be started.",
     ],
     alt: ["{name}", "Alternative text", "Accessible name of a drawn image; {name}."],
+    caption: [
+      "{name}  {width}x{height}  {size}",
+      "Image caption",
+      "Written under a drawn image; empty hides it. {name}, {width}, {height} and {size}.",
+    ],
     chip: ["{name} {width}x{height}", "Chip label", "Label of an attached image's chip."],
     chipRemove: ["x", "Chip remove", "Button on a chip that detaches the image."],
     notFound: [

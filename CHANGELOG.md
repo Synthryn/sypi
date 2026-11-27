@@ -9,6 +9,20 @@
   replaced. With no roles at all, the delegate tool says what to configure instead of a bare
   "Role not offered".
 
+### Tool cards and panels
+
+- File searches, workspace searches, writes and todo updates now arrive with their name and
+  arguments (the runtime keeps them with the call's original), so they draw as a card with the
+  query and the matches (`path:line`, or `path @offset` while only the byte position is known)
+  instead of a bare "tool" row. A call that failed before its original was stored is still unnamed.
+- Drawn images carry a caption under the picture (`images.caption`, empty hides it).
+- Plugin panels pad sideways only and sit tight on their titles, so an advisor panel needs about
+  half the rows and fits next to the composer on a short screen; it still scrolls inside
+  `pluginViews.maxRows` when it does not.
+- The profile editor shows every row when the screen has room (`profileEditor.visibleRows`
+  default 40) and scrolls only when the selected row leaves the list.
+- The interrupted-work card uses the standard buttons.
+
 ### Long turns keep going
 
 - A turn no longer stops after three model requests. Each profile has a per-turn request budget

@@ -77,6 +77,34 @@ describe("tool cards", () => {
     expect(m.view.frame()).toContain("src/util.ts:7: greeting()");
   });
 
+  it("lists a workspace search's matches as path and position, from the runtime's JSON", async () => {
+    const m = await mount(
+      [
+        {
+          id: "c1",
+          name: "workspace_search",
+          input: JSON.stringify({ query: "greeting", excludes: [], maxFiles: 10 }),
+          output: JSON.stringify({
+            matches: [
+              { path: "src/app.ts", offset: 12 },
+              { path: "src/util.ts", line: 7 },
+            ],
+            truncated: true,
+          }),
+          ok: true,
+        },
+      ],
+      { tools: { collapsedSearch: false } },
+    );
+    const frame = m.view.frame();
+    expect(frame).toContain("greeting");
+    expect(frame).toContain("2 matches in 2 files");
+    expect(frame).toContain("src/app.ts @12");
+    expect(frame).toContain("src/util.ts:7");
+    expect(frame).toContain("the tool returned only part of the results");
+    expect(frame).not.toContain("{");
+  });
+
   it("shows a write's content with its path", async () => {
     const m = await mount(
       [

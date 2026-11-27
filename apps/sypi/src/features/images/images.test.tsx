@@ -72,6 +72,17 @@ describe("image tool results", () => {
     expect(worded.view.screen.queryByRole("button", { name: "view" })).not.toBeNull();
   });
 
+  it("write the image's name, size and weight under a drawn picture, in the caption's words", async () => {
+    const drawn = await open([tool], {}, true);
+    expect(drawn.view.frame()).toMatch(/image 1\s+160x100\s+29\.\d KiB/u);
+    await unmountCards();
+    const worded = await open([tool], { images: { caption: "pic: {name}" } }, true);
+    expect(worded.view.frame()).toContain("pic: image 1");
+    await unmountCards();
+    const hidden = await open([tool], { images: { caption: "" } }, true);
+    expect(hidden.view.frame()).not.toMatch(/160x100/u);
+  });
+
   it("a picture a graphics terminal cannot draw falls back to the card with the reason", async () => {
     const gif = Buffer.from("GIF89a\u0010\u0000\u0010\u0000", "latin1").toString("base64");
     const output = JSON.stringify([{ type: "image", data: gif, mimeType: "image/gif" }]);
