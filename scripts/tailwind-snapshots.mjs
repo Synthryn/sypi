@@ -39,7 +39,11 @@ export async function writeTailwindSnapshots({ clientDirectory, moduleDirectory 
     ...new Set([
       ...classesIn(clientDirectory),
       ...classesIn(sytuiDirectory),
-      ...shell.layoutClasses(tests.testConfig().layout, tests.testConfig().ask.maxRows),
+      ...shell.layoutClasses(
+        tests.testConfig().layout,
+        tests.testConfig().ask.maxRows,
+        tests.testConfig().pluginViews.maxRows,
+      ),
     ]),
   ];
   const out = join(clientDirectory, "tailwind");

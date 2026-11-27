@@ -5,7 +5,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 export type ButtonTone = "primary" | "secondary" | "danger";
 
 const LOOKS: Readonly<Record<ButtonTone | "disabled", string>> = {
-  primary: "bg-accent text-on-accent font-semibold",
+  primary: "bg-accent text-on-accent",
   secondary: "bg-raised text-ink",
   danger: "bg-danger-soft text-danger",
   disabled: "bg-raised text-subtle",

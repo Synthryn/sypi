@@ -155,6 +155,14 @@ export const pluginViewsResultRows = intSetting({
   description: "Rows a structured plugin result shows before offering the rest.",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Result rows" },
 });
+export const pluginViewsMaxRows = intSetting({
+  id: "pluginViews.maxRows",
+  default: 30,
+  min: 3,
+  max: 100,
+  description: "Tallest the plugin panel above the composer grows before it scrolls.",
+  ui: { tab: "Plugins", group: "Plugin surfaces", label: "Panel max height" },
+});
 
 export const PLUGIN_VIEWS_SETTINGS = [
   ...labels.list,
@@ -170,6 +178,7 @@ export const PLUGIN_VIEWS_SETTINGS = [
   pluginViewsInfoGlyphs,
   pluginViewsDestructiveWords,
   pluginViewsResultRows,
+  pluginViewsMaxRows,
 ] as const;
 
 export type PluginViewsConfig = ReturnType<typeof labels.read> & {
@@ -185,6 +194,7 @@ export type PluginViewsConfig = ReturnType<typeof labels.read> & {
   readonly infoGlyphs: string;
   readonly destructiveWords: string;
   readonly resultRows: number;
+  readonly maxRows: number;
 };
 
 export function pluginViewsConfig(
@@ -204,5 +214,6 @@ export function pluginViewsConfig(
     infoGlyphs: get(pluginViewsInfoGlyphs),
     destructiveWords: get(pluginViewsDestructiveWords),
     resultRows: get(pluginViewsResultRows),
+    maxRows: get(pluginViewsMaxRows),
   };
 }

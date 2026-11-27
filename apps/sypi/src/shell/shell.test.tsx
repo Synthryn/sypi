@@ -38,6 +38,14 @@ function ThemedComposer(): ReactElement {
   );
 }
 
+const Tall = () => (
+  <div className="flex flex-col shrink-0">
+    {Array.from({ length: 40 }, (_, at) => (
+      <span key={at}>{`panel-row-${at}`}</span>
+    ))}
+  </div>
+);
+
 async function mount(
   settings: Record<string, Record<string, unknown>> = {},
   size: { columns: number; rows: number } = { columns: 120, rows: 36 },
@@ -97,6 +105,24 @@ describe("Shell compositions", () => {
     } finally {
       await view.unmount();
     }
+  });
+
+  it("lets the plugin panel grow to the configured rows before it scrolls", async () => {
+    const shown = async (maxRows: number) => {
+      const { view, slots, settle } = await mount(
+        { pluginViews: { maxRows } },
+        { columns: 120, rows: 60 },
+      );
+      slots.declare("plugin.views", Tall);
+      await settle();
+      const count = (view.frame().match(/panel-row-\d+/gu) ?? []).length;
+      await view.unmount();
+      return count;
+    };
+    const small = await shown(6);
+    const large = await shown(20);
+    expect(small).toBeLessThanOrEqual(6);
+    expect(large).toBeGreaterThan(small + 8);
   });
 
   it("with nothing installed the regions draw nothing but the header", async () => {

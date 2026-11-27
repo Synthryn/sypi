@@ -119,7 +119,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
           {show.dock && <Slot id="intent" />}
           <Slot id="stop" />
           <Slot id="session.dock" />
-          <Capped min={1} max={layout.dockMaxRows}>
+          <Capped min={1} max={config.pluginViews.maxRows}>
             <Slot id="plugin.views" />
           </Capped>
           <Capped min={1} max={config.ask.maxRows}>
