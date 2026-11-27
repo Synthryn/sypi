@@ -1,0 +1,153 @@
+import type { ContributionDescriptor, ToolSchema } from "sypi/sdk/contributions";
+import type { PluginTransformInput } from "sypi/sdk/hooks";
+
+/** Observer phases that read the store into the process's copy before the first request needs it. */
+export const PRIMING_PHASES = [
+  "plugin.activated",
+  "session.opened",
+  "session.attached",
+  "run.admitted",
+] as const;
+/** The observer phase that shows the chip: a model request is on its way. */
+export const CHIP_PHASE = "model.requested" as const;
+
+const object = (
+  properties: Readonly<Record<string, ToolSchema>>,
+  required: string[],
+): ToolSchema => ({ type: "object", properties, required, additionalProperties: false });
+const id = { type: "string" as const, minLength: 1, maxLength: 256 };
+const outputSchema = object({ result: { type: "string" } }, ["result"]);
+const query = { type: "string" as const, minLength: 1, maxLength: 1024 };
+export const tools = [
+  {
+    name: "write",
+    description: "Store or replace profile memory with source provenance",
+    inputSchema: object(
+      {
+        id,
+        text: { type: "string", maxLength: 8192 },
+        source: { type: "string", maxLength: 1024 },
+      },
+      ["id", "text", "source"],
+    ),
+  },
+  {
+    name: "read",
+    description: "Read one memory in this profile",
+    inputSchema: object({ id }, ["id"]),
+  },
+  {
+    name: "search",
+    description: "Retrieve memories containing the exact query in text or source label",
+    inputSchema: object({ query, limit: { type: "integer", minimum: 1, maximum: 32 } }, [
+      "query",
+      "limit",
+    ]),
+  },
+  {
+    name: "recall",
+    description:
+      "Rank this profile's memories against a natural-language query (word relevance, recency and pins) and return the best matches with scores and provenance",
+    inputSchema: object({ query, limit: { type: "integer", minimum: 1, maximum: 32 } }, ["query"]),
+  },
+  {
+    name: "pin",
+    description: "Pin a memory so recall ranks it higher, or unpin it",
+    inputSchema: object({ id, pinned: { type: "boolean" } }, ["id", "pinned"]),
+  },
+  {
+    name: "reflect",
+    description:
+      "Ask the reflection model to consolidate related memories into one proposed summary. Nothing is saved until the user approves it with /memory-reflect-apply",
+    inputSchema: object({ topic: { type: "string", maxLength: 1024 } }, []),
+  },
+  {
+    name: "delete",
+    description: "Delete one memory in this profile",
+    inputSchema: object({ id }, ["id"]),
+  },
+].map(({ name, description, inputSchema }) => ({
+  kind: "tool" as const,
+  contributionId: `memory.${name}`,
+  description,
+  handler: {
+    id: `memory.${name}`,
+    inputContract: `memory.${name}.input.v1`,
+    outputContract: "memory.result.v1",
+  },
+  inputSchemaRevision: `memory.${name}.input.v1`,
+  outputSchemaRevision: "memory.result.v1",
+  inputSchema,
+  outputSchema,
+  consent: { family: "plugin" as const, capability: "tool.invoke" as const },
+}));
+const commandDescriptions: Readonly<Record<string, string>> = {
+  list: "List profile memories and provenance",
+  delete: "Delete a profile memory by id",
+  update: "Replace the text of a profile memory ({ id, text }); provenance stays",
+  reflect: "Ask the reflection model to propose one summary of related memories (optional topic)",
+  "reflect-apply": "Approve the proposed memory summary and save it",
+  "reflect-discard": "Discard the proposed memory summary",
+};
+export const commands = Object.entries(commandDescriptions).map(
+  ([name, description], position) => ({
+    kind: "command" as const,
+    contributionId: `memory-${name}`,
+    name: `memory-${name}`,
+    description,
+    handler: { id: `memory-${name}`, inputContract: "json-v1", outputContract: "json-v1" },
+    placement: { surface: "command-palette" as const, position },
+  }),
+);
+const hook = (
+  contributionId: string,
+  phase: PluginTransformInput["phase"],
+): ContributionDescriptor => ({
+  kind: "transforming-hook",
+  contributionId,
+  phase,
+  handler: { id: contributionId, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
+});
+/** Hook handler ids: the first sees the user's message, the second adds the recalled memories. */
+export const HOOKS = ["memory-recall-message", "memory-recall-request"];
+export const OBSERVER = {
+  id: "memory-observer",
+  inputContract: "observer-v1",
+  outputContract: "observed-v1",
+};
+export const declarations: readonly ContributionDescriptor[] = [
+  ...tools,
+  ...commands,
+  hook(HOOKS[0] as string, "message.before_request"),
+  hook(HOOKS[1] as string, "model.before_request"),
+  ...[...PRIMING_PHASES, CHIP_PHASE].map((phase) => ({
+    kind: "observer" as const,
+    contributionId: `memory-${phase}`,
+    phase,
+    handler: OBSERVER,
+  })),
+  {
+    kind: "view",
+    contributionId: "memory-view",
+    viewId: "memory",
+    placement: { surface: "session-panel", position: 0 },
+    actionHandler: null,
+    requiredInteractions: ["group", "text"],
+    fallback: {
+      kind: "text",
+      text: "Use /memory-list to list memories and /memory-delete to delete by id.",
+    },
+    root: {
+      kind: "group",
+      nodeId: "memory",
+      label: "Profile memories",
+      children: [
+        {
+          kind: "text",
+          nodeId: "status",
+          text: "Use /memory-list to load this profile's memories.",
+        },
+      ],
+    },
+  },
+];

@@ -1,0 +1,74 @@
+import type { RankSettings } from "./rank.ts";
+
+/** What the user sets under Plugins → Package settings for `memory`; every field is optional. */
+export interface Settings extends RankSettings {
+  /** Inject the best-matching memories into each request. */
+  readonly autoRecall: boolean;
+  /** Most memories auto-recall injects. */
+  readonly recallTopK: number;
+  /** Estimated tokens (4 bytes each) the injected memories may take together. */
+  readonly recallTokenBudget: number;
+  /** A memory must hold at least this share of the message's words to be injected. */
+  readonly recallMinCoverage: number;
+  /** The child role bound to this package in `hostChildWork.roles`; it names the reflection model. */
+  readonly reflectRole: string;
+  /** Most related memories one reflection reads. */
+  readonly reflectMaxMemories: number;
+}
+
+export const DEFAULTS: Settings = {
+  autoRecall: false,
+  recallTopK: 3,
+  recallTokenBudget: 300,
+  recallMinCoverage: 0.25,
+  recencyWeight: 0.5,
+  recencyHalfLifeDays: 30,
+  pinBoost: 0.5,
+  reflectRole: "reflect",
+  reflectMaxMemories: 12,
+};
+
+const bad = (what: string): never => {
+  throw new Error(`Invalid memory settings: ${what}`);
+};
+const range = (value: unknown, name: string, min: number, max: number, whole = false): number =>
+  typeof value === "number" &&
+  Number.isFinite(value) &&
+  (!whole || Number.isSafeInteger(value)) &&
+  value >= min &&
+  value <= max
+    ? value
+    : bad(`${name} must be ${whole ? "a whole number" : "a number"} from ${min} to ${max}`);
+
+/** `null`/absent means all defaults; anything unknown or out of range is refused, never guessed. */
+export function settings(value: unknown): Settings {
+  if (value === null || value === undefined) return DEFAULTS;
+  if (typeof value !== "object" || Array.isArray(value)) return bad("expected an object");
+  const input = value as Record<string, unknown>;
+  for (const key of Object.keys(input)) if (!(key in DEFAULTS)) bad(`unknown setting "${key}"`);
+  const pick = <K extends keyof Settings>(key: K, read: (v: unknown) => Settings[K]) =>
+    input[key] === undefined ? DEFAULTS[key] : read(input[key]);
+  return {
+    autoRecall: pick("autoRecall", (v) =>
+      typeof v === "boolean" ? v : bad("autoRecall must be true or false"),
+    ),
+    recallTopK: pick("recallTopK", (v) => range(v, "recallTopK", 1, 8, true)),
+    recallTokenBudget: pick("recallTokenBudget", (v) =>
+      range(v, "recallTokenBudget", 50, 1800, true),
+    ),
+    recallMinCoverage: pick("recallMinCoverage", (v) => range(v, "recallMinCoverage", 0, 1)),
+    recencyWeight: pick("recencyWeight", (v) => range(v, "recencyWeight", 0, 5)),
+    recencyHalfLifeDays: pick("recencyHalfLifeDays", (v) =>
+      range(v, "recencyHalfLifeDays", 1, 3650),
+    ),
+    pinBoost: pick("pinBoost", (v) => range(v, "pinBoost", 0, 5)),
+    reflectRole: pick("reflectRole", (v) =>
+      typeof v === "string" && /^[A-Za-z0-9._-]{1,64}$/u.test(v)
+        ? v
+        : bad("reflectRole must be a role id"),
+    ),
+    reflectMaxMemories: pick("reflectMaxMemories", (v) =>
+      range(v, "reflectMaxMemories", 2, 24, true),
+    ),
+  };
+}

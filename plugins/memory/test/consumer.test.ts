@@ -17,7 +17,7 @@ import {
 } from "../../../packages/protocol/src/rpc-envelope.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
 import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
-import { tools } from "../host/consumer.ts";
+import { tools } from "../host/declarations.ts";
 import { parseMemoryPanel } from "../../../apps/sypi/src/runtime/plugins.ts";
 import { replayEventProjection } from "../../../packages/protocol/src/event-contract.ts";
 import { PluginCommandDispatcher } from "../../../packages/runtime/src/plugins/dispatch.ts";
@@ -47,6 +47,10 @@ it("packed core excludes optional memory code, schemas and dependencies", () => 
     "state.read",
     "state.write",
     "presentation.publish",
+    "child.delegate",
+    "child.roles",
+    "child.start",
+    "child.await",
   ]);
 });
 

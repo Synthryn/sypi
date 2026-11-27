@@ -9,7 +9,18 @@ import {
   type PluginHostLimits,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
-import { MemoryConsumer, declarations, type Request } from "../host/consumer.ts";
+import type { PluginTransformInput } from "sypi/sdk/hooks";
+import { MemoryConsumer, type Request } from "../host/consumer.ts";
+import { HOOKS, declarations } from "../host/declarations.ts";
+
+const FEATURES = [
+  "host.supervision.v1",
+  "host.effects.v1",
+  "host.contributions.v1",
+  "host.child-work.v1",
+  "host.configuration.v1",
+  "host.observation.v1",
+] as const;
 
 const pending = new Map<
   string,
@@ -40,7 +51,7 @@ const request: Request = <M extends PluginHostMethod>(
         {
           direction: "plugin-to-host",
           protocol: { major: 1, minor: 1 },
-          features: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
+          features: [...FEATURES],
           contributionMode,
           limits: hostLimits,
         },
@@ -79,42 +90,67 @@ let work = Promise.resolve();
 const cancelled = new Set<string>();
 async function handle(frame: PluginHostRequest) {
   await initialized;
-  if (frame.method === "plugin.invoke") {
+  if (frame.method === "plugin.observe") {
+    const p = frame.params;
+    try {
+      if (!cancelled.delete(p.observationId)) await consumer.observe(p);
+      send({
+        jsonrpc: "2.0",
+        id: frame.id,
+        result: { instanceId: p.instanceId, observationId: p.observationId, status: "observed" },
+      });
+    } catch (error) {
+      diagnostic(error);
+      send({
+        jsonrpc: "2.0",
+        id: frame.id,
+        result: {
+          instanceId: p.instanceId,
+          observationId: p.observationId,
+          status: "failed",
+          reason: String(error).slice(0, 1024),
+        },
+      });
+    }
+  } else if (frame.method === "plugin.invoke") {
     const p = frame.params;
     try {
       if (!p.occurrenceId) throw new Error("Missing admitted occurrence");
       if (cancelled.delete(p.invocationId)) throw new Error("Cancelled");
-      const output = await consumer.invoke(
-        p.handler.id,
-        p.occurrenceId,
-        p.scope,
-        frame.params.input,
-        (candidate) => {
-          try {
-            encodePluginHostFrame(
-              {
-                jsonrpc: "2.0",
-                id: frame.id,
-                result: {
-                  instanceId: p.instanceId,
-                  invocationId: p.invocationId,
-                  status: "completed",
-                  output: candidate,
-                },
-              },
-              {
-                direction: "plugin-to-host",
-                responseMethod: "plugin.invoke",
-                contributionMode,
-                limits: hostLimits,
-              },
-            );
-            return true;
-          } catch {
-            return false;
-          }
-        },
-      );
+      const output = HOOKS.includes(p.handler.id)
+        ? await consumer.hook(p.occurrenceId, p.input as unknown as PluginTransformInput)
+        : await consumer.invoke(
+            p.handler.id,
+            p.occurrenceId,
+            p.scope,
+            frame.params.input,
+            (candidate) => {
+              try {
+                encodePluginHostFrame(
+                  {
+                    jsonrpc: "2.0",
+                    id: frame.id,
+                    result: {
+                      instanceId: p.instanceId,
+                      invocationId: p.invocationId,
+                      status: "completed",
+                      output: candidate,
+                    },
+                  },
+                  {
+                    direction: "plugin-to-host",
+                    responseMethod: "plugin.invoke",
+                    contributionMode,
+                    limits: hostLimits,
+                  },
+                );
+                return true;
+              } catch {
+                return false;
+              }
+            },
+            p.remainingMs,
+          );
       send({
         jsonrpc: "2.0",
         id: frame.id,
@@ -159,12 +195,7 @@ process.stdin.on("data", (bytes: Buffer) => {
         direction: "host-to-plugin",
         responseMethod: waiter?.method,
         protocol: { major: 1, minor: 1 },
-        features: [
-          "host.supervision.v1",
-          "host.effects.v1",
-          "host.observation.v1",
-          "host.contributions.v1",
-        ],
+        features: [...FEATURES],
         contributionMode,
       });
       if (!("method" in frame)) {
@@ -204,7 +235,15 @@ process.stdin.on("data", (bytes: Buffer) => {
         });
       } else if (frame.method === "host.events.closed") {
         // Memory has no event subscriptions.
-      } else if ("id" in frame) work = work.then(() => handle(frame)).catch(diagnostic);
+      } else if ("id" in frame) {
+        // A reflection waits inside its command for a child run whose request hooks call this
+        // process; hooks and observers must not queue behind it.
+        const direct =
+          frame.method === "plugin.observe" ||
+          (frame.method === "plugin.invoke" && HOOKS.includes(frame.params.handler.id));
+        if (direct) void handle(frame).catch(diagnostic);
+        else work = work.then(() => handle(frame)).catch(diagnostic);
+      }
     }
   } catch (error) {
     diagnostic(error);
@@ -221,7 +260,7 @@ initialized = (async () => {
     protocols: [{ major: 1, minor: 1 }],
     applicationVersion: { major: 0, minor: 1, patch: 0 },
     package: pkg,
-    requiredFeatures: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
+    requiredFeatures: [...FEATURES],
     optionalFeatures: [],
     limits: { frameBytes: 65536, nesting: 16, identifierBytes: 256, collectionEntries: 128 },
   });
@@ -232,7 +271,12 @@ initialized = (async () => {
     instanceId,
     handshake: {
       protocols: [{ major: 1, minor: 1 }],
-      requiredFeatures: ["contribution.registry.v1", "contribution.portable.v1"],
+      requiredFeatures: [
+        "contribution.registry.v1",
+        "contribution.portable.v1",
+        "contribution.observers.v1",
+        "contribution.hooks.v1",
+      ],
       optionalFeatures: [],
       requiredInteractions: ["text", "group"],
       optionalInteractions: [],
@@ -266,7 +310,7 @@ initialized = (async () => {
         {
           direction: "plugin-to-host",
           protocol: { major: 1, minor: 1 },
-          features: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
+          features: [...FEATURES],
           contributionMode,
           limits: hostLimits,
         },
@@ -276,6 +320,16 @@ initialized = (async () => {
       return false;
     }
   });
+  for (const [index, descriptor] of declarations.entries()) {
+    const registration = described.results[index];
+    if (descriptor.kind === "observer" && registration)
+      await request("host.events.subscribe", {
+        instanceId,
+        registrationId: registration.registrationId,
+        expectedRevision: registration.revision,
+        remainingMs: 30000,
+      });
+  }
 })();
 void initialized.catch((error) => {
   diagnostic(error);

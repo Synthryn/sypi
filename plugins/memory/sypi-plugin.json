@@ -5,7 +5,10 @@
     "memory.write": "Save memory",
     "memory.read": "Read memory",
     "memory.search": "Search memory",
-    "memory.delete": "Forget memory"
+    "memory.delete": "Forget memory",
+    "memory.recall": "Recall memories",
+    "memory.pin": "Pin memory",
+    "memory.reflect": "Reflect on memories"
   },
   "identity": {
     "origin": "local:sypi-memory",
@@ -16,8 +19,18 @@
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
   "dependencies": [],
-  "entry": { "kind": "process", "command": "node", "args": ["dist/main.js"] },
-  "runtimes": [{ "kind": "node", "range": "^22.23.2", "managed": false }],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
   "commands": [
     {
       "id": "memory-list",
@@ -33,6 +46,21 @@
       "id": "memory-update",
       "name": "memory-update",
       "description": "Replace the text of a profile memory ({ id, text }); provenance stays"
+    },
+    {
+      "id": "memory-reflect",
+      "name": "memory-reflect",
+      "description": "Ask the reflection model to propose one summary of related memories (optional topic)"
+    },
+    {
+      "id": "memory-reflect-apply",
+      "name": "memory-reflect-apply",
+      "description": "Approve the proposed memory summary and save it"
+    },
+    {
+      "id": "memory-reflect-discard",
+      "name": "memory-reflect-discard",
+      "description": "Discard the proposed memory summary"
     }
   ],
   "tools": [
@@ -50,20 +78,37 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "id": { "type": "string", "minLength": 1, "maxLength": 256 },
-          "text": { "type": "string", "maxLength": 8192 },
-          "source": { "type": "string", "maxLength": 1024 }
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 1024
+          }
         },
         "required": ["id", "text", "source"],
         "additionalProperties": false
       },
       "outputSchema": {
         "type": "object",
-        "properties": { "result": { "type": "string" } },
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
         "required": ["result"],
         "additionalProperties": false
       },
-      "consent": { "family": "plugin", "capability": "tool.invoke" }
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
     },
     {
       "kind": "tool",
@@ -78,17 +123,30 @@
       "outputSchemaRevision": "memory.result.v1",
       "inputSchema": {
         "type": "object",
-        "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 256 } },
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
         "required": ["id"],
         "additionalProperties": false
       },
       "outputSchema": {
         "type": "object",
-        "properties": { "result": { "type": "string" } },
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
         "required": ["result"],
         "additionalProperties": false
       },
-      "consent": { "family": "plugin", "capability": "tool.invoke" }
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
     },
     {
       "kind": "tool",
@@ -104,19 +162,155 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "query": { "type": "string", "minLength": 1, "maxLength": 1024 },
-          "limit": { "type": "integer", "minimum": 1, "maximum": 32 }
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32
+          }
         },
         "required": ["query", "limit"],
         "additionalProperties": false
       },
       "outputSchema": {
         "type": "object",
-        "properties": { "result": { "type": "string" } },
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
         "required": ["result"],
         "additionalProperties": false
       },
-      "consent": { "family": "plugin", "capability": "tool.invoke" }
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "memory.recall",
+      "description": "Rank this profile's memories against a natural-language query (word relevance, recency and pins) and return the best matches with scores and provenance",
+      "handler": {
+        "id": "memory.recall",
+        "inputContract": "memory.recall.input.v1",
+        "outputContract": "memory.result.v1"
+      },
+      "inputSchemaRevision": "memory.recall.input.v1",
+      "outputSchemaRevision": "memory.result.v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32
+          }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "memory.pin",
+      "description": "Pin a memory so recall ranks it higher, or unpin it",
+      "handler": {
+        "id": "memory.pin",
+        "inputContract": "memory.pin.input.v1",
+        "outputContract": "memory.result.v1"
+      },
+      "inputSchemaRevision": "memory.pin.input.v1",
+      "outputSchemaRevision": "memory.result.v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "pinned": {
+            "type": "boolean"
+          }
+        },
+        "required": ["id", "pinned"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "memory.reflect",
+      "description": "Ask the reflection model to consolidate related memories into one proposed summary. Nothing is saved until the user approves it with /memory-reflect-apply",
+      "handler": {
+        "id": "memory.reflect",
+        "inputContract": "memory.reflect.input.v1",
+        "outputContract": "memory.result.v1"
+      },
+      "inputSchemaRevision": "memory.reflect.input.v1",
+      "outputSchemaRevision": "memory.result.v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
     },
     {
       "kind": "tool",
@@ -131,30 +325,108 @@
       "outputSchemaRevision": "memory.result.v1",
       "inputSchema": {
         "type": "object",
-        "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 256 } },
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
         "required": ["id"],
         "additionalProperties": false
       },
       "outputSchema": {
         "type": "object",
-        "properties": { "result": { "type": "string" } },
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
         "required": ["result"],
         "additionalProperties": false
       },
-      "consent": { "family": "plugin", "capability": "tool.invoke" }
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
     }
   ],
   "loops": [],
   "providers": [],
-  "hooks": [],
-  "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },
-  "state": { "schema": 1, "concurrentGenerationWrites": true },
-  "requestedCapabilities": ["state.read", "state.write", "presentation.publish"],
+  "hooks": [
+    {
+      "event": "message.before_request",
+      "activation": "enabled"
+    },
+    {
+      "event": "model.before_request",
+      "activation": "enabled"
+    },
+    {
+      "event": "plugin.activated",
+      "activation": "on-demand"
+    },
+    {
+      "event": "session.opened",
+      "activation": "on-demand"
+    },
+    {
+      "event": "session.attached",
+      "activation": "on-demand"
+    },
+    {
+      "event": "run.admitted",
+      "activation": "on-demand"
+    },
+    {
+      "event": "model.requested",
+      "activation": "on-demand"
+    }
+  ],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "requestedCapabilities": [
+    "state.read",
+    "state.write",
+    "presentation.publish",
+    "child.delegate",
+    "child.roles",
+    "child.start",
+    "child.await"
+  ],
   "impact": {
     "staticPrompt": [],
-    "conditionalPrompt": [],
-    "modelCalls": { "beforeInvocation": "none", "afterInvocation": "none" },
-    "contextBytes": { "status": "estimated", "value": 0 },
-    "tokens": { "status": "estimated", "value": 0 }
-  }
+    "conditionalPrompt": [
+      {
+        "trigger": "autoRecall setting on and a saved memory matches the user's message",
+        "measurement": "One instruction listing the best matches, at most recallTokenBudget tokens (default 300, at most 1800) per request"
+      }
+    ],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "unknown"
+    },
+    "contextBytes": {
+      "status": "unknown"
+    },
+    "tokens": {
+      "status": "unknown"
+    }
+  },
+  "childRoles": [
+    {
+      "roleId": "reflect",
+      "label": "Reflection",
+      "instructions": "You consolidate saved notes into one short, faithful memory. Never add facts the notes do not hold.",
+      "tools": [],
+      "contributionIds": ["memory.reflect", "memory-reflect"]
+    }
+  ]
 }
