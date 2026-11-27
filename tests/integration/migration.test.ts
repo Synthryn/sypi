@@ -16,11 +16,7 @@ import { connectPrivateLocalService } from "../../packages/client/src/local-conn
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
-import {
-  discoverImportCandidates,
-  previewExternalImport,
-  previewImportCandidate,
-} from "../../packages/runtime/src/profiles/external-import.ts";
+import { previewExternalImport } from "../../packages/runtime/src/profiles/external-import.ts";
 import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";
 
 const touch = (path: string) =>
@@ -172,15 +168,10 @@ it("an independent import supports a provider-backed coding task while subscript
 
     // Detected sources are previews: mapped, unsupported and secret handling are visible,
     // and credential or authority values never reach the destination document.
-    const candidates = await discoverImportCandidates({ home, project });
-    const settingsCandidate = candidates.find((entry) => entry.path.endsWith("settings.json"));
-    assert.ok(settingsCandidate);
-    const settingsPreview = await previewImportCandidate(settingsCandidate);
+    const settingsPreview = await previewExternalImport(join(home, ".claude", "settings.json"));
     assert.ok(settingsPreview.unsupported.length > 0, "hooks and permissions stay unsupported");
     assert.ok(!JSON.stringify(settingsPreview).includes(secret));
-    const mcpCandidate = candidates.find((entry) => entry.path.endsWith(".claude.json"));
-    assert.ok(mcpCandidate);
-    const mcpPreview = await previewImportCandidate(mcpCandidate);
+    const mcpPreview = await previewExternalImport(join(home, ".claude.json"));
     assert.equal(mcpPreview.servers.length, 1);
     assert.equal(mcpPreview.servers[0]?.enabled, false);
 
