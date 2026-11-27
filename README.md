@@ -80,6 +80,9 @@ A project adds `<workspace>/.sypi/*.toml` for settings that belong to the projec
 - `/model` picks the model, `/login` signs in to a provider, `/profile` switches profile,
   `/new` starts a session, `/sessions` opens the session library.
 - Alt+G opens lazygit and Alt+V opens Neovim beside the conversation.
+- The agent can stop and ask you a question (a card above the composer), start long commands in
+  the background (the Jobs tray, `/jobs`) and delegate to subagents; `/fork` copies a session
+  from any message and `/tree` shows its family. See [agents and work](docs/agent-work.md).
 
 ## Documentation
 
@@ -93,10 +96,12 @@ Using the client:
 - [Status line](docs/statusline.md): segments, order, truncation, templates
 - [Slots](docs/slots.md): the surfaces and how packages change them
 - [Providers](docs/providers.md): the catalogue, sign-in, subscriptions that pause and resume
-- [Agents and work](docs/agents.md): subagents and fallback chains, goal, todos, queue, memory
+- [Agents and work](docs/agent-work.md): long turns, questions from the agent, background jobs,
+  subagents and fallback chains, goal, todos, queue, memory, forking a session
 - [Terminal and environment](docs/environment.md): detection, notifications, panes, images over
   SSH, copy on select, long sessions
-- [Extensions](docs/extensions.md): packages, MCP, skills, the browser package
+- [Extensions](docs/extensions.md): packages and the official catalog, plugin tokens, tool
+  toggles, MCP, skills, search and fetch, the browser package
 - [Security](docs/security.md): redaction, approvals, grants
 
 Runtime and package reference:
@@ -112,7 +117,12 @@ Runtime and package reference:
 - [OS enforcement probe](docs/os-enforcement-probe.md)
 - Optional packages: [search and fetch](plugins/search-fetch/README.md),
   [browser](plugins/browser/README.md), [goal](plugins/goal/README.md),
-  [memory](plugins/memory/README.md), [subagents](plugins/subagents/README.md)
+  [memory](plugins/memory/README.md), [subagents](plugins/subagents/README.md),
+  [export](plugins/export/README.md), [theme pack](plugins/theme-pack/README.md),
+  [git](plugins/git/README.md), [reader formats](plugins/reader-formats/README.md),
+  [ssh hosts](plugins/ssh-hosts/README.md), [forgejo](plugins/forgejo/README.md),
+  [image generation](plugins/image-gen/README.md), [advisor](plugins/advisor/README.md),
+  [skills registry](plugins/skills-registry/README.md)
 
 For development see [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). The client's
 tests run with `cd apps/sypi && pnpm exec vitest run`; timing budgets run with

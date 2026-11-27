@@ -45,7 +45,7 @@ Type `/` at the start of a prompt for the command list. Typing narrows it (fuzzy
 
 `/cd` asks before moving according to `session.cdConfirm` (`always`, `dirty` or `never`). `/compact`
 can also run by itself before a message when `session.autoCompact` is on and the context use
-reaches `session.compactThreshold`. See [agents and work](agents.md) for `/goal` and the queue.
+reaches `session.compactThreshold`. See [agents and work](agent-work.md) for `/goal` and the queue.
 
 ## Actions without a slash command
 
@@ -63,6 +63,8 @@ palette entries:
 | `mcp.open`                                                                                              | MCP servers                                                                       |
 | `skills.open`                                                                                           | Skills                                                                            |
 | `destinations.open`                                                                                     | Network destinations                                                              |
+| `plugin-credentials.open`                                                                               | Plugin tokens                                                                     |
+| `jobs.open`, `jobs.close`, `jobs.cancel`                                                                | Open a background job (`/jobs`), close its viewer, cancel it (`/canceljob`)       |
 | `originals.open`                                                                                        | Original output                                                                   |
 | `theme.next`                                                                                            | Next theme (Ctrl+T)                                                               |
 | `app.quit`                                                                                              | Quit (Ctrl+Q)                                                                     |

@@ -9,8 +9,10 @@ tool has its own consent.
 
 **Extensions** (`extensions.open`, palette) is the manager. It lists what is installed with its
 state, and the catalog's packages that are not installed yet (`extensions.showCatalog`). The
-bundled catalog holds `goal`, `memory`, `plan`, `search-fetch`, `notifications`,
-`code-intelligence`, `subagents`, `reducer` and the optional `browser`.
+bundled catalog holds the official packages (all unsigned, pinned by digest): `goal`, `memory`,
+`plan`, `search-fetch`, `notifications`, `code-intelligence`, `subagents`, `reducer`, `browser`,
+`export`, `theme-pack`, `git`, `reader-formats`, `ssh-hosts`, `forgejo`, `image-gen`, `advisor`
+and `skills-registry` (see [Official packages](#official-packages)).
 
 1. Choose a catalog package (**Details**) or give the path of a local extension folder (**Review**).
 2. Read the review: origin, version, digest, the permission declaration and the **unsigned**
@@ -28,6 +30,29 @@ profile draft. The lifecycle rules are in [plugin lifecycle](plugin-lifecycle.md
 What an enabled package may add to the interface is described in [slots](slots.md#what-packages-can-do):
 status segments, palette actions, slash commands (such as `/goal` or `/plan <text>`), views and
 sidebar modules.
+
+**Model tools.** Enabling a package offers its model tools to the profile, up to 32 tools; disabling
+it withdraws them. The extension manager lists the tools under **Tools offered to the model**, each
+with an **Offer** or **Withdraw** button, so you can switch one tool off without removing the
+package. Offering a tool never grants it: every call still asks for consent. A profile holds at
+most 16 package instances. A package tool that runs too long is cut at the tool deadline the host
+sets for it.
+
+**Plugin tokens.** A package that talks to a service you choose (Forgejo, an image endpoint, a
+search engine) uses a network destination you create under **Network destinations**
+(`destinations.open`); that destination may name a credential. **Plugin tokens**
+(`plugin-credentials.open`, also at the foot of the Destinations tab) lists each named token with a
+`stored` or `not set` chip and a masked field to save, replace or clear it, and to choose whether
+it is sent as `token` or `Bearer` (`pluginCredentials.*`). The runtime keeps the value and adds the
+`Authorization` header when it sends; no package and no later screen can read it back.
+
+**Leftovers.** If the runtime died with an isolated subagent worktree holding unsettled changes,
+the next start shows a card to apply or discard it (see [agents and work](agent-work.md#subagents-and-fallback-chains)).
+
+**Runtime after an upgrade.** A runtime started before you rebuilt SyPi would keep serving the old
+build. When the client attaches to a runtime of another build it asks it to leave and starts one of
+the current build; the runtime refuses while a run is active or queued or another client is
+attached, and the old one stays until it is idle.
 
 ## MCP
 
@@ -61,8 +86,43 @@ grants no tool authority.
 
 The optional [`@sypi/search-fetch`](../plugins/search-fetch/README.md) package gives the agent
 `web.fetch` and `web.search`, each use consented, through the host network backend, with results
-drawn as search and fetch cards (`search.*`). It needs no paid service; search needs an explicit
-compatible endpoint.
+drawn as search and fetch cards (`search.*`). It needs no paid service.
+
+- **Search** tries the engines you configure in the order you set (`search.order`): DuckDuckGo
+  (HTML results) and a self-hosted SearXNG need no key; Tavily and Exa use a key stored as the
+  credential of that engine's own destination. An engine that errors or finds nothing hands over
+  to the next, and the result names the engine that answered and what was skipped. Free public
+  endpoints are not guaranteed; Brave Search and Kagi are not offered.
+- **Fetch** returns the page as Markdown (main content chosen, links made absolute; plain text and
+  JSON pass through). Long documents come in pages of `maxBytes` (default 12000) with `offset`
+  and `nextOffset` to continue. Redirects are refused, and a PDF is reported rather than decoded:
+  use `pdf.read` from `reader-formats`.
+
+## Official packages
+
+Each is a separate, optional package: core neither imports nor bundles it, installation grants
+nothing, and each tool or command asks for its own consent. Evidence per package is in the
+[capability inventory](capability-support.md#separately-installed-official-packages).
+
+| Package           | Adds                                                                                                                                                                                                                       |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `export`          | `/export [path] [--format html\|md]`: previews, then writes the session as one self-contained HTML page or Markdown inside the workspace, with secrets masked; never overwrites a file                                     |
+| `theme-pack`      | `/themes [folder]`: previews, then installs eight theme files (GitHub, Nord, Catppuccin, Tokyo Night, Solarized) into your themes folder without replacing a file of yours; restart to pick one                            |
+| `git`             | Read-only tools `git.status`, `git.diff`, `git.log`, `git.show`, `git.blame`, `git.branch`, and `/commit`: stages a checklist, drafts a Conventional Commit message with the selected model and commits only on your press |
+| `reader-formats`  | Read-only, bounded `pdf.read`, `archive.list`, `archive.read` (zip, tar, tar.gz), `sqlite.query` and `json.query`; no network                                                                                              |
+| `ssh-hosts`       | `ssh.hosts`, `ssh.exec`, `ssh.read`, `ssh.ls` through your system `ssh`, and a `/ssh` panel; a host is unusable until you approve it there, and ssh never prompts (`BatchMode`)                                            |
+| `forgejo`         | Pull requests, issues and Actions runs and logs of a Forgejo or Gitea instance you choose: read tools, write tools that wait for your **Post** press, `/pr` and `/runs` cards; needs a destination and a stored token      |
+| `image-gen`       | `image.generate`: sends a prompt to an OpenAI-compatible images endpoint you choose and saves the pictures as new workspace files, shown inline; uses file-backed network bodies                                           |
+| `advisor`         | `/advisor ask`, `advisor.consult` and an optional auto mode: a bounded, redacted summary of the turn goes to a separately configured model whose advice is untrusted context; loop and token budget limits apply           |
+| `skills-registry` | `/skills` panel and commands to search, install, update and remove skills from a git repository or folder after a review sheet, plus `skill.create` for a model-drafted skill you review                                   |
+
+Packages that call a service need a destination you create under **Network destinations** and,
+for authenticated ones, a token under **Plugin tokens**; their READMEs give the exact settings:
+[export](../plugins/export/README.md), [theme-pack](../plugins/theme-pack/README.md),
+[git](../plugins/git/README.md), [reader-formats](../plugins/reader-formats/README.md),
+[ssh-hosts](../plugins/ssh-hosts/README.md), [forgejo](../plugins/forgejo/README.md),
+[image-gen](../plugins/image-gen/README.md), [advisor](../plugins/advisor/README.md),
+[skills-registry](../plugins/skills-registry/README.md).
 
 ## Browser package
 

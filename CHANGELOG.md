@@ -48,6 +48,58 @@
   scripted model that starts a build and a watcher in the background; `--fixture jobs` is the
   scripted client-only version.
 
+### Questions from the agent
+
+- The core `ask` tool lets the model stop mid-turn and ask a single choice, a multiple choice or
+  free text, with optional per-option descriptions, a recommended option and a timeout (up to an
+  hour). The question shows as a card above the composer (arrows, Enter, Space, Tab for your own
+  answer, Esc to skip); several queue. `ask.timeoutSeconds` (default 0, wait for you) makes a
+  question without its own timeout answer itself with the recommendation, and
+  `ask.unattendedMinutes` (default 10) skips a question nobody can see, so an unattended run does
+  not hang. A question that was waiting is shown again when a client reconnects. `ask.enabled` off
+  stops offering the tool; sizes, markers, hints and every text are `ask.*` settings.
+  `sypi --fixture-provider --fixture-scenario ask` runs it against the real runtime.
+
+### Official packages
+
+Nine new optional packages are listed in the catalog (see [extensions](docs/extensions.md#official-packages)):
+`export` (`/export`, HTML or Markdown), `theme-pack` (`/themes`, eight themes), `git` (read-only
+`git.*` tools and `/commit`), `reader-formats` (`pdf.read`, `archive.*`, `sqlite.query`,
+`json.query`), `ssh-hosts` (`ssh.*` tools and `/ssh`, approved per host), `forgejo` (pull
+requests, issues and Actions; `/pr`, `/runs`), `image-gen` (`image.generate`), `advisor` (a second
+opinion from a separately bound model) and `skills-registry` (`/skills`, `skill.create`). Each has
+a README under `plugins/`.
+
+- `search-fetch` searches through several engines in a fallback order (DuckDuckGo, SearXNG,
+  Tavily, Exa) and `web.fetch` returns pages as Markdown in `maxBytes` pages with `offset`.
+- Package tool output saved in the transcript draws as a named result card, and a package's
+  form, table and choice views draw natively in its panel (`plugin.views`).
+
+### Plugin tokens, tools and large bodies
+
+- **Plugin tokens** (`plugin-credentials.open`, Destinations tab): a destination that names a
+  credential gets a token you save, replace or clear, sent as `token` or `Bearer` by the runtime
+  at send time; no package sees it and nothing reads it back (`pluginCredentials.*`).
+- **Tool toggles:** the extension manager lists a package's model tools with **Offer** and
+  **Withdraw** buttons. Enabling a package offers its tools (up to 32 per profile); offering
+  never grants, each call still asks. A profile may hold 16 package instances.
+- **File-backed network bodies:** a trusted destination with `maxFileBytes` lets a package save a
+  response to a new workspace file (`saveTo`) or send a workspace file as a POST body
+  (`bodyFile`), so megabyte bodies such as generated images need not fit a 64 KiB host frame
+  ([plugin SDK](docs/plugin-sdk.md#large-bodies-through-workspace-files)).
+- Closing a session no longer leaves an orphan package host process behind.
+
+### Interrupted work and upgrades
+
+- At start the runtime sweeps isolated subagent worktrees an earlier runtime left behind: empty
+  ones are removed, ones with unsettled changes appear as a card (`branch · N files`) with
+  **Apply** and **Discard** (`leftovers.*`).
+- Processes a killed runtime left running (command process groups, the browser package's engine)
+  are reaped at the next start.
+- A runtime started before an upgrade is asked to leave when the client attaches and finds a
+  different build, and a runtime of the current build starts instead. It refuses while a run is
+  active or queued or another client is attached, so admitted work is never killed.
+
 ### Panes and subagents
 
 - A pane whose program ended no longer leaves a blank tab holding the keyboard: with

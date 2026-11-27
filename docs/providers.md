@@ -80,4 +80,4 @@ The model picker lists the models of the signed-in accounts and shows the contro
 (effort, thinking); values it does not support are refused. Edit formats for the file tool follow
 the model family (`whole`, `patch`, `hashline` or `replace`); override them per profile or model
 with `edits.profileFormats` and `edits.modelFormats`. For models a subagent role falls back to
-when its own errors or is rate limited, see [agents and work](agents.md#subagents-and-fallback-chains).
+when its own errors or is rate limited, see [agents and work](agent-work.md#subagents-and-fallback-chains).

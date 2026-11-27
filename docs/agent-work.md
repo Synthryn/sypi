@@ -1,0 +1,113 @@
+# Agents and work
+
+How the agent does long work, and how you stay in control of it: its plan, questions it asks you,
+commands it runs in the background, helpers it delegates to, goals, the message queue and forks of
+a session. Parts that need an optional package say so.
+
+## Long turns and the request budget
+
+A turn keeps calling tools until the model is done, you stop it, a usage limit applies or the
+budget ends it. The budget is per profile, in the Context settings: `maxModelRequestsPerTurn`
+(default 100, `0` is unbounded) and `maxModelRequestsPerChild` (default 30, for a subagent's turn).
+Every request is rebuilt from the stored conversation, so compaction still happens mid-turn when
+the window fills.
+
+A turn that uses its budget closes cleanly and shows a **Paused at the request limit** card with a
+**Continue** button (`transcript.limitTitle`, `transcript.continueLabel`); the button sends
+`runtime.continueText` in the same session. A runtime that was killed mid-request is never resumed
+automatically.
+
+## The plan (todos)
+
+The core `todo` tool keeps a phased list per session. It shows in the sidebar and as a card in the
+transcript when it changes (`todos.*`). Alt+T collapses the list and Alt+Shift+T the current phase.
+`todos.collapseDonePhases` folds finished phases to their heading.
+
+## Questions from the agent
+
+The core `ask` tool lets the model stop and ask you something it cannot decide: a single choice, a
+multiple choice, or free text. The question appears as a card above the composer.
+
+- Arrow keys move, Enter submits, Space ticks an option of a multiple choice, Tab types your own
+  answer, Esc skips. Several questions queue; the card shows how many wait.
+- The model may recommend an option and set a timeout. With `ask.timeoutSeconds` above 0 a
+  question that sets none answers itself with the recommendation after that long (`0`, the default,
+  waits for you). A countdown shows while it runs (`ask.showCountdown`).
+- With no window attached, a question that never times out is skipped after
+  `ask.unattendedMinutes` (default 10; `0` waits until a window returns), so an unattended run does
+  not hang.
+- `ask.enabled` off stops offering the tool: the agent decides alone. `ask.maxRows`,
+  `ask.showDescriptions`, `ask.showKeys` and the `ask.*` texts (labels, markers, hints) reword and
+  resize the card.
+
+## Background commands and the Jobs tray
+
+The model can start a long command with `background: true` on the `command` tool. It passes
+through the same grant and approval as a foreground command and answers at once with a job id. The
+core `wait` tool waits for one, several or all jobs (`until: any` or `all`, up to ten minutes; jobs
+keep running when the wait times out) and returns each job's status, exit code and the end of its
+output. A job that ended earlier is reported once, by the next wait.
+
+Jobs belong to a session. At most 8 run and 32 finished ones are kept; they stop when the session
+stops or a grant is revoked, and their output leaves the runtime redacted.
+
+The client lists them in the **Jobs** tray (state glyph, command, running time, exit chip, the
+newest output lines and Cancel). `/jobs` (`jobs.open`) opens one in a viewer above the composer,
+`/canceljob` cancels it, the `jobs` status segment counts what still runs, and
+`notifications.onJobFinished` notifies when one ends. Everything drawn is a `jobs.*` setting.
+
+## Subagents and fallback chains
+
+The optional [subagents package](../plugins/subagents/README.md) delegates work to child agents
+with their own roles (a role is a model, instructions, tools and limits you bind in the profile).
+`/delegate <role> <task>` runs one; the model's `delegate-tool` takes a single task or up to 16 in
+`tasks`. Each use needs consent.
+
+- **Parallel.** Children run through a pool of at most `subagents.parallel` at once (default 4,
+  1 to 16); the rest queue. Stop cancels all of them and starts no more.
+- **Isolation.** `isolate: true` gives a child its own git worktree and branch, file tools only.
+  The result carries its diff; the model then calls `delegate-apply` with `apply` (merge into the
+  workspace, uncommitted, refused on a conflict) or `discard`, each approved by you. A worktree
+  nobody settled is removed when the turn ends.
+- **Leftovers.** If the runtime itself was killed while an isolated child had unsettled changes,
+  a card at the next start lists each leftover (`branch · N files`) with **Apply** and **Discard**
+  (`leftovers.*`; `leftovers.enabled` hides it). Worktrees with nothing in them are removed
+  silently.
+- **Fallback chains.** `subagents.fallbacks` maps a role id to up to eight `{ credential, model }`
+  alternatives. When the role's own model is unavailable, or fails with a provider error or rate
+  limit, the next one is used; a stopped run never falls back. The profile's own chain in the
+  package settings is overridden by this setting while it is set.
+
+The tray (`subagents.*`, hidden by `subagents.enabled` off) lists agents with model, intent and
+running time. Alt+A opens an agent's live view, Alt+X stops it.
+
+## Goal
+
+The optional [goal package](../plugins/goal/README.md) keeps one durable goal per session and
+works on it in steps run by a bound child role. `/goal <text>` sets it, `/goal` shows it,
+`/goal stop` fences it and `/goal resume` continues explicitly. Completion is the child's claim,
+not a verified result, and an interrupted step is never replayed. Without the package the
+commands are absent.
+
+## Memory
+
+The optional [memory package](../plugins/memory/README.md) stores profile-local records the agent
+can write, read, search (plain substring match, no embeddings) and delete; **Memory**
+(`memory.open`) lists them. It is not a hosted service.
+
+## The queue
+
+A message sent while the agent is working waits in the queue shown above the composer
+(`queue.*`). Esc stops the running task; Shift+Esc stops it and continues with the queue. A paused
+queue resumes with `/continue-queue`.
+
+## Forking a session
+
+`/fork` copies the conversation up to the last finished reply into a new session (same profile and
+model) and switches to it; `/fork pick` or `/fork-from` lets you choose the message. The copy holds
+the conversation text and attachments, not tool receipts, so a fork does not show the original's
+tool cards. The original is untouched.
+
+The library lists a fork under the session it came from (`fork.*` settings), and `/tree` draws the
+whole family of the current session and opens the one you pick. A session that cannot continue
+offers **Fork from last good message** beside **Start new session**.
