@@ -368,7 +368,8 @@ function contributionArchive(root: string, id: string, declarations: ControlObje
     resolve("tests/fixtures/protocol-peer/customization.mjs"),
     join(directory, "customization.mjs"),
   );
-  const base = JSON.parse(
+  // Its tools are replaced below, so the official tool titles do not apply.
+  const { toolTitles: _titles, ...base } = JSON.parse(
     readFileSync(resolve("plugins/reducer/sypi-plugin.json"), "utf8"),
   ) as PluginManifest;
   const manifest: PluginManifest = {

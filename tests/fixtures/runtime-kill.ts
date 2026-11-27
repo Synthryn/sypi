@@ -31,7 +31,8 @@ const registry = new PluginGenerationRegistry();
 if (boundary === "migration" && !store.currentGraphRevisionForAdmission().packages.length) {
   const directory = join(root, "plugin");
   mkdirSync(directory);
-  const source = JSON.parse(
+  // Its tools are replaced below, so the official tool titles do not apply.
+  const { toolTitles: _titles, ...source } = JSON.parse(
     readFileSync(new URL("../../plugins/notifications/sypi-plugin.json", import.meta.url), "utf8"),
   ) as PluginManifest;
   const manifest: PluginManifest = {

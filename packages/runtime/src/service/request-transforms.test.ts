@@ -107,7 +107,8 @@ it("installed request transforms shape the sent request and run the transformed 
     hook("tag-b", "model.before_request"),
     hook("redirect", "tool.before_effect"),
   ];
-  const base = JSON.parse(
+  // Its tools are replaced below, so the official tool titles do not apply.
+  const { toolTitles: _titles, ...base } = JSON.parse(
     readFileSync(resolve("plugins/reducer/sypi-plugin.json"), "utf8"),
   ) as PluginManifest;
   const manifest: PluginManifest = {
