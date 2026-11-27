@@ -28,7 +28,12 @@ import type {
   ChildWorkStatus,
 } from "../../../protocol/src/child-work-contract.ts";
 import { RuntimeChildWork } from "../sessions/child-work.ts";
-import { ChildWorktrees } from "../sessions/child-worktree.ts";
+import { reapStaleSessions, sessionRegistryDirectory } from "../commands/session-registry.ts";
+import {
+  ChildWorktrees,
+  WorktreeError,
+  type ChildWorktreeLeftover,
+} from "../sessions/child-worktree.ts";
 import { ProviderPermits } from "../sessions/provider-permits.ts";
 import { resolveChildWork, resolveFallbacks } from "../profiles/child-work.ts";
 import { openQuitSettings } from "./quit-settings.ts";
@@ -3771,8 +3776,11 @@ export async function startPrivateRuntimeApplication(
   const commandExecution = new RuntimeCommandExecutionOwner({
     workspaceRoot: workspaceDirectory,
     originalsDirectory: join(stateDirectory, "originals"),
+    registry: sessionRegistryDirectory(stateDirectory),
     ...(options.commandPolicy === undefined ? {} : { policy: options.commandPolicy }),
   });
+  // Commands and jobs a killed predecessor left running have no one to answer to.
+  void reapStaleSessions(sessionRegistryDirectory(stateDirectory)).catch(() => 0);
   const legacySources = (await journal.grants.read(legacyProfileId)).legacySources;
   for (const grant of commandExecution.settingsSummary({}).grants) {
     const old = legacySources.find((source) => source.sourceId === grant.id);
@@ -4513,10 +4521,17 @@ export async function startPrivateRuntimeApplication(
   let childFallbacks: HostChildWork["fallbacks"];
   let childParallel: number | undefined;
   let editFormats: EditFormatPolicy | undefined;
+  const childWorktrees = new ChildWorktrees(workspaceDirectory, join(stateDirectory, "worktrees"));
+  // Worktrees a crashed predecessor left behind: settled ones are gone, the rest await the user.
+  const worktreeLeftovers = new Map<string, ChildWorktreeLeftover>();
+  const leftoversSwept = (async () => {
+    for (const leftover of await childWorktrees.sweep().catch(() => []))
+      worktreeLeftovers.set(leftover.id, leftover);
+  })();
   const childWork = new RuntimeChildWork({
     fallbacks: () => childFallbacks,
     parallel: () => childParallel,
-    worktrees: new ChildWorktrees(workspaceDirectory, join(stateDirectory, "worktrees")),
+    worktrees: childWorktrees,
     runtime,
     validateRole: (role) => assertChildProviderBinding(role, providers),
     journal,
@@ -5301,6 +5316,8 @@ export async function startPrivateRuntimeApplication(
       "client.runtime.quitChoice.set",
       "client.runtime.quit",
       "client.runtime.retire",
+      "client.worktrees.leftovers",
+      "client.worktrees.settle",
       "client.runtime.open",
       "client.command.grant.migrate",
       "client.command.invoke",
@@ -6190,6 +6207,36 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid quit choice");
           quitSettings.write(choice);
           return response(call, { choice });
+        }
+        case "client.worktrees.leftovers": {
+          if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+          await leftoversSwept;
+          return response(call, {
+            leftovers: [...worktreeLeftovers.values()].map(({ id, branch, files, stat }) => ({
+              id,
+              branch,
+              files,
+              stat,
+            })),
+          });
+        }
+        case "client.worktrees.settle": {
+          const params = objectParams(call.params, ["id", "action"]);
+          const leftover =
+            typeof params?.["id"] === "string" ? worktreeLeftovers.get(params["id"]) : undefined;
+          const action = params?.["action"];
+          if (!leftover || (action !== "apply" && action !== "discard"))
+            return rpcError(call, -32602, "unknown leftover worktree or action");
+          const tree = { ...leftover, root: leftover.path };
+          try {
+            if (action === "apply") await childWorktrees.apply(tree, leftover.base);
+            await childWorktrees.remove(tree);
+          } catch (error) {
+            if (error instanceof WorktreeError) return rpcError(call, -32009, error.message);
+            throw error;
+          }
+          worktreeLeftovers.delete(leftover.id);
+          return response(call, { status: action === "apply" ? "applied" : "discarded" });
         }
         case "client.runtime.retire": {
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");

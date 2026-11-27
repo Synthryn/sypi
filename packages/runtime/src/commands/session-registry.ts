@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -10,11 +10,26 @@ const ANCHOR_MARKER = "sypi.anchor.bootstrap";
 export const sessionRegistryDirectory = (stateDirectory: string): string =>
   join(stateDirectory, "plugin-hosts");
 
-/** Lists one session (its anchor's pid is its process group) under the runtime that owns it. */
-export function registerSession(directory: string, pid: number): () => void {
+/** When `pid` started, as `ps` prints it; empty when it is gone. Identifies a process across pid reuse. */
+export function startOf(pid: number): string {
+  try {
+    return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Lists one process group (its leader's pid is the group) under the runtime that owns it. A group
+ * whose leader is not an anchor records when that leader started, so a reused pid is never signalled.
+ */
+export function registerSession(directory: string, pid: number, identify = false): () => void {
   const file = join(directory, String(pid));
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  writeFileSync(file, String(process.pid), { mode: 0o600 });
+  writeFileSync(file, `${process.pid}\n${identify ? startOf(pid) : ""}`, { mode: 0o600 });
   return () => rmSync(file, { force: true });
 }
 
@@ -53,12 +68,16 @@ export async function reapStaleSessions(directory: string): Promise<number> {
     const pid = Number(name);
     const file = join(directory, name);
     if (!Number.isSafeInteger(pid) || pid <= 1) continue;
-    const owner = Number(readFileSync(file, "utf8"));
+    const [ownerText = "", started = ""] = readFileSync(file, "utf8").split("\n");
+    const owner = Number(ownerText);
     if (owner === process.pid || (Number.isSafeInteger(owner) && alive(owner))) continue;
     if (alive(pid, true)) {
       const command = await commandOf(pid);
-      // A live leader must be the anchor; a group whose leader died is only its orphans.
-      if (command === undefined || command.includes(ANCHOR_MARKER)) {
+      // A live leader must be the anchor or the process registered; a group whose leader died is only its orphans.
+      if (
+        command === undefined ||
+        (started === "" ? command.includes(ANCHOR_MARKER) : startOf(pid) === started)
+      ) {
         try {
           process.kill(-pid, "SIGKILL");
           reaped++;

@@ -42,6 +42,7 @@ import { TODOS_SETTINGS } from "./domains/todos.ts";
 import { GOAL_SETTINGS } from "./domains/goal.ts";
 import { QUEUE_SETTINGS } from "./domains/queue.ts";
 import { QUIT_SETTINGS } from "./domains/quit.ts";
+import { LEFTOVERS_SETTINGS } from "./domains/leftovers.ts";
 import { SUBSCRIPTION_SETTINGS } from "./domains/subscription.ts";
 import { ENVIRONMENT_SETTINGS } from "./domains/environment.ts";
 import { NOTIFICATION_SETTINGS } from "./domains/notifications.ts";
@@ -253,6 +254,7 @@ export const SETTINGS = createRegistry([
   ...ASK_SETTINGS,
   ...JOBS_SETTINGS,
   ...SUBSCRIPTION_SETTINGS,
+  ...LEFTOVERS_SETTINGS,
   ...QUEUE_SETTINGS,
   ...QUIT_SETTINGS,
   ...NOTIFICATION_SETTINGS,

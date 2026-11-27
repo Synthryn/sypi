@@ -5,11 +5,13 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ChildProcessModule from "node:child_process";
 import {
+  buildStamp,
   recordRuntimeWorkspace,
+  runtimeBuild,
   runtimeWorkspace,
 } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
 import { acquirePrivateFileLock } from "../../../../packages/runtime/src/storage/private-files.ts";
@@ -149,6 +151,17 @@ process.send({ kind: "runtime-failed", message: "journal is locked by another ow
     // Exactly one process owns the endpoint: the others attached instead of replacing it.
     expect(runtimeWorkspace(state)).toBe(first);
     expect(vi.mocked(fork)).toHaveBeenCalledOnce();
+  });
+
+  it("a started runtime records the build of the entry it was started from, which a rebuilt entry no longer matches", async () => {
+    const args = ["--state-directory", state, "--workspace", first, "--idle-timeout-ms", "1000"];
+    await attachOrStartRuntime(state, first, args, RUNTIME);
+    const stamp = buildStamp(fileURLToPath(RUNTIME));
+    expect(stamp).not.toBe("");
+    expect(runtimeBuild(state)).toBe(stamp);
+    const rebuilt = join(root, "rebuilt.mjs");
+    writeFileSync(rebuilt, "export {};");
+    expect(buildStamp(rebuilt)).not.toBe(stamp);
   });
 
   it("a launcher that loses the lease to another workspace's runtime reports that mismatch", async () => {

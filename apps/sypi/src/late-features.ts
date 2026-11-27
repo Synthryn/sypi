@@ -11,6 +11,7 @@ import { libraryFeature } from "./features/library/index.tsx";
 import { forkFeature } from "./features/fork/index.tsx";
 import { mcpFeature } from "./features/mcp/index.tsx";
 import { memoryFeature } from "./features/memory/index.ts";
+import { leftoversFeature } from "./features/leftovers/index.ts";
 import { modelsFeature } from "./features/models/index.tsx";
 import { onboardingFeature } from "./features/onboarding/index.tsx";
 import { originalsFeature } from "./features/originals/index.tsx";
@@ -77,6 +78,9 @@ export function lateFeatures(deps: {
       ),
     }),
     modelsFeature({ source: session.models }),
+    ...(session.leftovers === undefined
+      ? []
+      : [leftoversFeature({ source: session.leftovers }).feature]),
     libraryFeature({ control }),
     forkFeature({ control }),
     usageFeature({ control }),

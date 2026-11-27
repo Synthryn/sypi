@@ -1,5 +1,13 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { accessSync, constants, mkdtempSync, rmSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  mkdtempSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
@@ -56,9 +64,55 @@ export interface Launched {
   readonly endpoint: string;
   stop(): Promise<void>;
 }
+const PROFILE_PREFIX = "sypi-browser-";
+// A profile whose engine has not written its lock yet is only this old while it is starting up.
+const STARTUP_GRACE_MS = 60_000;
+
+const running = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
+/**
+ * Removes throwaway profiles of engines that did not get to stop (the runtime was killed): a
+ * profile whose engine still runs (the lock names its pid) or that is still starting is kept.
+ */
+export function sweepProfiles(directory = tmpdir(), now = Date.now()): number {
+  let removed = 0;
+  let names: string[];
+  try {
+    names = readdirSync(directory).filter((name) => name.startsWith(PROFILE_PREFIX));
+  } catch {
+    return 0;
+  }
+  for (const name of names) {
+    const profile = join(directory, name);
+    try {
+      let owner: number | undefined;
+      try {
+        // Chromium's SingletonLock is a symlink to `<host>-<pid>`.
+        owner = Number(/-(\d+)$/u.exec(readlinkSync(join(profile, "SingletonLock")))?.[1]);
+      } catch {
+        if (now - statSync(profile).mtimeMs < STARTUP_GRACE_MS) continue;
+      }
+      if (owner !== undefined && running(owner)) continue;
+      rmSync(profile, { recursive: true, force: true });
+      removed++;
+    } catch {
+      // A profile that cannot be inspected or removed is left for the next launch.
+    }
+  }
+  return removed;
+}
+
 /** Starts a headless engine with a throwaway profile and waits for its DevTools address. */
 export function launchEngine(engine: Engine, timeoutMs: number): Promise<Launched> {
-  const profile = mkdtempSync(join(tmpdir(), "sypi-browser-"));
+  sweepProfiles();
+  const profile = mkdtempSync(join(tmpdir(), PROFILE_PREFIX));
   const child: ChildProcess = spawn(
     engine.executable,
     [

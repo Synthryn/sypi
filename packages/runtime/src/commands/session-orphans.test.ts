@@ -97,3 +97,53 @@ it("a new runtime reaps a host whose runtime is gone, and leaves one whose runti
     rmSync(root, { recursive: true, force: true });
   }
 }, 20_000);
+
+it("a job a killed runtime left running is reaped by the next runtime, and a reused pid is not", async () => {
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-job-reap-")));
+  const directory = sessionRegistryDirectory(root);
+  const pidFile = join(root, "job.pid");
+  const runtime = spawn(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+import { runOwnedCommand } from ${JSON.stringify(new URL("./process-runner.ts", import.meta.url).href)};
+void runOwnedCommand({
+  executable: "/bin/sh",
+  argv: ["-c", "echo $$ > " + ${JSON.stringify(JSON.stringify(pidFile))} + "; exec sleep 600"],
+  cwd: ${JSON.stringify(root)},
+  env: {},
+  deadlineMs: 2147483647,
+  maxStdoutBytes: 0,
+  maxStderrBytes: 1024,
+  registry: ${JSON.stringify(directory)},
+});
+setInterval(() => {}, 1000);
+`,
+    ],
+    { stdio: "ignore" },
+  );
+  const impostor = leader();
+  try {
+    await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), { timeout: 10_000 });
+    const job = read(pidFile);
+    runtime.kill("SIGKILL");
+    await vi.waitFor(() => expect(alive(runtime.pid ?? 0)).toBe(false), { timeout: 5000 });
+    expect(alive(job)).toBe(true); // nothing watches the runtime: the job outlives it
+    // A record whose pid now belongs to an unrelated program names a start time it does not have.
+    writeFileSync(join(directory, String(impostor)), `${runtime.pid}\nMon Jan  1 00:00:00 2001`);
+    expect(await reapStaleSessions(directory)).toBe(1);
+    await vi.waitFor(() => expect(alive(job)).toBe(false), { timeout: 5000 });
+    expect(alive(impostor)).toBe(true);
+  } finally {
+    for (const pid of [impostor, runtime.pid ?? 0]) {
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {
+        // Already reaped.
+      }
+    }
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 20_000);

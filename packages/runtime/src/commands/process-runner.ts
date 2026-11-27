@@ -55,6 +55,8 @@ export interface OwnedCommandInput {
   readonly terminationGraceMs?: number;
   // Trusted runtime tuning only; defaults to min(1000ms, floor(deadlineMs / 4)).
   readonly cleanupBudgetMs?: number;
+  /** Directory that lists this process group so a later runtime can reap it if this one dies. */
+  readonly registry?: string;
   // Synchronous observers receive every byte; retained output remains separately capped.
   readonly onStdout?: (chunk: Buffer) => void;
   readonly onStderr?: (chunk: Buffer) => void;
@@ -417,6 +419,23 @@ async function runOwnedProcess(
   input: OwnedCommandInput,
   session?: SessionControl,
 ): Promise<OwnedCommandResult> {
+  let unregister: (() => void) | undefined;
+  try {
+    return await runProcess(input, session, (pid) => {
+      // A session registers itself once its transport is attached.
+      if (!session && input.registry !== undefined)
+        unregister = registerSession(input.registry, pid, true);
+    });
+  } finally {
+    unregister?.();
+  }
+}
+
+async function runProcess(
+  input: OwnedCommandInput,
+  session: SessionControl | undefined,
+  spawned: (pid: number) => void,
+): Promise<OwnedCommandResult> {
   const startedAt = performance.now();
   if (process.platform === "win32")
     return notStartedResult("unsupported", { platform: process.platform });
@@ -469,6 +488,7 @@ async function runOwnedProcess(
   } catch (error) {
     return notStartedResult("spawn_error", { error: errorMessage(error) });
   }
+  if (child.pid !== undefined) spawned(child.pid);
 
   const stdoutChunks: Buffer[] = [];
   const stderrChunks: Buffer[] = [];
@@ -660,8 +680,6 @@ async function runOwnedProcess(
 
 export interface OwnedSessionInput extends OwnedCommandInput {
   readonly maxPendingStdinBytes: number;
-  /** Directory that lists this session so a later runtime can reap it if this one dies. */
-  readonly registry?: string;
 }
 
 export interface OwnedSession {

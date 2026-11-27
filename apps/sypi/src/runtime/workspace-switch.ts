@@ -5,6 +5,7 @@ import { createStore } from "../state/store.ts";
 import type { SubscriptionSource } from "./subscription.ts";
 import type { SubagentSource } from "./subagents.ts";
 import type { QueueSource } from "./queue.ts";
+import type { LeftoverSource, LeftoverView } from "./leftovers.ts";
 import { unavailableMcpContext } from "./mcp-context.ts";
 import { unavailablePluginProfile } from "./plugin-profile.ts";
 import { noPluginViews } from "./plugin-views.ts";
@@ -65,13 +66,17 @@ export function withWorkspaceSwitch(options: {
   const pauses = createStore(current.subscription.pauses.get());
   const agents = createStore(current.subagents.agents.get());
   const queued = createStore(current.queue.view.get());
+  const leftoverItems = createStore<readonly LeftoverView[]>(current.leftovers?.items.get() ?? []);
   let unmirror: (() => void)[] = [];
   const mirror = (next: RuntimeSession): void => {
     for (const stop of unmirror) stop();
     pauses.set(next.subscription.pauses.get());
     agents.set(next.subagents.agents.get());
     queued.set(next.queue.view.get());
+    leftoverItems.set(next.leftovers?.items.get() ?? []);
     unmirror = [
+      next.leftovers?.items.subscribe(() => leftoverItems.set(next.leftovers?.items.get() ?? [])) ??
+        (() => undefined),
       next.subscription.pauses.subscribe(() => pauses.set(next.subscription.pauses.get())),
       next.subagents.agents.subscribe(() => agents.set(next.subagents.agents.get())),
       next.queue.view.subscribe(() => queued.set(next.queue.view.get())),
@@ -82,6 +87,12 @@ export function withWorkspaceSwitch(options: {
     pauses,
     resume: (key) => current.subscription.resume(key),
     cancel: (key) => current.subscription.cancel(key),
+  };
+  const leftovers: LeftoverSource = {
+    items: leftoverItems,
+    settle: (id, action) =>
+      current.leftovers?.settle(id, action) ??
+      Promise.resolve({ ok: false, reason: "no runtime is connected" }),
   };
   const subagents: SubagentSource = {
     agents,
@@ -186,6 +197,7 @@ export function withWorkspaceSwitch(options: {
     },
     control,
     subscription,
+    leftovers,
     subagents,
     queue,
     exit: follow(() => current.exit),

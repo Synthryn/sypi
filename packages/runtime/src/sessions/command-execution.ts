@@ -745,14 +745,18 @@ export class RuntimeCommandExecutionOwner {
   readonly #originalClaims = new Map<string, GrantClaim>();
   readonly #limits: NormalizedLimits;
   readonly #reviewBackends: CommandReviewBackends | undefined;
+  readonly #registry: string | undefined;
 
   constructor(input: {
     readonly workspaceRoot: string;
     readonly originalsDirectory: string;
+    /** Where running commands are listed so a later runtime can reap them if this one is killed. */
+    readonly registry?: string;
     readonly policy?: RuntimeCommandPolicy;
   }) {
     this.#workspaceRoot = realpathSync(input.workspaceRoot);
     this.#originalsDirectory = resolve(input.originalsDirectory);
+    this.#registry = input.registry;
     const policy = input.policy ?? {};
     if (
       !isPlainRecord(policy) ||
@@ -1284,6 +1288,7 @@ export class RuntimeCommandExecutionOwner {
           maxStderrBytes: this.#limits.maxStderrBytes,
           cleanupBudgetMs: this.#limits.cleanupBudgetMs,
           terminationGraceMs: this.#limits.terminationGraceMs,
+          ...(this.#registry === undefined ? {} : { registry: this.#registry }),
         };
         if (backgroundCalls.has(inputCommand.callId) && input.jobs) {
           return await startBackground({

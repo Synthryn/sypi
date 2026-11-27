@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
-import { mkdir, realpath } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readdir, realpath } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 /** One isolated child's checkout: its own worktree and branch, branched from the parent's HEAD. */
 export interface ChildWorktree {
@@ -16,6 +16,18 @@ export interface ChildWorktreeDiff {
   readonly files: readonly string[];
   readonly stat: string;
   readonly patch: string;
+}
+
+/** A worktree a crashed runtime left holding changes nobody settled; the client offers Apply or Discard. */
+export interface ChildWorktreeLeftover {
+  readonly id: string;
+  readonly path: string;
+  readonly branch: string;
+  readonly repository: string;
+  /** The commit the child branched from; changes are everything since. */
+  readonly base: string;
+  readonly files: readonly string[];
+  readonly stat: string;
 }
 
 export class WorktreeError extends Error {}
@@ -100,19 +112,19 @@ export class ChildWorktrees {
     return { root: join(path, prefix).replace(/\/$/u, ""), path, branch, repository: top };
   }
   /** Everything the child changed, as one reviewable patch; nothing is committed anywhere. */
-  async diff(worktree: ChildWorktree): Promise<ChildWorktreeDiff> {
+  async diff(worktree: ChildWorktree, base = "HEAD"): Promise<ChildWorktreeDiff> {
     await checked(worktree.path, ["add", "-A"]);
     const flags = ["--cached", "--no-ext-diff", "--no-textconv", "--no-color"];
     const [names, stat, patch] = await Promise.all([
-      checked(worktree.path, ["diff", ...flags, "--name-only", "HEAD"]),
-      checked(worktree.path, ["diff", ...flags, "--stat", "HEAD"]),
-      checked(worktree.path, ["diff", ...flags, "--binary", "HEAD"]),
+      checked(worktree.path, ["diff", ...flags, "--name-only", base]),
+      checked(worktree.path, ["diff", ...flags, "--stat", base]),
+      checked(worktree.path, ["diff", ...flags, "--binary", base]),
     ]);
     return { files: names.split("\n").filter(Boolean), stat: stat.trim(), patch };
   }
   /** Applies the child's changes to the workspace's files, leaving them uncommitted; refuses on a conflict. */
-  async apply(worktree: ChildWorktree): Promise<ChildWorktreeDiff> {
-    const diff = await this.diff(worktree);
+  async apply(worktree: ChildWorktree, base = "HEAD"): Promise<ChildWorktreeDiff> {
+    const diff = await this.diff(worktree, base);
     if (diff.patch.length === 0) return diff;
     const flags = ["apply", "--whitespace=nowarn"];
     await checked(worktree.repository, [...flags, "--check"], diff.patch).catch(
@@ -129,5 +141,48 @@ export class ChildWorktrees {
     await git(worktree.repository, ["worktree", "remove", "--force", worktree.path]);
     await git(worktree.repository, ["branch", "-D", worktree.branch]);
     await git(worktree.repository, ["worktree", "prune"]);
+  }
+  /**
+   * Run at runtime start, when no child of the previous runtime can still be live: worktrees
+   * without unsettled changes are removed with their branch; the rest are returned for the user
+   * to Apply or Discard. Anything git cannot read is left where it is.
+   */
+  async sweep(): Promise<ChildWorktreeLeftover[]> {
+    const directory = await realpath(this.directory).catch(() => undefined);
+    if (directory === undefined) return [];
+    const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+    const leftovers: ChildWorktreeLeftover[] = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const path = join(directory, entry.name);
+      const found = await this.inspect(entry.name, path).catch(() => undefined);
+      if (found === undefined) continue;
+      const { ahead, ...leftover } = found;
+      if (leftover.files.length === 0 && ahead === 0)
+        await this.remove({
+          root: path,
+          path,
+          branch: leftover.branch,
+          repository: leftover.repository,
+        });
+      else leftovers.push(leftover);
+    }
+    return leftovers;
+  }
+  private async inspect(id: string, path: string) {
+    const common = (
+      await checked(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
+    ).trim();
+    const repository = dirname(common);
+    const branch = (await checked(path, ["symbolic-ref", "--short", "HEAD"])).trim();
+    // The branch's oldest reflog entry is where it started; without one, where it left the parent's HEAD.
+    const reflog = (await git(repository, ["reflog", "show", "--format=%H", branch])).out
+      .trim()
+      .split("\n");
+    const base =
+      reflog.at(-1) || (await checked(repository, ["merge-base", branch, "HEAD"])).trim();
+    const ahead = Number((await checked(path, ["rev-list", "--count", `${base}..HEAD`])).trim());
+    const diff = await this.diff({ root: path, path, branch, repository }, base);
+    return { id, path, branch, repository, base, files: diff.files, stat: diff.stat, ahead };
   }
 }

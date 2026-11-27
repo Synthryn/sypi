@@ -5,8 +5,19 @@ import { sypiHome } from "../config/home.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { FixtureScriptName } from "../testing/fixture/index.ts";
 import type { SystemText } from "./adapter.ts";
-import { attachOrStartRuntime, takeEarlyLaunch } from "./attach.ts";
+import {
+  buildStamp,
+  runtimeBuild,
+} from "../../../../packages/runtime/src/service/runtime-workspace.ts";
+import { postNotice } from "../state/notice.ts";
+import {
+  attachOrStartRuntime,
+  findRuntimeEntry,
+  takeEarlyLaunch,
+  waitForRuntimeExit,
+} from "./attach.ts";
 import type { RuntimeSession } from "./connect.ts";
+import { openCurrent } from "./upgrade.ts";
 import type { ExtensionsOptions } from "./extensions-peer.ts";
 import { runtimeArguments, type Arguments, type ToolAccess } from "./launch-args.ts";
 
@@ -43,14 +54,27 @@ export async function connectRuntimeFor(
   );
   // Not static imports: the connection and package-catalog code (a hundred modules) loads while
   // the runtime starts, so the screen can be drawn before either is done.
-  const [endpoint, { connectRuntime }, { findCheckout }] = await Promise.all([
-    takeEarlyLaunch(stateDirectory, workspace, runtimeArgs) ??
-      attachOrStartRuntime(stateDirectory, workspace, runtimeArgs),
-    import("./connect.ts"),
-    import("./extensions-artifact.ts"),
-  ]);
-  const checkout = findCheckout(dirname(fileURLToPath(import.meta.url)));
-  return connectRuntime(endpoint, workspace, client, { ...extensions, checkout }, systemText);
+  const open = async (): Promise<RuntimeSession> => {
+    const [endpoint, { connectRuntime }, { findCheckout }] = await Promise.all([
+      takeEarlyLaunch(stateDirectory, workspace, runtimeArgs) ??
+        attachOrStartRuntime(stateDirectory, workspace, runtimeArgs),
+      import("./connect.ts"),
+      import("./extensions-artifact.ts"),
+    ]);
+    const checkout = findCheckout(dirname(fileURLToPath(import.meta.url)));
+    return connectRuntime(endpoint, workspace, client, { ...extensions, checkout }, systemText);
+  };
+  const { session, stale } = await openCurrent({
+    open,
+    current: () => runtimeBuild(stateDirectory) === buildStamp(fileURLToPath(findRuntimeEntry())),
+    released: () => waitForRuntimeExit(stateDirectory),
+  });
+  if (stale !== undefined)
+    postNotice(
+      client,
+      `The SyPi runtime is from an older build and keeps serving it (${stale}); it restarts on the next launch once it is idle.`,
+    );
+  return session;
 }
 
 /** A scripted fixture's name, checked. */

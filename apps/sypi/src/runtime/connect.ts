@@ -21,6 +21,7 @@ import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snap
 import type { RuntimeEndpoint } from "./attach.ts";
 import { parseSubscriptionPauses } from "../../../../packages/protocol/src/subscription-pause.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
+import { peerLeftovers } from "./leftovers.ts";
 import { createSubscriptionSource, loadPauses } from "./subscription.ts";
 import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { createPluginClient } from "../../../../packages/client/src/plugin-client.ts";
@@ -178,6 +179,7 @@ export async function connectRuntime(
       }
     };
     const subscription = createSubscriptionSource(call);
+    const leftovers = peerLeftovers(call, request);
     const subagents = createSubagentSource(call, childEntries(request));
     const queue = peerQueue(peer, subagents, () => activeTarget());
     const [opened, openCommand] = await read();
@@ -188,7 +190,6 @@ export async function connectRuntime(
     const contextListeners = new Set<() => void>();
     apply(opened, openCommand);
     void loadPauses(subscription, () => request("client.subscription.state", {}));
-
     void followQueue(request, session.snapshot?.queue, queue);
     const stopListening = connection.onFrame((frame) => {
       const envelope = parseRpcEnvelope(frame);
@@ -216,7 +217,6 @@ export async function connectRuntime(
       }
     });
     const stopOnDisconnect = connection.onDisconnect?.(() => session.setConnection("disconnected"));
-
     const snapshot = session.snapshot;
     const pluginClient = createPluginClient(connection, portableContributionMode);
     const plugins =
@@ -227,7 +227,6 @@ export async function connectRuntime(
             snapshot.projection.identity,
             () => session.snapshot?.profile.id,
           );
-
     const activeTarget = () => activeRunTarget(session.snapshot?.projection);
     const activeSessionId = () => session.snapshot?.projection.identity.sessionId ?? "";
     const adopt = async (arrival: RemoteWorkspaceSnapshot): Promise<void> => {
@@ -338,6 +337,7 @@ export async function connectRuntime(
       status: { profile: opened.runtime.profile.label, workspace },
       control,
       subscription,
+      leftovers,
       subagents,
       queue,
       exit: peerQuit(createExitPeer(connection)),

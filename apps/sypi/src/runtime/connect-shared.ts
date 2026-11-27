@@ -15,6 +15,7 @@ import {
   type ControlResult,
   type RuntimeControl,
 } from "./control.ts";
+import type { LeftoverSource } from "./leftovers.ts";
 import type { SubscriptionSource } from "./subscription.ts";
 import type { SubagentSource } from "./subagents.ts";
 import type { MemorySource } from "./memory.ts";
@@ -125,6 +126,8 @@ export interface RuntimeSession {
   readonly exit: QuitSource;
   /** What the agent remembers, listed, edited and forgotten for the Memory panel. */
   readonly memory: MemorySource;
+  /** Isolated work an interrupted runtime left unsettled; absent without a runtime. */
+  readonly leftovers?: LeftoverSource;
   /** The MCP servers of the active profile: configuration, connections and tools. */
   readonly mcp: McpSource;
   /** The packages the runtime has installed and runs, reviewed, installed, switched and removed. */

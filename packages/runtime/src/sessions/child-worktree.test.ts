@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { ChildWorktrees, WorktreeError } from "./child-worktree.ts";
+import { ChildWorktrees, WorktreeError, type ChildWorktreeLeftover } from "./child-worktree.ts";
 
 const directories: string[] = [];
 afterEach(() => {
@@ -99,4 +99,44 @@ test("a workspace that is not a repository refuses isolation", async () => {
   await expect(
     new ChildWorktrees(base, join(base, "managed")).create("dddddddd-4"),
   ).rejects.toBeInstanceOf(WorktreeError);
+});
+
+const asTree = (item: ChildWorktreeLeftover) => ({ ...item, root: item.path });
+
+test("a restart removes a crashed child's worktree that changed nothing", async () => {
+  const { workspace, worktrees } = repository();
+  const tree = await worktrees.create("eeeeeeee-5");
+  // A fresh ChildWorktrees is what a restarted runtime builds; the old process is gone.
+  expect(await worktrees.sweep()).toEqual([]);
+  expect(existsSync(tree.path)).toBe(false);
+  expect(git(workspace, "branch", "--list", tree.branch).trim()).toBe("");
+  expect(git(workspace, "worktree", "list").trim().split("\n")).toHaveLength(1);
+});
+
+test("a restart keeps a crashed child's unsettled changes and applies or discards them on request", async () => {
+  const { workspace, worktrees } = repository();
+  const edited = await worktrees.create("ffffffff-6");
+  writeFileSync(join(edited.root, "a.txt"), "one\ntwo\n");
+  const committed = await worktrees.create("99999999-7");
+  writeFileSync(join(committed.root, "b.txt"), "committed\n");
+  git(committed.path, "add", "-A");
+  git(committed.path, "commit", "-qm", "child work");
+  const left = await worktrees.sweep();
+  expect(left.map((item) => item.id).toSorted((a, b) => a.localeCompare(b))).toEqual([
+    "99999999-7",
+    "ffffffff-6",
+  ]);
+  expect(existsSync(edited.path)).toBe(true);
+  const pending = left.find((item) => item.id === "ffffffff-6");
+  const done = left.find((item) => item.id === "99999999-7");
+  expect(pending?.files).toEqual(["pkg/a.txt"]);
+  expect(done?.files).toEqual(["pkg/b.txt"]);
+  // A commit the child made is part of what Apply merges; nothing is lost with the branch.
+  if (pending === undefined || done === undefined) throw new Error("leftover missing");
+  await worktrees.apply(asTree(done), done.base);
+  await worktrees.remove(asTree(done));
+  await worktrees.remove(asTree(pending));
+  expect(readFileSync(join(workspace, "pkg", "b.txt"), "utf8")).toBe("committed\n");
+  expect(readFileSync(join(workspace, "pkg", "a.txt"), "utf8")).toBe("one\n");
+  expect(await worktrees.sweep()).toEqual([]);
 });

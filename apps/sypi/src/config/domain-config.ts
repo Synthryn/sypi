@@ -40,6 +40,7 @@ import {
   type RedactionConfig,
   type SubscriptionConfig,
 } from "./domains/subscription.ts";
+import { leftoversConfig, type LeftoversConfig } from "./domains/leftovers.ts";
 import { queueConfig, type QueueConfig } from "./domains/queue.ts";
 import { quitConfig, type QuitConfig } from "./domains/quit.ts";
 import { environmentConfig, type EnvironmentConfig } from "./domains/environment.ts";
@@ -91,6 +92,7 @@ export interface DomainConfig {
   readonly ask: AskConfig;
   readonly jobs: JobsConfig;
   readonly subscription: SubscriptionConfig;
+  readonly leftovers: LeftoversConfig;
   readonly queue: QueueConfig;
   readonly quit: QuitConfig;
   readonly notifications: NotificationsConfig;
@@ -154,6 +156,7 @@ export function domainConfigFrom(
     ask: askConfig(get),
     jobs: jobsConfig(get),
     subscription: subscriptionConfig(get),
+    leftovers: leftoversConfig(get),
     queue: queueConfig(get),
     quit: quitConfig(get),
     notifications: notificationsConfig(get),
