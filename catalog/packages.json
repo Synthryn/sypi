@@ -211,6 +211,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1674416be50e822a51d6725d23f6035024ba192d/plugins/debugger",
       "manifestSha256": "sha256:3d85981fd53061ed6569d1e02f04030be608b2b553e61830194dda3b0351ad1f",
       "artifactSha256": "sha256:f89c16817d3e7dce0a76320725eaf300ad25547350025bab85f02e1540fc5677"
+    },
+    {
+      "id": "stream-rules",
+      "origin": "local:sypi-stream-rules",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Declarative stream rules: remind, hold or stop on matched replies and tool calls",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6ac242c11be5f79e0e392f50429a12d7658a42d1/plugins/stream-rules",
+      "manifestSha256": "sha256:594d85d30527d731ec98f2ea7ffb7621504883255d0e3df2b5d4195a2e6515d6",
+      "artifactSha256": "sha256:ae236d070a82e33e2da4bca5ae5837cfcc4f7391ad666a46789eca16c3681d85"
     }
   ]
 }
