@@ -602,19 +602,24 @@ it("installed official workflows disclose measured active and inactive marginal 
       const active = await f.turn();
       expect(active.modelRequests - bare.modelRequests, id).toBe(0);
       expect(active.toolCalls - bare.toolCalls, id).toBe(0);
-      // Reducer and plan are the packages with request hooks: they answer each request, even idle.
+      // Reducer, plan and memory (recall) have request hooks: they answer each request, even idle.
       expect(active.handlers).toEqual(
         id === "reducer"
           ? ["reduce"]
-          : id === "plan"
-            ? [
-                "plan-before-model",
-                "plan-before-model",
-                "plan-before-tool",
-                "plan-before-model",
-                "plan-before-model",
-              ]
-            : [],
+          : id === "memory"
+            ? Array.from({ length: 4 }, () => [
+                "memory-recall-request",
+                "memory-recall-message",
+              ]).flat()
+            : id === "plan"
+              ? [
+                  "plan-before-model",
+                  "plan-before-model",
+                  "plan-before-tool",
+                  "plan-before-model",
+                  "plan-before-model",
+                ]
+              : [],
       );
       const commands: Record<string, { modelRequests: number; toolCalls: number }> = {};
       if (id === "goal") commands["goal"] = await f.command("goal", "Measured goal");

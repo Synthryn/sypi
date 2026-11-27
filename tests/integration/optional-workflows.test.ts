@@ -213,8 +213,9 @@ it("one admitted optional composition preserves run ownership", async () => {
     expect(admitted).toBeDefined();
     if (!admitted) throw new Error("Composition was not dispatched");
     const schemas = optionalSchemas(admitted);
-    // goal: progress + step; memory: save, read, search, delete; plan contributes commands only.
-    expect(schemas).toHaveLength(6);
+    // goal: progress + step; memory: write, read, search, recall, pin, reflect, delete;
+    // plan: submit.
+    expect(schemas).toHaveLength(10);
     expect(toolIdentities(admitted).filter((name) => !bareTools.includes(name))).toEqual(
       toolIdentities({ tools: schemas }),
     );
