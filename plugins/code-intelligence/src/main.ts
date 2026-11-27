@@ -9,6 +9,7 @@ import {
 } from "sypi/sdk/host";
 import type { ContributionDescriptor, ContributionMode } from "sypi/sdk/contributions";
 import { Backend, type Configuration, type Input } from "./backend.ts";
+import { present } from "./present.ts";
 
 const manifest = JSON.parse(
   readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
@@ -68,15 +69,15 @@ async function invoke(
       controller.signal,
     );
     if (controller.signal.aborted) throw new Error("Cancelled");
-    // Structural search declares a typed result the client can draw as a card; the rest carry JSON text.
-    let output: PluginHostJson = {};
-    if (p.handler.id === "code.ast-search") output = result as PluginHostJson;
-    else {
-      const json = JSON.stringify(result ?? null);
-      if (Buffer.byteLength(json) > 24000)
-        throw new Error("Result exceeds 24000 bytes; narrow the request");
-      output = { json };
-    }
+    // Every tool declares a typed result the client draws as a card (matches, table, tree or diff).
+    const method = p.handler.id.replace("code.", "");
+    const output = (
+      method === "ast-search"
+        ? result
+        : present(method, p.input as Input, result, backend.workspace)
+    ) as PluginHostJson;
+    if (Buffer.byteLength(JSON.stringify(output)) > 24000)
+      throw new Error("Result exceeds 24000 bytes; narrow the request");
     send({
       jsonrpc: "2.0",
       id: frame.id,

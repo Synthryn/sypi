@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// `node scripts/qualify/run.mjs <forgejo|ssh-hosts|reader-formats|ast-search|eval-kernel|plan|stats> [--out <dir>]`:
+// `node scripts/qualify/run.mjs <scenario> [--out <dir>]` (scenarios: the keys of SCENARIOS below):
 // headless end-to-end qualification with a scripted model, auto-approved plugin requests and
 // screenshots at checkpoints only. Build and pack first (`pnpm run build`; in the plugin:
 // `pnpm run build && pnpm run pack`).
 import { mkdirSync } from "node:fs";
 import * as astSearch from "./ast-search.mjs";
+import * as codeIntel from "./code-intel.mjs";
 import * as evalKernel from "./eval-kernel.mjs";
 import * as forgejo from "./forgejo.mjs";
 import * as plan from "./plan.mjs";
@@ -15,6 +16,7 @@ import { failures, freeLoopbackProvider, spawnHelper, startRuntime } from "./lib
 
 const SCENARIOS = {
   "ast-search": { run: astSearch.astSearch, scripts: astSearch.scripts },
+  "code-intel": { run: codeIntel.codeIntel, scripts: codeIntel.scripts },
   forgejo: { run: forgejo.forgejo, scripts: forgejo.scripts },
   "ssh-hosts": { run: sshHosts.sshHosts, scripts: sshHosts.scripts },
   "eval-kernel": { run: evalKernel.evalKernel, scripts: evalKernel.scripts },

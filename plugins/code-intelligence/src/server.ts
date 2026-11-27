@@ -96,7 +96,8 @@ lines.on("line", (line) => {
         value = service.getReferencesAtPosition(file, position) ?? [];
         break;
       case "symbols":
-        value = service.getNavigateToItems(input.query ?? "", 100);
+        // Declaration files (the language's own lib.*.d.ts) are not workspace code and would fill the cap.
+        value = service.getNavigateToItems(input.query ?? "", 100, undefined, true);
         break;
       case "rename": {
         assert(file);

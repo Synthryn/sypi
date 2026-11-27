@@ -34,6 +34,14 @@ import {
 } from "../../../packages/client/src/local-connection.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/src/rpc-envelope.ts";
 
+interface Edit {
+  path: string;
+  start: number;
+  length: number;
+  oldText: string;
+  newText: string;
+}
+
 const serverPids = (workspace: string) =>
   execFileSync("ps", ["-axo", "pid=,command="], { encoding: "utf8", timeout: 5000 })
     .split("\n")
@@ -235,34 +243,40 @@ it("installed language tools require separate consent, propose managed edits, an
     const invoke = async (id: string, args: ControlObject) => {
       const result = await tool(id).invoke(args);
       expect(result, JSON.stringify(management.list())).toMatchObject({ status: "completed" });
-      return JSON.parse((result.output as ControlObject)["json"] as string);
+      return result.output as ControlObject;
     };
     expect(await tool("diagnostics").invoke({ file: "main.ts" })).toMatchObject({
       status: "cancelled",
     });
     expect(serverPids(workspace)).toEqual([]);
     deny = "";
-    expect(await invoke("diagnostics", { file: "main.ts" })).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ code: 2322, file: join(workspace, "main.ts") }),
-      ]),
-    );
-    expect(await invoke("diagnostics", {})).toEqual(
-      expect.arrayContaining([expect.objectContaining({ code: 2322 })]),
-    );
+    expect(await invoke("diagnostics", { file: "main.ts" })).toMatchObject({
+      type: "diagnostics",
+      count: 1,
+      columns: ["file", "line", "severity", "message"],
+      rows: [["main.ts", "3", "✗ error", expect.stringContaining("TS2322")]],
+    });
+    expect(await invoke("diagnostics", {})).toMatchObject({
+      summary: "1 error in 1 file",
+      rows: [["main.ts", "3", "✗ error", expect.stringContaining("TS2322")]],
+    });
     expect(
       await invoke("definition", { file: "main.ts", position: text.indexOf("answer +") }),
-    ).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          name: "answer",
-          textSpan: { start: text.indexOf("answer"), length: 6 },
-        }),
-      ]),
-    );
+    ).toMatchObject({
+      count: 1,
+      files: 1,
+      matches: [{ path: "main.ts", startLine: 1, text: "export const answer: number = 42;" }],
+    });
     expect(
       await invoke("references", { file: "main.ts", position: text.indexOf("answer") }),
-    ).toHaveLength(3);
+    ).toMatchObject({
+      count: 3,
+      matches: [
+        { path: "main.ts", startLine: 1 },
+        { path: "main.ts", startLine: 2 },
+        { path: "main.ts", startLine: 3 },
+      ],
+    });
     expect(await tool("ast-search").invoke({ pattern: "const $N: number = $V" })).toMatchObject({
       status: "completed",
       output: {
@@ -279,17 +293,18 @@ it("installed language tools require separate consent, propose managed edits, an
         ],
       },
     });
-    expect(await invoke("symbols", { query: "answer" })).toEqual(
-      expect.arrayContaining([expect.objectContaining({ name: "answer" })]),
-    );
+    expect(await invoke("symbols", { query: "answer" })).toMatchObject({
+      type: "symbols",
+      entries: [{ path: "main.ts/answer (const:1)", dir: false }],
+    });
     expect(await tool("diagnostics").invoke({ language: "python" })).toMatchObject({
       status: "failed",
       effects: "none",
       reason: expect.any(String),
     });
-    expect(await invoke("symbols", { language: "rust", query: "control" })).toMatchObject([
-      { name: "control" },
-    ]);
+    expect(await invoke("symbols", { language: "rust", query: "control" })).toMatchObject({
+      entries: [{ dir: false, path: expect.stringContaining("control") }],
+    });
     expect(
       await tool("definition").invoke({ file: "../source/package.json", position: 0 }),
     ).toMatchObject({ status: "failed", effects: "none", reason: expect.any(String) });
@@ -302,40 +317,44 @@ it("installed language tools require separate consent, propose managed edits, an
       }),
     ).toMatchObject({ status: "cancelled" });
     deny = "";
-    const edits = (await invoke("rename", {
+    const renamed = (await invoke("rename", {
       file: "main.ts",
       position: text.indexOf("answer"),
       name: "renamed",
-    })) as { file: string; start: number; length: number; oldText: string; newText: string }[];
+    })) as { summary: string; text: string; edits: Edit[] };
+    const edits = renamed.edits;
+    expect(renamed.summary).toBe("Rename answer → renamed: 3 edits in 1 file");
+    expect(renamed.text).toContain("-export const answer: number = 42;");
+    expect(renamed.text).toContain("+export const renamed: number = 42;");
     expect(edits).toHaveLength(3);
     expect(edits.every((edit) => edit.oldText === "answer" && edit.newText === "renamed")).toBe(
       true,
     );
     expect(readFileSync(join(workspace, "main.ts"), "utf8")).toBe(text);
-    const refactors = (await invoke("ast-edit", {
+    const listed = (await invoke("ast-edit", {
       file: "main.ts",
       position: text.indexOf("answer +"),
       end: text.indexOf("answer +") + "answer + 1".length,
-    })) as { name: string; actions: { name: string; notApplicableReason?: string }[] }[];
-    const refactor = refactors.find((item) =>
-      item.actions.some((candidate) => candidate.name.startsWith("constant_scope")),
-    );
-    if (!refactor) throw new Error("Expected applicable refactor");
-    const action = refactor.actions.find((item) => item.name.startsWith("constant_scope"));
-    if (!action) throw new Error(`Expected constant extraction: ${JSON.stringify(refactor)}`);
-    const proposals = (await invoke("ast-edit", {
-      file: "main.ts",
-      position: text.indexOf("answer +"),
-      end: text.indexOf("answer +") + "answer + 1".length,
-      refactor: refactor.name,
-      action: action.name,
-    })) as { file: string; start: number; length: number; oldText: string; newText: string }[];
+    })) as { columns: string[]; rows: string[][] };
+    expect(listed.columns).toEqual(["refactor", "action", "description"]);
+    const row = listed.rows.find((item) => (item[1] ?? "").startsWith("constant_scope"));
+    if (!row) throw new Error(`Expected constant extraction: ${JSON.stringify(listed)}`);
+    const [refactorName, actionName] = row;
+    const proposals = (
+      (await invoke("ast-edit", {
+        file: "main.ts",
+        position: text.indexOf("answer +"),
+        end: text.indexOf("answer +") + "answer + 1".length,
+        refactor: refactorName,
+        action: actionName,
+      })) as { text: string; edits: Edit[] }
+    ).edits;
     expect(Array.isArray(proposals)).toBe(true);
     expect(proposals.length).toBeGreaterThan(0);
     let transformed = text;
     // test-lint-allow vacuous-universal: proposals.length is asserted to be positive above.
     for (const edit of proposals.toSorted((a, b) => b.start - a.start)) {
-      expect(edit.file).toBe(join(workspace, "main.ts"));
+      expect(edit.path).toBe("main.ts");
       expect(Number.isInteger(edit.start) && edit.start >= 0).toBe(true);
       expect(Number.isInteger(edit.length) && edit.length >= 0).toBe(true);
       expect(edit.start + edit.length).toBeLessThanOrEqual(text.length);

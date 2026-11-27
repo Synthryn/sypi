@@ -102,3 +102,11 @@ Results carry path, line range, snippet and captures per match, and say when the
 truncated. `node_modules`, `.git`, symlinks and files over 1 MiB are skipped. Any
 other language returns an explicit "Unsupported language" result with the supported
 list; no external server is consulted for structural search.
+
+## Results
+
+Every tool returns a typed result the client draws as a card, never a JSON string: diagnostics are a
+table (file, line, severity, message) sorted by file, definition and references are matches at their
+lines, symbols are a file tree, `code.ast-edit` lists refactors as a table, and `code.rename` and
+`code.ast-edit` proposals are a diff plus the exact edits (`path`, `start`, `length`, `oldText`,
+`newText`) to apply through the managed edit tool. The diff may be shortened; the edits never are.
