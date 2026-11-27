@@ -14,7 +14,8 @@ const role = (token: string) =>
 
 describe("theme token derivation", () => {
   it("resolves all seven shipped themes without problems", () => {
-    expect(catalog.problems).toEqual([]);
+    // `problems` covers user themes only; the built-ins are audited here instead of on every start.
+    expect(catalog.themes.flatMap((theme) => auditContrast(theme))).toEqual([]);
     expect(catalog.themes.map((theme) => theme.id)).toEqual([
       "synthryn",
       "paper",

@@ -17,6 +17,8 @@ import { SCOPES, type Scope, type SettingDefinition, type SettingsRegistry } fro
 
 export { formatProblem, type Problem } from "./files.ts";
 
+const SCOPES_TOP_FIRST = SCOPES.toReversed();
+
 export interface Provenance {
   readonly layer: "default" | Scope;
   readonly file?: string;
@@ -232,7 +234,7 @@ export class Settings {
     const notify: (() => void)[] = [];
     const first = this.#resolved.size === 0;
     for (const definition of this.#registry.definitions) {
-      const top = this.#layered(definition.id)[0]?.value;
+      const top = this.#top(definition.id);
       const reuse = this.#resolved.get(definition.id);
       const value = equal(top, reuse) ? reuse : top;
       this.#resolved.set(definition.id, value);
@@ -291,10 +293,26 @@ export class Settings {
     }
   }
 
+  /** The winning value alone: `#layered(id)[0].value` without building every layer (a reload asks for each setting). */
+  #top(id: string): unknown {
+    for (const scope of SCOPES_TOP_FIRST) {
+      if (scope === "live") {
+        const entry = this.#live.get(id);
+        if (entry !== undefined) return entry.value;
+        continue;
+      }
+      let winner: Entry | undefined; // a later file wins
+      for (const entries of this.#files.get(scope)?.values() ?? [])
+        winner = entries.get(id) ?? winner;
+      if (winner !== undefined) return winner.value;
+    }
+    return this.#registry.get(id)?.default;
+  }
+
   /** Winning value first; the built-in default is always last. */
   #layered(id: string): { source: Provenance; value: unknown }[] {
     const out: { source: Provenance; value: unknown }[] = [];
-    for (const scope of [...SCOPES].toReversed()) {
+    for (const scope of SCOPES_TOP_FIRST) {
       if (scope === "live") {
         const entry = this.#live.get(id);
         if (entry !== undefined) out.push({ source: { layer: "live" }, value: entry.value });

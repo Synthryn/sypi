@@ -35,6 +35,23 @@ describe("theme catalog", () => {
     expect(catalog.problems.join("\n")).toMatch(/orphan.*unknown theme "nowhere"/u);
   });
 
+  it("hands out one theme object per id and reports a user theme's contrast misses", () => {
+    const faint: ThemeSpec = {
+      id: "faint",
+      name: "Faint",
+      extends: "synthryn",
+      colors: { subtle: "#2a2a2a" },
+    };
+    const catalog = buildCatalog(BUILTIN_THEMES, [faint]);
+    expect(catalog.get("faint")).toBe(catalog.get("faint"));
+    expect(catalog.themes).toContain(catalog.get("faint"));
+    expect(catalog.themes.map((theme) => theme.id)).toEqual(
+      [...BUILTIN_THEMES, faint].map((spec) => spec.id),
+    );
+    expect(catalog.problems.join("\n")).toMatch(/theme faint:/u);
+    expect(catalog.get("nowhere")).toBeUndefined();
+  });
+
   it("applies the user's token overrides over the active theme", () => {
     const base = buildCatalog(BUILTIN_THEMES).get("midnight");
     if (base === undefined) throw new Error("midnight missing");

@@ -72,7 +72,6 @@ async function main(): Promise<void> {
   }
   const workspace = realpathSync(args.workspace ?? env["INIT_CWD"] ?? process.cwd());
   if (!statSync(workspace).isDirectory()) throw new Error(`${workspace} is not a directory`);
-
   const home = sypiHome(env);
   if (args.config !== undefined && !existsSync(args.config)) {
     throw new Error(`cannot read config ${args.config}: no such file`);
@@ -249,6 +248,7 @@ async function main(): Promise<void> {
       store,
       catalog,
       exit: () => handle.exit(),
+      keys: config.keys,
       handlers: runControl.run.handlers,
     });
     const slots = createSlotRegistry();

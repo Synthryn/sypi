@@ -56,11 +56,12 @@ export function App({
   );
   const graphics = useGraphics();
   const themeId = useStore(store, (state) => state.themeId);
-  const themes = useSyncExternalStore(
+  // A refreshed catalog resolves fresh theme objects, so the active one changing redraws the app.
+  const active = useSyncExternalStore(
     (listener) => ("subscribe" in catalog ? catalog.subscribe(listener) : () => undefined),
-    () => catalog.themes,
+    () => catalog.get(themeId),
   );
-  const base = catalog.get(themeId) ?? themes[0];
+  const base = active ?? catalog.themes[0];
   if (base === undefined) throw new Error("no usable theme");
   const shown = useMemo(() => {
     const themed = applyOverrides(base, { ...config.theme.overrides });
