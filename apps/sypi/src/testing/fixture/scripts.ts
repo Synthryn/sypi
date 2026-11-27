@@ -38,7 +38,7 @@ const thinking: FixtureScript = {
 const packageAsk: FixtureScript = {
   async run(turn) {
     turn.begin(
-      "[Package local:sypi-git/git]\nWrite a Conventional Commit message for the staged change.",
+      "[Package local:sypi-commit-demo/commit-demo]\nWrite a Conventional Commit message for the staged change.",
     );
     await turn.say(
       "assistant-1",
