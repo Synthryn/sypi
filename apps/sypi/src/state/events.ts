@@ -58,6 +58,8 @@ export type UiEvent =
       readonly unknown?: boolean;
       /** A command's exit code, when the runtime reported one. */
       readonly exitCode?: number;
+      /** The call's arguments as the runtime now reads them back; the ones seen while it ran may have been a stub. */
+      readonly input?: string;
       /** Where the runtime stored the call's full output, known once the call ended. */
       readonly original?: { readonly submissionId: string; readonly effectId: string };
     })
@@ -266,6 +268,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
         if (call !== undefined) {
           call.status = event.unknown === true ? "unknown" : event.ok ? "done" : "failed";
           if (event.exitCode !== undefined) call.exitCode = event.exitCode;
+          if (event.input !== undefined) call.input = event.input;
           if (event.original !== undefined) call.original = event.original;
         }
         break;

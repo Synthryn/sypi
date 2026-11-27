@@ -65,6 +65,22 @@ describe("edit cards", () => {
   });
 });
 
+describe("an edit whose diff was not kept", () => {
+  it("shows the summary the runtime kept, not an empty diff", async () => {
+    const m = await mount([
+      {
+        id: "c1",
+        name: "edit",
+        input: JSON.stringify({ path: "greet.ts" }),
+        output: "greet.ts \u00b7 +4 / -0 \u00b7 collapsed diff",
+        ok: true,
+      },
+    ]);
+    expect(m.view.frame()).toContain("+4 / -0");
+    expect(m.view.frame()).not.toContain("No changes");
+  });
+});
+
 describe("secret masking in cards", () => {
   const edit = {
     id: "c1",

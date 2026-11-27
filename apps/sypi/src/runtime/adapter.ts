@@ -180,6 +180,10 @@ export function createRuntimeAdapter(
               ...(entry.original === undefined ? {} : { original: entry.original }),
             });
           }
+          // A call shown as unknown (its outcome was not yet written when a snapshot was cut) may still get its result.
+          const open =
+            call?.status === "running" ||
+            (call?.status === "unknown" && entry.status !== "unknown");
           const shownOutput = call?.output ?? "";
           const delta = appended(shownOutput, entry.content);
           if (delta !== "") emit({ type: "toolcall.output", toolCallId: messageId, text: delta });
@@ -187,7 +191,7 @@ export function createRuntimeAdapter(
             entry.content !== shownOutput &&
             entry.content !== "" &&
             entry.status !== "running" &&
-            call?.status === "running"
+            open
           ) {
             // The placeholder a call showed while it ran gives way to its result.
             emit({
@@ -198,13 +202,17 @@ export function createRuntimeAdapter(
             });
           }
           const finished = entry.status !== "running" && entry.status !== "queued";
-          if (finished && (call === undefined || call.status === "running")) {
+          if (finished && (call === undefined || open)) {
             emit({
               type: "toolcall.finished",
               toolCallId: messageId,
               ok: entry.status === "completed",
               ...(entry.status === "unknown" ? { unknown: true } : {}),
               ...(entry.exitCode === undefined ? {} : { exitCode: entry.exitCode }),
+              // A call seen in flight carries a stub; its saved arguments (an edit's diff) arrive with the result.
+              ...(entry.input === undefined || entry.input === call?.input
+                ? {}
+                : { input: entry.input }),
               ...(entry.original === undefined ? {} : { original: entry.original }),
             });
             const timing = entities.toolTimings[messageId];

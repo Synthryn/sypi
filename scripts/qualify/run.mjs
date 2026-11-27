@@ -7,6 +7,7 @@ import { mkdirSync } from "node:fs";
 import * as astSearch from "./ast-search.mjs";
 import * as codeIntel from "./code-intel.mjs";
 import * as debuggerScenario from "./debugger.mjs";
+import * as editCard from "./edit-card.mjs";
 import * as evalKernel from "./eval-kernel.mjs";
 import * as failureCards from "./failure-cards.mjs";
 import * as fixtureSurfaces from "./fixture-surfaces.mjs";
@@ -36,6 +37,11 @@ const SCENARIOS = {
   forgejo: { run: forgejo.forgejo, scripts: forgejo.scripts },
   "security-scan": { run: securityScan.securityScan, scripts: securityScan.scripts },
   "ssh-hosts": { run: sshHosts.sshHosts, scripts: sshHosts.scripts },
+  "edit-card": {
+    run: editCard.editCard,
+    scripts: editCard.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
   "eval-kernel": { run: evalKernel.evalKernel, scripts: evalKernel.scripts },
   "reader-formats": { run: readerFormats.readerFormats, scripts: readerFormats.scripts },
   leftovers: { run: leftovers.leftovers, scripts: leftovers.scripts },

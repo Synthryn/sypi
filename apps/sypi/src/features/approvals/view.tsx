@@ -14,6 +14,7 @@ import {
   type Approvals,
 } from "./model.ts";
 import { maskForDisplay } from "../../redaction.ts";
+import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { Button, Chip, type ButtonKind } from "../ui.tsx";
 
 /** The panel above the composer: the oldest waiting approval, what it asks for, and the answers. */
@@ -30,6 +31,8 @@ export function ApprovalDock({
   const { columns } = useRenderContext().viewport;
   // The approval whose long command is shown in full.
   const [expandedId, setExpandedId] = useState<string | undefined>(undefined);
+  // The approval whose diff is shown in full.
+  const [diffOpenId, setDiffOpenId] = useState<string | undefined>(undefined);
   const settings = config.approvals;
   if (!settings.enabled || current === undefined) return null;
 
@@ -42,12 +45,19 @@ export function ApprovalDock({
     deny: settings.deny,
   };
   const detail = current.detail;
+  const change = settings.showDiff ? detail?.diff : undefined;
+  // The diff names the file and says what changes; the argument lines would only repeat it.
   const lines =
-    detail === undefined || !settings.showArguments
+    detail === undefined || !settings.showArguments || change !== undefined
       ? []
       : maskForDisplay(detail.arguments, config).split("\n");
   const shown = lines.slice(0, settings.maxArgumentLines);
   const hidden = lines.length - shown.length;
+  const patch = change === undefined ? [] : maskForDisplay(change.patch, config).split("\n");
+  // The three header lines name the file and the hunk; the limit counts the lines below them.
+  const diffCut = patch.length - 3 > settings.diffLines;
+  const diffShown =
+    diffCut && diffOpenId !== current.id ? patch.slice(0, 3 + settings.diffLines) : patch;
   const failure = ui.failure?.approvalId === current.id ? ui.failure.reason : undefined;
   const sending = ui.sending === current.id;
   // A session grant names an exact request; a file edit has no such scope.
@@ -83,6 +93,12 @@ export function ApprovalDock({
           <span className={`${theme.typography.strong} text-ink flex-1`}>
             {detail?.tool ?? current.prompt}
           </span>
+          {change !== undefined && (
+            <>
+              <span className="text-success">{`+${change.added}`}</span>
+              <span className="text-danger">{`-${change.removed}`}</span>
+            </>
+          )}
           {queued > 0 && <Chip>{withCount(settings.queue, queued)}</Chip>}
         </div>
         {detail !== undefined && (
@@ -98,6 +114,21 @@ export function ApprovalDock({
                   {line}
                 </span>
               ))}
+            </div>
+          )}
+          {change !== undefined && (
+            <div className="flex flex-col shrink-0">
+              <div className={`flex flex-col bg-canvas ${theme.radius.control}`}>
+                <DiffBody diff={diffShown.join("\n")} />
+              </div>
+              {diffCut && (
+                <button
+                  className={`self-start text-accent ${theme.typography.chrome}`}
+                  onClick={() => setDiffOpenId(diffOpenId === current.id ? undefined : current.id)}
+                >
+                  {diffOpenId === current.id ? settings.collapse : settings.expand}
+                </button>
+              )}
             </div>
           )}
           {cut && (

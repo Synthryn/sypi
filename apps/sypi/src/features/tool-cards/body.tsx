@@ -217,9 +217,13 @@ export function Body(props: BodyProps): ReactElement | null {
       const lines = linesOf(mask(diffOf(call, output)));
       const { modalLines } = config.diff;
       const whole = lines.join("\n");
+      // A change whose diff was not kept (an expired original) is its summary line, not an empty diff.
+      const drawn = lines.some((line) => /^[+@-]/u.test(line));
       return (
         <div className="flex flex-col">
-          {modalLines > 0 && lines.length > modalLines ? (
+          {!drawn ? (
+            rows(lines, mono, true)
+          ) : modalLines > 0 && lines.length > modalLines ? (
             <LargeDiff diff={whole} />
           ) : (
             rows(lines, (text) => <DiffBody diff={text} />)

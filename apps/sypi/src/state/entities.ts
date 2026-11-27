@@ -48,12 +48,21 @@ export interface ToolCallEntity {
 }
 
 /** What the runtime says it is being asked to allow; absent until the runtime reports it. */
+/** What a file write would change, as a unified diff, with the lines it adds and removes. */
+export interface ApprovalDiff {
+  readonly patch: string;
+  readonly added: number;
+  readonly removed: number;
+}
+
 export interface ApprovalDetail {
   readonly tool: string;
   /** The exact arguments, one per line, as the runtime reports them. */
   readonly arguments: string;
   /** What a lasting grant would cover. */
   readonly scope: string;
+  /** The change a file edit or write would make, for the panel to draw; absent when it could not be worked out. */
+  readonly diff?: ApprovalDiff;
   /** What the runtime offers to allow for good beyond the exact request; absent for none. */
   readonly patterns?: readonly ApprovalPattern[];
   /** The runtime can allow exactly this request again for the rest of the session. */

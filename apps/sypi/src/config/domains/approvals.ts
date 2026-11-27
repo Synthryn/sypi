@@ -39,6 +39,20 @@ export const approvalsCodeRows = intSetting({
     "Rows the arguments box shows before a long command is cut; a button then shows all of it.",
   ui: { tab: "Appearance", group: "Approvals", label: "Argument box rows" },
 });
+export const approvalsShowDiff = boolSetting({
+  id: "approvals.showDiff",
+  default: true,
+  description: "Show the change a file edit would make as a diff before it is allowed.",
+  ui: { tab: "Appearance", group: "Approvals", label: "Show edit diff" },
+});
+export const approvalsDiffLines = intSetting({
+  id: "approvals.diffLines",
+  default: 24,
+  min: 1,
+  max: 2000,
+  description: "Longest diff drawn before the rest is cut; a button then shows all of it.",
+  ui: { tab: "Appearance", group: "Approvals", label: "Diff lines" },
+});
 export const approvalsShowKeys = boolSetting({
   id: "approvals.showKeys",
   default: true,
@@ -132,6 +146,8 @@ export const APPROVALS_SETTINGS = [
   approvalsShowArguments,
   approvalsMaxArgumentLines,
   approvalsCodeRows,
+  approvalsShowDiff,
+  approvalsDiffLines,
   approvalsShowKeys,
   approvalsRedactMask,
   approvalsTitle,
@@ -155,6 +171,8 @@ export interface ApprovalsConfig {
   readonly showArguments: boolean;
   readonly maxArgumentLines: number;
   readonly codeRows: number;
+  readonly showDiff: boolean;
+  readonly diffLines: number;
   readonly showKeys: boolean;
   readonly redactMask: string;
   readonly title: string;
@@ -179,6 +197,8 @@ export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     showArguments: get(approvalsShowArguments),
     maxArgumentLines: get(approvalsMaxArgumentLines),
     codeRows: get(approvalsCodeRows),
+    showDiff: get(approvalsShowDiff),
+    diffLines: get(approvalsDiffLines),
     showKeys: get(approvalsShowKeys),
     redactMask: get(approvalsRedactMask),
     title: get(approvalsTitle),
