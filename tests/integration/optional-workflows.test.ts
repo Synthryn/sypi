@@ -8,7 +8,7 @@ import { openPrivateProfileStore } from "../../packages/runtime/src/profiles/pri
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 import { createPluginClient } from "../../packages/client/src/plugin-client.ts";
-import { portableContributionMode } from "../../packages/runtime/src/plugins/runtime.ts";
+import { portableContributionMode } from "../../packages/protocol/src/plugin-contribution-contract.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
 import { notification, object, result } from "../helpers/service-provider-rpc.ts";
@@ -17,16 +17,8 @@ import { makePluginFixtureWritable } from "../helpers/plugin-activation.ts";
 function optionalSchemas(body: ControlObject): ControlObject[] {
   const tools = body["tools"];
   if (!Array.isArray(tools)) throw new Error("Provider request omitted tool catalogue");
-  return tools.map(object).filter((tool) => {
-    const schema = object(tool["input_schema"]);
-    const properties = object(schema["properties"]);
-    return (
-      Object.hasOwn(properties, "progressNote") ||
-      (Object.hasOwn(properties, "source") &&
-        Object.hasOwn(properties, "text") &&
-        Object.hasOwn(properties, "id"))
-    );
-  });
+  // Package tools are exposed under opaque `t_<n>` names; the core tools never use them.
+  return tools.map(object).filter((tool) => /^t_\d+$/u.test(String(tool["name"])));
 }
 
 function toolIdentities(body: ControlObject): string[] {
@@ -221,7 +213,8 @@ it("one admitted optional composition preserves run ownership", async () => {
     expect(admitted).toBeDefined();
     if (!admitted) throw new Error("Composition was not dispatched");
     const schemas = optionalSchemas(admitted);
-    expect(schemas).toHaveLength(2);
+    // goal: progress + step; memory: save, read, search, delete; plan contributes commands only.
+    expect(schemas).toHaveLength(6);
     expect(toolIdentities(admitted).filter((name) => !bareTools.includes(name))).toEqual(
       toolIdentities({ tools: schemas }),
     );

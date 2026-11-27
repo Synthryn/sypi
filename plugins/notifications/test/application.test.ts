@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it } from "vitest";
 import { startPrivateRuntimeApplication } from "../../../packages/runtime/src/service/application.ts";
-import { portableContributionMode } from "../../../packages/runtime/src/plugins/runtime.ts";
+import { portableContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { connectPrivateLocalService } from "../../../packages/client/src/local-connection.ts";
 import {
   createRemoteProfilePeer,

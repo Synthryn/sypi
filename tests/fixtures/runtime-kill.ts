@@ -7,7 +7,7 @@ import type { PluginManifest } from "../../packages/protocol/src/schemas/plugin-
 import { activateLocalGraph } from "../../packages/runtime/src/plugins/activation.ts";
 import { PluginGenerationRegistry } from "../../packages/runtime/src/plugins/generations.ts";
 import { InstallReceiptStore } from "../../packages/runtime/src/plugins/install-receipts.ts";
-import { portableContributionMode } from "../../packages/runtime/src/plugins/runtime.ts";
+import { portableContributionMode } from "../../packages/protocol/src/plugin-contribution-contract.ts";
 import { migratePluginState } from "../../packages/runtime/src/plugins/state-migration.ts";
 import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";
 import {

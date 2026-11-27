@@ -24,7 +24,7 @@ import type { ControlObject } from "../../packages/protocol/src/session-contract
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import type { PluginManifest } from "../../packages/protocol/src/schemas/plugin-manifest.ts";
 import { PrivateEffectState } from "../../packages/runtime/src/plugins/effects.ts";
-import { portableContributionMode } from "../../packages/runtime/src/plugins/runtime.ts";
+import { portableContributionMode } from "../../packages/protocol/src/plugin-contribution-contract.ts";
 import { openPrivateProfileStore } from "../../packages/runtime/src/profiles/private-store.ts";
 import {
   startPrivateRuntimeApplication,
@@ -307,7 +307,7 @@ it("preserves admitted generation and late state through update, profile switch 
     const staged = await plugins.updatePlugin(tampered.artifactPath, tampered.sha256);
     writeFileSync(tampered.artifactPath, "tampered archive");
     await expect(plugins.approvePlugin(staged.reviewId)).rejects.toThrow(
-      "invalid plugin management response",
+      "private runtime request failed without changing caller authority",
     );
     const refused = await plugins.listPlugins();
     expect(refused.generation).toBe(updated.generation);

@@ -19,7 +19,7 @@ import type { PluginManifest } from "../../packages/protocol/src/schemas/plugin-
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import { ProcessPluginHost } from "../../packages/runtime/src/plugins/process-host.ts";
-import { portableContributionMode } from "../../packages/runtime/src/plugins/runtime.ts";
+import { portableContributionMode } from "../../packages/protocol/src/plugin-contribution-contract.ts";
 import { openPrivateProfileStore } from "../../packages/runtime/src/profiles/private-store.ts";
 import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";
 import { confirmReadConsent } from "../fixtures/private-read-consent.ts";

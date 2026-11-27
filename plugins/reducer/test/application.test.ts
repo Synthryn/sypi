@@ -27,7 +27,7 @@ import {
 import { createRemoteProfilePeer } from "../../../packages/client/src/remote-profile-peer.ts";
 import { createPluginClient } from "../../../packages/client/src/plugin-client.ts";
 import { openPrivateProfileStore } from "../../../packages/runtime/src/profiles/private-store.ts";
-import { portableContributionMode } from "../../../packages/runtime/src/plugins/runtime.ts";
+import { portableContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { ProcessPluginHost } from "../../../packages/runtime/src/plugins/process-host.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";

@@ -20,7 +20,7 @@ import {
   catalogManifestMatches,
   readBundledPackageCatalog,
 } from "../../packages/runtime/src/plugins/catalog.ts";
-import { portableContributionMode } from "../../packages/runtime/src/plugins/runtime.ts";
+import { portableContributionMode } from "../../packages/protocol/src/plugin-contribution-contract.ts";
 import { openPrivateProfileStore } from "../../packages/runtime/src/profiles/private-store.ts";
 import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";
 import { makePluginFixtureWritable } from "../helpers/plugin-activation.ts";
@@ -35,10 +35,12 @@ it("core metadata names optional packages but ships none of their implementation
   };
   // The packed core is dist + README; plugins/ is never in it, so catalog entries are metadata only.
   expect(root.files.toSorted()).toEqual(["README.md", "dist"]);
-  const names = readdirSync("plugins").map(
-    (id) =>
-      (JSON.parse(readFileSync(`plugins/${id}/package.json`, "utf8")) as { name: string }).name,
-  );
+  const names = readdirSync("plugins", { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map(
+      ({ name: id }) =>
+        (JSON.parse(readFileSync(`plugins/${id}/package.json`, "utf8")) as { name: string }).name,
+    );
   expect(names.length).toBe(catalog.packages.length);
   expect(names.length).toBeGreaterThan(0);
   expect(catalog.packages.length).toBeGreaterThan(0);
@@ -112,7 +114,7 @@ it("a pinned catalog package installs live without network, refuses changed byte
 
     // Listing and review never trust the pin alone: a different digest than the bytes is refused.
     await expect(plugins.reviewPlugin(artifactPath, sha(Buffer.from("other")))).rejects.toThrow(
-      "invalid plugin management response",
+      "private runtime request failed without changing caller authority",
     );
     expect((await plugins.listPlugins()).packages).toEqual([]);
 

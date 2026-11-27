@@ -174,7 +174,7 @@ it("public client reads edits and approves commands under policy without replay"
           assert.ok(Array.isArray(tools));
           assert.deepEqual(
             tools.map((tool: unknown) => object(tool)["name"]),
-            ["read", "edit", "search", "command", "workspace_search"],
+            ["read", "edit", "search", "command", "workspace_search", "todo", "har", "ask", "wait"],
             "optional package tools must remain absent",
           );
           assert.ok(

@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
-import type { ContributionDescriptor } from "../../packages/protocol/src/plugin-contribution-contract.ts";
+import {
+  portableContributionMode,
+  type ContributionDescriptor,
+} from "../../packages/protocol/src/plugin-contribution-contract.ts";
 import type { PluginManifest } from "../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
@@ -20,7 +23,6 @@ import { PluginEventPublisher } from "../../packages/runtime/src/plugins/hooks.t
 import { PluginHostReservationModel } from "../../packages/runtime/src/plugins/host-state.ts";
 import { inspectPluginInstallation } from "../../packages/runtime/src/plugins/install-plan.ts";
 import { ProcessPluginHost } from "../../packages/runtime/src/plugins/process-host.ts";
-import { portableContributionMode } from "../../packages/runtime/src/plugins/runtime.ts";
 import { activatePluginFixture, makePluginFixtureWritable } from "../helpers/plugin-activation.ts";
 import { toolSchema } from "../helpers/plugin-tools.ts";
 import { notification, object, result } from "../helpers/service-provider-rpc.ts";
