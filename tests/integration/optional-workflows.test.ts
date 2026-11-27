@@ -17,8 +17,8 @@ import { makePluginFixtureWritable } from "../helpers/plugin-activation.ts";
 function optionalSchemas(body: ControlObject): ControlObject[] {
   const tools = body["tools"];
   if (!Array.isArray(tools)) throw new Error("Provider request omitted tool catalogue");
-  // Package tools are exposed under opaque `t_<n>` names; the core tools never use them.
-  return tools.map(object).filter((tool) => /^t_\d+$/u.test(String(tool["name"])));
+  // Package tools are exposed as `<package>__<tool>`; the core tools never contain a double underscore.
+  return tools.map(object).filter((tool) => String(tool["name"]).includes("__"));
 }
 
 function toolIdentities(body: ControlObject): string[] {

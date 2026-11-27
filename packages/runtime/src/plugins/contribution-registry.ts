@@ -521,9 +521,28 @@ export class ContributionRegistry {
   }
 }
 
-/** The caller bounds and orders the selected tool set before assigning aliases. */
-export function contributionToolAlias(index: number): string {
-  return `t_${index.toString(36)}`;
+const aliasPart = (text: string, limit: number): string =>
+  text.replace(/[^A-Za-z0-9_-]/gu, "_").slice(0, limit);
+
+/**
+ * Provider-legal, readable names for the selected tools, in the caller's bounded order: the
+ * sanitized `<package>__<tool>`. The double underscore keeps them apart from built-in names and
+ * from `mcp_` aliases; a name that two tools would share (sanitizing can merge distinct ids) gets
+ * its position appended, so a collision never selects another tool. Allocated once per selection.
+ */
+export function contributionToolAliases(
+  keys: readonly Pick<ContributionRegistrationKey, "packageId" | "contributionId">[],
+): string[] {
+  const taken = new Set<string>();
+  return keys.map(({ packageId, contributionId }, index) => {
+    let base = `${aliasPart(packageId, 22)}__${aliasPart(contributionId, 34)}`;
+    if (!/^[A-Za-z_]/u.test(base) || base.startsWith("mcp_")) base = `p${base}`;
+    let alias = base;
+    for (let attempt = 0; taken.has(alias); attempt++)
+      alias = `${base}_${(index + attempt).toString(36)}`;
+    taken.add(alias);
+    return alias;
+  });
 }
 
 export interface ContributionToolBinding {
@@ -603,6 +622,7 @@ export function captureContributionToolMetadata(
   if (new Set(sorted.map((record) => canonical(record.key))).size !== sorted.length)
     return undefined;
   const bindings: ContributionToolBinding[] = [];
+  const aliases = contributionToolAliases(sorted.map((record) => record.key));
   for (const [index, record] of sorted.entries()) {
     if (
       record.state !== "eligible" ||
@@ -620,8 +640,8 @@ export function captureContributionToolMetadata(
       record.descriptor.outputSchemaRevision !== record.descriptor.handler.outputContract
     )
       return undefined;
-    const alias = contributionToolAlias(index);
-    if (alias.length > policy.maxBytes) return undefined;
+    const alias = aliases[index];
+    if (alias === undefined || alias.length > policy.maxBytes) return undefined;
     bindings.push({
       alias,
       registrationId: record.registrationId,

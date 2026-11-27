@@ -2,12 +2,12 @@ import { createElement } from "react";
 import type { ContributionRecord } from "../../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
 import type { Registration } from "../../slots/registry.ts";
+import { ViewsHost } from "./host.tsx";
 import { createStore } from "../../state/store.ts";
 import type { Feature } from "../feature.ts";
 import { syncCommands, unregisterCommands } from "./commands.ts";
 import { Modules, type ModulesState, type ModuleView } from "./modules.tsx";
 import { createPluginViews } from "./model.ts";
-import { ViewsSurface } from "./nodes.tsx";
 import {
   catalogueOf,
   parsePreferences,
@@ -43,7 +43,7 @@ function componentsOf(records: readonly ContributionRecord[], layout: Contributi
 export function pluginViewsFeature(deps: { readonly views: PluginViews }): Feature {
   return {
     id: "plugin-views",
-    install({ slots, actions, config }) {
+    install({ slots, actions, config, client }) {
       const { views } = deps;
       const model = createPluginViews(views, () => config.get().pluginViews);
       const modules = createStore<ModulesState>({ left: [], right: [] });
@@ -104,7 +104,7 @@ export function pluginViewsFeature(deps: { readonly views: PluginViews }): Featu
         slot: "plugin.views",
         owner: "plugin-views",
         op: { kind: "add" },
-        render: (() => createElement(ViewsSurface, { model })) as never,
+        render: (() => createElement(ViewsHost, { model, client })) as never,
       });
       const stops = [views.subscribe(sync), config.subscribe(sync)];
       sync();

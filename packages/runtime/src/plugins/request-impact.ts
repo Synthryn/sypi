@@ -9,7 +9,7 @@ import {
 } from "../../../protocol/src/plugin-customization-contract.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import { profilePluginPackages } from "../profiles/plugin-packages.ts";
-import { compareContributionKeys, contributionToolAlias } from "./contribution-registry.ts";
+import { compareContributionKeys, contributionToolAliases } from "./contribution-registry.ts";
 import { selectedToolDefinition } from "../agent/file-turn-core.ts";
 import { toolDefinitionsWithDescriptions as responsesTools } from "../agent/file-turn.ts";
 import { toolDefinitionsWithDescriptions as messagesTools } from "../agent/messages-file-turn.ts";
@@ -100,8 +100,9 @@ function selectedTools(input: ProfileEnvelope) {
     new Set(selected.map(({ key }) => JSON.stringify(key))).size !== selected.length
   )
     throw new TypeError("selected tool set is unavailable");
+  const aliases = contributionToolAliases(selected.map(({ key }) => key));
   return selected.map(({ tool }, index) => ({
-    alias: contributionToolAlias(index),
+    alias: aliases[index] ?? "",
     descriptor: {
       description: tool.description,
       inputSchema: tool.inputSchema,

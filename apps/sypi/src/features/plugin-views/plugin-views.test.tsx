@@ -3,7 +3,7 @@ import type { PublicClientNode } from "../../../../../packages/protocol/src/publ
 import { configWith, mountFeature } from "../testing.tsx";
 import { pluginViewsFeature } from "./index.tsx";
 import { createPluginViews } from "./model.ts";
-import { commandRecord, delivery, fakeViews, type FakeViews } from "./testing.ts";
+import { commandRecord, delivery, fakeViews, holdBack, type FakeViews } from "./testing.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -12,10 +12,12 @@ afterEach(async () => {
 });
 
 async function mount(fake: FakeViews, settings: Record<string, Record<string, unknown>> = {}) {
+  const release = holdBack(fake);
   const m = await mountFeature(pluginViewsFeature({ views: fake.views }), ["plugin.views"], {
     settings,
     columns: 90,
   });
+  release(m);
   unmount = () => m.view.unmount();
   await m.settle();
   return m;
@@ -69,7 +71,7 @@ describe("portable plugin views", () => {
     await m.view.user.press(m.view.getByRole("textbox"));
     await m.view.user.keyboard("{End} Lovelace");
     await m.settle();
-    await press(m, /^Apply Name$/u);
+    await press(m, /^Apply$/u);
     await press(m, /^Red$/u);
     await press(m, /^Save$/u);
     expect(fake.actions.map(({ nodeId, value }) => [nodeId, value])).toEqual([
@@ -94,6 +96,18 @@ describe("portable plugin views", () => {
     await m.settle();
     await press(m, /^Save$/u);
     expect(fake.actions.at(-1)).toMatchObject({ actionId: "action-save-2" });
+  });
+
+  it("Enter in an input sends its text like the apply button", async () => {
+    const fake = fakeViews();
+    fake.set({ deliveries: [delivery({ root: PREFERENCES, kind: "form" })] });
+    const m = await mount(fake);
+    await m.view.user.press(m.view.getByRole("textbox"));
+    await m.view.user.keyboard("{End}!{Enter}");
+    await m.settle();
+    expect(fake.actions.map(({ nodeId, value }) => [nodeId, value])).toEqual([
+      ["name", { kind: "input", text: "Ada!" }],
+    ]);
   });
 
   it("a detached view and a control without a handle send nothing", async () => {

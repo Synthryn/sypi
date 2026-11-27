@@ -26,6 +26,8 @@ export interface PluginViewsModel {
     nodeId: string,
     value: PublicActionValue,
   ) => Promise<boolean>;
+  /** Whether the view was already there when this run began: history, not live interface. */
+  readonly isHistory: (delivery: ViewDelivery) => boolean;
   readonly dispose: () => void;
 }
 
@@ -45,6 +47,7 @@ export function createPluginViews(
     used: [],
     status: {},
   });
+  const earlierRun = new Set(state.get().deliveries.map(identityOf));
   let disposed = false;
   const patch = (next: Partial<ViewsState>): void => state.set((s) => ({ ...s, ...next }));
   const stop = views.subscribe(() => {
@@ -84,6 +87,7 @@ export function createPluginViews(
 
   return {
     state,
+    isHistory: (delivery) => earlierRun.has(identityOf(delivery)),
     setField: (deliveryId, nodeId, text) =>
       patch({ fields: { ...state.get().fields, [`${deliveryId}/${nodeId}`]: text } }),
     async dispatch(deliveryId, nodeId, value) {

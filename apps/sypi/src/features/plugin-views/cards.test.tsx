@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import { mountFeature } from "../testing.tsx";
 import { pluginViewsFeature } from "./index.tsx";
-import { delivery, fakeViews } from "./testing.ts";
+import { delivery, fakeViews, holdBack } from "./testing.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -13,10 +13,12 @@ afterEach(async () => {
 async function show(root: PublicClientNode, settings = {}) {
   const fake = fakeViews();
   fake.set({ deliveries: [delivery({ root })] });
+  const release = holdBack(fake);
   const m = await mountFeature(pluginViewsFeature({ views: fake.views }), ["plugin.views"], {
     settings,
     columns: 90,
   });
+  release(m);
   unmount = () => m.view.unmount();
   await m.settle();
   return m.view.frame().split("\n");
@@ -114,6 +116,7 @@ describe("a package's panel", () => {
     const field = rows.findIndex((row) => row.includes("feat: add"));
     expect(label).toBeGreaterThanOrEqual(0);
     expect(field).toBeGreaterThan(label);
-    expect(rows[field]).toContain("Apply Commit message");
+    expect(rows[field]).toContain("Apply");
+    expect(rows.join("\n").match(/Commit message/gu)).toHaveLength(1);
   });
 });

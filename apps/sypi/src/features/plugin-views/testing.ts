@@ -10,6 +10,8 @@ import type {
   PublicViewBinding,
 } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import type { ControlResult } from "../../runtime/control.ts";
+import type { UiEvent } from "../../state/events.ts";
+import type { ClientStore } from "../../state/client-store.ts";
 import type { PluginViews, ViewDelivery } from "../../runtime/plugin-views.ts";
 
 type Sent = Omit<PublicParams<"client.view.action">, "attachmentId">;
@@ -209,4 +211,29 @@ export function delivery(options: {
         ? { kind: "form", view, fieldNodeIds: [], submitNodeId: "save" }
         : { kind: "panel", view };
   return { deliveryId: options.deliveryId ?? "d1", delivery: shown, binding };
+}
+
+/** Puts one message in the active session: panels only show once the welcome card is gone. */
+export function startConversation(m: {
+  readonly client: ClientStore;
+  readonly emit: (...events: UiEvent[]) => void;
+}): void {
+  m.client.switchSession("s1");
+  m.emit(
+    { sessionId: "s1", seq: 1, type: "message.started", messageId: "u", role: "user" },
+    { sessionId: "s1", seq: 2, type: "block.delta", messageId: "u", blockId: "u-b", text: "hi" },
+  );
+}
+
+/**
+ * Empties the fake until the feature is mounted, so what the test published counts as published
+ * during this run; the returned function starts the conversation and publishes it.
+ */
+export function holdBack(fake: FakeViews): (m: Parameters<typeof startConversation>[0]) => void {
+  const held = fake.views.deliveries();
+  fake.set({ deliveries: [] });
+  return (m) => {
+    startConversation(m);
+    fake.set({ deliveries: held });
+  };
 }

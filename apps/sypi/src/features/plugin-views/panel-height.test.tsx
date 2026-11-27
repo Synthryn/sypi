@@ -13,7 +13,7 @@ import { tailwindThemeCss } from "../../theme/css.ts";
 import { buildCatalog } from "../../theme/registry.ts";
 import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
 import { pluginViewsFeature } from "./index.tsx";
-import { delivery, fakeViews } from "./testing.ts";
+import { delivery, fakeViews, holdBack } from "./testing.ts";
 
 const catalog = buildCatalog(BUILTIN_THEMES);
 const text = (nodeId: string, body: string): PublicClientNode => ({
@@ -58,9 +58,11 @@ async function frameAt(rows: number): Promise<string> {
   slots.declare("statusline", () => <span>STATUS</span>);
   const fake = fakeViews();
   fake.set({ deliveries: [delivery({ packageId: "advisor", root: advice })] });
+  const release = holdBack(fake);
+  const client = createClientStore({ schedule: () => () => undefined });
   pluginViewsFeature({ views: fake.views }).install({
     slots,
-    client: createClientStore({ schedule: () => () => undefined }),
+    client,
     app: store,
     config,
     actions,
@@ -74,6 +76,14 @@ async function frameAt(rows: number): Promise<string> {
     columns: 120,
     rows,
     tailwind: { theme: tailwindThemeCss(theme) },
+  });
+  await view.rerender(app);
+  release({
+    client,
+    emit: (...events) => {
+      client.push(...events);
+      client.flush();
+    },
   });
   await view.rerender(app);
   const frame = view.frame();

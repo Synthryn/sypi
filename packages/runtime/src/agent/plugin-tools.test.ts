@@ -180,7 +180,7 @@ it.each(["responses", "messages", "generate-content", "bedrock", "chat"] as cons
         const enabled = state === "selected" || state === "reenabled";
         expect(body.includes("prompt-sentinel")).toBe(enabled);
         expect(body.includes("schema-sentinel")).toBe(enabled);
-        expect(body.includes('"t_0"')).toBe(enabled);
+        expect(body.includes('"route__inspect"')).toBe(enabled);
         expect(captureSelectedModelTools(tools, [], [])).toHaveLength(tools.length);
       }
     } finally {
@@ -208,7 +208,7 @@ it("plugin aliases refuse reserved and duplicate names beside a permitted select
       },
     });
     expect(captureSelectedModelTools(tools, [], [])).toHaveLength(1);
-    expect(() => captureSelectedModelTools(tools, ["t_0"], [])).toThrow(
+    expect(() => captureSelectedModelTools(tools, ["route__inspect"], [])).toThrow(
       "plugin tool alias is invalid or duplicated",
     );
     expect(() => captureSelectedModelTools([...tools, ...tools], [], [])).toThrow(

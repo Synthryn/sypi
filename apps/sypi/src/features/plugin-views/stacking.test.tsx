@@ -3,7 +3,7 @@ import type { PublicClientNode } from "../../../../../packages/protocol/src/publ
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import { configWith, mountFeature } from "../testing.tsx";
 import { pluginViewsFeature } from "./index.tsx";
-import { delivery, fakeViews } from "./testing.ts";
+import { delivery, fakeViews, holdBack } from "./testing.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -25,6 +25,7 @@ async function mount(deliveries: readonly ViewDelivery[]) {
   const fake = fakeViews();
   fake.set({ deliveries });
   const focused: string[] = [];
+  const release = holdBack(fake);
   const m = await mountFeature(pluginViewsFeature({ views: fake.views }), ["plugin.views"], {
     columns: 90,
     before: ({ actions }) => {
@@ -35,6 +36,7 @@ async function mount(deliveries: readonly ViewDelivery[]) {
       });
     },
   });
+  release(m);
   unmount = () => m.view.unmount();
   await m.settle();
   return { m, fake, focused };

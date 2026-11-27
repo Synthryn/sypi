@@ -68,17 +68,21 @@ export function peerPluginProfile(
   peer: Peer,
   profile: () => string | undefined,
 ): PluginProfileSource {
-  const opened = new Set<string>();
+  // One open per profile: the parallel reads of a first load must not each open (and supersede) it.
+  const opened = new Map<string, Promise<unknown>>();
   const guard = async <T>(
     work: (profileId: string) => Promise<DraftResult<T>>,
   ): Promise<DraftResult<T>> => {
     const profileId = profile();
     if (profileId === undefined) return { ok: false, reason: "no profile is open" };
     try {
-      if (!opened.has(profileId)) {
-        await peer.openDraft(profileId);
-        opened.add(profileId);
+      let opening = opened.get(profileId);
+      if (opening === undefined) {
+        opening = peer.openDraft(profileId);
+        opened.set(profileId, opening);
+        opening.catch(() => opened.delete(profileId));
       }
+      await opening;
       return await work(profileId);
     } catch (error) {
       return { ok: false, reason: reasonOf(error) };

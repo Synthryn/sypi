@@ -6,6 +6,7 @@ import type {
 import {
   captureContributionToolMetadata,
   ContributionRegistry,
+  contributionToolAliases,
   type ContributionOwner,
   type ContributionRecord,
 } from "./contribution-registry.ts";
@@ -342,7 +343,7 @@ it("tool aliases bind an explicit selected identity rather than a colliding disp
     generation: "run-generation",
     configRevision: "config-v1",
   };
-  const policy = { revision: "policy-v1", maxBytes: 3, maxTools: 2 };
+  const policy = { revision: "policy-v1", maxBytes: 64, maxTools: 2 };
   const selection = captureContributionToolMetadata("selection-one", scope, policy, [b, a]);
   expect(
     selection?.bindings.map((binding) => [
@@ -351,8 +352,8 @@ it("tool aliases bind an explicit selected identity rather than a colliding disp
       binding.handler.id,
     ]),
   ).toEqual([
-    ["t_0", "record-a", "handler-a"],
-    ["t_1", "record-b", "handler-b"],
+    ["package__same-name", "record-a", "handler-a"],
+    ["package__same-name_1", "record-b", "handler-b"],
   ]);
   expect(captureContributionToolMetadata("duplicate", scope, policy, [a, a])).toBeUndefined();
   expect(
@@ -379,6 +380,26 @@ it("tool aliases bind an explicit selected identity rather than a colliding disp
   expect(later?.selectionId).toBe("selection-two");
   expect(later?.bindings[0]?.handler.id).toBe("next-handler");
   expect(selection?.bindings[0]?.handler.id).toBe("handler-a");
+});
+
+it("tool aliases read as package and tool, stay provider-legal and never collide", () => {
+  expect(
+    contributionToolAliases([
+      { packageId: "route", contributionId: "inspect" },
+      { packageId: "a b", contributionId: "x.y" },
+      { packageId: "a_b", contributionId: "x_y" },
+      { packageId: "mcp", contributionId: "echo" },
+      { packageId: "9", contributionId: "t" },
+      { packageId: "p".repeat(80), contributionId: "t".repeat(80) },
+    ]),
+  ).toEqual([
+    "route__inspect",
+    "a_b__x_y",
+    "a_b__x_y_2",
+    "pmcp__echo",
+    "p9__t",
+    `${"p".repeat(22)}__${"t".repeat(34)}`,
+  ]);
 });
 
 it("registry rejects duplicate targets and over-capacity batches without losing a permitted sibling", () => {

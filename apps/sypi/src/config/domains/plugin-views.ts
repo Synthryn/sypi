@@ -20,8 +20,8 @@ const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
   ],
   applyLabel: [
     "Apply button",
-    "Apply {label}",
-    "Button that sends a package's text field; {label} is the field's label.",
+    "Apply",
+    "Button that sends a package's text field; {label} is the field's label if the wording uses it.",
   ],
   selectedMark: [
     "Selected mark",
@@ -62,6 +62,16 @@ const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
     "Chip on a result card whose package cut the content short.",
   ],
   emptyResult: ["Empty result text", "No details", "Shown for a result with nothing to list."],
+  historyShow: [
+    "Earlier panel line",
+    "{package}: panel from an earlier session (show)",
+    "One collapsed line standing for a panel a package published before this run began; {package} is the package.",
+  ],
+  historyHide: [
+    "Earlier panel hide line",
+    "{package}: panel from an earlier session (hide)",
+    "The line over an opened panel from an earlier session; choosing it collapses the panel again.",
+  ],
   earlierLabel: [
     "Earlier panels line",
     "{n} earlier from {package}",

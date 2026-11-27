@@ -124,7 +124,11 @@ export function InputControl({
         >
           <TextArea
             className="h-full w-full text-ink"
-            placeholder={label}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              if (!disabled) onApply();
+            }}
             value={value}
             onChange={(next) => onChange(next.replaceAll("\n", ""))}
           />

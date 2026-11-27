@@ -231,7 +231,8 @@ Installation is not enablement, selection or consent. Only eligible tools from a
 enabled package and explicitly selected for the admitted profile enter model
 requests. Disabled/unselected tools contribute no schema or description bytes.
 Installation impact estimates are review metadata, never system instructions.
-Aliases are allocated once for the admitted selection, checked against built-in
+Aliases are allocated once for the admitted selection as the readable, sanitized
+`<package>__<tool>` (a name two tools would share gets a numeric suffix), checked against built-in
 and MCP names by each provider preparation path, and retained for late replies.
 Withdrawal removes discovery without renumbering the admitted map; an old alias
 cannot invoke a replacement registration. Responses, Messages, Generate Content,

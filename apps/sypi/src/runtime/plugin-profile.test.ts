@@ -56,6 +56,13 @@ describe("plugin choices through the profile draft", () => {
     expect(source.dirty()).toBe(false);
   });
 
+  it("opens the draft once when the first reads run together, so none is superseded", async () => {
+    const f = fakePeer();
+    const source = peerPluginProfile(f.peer, () => "work");
+    await Promise.all([source.order(), source.layout(), source.layout()]);
+    expect(f.calls).toEqual(["open:work"]);
+  });
+
   it("reports an invalid stored layout, a refused save and a missing profile", async () => {
     const f = fakePeer();
     const source = peerPluginProfile(f.peer, () => "work");

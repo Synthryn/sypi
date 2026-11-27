@@ -1,4 +1,4 @@
-import { Fragment, type ReactElement, type ReactNode } from "react";
+import { Fragment, useState, type ReactElement, type ReactNode } from "react";
 import type {
   PublicActionValue,
   PublicClientNode,
@@ -240,29 +240,58 @@ export function PortableView({
   );
 }
 
-/** Every view and notice the installed packages publish for the session. */
-export function ViewsSurface({ model }: { readonly model: PluginViewsModel }): ReactElement | null {
+/**
+ * Every view and notice the installed packages publish for the session. Nothing shows while the
+ * conversation is empty (the welcome card keeps the screen), and what a package published before
+ * this run began is one collapsed line until the person opens it.
+ */
+export function ViewsSurface({
+  model,
+  empty,
+}: {
+  readonly model: PluginViewsModel;
+  readonly empty: boolean;
+}): ReactElement | null {
   const { config, theme } = useEnvironment();
   const deliveries = useStore(model.state, (s) => s.deliveries);
-  if (!config.pluginViews.show || deliveries.length === 0) return null;
+  const [opened, setOpened] = useState<readonly string[]>([]);
+  if (empty || !config.pluginViews.show || deliveries.length === 0) return null;
   return (
     <div className="flex flex-col shrink-0 px-1">
-      {newestPerView(deliveries).map(({ delivery, earlier }) => (
-        <Fragment key={delivery.deliveryId}>
-          {earlier > 0 && (
-            <span className={`px-2 text-subtle ${theme.typography.chrome}`}>
-              {fill(config.pluginViews.earlierLabel, {
-                n: String(earlier),
-                package:
-                  delivery.delivery.kind === "notification"
-                    ? delivery.delivery.key.packageId
-                    : delivery.delivery.view.scope.pluginId,
-              })}
-            </span>
-          )}
-          <PortableView model={model} delivery={delivery} />
-        </Fragment>
-      ))}
+      {newestPerView(deliveries).map(({ delivery, earlier }) => {
+        const packageId =
+          delivery.delivery.kind === "notification"
+            ? delivery.delivery.key.packageId
+            : delivery.delivery.view.scope.pluginId;
+        const history = model.isHistory(delivery);
+        const open = opened.includes(delivery.deliveryId);
+        return (
+          <Fragment key={delivery.deliveryId}>
+            {earlier > 0 && (
+              <span className={`px-2 text-subtle ${theme.typography.chrome}`}>
+                {fill(config.pluginViews.earlierLabel, { n: String(earlier), package: packageId })}
+              </span>
+            )}
+            {history && (
+              <button
+                className={`px-2 text-subtle ${theme.typography.chrome}`}
+                onClick={() =>
+                  setOpened((now) =>
+                    now.includes(delivery.deliveryId)
+                      ? now.filter((item) => item !== delivery.deliveryId)
+                      : [...now, delivery.deliveryId],
+                  )
+                }
+              >
+                {fill(open ? config.pluginViews.historyHide : config.pluginViews.historyShow, {
+                  package: packageId,
+                })}
+              </button>
+            )}
+            {(!history || open) && <PortableView model={model} delivery={delivery} />}
+          </Fragment>
+        );
+      })}
     </div>
   );
 }
