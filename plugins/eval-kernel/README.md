@@ -1,0 +1,80 @@
+# Code kernels (eval-kernel)
+
+Run Python or JavaScript cells from SyPi in a kernel that keeps its variables between cells, like a notebook.
+
+- **Tools** (each separately consented by the host): `eval.run`, `eval.reset`.
+- **`/eval` panel**: which kernels run (version, pid, cells, last duration, uptime), the recent cells, a Reset button per kernel and the limits in force.
+
+Nothing is downloaded. Python is the system `python3` (searched on `PATH`, then `/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin:/snap/bin`); JavaScript is the Node that runs the plugin itself. Either can be pointed elsewhere in the package settings. Without a `python3` the call is refused and says so.
+
+## Consent
+
+This is not a sandbox. A cell runs with your full OS access: it can read and write your files, start programs and use the network. So every `eval.run` is an ordinary `tool.invoke` consent, and the approval shows the call's arguments, which is the language and the full code. Allow once is the default; "for the session" or a saved grant covers every later cell of that tool, whatever the code, so grant it only when you would approve any code from that model. Reset and the panel never run code.
+
+## eval.run
+
+| Input            | Meaning                                                                                  |
+| ---------------- | ---------------------------------------------------------------------------------------- |
+| `language`       | `python` or `javascript`                                                                 |
+| `code`           | one cell, up to 40000 characters                                                         |
+| `timeoutSeconds` | optional, 1 to 600; never above `maxTimeoutSeconds` or what is left of the call's budget |
+
+Each session has its own Python and JavaScript kernel, started by the first cell of that language.
+
+The result is shaped like a reader result so the card draws it as a table with the output below it: `type` (the language), `ok`, `summary` (one line: what ran, how long, what failed, what was lost), `text` (stdout, then values and extra tables, then `[stderr]`, then the traceback), `columns` and `rows` (the first table), `paths` (saved PNG files), `cell`, `durationMs` and the flags `timedOut`, `truncated`, `refused`.
+
+What a cell can show:
+
+- **Text**: whatever it prints, and the value of its last expression (Python and JavaScript both, like a REPL).
+- **JSON**: `display(value)` of a dict/list/object prints it indented.
+- **Tables**: a list of records (dicts, objects), a list of lists, or a pandas DataFrame becomes columns and rows, up to `maxRows` by `maxColumns`, each cell up to `maxCellChars`. The summary says how many rows were cut. Further tables in the same cell appear as aligned text.
+- **Images**: `display(png_bytes)` (Python `bytes`, JavaScript `Buffer` with a PNG header), a figure with `savefig`, or any object with `_repr_png_`. Open matplotlib figures are captured after every cell (`MPLBACKEND=Agg`). Each PNG is saved to `<outputDirectory>/<language>-c<cell>-<id>-<n>.png` in the workspace (never overwriting) and listed in `paths`, which SyPi draws inline. Only PNG, up to `maxImageBytes` each and `maxImages` per cell.
+- **Errors**: a raised error is a normal result with `ok: false` and the traceback; the kernel and its variables survive.
+
+JavaScript cells run in one shared context with `require`, `fetch`, `console`, `process` and `Buffer`. Redeclaring a top-level `const` or `let` from an earlier cell is an error (use `var`, or assign), and there is no top-level `await`: end the cell with an async function's call and its promise is awaited.
+
+### Limits
+
+- **Time**: a cell past its limit is interrupted. Python receives `KeyboardInterrupt` and keeps its variables; JavaScript cannot be interrupted, so its kernel is stopped and the next cell starts empty. A kernel that does not stop is killed. The summary says which happened.
+- **Dead kernels** (exit, crash, out of memory, cancel): the call reports that variables are gone, and the next cell says why its kernel is new.
+- **Output**: stdout and stderr are each cut at `maxOutputBytes`; the summary says how many bytes were dropped. Everything that leaves the plugin is cut to one 64 KiB host frame.
+- **Call budget**: a tool call lives inside the host's tool deadline (60 s unless the host gives this package more); the cell limit is clamped to what is left of it.
+- **Environment**: the kernel gets `PATH`, `HOME`, `TMPDIR` and a few fixed variables, not the runtime's environment, so credentials the runtime holds are not inherited. Its working directory is the workspace, standard input is closed and standard output of child processes is captured with the cell.
+
+## eval.reset
+
+`language` optional. Stops that kernel (or both) and discards its variables. Also the **Reset** buttons in `/eval`.
+
+## Package settings
+
+Profile editor, **Plugins**, **Review package settings**, as a JSON value for package `eval-kernel` with origin `local:sypi-eval-kernel`. Every field is optional:
+
+| Name                | Default      | Meaning                                                           |
+| ------------------- | ------------ | ----------------------------------------------------------------- |
+| `python`            | `python3`    | interpreter path or command name                                  |
+| `node`              | plugin's own | interpreter path or command name                                  |
+| `timeoutSeconds`    | 30           | default limit per cell, 1-600                                     |
+| `maxTimeoutSeconds` | 300          | ceiling for a requested `timeoutSeconds`, 1-600                   |
+| `maxOutputBytes`    | 16000        | stdout and stderr bytes kept, each, 1000-20000                    |
+| `maxRows`           | 50           | table rows returned, 1-500                                        |
+| `maxColumns`        | 20           | table columns returned, 1-64                                      |
+| `maxCellChars`      | 200          | characters kept of a table cell, 10-400                           |
+| `outputDirectory`   | `.sypi/eval` | workspace-relative folder for PNG results (no `..`, no links out) |
+| `maxImageBytes`     | 8 MiB        | largest saved image                                               |
+| `maxImages`         | 8            | images kept per cell, 1-16                                        |
+| `idleMinutes`       | 30           | a kernel unused this long is stopped; 0 keeps kernels until reset |
+
+An invalid value refuses the call before any code runs.
+
+## Lifetime
+
+Kernels belong to the plugin process. They end when the plugin shuts down, is uninstalled or its runtime stops. Kernels stay in the plugin's process group, so the runtime's reaping of a dead runtime's plugin groups removes them even after a crash, and a kernel also exits when it sees its parent go (a closed channel, or a changed parent pid while a cell runs). Code that starts its own detached daemons is outside this.
+
+## Build and install
+
+```
+pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false
+pnpm run build && pnpm run pack
+```
+
+Review the resulting `sypi-eval-kernel-0.1.0.tgz` with the ordinary plugin installer.

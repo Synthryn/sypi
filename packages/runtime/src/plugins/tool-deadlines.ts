@@ -37,6 +37,8 @@ export const DEFAULT_TOOL_DEADLINES: ToolDeadlinePolicy = Object.freeze({
     subagents: { tools: { "delegate-tool": 900_000 } },
     // Image models routinely take longer than a minute; the network effect itself caps at 120 s.
     "image-gen": { tools: { "image.generate": 130_000 } },
+    // A cell may run for minutes; the plugin clamps each cell to the time the host leaves it.
+    "eval-kernel": { tools: { "eval.run": 330_000 } },
   }),
 });
 

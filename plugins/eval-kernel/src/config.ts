@@ -1,0 +1,94 @@
+/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+export interface Configuration {
+  /** Interpreter overrides; a bare name is looked up on the search path. */
+  readonly python: string | undefined;
+  readonly node: string | undefined;
+  /** Default and ceiling for one cell, in seconds. */
+  readonly timeoutSeconds: number;
+  readonly maxTimeoutSeconds: number;
+  /** Bytes kept of stdout and of stderr, each. */
+  readonly maxOutputBytes: number;
+  readonly maxRows: number;
+  readonly maxColumns: number;
+  readonly maxCellChars: number;
+  /** Workspace-relative folder that receives PNG results. */
+  readonly outputDirectory: string;
+  readonly maxImageBytes: number;
+  readonly maxImages: number;
+  /** A kernel nobody used for this long is stopped; 0 keeps kernels until they are reset. */
+  readonly idleMinutes: number;
+}
+
+export const DEFAULTS: Configuration = {
+  python: undefined,
+  node: undefined,
+  timeoutSeconds: 30,
+  maxTimeoutSeconds: 300,
+  maxOutputBytes: 16000,
+  maxRows: 50,
+  maxColumns: 20,
+  maxCellChars: 200,
+  outputDirectory: ".sypi/eval",
+  maxImageBytes: 8 * 1024 * 1024,
+  maxImages: 8,
+  idleMinutes: 30,
+};
+
+const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+  timeoutSeconds: [1, 600],
+  maxTimeoutSeconds: [1, 600],
+  maxOutputBytes: [1000, 20000],
+  maxRows: [1, 500],
+  maxColumns: [1, 64],
+  maxCellChars: [10, 400],
+  maxImageBytes: [1024, 64 * 1024 * 1024],
+  maxImages: [1, 16],
+  idleMinutes: [0, 1440],
+};
+
+const fail = (why: string) => new Error(`Invalid eval-kernel configuration: ${why}`);
+
+const executable = (value: unknown, name: string): string => {
+  if (typeof value !== "string" || value === "" || value.length > 1024 || value.includes("\0"))
+    throw fail(`${name} must be a path or command name`);
+  return value;
+};
+
+/** A folder under the workspace: relative, no `..`, no dot-only or empty parts. */
+export function validFolder(value: string): boolean {
+  if (value === "" || value.length > 256 || value.includes("\0") || value.startsWith("/"))
+    return false;
+  const parts = value.split("/");
+  return parts.every((part) => part !== "" && part !== "." && part !== "..");
+}
+
+export function configuration(value: unknown): Configuration {
+  if (value === null || value === undefined) return DEFAULTS;
+  if (typeof value !== "object" || Array.isArray(value)) throw fail("expected an object");
+  const input = value as Record<string, unknown>;
+  const known = [...Object.keys(RANGES), "python", "node", "outputDirectory"];
+  for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
+  const numbers: Record<string, number> = {};
+  for (const [key, [min, max]] of Object.entries(RANGES)) {
+    const given = input[key];
+    if (given === undefined) {
+      numbers[key] = (DEFAULTS as unknown as Record<string, number>)[key] as number;
+      continue;
+    }
+    if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
+      throw fail(`${key} must be a whole number from ${min} to ${max}`);
+    numbers[key] = given;
+  }
+  const directory = input["outputDirectory"] ?? DEFAULTS.outputDirectory;
+  if (typeof directory !== "string" || !validFolder(directory))
+    throw fail("outputDirectory must be a folder inside the workspace");
+  const result = {
+    ...(numbers as unknown as Configuration),
+    python: input["python"] === undefined ? undefined : executable(input["python"], "python"),
+    node: input["node"] === undefined ? undefined : executable(input["node"], "node"),
+    outputDirectory: directory,
+  };
+  if (result.timeoutSeconds > result.maxTimeoutSeconds)
+    throw fail("timeoutSeconds is above maxTimeoutSeconds");
+  return result;
+}

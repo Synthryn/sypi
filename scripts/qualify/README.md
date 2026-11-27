@@ -1,6 +1,6 @@
 # Headless end-to-end qualification
 
-`node scripts/qualify/run.mjs <forgejo|ssh-hosts> [--out <dir>]` proves a plugin flow through the real
+`node scripts/qualify/run.mjs <forgejo|ssh-hosts|reader-formats|eval-kernel> [--out <dir>]` proves a plugin flow through the real
 runtime and client without a screen, and without fighting timing:
 
 - Setup is **RPC-level and deterministic**: a private runtime in a throwaway home (never `~/.sypi`), a
@@ -13,10 +13,11 @@ runtime and client without a screen, and without fighting timing:
   background image over its text, which draws empty bubbles.
 - Each scenario ends with `check(...)` assertions (server log, tool results); a failed one exits 1.
 
-| Scenario    | What it covers                                                                                                                                                                                     |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `forgejo`   | Guided "Connect a Git host" form typed in the client, `/pr`, a model-staged comment, **Post**, the posted card; `fake-forgejo.mjs` logs every request and the POST body to `forgejo-requests.log`. |
-| `ssh-hosts` | Add `lh=jarod@localhost`, approve it, **Use my SSH agent**, check reachability, `ssh.exec uname -a`, `ssh.read /etc/hosts`, cards expanded. Needs Remote Login and a key in the agent.             |
+| Scenario      | What it covers                                                                                                                                                                                     |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `forgejo`     | Guided "Connect a Git host" form typed in the client, `/pr`, a model-staged comment, **Post**, the posted card; `fake-forgejo.mjs` logs every request and the POST body to `forgejo-requests.log`. |
+| `ssh-hosts`   | Add `lh=jarod@localhost`, approve it, **Use my SSH agent**, check reachability, `ssh.exec uname -a`, `ssh.read /etc/hosts`, cards expanded. Needs Remote Login and a key in the agent.             |
+| `eval-kernel` | A Python cell that returns a table, one that draws a PNG (saved under `.sypi/eval`, shown inline) and one that does both; the `/eval` kernel panel. Needs a `python3`.                             |
 
 | `ast-search` | `code.ast-search` over a two-file TypeScript sample (`$LOG.info($$$ARGS)`); the match card grouped by file with snippets at their line numbers. |
 
