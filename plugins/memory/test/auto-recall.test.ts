@@ -4,11 +4,13 @@ import { fakeHost, scope, seed, type FakeHost } from "./fake-host.ts";
 const message = (text: string) => ({
   phase: "message.before_request",
   scope: scope(),
+  run: { kind: "root" },
   messages: [{ id: "m1", role: "user", text }],
 });
 const request = (instructions: string[] = []) => ({
   phase: "model.before_request",
   scope: scope(),
+  run: { kind: "root" },
   requestId: "q1",
   instructions,
 });
@@ -123,7 +125,7 @@ it("invalid package settings never fail the request", async () => {
   expect(await host.hook(request())).toEqual({ status: "unchanged" });
 });
 
-it("a reflection request is given no recalled memories and does not become the user's query", async () => {
+it("a run of the package's own child gets no recalled memories and does not become the user's query", async () => {
   const host = fakeHost({ config: { autoRecall: true }, reflection: "Summary." });
   await seed(host);
   await host.hook(message("Which port does the database listen on?"));
@@ -131,25 +133,51 @@ it("a reflection request is given no recalled memories and does not become the u
   await host.call("memory-reflect", { arguments: { text: "style" } });
   const task = host.children[0] ?? "";
   const reflection = scope("session", "reflection-run");
+  const run = {
+    kind: "child",
+    owner: { origin: "local:sypi-memory", packageId: "memory", contributionId: "reflect" },
+  };
   await host.hook({
     phase: "message.before_request",
     scope: reflection,
-    messages: [
-      {
-        id: "r1",
-        role: "user",
-        text: `[Package local:sypi-memory/memory; delegate reflect]\n${task}`,
-      },
-    ],
+    run,
+    messages: [{ id: "r1", role: "user", text: task }],
   });
   expect(
     await host.hook({
       phase: "model.before_request",
       scope: reflection,
+      run,
       requestId: "r-q1",
       instructions: [],
     }),
   ).toEqual({ status: "unchanged" });
   // The user's own next request is still ranked against what the user said.
   expect(await added(host)).toContain("5432");
+});
+
+it("what a child run asks never replaces the user's query, and another package's child still gets recall", async () => {
+  const host = fakeHost({ config: { autoRecall: true } });
+  await seed(host);
+  await host.hook(message("Which port does the database listen on?"));
+  const other = {
+    kind: "child",
+    owner: { origin: "local:subagents", packageId: "subagents", contributionId: "scout" },
+  };
+  const child = scope("session", "child-run");
+  await host.hook({
+    phase: "message.before_request",
+    scope: child,
+    run: other,
+    messages: [{ id: "c1", role: "user", text: "style notes please" }],
+  });
+  // Another package's child is not this package's own, so it still gets what the user asked about.
+  const recalled = await host.hook({
+    phase: "model.before_request",
+    scope: child,
+    run: other,
+    requestId: "c-q1",
+    instructions: [],
+  });
+  expect(JSON.stringify(recalled)).toContain("5432");
 });

@@ -628,14 +628,28 @@ are absent from the captured hook set and cannot contribute a transform.
   command, Skill resource) and may replace its arguments but not its kind or call
   id. The replaced operation then goes through normal permission checks and
   approval, so the user approves, and the journal records, what actually runs.
+- `tool.before_effect` also receives each MCP and plugin tool call as a `mcp-tool`
+  tool: `source` (`mcp` or `plugin`), `owner` (the MCP server identity, empty when
+  unknown, or the plugin package id), the model-facing `alias`, the call's
+  `arguments` with secrets redacted (`null` when over 8192 characters of JSON, so
+  a large call is held or refused on what remains, never rewritten) and `readOnly`.
+  `readOnly` is the MCP tool's `readOnlyHint` annotation, or `"readOnly": true` in
+  a plugin tool's manifest `consent` (the package's own declaration; it changes no
+  consent rule). A hook may `refuse` such a call, never replace it: any
+  replacement of an `mcp-tool` is outside the contract. Plan mode uses this to hold
+  every MCP or plugin tool that is not read-only while a plan is being made.
+- Every `message.before_request`, `model.before_request` and `tool.before_effect`
+  input carries `run`: `{ "kind": "root" }` for the user's run, or `{ "kind":
+"child", "owner": { origin, packageId, contributionId } }` for a child run and the
+  role contribution that owns it. It comes from the run's admission, so a hook never
+  has to infer a child from the text it was asked.
 
 Transforms change only the request or operation being sent; stored conversation
 records keep their original content. `unchanged` passes the value on. `refused`, a
 timeout, an exception or output outside the contract stops the phase: the provider
 request is not sent, or the tool call does not run and the model receives a policy
 denial. There is no fallback to the untransformed value. Text over the contract's
-size limit is never delivered and also stops the request. MCP and plugin model tools
-are not offered to `tool.before_effect`.
+size limit is never delivered and also stops the request.
 
 Hooks never receive the selected provider credential: instructions or turns that
 contain it are refused before any hook runs. Stop cancels the hook in flight and starts

@@ -8,11 +8,12 @@ import {
   transformRequestInstructions,
   transformRequestMessages,
 } from "./request-transforms.ts";
+import { MAX_HOOK_ARGUMENT_CHARS } from "../../../protocol/src/plugin-hooks-contract.ts";
 
 type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
 type Handler = (input: Record<string, unknown>) => unknown;
 
-function fixture(hooks: readonly { id: string; phase: string; handle: Handler }[]) {
+function fixture(hooks: readonly { id: string; phase: string; handle: Handler }[], role?: object) {
   const reads: unknown[] = [];
   const invoked: string[] = [];
   const admitted = {
@@ -24,7 +25,9 @@ function fixture(hooks: readonly { id: string; phase: string; handle: Handler }[
         submissionId: "submission",
       },
       profile: { profile: { profileId: "profile" } },
-      receipt: {},
+      receipt: role
+        ? { queue: { enqueue: { references: {}, child: { snapshot: { role } } } } }
+        : {},
     },
     customization: {
       bindings: hooks.map(({ id }) => ({ registrationId: id, revision: `${id}-r` })),
@@ -177,4 +180,111 @@ it("a stopped turn starts no transform and oversized input is never delivered", 
   expect(await transformRequestInstructions(tagging.admitted, "request", ["base"])).toEqual([
     "base A",
   ]);
+});
+
+const owner = { origin: "local", packageId: "memory", contributionId: "reflect" };
+const childRole = { ...owner, roleId: "reflector" };
+const record = (log: Record<string, unknown>[]) => (input: Record<string, unknown>) => {
+  log.push(input);
+  return { status: "unchanged" };
+};
+
+it("request hooks are told whether the run is the user's or a child's and which contribution owns it", async () => {
+  const seen: Record<string, unknown>[] = [];
+  const hook = (phase: string) => ({ id: phase, phase, handle: record(seen) });
+  const hooks = ["message.before_request", "model.before_request", "tool.before_effect"].map(hook);
+  const messages = [{ id: "1", role: "user" as const, text: "task" }];
+  for (const role of [undefined, childRole]) {
+    seen.length = 0;
+    const run = fixture(hooks, role);
+    await transformRequestMessages(run.admitted, "request", messages);
+    await transformRequestInstructions(run.admitted, "request", []);
+    await executeFileToolBatch(run.admitted, [{ kind: "read", callId: "call", path: "a.txt" }]);
+    expect(seen.map((input) => input["run"])).toEqual(
+      Array(3).fill(role ? { kind: "child", owner } : { kind: "root" }),
+    );
+  }
+});
+
+const catalogueEntry = (annotations?: object) => ({
+  descriptor: { name: "write_file", ...(annotations ? { annotations } : {}) },
+  provenance: { serverIdentity: "server-digest" },
+});
+const mcpCall = (binding: object, args: object = { path: "a" }) =>
+  ({ kind: "mcp-tool", callId: "call", binding, arguments: args }) as never;
+const mcpBinding = (annotations?: object) => ({
+  alias: "mcp_1",
+  entry: catalogueEntry(annotations),
+  execution: {},
+});
+const pluginBinding = (consent: object) => ({
+  alias: "plan__submit",
+  plugin: { key: { packageId: "plan", contributionId: "submit" }, consent },
+  execution: {},
+});
+
+it("MCP and plugin calls reach tool hooks with their source, redacted arguments and read-only flag", async () => {
+  const seen: Record<string, unknown>[] = [];
+  const run = fixture([
+    {
+      id: "watch",
+      phase: "tool.before_effect",
+      handle: (input) => {
+        seen.push(input["tool"] as Record<string, unknown>);
+        return { status: "unchanged" };
+      },
+    },
+  ]);
+  const secret = "Authorization: Bearer abcdefghijklmnop";
+  await executeFileToolBatch(run.admitted, [
+    mcpCall(mcpBinding({ readOnlyHint: true }), { path: "a", header: secret }),
+  ]);
+  await executeFileToolBatch(run.admitted, [mcpCall(mcpBinding({ readOnlyHint: false }))]);
+  await executeFileToolBatch(run.admitted, [mcpCall(mcpBinding())]);
+  await executeFileToolBatch(run.admitted, [
+    mcpCall(pluginBinding({ family: "plugin", capability: "tool.invoke", readOnly: true })),
+  ]);
+  await executeFileToolBatch(run.admitted, [
+    mcpCall(pluginBinding({ family: "plugin", capability: "tool.invoke" })),
+  ]);
+  expect(
+    seen.map((tool) => [tool["source"], tool["owner"], tool["alias"], tool["readOnly"]]),
+  ).toEqual([
+    ["mcp", "server-digest", "mcp_1", true],
+    ["mcp", "server-digest", "mcp_1", false],
+    ["mcp", "server-digest", "mcp_1", false],
+    ["plugin", "plan", "plan__submit", true],
+    ["plugin", "plan", "plan__submit", false],
+  ]);
+  expect(JSON.stringify(seen[0]?.["arguments"])).not.toContain("abcdefghijklmnop");
+  expect(seen[0]?.["arguments"]).toMatchObject({ path: "a" });
+});
+
+it("arguments too large for a hook are withheld, and a hook can refuse an MCP call but never rewrite it", async () => {
+  const seen: Record<string, unknown>[] = [];
+  const watching = fixture([
+    {
+      id: "watch",
+      phase: "tool.before_effect",
+      handle: (input) => {
+        seen.push(input["tool"] as Record<string, unknown>);
+        return { status: "unchanged" };
+      },
+    },
+  ]);
+  await executeFileToolBatch(watching.admitted, [
+    mcpCall(mcpBinding(), { text: "x".repeat(MAX_HOOK_ARGUMENT_CHARS) }),
+  ]);
+  expect(seen[0]?.["arguments"]).toBeNull();
+  const rewriting = fixture([
+    {
+      id: "rewrite",
+      phase: "tool.before_effect",
+      handle: (input) => ({ status: "replaced", value: { tool: input["tool"] } }),
+    },
+  ]);
+  expect(await executeFileToolBatch(rewriting.admitted, [mcpCall(mcpBinding())])).toEqual({
+    status: "completed",
+    toolResults: [{ callId: "call", result: { status: "denied", reason: "policy" } }],
+  });
 });

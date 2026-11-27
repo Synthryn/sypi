@@ -90,6 +90,7 @@ function app(effects = new FakeEffects()) {
     mode.hook("occ", {
       phase: "tool.before_effect",
       scope: scope(runId),
+      run: { kind: "root" },
       batchId: "b",
       tool: call,
     });
@@ -97,6 +98,7 @@ function app(effects = new FakeEffects()) {
     mode.hook("occ", {
       phase: "model.before_request",
       scope: scope(runId),
+      run: { kind: "root" },
       requestId: "q",
       instructions: ["base"],
     });
@@ -195,6 +197,31 @@ it("holds edits and commands while planning or waiting, never reads, and explain
   expect(added(await t.model())).toContain('"Rework login" is waiting');
 });
 
+const call = (source: "mcp" | "plugin", readOnly: boolean): PluginHookTool => ({
+  kind: "mcp-tool",
+  callId: "c",
+  source,
+  owner: source === "mcp" ? "server-digest" : "git",
+  alias: source === "mcp" ? "mcp_1" : "git__commit",
+  arguments: { message: "x" },
+  readOnly,
+});
+
+it("holds MCP and package tools that are not read-only while planning or waiting, and says which", async () => {
+  const t = app();
+  expect(await t.tool(call("mcp", false))).toEqual({ status: "unchanged" });
+  await t.said("");
+  for (const source of ["mcp", "plugin"] as const) {
+    expect(await t.tool(call(source, false))).toEqual({ status: "refused", reason: "policy" });
+    expect(await t.tool(call(source, true))).toEqual({ status: "unchanged" });
+  }
+  expect(added(await t.model())).toContain("refused your mcp-tool git git__commit call");
+  await t.mode.submit("occ", scope(), PLAN);
+  expect(await t.tool(call("mcp", false))).toEqual({ status: "refused", reason: "policy" });
+  await t.said("approve");
+  expect(await t.tool(call("mcp", false))).toEqual({ status: "unchanged" });
+});
+
 it("approval releases the hold and pins the plan in every request until it is cancelled", async () => {
   const t = app();
   await t.said("");
@@ -252,6 +279,7 @@ it("never touches the conversation messages", async () => {
   const input: PluginTransformInput = {
     phase: "message.before_request",
     scope: scope(),
+    run: { kind: "root" },
     messages: [],
   };
   expect(await t.mode.hook("occ", input)).toEqual({ status: "unchanged" });

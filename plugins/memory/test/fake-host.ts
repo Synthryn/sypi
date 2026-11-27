@@ -34,7 +34,7 @@ const instance = {
   instanceId: "instance",
   profileId: "profile",
   generation: "generation",
-  package: { id: "memory", digest: "sha256:test" },
+  package: { origin: "local:sypi-memory", id: "memory", digest: "sha256:test" },
 } as unknown as PluginHostInstance;
 
 export const scope = (sessionId = "session", runId = "run"): PluginHostScope =>

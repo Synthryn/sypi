@@ -101,6 +101,16 @@ const tool = (kind: PluginHookTool["kind"]): PluginHookTool => {
       return { ...base, kind, path: "a.ts", mode: "create", expectedRevision: null, content: "x" };
     case "skill-resource":
       return { ...base, kind, skillId: "s", path: "p" };
+    case "mcp-tool":
+      return {
+        ...base,
+        kind,
+        source: "mcp",
+        owner: "server-digest",
+        alias: "mcp_1",
+        arguments: { path: "a.ts" },
+        readOnly: false,
+      };
   }
 };
 
@@ -122,6 +132,17 @@ it.each(["off", "approved"] as const)("%s holds nothing", (phase) => {
 it("names a held call by its kind and target", () => {
   expect(label(tool("command"))).toBe("command rm -rf x");
   expect(label(tool("edit"))).toBe("edit a.ts");
+});
+
+it("holds an MCP or package call unless it is read-only, in the phases that hold anything", () => {
+  const call = (readOnly: boolean) => ({ ...tool("mcp-tool"), readOnly }) as PluginHookTool;
+  for (const phase of ["planning", "review"] as const) {
+    expect(holds(byPhase[phase], call(false)), phase).toBe(true);
+    expect(holds(byPhase[phase], call(true)), phase).toBe(false);
+  }
+  for (const phase of ["off", "approved"] as const)
+    expect(holds(byPhase[phase], call(false))).toBe(false);
+  expect(label(call(false))).toBe("mcp-tool server-digest mcp_1");
 });
 
 it("tells the agent the rules while planning, what to fix after a send-back, and to wait in review", () => {

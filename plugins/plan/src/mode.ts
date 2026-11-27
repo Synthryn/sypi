@@ -163,17 +163,20 @@ export const cancel = (mode: Mode): Mode =>
 
 /** Tool kinds plan mode refuses: everything that changes the workspace or runs a program. */
 const HELD: readonly PluginHookTool["kind"][] = ["edit", "write", "command"];
+/** MCP and package tools are held unless they declare themselves read-only. */
 export const holds = (mode: Mode, tool: PluginHookTool): boolean =>
-  active(mode) && HELD.includes(tool.kind);
+  active(mode) && (tool.kind === "mcp-tool" ? !tool.readOnly : HELD.includes(tool.kind));
 
 /** A tool call as the agent is told about it: the kind and what it aims at. */
 export function label(tool: PluginHookTool): string {
   const target =
     tool.kind === "command"
       ? [tool.executable, ...tool.argv].join(" ")
-      : "path" in tool
-        ? tool.path
-        : "";
+      : tool.kind === "mcp-tool"
+        ? `${tool.owner} ${tool.alias}`
+        : "path" in tool
+          ? tool.path
+          : "";
   return `${tool.kind} ${target}`.trim().slice(0, 160);
 }
 
@@ -193,7 +196,7 @@ export function instruction(mode: Mode, held?: string): string | undefined {
   const parts: string[] = [];
   if (mode.phase === "planning") {
     parts.push(
-      "Plan mode is on. You may read, search and think. Edits, writes and commands are refused until the user approves a plan; MCP and package tools that change anything are not refused, so do not call them either. When you understand the task, call the plan submit tool (plan__submit) once with a title, ordered steps (each with the files it touches) and the risks, then stop and wait; do not only describe the plan in prose.",
+      "Plan mode is on. You may read, search and think. Edits, writes, commands and MCP or package tools that change anything are refused until the user approves a plan. When you understand the task, call the plan submit tool (plan__submit) once with a title, ordered steps (each with the files it touches) and the risks, then stop and wait; do not only describe the plan in prose.",
     );
     if (mode.objective) parts.push(`What the user wants planned: ${mode.objective}`);
     if (mode.feedback)

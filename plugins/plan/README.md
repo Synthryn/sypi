@@ -17,7 +17,7 @@ In SyPi's trusted plugin manager review and approve the absolute path to `sypi-p
 
 ## Plan mode
 
-Plan first, then act. `/plan` turns it on for the session; the agent may read, search and think, but every edit, write and command is refused until you approve a plan.
+Plan first, then act. `/plan` turns it on for the session; the agent may read, search and think, but every edit, write, command and MCP or package tool that is not read-only is refused until you approve a plan.
 
 | Step                      | What happens                                                                                                                                                                                                               |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -30,7 +30,7 @@ Plan first, then act. `/plan` turns it on for the session; the agent may read, s
 
 The mode is per session and survives restarts. Select the `submit` tool for the profile (**Extensions → Plan → tools**) so the agent is offered it; without it the agent can only describe a plan in prose and nothing can be approved.
 
-**What it is not:** a sandbox. The hold is a request hook that refuses core `edit`, `write` and `command` calls; MCP and other package tools are not offered to hooks, and the host's own permission checks and approvals apply to everything the agent does. A hook that cannot read its stored mode lets the request through rather than failing it.
+**What it is not:** a sandbox. The hold is a request hook that refuses core `edit`, `write` and `command` calls and every MCP or package tool that is not read-only (an MCP tool's `readOnlyHint`, or `"readOnly": true` in a package tool's manifest consent; this package's own `submit` is read-only); the host's own permission checks and approvals apply to everything the agent does. A hook that cannot read its stored mode lets the request through rather than failing it.
 
 Context cost: while the mode is on, one instruction (under 900 bytes) is added to each model request; once approved, the plan itself (at most 5500 bytes) plus a short preamble.
 

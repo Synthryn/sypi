@@ -33,6 +33,8 @@ export function labelOf(tool: PluginHookTool): string {
       return `write ${tool.path}`;
     case "skill-resource":
       return `skill ${tool.skillId}/${tool.path}`;
+    case "mcp-tool":
+      return `${tool.source} tool ${tool.alias}`;
   }
 }
 

@@ -2,6 +2,7 @@ import {
   capturePluginHookOutput,
   isPluginHookInput,
   type PluginHookTool,
+  type PluginRunScope,
   type PluginTextMessage,
   type PluginTransformInput,
 } from "../../../protocol/src/plugin-hooks-contract.ts";
@@ -101,6 +102,21 @@ function scopeOf(admitted: Admitted, operationId: string): PluginHostScope {
   } as PluginHostScope;
 }
 
+/** A child run is told apart from the user's run by its admission, never by what it was asked. */
+function runScopeOf(admitted: Admitted): PluginRunScope {
+  const role = admitted.admission.receipt.queue?.enqueue.child?.snapshot.role;
+  return role === undefined
+    ? { kind: "root" }
+    : {
+        kind: "child",
+        owner: {
+          origin: role.origin,
+          packageId: role.packageId,
+          contributionId: role.contributionId,
+        },
+      };
+}
+
 async function apply<T>(
   admitted: Admitted,
   phase: Phase,
@@ -146,7 +162,12 @@ export function transformRequestMessages(
     admitted,
     "message.before_request",
     requestId,
-    (scope, current) => ({ phase: "message.before_request", scope, messages: current }),
+    (scope, current) => ({
+      phase: "message.before_request",
+      scope,
+      run: runScopeOf(admitted),
+      messages: current,
+    }),
     (value) => value["messages"] as readonly PluginTextMessage[],
     messages,
     signal,
@@ -166,6 +187,7 @@ export function transformRequestInstructions(
     (scope, current) => ({
       phase: "model.before_request",
       scope,
+      run: runScopeOf(admitted),
       requestId,
       instructions: current,
     }),
@@ -190,7 +212,13 @@ export function transformToolCall(
     admitted,
     "tool.before_effect",
     tool.callId,
-    (scope, current) => ({ phase: "tool.before_effect", scope, batchId, tool: current }),
+    (scope, current) => ({
+      phase: "tool.before_effect",
+      scope,
+      run: runScopeOf(admitted),
+      batchId,
+      tool: current,
+    }),
     (value) => value["tool"] as PluginHookTool,
     tool,
     signal,

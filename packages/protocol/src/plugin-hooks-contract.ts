@@ -1,16 +1,20 @@
 import {
   isPluginHostHandler,
+  isPluginHostJson,
   isPluginHostId,
   isPluginHostPackage,
   isPluginHostRevision,
   isPluginHostScope,
   type PluginHostHandler,
   type PluginHostId,
+  type PluginHostJson,
   type PluginHostPackage,
   type PluginHostRevision,
   type PluginHostScope,
 } from "./plugin-host-contract.ts";
 
+/** Longest JSON text of an MCP/plugin call's arguments a hook is given; longer ones are withheld. */
+export const MAX_HOOK_ARGUMENT_CHARS = 8192;
 export type PluginObserverPhase =
   | "session.opened"
   | "session.attached"
@@ -155,6 +159,31 @@ export type PluginHookTool =
       readonly callId: PluginHostId;
       readonly skillId: PluginHostId;
       readonly path: string;
+    }
+  | {
+      /**
+       * An MCP or plugin tool call. `owner` is the MCP server identity (empty when unknown) or the
+       * plugin package id; `arguments` is redacted, and null when too large to hand over. Hooks may
+       * refuse the call but never replace it.
+       */
+      readonly kind: "mcp-tool";
+      readonly callId: PluginHostId;
+      readonly source: "mcp" | "plugin";
+      readonly owner: string;
+      readonly alias: string;
+      readonly arguments: PluginHostJson | null;
+      readonly readOnly: boolean;
+    };
+/** Whether a request belongs to the user's own run or to a child run and the contribution that owns it. */
+export type PluginRunScope =
+  | { readonly kind: "root" }
+  | {
+      readonly kind: "child";
+      readonly owner: {
+        readonly origin: string;
+        readonly packageId: string;
+        readonly contributionId: string;
+      };
     };
 export type PluginContinuationCause =
   | { readonly kind: "provider-complete"; readonly requestId: PluginHostId }
@@ -203,17 +232,20 @@ export type PluginTransformInput =
   | {
       readonly phase: "message.before_request";
       readonly scope: PluginHostScope;
+      readonly run: PluginRunScope;
       readonly messages: readonly PluginTextMessage[];
     }
   | {
       readonly phase: "model.before_request";
       readonly scope: PluginHostScope;
+      readonly run: PluginRunScope;
       readonly requestId: PluginHostId;
       readonly instructions: readonly string[];
     }
   | {
       readonly phase: "tool.before_effect";
       readonly scope: PluginHostScope;
+      readonly run: PluginRunScope;
       readonly batchId: PluginHostId;
       readonly tool: PluginHookTool;
     };
@@ -408,9 +440,35 @@ function tool(value: unknown): value is PluginHookTool {
         isPluginHostId(value["skillId"]) &&
         text(value["path"], true)
       );
+    case "mcp-tool":
+      return (
+        keys(value, ["kind", "callId", "source", "owner", "alias", "arguments", "readOnly"]) &&
+        (value["source"] === "mcp" || value["source"] === "plugin") &&
+        text(value["owner"]) &&
+        text(value["alias"], true) &&
+        typeof value["readOnly"] === "boolean" &&
+        (value["arguments"] === null ||
+          (isPluginHostJson(value["arguments"]) &&
+            object(value["arguments"]) &&
+            JSON.stringify(value["arguments"]).length <= MAX_HOOK_ARGUMENT_CHARS))
+      );
     default:
       return false;
   }
+}
+function runScope(value: unknown): value is PluginRunScope {
+  if (!object(value)) return false;
+  if (value["kind"] === "root") return keys(value, ["kind"]);
+  const owner = value["owner"];
+  return (
+    value["kind"] === "child" &&
+    keys(value, ["kind", "owner"]) &&
+    object(owner) &&
+    keys(owner, ["origin", "packageId", "contributionId"]) &&
+    text(owner["origin"], true) &&
+    text(owner["packageId"], true) &&
+    text(owner["contributionId"], true)
+  );
 }
 function cause(value: unknown): value is PluginContinuationCause {
   if (!object(value)) return false;
@@ -511,16 +569,22 @@ function input(value: unknown): value is PluginHookInput {
   if (!isPluginHostScope(value["scope"])) return false;
   switch (value["phase"]) {
     case "message.before_request":
-      return keys(value, ["phase", "scope", "messages"]) && list(value["messages"], message);
+      return (
+        keys(value, ["phase", "scope", "run", "messages"]) &&
+        runScope(value["run"]) &&
+        list(value["messages"], message)
+      );
     case "model.before_request":
       return (
-        keys(value, ["phase", "scope", "requestId", "instructions"]) &&
+        keys(value, ["phase", "scope", "run", "requestId", "instructions"]) &&
+        runScope(value["run"]) &&
         isPluginHostId(value["requestId"]) &&
         list(value["instructions"], text)
       );
     case "tool.before_effect":
       return (
-        keys(value, ["phase", "scope", "batchId", "tool"]) &&
+        keys(value, ["phase", "scope", "run", "batchId", "tool"]) &&
+        runScope(value["run"]) &&
         isPluginHostId(value["batchId"]) &&
         tool(value["tool"])
       );
@@ -605,6 +669,7 @@ function output(original: PluginHookInput, value: unknown): boolean {
       return (
         keys(replacement, ["tool"]) &&
         tool(replacement["tool"]) &&
+        original.tool.kind !== "mcp-tool" &&
         replacement["tool"].kind === original["tool"].kind &&
         replacement["tool"].callId === original["tool"].callId &&
         (original.tool.kind !== "skill-resource" ||

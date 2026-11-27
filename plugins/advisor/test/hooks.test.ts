@@ -20,9 +20,21 @@ function fixture(auto: boolean, config: Settings = settings({})) {
   const recorder = new Recorder();
   const hooks = new Hooks(recorder, async () => ({ auto, config }));
   const tool = (call: PluginHookTool) =>
-    hooks.handle("occ", { phase: "tool.before_effect", scope, batchId: "b", tool: call });
+    hooks.handle("occ", {
+      phase: "tool.before_effect",
+      scope,
+      run: { kind: "root" },
+      batchId: "b",
+      tool: call,
+    });
   const model = (instructions: string[] = ["base"]) =>
-    hooks.handle("occ", { phase: "model.before_request", scope, requestId: "q", instructions });
+    hooks.handle("occ", {
+      phase: "model.before_request",
+      scope,
+      run: { kind: "root" },
+      requestId: "q",
+      instructions,
+    });
   return { recorder, hooks, tool, model };
 }
 const read = (path: string): PluginHookTool => ({
@@ -45,6 +57,7 @@ it("records the conversation and the tool log but changes nothing while auto mod
   const messages: PluginTransformInput = {
     phase: "message.before_request",
     scope,
+    run: { kind: "root" },
     messages: [{ id: "m1", role: "user", text: "fix the login" }],
   };
   expect(await f.hooks.handle("occ", messages)).toEqual({ status: "unchanged" });
@@ -90,6 +103,27 @@ it("asks for a consult after the configured number of tool calls, until the per-
   run.sinceConsult = 0;
   for (const name of ["d", "e", "f", "g"]) await f.tool(read(name));
   expect(await f.model()).toEqual({ status: "unchanged" });
+});
+
+const call = (source: "mcp" | "plugin", alias: string): PluginHookTool => ({
+  kind: "mcp-tool",
+  callId: `c-${alias}`,
+  source,
+  owner: "o",
+  alias,
+  arguments: null,
+  readOnly: false,
+});
+
+it("counts MCP and package tool calls toward the consult reminder, named by source and alias", async () => {
+  const f = fixture(true, settings({ autoAfterToolCalls: 2, maxConsultsPerTurn: 1 }));
+  await f.tool(call("mcp", "mcp_1"));
+  await f.tool(call("plugin", "git__status"));
+  expect(f.recorder.run("session", "run").log).toEqual([
+    "mcp tool mcp_1",
+    "plugin tool git__status",
+  ]);
+  expect(JSON.stringify(await f.model())).toContain("2 tool calls");
 });
 
 it("never fails a request: malformed input leaves it unchanged", async () => {

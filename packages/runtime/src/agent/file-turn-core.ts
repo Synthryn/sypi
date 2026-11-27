@@ -1,4 +1,5 @@
 import type { PluginHookTool } from "../../../protocol/src/plugin-hooks-contract.ts";
+import { mcpHookTool } from "./mcp-hook-tool.ts";
 import {
   hasRequestTransforms,
   RequestTransformRefusal,
@@ -942,7 +943,6 @@ async function runFileToolBatch(
   for (const [index, original] of calls.entries()) {
     let call = original;
     if (
-      call.kind !== "mcp-tool" &&
       call.kind !== "todo" &&
       call.kind !== "har" &&
       call.kind !== "ask" &&
@@ -950,16 +950,30 @@ async function runFileToolBatch(
       hasRequestTransforms(admitted, "tool.before_effect")
     ) {
       try {
-        // Authorization and approval below bind to the transformed operation.
-        const transformed = fileToolCall(
-          await transformToolCall(admitted, batchId, hookTool(call), signal),
-        );
-        call =
-          original.kind === "command" &&
-          original.background === true &&
-          transformed.kind === "command"
-            ? Object.freeze({ ...transformed, background: true as const })
-            : transformed;
+        if (call.kind === "mcp-tool") {
+          // Hooks may refuse an MCP or plugin call; the contract never lets them rewrite it.
+          const redactor = runToolsFor(journal)?.redactor;
+          await transformToolCall(
+            admitted,
+            batchId,
+            mcpHookTool(call, (text) => {
+              const safe = builtinRedact(text);
+              return redactor?.text("transcript", safe) ?? safe;
+            }),
+            signal,
+          );
+        } else {
+          // Authorization and approval below bind to the transformed operation.
+          const transformed = fileToolCall(
+            await transformToolCall(admitted, batchId, hookTool(call), signal),
+          );
+          call =
+            original.kind === "command" &&
+            original.background === true &&
+            transformed.kind === "command"
+              ? Object.freeze({ ...transformed, background: true as const })
+              : transformed;
+        }
       } catch (error) {
         if (!(error instanceof RequestTransformRefusal)) throw error;
         // Nothing started, so the no-effect refusal keeps provider history paired.

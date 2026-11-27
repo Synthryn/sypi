@@ -107,7 +107,7 @@
         "required": ["type", "summary", "columns", "rows", "text", "truncated", "meta"],
         "additionalProperties": false
       },
-      "consent": { "family": "plugin", "capability": "tool.invoke" }
+      "consent": { "family": "plugin", "capability": "tool.invoke", "readOnly": true }
     }
   ],
   "loops": [],

@@ -5,6 +5,7 @@ export type {
   PluginTextMessage,
   PluginTextRange,
   PluginHookTool,
+  PluginRunScope,
   PluginContinuationCause,
   PluginObserverContext,
   PluginObserverSubject,

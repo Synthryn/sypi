@@ -23,6 +23,7 @@ const scope = {
   generation: "generation",
   configRevision: "config",
 };
+const root = { kind: "root" } as const;
 const handler = { id: "handler", inputContract: "input-v2", outputContract: "output-v2" };
 const configuration = {
   kind: "configuration" as const,
@@ -167,7 +168,7 @@ it("observer hooks retain bounded scope without acquiring operation authority", 
 it("transform projections preserve causal identity while leaving effect authorization to owners", () => {
   const originalMessage = { id: "message", role: "user", text: "original" };
   const messages = [originalMessage];
-  const input = { phase: "message.before_request", scope, messages };
+  const input = { phase: "message.before_request", scope, run: root, messages };
   expect(isPluginHookInput(input)).toBe(true);
   const captured = capturePluginHookInput(input);
   originalMessage.text = "later edit";
@@ -199,6 +200,7 @@ it("transform projections preserve causal identity while leaving effect authoriz
   const model = {
     phase: "model.before_request",
     scope,
+    run: root,
     requestId: "request",
     instructions: ["context"],
   };
@@ -264,7 +266,7 @@ it("transform projections preserve causal identity while leaving effect authoriz
     },
   ];
   for (const tool of tools) {
-    const call = { phase: "tool.before_effect", scope, batchId: "batch", tool };
+    const call = { phase: "tool.before_effect", scope, run: root, batchId: "batch", tool };
     expect(isPluginHookInput(call)).toBe(true);
     expect(isPluginHookOutput(call, { status: "replaced", value: { tool } })).toBe(true);
     expect(
@@ -280,7 +282,7 @@ it("transform projections preserve causal identity while leaving effect authoriz
       }),
     ).toBe(tool.kind === "read");
   }
-  const skill = { phase: "tool.before_effect", scope, batchId: "batch", tool: tools[5] };
+  const skill = { phase: "tool.before_effect", scope, run: root, batchId: "batch", tool: tools[5] };
   expect(
     isPluginHookOutput(skill, {
       status: "replaced",
@@ -291,6 +293,7 @@ it("transform projections preserve causal identity while leaving effect authoriz
     isPluginHookInput({
       phase: "tool.before_effect",
       scope,
+      run: root,
       batchId: "batch",
       tool: { ...tools[2], range: { offset: 0, length: 0 } },
     }),
@@ -298,7 +301,13 @@ it("transform projections preserve causal identity while leaving effect authoriz
 });
 
 it("closed hook payloads reject accessors, sparse projections and oversized UTF-8 text", () => {
-  const input = { phase: "model.before_request", scope, requestId: "request", instructions: [""] };
+  const input = {
+    phase: "model.before_request",
+    scope,
+    run: root,
+    requestId: "request",
+    instructions: [""],
+  };
   expect(isPluginHookInput(input)).toBe(true);
   expect(isPluginHookInput({ ...input, instructions: ["é".repeat(4096)] })).toBe(true);
   expect(isPluginHookInput({ ...input, instructions: ["é".repeat(4097)] })).toBe(false);
