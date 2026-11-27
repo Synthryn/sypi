@@ -1,11 +1,12 @@
-import { useEffect, type ReactElement } from "react";
-import { Dialog, Modal, ModalOverlay } from "sytui";
+import { useEffect, useRef, type ReactElement } from "react";
+import { Dialog, Modal, ModalOverlay, type DirectHandle } from "sytui";
 import type { InstalledExtension } from "../../runtime/extensions.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Extensions } from "./model.ts";
 import { Btn, Card, fill, Field, Heading, Row } from "./kit.tsx";
-import { Button, Chip } from "../ui.tsx";
+import { Button, Chip, Reveal } from "../ui.tsx";
+import { revealIn } from "./reveal.ts";
 import { ReviewSheet } from "./review.tsx";
 import { DataDisclosure, PluginProfilePanel, UpdateProgress } from "./ops.tsx";
 import type { PluginProfile } from "./profile.ts";
@@ -207,22 +208,26 @@ export function ExtensionsSheet({
   readonly views?: PluginViews | undefined;
 }): ReactElement | null {
   const { theme } = useEnvironment();
+  const box = useRef<DirectHandle>(null);
   const open = useStore(extensions.state, (s) => s.open);
   if (!open) return null;
   return (
     <ModalOverlay isOpen onOpenChange={(next) => !next && extensions.close()}>
       <Modal className="w-full h-full bg-canvas">
         <Dialog
+          ref={box}
           aria-label="Extensions"
           className={`flex flex-col h-full w-full overflow-y-auto ${theme.typography.body}`}
         >
-          <ExtensionsManager
-            autoFocus
-            extensions={extensions}
-            profile={profile}
-            views={views}
-            onClose={extensions.close}
-          />
+          <Reveal.Provider value={(target) => revealIn(box.current, target)}>
+            <ExtensionsManager
+              autoFocus
+              extensions={extensions}
+              profile={profile}
+              views={views}
+              onClose={extensions.close}
+            />
+          </Reveal.Provider>
         </Dialog>
       </Modal>
     </ModalOverlay>

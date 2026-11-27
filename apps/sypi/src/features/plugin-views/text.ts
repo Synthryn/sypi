@@ -1,3 +1,4 @@
+import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import type { PluginViewsConfig } from "../../config/domains/plugin-views.ts";
 
 export type Tone = "success" | "danger" | "warning" | "info";
@@ -87,5 +88,34 @@ export function columnWidths(
       cap,
       all.reduce((most, row) => Math.max(most, (row[column] ?? "").length), 0),
     ),
+  );
+}
+
+export interface ShownDelivery {
+  readonly delivery: ViewDelivery;
+  /** How many older panels of the same package view this one replaces on screen. */
+  readonly earlier: number;
+}
+
+const keyOf = ({ deliveryId, delivery }: ViewDelivery): string =>
+  delivery.kind === "notification"
+    ? deliveryId
+    : `${delivery.view.scope.pluginId}/${delivery.view.scope.viewId}`;
+
+/**
+ * One entry per package view: the newest delivery of it, with the count of its older ones, so
+ * repeating a command never stacks stale panels (their buttons are spent anyway). Notices stay.
+ */
+export function newestPerView(deliveries: readonly ViewDelivery[]): readonly ShownDelivery[] {
+  const last = new Map<string, number>();
+  const count = new Map<string, number>();
+  deliveries.forEach((delivery, at) => {
+    last.set(keyOf(delivery), at);
+    count.set(keyOf(delivery), (count.get(keyOf(delivery)) ?? 0) + 1);
+  });
+  return deliveries.flatMap((delivery, at) =>
+    last.get(keyOf(delivery)) === at
+      ? [{ delivery, earlier: (count.get(keyOf(delivery)) ?? 1) - 1 }]
+      : [],
   );
 }

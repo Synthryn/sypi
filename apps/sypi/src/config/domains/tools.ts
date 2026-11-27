@@ -210,6 +210,26 @@ export const toolsAskTimedOut = label(
   "Chip of a question that answered itself when its time ran out.",
 );
 
+export const toolsPluginNamed = boolSetting({
+  id: "tools.pluginNamed",
+  default: true,
+  description:
+    "Title a package's tool card with the package's own name instead of the Plugin title.",
+  ui: ui("Tool cards", "Name package cards after the package"),
+});
+export const toolsPluginParallel = label(
+  "pluginParallel",
+  "Running {n} agents in parallel",
+  "Agents started together",
+  "What a package's card says when it starts several agents at once; {n} is their number.",
+);
+export const toolsPluginDetails = label(
+  "pluginDetails",
+  "Details",
+  "Package details button",
+  "Button on a package's card that shows its limits and guidance.",
+);
+
 export const TOOLS_SETTINGS = [
   ...Object.values(collapsed),
   ...Object.values(titles),
@@ -233,6 +253,9 @@ export const TOOLS_SETTINGS = [
   toolsAskPending,
   toolsAskSkipped,
   toolsAskTimedOut,
+  toolsPluginNamed,
+  toolsPluginParallel,
+  toolsPluginDetails,
 ] as const;
 
 export interface ToolsConfig {
@@ -258,6 +281,9 @@ export interface ToolsConfig {
   readonly askPending: string;
   readonly askSkipped: string;
   readonly askTimedOut: string;
+  readonly pluginNamed: boolean;
+  readonly pluginParallel: string;
+  readonly pluginDetails: string;
 }
 
 export function toolsConfig(get: <T>(definition: SettingDefinition<T>) => T): ToolsConfig {
@@ -286,5 +312,8 @@ export function toolsConfig(get: <T>(definition: SettingDefinition<T>) => T): To
     askPending: get(toolsAskPending),
     askSkipped: get(toolsAskSkipped),
     askTimedOut: get(toolsAskTimedOut),
+    pluginNamed: get(toolsPluginNamed),
+    pluginParallel: get(toolsPluginParallel),
+    pluginDetails: get(toolsPluginDetails),
   };
 }

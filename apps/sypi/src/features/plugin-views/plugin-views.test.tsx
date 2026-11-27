@@ -225,18 +225,35 @@ describe("package commands", () => {
   });
 });
 
+const textView = (text: string) => {
+  const fake = fakeViews();
+  fake.set({
+    deliveries: [
+      delivery({ root: { kind: "text", nodeId: "status", text }, packageId: "subagents" }),
+    ],
+  });
+  return fake;
+};
+
 describe("a package's text", () => {
   it("shows JSON the package wrote inside it as words, in the host's frame", async () => {
-    const fake = fakeViews();
-    const root: PublicClientNode = {
-      kind: "text",
-      nodeId: "status",
-      text: 'Scout: completed; Effective limits: {"providerRequests":2,"active":2}.',
-    };
-    fake.set({ deliveries: [delivery({ root, packageId: "subagents" })] });
-    const frame = (await mount(fake)).view.frame();
-    expect(frame).toContain("Effective limits: provider requests 2, active 2.");
+    const frame = (
+      await mount(textView('Scout: done; budget {"providerRequests":2,"active":2}.'))
+    ).view.frame();
+    expect(frame).toContain("budget provider requests 2, active 2.");
     expect(frame).not.toContain('{"providerRequests"');
     expect(frame).toContain("subagents · plugin");
+  });
+
+  it("keeps a package's limits and guidance behind a details button", async () => {
+    const m = await mount(
+      textView(
+        'Scout: completed; Effective limits: {"providerRequests":2,"active":2}. One level; parent joins; Stop cascades; no automatic resume.',
+      ),
+    );
+    expect(m.view.frame()).toContain("Scout: completed");
+    expect(m.view.frame()).not.toContain("Effective limits");
+    await press(m, /Details/u);
+    expect(m.view.frame()).toContain("Effective limits: provider requests 2, active 2.");
   });
 });

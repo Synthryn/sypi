@@ -1,8 +1,12 @@
 import { createContext, useContext, type ReactElement, type ReactNode } from "react";
+import type { DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 
 /** Gives a page's key field the focus back, so keys keep working after a click on a button. */
 export const Refocus = createContext<() => void>(() => undefined);
+
+/** Scrolls a scrolling page so a button that just took the focus (Tab) is on screen. */
+export const Reveal = createContext<(target: DirectHandle) => void>(() => undefined);
 
 export type ButtonKind = "primary" | "secondary" | "ghost" | "danger";
 
@@ -32,9 +36,11 @@ export function Button({
 }): ReactElement {
   const { theme } = useEnvironment();
   const refocus = useContext(Refocus);
+  const reveal = useContext(Reveal);
   return (
     <button
       className={buttonClass(kind, theme.radius.control, disabled)}
+      onFocus={(event) => reveal(event.target)}
       onClick={() => {
         if (disabled) return;
         onClick();

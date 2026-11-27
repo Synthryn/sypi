@@ -11,6 +11,7 @@ import { OriginalButton } from "../originals/card-button.tsx";
 import { Body } from "./body.tsx";
 import { waitSummary } from "./call-model.ts";
 import { filePathOf, kindOf, parseCall, summarize } from "./model.ts";
+import { packageName, pluginText, pluginTitle } from "./plugin-text.ts";
 
 /** Kinds whose one-line summary is a command, path or pattern: drawn in the code face. */
 const CODE_KINDS: ReadonlySet<ToolKind> = new Set([
@@ -78,6 +79,9 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           ? { glyph: theme.icons.warning, color: "text-warning" }
           : { glyph: theme.icons.danger, color: "text-danger" };
   const { gap, padCard } = theme.spacing[config.density];
+  const named = pluginTitle(parsed.text);
+  const pluginSummary = (t.pluginNamed ? pluginText(named.rest, t) : pluginText(parsed.text, t))
+    .text;
   const editorLabel = config.panes.openInEditorLabel;
   const editable =
     file !== "" && editorLabel !== "" && actions.get("panes.nvim.open") !== undefined;
@@ -92,13 +96,21 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           {t.icons[kind] === "" ? theme.icons.tool : t.icons[kind]}
         </span>
         <span className={`${theme.typography.strong} text-ink`}>
-          {t.titles[kind] === "" ? call.name : t.titles[kind]}
+          {kind === "plugin" && t.pluginNamed && named.pkg !== ""
+            ? packageName(named.pkg)
+            : t.titles[kind] === ""
+              ? call.name
+              : t.titles[kind]}
         </span>
         <span
           className={`flex-1 min-w-0 truncate text-subtle ${CODE_KINDS.has(kind) ? theme.typography.mono : ""}`}
         >
           {maskForDisplay(
-            kind === "wait" ? waitSummary(call.output, t) : summarize(kind, parsed),
+            kind === "wait"
+              ? waitSummary(call.output, t)
+              : kind === "plugin"
+                ? pluginSummary
+                : summarize(kind, parsed),
             config,
           )}
         </span>

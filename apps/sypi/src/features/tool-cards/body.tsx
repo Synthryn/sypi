@@ -5,7 +5,7 @@ import { maskForDisplay } from "../../redaction.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
-import { summarizeJson } from "../../text/summary.ts";
+import { PluginBody } from "./plugin-body.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { pictureOf } from "../images/results.tsx";
 import { AskBody, JobLink, WaitBody } from "./call-results.tsx";
@@ -243,9 +243,7 @@ export function Body(props: BodyProps): ReactElement | null {
       );
     }
     case "plugin":
-      return (
-        resultOf(output) ?? <span className="text-ink break-words">{summarizeJson(output)}</span>
-      );
+      return resultOf(output) ?? <PluginBody output={output} />;
     case "wait":
       return <WaitBody sessionId={sessionId} output={output} />;
     case "ask":

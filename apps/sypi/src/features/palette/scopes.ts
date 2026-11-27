@@ -33,10 +33,16 @@ export function parseQuery(
       };
 }
 
+const MID_WORD = 500;
+
 /** Lower is better; `undefined` when `needle` is neither inside `haystack` nor spread over it in order. */
 function score(haystack: string, needle: string): number | undefined {
+  const starts = [...haystack.matchAll(/(?<![\p{L}\p{N}])[\p{L}\p{N}]/gu)].map((m) => m.index);
+  const word = starts.find((start) => haystack.startsWith(needle, start));
+  // A word that begins with the text beats the text inside a word, which beats a spread match.
+  if (word !== undefined) return word;
   const at = haystack.indexOf(needle);
-  if (at >= 0) return at;
+  if (at >= 0) return MID_WORD + at;
   let found = 0;
   for (const letter of haystack) {
     if (letter === needle[found]) found++;

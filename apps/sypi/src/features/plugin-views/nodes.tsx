@@ -1,17 +1,19 @@
 import { Fragment, type ReactElement, type ReactNode } from "react";
 import type {
+  PublicActionValue,
   PublicClientNode,
   PublicView,
 } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import { useStore } from "../../state/store.ts";
-import { summarizeJson } from "../../text/summary.ts";
+import { PluginBody, PluginDetails } from "../tool-cards/plugin-body.tsx";
+import { pluginText } from "../tool-cards/plugin-text.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../extensions/kit.tsx";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import { ChoiceControl, InputControl, ViewButton, type ButtonTone } from "./controls.tsx";
 import { Chip, Grid, Line } from "./grid.tsx";
 import type { PluginViewsModel } from "./model.ts";
-import { isDestructive, tableOf } from "./text.ts";
+import { isDestructive, newestPerView, tableOf } from "./text.ts";
 
 /** `control` draws one live control; `tone` is the look the host chose for a button. */
 export type DrawControl = (node: PublicClientNode, tone: ButtonTone) => ReactNode;
@@ -33,20 +35,26 @@ export function Nodes({
 }): ReactElement {
   switch (node.kind) {
     case "text":
-      return (
-        <div className="flex flex-col">
-          {summarizeJson(node.text)
-            .split("\n")
-            .map((line, at) => (
-              <Line key={at} text={line} />
-            ))}
-        </div>
-      );
+      return <TextNode text={node.text} />;
     case "group":
       return <Group node={node} control={control} depth={depth} />;
     default:
       return <>{control?.(node, "secondary") ?? <Inert node={node} />}</>;
   }
+}
+
+/** A package's text, a line at a time, in plain words with its bookkeeping behind a button. */
+function TextNode({ text }: { readonly text: string }): ReactElement {
+  const { config } = useEnvironment();
+  const words = pluginText(text, config.tools);
+  return (
+    <div className="flex flex-col">
+      {words.text.split("\n").map((line, at) => (
+        <Line key={at} text={line} />
+      ))}
+      <PluginDetails details={words.details} />
+    </div>
+  );
 }
 
 function Inert({ node }: { readonly node: PublicClientNode }): ReactElement {
@@ -150,7 +158,7 @@ export function PortableView({
   readonly model: PluginViewsModel;
   readonly delivery: ViewDelivery;
 }): ReactElement {
-  const { config, theme } = useEnvironment();
+  const { config, theme, actions } = useEnvironment();
   const labels = config.pluginViews;
   const state = useStore(model.state, (s) => s);
   const { deliveryId, binding } = delivery;
@@ -160,6 +168,11 @@ export function PortableView({
     const handle = binding?.actions.find((action) => action.nodeId === nodeId)?.handle;
     return !handle || state.used.includes(handle.actionId);
   };
+  /** Sends the value, then hands the keyboard back so typing continues in the composer. */
+  const send = (nodeId: string, value: PublicActionValue): void => {
+    void model.dispatch(deliveryId, nodeId, value);
+    if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
+  };
   const control: DrawControl = (node, tone) => {
     switch (node.kind) {
       case "button":
@@ -168,7 +181,7 @@ export function PortableView({
             label={node.label}
             tone={tone}
             disabled={isUsed(node.nodeId)}
-            onClick={() => void model.dispatch(deliveryId, node.nodeId, { kind: "press" })}
+            onClick={() => send(node.nodeId, { kind: "press" })}
           />
         );
       case "choice":
@@ -179,9 +192,7 @@ export function PortableView({
             selectedId={node.selectedId}
             mark={labels.selectedMark}
             disabled={isUsed(node.nodeId)}
-            onPick={(optionId) =>
-              void model.dispatch(deliveryId, node.nodeId, { kind: "choice", optionId })
-            }
+            onPick={(optionId) => send(node.nodeId, { kind: "choice", optionId })}
           />
         );
       case "input": {
@@ -193,7 +204,7 @@ export function PortableView({
             apply={fill(labels.applyLabel, { label: node.label })}
             disabled={isUsed(node.nodeId)}
             onChange={(next) => model.setField(deliveryId, node.nodeId, next)}
-            onApply={() => void model.dispatch(deliveryId, node.nodeId, { kind: "input", text })}
+            onApply={() => send(node.nodeId, { kind: "input", text })}
           />
         );
       }
@@ -211,9 +222,7 @@ export function PortableView({
         <span className={`${theme.typography.chrome} text-subtle`}>{labels.frameStart}</span>
       </div>
       {shown.kind === "notification" ? (
-        <span className="text-ink break-words">
-          {`${shown.severity}: ${summarizeJson(shown.text)}`}
-        </span>
+        <PluginBody output={shown.text} prefix={`${shown.severity}: `} />
       ) : (
         <>
           <Table view={shown.view} />
@@ -229,13 +238,26 @@ export function PortableView({
 
 /** Every view and notice the installed packages publish for the session. */
 export function ViewsSurface({ model }: { readonly model: PluginViewsModel }): ReactElement | null {
-  const { config } = useEnvironment();
+  const { config, theme } = useEnvironment();
   const deliveries = useStore(model.state, (s) => s.deliveries);
   if (!config.pluginViews.show || deliveries.length === 0) return null;
   return (
     <div className="flex flex-col shrink-0 overflow-y-auto">
-      {deliveries.map((delivery) => (
-        <PortableView key={delivery.deliveryId} model={model} delivery={delivery} />
+      {newestPerView(deliveries).map(({ delivery, earlier }) => (
+        <Fragment key={delivery.deliveryId}>
+          {earlier > 0 && (
+            <span className={`px-2 text-subtle ${theme.typography.chrome}`}>
+              {fill(config.pluginViews.earlierLabel, {
+                n: String(earlier),
+                package:
+                  delivery.delivery.kind === "notification"
+                    ? delivery.delivery.key.packageId
+                    : delivery.delivery.view.scope.pluginId,
+              })}
+            </span>
+          )}
+          <PortableView model={model} delivery={delivery} />
+        </Fragment>
       ))}
     </div>
   );

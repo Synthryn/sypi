@@ -62,6 +62,11 @@ const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
     "Chip on a result card whose package cut the content short.",
   ],
   emptyResult: ["Empty result text", "No details", "Shown for a result with nothing to list."],
+  earlierLabel: [
+    "Earlier panels line",
+    "{n} earlier from {package}",
+    "One line standing for a package's older panels, which only its newest panel replaces; {n} is how many.",
+  ],
   commandHint: [
     "Command description",
     "{description}",
