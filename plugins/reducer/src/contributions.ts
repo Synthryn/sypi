@@ -46,6 +46,6 @@ export const declarations: readonly ContributionDescriptor[] = [
       required: ["status", "storedJsonRangeChunks"],
       additionalProperties: false,
     },
-    consent: { family: "plugin", capability: "tool.invoke" },
+    consent: { family: "plugin", capability: "tool.invoke", readOnly: true },
   },
 ];

@@ -18,6 +18,8 @@ const object = (
 const id = { type: "string" as const, minLength: 1, maxLength: 256 };
 const outputSchema = object({ result: { type: "string" } }, ["result"]);
 const query = { type: "string" as const, minLength: 1, maxLength: 1024 };
+/** Memory tools that only look things up. */
+const READ_ONLY: ReadonlySet<string> = new Set(["read", "search", "recall"]);
 export const tools = [
   {
     name: "write",
@@ -79,7 +81,12 @@ export const tools = [
   outputSchemaRevision: "memory.result.v1",
   inputSchema,
   outputSchema,
-  consent: { family: "plugin" as const, capability: "tool.invoke" as const },
+  consent: {
+    family: "plugin" as const,
+    capability: "tool.invoke" as const,
+    // Lookups change nothing, so plan mode lets them run.
+    ...(READ_ONLY.has(name) ? { readOnly: true as const } : {}),
+  },
 }));
 const commandDescriptions: Readonly<Record<string, string>> = {
   list: "List profile memories and provenance",
