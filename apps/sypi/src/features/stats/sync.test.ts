@@ -1,0 +1,119 @@
+import { describe, expect, it } from "vitest";
+import { aggregate } from "./aggregate.ts";
+import { dayKey, UNDATED } from "./ledger.ts";
+import { FakeSource, callOf, newBook, session } from "./harness.ts";
+import { rowOf, syncActive, syncAll } from "./sync.ts";
+
+const NOON = Date.UTC(2026, 10, 20, 12);
+const options = { model: null, utc: true } as const;
+
+describe("receipt reduction", () => {
+  it("counts cache reads inside the input of APIs that bill them apart", () => {
+    const row = rowOf(
+      callOf("messages", {
+        inputTokens: 100,
+        outputTokens: 40,
+        cacheReadInputTokens: 300,
+        cacheCreationInputTokens: 50,
+      }),
+      "m",
+    );
+    expect(row).toMatchObject({ input: 450, output: 40, cached: 300, model: "m" });
+  });
+
+  it("leaves cached input inside the input of APIs that already include it", () => {
+    const row = rowOf(
+      callOf("responses", { inputTokens: 1000, outputTokens: 10, cachedInputTokens: 250 }, 0.5),
+      null,
+    );
+    expect(row).toMatchObject({ input: 1000, output: 10, cached: 250, cost: 0.5 });
+  });
+
+  it("names a reviewer call by the model it captured", () => {
+    const reviewed = {
+      ...callOf("chat-completions", { promptTokens: 5 }),
+      reviewer: { model: "rev", provider: "p" },
+    };
+    expect(rowOf(reviewed, "main").model).toBe("rev");
+  });
+});
+
+describe("reading history", () => {
+  it("reads each request once and keeps older history for the next pass", async () => {
+    const source = new FakeSource();
+    const a = session("a", "9");
+    for (const n of [1, 2, 3, 4, 5])
+      source.add(a, n, [callOf("responses", { inputTokens: n * 10 })]);
+    const book = newBook();
+    const first = await syncAll({ ...options, source, book, budget: 2, stamp: null });
+    expect(first).toMatchObject({ read: 2, more: true });
+    expect(source.reads).toEqual(["a-5", "a-4"]);
+    const second = await syncAll({ ...options, source, book, budget: 10, stamp: null });
+    expect(second).toMatchObject({ read: 3, more: false });
+    expect(source.reads.toSorted()).toEqual(["a-1", "a-2", "a-3", "a-4", "a-5"]);
+    const total = aggregate(book.ledger, { now: NOON, days: 7, utc: true });
+    expect(total.input).toBe(0);
+    expect(book.ledger.days[UNDATED]?.models["responses\0"]).toMatchObject({
+      requests: 5,
+      input: 150,
+    });
+    const third = await syncAll({ ...options, source, book, budget: 10, stamp: null });
+    expect(third.read).toBe(0);
+  });
+
+  it("dates only the requests that appear after a session was read", async () => {
+    const source = new FakeSource();
+    const a = session("a", "9");
+    source.activeId = "a";
+    source.add(a, 1, [callOf("responses", { inputTokens: 10 })]);
+    source.add(a, 2, [callOf("responses", { inputTokens: 20 })]);
+    const book = newBook();
+    await syncActive({ ...options, source, book, budget: 10, stamp: null });
+    source.add(a, 3, [callOf("responses", { inputTokens: 30 })]);
+    source.add(a, 4, [callOf("responses", { inputTokens: 40 })]);
+    source.add(a, 5, [], "pending");
+    const result = await syncActive({ ...options, source, book, budget: 0, stamp: NOON });
+    // New requests are read whatever the budget; the pending one waits until it ends.
+    expect(result.read).toBe(2);
+    const today = book.ledger.days[dayKey(NOON, true)];
+    expect(Object.values(today?.models ?? {})[0]).toMatchObject({ requests: 2, input: 70 });
+    expect(book.ledger.days[UNDATED]?.models["responses\0"]).toMatchObject({ input: 30 });
+    source.requestsOf
+      .get("a")
+      ?.splice(0, 1, { submissionId: "a-5", sequence: "5", state: "completed" });
+    source.receipts.set("a-5", [callOf("responses", { inputTokens: 5 })]);
+    await syncActive({ ...options, source, book, budget: 0, stamp: NOON });
+    expect(Object.values(book.ledger.days[dayKey(NOON, true)]?.models ?? {})[0]?.input).toBe(75);
+  });
+
+  it("skips a finished session whose latest request is already counted", async () => {
+    const source = new FakeSource();
+    const a = session("a", "2");
+    source.add(a, 1, [callOf("responses", { inputTokens: 1 })]);
+    source.add(a, 2, [callOf("responses", { inputTokens: 1 })]);
+    const book = newBook();
+    await syncAll({ ...options, source, book, budget: 10, stamp: null });
+    source.reads.length = 0;
+    const pages: string[] = [];
+    const watched = Object.create(source) as FakeSource;
+    watched.requests = (owner, cursor) => {
+      pages.push(owner.id);
+      return source.requests(owner, cursor);
+    };
+    await syncAll({ ...options, source: watched, book, budget: 10, stamp: null });
+    expect(pages).toEqual([]);
+  });
+
+  it("reports a session that cannot be read and still reads the others", async () => {
+    const source = new FakeSource();
+    source.add(session("bad", "5"), 5, [callOf("responses", { inputTokens: 1 })]);
+    source.add(session("good", "4"), 4, [callOf("responses", { inputTokens: 7 })]);
+    const original = source.receipt.bind(source);
+    source.receipt = (owner, id) =>
+      owner.id === "bad" ? Promise.reject(new Error("identity mismatch")) : original(owner, id);
+    const book = newBook();
+    const result = await syncAll({ ...options, source, book, budget: 10, stamp: null });
+    expect(result.failure).toBe("identity mismatch");
+    expect(book.ledger.days[UNDATED]?.models["responses\0"]?.input).toBe(7);
+  });
+});

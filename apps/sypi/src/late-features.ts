@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import type { Settings } from "./config/settings.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { destinationsFeature } from "./features/destinations/index.tsx";
@@ -22,6 +23,8 @@ import { profilesFeature } from "./features/profiles/index.tsx";
 import { settingsFeature } from "./features/settings/index.tsx";
 import { skillsFeature } from "./features/skills/index.tsx";
 import { skillRoots } from "./features/composer/shell.ts";
+import { fileStorage } from "./features/stats/file-storage.ts";
+import { statsFeature } from "./features/stats/index.tsx";
 import { usageFeature } from "./features/usage/index.tsx";
 import type { RuntimeSession } from "./runtime/connect.ts";
 import type { RuntimeControl } from "./runtime/control.ts";
@@ -89,6 +92,7 @@ export function lateFeatures(deps: {
     libraryFeature({ control }),
     forkFeature({ control }),
     usageFeature({ control }),
+    statsFeature({ control, storage: fileStorage(join(home, "stats-ledger.json")) }),
     originalsFeature({ control }),
     instructionsFeature({ control }),
   ];

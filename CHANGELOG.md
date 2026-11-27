@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### `/stats`: tokens, cost, models, tools and activity by day
+
+- `/stats` opens a page with a bar chart of tokens, cost, sessions or messages per day, over the last 7, 30 or 90 days
+  (`1`/`2`/`3`, `m` switches the chart), the cache hit share, a by-model-and-provider table and the top tools by
+  calls and failures. Totals live in a ledger of daily figures (`stats-ledger.json` in the SyPi home) that
+  is updated incrementally: opening the page reads at most `stats.readBudget` older saved requests (`r` reads
+  more) and repainting reads none. The runtime stores no clock time for a request, so a request is dated when
+  the client sees its run finish; history nobody watched is counted as undated and left off the chart.
+  Currency, symbol, rate, decimals, token format, ranges, chart style and day boundary are settings.
+
 ### Packages declare what the host gives them
 
 - A manifest's `hostValues` names, from a closed list (`userThemesDirectory`, `sshAgentSocket`,

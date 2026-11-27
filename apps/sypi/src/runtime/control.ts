@@ -4,6 +4,7 @@ import type { JobOutputResult } from "./job-control.ts";
 import type { OriginalsControl } from "./originals.ts";
 import type { PluginFailure } from "./plugin-outcomes.ts";
 import type { SavedRequestsControl } from "./saved-requests.ts";
+import type { StatsSource } from "./stats-source.ts";
 
 /** What the client can ask of the runtime, as the actions and the run-control feature see it. */
 export type ControlResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
@@ -111,6 +112,8 @@ export interface RuntimeControl {
   usage?: (() => Promise<SessionUsage | undefined>) | undefined;
   /** The saved requests of the active session and their provider receipts. */
   savedRequests?: SavedRequestsControl | undefined;
+  /** Saved requests of every session, for the stats page; absent when the runtime cannot page them. */
+  stats?: StatsSource | undefined;
   /** Stored originals of tool outputs. */
   originals?: OriginalsControl | undefined;
   /** The instructions the next admission would compose. */

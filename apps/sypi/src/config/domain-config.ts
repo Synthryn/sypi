@@ -12,6 +12,7 @@ import { libraryConfig, type LibraryConfig } from "./domains/library.ts";
 import { switchingConfig, type SwitchingConfig } from "./domains/switching.ts";
 import { promptsConfig, type PromptsConfig } from "./domains/prompts.ts";
 import { usageConfig, type UsageConfig } from "./domains/usage.ts";
+import { statsConfig, type StatsConfig } from "./domains/stats.ts";
 import { failureConfig, type FailureConfig } from "./domains/failures.ts";
 import { profileEditorConfig, type ProfileEditorConfig } from "./domains/profile-editor.ts";
 import { grantsConfig, type GrantsConfig } from "./domains/grants.ts";
@@ -105,6 +106,7 @@ export interface DomainConfig {
   readonly switching: SwitchingConfig;
   readonly prompts: PromptsConfig;
   readonly usage: UsageConfig;
+  readonly stats: StatsConfig;
   readonly failures: FailureConfig;
   readonly profileEditor: ProfileEditorConfig;
   readonly grants: GrantsConfig;
@@ -169,6 +171,7 @@ export function domainConfigFrom(
     library: libraryConfig(get),
     switching: switchingConfig(get),
     usage: usageConfig(get),
+    stats: statsConfig(get),
     failures: failureConfig(get),
     profileEditor: profileEditorConfig(get),
     grants: grantsConfig(get),

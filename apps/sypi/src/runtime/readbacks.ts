@@ -4,6 +4,7 @@ import { instructionPreviewControl } from "./instructions.ts";
 import { originalsControl } from "./originals.ts";
 import { savedRequestsControl } from "./saved-requests.ts";
 import { usageControl } from "./catalog.ts";
+import { statsSource } from "./stats-source.ts";
 import { historyControl } from "./history.ts";
 import type { RuntimeControl } from "./control.ts";
 
@@ -13,7 +14,7 @@ export function readbackControls(
   snapshot: () => RuntimeClientSnapshot | undefined,
 ): Pick<
   RuntimeControl,
-  "history" | "usage" | "savedRequests" | "originals" | "instructionPreview"
+  "history" | "usage" | "savedRequests" | "stats" | "originals" | "instructionPreview"
 > {
   return {
     history: historyControl(peer, snapshot),
@@ -23,6 +24,16 @@ export function readbackControls(
       return current === undefined
         ? undefined
         : { profileId: current.profile.id, identity: current.projection.identity };
+    }),
+    stats: statsSource(peer, () => {
+      const current = snapshot();
+      return current === undefined
+        ? undefined
+        : {
+            id: current.profile.id,
+            identity: current.projection.identity,
+            sequence: "0",
+          };
     }),
     originals: originalsControl(peer),
     instructionPreview: instructionPreviewControl(peer, () => snapshot()?.profile.id),
