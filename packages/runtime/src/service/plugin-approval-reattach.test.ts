@@ -163,3 +163,99 @@ it("a client that attaches while a package tool waits for approval is asked it a
     true,
   );
 }, 60000);
+
+it("a runtime whose last client leaves a package tool waiting for approval exits on its idle timeout", async () => {
+  await managedFixture(
+    async ({ artifactPath, sha256, workspace, stateDirectory }) => {
+      const appState = join(stateDirectory, "reattach-runtime");
+      mkdirSync(appState, { mode: 0o700 });
+      const store = openPrivateProfileStore({
+        stateDirectory: appState,
+        workspaceDirectory: workspace,
+      });
+      expect(
+        store.create(
+          {
+            id: "profile",
+            displayName: "profile",
+            revision: "saved",
+            sections: {
+              authReferences: {
+                local: { credentialReference: "credential", modelReference: "model" },
+              },
+              pluginConfiguration: {
+                local: {
+                  hostPackages: [{ origin: "fixture", packageId: "managed", enabled: true }],
+                  hostSelections: {
+                    loop: { kind: "core" },
+                    tools: [{ origin: "fixture", packageId: "managed", contributionId: "inspect" }],
+                  },
+                },
+              },
+            },
+          },
+          [],
+        ),
+      ).toEqual([]);
+      workspaceProfileSelection(appState, workspace).remember("profile");
+      const app = await startPrivateRuntimeApplication({
+        stateDirectory: appState,
+        workspaceDirectory: workspace,
+        provider: {
+          kind: "messages",
+          label: "Offline",
+          credentialReference: "credential",
+          modelReference: "model",
+          selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+          maxOutputTokens: 32,
+          fetcher: toolCallingModel("Inspect"),
+        },
+        idleTimeoutMs: 100,
+      });
+      const connect = (clientInstanceId: string) =>
+        connectPrivateLocalService({
+          socketPath: app.socketPath,
+          credentialPath: app.credentialPaths.user,
+          clientInstanceId,
+        });
+      const first = await connect("first");
+      try {
+        const firstPeer = createRemoteProfilePeer(first);
+        if (!firstPeer.reviewPlugin || !firstPeer.approvePlugin)
+          throw new Error("plugin management unavailable");
+        await firstPeer.openWorkspace();
+        await firstPeer.approvePlugin(
+          (await firstPeer.reviewPlugin(artifactPath, sha256)).reviewId,
+        );
+        const waiting = new Promise<PluginApproval>((resolve) => {
+          firstPeer.onPluginApproval(resolve);
+        });
+        const opened = await firstPeer.openWorkspace();
+        await first.sendFrame(
+          encodeRpcRequest("client.session.submit", "submit", {
+            sequenceId: "inspect",
+            selectionRevision: opened.runtime.selectionRevision,
+            payload: { text: "Use the inspect tool" },
+          }),
+        );
+        await waiting;
+        const idle = app.waitForIdle().then(() => "idle" as const);
+        await first.close();
+        const outcome = await Promise.race([
+          idle,
+          new Promise<"alive">((resolve) => setTimeout(() => resolve("alive"), 5000)),
+        ]);
+        // The package host is running and its call waits for a person who left.
+        expect(outcome).toBe("idle");
+        await app.stopActiveWork();
+      } finally {
+        await first.close();
+        await app.close();
+      }
+    },
+    false,
+    false,
+    true,
+    true,
+  );
+}, 60000);

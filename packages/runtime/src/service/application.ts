@@ -635,6 +635,25 @@ interface SessionContext {
   projection: EventProjection;
 }
 
+/** A map that reports every change, so idle shutdown re-judges when approvals come and go. */
+class ChangeNotifyingMap<K, V> extends Map<K, V> {
+  readonly #changed: () => void;
+  constructor(changed: () => void) {
+    super();
+    this.#changed = changed;
+  }
+  override set(key: K, value: V): this {
+    super.set(key, value);
+    this.#changed();
+    return this;
+  }
+  override delete(key: K): boolean {
+    const removed = super.delete(key);
+    this.#changed();
+    return removed;
+  }
+}
+
 interface PendingApproval {
   readonly request: RuntimeApprovalRequest;
   readonly replacementDigest: string;
@@ -2569,6 +2588,8 @@ export async function startPrivateRuntimeApplication(
     };
   }
   const activeDispatches = new Set<Promise<void>>();
+  /** The queue-head runs inside `activeDispatches`: one per admitted turn. */
+  const turnDispatches = new Set<Promise<void>>();
   const activeTurns = new Map<string, ActiveTurn>();
   const sideAsks = new Map<string, AbortController>();
   const sessions = new Map<string, SessionContext>();
@@ -3445,7 +3466,7 @@ export async function startPrivateRuntimeApplication(
   }
   const queueFollowers = new Set<string>();
   const committedApprovals = new Map<string, JournalApprovalReceipt>();
-  const approvalRecords = new Map<
+  const approvalRecords = new ChangeNotifyingMap<
     string,
     {
       readonly scope: JournalScope;
@@ -3455,7 +3476,7 @@ export async function startPrivateRuntimeApplication(
       readonly settle: (decision: JournalApprovalReceipt["decision"]) => void;
       receipt?: JournalApprovalReceipt;
     }
-  >();
+  >(() => updateIdle());
   const queueReplay: { cursor: string; frame: Uint8Array }[] = [];
   function serializeQueue<T>(operation: () => Promise<T>): Promise<T> {
     const result = arbitration.then(async () => {
@@ -3688,10 +3709,12 @@ export async function startPrivateRuntimeApplication(
           delete head.lease;
           pluginOwners.delete(JSON.stringify(head.receipt.scope));
           activeDispatches.delete(work);
+          turnDispatches.delete(work);
           promoteQueue();
           updateIdle();
         });
       activeDispatches.add(work);
+      turnDispatches.add(work);
     }).catch(() => {
       if (attempted) pauseSession(attempted.receipt.scope.identity, "blocked");
       else pauseAllSessions();
@@ -3783,6 +3806,7 @@ export async function startPrivateRuntimeApplication(
       const settle = (approved: boolean) => {
         context.signal.removeEventListener("abort", abort);
         pendingPluginApprovals.delete(target.approvalId);
+        updateIdle();
         notify(fanout, "runtime.plugin.approval.resolved", {
           approval: {
             approvalId: target.approvalId,
@@ -3796,6 +3820,7 @@ export async function startPrivateRuntimeApplication(
       const abort = () => settle(false);
       context.signal.addEventListener("abort", abort, { once: true });
       pendingPluginApprovals.set(target.approvalId, { target: structuredClone(target), settle });
+      updateIdle();
       notify(fanout, "runtime.plugin.approval.pending", target.target);
     });
   }
@@ -4582,31 +4607,47 @@ export async function startPrivateRuntimeApplication(
   let idleWait: { timeoutMs: number; resolve(): void } | undefined;
   /** Set by a user's retire request: the runtime exits as soon as nothing is attached or running. */
   let retiring = false;
-  function updateIdle() {
-    clearTimeout(idleTimer);
-    idleTimer = undefined;
+  /** A run that waits for an answer nobody attached can give does not keep the runtime alive. */
+  const waitingForUser = (turn: ActiveTurn): boolean =>
+    [...approvalRecords.values()].some(
+      (record) => record.receipt === undefined && sameExecution(record.execution, turn.execution),
+    ) ||
+    [...pendingPluginApprovals.values()].some(
+      (pending) => pending.target.execution.runId === turn.execution.runId,
+    );
+  function idleEligible(): boolean {
     if (
       closing ||
       !idleWait ||
       attachedClients.size > 0 ||
-      activeDispatches.size > 0 ||
       mcpConnectionRequests.size > 0 ||
-      activeTurns.size > 0
+      // Turn dispatches are judged by their turns below; every other dispatch is live work.
+      activeDispatches.size > turnDispatches.size ||
+      turnDispatches.size > activeTurns.size
     )
-      return;
+      return false;
+    for (const turn of activeTurns.values()) if (!waitingForUser(turn)) return false;
     for (const entry of queue.values())
       if (
         entry.receipt.state === "queued" &&
         !queuePauses.has(pauseKey(entry.receipt.scope.identity))
       )
-        return;
+        return false;
+    return true;
+  }
+  function updateIdle() {
+    clearTimeout(idleTimer);
+    idleTimer = undefined;
+    if (!idleEligible()) return;
     idleTimer = setTimeout(
       () => {
         idleTimer = undefined;
+        // An approval may have been answered after the timer was armed.
+        if (!idleEligible()) return;
         idleWait?.resolve();
         idleWait = undefined;
       },
-      retiring ? 0 : idleWait.timeoutMs,
+      retiring ? 0 : (idleWait?.timeoutMs ?? 0),
     );
   }
   let detachTimer: ReturnType<typeof setTimeout> | undefined;

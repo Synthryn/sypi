@@ -404,11 +404,10 @@ export async function runPrivateHeadlessRuntime(
     );
     // A terminal can disappear without sending a quit request.
     await Promise.race([stopped, runtime.waitForIdle()]);
-    if (signalled) {
-      // Unanswered approvals and running work are cancelled durably, never replayed.
-      setTimeout(() => process.exit(1), SHUTDOWN_GRACE_MS).unref();
-      await runtime.stopActiveWork();
-    }
+    // Unanswered approvals and running work are cancelled durably, never replayed. An idle
+    // runtime holds only runs waiting for an answer nobody is attached to give.
+    if (signalled) setTimeout(() => process.exit(1), SHUTDOWN_GRACE_MS).unref();
+    await runtime.stopActiveWork();
     process.stdout.write("Waiting for admitted work to settle before shutdown.\n");
     await runtime.waitForActiveDispatches();
   } finally {

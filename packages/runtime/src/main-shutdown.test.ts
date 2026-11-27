@@ -9,6 +9,10 @@ import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
 } from "../../client/src/local-connection.ts";
+import {
+  createRemoteProfilePeer,
+  privateRuntimeCommandApproval,
+} from "../../client/src/remote-profile-peer.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../protocol/src/rpc-envelope.ts";
 
 const mainPath = fileURLToPath(new URL("./main.ts", import.meta.url));
@@ -30,7 +34,11 @@ interface Started {
   readonly socketPath: string;
 }
 
-async function start(state: string, workspace: string): Promise<Started> {
+async function start(
+  state: string,
+  workspace: string,
+  extra: readonly string[] = ["--fixture-provider"],
+): Promise<Started> {
   const child = spawn(
     process.execPath,
     [
@@ -42,7 +50,7 @@ async function start(state: string, workspace: string): Promise<Started> {
       workspace,
       "--allow-files",
       "allowed",
-      "--fixture-provider",
+      ...extra,
     ],
     { stdio: "pipe" },
   );
@@ -113,3 +121,115 @@ it("SIGTERM with an unanswered approval stops the runtime and frees its socket",
     rmSync(root, { recursive: true, force: true });
   }
 }, 40_000);
+
+const EXITED = { exit: { code: 0, signal: null }, socketLeft: false };
+const IDLE = ["--idle-timeout-ms", "300"];
+
+/** Resolves with the exit, or null when the runtime is still alive after `ms`. */
+async function exitWithin(started: Started, ms: number) {
+  return await Promise.race([
+    started.closed,
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), ms)),
+  ]);
+}
+
+async function idleRuntime(
+  extra: readonly string[],
+  scenario: (started: Started, opened: Record<string, unknown>) => Promise<void>,
+) {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-idle-exit-"));
+  const state = join(root, "state");
+  const workspace = join(root, "workspace");
+  mkdirSync(state, { mode: 0o700 });
+  mkdirSync(join(workspace, "allowed"), { recursive: true });
+  writeFileSync(join(workspace, "allowed", "notes.txt"), "before\n");
+  const started = await start(state, workspace, [...IDLE, ...extra]);
+  try {
+    await scenario(started, await rpc(started.client, "client.runtime.open", {}));
+    await started.client.close();
+    const exit = await exitWithin(started, 10_000);
+    return { exit, socketLeft: existsSync(started.socketPath) };
+  } finally {
+    started.child.kill("SIGKILL");
+    await started.closed;
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const waitFor = (started: Started, method: string) =>
+  new Promise<void>((resolve) =>
+    started.client.onFrame((frame) => {
+      const envelope = parseRpcEnvelope(frame);
+      if (envelope.kind === "notification" && envelope.method === method) resolve();
+    }),
+  );
+
+const submit = (started: Started, opened: Record<string, unknown>) =>
+  rpc(started.client, "client.session.submit", {
+    sequenceId: "idle-1",
+    payload: { text: "Read and update the selected file." },
+    selectionRevision: opened["selectionRevision"],
+  });
+
+it("a runtime nobody is attached to and nothing is running in exits on its idle timeout", async () => {
+  expect(await idleRuntime(["--fixture-provider"], async () => undefined)).toEqual(EXITED);
+}, 30_000);
+
+it("a runtime whose last client leaves a run waiting for approval exits on its idle timeout", async () => {
+  expect(
+    await idleRuntime(["--fixture-provider"], async (started, opened) => {
+      const pending = waitFor(started, "runtime.approval.pending");
+      await submit(started, opened);
+      await pending;
+    }),
+  ).toEqual(EXITED);
+}, 30_000);
+
+it("a runtime whose last client leaves right after submitting, before any approval, still exits on its idle timeout", async () => {
+  expect(
+    await idleRuntime(["--fixture-provider"], async (started, opened) => {
+      await submit(started, opened);
+    }),
+  ).toEqual(EXITED);
+}, 30_000);
+
+it("a runtime exits on its idle timeout with a background command still running", async () => {
+  const node = realpathSync(process.execPath);
+  expect(
+    await idleRuntime(
+      [
+        "--fixture-provider",
+        "--fixture-provider-scenario",
+        "jobs",
+        "--allow-command",
+        node,
+        "--command-approval",
+        "always-ask",
+      ],
+      async (started, opened) => {
+        const terminal = waitFor(started, "runtime.session.terminal");
+        const peer = createRemoteProfilePeer(started.client);
+        await peer.openWorkspace();
+        started.client.onFrame((frame) => {
+          const envelope = parseRpcEnvelope(frame);
+          if (envelope.kind !== "notification") return;
+          if (envelope.method !== "runtime.command.approval.pending") return;
+          const approval = privateRuntimeCommandApproval(envelope.params);
+          if (!approval) return;
+          void peer.decideCommandApproval(
+            {
+              approvalId: approval.approvalId,
+              callId: approval.callId,
+              execution: approval.execution,
+              binding: approval.bindings.decision,
+            },
+            "allow-once",
+          );
+        });
+        await submit(started, opened);
+        // The reply ends with its watcher still running in the background.
+        await terminal;
+      },
+    ),
+  ).toEqual(EXITED);
+}, 60_000);
