@@ -41,6 +41,10 @@ export interface OriginalState {
   readonly busy: boolean;
   /** First displayed row of `text`. */
   readonly scroll: number;
+  /** Show the stored JSON as it is instead of cards. */
+  readonly raw: boolean;
+  /** Show the runtime's ids and grants among the request rows. */
+  readonly details: boolean;
 }
 
 const CLOSED: OriginalState = {
@@ -56,6 +60,8 @@ const CLOSED: OriginalState = {
   draft: undefined,
   busy: false,
   scroll: 0,
+  raw: false,
+  details: false,
 };
 
 /** The original output page: stored bytes only. Nothing here runs the tool again. */
@@ -74,6 +80,8 @@ export interface Originals {
   cancelRetention(): void;
   saveRetention(): Promise<void>;
   scroll(delta: number, max: number): void;
+  toggleRaw(): void;
+  toggleDetails(): void;
 }
 
 export function createOriginals(deps: {
@@ -224,6 +232,12 @@ export function createOriginals(deps: {
           }),
         () => patch({ message: "failed" }),
       );
+    },
+    toggleRaw() {
+      patch({ raw: !state.get().raw });
+    },
+    toggleDetails() {
+      patch({ details: !state.get().details });
     },
     scroll(delta, max) {
       patch({ scroll: Math.min(Math.max(0, state.get().scroll + delta), Math.max(0, max)) });

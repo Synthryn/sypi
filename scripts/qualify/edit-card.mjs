@@ -22,6 +22,7 @@ const revision = `sha256:${createHash("sha256").update(BEFORE).digest("hex")}`;
 export const scripts = {
   "add a farewell": {
     steps: [
+      { tool: "read", args: { path: "greet.ts" } },
       { tool: "edit", args: { path: "greet.ts", expectedRevision: revision, replacement: AFTER } },
     ],
     final: "Added farewell.",

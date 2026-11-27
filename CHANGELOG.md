@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Original outputs page reads like a page
+
+- "Show original" opens a header (tool, file, status, partial/pinned/retention chips, Pin, Raw), the request as
+  labelled rows with the runtime's ids behind Details, and the result as the transcript's own cards (diff for an
+  edit, command card, structured rows). `r` / the Raw button show the stored JSON, `i` toggles Details
+  (`originals.keyRaw`, `originals.keyDetails`, `originals.valueChars`, plus the new labels).
+- An edit card above the approval panel says it is waiting even when its row reaches the transcript after the
+  approval (a read approved earlier in the same turn); the approval is linked to the call once it appears.
+
 ### Approvals preview the change from the runtime
 
 - A file edit or write approval carries a bounded, masked diff the runtime works out from the file it will change

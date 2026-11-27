@@ -283,10 +283,13 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
             status: "pending",
             ...(event.detail === undefined ? {} : { detail: event.detail }),
           });
-        } else if (event.detail !== undefined) {
+        } else {
           const approval = edit("approvals", event.approvalId);
-          if (approval !== undefined && approval.detail === undefined) {
-            approval.detail = event.detail;
+          if (approval !== undefined && approval.status === "pending") {
+            if (approval.detail === undefined && event.detail !== undefined) {
+              approval.detail = event.detail;
+            }
+            if (event.toolCallId !== undefined) approval.toolCallId = event.toolCallId;
           }
         }
         break;

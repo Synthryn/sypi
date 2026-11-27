@@ -1,5 +1,5 @@
-import type { ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useMemo, useRef, type ReactElement } from "react";
+import { CodeBlock, useRenderContext, type DirectHandle } from "sytui";
 import type { OriginalsConfig } from "../../config/domains/originals.ts";
 import type { CaptureNote } from "../../runtime/originals.ts";
 import { maskForDisplay } from "../../redaction.ts";
@@ -18,6 +18,8 @@ import {
 import { fill } from "../session-commands/model.ts";
 import { Button } from "../ui.tsx";
 import type { OriginalMessage, Originals } from "./model.ts";
+import { storedOf } from "./stored.ts";
+import { StoredHeader, StoredBody } from "./stored-view.tsx";
 
 const captureText = (ui: OriginalsConfig, note: CaptureNote): string =>
   note.limitBytes === undefined
@@ -52,6 +54,8 @@ function messageText(
   return words[message];
 }
 
+const SCROLL_KEYS = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp"]);
+
 /** The stored original of one tool output: its bytes by window, pin and retention days. */
 export function OriginalsView({ page }: { readonly page: Originals }): ReactElement {
   const { config } = useEnvironment();
@@ -61,6 +65,11 @@ export function OriginalsView({ page }: { readonly page: Originals }): ReactElem
   const editing = state.draft !== undefined;
   const width = Math.max(1, columns - 4);
   const window = state.window;
+  const stored = useMemo(
+    () => (window === undefined && !state.split ? storedOf(state.text) : undefined),
+    [window, state.split, state.text],
+  );
+  const scrollBox = useRef<DirectHandle>(null);
   const top = headerRows(
     [
       { text: ui.scope, tone: "text-subtle" },
@@ -69,7 +78,7 @@ export function OriginalsView({ page }: { readonly page: Originals }): ReactElem
       ...(state.capture === undefined
         ? []
         : [{ text: captureText(ui, state.capture), tone: "text-warning" }]),
-      ...(state.retention === undefined
+      ...(state.retention === undefined || stored !== undefined
         ? []
         : [{ text: fill(ui.retention, { days: state.retention.days }), tone: "text-subtle" }]),
     ] satisfies HeaderLine[],
@@ -80,7 +89,7 @@ export function OriginalsView({ page }: { readonly page: Originals }): ReactElem
     ...(window === undefined ? [] : [ui.previous, ui.next]),
   ];
   const buttonRows =
-    labels.length === 0
+    labels.length === 0 || stored !== undefined
       ? 0
       : Math.ceil(
           (labels.reduce((sum, label) => sum + label.length, 0) + 2 * labels.length) / width,
@@ -89,9 +98,24 @@ export function OriginalsView({ page }: { readonly page: Originals }): ReactElem
   const hints = editing ? ui.hintsRetention : ui.hints;
   const hintRows = wrapRows(hints, columns - 2).length;
   const fit = Math.max(1, rows - SHELL_ROWS - titleRows - hintRows - top.length - buttonRows);
-  const lines = wrapRows(maskForDisplay(state.text, config), width);
+  const shownText =
+    stored !== undefined
+      ? JSON.stringify({ operation: stored.operation, result: stored.result }, null, 2)
+      : state.text;
+  const lines = wrapRows(maskForDisplay(shownText, config), width);
   const max = Math.max(0, lines.length - fit);
   const first = Math.min(state.scroll, max);
+  /** A scrolling body moves by rows of what is drawn, which only the box knows. */
+  const scrollBy = (key: string): void => {
+    const box = scrollBox.current;
+    const at = box?.getScroll();
+    const rect = box?.getRect();
+    if (box === null || !at || !rect) return;
+    const screen = Math.max(1, rect.height - 1);
+    const step =
+      key === "ArrowDown" ? 1 : key === "ArrowUp" ? -1 : key === "PageDown" ? screen : -screen;
+    box.scrollTo(Math.max(0, at.offset.row + step), { smooth: false });
+  };
   const onKey = (event: PageKey): boolean => {
     const plain = event.modifiers.length === 0;
     const is = (chord: string): boolean => chord !== "" && matchesChord(event, chord);
@@ -106,6 +130,9 @@ export function OriginalsView({ page }: { readonly page: Originals }): ReactElem
     else if (is(ui.keyNext)) void page.move(1);
     else if (is(ui.keyPin)) void page.togglePin();
     else if (is(ui.keyRetention)) page.startRetention();
+    else if (stored !== undefined && is(ui.keyRaw)) page.toggleRaw();
+    else if (stored !== undefined && is(ui.keyDetails)) page.toggleDetails();
+    else if (stored !== undefined && plain && SCROLL_KEYS.has(event.key)) scrollBy(event.key);
     else if (plain && event.key === "ArrowDown") page.scroll(1, max);
     else if (plain && event.key === "ArrowUp") page.scroll(-1, max);
     else if (plain && event.key === "PageDown") page.scroll(fit, max);
@@ -127,30 +154,43 @@ export function OriginalsView({ page }: { readonly page: Originals }): ReactElem
       close={{ label: ui.close, run: () => page.close() }}
     >
       <HeaderRows rows={top} />
-      <div className="flex flex-row gap-2 px-2">
-        {state.pinned !== undefined && (
-          <Button onClick={() => void page.togglePin()}>
-            {state.pinned ? ui.unpinLabel : ui.pinLabel}
-          </Button>
-        )}
-        {window !== undefined && (
-          <>
-            <Button disabled={window.start === 0} onClick={() => void page.move(-1)}>
-              {ui.previous}
-            </Button>
-            <Button disabled={window.end >= window.total} onClick={() => void page.move(1)}>
-              {ui.next}
-            </Button>
-          </>
-        )}
-      </div>
-      <div className="flex flex-col flex-1 min-h-0">
-        {lines.slice(first, first + fit).map((line, at) => (
-          <span key={`${first + at}`} className="px-2 text-ink">
-            {line}
-          </span>
-        ))}
-      </div>
+      {stored !== undefined && <StoredHeader page={page} stored={stored} />}
+      {stored !== undefined ? (
+        <div ref={scrollBox} className="flex flex-col flex-1 min-h-0 overflow-y-auto px-2">
+          {state.raw ? (
+            <CodeBlock code={maskForDisplay(shownText, config)} language="json" />
+          ) : (
+            <StoredBody page={page} stored={stored} />
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-row gap-2 px-2">
+            {state.pinned !== undefined && (
+              <Button onClick={() => void page.togglePin()}>
+                {state.pinned ? ui.unpinLabel : ui.pinLabel}
+              </Button>
+            )}
+            {window !== undefined && (
+              <>
+                <Button disabled={window.start === 0} onClick={() => void page.move(-1)}>
+                  {ui.previous}
+                </Button>
+                <Button disabled={window.end >= window.total} onClick={() => void page.move(1)}>
+                  {ui.next}
+                </Button>
+              </>
+            )}
+          </div>
+          <div className="flex flex-col flex-1 min-h-0">
+            {lines.slice(first, first + fit).map((line, at) => (
+              <span key={`${first + at}`} className="px-2 text-ink">
+                {line}
+              </span>
+            ))}
+          </div>
+        </>
+      )}
     </PageShell>
   );
 }

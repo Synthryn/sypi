@@ -330,7 +330,11 @@ export function createRuntimeAdapter(
       for (const approvalId of waiting) {
         const known = entities.approvals[approvalId];
         const detail = view.approvalDetails?.[approvalId];
-        if (known !== undefined && (known.detail !== undefined || detail === undefined)) continue;
+        // Its call's row can reach the transcript after the approval does: link it once it shows.
+        const linked = runningTool === undefined || known?.toolCallId === runningTool.id;
+        if (known !== undefined && linked && (known.detail !== undefined || detail === undefined)) {
+          continue;
+        }
         emit({
           type: "approval.requested",
           approvalId,

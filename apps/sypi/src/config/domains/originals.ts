@@ -99,8 +99,26 @@ const ORIGINALS_TEXT = textTable("originals", UI, {
   ],
   next: ["Next byte window", "Next button", "Button for the byte window after this one."],
   close: ["Close originals", "Close button", "Button that closes the view."],
+  rawLabel: ["Raw", "Raw button", "Button that shows the stored JSON as it is."],
+  formattedLabel: [
+    "Formatted",
+    "Formatted button",
+    "Button that shows the stored output as cards.",
+  ],
+  detailsLabel: ["Details", "Details button", "Button that shows the runtime's ids and grants."],
+  hideDetailsLabel: ["Hide details", "Hide details button", "Button that hides them again."],
+  operationLabel: ["Request", "Request heading", "Heading of what the call asked for."],
+  resultLabel: ["Result", "Result heading", "Heading of what the call returned."],
+  partialChip: [
+    "Partial capture",
+    "Partial chip",
+    "Chip shown when the output was not captured in full.",
+  ],
+  pinnedChip: ["Pinned", "Pinned chip", "Chip shown while the original is pinned."],
+  keyRaw: ["r", "Raw key", "Switches between the cards and the raw stored JSON."],
+  keyDetails: ["i", "Details key", "Shows or hides the runtime's ids and grants."],
   hints: [
-    "Left/Right byte window  Up/Down scroll  p pin  d retention  Esc close",
+    "Left/Right byte window  Up/Down scroll  p pin  d retention  r raw  i details  Esc close",
     "Hints",
     "Key hints at the bottom of the view.",
   ],
@@ -130,11 +148,26 @@ const showOnCards = boolSetting({
   ui: { ...UI, label: "Button on cards" },
 });
 
-export const ORIGINALS_SETTINGS = [...Object.values(ORIGINALS_TEXT), windowBytes, showOnCards];
+const valueChars = intSetting({
+  id: "originals.valueChars",
+  default: 160,
+  min: 20,
+  max: 2000,
+  description: "Characters of one request value shown before it is cut; Raw shows it whole.",
+  ui: { ...UI, label: "Value characters" },
+});
+
+export const ORIGINALS_SETTINGS = [
+  ...Object.values(ORIGINALS_TEXT),
+  windowBytes,
+  showOnCards,
+  valueChars,
+];
 
 export type OriginalsConfig = TextValues<typeof ORIGINALS_TEXT> & {
   readonly windowBytes: number;
   readonly showOnCards: boolean;
+  readonly valueChars: number;
 };
 
 export function originalsConfig(get: <T>(definition: SettingDefinition<T>) => T): OriginalsConfig {
@@ -142,5 +175,6 @@ export function originalsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     ...textValues(ORIGINALS_TEXT, get),
     windowBytes: get(windowBytes),
     showOnCards: get(showOnCards),
+    valueChars: get(valueChars),
   };
 }
