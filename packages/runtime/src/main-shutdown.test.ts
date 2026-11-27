@@ -124,6 +124,8 @@ it("SIGTERM with an unanswered approval stops the runtime and frees its socket",
 
 const EXITED = { exit: { code: 0, signal: null }, socketLeft: false };
 const IDLE = ["--idle-timeout-ms", "300"];
+// A pending approval keeps the runtime this long before the idle timeout applies.
+const APPROVAL_WINDOW = ["--approval-unattended-ms", "500"];
 
 /** Resolves with the exit, or null when the runtime is still alive after `ms`. */
 async function exitWithin(started: Started, ms: number) {
@@ -143,7 +145,7 @@ async function idleRuntime(
   mkdirSync(state, { mode: 0o700 });
   mkdirSync(join(workspace, "allowed"), { recursive: true });
   writeFileSync(join(workspace, "allowed", "notes.txt"), "before\n");
-  const started = await start(state, workspace, [...IDLE, ...extra]);
+  const started = await start(state, workspace, [...IDLE, ...APPROVAL_WINDOW, ...extra]);
   try {
     await scenario(started, await rpc(started.client, "client.runtime.open", {}));
     await started.client.close();
