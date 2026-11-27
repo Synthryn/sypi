@@ -17,6 +17,13 @@ places:
 `appearance.ascii` and `appearance.highContrast` (see [themes](themes.md#accessibility-modes)) are
 the manual overrides for terminals and fonts without symbols or with poor contrast.
 
+## Keys the terminal keeps
+
+Some terminals bind a chord before SyPi sees it. Ghostty opens its own command palette on
+Cmd+Shift+P, so SyPi's palette also answers Ctrl+P and Ctrl+Shift+P. To give Cmd+Shift+P to SyPi in
+Ghostty, add `keybind = super+shift+p=unbind` to the Ghostty config. Any SyPi key can be rebound in
+Settings -> Keys.
+
 ## Notifications
 
 SyPi tells you when something needs you even if the terminal is in the background. Events
