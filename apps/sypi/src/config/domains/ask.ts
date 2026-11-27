@@ -36,6 +36,24 @@ const askMaxRows = intSetting({
   description: "Tallest the question card grows above the composer before it scrolls.",
   ui: ui("Questions from the agent", "Card max height"),
 });
+const askMaxHeightPercent = intSetting({
+  id: "ask.maxHeightPercent",
+  default: 60,
+  min: 20,
+  max: 100,
+  description:
+    "Tallest the question card grows as a share of the terminal height; the options scroll inside it so the question and the buttons stay in view.",
+  ui: ui("Questions from the agent", "Card max height (% of screen)"),
+});
+const askMinRows = intSetting({
+  id: "ask.minRows",
+  default: 11,
+  min: 6,
+  max: 100,
+  description:
+    "Rows the question card keeps on a short screen, so its question, a few options and its buttons stay in reach even when the share of the screen is smaller.",
+  ui: ui("Questions from the agent", "Card min height"),
+});
 const askShowDescriptions = boolSetting({
   id: "ask.showDescriptions",
   default: true,
@@ -122,6 +140,8 @@ export const ASK_SETTINGS = [
   askTimeoutSeconds,
   askUnattendedMinutes,
   askMaxRows,
+  askMaxHeightPercent,
+  askMinRows,
   askShowDescriptions,
   askShowCountdown,
   askShowKeys,
@@ -133,6 +153,8 @@ export interface AskConfig extends TextValues<typeof ASK_TEXT> {
   readonly timeoutSeconds: number;
   readonly unattendedMinutes: number;
   readonly maxRows: number;
+  readonly maxHeightPercent: number;
+  readonly minRows: number;
   readonly showDescriptions: boolean;
   readonly showCountdown: boolean;
   readonly showKeys: boolean;
@@ -145,6 +167,8 @@ export function askConfig(get: <T>(definition: SettingDefinition<T>) => T): AskC
     timeoutSeconds: get(askTimeoutSeconds),
     unattendedMinutes: get(askUnattendedMinutes),
     maxRows: get(askMaxRows),
+    maxHeightPercent: get(askMaxHeightPercent),
+    minRows: get(askMinRows),
     showDescriptions: get(askShowDescriptions),
     showCountdown: get(askShowCountdown),
     showKeys: get(askShowKeys),

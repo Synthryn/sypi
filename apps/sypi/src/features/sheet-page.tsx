@@ -1,0 +1,73 @@
+import { useRef, type ReactElement, type ReactNode } from "react";
+import { Dialog, Modal, ModalOverlay, useRenderContext, type DirectHandle } from "sytui";
+import { regionsFor } from "../shell/regions.ts";
+import { Slot } from "../slots/slot.tsx";
+import { useEnvironment } from "../theme/context.tsx";
+import { revealIn } from "./extensions/reveal.ts";
+import { KeyHints } from "./key-hints.tsx";
+import { Button, Reveal } from "./ui.tsx";
+
+/**
+ * A full-screen sheet drawn like the pages (Usage, Stats, Settings): the shell's header and
+ * status line around a title row with a close button, a scrolling padded body and the key hints.
+ * Esc and a click outside close it through `onClose`.
+ */
+export function SheetPage({
+  label,
+  title,
+  closeLabel,
+  onClose,
+  children,
+}: {
+  /** The accessible name of the dialog. */
+  readonly label: string;
+  readonly title: string;
+  readonly closeLabel: string;
+  readonly onClose: () => void;
+  readonly children: ReactNode;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const { columns, rows } = useRenderContext().viewport;
+  const { gap } = theme.spacing[config.density];
+  const body = useRef<DirectHandle>(null);
+  const shell = regionsFor(config.layout, columns, rows);
+  return (
+    <ModalOverlay isOpen onOpenChange={(next) => !next && onClose()}>
+      <Modal className="w-full h-full bg-canvas">
+        <Dialog
+          aria-label={label}
+          className={`flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}
+        >
+          {shell.header && (
+            <div className="order-1 flex flex-col">
+              <Slot id="header" />
+            </div>
+          )}
+          <Reveal.Provider value={(target) => revealIn(body.current, target)}>
+            <div ref={body} className="order-3 flex flex-col flex-1 min-h-0 overflow-y-auto py-1">
+              {children}
+            </div>
+          </Reveal.Provider>
+          <div className="order-4 px-2 bg-surface">
+            <KeyHints hints={config.sheets.hints} />
+          </div>
+          <div className="order-5 flex flex-col">
+            <Slot id="statusline" />
+          </div>
+          {/* After the body in focus order, so a sheet opens with its own controls focused. */}
+          <div className={`order-2 flex flex-row items-center px-2 bg-surface ${gap}`}>
+            <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+              {title}
+            </span>
+            <div className="flex-1" />
+            {closeLabel !== "" && (
+              <Button tab={false} onClick={onClose}>
+                {closeLabel}
+              </Button>
+            )}
+          </div>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}

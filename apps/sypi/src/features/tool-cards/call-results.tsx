@@ -50,7 +50,7 @@ export function JobLink({
         {job.id}
       </span>
       {open && (
-        <Button onClick={() => void actions.run("jobs.open", job.id)}>
+        <Button kind="soft" onClick={() => void actions.run("jobs.open", job.id)}>
           {config.tools.jobButton}
         </Button>
       )}

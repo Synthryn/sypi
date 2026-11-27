@@ -15,6 +15,7 @@ import { usageConfig, type UsageConfig } from "./domains/usage.ts";
 import { statsConfig, type StatsConfig } from "./domains/stats.ts";
 import { failureConfig, type FailureConfig } from "./domains/failures.ts";
 import { profileEditorConfig, type ProfileEditorConfig } from "./domains/profile-editor.ts";
+import { sheetsConfig, type SheetsConfig } from "./domains/sheets.ts";
 import { grantsConfig, type GrantsConfig } from "./domains/grants.ts";
 import { destinationsConfig, type DestinationsConfig } from "./domains/destinations.ts";
 import { forgeSetupConfig, type ForgeSetupConfig } from "./domains/forge-setup.ts";
@@ -110,6 +111,7 @@ export interface DomainConfig {
   readonly stats: StatsConfig;
   readonly failures: FailureConfig;
   readonly profileEditor: ProfileEditorConfig;
+  readonly sheets: SheetsConfig;
   readonly grants: GrantsConfig;
   readonly destinations: DestinationsConfig;
   readonly pluginCredentials: PluginCredentialsConfig;
@@ -176,6 +178,7 @@ export function domainConfigFrom(
     stats: statsConfig(get),
     failures: failureConfig(get),
     profileEditor: profileEditorConfig(get),
+    sheets: sheetsConfig(get),
     grants: grantsConfig(get),
     destinations: destinationsConfig(get),
     pluginCredentials: pluginCredentialsConfig(get),

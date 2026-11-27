@@ -1,12 +1,11 @@
-import { useEffect, useRef, type ReactElement } from "react";
-import { Dialog, Modal, ModalOverlay, type DirectHandle } from "sytui";
+import { useEffect, type ReactElement } from "react";
 import type { InstalledExtension } from "../../runtime/extensions.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Extensions } from "./model.ts";
 import { Btn, Card, fill, Field, Heading, Row } from "./kit.tsx";
-import { Button, Chip, Reveal } from "../ui.tsx";
-import { revealIn } from "./reveal.ts";
+import { SheetPage } from "../sheet-page.tsx";
+import { Button, Chip, EmptyState } from "../ui.tsx";
 import { ReviewSheet } from "./review.tsx";
 import { DataDisclosure, PluginProfilePanel, UpdateProgress } from "./ops.tsx";
 import type { PluginProfile } from "./profile.ts";
@@ -143,15 +142,14 @@ export function ExtensionsManager({
   const offers = state.offers.filter(
     (offer) => !state.installed.some((item) => item.id === offer.id),
   );
+  const first = offers[0];
   return (
     <div className={`flex flex-col ${gap} px-2 py-1 ${theme.typography.body}`}>
-      <Row>
+      {onClose === undefined && (
         <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
           {labels.title}
         </span>
-        <div className="flex-1" />
-        {onClose !== undefined && <Btn label={labels.closeLabel} onClick={onClose} />}
-      </Row>
+      )}
       {state.error !== undefined && <span className="text-danger">{state.error}</span>}
       {state.notice !== undefined && <span className="text-success">{state.notice}</span>}
       {state.review !== undefined && <ReviewSheet extensions={extensions} review={state.review} />}
@@ -170,7 +168,18 @@ export function ExtensionsManager({
       </Row>
       <Heading>{labels.installedHeading}</Heading>
       {state.installed.length === 0 && state.status !== "loading" && (
-        <span className="text-subtle">{labels.emptyLabel}</span>
+        <EmptyState
+          title={labels.emptyLabel}
+          text={labels.emptyHint}
+          action={
+            first === undefined
+              ? undefined
+              : {
+                  label: fill(labels.emptyAction, { id: first.id }),
+                  run: () => void extensions.reviewTarget({ kind: "catalog", id: first.id }),
+                }
+          }
+        />
       )}
       {state.installed.map((extension) => (
         <ExtensionCard
@@ -218,29 +227,24 @@ export function ExtensionsSheet({
   readonly profile?: PluginProfile | undefined;
   readonly views?: PluginViews | undefined;
 }): ReactElement | null {
-  const { theme } = useEnvironment();
-  const box = useRef<DirectHandle>(null);
+  const { config } = useEnvironment();
+  const labels = config.extensions;
   const open = useStore(extensions.state, (s) => s.open);
   if (!open) return null;
   return (
-    <ModalOverlay isOpen onOpenChange={(next) => !next && extensions.close()}>
-      <Modal className="w-full h-full bg-canvas">
-        <Dialog
-          ref={box}
-          aria-label="Extensions"
-          className={`flex flex-col h-full w-full overflow-y-auto ${theme.typography.body}`}
-        >
-          <Reveal.Provider value={(target) => revealIn(box.current, target)}>
-            <ExtensionsManager
-              autoFocus
-              extensions={extensions}
-              profile={profile}
-              views={views}
-              onClose={extensions.close}
-            />
-          </Reveal.Provider>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <SheetPage
+      label="Extensions"
+      title={labels.title}
+      closeLabel={labels.closeLabel}
+      onClose={extensions.close}
+    >
+      <ExtensionsManager
+        autoFocus
+        extensions={extensions}
+        profile={profile}
+        views={views}
+        onClose={extensions.close}
+      />
+    </SheetPage>
   );
 }

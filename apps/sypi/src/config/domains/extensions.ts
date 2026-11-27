@@ -3,7 +3,21 @@ import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("extensions", "Extensions", "Extension manager", {
   title: ["Title", "Extensions", "Heading of the extension manager."],
-  emptyLabel: ["Empty text", "No extensions installed.", "Shown when nothing is installed."],
+  emptyLabel: [
+    "Empty text",
+    "No extensions installed.",
+    "Title of the card shown when nothing is installed.",
+  ],
+  emptyHint: [
+    "Empty hint",
+    "Extensions add tools and views; review one from a folder above or from the catalog.",
+    "One line under the empty title.",
+  ],
+  emptyAction: [
+    "Empty action button",
+    "Review {id}",
+    "Button on the empty card that reviews the first catalog extension; {id} is its id.",
+  ],
   installedHeading: ["Installed heading", "Installed", "Heading over the installed extensions."],
   catalogHeading: ["Catalog heading", "Available", "Heading over the catalog's extensions."],
   pathPlaceholder: [

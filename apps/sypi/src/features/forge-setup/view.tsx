@@ -1,9 +1,10 @@
 import type { ReactElement, ReactNode } from "react";
-import { Dialog, Modal, ModalOverlay, TextArea } from "sytui";
+import { TextArea } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Card, Field, Row } from "../extensions/kit.tsx";
+import { SheetPage } from "../sheet-page.tsx";
 import { editMasked } from "../mcp/model.ts";
 import type { ForgeSetup } from "./model.ts";
 
@@ -25,13 +26,6 @@ function Form({ setup }: { readonly setup: ForgeSetup }): ReactElement {
     <div
       className={`flex flex-col ${theme.spacing[config.density].gap} px-2 py-1 ${theme.typography.body}`}
     >
-      <Row>
-        <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-          {labels.title}
-        </span>
-        <div className="flex-1" />
-        <Btn label={labels.closeLabel} onClick={setup.close} />
-      </Row>
       <span className="text-subtle break-words">{labels.intro}</span>
       {state.error !== undefined && <span className="text-danger break-words">{state.error}</span>}
       {state.notice !== undefined && (
@@ -93,18 +87,18 @@ function Form({ setup }: { readonly setup: ForgeSetup }): ReactElement {
 
 /** The guided Git host setup as a full-screen sheet over the app. */
 export function ForgeSetupSheet({ setup }: { readonly setup: ForgeSetup }): ReactElement | null {
+  const { config } = useEnvironment();
+  const labels = config.forgeSetup;
   const open = useStore(setup.state, (s) => s.open);
   if (!open) return null;
   return (
-    <ModalOverlay isOpen onOpenChange={(next) => !next && setup.close()}>
-      <Modal className="w-full h-full bg-canvas">
-        <Dialog
-          aria-label="Connect a Git host"
-          className="flex flex-col h-full w-full overflow-y-auto"
-        >
-          <Form setup={setup} />
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <SheetPage
+      label="Connect a Git host"
+      title={labels.title}
+      closeLabel={labels.closeLabel}
+      onClose={setup.close}
+    >
+      <Form setup={setup} />
+    </SheetPage>
   );
 }

@@ -8,7 +8,16 @@ const labels = labelSettings("grants", "Grants", "Grants", {
     "Profile {profile}",
     "Names the profile whose grants are listed; {profile} is its id.",
   ],
-  emptyLabel: ["Empty text", "No permission is granted.", "Shown when the profile holds no grant."],
+  emptyLabel: [
+    "Empty text",
+    "No permission is granted.",
+    "Title of the card shown when the profile holds no grant.",
+  ],
+  emptyHint: [
+    "Empty hint",
+    "Permissions appear here when you allow a file, command or network use.",
+    "One line under the empty title.",
+  ],
   refreshLabel: ["Refresh button", "Refresh grants", "Reads the grants again."],
   closeLabel: ["Close button", "Close", "Closes the panel."],
   revokeLabel: ["Revoke button", "Revoke {id}", "Revokes one grant; {id} is the grant."],

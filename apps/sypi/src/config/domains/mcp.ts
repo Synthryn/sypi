@@ -9,7 +9,16 @@ import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("mcp", "MCP", "MCP servers", {
   title: ["Title", "MCP servers", "Heading of the MCP server list."],
-  emptyLabel: ["Empty text", "No MCP servers configured.", "Shown when no server is configured."],
+  emptyLabel: [
+    "Empty text",
+    "No MCP servers configured.",
+    "Title of the card shown when no server is configured.",
+  ],
+  emptyHint: [
+    "Empty hint",
+    "An MCP server gives the agent more tools; add one to connect it.",
+    "One line under the empty title.",
+  ],
   addLabel: ["Add button", "Add server", "Label of the button that starts a new server."],
   editLabel: ["Edit button", "Edit", "Label of the button that edits a server."],
   removeLabel: ["Remove button", "Remove", "Label of the button that removes a server."],

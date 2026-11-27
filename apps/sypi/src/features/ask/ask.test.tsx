@@ -63,7 +63,11 @@ type Question = Pick<AskEntity, "mode" | "question" | "options" | "recommended">
 
 async function mount(settings: Record<string, Record<string, unknown>> = {}) {
   const control = new FakeControl();
-  const m = await mountFeature(askFeature({ control }), ["ask"], { settings, columns: 90 });
+  const m = await mountFeature(askFeature({ control }), ["ask"], {
+    settings,
+    columns: 90,
+    rows: 40,
+  });
   let seq = 0;
   m.emit({ type: "session.opened", sessionId: SESSION, seq: ++seq, title: "Work" });
   m.client.switchSession(SESSION);

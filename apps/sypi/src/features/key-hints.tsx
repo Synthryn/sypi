@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { useRenderContext } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 
 /** A hint line as `[key, meaning]` pairs: entries split on two spaces, the first word is the key. */
@@ -13,13 +14,41 @@ export function parseHints(hints: string): readonly (readonly [string, string])[
     });
 }
 
-/** Rows the hints take in a line `width` cells wide: each entry is its keycap, its meaning and the gap after it. */
-export function hintRows(hints: string, width: number): number {
+type Hint = readonly [key: string, meaning: string];
+
+/** Cells an entry takes: its keycap padding (2), a space before the meaning, and the gap after it (3). */
+const sizeOf = ([key, meaning]: Hint): number =>
+  key.length + 2 + (meaning === "" ? 0 : meaning.length + 1) + 3;
+
+/** Esc and Enter outrank the other hints: they close and confirm, so they are the last to go. */
+const rank = (key: string, at: number): number => (key === "Esc" ? -2 : key === "Enter" ? -1 : at);
+
+/**
+ * The hints that fit one row of `width` cells: entries are kept in order of importance (Esc,
+ * Enter, then as written) until the row is full, and drawn in their written order.
+ */
+export function fitHints(hints: string, width: number): readonly Hint[] {
+  const byRank = parseHints(hints)
+    .map((hint, at) => ({ hint, at, rank: rank(hint[0], at) }))
+    .toSorted((a, b) => a.rank - b.rank);
+  const kept: typeof byRank = [];
+  let used = 0;
+  for (const entry of byRank) {
+    const size = sizeOf(entry.hint);
+    if (used + size > width && kept.length > 0) continue;
+    used += size;
+    kept.push(entry);
+  }
+  return kept.toSorted((a, b) => a.at - b.at).map((entry) => entry.hint);
+}
+
+/** Rows the hints take in a line `width` cells wide: one when they are kept to one row, else they wrap. */
+export function hintRows(hints: string, width: number, oneRow: boolean): number {
+  if (oneRow) return 1;
   let rows = 1;
   let used = 0;
-  for (const [key, meaning] of parseHints(hints)) {
-    // Keycap padding (2), a space before the meaning, and the gap to the next entry (3).
-    const size = key.length + 2 + (meaning === "" ? 0 : meaning.length + 1) + 3;
+  for (const entry of parseHints(hints)) {
+    const size = sizeOf(entry);
     if (used > 0 && used + size > width) {
       rows++;
       used = 0;
@@ -29,22 +58,30 @@ export function hintRows(hints: string, width: number): number {
   return rows;
 }
 
-/** Key hints as small keycap chips followed by what they do; wraps instead of overflowing. */
+/**
+ * Key hints as small keycap chips followed by what they do. Kept to one row (the least important
+ * left out) or wrapped onto more, as `layout.hintsOneRow` says; `inset` is the cells the line
+ * loses to the padding around it.
+ */
 export function KeyHints({
   hints,
   align = "",
+  inset = 4,
 }: {
   readonly hints: string;
   /** Extra classes for the row, e.g. `justify-center`. */
   readonly align?: string;
+  readonly inset?: number;
 }): ReactElement {
-  const { theme } = useEnvironment();
+  const { theme, config } = useEnvironment();
+  const { columns } = useRenderContext().viewport;
+  const shown = config.layout.hintsOneRow ? fitHints(hints, columns - inset) : parseHints(hints);
   return (
     <div className={`flex flex-row flex-wrap gap-x-3 ${align} ${theme.typography.chrome}`}>
-      {parseHints(hints).map(([key, meaning]) => (
-        <div key={`${key} ${meaning}`} className="flex flex-row gap-1">
-          <span className={`px-1 bg-raised text-ink ${theme.radius.control}`}>{key}</span>
-          {meaning !== "" && <span className="text-subtle">{meaning}</span>}
+      {shown.map(([key, meaning]) => (
+        <div key={`${key} ${meaning}`} className="flex flex-row gap-1 shrink-0">
+          <span className={`px-1 shrink-0 bg-raised text-ink ${theme.radius.control}`}>{key}</span>
+          {meaning !== "" && <span className="text-subtle shrink-0">{meaning}</span>}
         </div>
       ))}
     </div>

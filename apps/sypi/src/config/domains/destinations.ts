@@ -3,7 +3,16 @@ import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("destinations", "Destinations", "Network destinations", {
   title: ["Title", "Network destinations", "Heading of the destinations list."],
-  emptyLabel: ["Empty text", "No destinations", "Shown when there is no destination."],
+  emptyLabel: [
+    "Empty text",
+    "No destinations",
+    "Title of the card shown when there is no destination.",
+  ],
+  emptyHint: [
+    "Empty hint",
+    "Destinations are the hosts plugins may reach; add one to let a plugin make requests.",
+    "One line under the empty title.",
+  ],
   addLabel: ["Add button", "Add destination", "Starts a new destination."],
   editLabel: ["Edit button", "Edit {id}", "Edits one destination; {id} is its id."],
   saveLabel: ["Save button", "Save destination", "Saves the destination."],

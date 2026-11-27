@@ -41,6 +41,7 @@ export async function writeTailwindSnapshots({ clientDirectory, moduleDirectory 
       ...classesIn(sytuiDirectory),
       ...shell.layoutClasses(
         tests.testConfig().layout,
+        tests.testConfig().ask.minRows,
         tests.testConfig().ask.maxRows,
         tests.testConfig().pluginViews.maxRows,
       ),

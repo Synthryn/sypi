@@ -102,7 +102,9 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
         : ui.hints);
   // What is left of the screen for the list: the shell keeps its header and status line.
   const footerRows =
-    notice === undefined ? hintRows(footer, columns - 2) : wrapRows(footer, columns - 2).length;
+    notice === undefined
+      ? hintRows(footer, columns - 2, config.layout.hintsOneRow)
+      : wrapRows(footer, columns - 2).length;
   const rows = screenRows - SHELL_ROWS - footerRows;
   const field = useRef<DirectHandle>(null);
   // The page took the composer's place: the field takes its focus, again after each mode switch.

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Sheets are pages; empty states, the question card and key hints
+
+- Extensions, MCP, Permissions, Destinations, Plugin tokens and Git host open as pages like Usage and Settings: the
+  shell header and status line, a title row with a close button, a padded scrolling body and key hints
+  (`sheets.hints`). Their empty lists show a card with an icon, a title, one line of explanation and the action
+  that fills them.
+- The question card is bounded to `ask.maxHeightPercent` of the screen (never below `ask.minRows`): the options
+  scroll inside it and follow the cursor, so the question, the key hints and Submit/Skip stay in view.
+- "Open in Jobs" on a background command's card is a button.
+- Key hints stay on one row (`layout.hintsOneRow`); when they do not fit, the least important are left out and Esc
+  and Enter stay. Off: they wrap as before.
+
 ### `/stats`: tokens, cost, models, tools and activity by day
 
 - `/stats` opens a page with a bar chart of tokens, cost, sessions or messages per day, over the last 7, 30 or 90 days

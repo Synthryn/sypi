@@ -1,5 +1,4 @@
 import { useEffect, type ReactElement } from "react";
-import { Dialog, Modal, ModalOverlay } from "sytui";
 import type { McpConfig } from "../../config/domains/mcp.ts";
 import type { McpServerView } from "../../runtime/mcp.ts";
 import { graphemes } from "../../text/graphemes.ts";
@@ -8,6 +7,8 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Card, Field, fill, Heading, Row } from "../extensions/kit.tsx";
 import type { McpContext } from "./context.ts";
 import { joinArgs, type Mcp, type McpForm } from "./model.ts";
+import { SheetPage } from "../sheet-page.tsx";
+import { EmptyState } from "../ui.tsx";
 import { SignInButtons, SignInPanel, SignInStatus } from "./oauth-view.tsx";
 
 const statusText = (server: McpServerView, labels: McpConfig): string =>
@@ -241,15 +242,20 @@ export function McpManager({
   useEffect(() => {
     void mcp.refresh();
   }, [mcp]);
+  // The empty card carries the add button itself. It stays while the form is open, so the
+  // focused button is not removed from under the keyboard.
+  const none = state.servers.length === 0;
+  const empty = none && state.status === "ready";
   return (
     <div className={`flex flex-col ${theme.spacing[config.density].gap} px-2`}>
       <Row>
-        <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-          {labels.title}
-        </span>
+        {onClose === undefined && (
+          <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+            {labels.title}
+          </span>
+        )}
         <div className="flex-1" />
-        <Btn label={labels.addLabel} onClick={mcp.startAdd} />
-        {onClose !== undefined && <Btn label={labels.closeLabel} onClick={onClose} />}
+        {!none && <Btn autoFocus label={labels.addLabel} onClick={mcp.startAdd} />}
       </Row>
       {state.error !== undefined && <span className="text-danger">{state.error}</span>}
       {state.form !== undefined && (
@@ -259,8 +265,12 @@ export function McpManager({
           stored={state.servers.find((server) => server.id === state.form?.id)?.envSet ?? []}
         />
       )}
-      {state.servers.length === 0 && state.status === "ready" && (
-        <span className="text-subtle">{labels.emptyLabel}</span>
+      {empty && (
+        <EmptyState
+          title={labels.emptyLabel}
+          text={labels.emptyHint}
+          action={{ label: labels.addLabel, run: mcp.startAdd }}
+        />
       )}
       {state.servers.map((server) => (
         <Server
@@ -283,15 +293,18 @@ export function McpSheet({
   readonly mcp: Mcp;
   readonly context?: McpContext | undefined;
 }): ReactElement | null {
+  const { config } = useEnvironment();
+  const labels = config.mcp;
   const open = useStore(mcp.state, (s) => s.open);
   if (!open) return null;
   return (
-    <ModalOverlay isOpen onOpenChange={(next) => !next && mcp.close()}>
-      <Modal className="w-full h-full bg-canvas">
-        <Dialog aria-label="MCP servers" className="flex flex-col h-full w-full overflow-y-auto">
-          <McpManager mcp={mcp} context={context} onClose={mcp.close} />
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <SheetPage
+      label="MCP servers"
+      title={labels.title}
+      closeLabel={labels.closeLabel}
+      onClose={mcp.close}
+    >
+      <McpManager mcp={mcp} context={context} onClose={mcp.close} />
+    </SheetPage>
   );
 }

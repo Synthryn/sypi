@@ -154,7 +154,7 @@ export function RuntimeProfilesView({
     buttons.reduce((sum, label) => sum + label.length + 6, 0) / Math.max(1, columns),
   );
   const showHints = !typing && state.preview === undefined;
-  const hintLines = !showHints ? 0 : hintRows(text.hints, columns - 2);
+  const hintLines = !showHints ? 0 : hintRows(text.hints, columns - 2, config.layout.hintsOneRow);
   const chrome =
     2 +
     state.profiles.length +

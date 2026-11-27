@@ -4,6 +4,7 @@ import {
   composition,
   condenseRows,
   dockMaxRows,
+  hintsOneRow,
   dockMinRows,
   minTranscriptRows,
   todoMaxRows,
@@ -107,6 +108,8 @@ export interface SypiConfig extends DomainConfig {
     readonly dockMaxRows: number;
     /** Rows the approval panel always keeps, so its answers stay reachable. */
     readonly dockMinRows: number;
+    /** Key hints stay on one row; the least important are left out when they do not fit. */
+    readonly hintsOneRow: boolean;
     /** The todo stack lives in the right sidebar when that shows. */
     readonly todosInSidebar: boolean;
     /** Below this width the todo stack is a one-line summary. */
@@ -237,6 +240,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       todoMaxRows: get(todoMaxRows),
       dockMaxRows: get(dockMaxRows),
       dockMinRows: get(dockMinRows),
+      hintsOneRow: get(hintsOneRow),
       todosInSidebar: get(todosInSidebar),
       todoSummaryBelowColumns: get(todoSummaryBelowColumns),
     },

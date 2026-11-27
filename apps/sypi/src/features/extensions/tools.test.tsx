@@ -37,7 +37,7 @@ async function mount(
       profile: { source: profile, views: views.views },
     }),
     ["palette"],
-    { settings, columns: 110 },
+    { settings, columns: 110, rows: 40 },
   );
   unmount = () => m.view.unmount();
   await m.actions.run(EXTENSIONS_OPEN);
@@ -79,7 +79,7 @@ describe("model tools in the profile editor", () => {
         profile: { source: profile, views: views.views },
       }),
       ["palette"],
-      { columns: 110 },
+      { columns: 110, rows: 40 },
     );
     unmount = () => m.view.unmount();
     await m.actions.run(EXTENSIONS_OPEN);

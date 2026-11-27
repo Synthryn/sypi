@@ -68,6 +68,7 @@ import { EMPTY_STATE_SETTINGS } from "./domains/empty-state.ts";
 import { ONBOARDING_SETTINGS, onboardingDone } from "./domains/onboarding.ts";
 import { PROFILES_SETTINGS, profilesActive } from "./domains/profiles.ts";
 import { PROFILE_EDITOR_SETTINGS } from "./domains/profile-editor.ts";
+import { SHEETS_SETTINGS } from "./domains/sheets.ts";
 import { GRANTS_SETTINGS } from "./domains/grants.ts";
 import { DESTINATIONS_SETTINGS } from "./domains/destinations.ts";
 import { FORGE_SETUP_SETTINGS } from "./domains/forge-setup.ts";
@@ -79,6 +80,7 @@ import {
   density,
   dockMaxRows,
   dockMinRows,
+  hintsOneRow,
   leftSidebarMinColumns,
   leftSidebarWidth,
   minTranscriptRows,
@@ -139,6 +141,7 @@ export {
   condenseRows,
   dockMaxRows,
   dockMinRows,
+  hintsOneRow,
   minTranscriptRows,
   todoMaxRows,
   todoSummaryBelowColumns,
@@ -219,6 +222,7 @@ export const SETTINGS = createRegistry([
   condenseRows,
   dockMaxRows,
   dockMinRows,
+  hintsOneRow,
   minTranscriptRows,
   todoMaxRows,
   todoSummaryBelowColumns,
@@ -273,6 +277,7 @@ export const SETTINGS = createRegistry([
   ...SUBAGENTS_SETTINGS,
   ...PROFILES_SETTINGS,
   ...PROFILE_EDITOR_SETTINGS,
+  ...SHEETS_SETTINGS,
   ...GRANTS_SETTINGS,
   ...DESTINATIONS_SETTINGS,
   ...PLUGIN_CREDENTIALS_SETTINGS,

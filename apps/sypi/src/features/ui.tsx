@@ -1,4 +1,11 @@
-import { createContext, useContext, type ReactElement, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import type { DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 
@@ -8,10 +15,12 @@ export const Refocus = createContext<() => void>(() => undefined);
 /** Scrolls a scrolling page so a button that just took the focus (Tab) is on screen. */
 export const Reveal = createContext<(target: DirectHandle) => void>(() => undefined);
 
-export type ButtonKind = "primary" | "secondary" | "ghost" | "danger";
+export type ButtonKind = "primary" | "soft" | "secondary" | "ghost" | "danger";
 
 const BUTTON_LOOK: Readonly<Record<ButtonKind, string>> = {
   primary: "bg-accent text-on-accent font-semibold",
+  // Stands out from a card that is itself drawn on the raised colour.
+  soft: "bg-selected text-accent font-semibold",
   secondary: "bg-raised text-ink",
   ghost: "text-subtle",
   danger: "bg-danger-soft text-danger",
@@ -27,18 +36,30 @@ export function Button({
   kind = "secondary",
   onClick,
   disabled = false,
+  autoFocus = false,
+  tab = true,
   children,
 }: {
   readonly kind?: ButtonKind;
   readonly onClick: () => void;
   readonly disabled?: boolean;
+  /** Takes the focus when it appears. */
+  readonly autoFocus?: boolean;
+  /** False keeps the button out of the Tab order: a key already does what it does. */
+  readonly tab?: boolean;
   readonly children: ReactNode;
 }): ReactElement {
   const { theme } = useEnvironment();
   const refocus = useContext(Refocus);
   const reveal = useContext(Reveal);
+  const node = useRef<DirectHandle>(null);
+  useEffect(() => {
+    if (autoFocus) node.current?.focus();
+  }, [autoFocus]);
   return (
     <button
+      ref={node}
+      {...(tab ? {} : { tabIndex: -1 })}
       className={buttonClass(kind, theme.radius.control, disabled)}
       onFocus={(event) => reveal(event.target)}
       onClick={() => {
@@ -121,6 +142,41 @@ export function Labelled({
         {label}
       </span>
       <div className="flex flex-row flex-1 min-w-0 gap-2 text-ink">{children}</div>
+    </div>
+  );
+}
+
+/**
+ * What a list shows while it has nothing to list: an icon, a title, one line of explanation and
+ * the one action that fills it.
+ */
+export function EmptyState({
+  title,
+  text,
+  action,
+}: {
+  readonly title: string;
+  readonly text: string;
+  readonly action?: { readonly label: string; readonly run: () => void } | undefined;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const { gap } = theme.spacing[config.density];
+  return (
+    <div
+      className={`flex flex-row items-center border border-border bg-surface px-3 ${gap} ${theme.radius.card}`}
+    >
+      <span className={`px-2 shrink-0 bg-raised text-accent ${theme.radius.control}`}>
+        {theme.icons.info}
+      </span>
+      <div className="flex flex-col flex-1 min-w-0">
+        <span className={`${theme.typography.strong} text-ink`}>{title}</span>
+        <span className="text-subtle break-words">{text}</span>
+      </div>
+      {action !== undefined && action.label !== "" && (
+        <Button autoFocus kind="primary" onClick={action.run}>
+          {action.label}
+        </Button>
+      )}
     </div>
   );
 }

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { TextArea, type DirectHandle } from "sytui";
+import { TextArea, useRenderContext, type DirectHandle } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { AskEntity } from "../../state/entities.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { revealIn } from "../extensions/reveal.ts";
 import { KeyHints } from "../key-hints.tsx";
 import { fill } from "../session-commands/model.ts";
 import { sameQueue, selectAskQueue, timeLeft, type Asks } from "./model.ts";
@@ -82,6 +83,19 @@ function AskCard({
   const field = useRef<DirectHandle>(null);
   const now = useNow(ask.deadline !== null && settings.showCountdown);
   const { gap, padCard } = theme.spacing[config.density];
+  // The card never takes more than its share of the screen: the options scroll inside it.
+  const { rows: screenRows } = useRenderContext().viewport;
+  const limit = Math.min(
+    settings.maxRows,
+    Math.max(settings.minRows, Math.floor((screenRows * settings.maxHeightPercent) / 100)),
+  );
+  const list = useRef<DirectHandle>(null);
+  const options = useRef<(DirectHandle | null)[]>([]);
+  // The option under the cursor stays on screen while the list scrolls.
+  useEffect(() => {
+    const row = options.current[ui.cursor];
+    if (row) revealIn(list.current, row);
+  }, [ui.cursor]);
 
   // The card takes the keys when it appears and hands them back to the composer when it goes.
   useEffect(() => {
@@ -153,9 +167,10 @@ function AskCard({
 
   return (
     <div
-      className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${padCard} ${theme.typography.body}`}
+      className={`flex flex-col min-h-0 shrink border border-border bg-surface ${theme.radius.card} ${padCard.replace(/^p-/u, "px-")} ${theme.typography.body}`}
+      style={{ maxHeight: `${limit}rem` }}
     >
-      <div className={`flex flex-row items-center ${gap} ${theme.typography.chrome}`}>
+      <div className={`flex flex-row items-center shrink-0 ${gap} ${theme.typography.chrome}`}>
         <span className="text-accent">{theme.icons.info}</span>
         <span className={`${theme.typography.strong} text-accent flex-1`}>{settings.title}</span>
         {queued > 0 && (
@@ -167,49 +182,56 @@ function AskCard({
           </Chip>
         )}
       </div>
-      <span className={`${theme.typography.strong} text-ink break-words pb-1`}>{ask.question}</span>
+      <span className={`${theme.typography.strong} text-ink break-words shrink-0`}>
+        {ask.question}
+      </span>
       {!text && (
-        <div className="flex flex-col pb-1">
-          {ask.options.map((option, index) => {
-            const chosen = ui.chosen.includes(index);
-            const marker = multiple
-              ? chosen
-                ? settings.checkOn
-                : settings.checkOff
-              : chosen
-                ? settings.radioOn
-                : settings.radioOff;
-            const ring = index === ui.cursor ? "bg-selected" : "bg-surface";
-            return (
-              <div
-                key={option.label}
-                className={`flex flex-row items-start ${gap} px-2 ${ring} ${theme.radius.control}`}
-                onClick={press(() => asks.pick(index))}
-              >
-                <span className={chosen ? "text-accent" : "text-subtle"}>{marker}</span>
-                <div className="flex flex-col flex-1 min-w-0">
-                  <div className={`flex flex-row items-center ${gap}`}>
-                    <span
-                      className={`${theme.typography.strong} ${chosen ? "text-accent" : "text-ink"}`}
-                    >
-                      {option.label}
-                    </span>
-                    {ask.recommended.includes(option.label) && (
-                      <Chip tone="bg-success-soft text-success">{settings.recommended}</Chip>
+        <div className="flex flex-col min-h-[3rem] shrink">
+          <div ref={list} className="flex flex-col min-h-[3rem] shrink overflow-y-auto">
+            {ask.options.map((option, index) => {
+              const chosen = ui.chosen.includes(index);
+              const marker = multiple
+                ? chosen
+                  ? settings.checkOn
+                  : settings.checkOff
+                : chosen
+                  ? settings.radioOn
+                  : settings.radioOff;
+              const ring = index === ui.cursor ? "bg-selected" : "bg-surface";
+              return (
+                <div
+                  key={option.label}
+                  ref={(node) => {
+                    options.current[index] = node;
+                  }}
+                  className={`flex flex-row items-start shrink-0 ${gap} px-2 ${ring} ${theme.radius.control}`}
+                  onClick={press(() => asks.pick(index))}
+                >
+                  <span className={chosen ? "text-accent" : "text-subtle"}>{marker}</span>
+                  <div className="flex flex-col flex-1 min-w-0">
+                    <div className={`flex flex-row items-center ${gap}`}>
+                      <span
+                        className={`${theme.typography.strong} ${chosen ? "text-accent" : "text-ink"}`}
+                      >
+                        {option.label}
+                      </span>
+                      {ask.recommended.includes(option.label) && (
+                        <Chip tone="bg-success-soft text-success">{settings.recommended}</Chip>
+                      )}
+                    </div>
+                    {settings.showDescriptions && option.description !== null && (
+                      <span className="text-subtle break-words">{option.description}</span>
                     )}
                   </div>
-                  {settings.showDescriptions && option.description !== null && (
-                    <span className="text-subtle break-words">{option.description}</span>
-                  )}
+                  {index < 9 && <span className="text-subtle">{String(index + 1)}</span>}
                 </div>
-                {index < 9 && <span className="text-subtle">{String(index + 1)}</span>}
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       )}
       <div
-        className={`flex flex-col border border-border bg-raised px-2 ${theme.radius.control}`}
+        className={`flex flex-col shrink-0 border border-border bg-raised px-2 ${theme.radius.control}`}
         style={{ height: text ? "5rem" : "3rem" }}
       >
         <TextArea
@@ -221,12 +243,12 @@ function AskCard({
           onKeyDown={onFieldKey}
         />
       </div>
-      {settings.showKeys && <KeyHints hints={hints} />}
+      {settings.showKeys && <KeyHints hints={hints} inset={8} />}
       {ui.sending && <span className="text-subtle">{settings.sending}</span>}
       {ui.failure !== undefined && (
         <span className="text-danger">{`${settings.failed}: ${ui.failure}`}</span>
       )}
-      <div className={`flex flex-row items-center justify-end ${gap}`}>
+      <div className={`flex flex-row items-center justify-end shrink-0 ${gap}`}>
         {!text && (
           <div style={{ width: "1rem", height: "1rem" }}>
             <TextArea ref={keys} className="h-full w-full text-ink" onKeyDown={onChoiceKey} />

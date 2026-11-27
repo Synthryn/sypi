@@ -27,6 +27,7 @@ export async function mountFeature(
   options: {
     readonly settings?: Values;
     readonly columns?: number;
+    readonly rows?: number;
     /** Keeps a header row above and a status row below the slots, as the shell does. */
     readonly shellRows?: boolean;
     /** Draw as a graphics terminal does (pictures as pixels); default false. */
@@ -76,7 +77,7 @@ export async function mountFeature(
   }
   const view = await render(<Harness />, {
     columns: options.columns ?? 100,
-    rows: 24,
+    rows: options.rows ?? 24,
     tailwind: { theme: tailwindThemeCss(theme) },
   });
   /** Pushes events and applies them now. */

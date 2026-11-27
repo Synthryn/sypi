@@ -17,6 +17,7 @@ export const sidebarClass = (width: number): string =>
 /** Every class string the shell derives from `layout`, the question card's and the plugin panel's height. */
 export function layoutClasses(
   layout: SypiConfig["layout"],
+  askMinRows: number,
   askMaxRows: number,
   pluginMaxRows: number,
 ): string[] {
@@ -24,7 +25,7 @@ export function layoutClasses(
     transcriptClass(layout.minTranscriptRows),
     cappedClass(1, layout.todoMaxRows),
     cappedClass(1, layout.dockMaxRows),
-    cappedClass(1, askMaxRows),
+    cappedClass(askMinRows, askMaxRows, false),
     cappedClass(1, pluginMaxRows),
     cappedClass(layout.dockMinRows, layout.dockMaxRows, false),
     sidebarClass(layout.leftSidebarWidth),

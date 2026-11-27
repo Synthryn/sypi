@@ -1,10 +1,12 @@
 import { useEffect, type ReactElement } from "react";
-import { Dialog, Modal, ModalOverlay, TextArea } from "sytui";
+import { TextArea } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Card, fill, Row } from "../extensions/kit.tsx";
 import { Chip } from "../plugin-views/grid.tsx";
+import { SheetPage } from "../sheet-page.tsx";
+import { EmptyState } from "../ui.tsx";
 import type { Credentials, Reference } from "./model.ts";
 
 function TokenRow({
@@ -84,12 +86,13 @@ export function PluginCredentials({
   return (
     <div className={`flex flex-col ${theme.spacing[config.density].gap} px-2`}>
       <Row>
-        <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-          {labels.title}
-        </span>
+        {onClose === undefined && (
+          <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+            {labels.title}
+          </span>
+        )}
         <div className="flex-1" />
         <Btn label={labels.refreshLabel} onClick={() => void credentials.refresh()} />
-        {onClose !== undefined && <Btn label={labels.closeLabel} onClick={onClose} />}
       </Row>
       <span className="text-subtle break-words">{labels.intro}</span>
       {state.error !== undefined && (
@@ -99,7 +102,11 @@ export function PluginCredentials({
       )}
       {state.notice !== undefined && <span className="text-success">{state.notice}</span>}
       {state.status === "ready" && state.references.length === 0 && (
-        <span className="text-subtle">{labels.emptyLabel}</span>
+        <EmptyState
+          title={labels.emptyLabel}
+          text={labels.emptyHint}
+          action={{ label: labels.refreshLabel, run: () => void credentials.refresh() }}
+        />
       )}
       {state.references.map((row, at) => (
         <TokenRow
@@ -119,15 +126,18 @@ export function PluginCredentialsSheet({
 }: {
   readonly credentials: Credentials;
 }): ReactElement | null {
+  const { config } = useEnvironment();
+  const labels = config.pluginCredentials;
   const open = useStore(credentials.state, (s) => s.open);
   if (!open) return null;
   return (
-    <ModalOverlay isOpen onOpenChange={(next) => !next && credentials.close()}>
-      <Modal className="w-full h-full bg-canvas">
-        <Dialog aria-label="Plugin tokens" className="flex flex-col h-full w-full overflow-y-auto">
-          <PluginCredentials credentials={credentials} onClose={credentials.close} />
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <SheetPage
+      label="Plugin tokens"
+      title={labels.title}
+      closeLabel={labels.closeLabel}
+      onClose={credentials.close}
+    >
+      <PluginCredentials credentials={credentials} onClose={credentials.close} />
+    </SheetPage>
   );
 }

@@ -11,7 +11,12 @@ const labels = labelSettings("pluginCredentials", "Destinations", "Plugin tokens
   emptyLabel: [
     "Empty text",
     "No destination asks for a token",
-    "Shown when no network destination names a credential.",
+    "Title of the card shown when no network destination names a credential.",
+  ],
+  emptyHint: [
+    "Empty hint",
+    "When a plugin's destination needs a token, it is listed here to paste and save.",
+    "One line under the empty title.",
   ],
   storedChip: ["Stored chip", "stored", "Chip on a token that is saved."],
   notSetChip: ["Not set chip", "not set", "Chip on a token that is not saved."],

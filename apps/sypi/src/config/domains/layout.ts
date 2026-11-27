@@ -126,3 +126,11 @@ export const todoSummaryBelowColumns = intSetting({
   description: "Below this terminal width the todo stack collapses to a one-line summary.",
   ui: ui("Todo summary below width"),
 });
+
+export const hintsOneRow = boolSetting({
+  id: "layout.hintsOneRow",
+  default: true,
+  description:
+    "Keep the key hints of a page on one row: when they do not fit, the least important are left out (Esc and Enter stay). Off: they wrap onto more rows.",
+  ui: ui("Key hints on one row"),
+});
