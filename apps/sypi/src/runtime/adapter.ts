@@ -7,6 +7,7 @@ import type { RunActivityView } from "../../../../packages/client/src/run-activi
 import type { ApprovalDetail } from "../state/entities.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { UiEvent } from "../state/events.ts";
+import { activityEvents } from "./adapter-activity.ts";
 import { spentReply } from "./rounds.ts";
 
 /** A transcript row in the shape both the real client and the fixture produce. */
@@ -178,8 +179,23 @@ export function createRuntimeAdapter(
               ...(entry.original === undefined ? {} : { original: entry.original }),
             });
           }
-          const delta = appended(call?.output ?? "", entry.content);
+          const shownOutput = call?.output ?? "";
+          const delta = appended(shownOutput, entry.content);
           if (delta !== "") emit({ type: "toolcall.output", toolCallId: messageId, text: delta });
+          else if (
+            entry.content !== shownOutput &&
+            entry.content !== "" &&
+            entry.status !== "running" &&
+            call?.status === "running"
+          ) {
+            // The placeholder a call showed while it ran gives way to its result.
+            emit({
+              type: "toolcall.output",
+              toolCallId: messageId,
+              text: entry.content,
+              replace: true,
+            });
+          }
           const finished = entry.status !== "running" && entry.status !== "queued";
           if (finished && (call === undefined || call.status === "running")) {
             emit({
@@ -275,6 +291,22 @@ export function createRuntimeAdapter(
           });
         }
       }
+      // A call of a turn that has ended cannot still be running, whatever the readback of its row
+      // says (or no longer says): a delegated plugin call must not stay open with no result.
+      const open = Object.values(entities.toolCalls).filter(
+        (call) =>
+          call.status === "running" &&
+          !out.some((event) => event.type === "toolcall.finished" && event.toolCallId === call.id),
+      );
+      for (const call of open) {
+        const ended = submissions.some(
+          (submission) =>
+            submission.terminal !== null && call.id.startsWith(`tool-${submission.submissionId}-`),
+        );
+        if (ended) {
+          emit({ type: "toolcall.finished", toolCallId: call.id, ok: false, unknown: true });
+        }
+      }
 
       const waiting = new Set([
         ...waitingApprovals.map((approval) => approval.approvalId),
@@ -309,78 +341,8 @@ export function createRuntimeAdapter(
         });
       }
 
-      const activity = view.activity;
-      if (activity !== undefined) {
-        const known = entities.activity[sessionId];
-        const todos = activity.todos;
-        if (JSON.stringify(todos) !== JSON.stringify(known?.todos ?? [])) {
-          emit({ type: "todo.updated", phases: todos });
-        }
-        if (activity.intent !== null && activity.intent.text !== (known?.intent ?? "")) {
-          emit({ type: "run.intent", text: activity.intent.text });
-        }
-        const waitingAsks = new Set(activity.asks.map((ask) => ask.askId));
-        for (const ask of activity.asks) {
-          if (entities.asks[ask.askId] !== undefined) continue;
-          emit({
-            type: "ask.requested",
-            askId: ask.askId,
-            callId: ask.callId,
-            mode: ask.mode,
-            question: ask.question,
-            options: ask.options,
-            recommended: ask.recommended,
-            deadline: ask.deadline,
-          });
-        }
-        for (const ask of Object.values(entities.asks)) {
-          if (ask.sessionId === sessionId && ask.status === "pending" && !waitingAsks.has(ask.id)) {
-            emit({ type: "ask.resolved", askId: ask.id });
-          }
-        }
-        for (const job of activity.jobs) {
-          const seen = entities.jobs[job.jobId];
-          if (seen !== undefined && seen.status !== "running") continue;
-          if (seen?.outputBytes === job.outputBytes && seen.status === job.status) continue;
-          emit({
-            type: "job.updated",
-            job: {
-              id: job.jobId,
-              callId: job.callId,
-              label: job.label,
-              status: job.status,
-              startedAt: job.startedAt,
-              endedAt: job.endedAt,
-              exitCode: job.exitCode,
-              signal: job.signal,
-              outputBytes: job.outputBytes,
-              tail: job.tail,
-            },
-          });
-        }
-        for (const tool of activity.tools) {
-          const timing = entities.toolTimings[tool.callId];
-          if (timing === undefined) {
-            emit({
-              type: "tool.started",
-              callId: tool.callId,
-              tool: tool.tool,
-              startedAt: tool.startedAt,
-            });
-          }
-          if (tool.outcome !== null) {
-            if (timing === undefined || timing.status === "running") {
-              emit({
-                type: "tool.finished",
-                callId: tool.callId,
-                elapsedMs: tool.elapsedMs,
-                outcome: tool.outcome,
-              });
-            }
-          } else if (tool.elapsedMs > (timing?.elapsedMs ?? 0)) {
-            emit({ type: "tool.elapsed", callId: tool.callId, elapsedMs: tool.elapsedMs });
-          }
-        }
+      if (view.activity !== undefined) {
+        activityEvents(view.activity, entities, sessionId, emit);
       }
 
       if (out.length === 0) return;

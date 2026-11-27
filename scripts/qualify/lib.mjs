@@ -339,8 +339,12 @@ export async function startMessage({ connection, rpc, parseRpcEnvelope }, text) 
   const ended = new Promise((done) => {
     connection.onFrame((frame) => {
       const envelope = parseRpcEnvelope(frame);
-      if (envelope.kind === "notification" && envelope.method === "runtime.session.terminal")
-        done();
+      if (
+        envelope.kind === "notification" &&
+        envelope.method === "runtime.session.terminal" &&
+        envelope.params?.submissionId?.startsWith(`qualify-turn-${RUN}`)
+      )
+        done(envelope.params);
     });
   });
   const opened = await rpc("client.runtime.open", {});

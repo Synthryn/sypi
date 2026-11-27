@@ -47,6 +47,8 @@ export type UiEvent =
       readonly type: "toolcall.output";
       readonly toolCallId: string;
       readonly text: string;
+      /** The text is the whole output, replacing what was shown (a placeholder gives way to the result). */
+      readonly replace?: true;
     })
   | (Base & {
       readonly type: "toolcall.finished";
@@ -252,7 +254,8 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
         break;
       case "toolcall.output": {
         const call = edit("toolCalls", event.toolCallId);
-        if (call !== undefined) call.output += event.text;
+        if (call !== undefined)
+          call.output = event.replace === true ? event.text : call.output + event.text;
         break;
       }
       case "toolcall.finished": {

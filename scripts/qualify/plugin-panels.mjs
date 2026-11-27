@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   capture,
   check,
+  click,
   connect,
   findAction,
   installPlugin,
@@ -70,8 +71,21 @@ export async function pluginPanels({ run, out, model, log }) {
     "three memories were written",
     (await transcript(client)).filter((entry) => entry.tool === "memory.write").length === 3,
   );
-  await sendMessage(client, "reflect on the coffee notes");
-  await sleep(3000);
+  // The attached client sends this one itself: the reflection row must end completed, with its result.
+  log(
+    capture(run, join(out, "reflect-attached.png"), {
+      settle: 4,
+      cellsOnly: true,
+      keys: ["reflect on the coffee notes", "\r", "\x1bo", click(10, 9)],
+    }),
+  );
+  const reflect = (await transcript(client)).find((entry) => entry.tool === "memory.reflect");
+  check(
+    "the delegated reflection call finished with its result",
+    reflect?.status === "completed" &&
+      reflect.content !== "" &&
+      !/outcome unknown/u.test(reflect.content),
+  );
   const keys = ["\x10", "Memory", "\r"];
   log(
     capture(run, join(out, "memory-150.png"), {
