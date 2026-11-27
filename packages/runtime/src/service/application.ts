@@ -2812,6 +2812,9 @@ export async function startPrivateRuntimeApplication(
             request: requestPluginConsent,
           },
           purgeProfiles: () => profileCatalog.listProfiles().map(({ id }) => id),
+          hosted: (profileId) =>
+            profileId === selectedId ||
+            [...activeTurns.values()].some((turn) => turn.session.profile.id === profileId),
           profiles: () =>
             profileCatalog.listProfiles().flatMap(({ id }) => {
               const captured = profileCatalog.admit("plugin-runtime", id);
@@ -3072,14 +3075,51 @@ export async function startPrivateRuntimeApplication(
       );
     }
   }
-  const persistedProfileChanged = async () => {
+  const reconcilePluginHosts = async () => {
     try {
       await managedPlugins?.refresh({ retainUnchangedHosts: true });
     } catch (error) {
       throw new SavedPluginReconciliationError(error);
+    }
+  };
+  const persistedProfileChanged = async () => {
+    try {
+      await reconcilePluginHosts();
     } finally {
       publishSavedChange();
     }
+  };
+  /**
+   * A copy of a profile (a new session) keeps the packages enabled in it, so it also keeps the
+   * capabilities their installs were approved for; without them every plugin effect is refused.
+   */
+  const copyPluginGrants = async (sourceId: string, copyId: string) => {
+    const grants = (await journal.grants.read(sourceId)).grants.filter(
+      (grant) => grant.family === "plugin" && grant.status === "active",
+    );
+    if (grants.length === 0) return;
+    const target = await journal.grants.read(copyId);
+    const consentId = randomUUID();
+    await journal.grants.approve(
+      grants.map((grant) => ({
+        approvalId: randomUUID(),
+        consentId,
+        profileId: copyId,
+        workspaceId: grant.scope.kind === "workspace" ? grant.scope.workspaceId : workspaceIdentity,
+        incarnation: target.incarnation,
+        expectedEpoch: target.epoch,
+        userOrigin: "profile-copy",
+        executionId: consentId,
+        configRevision: `copied-from:${sourceId}`,
+        operationDigest: grant.id,
+        riskRevision: grant.id,
+        scope: grant.scope,
+        selector: grant.selector,
+        grantId: randomUUID(),
+        highRiskConfirmed: true,
+      })),
+      new Date().toISOString(),
+    );
   };
   /** Applies a provider binding (and its controls) to the connection's draft of the profile. */
   const applyBinding = (
@@ -7346,6 +7386,10 @@ export async function startPrivateRuntimeApplication(
             savedSubscribers.add(connectionId);
           if (options.pluginRoute && call.method === "client.runtime.open")
             trackSessionAttachment(connectionId, session.identity.sessionId, encoded);
+          // A request is pushed once, to whoever was connected: a client attaching later asks again.
+          if (call.method === "client.runtime.open")
+            for (const pending of pendingPluginApprovals.values())
+              notify(sendFrame, "runtime.plugin.approval.pending", pending.target.target);
           return outgoing;
         }
         case "client.mcp.connection.list":
@@ -9059,6 +9103,7 @@ export async function startPrivateRuntimeApplication(
             params["displayName"],
           );
           if (result.status === "copied") {
+            await copyPluginGrants(params["profileId"], result.profile.id);
             await persistedProfileChanged();
             generatedConversationProfiles.add(result.profile.id);
           }
@@ -9096,6 +9141,7 @@ export async function startPrivateRuntimeApplication(
                 initialSession(stateDirectory, entry.definition, providers.length > 0);
               rememberSession(selectedId, session);
               await refreshAssistantWindow(session);
+              await reconcilePluginHosts();
             }
           }
           const outgoing = response(call, {
@@ -9144,6 +9190,8 @@ export async function startPrivateRuntimeApplication(
             initialSession(stateDirectory, entry.definition, providers.length > 0);
           rememberSession(selectedId, session);
           await refreshAssistantWindow(session);
+          // Plugin hosts follow the selected session: this one gets its own, the previous one's retire.
+          await reconcilePluginHosts();
           const outgoing = response(
             call,
             snapshotFor(

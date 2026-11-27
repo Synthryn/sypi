@@ -129,6 +129,12 @@ export function createPluginRuntime(input: {
     manifest: PluginManifest,
   ): void;
   profiles(): readonly PluginRuntimeProfile[];
+  /**
+   * Whether a profile gets plugin host processes. A host is a process per package per profile,
+   * so only the profiles in use (the selected session, runs still in flight) are hosted; a
+   * profile chosen later is hosted by the refresh its selection triggers. Default: every profile.
+   */
+  hosted?(profileId: string): boolean;
   /** All durable profile identities, including profiles currently refused admission. */
   purgeProfiles(): readonly string[];
   grants?: GrantStore;
@@ -582,6 +588,7 @@ export function createPluginRuntime(input: {
               .profiles()
               .filter(
                 (profile) =>
+                  (input.hosted?.(profile.profileId) ?? true) &&
                   !migrationRefusal(
                     review.manifest.identity.origin,
                     review.manifest.identity.id,
@@ -1409,6 +1416,7 @@ export function createPluginRuntime(input: {
         disabled.has(packageKey(review.manifest.identity.origin, review.manifest.identity.id))
           ? []
           : profiles.flatMap((profile) =>
+              (input.hosted?.(profile.profileId) ?? true) &&
               !migrationRefusal(
                 review.manifest.identity.origin,
                 review.manifest.identity.id,

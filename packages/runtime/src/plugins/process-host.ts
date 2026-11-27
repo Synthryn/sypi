@@ -603,6 +603,11 @@ export class ProcessPluginHost {
       ...(subscriptionId ? { subscriptionId } : {}),
     });
   }
+  /** A finished call's occurrence must not hold its generation open until the deadline. */
+  private closeFinishedOccurrence(key: string): void {
+    const occurrence = this.occurrences.get(key);
+    if (occurrence && (this.input.effects?.idle(occurrence.id) ?? true)) this.closeOccurrence(key);
+  }
   private closeOccurrence(key: string): void {
     const occurrence = this.occurrences.get(key);
     if (!occurrence) return;
@@ -735,7 +740,9 @@ export class ProcessPluginHost {
         purpose: "client-action",
       });
       this.retainOccurrence(params.invocationId, occurrenceId, deadline);
-      return await this.callback("plugin.view.action", { ...params, occurrenceId });
+      const result = await this.callback("plugin.view.action", { ...params, occurrenceId });
+      this.closeFinishedOccurrence(params.invocationId);
+      return result;
     } catch (error) {
       if (occurrenceId) this.input.effects.close(occurrenceId);
       this.closeOccurrence(params.invocationId);
@@ -844,6 +851,7 @@ export class ProcessPluginHost {
         ...(status === "completed" && output !== undefined ? { output } : {}),
       });
       this.waiters.delete(id);
+      this.closeFinishedOccurrence(id);
       this.leases.get(id)?.release();
       this.leases.delete(id);
       this.outputs.delete(id);

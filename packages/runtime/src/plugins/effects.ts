@@ -531,6 +531,11 @@ export class PluginEffectLedger {
     }
     this.occurrences.delete(occurrenceId);
   }
+  /** Whether the occurrence has no effect still running (an unknown occurrence has none). */
+  idle(occurrenceId: string): boolean {
+    const record = this.occurrences.get(occurrenceId);
+    return !record || ![...record.actions.values()].some((action) => action.running);
+  }
   /** Instance-local withdrawal must not revoke another plugin sharing this ledger. */
   fenceInstance(instanceId: string): void {
     this.fencedInstances.add(instanceId);
