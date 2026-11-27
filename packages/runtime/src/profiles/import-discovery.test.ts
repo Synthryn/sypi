@@ -93,9 +93,7 @@ it("refuses collection YAML keys without emitting private warnings and allows sc
       );
     }
     // Let any queued process warning emit before asserting none occurred.
-    const { promise, resolve } = Promise.withResolvers<void>();
-    process.nextTick(resolve);
-    await promise;
+    await new Promise<void>((done) => process.nextTick(done));
     expect(warnings).toEqual([]);
   } finally {
     process.off("warning", onWarning);

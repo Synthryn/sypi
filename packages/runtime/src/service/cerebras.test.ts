@@ -281,7 +281,8 @@ it("private cerebras selection preserves ownership and non-replay", async () => 
     if (!Array.isArray(transcript)) throw new Error("runtime view omitted its transcript");
     expect(transcript).toMatchObject([
       { kind: "user", status: "completed", content: "Read the fixture file." },
-      // The retained read result is shown between the request and the reply.
+      // The text said before the tool call stays in order, then the retained read result.
+      { kind: "assistant", content: "I will inspect it." },
       { kind: "tool" },
       { kind: "assistant", status: "completed", content: "The file is unchanged." },
     ]);
