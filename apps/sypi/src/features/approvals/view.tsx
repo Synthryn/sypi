@@ -51,7 +51,11 @@ export function ApprovalDock({
   const failure = ui.failure?.approvalId === current.id ? ui.failure.reason : undefined;
   const sending = ui.sending === current.id;
   // A session grant names an exact request; a file edit has no such scope.
-  const choices = CHOICES.filter(([choice]) => choice !== "session" || detail?.session === true);
+  const choices = CHOICES.filter(
+    ([choice]) =>
+      (choice !== "session" || detail?.session === true) &&
+      (choice !== "always" || detail?.everyCall !== true),
+  );
 
   const kinds: Readonly<Record<ApprovalChoice, ButtonKind>> = {
     once: "primary",

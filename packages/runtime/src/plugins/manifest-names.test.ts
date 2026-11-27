@@ -73,3 +73,20 @@ it("refuses a title for a tool the package does not declare, and an empty displa
   expect((await disclose({ toolTitles: { "ssh.read": "Read" } })).status).not.toBe("disclosed");
   expect((await disclose({ displayName: "" })).status).not.toBe("disclosed");
 });
+
+it("carries a tool's every-call consent to the disclosed manifest and refuses any other value", async () => {
+  const result = await disclose({
+    tools: [{ ...tool, consent: { ...tool.consent, everyCall: true } }],
+  });
+  expect(result.status).toBe("disclosed");
+  const manifest = result.status === "disclosed" ? result.manifests[0] : undefined;
+  expect(manifest?.tools[0]?.consent).toEqual({
+    family: "plugin",
+    capability: "tool.invoke",
+    everyCall: true,
+  });
+  const refused = await disclose({
+    tools: [{ ...tool, consent: { ...tool.consent, everyCall: false } }],
+  });
+  expect(refused.status).not.toBe("disclosed");
+});

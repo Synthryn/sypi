@@ -15,18 +15,28 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const show = (value: unknown): string =>
   typeof value === "string" ? value : (JSON.stringify(value) ?? String(value));
 
+const parseEffect = (operation: string): unknown => {
+  try {
+    return JSON.parse(operation);
+  } catch {
+    return undefined;
+  }
+};
+
+/** The tool's manifest asks for approval on every call. */
+const everyCall = (approval: PluginApproval): boolean => {
+  const effect = parseEffect(approval.operation);
+  return isRecord(effect) && effect["everyCall"] === true;
+};
+
 /** The lines of what an effect asks to do: a tool call's arguments, else its flat fields. */
 function operationLines(operation: string): string[] {
-  let effect: unknown;
-  try {
-    effect = JSON.parse(operation);
-  } catch {
-    return [operation];
-  }
+  const effect = parseEffect(operation);
   if (!isRecord(effect)) return [operation];
   const args = isRecord(effect["arguments"]) ? effect["arguments"] : {};
   const fields = Object.entries(effect).filter(
-    ([key]) => !["kind", "toolId", "revision", "arguments", "description"].includes(key),
+    ([key]) =>
+      !["kind", "toolId", "revision", "arguments", "description", "everyCall"].includes(key),
   );
   return [...Object.entries(args), ...fields].map(([key, value]) => `${key}: ${show(value)}`);
 }
@@ -37,8 +47,10 @@ export function describePluginApproval(approval: PluginApproval): ApprovalDetail
   return {
     tool: `${selector.packageId}: ${selector.targetId}`,
     arguments: operationLines(approval.operation).join("\n"),
-    scope: `${selector.capability} for ${selector.packageId}`,
-    session: true,
+    scope: everyCall(approval)
+      ? `${selector.capability} for ${selector.packageId}: every call asks`
+      : `${selector.capability} for ${selector.packageId}`,
+    ...(everyCall(approval) ? { everyCall: true as const } : { session: true as const }),
   };
 }
 
@@ -75,7 +87,7 @@ export function createPluginConsent(deps: {
       release(approval["approvalId"]);
   });
   const stop = peer.onPluginApproval((approval) => {
-    if (granted.has(grantKey(sessionId(), approval))) {
+    if (!everyCall(approval) && granted.has(grantKey(sessionId(), approval))) {
       void peer.decidePluginApproval(approval, "allow-once").catch(() => undefined);
       return;
     }
@@ -107,6 +119,8 @@ export function createPluginConsent(deps: {
       if (approval === undefined)
         return { ok: false, reason: "that approval is no longer pending" };
       try {
+        if (choice === "always" && everyCall(approval))
+          return { ok: false, reason: "this tool asks for approval on every call" };
         if (choice === "always") {
           const displayed = await peer.getPluginApprovalOffers(approval);
           const offer = displayed.offers.find((item) => item.scope.kind === "workspace");
@@ -124,7 +138,7 @@ export function createPluginConsent(deps: {
           });
         } else {
           await peer.decidePluginApproval(approval, choice === "deny" ? "deny" : "allow-once");
-          if (choice === "session") await grant(approval);
+          if (choice === "session" && !everyCall(approval)) await grant(approval);
         }
         release(approvalId);
         return { ok: true };

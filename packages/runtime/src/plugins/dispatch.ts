@@ -62,6 +62,8 @@ interface ToolConsentEffect {
   readonly revision: string;
   readonly description: string;
   readonly arguments: PluginHostJson;
+  /** Every call needs its own approval: a saved grant is never matched and none can be made. */
+  readonly everyCall?: true;
 }
 /** Selectors describe future authority; the binding also fixes the exact single-use effect. */
 export function pluginConsentPreparation(
@@ -118,7 +120,9 @@ export function pluginConsentPreparation(
       effect.kind !== "tool.invoke" &&
       effect.kind !== "network.request"
         ? grants.snapshotClaim(profileId, snapshot)
-        : grants.match(profileId, snapshot, selector);
+        : effect.kind === "tool.invoke" && effect.everyCall
+          ? undefined
+          : grants.match(profileId, snapshot, selector);
     if (!claim) {
       const approvalId = randomUUID();
       const binding = createHash("sha256")
@@ -137,6 +141,12 @@ export function pluginConsentPreparation(
         ...(occurrence.operationId ? { operationId: occurrence.operationId } : {}),
         execution,
         selectors: [selector],
+        ...(effect.kind === "tool.invoke" && effect.everyCall
+          ? {
+              persistentUnavailableReason:
+                "This tool asks for approval on every call; no session or saved grant can cover it.",
+            }
+          : {}),
         ...(effect.kind === "network.request" && networkDestination
           ? {
               networkDestination: networkDestination(
@@ -843,6 +853,7 @@ export class PluginCommandDispatcher {
             .digest("hex"),
           description: descriptor.description,
           arguments: args,
+          ...(descriptor.consent.everyCall ? { everyCall: true as const } : {}),
         },
         {
           occurrence,

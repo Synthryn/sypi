@@ -43,6 +43,8 @@ export interface ExtensionDetails {
     readonly description: string;
     /** A human title for the tool, when the package gives one. */
     readonly title?: string;
+    /** Every call to it is approved on its own. */
+    readonly everyCall?: true;
   }[];
   /** What it draws on the screen; for an installed extension, what the running package contributes. */
   readonly surfaces: ExtensionSurfaces;

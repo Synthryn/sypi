@@ -133,6 +133,30 @@ describe("extension manager", () => {
     );
   });
 
+  it("review marks a tool whose every call needs approval, with the user's wording", async () => {
+    const marked: ExtensionDetails = {
+      ...CLOCK,
+      tools: [{ name: "clock-now", description: "Read the clock", everyCall: true }],
+    };
+    const m = await mount(inMemoryExtensions({ "/ext/a": marked }, []), {
+      extensions: { everyCallLabel: "Approve each time" },
+    });
+    await typePath(m, "/ext/a");
+    await press(m, /^Review$/u);
+    expect(await framesWhileScrolling(m.view, m.settle, /^Permissions$/u)).toContain(
+      "Approve each time",
+    );
+  });
+
+  it("review marks no tool when none asks every call", async () => {
+    const m = await mount(source(), { extensions: { everyCallLabel: "Approve each time" } });
+    await typePath(m, "/ext/clock");
+    await press(m, /^Review$/u);
+    expect(await framesWhileScrolling(m.view, m.settle, /^Permissions$/u)).not.toContain(
+      "Approve each time",
+    );
+  });
+
   it("installing after review makes the segment appear live, and removing hides it", async () => {
     const m = await mount(source());
     await typePath(m, "/ext/clock");

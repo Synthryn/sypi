@@ -93,6 +93,7 @@ function detailsOf(manifest: PluginManifest, description: string): ExtensionDeta
         name: tool.contributionId,
         description: tool.description,
         ...(title === undefined ? {} : { title }),
+        ...(tool.consent.everyCall ? { everyCall: true as const } : {}),
       };
     }),
     surfaces: { statusSegments: [], actions: [] },

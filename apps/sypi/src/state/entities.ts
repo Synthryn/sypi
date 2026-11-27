@@ -57,6 +57,8 @@ export interface ApprovalDetail {
   readonly patterns?: readonly ApprovalPattern[];
   /** The runtime can allow exactly this request again for the rest of the session. */
   readonly session?: true;
+  /** The tool asks on every call: no session or lasting grant is offered. */
+  readonly everyCall?: true;
 }
 
 /** One way to allow a command from now on, with the exact words for what it covers. */

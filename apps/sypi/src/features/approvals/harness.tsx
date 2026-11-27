@@ -1,0 +1,112 @@
+import type { ReactElement } from "react";
+import { ThemeProvider } from "sytui";
+import { render } from "sytui/testing";
+import { createActionRegistry } from "../../actions/registry.ts";
+import type { ApprovalChoice, ControlResult, RuntimeControl } from "../../runtime/control.ts";
+import { createSlotRegistry } from "../../slots/registry.ts";
+import { Slot, SlotsProvider } from "../../slots/slot.tsx";
+import { createAppStore } from "../../state/app-state.ts";
+import { createClientStore } from "../../state/client-store.ts";
+import type { ApprovalDetail } from "../../state/entities.ts";
+import type { UiEvent } from "../../state/events.ts";
+import { createStore, useStore } from "../../state/store.ts";
+import { testConfig } from "../../testing/settings.ts";
+import { EnvironmentProvider } from "../../theme/context.tsx";
+import { tailwindThemeCss, themeVariables } from "../../theme/css.ts";
+import { applyOverrides, buildCatalog } from "../../theme/registry.ts";
+import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { approvalsFeature } from "./index.ts";
+
+const SESSION = "s1";
+type Draft<E> = E extends UiEvent ? Omit<E, "sessionId" | "seq"> : never;
+
+class FakeControl implements RuntimeControl {
+  readonly answers: [string, ApprovalChoice][] = [];
+  result: ControlResult = { ok: true };
+  send(): Promise<ControlResult> {
+    return Promise.resolve({ ok: true });
+  }
+  shell(): Promise<ControlResult> {
+    return Promise.resolve({ ok: false, reason: "not under test" });
+  }
+  stop(): Promise<ControlResult> {
+    return Promise.resolve({ ok: true });
+  }
+  readonly patterns: (string | undefined)[] = [];
+  approve(approvalId: string, choice: ApprovalChoice, pattern?: string): Promise<ControlResult> {
+    this.answers.push([approvalId, choice]);
+    if (pattern !== undefined) this.patterns.push(pattern);
+    return Promise.resolve(this.result);
+  }
+}
+
+export const EDIT: ApprovalDetail = {
+  tool: "edit",
+  arguments: "path: src/app.ts\napi_key: sk-live-1234\nline three",
+  scope: "edits to src/app.ts",
+};
+
+export const COMMAND: ApprovalDetail = {
+  tool: "command",
+  session: true,
+  arguments: "command: npm test\ndirectory: /work/project",
+  scope: "this exact command",
+};
+
+const catalog = buildCatalog(BUILTIN_THEMES);
+
+export async function mount(settings: Record<string, Record<string, unknown>> = {}) {
+  const config = createStore(testConfig(settings));
+  const client = createClientStore({ schedule: () => () => undefined });
+  const control = new FakeControl();
+  const { feature, approvals } = approvalsFeature({ client, control });
+  const slots = createSlotRegistry();
+  const actions = createActionRegistry();
+  feature.install({
+    slots,
+    client,
+    app: createAppStore({ themeId: "synthryn", runtime: undefined }),
+    config,
+    actions,
+  });
+  const base = catalog.get(config.get().theme.id);
+  if (base === undefined) throw new Error("theme missing");
+  const theme = applyOverrides(base, {});
+  function Harness(): ReactElement {
+    const current = useStore(config, (value) => value);
+    return (
+      <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>
+        <SlotsProvider value={slots}>
+          <EnvironmentProvider value={{ theme, config: current, actions, graphics: false }}>
+            <div className="flex flex-col h-full w-full bg-canvas text-ink">
+              <Slot id="approval" />
+            </div>
+          </EnvironmentProvider>
+        </SlotsProvider>
+      </ThemeProvider>
+    );
+  }
+  const view = await render(<Harness />, {
+    columns: 80,
+    rows: 16,
+    tailwind: { theme: tailwindThemeCss(theme) },
+  });
+  let seq = 0;
+  const push = async (event: Draft<UiEvent>) => {
+    client.push({ ...event, sessionId: SESSION, seq: ++seq } as UiEvent);
+    client.flush();
+    await view.rerender(<Harness />);
+  };
+  await push({ type: "session.opened", title: "Work" });
+  client.switchSession(SESSION);
+  const ask = (approvalId: string, detail: ApprovalDetail | undefined = EDIT) =>
+    push({
+      type: "approval.requested",
+      approvalId,
+      prompt: approvalId,
+      ...(detail ? { detail } : {}),
+    });
+  const resolve = (approvalId: string) =>
+    push({ type: "approval.resolved", approvalId, approved: true });
+  return { view, config, control, actions, approvals, ask, resolve, push };
+}

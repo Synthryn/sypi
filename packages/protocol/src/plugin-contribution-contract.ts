@@ -133,7 +133,12 @@ export type ContributionDescriptor = NamedContribution &
         readonly outputSchemaRevision: PluginHostRevision;
         readonly inputSchema: ToolSchema;
         readonly outputSchema: ToolSchema;
-        readonly consent: { readonly family: "plugin"; readonly capability: "tool.invoke" };
+        /** `everyCall`: each call is approved on its own; no session or saved grant covers a later one. */
+        readonly consent: {
+          readonly family: "plugin";
+          readonly capability: "tool.invoke";
+          readonly everyCall?: true;
+        };
       }
     | {
         readonly kind: "notification";
@@ -726,9 +731,15 @@ export function isContributionDescriptor(
         isToolSchema(value["inputSchema"]) &&
         isToolSchema(value["outputSchema"]) &&
         object(value["consent"]) &&
-        keys(value["consent"], ["family", "capability"]) &&
+        keys(
+          value["consent"],
+          Object.hasOwn(value["consent"], "everyCall")
+            ? ["family", "capability", "everyCall"]
+            : ["family", "capability"],
+        ) &&
         value["consent"]["family"] === "plugin" &&
-        value["consent"]["capability"] === "tool.invoke"
+        value["consent"]["capability"] === "tool.invoke" &&
+        (!Object.hasOwn(value["consent"], "everyCall") || value["consent"]["everyCall"] === true)
       );
     case "notification":
       return (

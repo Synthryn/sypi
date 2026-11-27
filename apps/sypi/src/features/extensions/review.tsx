@@ -132,7 +132,10 @@ function ReviewBody({
       />
       <Listed
         heading={labels.toolsLabel}
-        items={details.tools.map((t) => ({ name: t.name, detail: t.description }))}
+        items={details.tools.map((t) => ({
+          name: t.name,
+          detail: t.everyCall ? `${labels.everyCallLabel} · ${t.description}` : t.description,
+        }))}
       />
       <Listed
         heading={labels.segmentsLabel}

@@ -3,7 +3,7 @@ import type { PluginApproval } from "../../../../packages/client/src/remote-prof
 import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { createPluginConsent } from "./plugin-consent.ts";
 
-const approval = (id: string, toolId = "delegate-tool"): PluginApproval =>
+const approval = (id: string, toolId = "delegate-tool", everyCall = false): PluginApproval =>
   ({
     approvalId: id,
     binding: `binding-${id}`,
@@ -16,6 +16,7 @@ const approval = (id: string, toolId = "delegate-tool"): PluginApproval =>
       revision: "r1",
       description: "Spawn and await one role child",
       arguments: { role: "scout", task: "Find the greeting" },
+      ...(everyCall ? { everyCall: true } : {}),
     }),
     execution: { profileId: "p", runId: "r", generation: "g", configRevision: "c" },
     selector: {
@@ -125,5 +126,28 @@ describe("package consent requests", () => {
     ask(approval("a2"));
     notice("runtime.plugin.approval.resolved", { approval: { approvalId: "a2" } });
     expect(consent.owns("a2")).toBe(false);
+  });
+
+  it("an every-call tool shows its arguments, offers no session or lasting grant and asks each time", async () => {
+    const { consent, ask, decided } = setup();
+    ask(approval("a1", "eval.run", true));
+    const detail = consent.waiting()["a1"];
+    expect(detail?.arguments.split("\n")).toEqual(["role: scout", "task: Find the greeting"]);
+    expect(detail?.session).toBeUndefined();
+    expect(detail?.everyCall).toBe(true);
+    expect(await consent.answer("a1", "always")).toMatchObject({ ok: false });
+    expect(decided).toEqual([]);
+    await consent.answer("a1", "session");
+    ask(approval("a2", "eval.run", true));
+    expect(consent.owns("a2")).toBe(true);
+    expect(decided.map(([, decision]) => decision)).toEqual(["allow-once"]);
+  });
+
+  it("an earlier session grant for the same tool does not cover an every-call request", async () => {
+    const { consent, ask } = setup();
+    ask(approval("a1", "eval.run"));
+    await consent.answer("a1", "session");
+    ask(approval("a2", "eval.run", true));
+    expect(consent.owns("a2")).toBe(true);
   });
 });

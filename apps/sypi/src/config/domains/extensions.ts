@@ -96,6 +96,11 @@ const labels = labelSettings("extensions", "Extensions", "Extension manager", {
   filesLabel: ["Files heading", "Files", "Heading over the files a package adds."],
   commandsLabel: ["Commands heading", "Commands", "Heading over the commands a package adds."],
   toolsLabel: ["Tools heading", "Tools", "Heading over the tools a package gives the agent."],
+  everyCallLabel: [
+    "Asks every call text",
+    "Asks before every call",
+    "Shown before a tool whose every call needs its own approval, never a session or saved grant.",
+  ],
   segmentsLabel: [
     "Status segments heading",
     "Status segments",
