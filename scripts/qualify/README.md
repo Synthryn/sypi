@@ -1,0 +1,26 @@
+# Headless end-to-end qualification
+
+`node scripts/qualify/run.mjs <forgejo|ssh-hosts> [--out <dir>]` proves a plugin flow through the real
+runtime and client without a screen, and without fighting timing:
+
+- Setup is **RPC-level and deterministic**: a private runtime in a throwaway home (never `~/.sypi`), a
+  scripted OpenAI-compatible model (`fake-model.mjs`; the prompt text picks one tool call), the plugin
+  installed from its packed `.tgz`, and every plugin approval allowed once by a peer on the socket.
+- State is awaited, never slept for (`until`): the staged **Post** button, the plugin panel, the turn end.
+- The client is attached **only at checkpoints**: one headless virtual-Kitty capture each (see the
+  `virtual-kitty-shot` skill), written to `<out>/*.png` (default `/private/tmp/qualify/<scenario>`).
+  Transcript captures use `--cells-only`: with Kitty graphics on, the capture model can layer a card's
+  background image over its text, which draws empty bubbles.
+- Each scenario ends with `check(...)` assertions (server log, tool results); a failed one exits 1.
+
+| Scenario    | What it covers                                                                                                                                                                                     |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `forgejo`   | Guided "Connect a Git host" form typed in the client, `/pr`, a model-staged comment, **Post**, the posted card; `fake-forgejo.mjs` logs every request and the POST body to `forgejo-requests.log`. |
+| `ssh-hosts` | Add `lh=jarod@localhost`, approve it, **Use my SSH agent**, check reachability, `ssh.exec uname -a`, `ssh.read /etc/hosts`, cards expanded. Needs Remote Login and a key in the agent.             |
+
+Prerequisites: `pnpm run build` at the root; in the plugin `pnpm run build && pnpm run pack`; Node 22;
+`unset NO_COLOR CI FORCE_COLOR` is done for the children. Built-in local providers listen on fixed
+loopback ports (LM Studio 1234, Ollama 11434, vLLM 8000); the driver takes the first free one.
+
+Cell coordinates for clicks (`ssh-hosts` card toggles) are measured on an 80-row cell-mode screen; if the
+layout changes, re-measure from a capture.

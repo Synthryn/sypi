@@ -487,6 +487,7 @@ export async function startPrivateLocalService(input: {
         if (
           call.kind === "request" &&
           (call.method === "client.session.submit" ||
+            call.method === "client.view.action" ||
             call.method === "client.mcp.connection.connect" ||
             call.method === "client.mcp.connection.refresh" ||
             call.method === "client.mcp.context.page" ||

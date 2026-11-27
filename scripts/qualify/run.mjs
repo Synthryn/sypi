@@ -1,0 +1,44 @@
+#!/usr/bin/env node
+// `node scripts/qualify/run.mjs <forgejo|ssh-hosts> [--out <dir>]`: headless end-to-end qualification
+// with a scripted model, auto-approved plugin requests and screenshots at checkpoints only. Build and
+// pack first (`pnpm run build`; in the plugin: `pnpm run build && pnpm run pack`).
+import { mkdirSync } from "node:fs";
+import * as forgejo from "./forgejo.mjs";
+import * as sshHosts from "./ssh-hosts.mjs";
+import { failures, freeLoopbackProvider, spawnHelper, startRuntime } from "./lib.mjs";
+
+const SCENARIOS = {
+  forgejo: { run: forgejo.forgejo, scripts: forgejo.scripts },
+  "ssh-hosts": { run: sshHosts.sshHosts, scripts: sshHosts.scripts },
+};
+const name = process.argv[2];
+const flag = process.argv.indexOf("--out");
+const out = flag > 0 ? process.argv[flag + 1] : `/private/tmp/qualify/${name}`;
+if (SCENARIOS[name] === undefined) {
+  console.error(`usage: run.mjs <${Object.keys(SCENARIOS).join("|")}> [--out <dir>]`);
+  process.exit(2);
+}
+mkdirSync(out, { recursive: true });
+const log = (line) => console.log(`[qualify] ${line}`);
+
+const provider = await freeLoopbackProvider();
+const fake = await spawnHelper(
+  "fake-model.mjs",
+  {
+    QUALIFY_SCRIPTS: JSON.stringify(SCENARIOS[name].scripts),
+    QUALIFY_MODEL_PORT: String(provider.port),
+  },
+  "fake model on",
+);
+const run = await startRuntime(`${out}/run`);
+let failed = false;
+try {
+  await SCENARIOS[name].run({ run, out, model: provider, log, fakeModel: fake });
+} catch (error) {
+  failed = true;
+  console.error(error);
+} finally {
+  run.stop();
+  fake.stop();
+}
+process.exit(failed || failures.length > 0 ? 1 : 0);
