@@ -383,7 +383,7 @@ it.each([0, 2])(
       next.release();
       await f.state(client, "continue-context", "completed");
       expect(f.requests).toHaveLength(3);
-      expect((await f.rpc(client, "client.queue.snapshot"))["paused"]).toBe(true);
+      expect((await f.rpc(client, "client.queue.snapshot"))["pausedSessions"]).toHaveLength(1);
       for (let index = 0; index < queuedCount; index++)
         expect((await f.row(client, `paused-${index}`))["state"]).toBe("queued");
       await f.rpc(client, "client.queue.continue");
@@ -399,7 +399,7 @@ it.each([0, 2])(
         expect(serialized.match(/continue-context/gu)).toHaveLength(1);
         expect(serialized.match(/answer-3/gu)).toHaveLength(1);
       }
-      expect((await f.rpc(client, "client.queue.snapshot"))["paused"]).toBe(false);
+      expect((await f.rpc(client, "client.queue.snapshot"))["pausedSessions"]).toHaveLength(0);
       expect(f.maximumActive()).toBe(1);
     } finally {
       await f.close();
@@ -600,7 +600,7 @@ it("last client detach cannot promote a stopped queue", async () => {
     await f.state(a, "stopped", "cancelled");
     await a.close();
     const b = await f.connect("b");
-    expect((await f.rpc(b, "client.queue.snapshot"))["paused"]).toBe(true);
+    expect((await f.rpc(b, "client.queue.snapshot"))["pausedSessions"]).toHaveLength(1);
     expect((await f.row(b, "waiting"))["state"]).toBe("queued");
     expect(f.requests).toHaveLength(1);
   } finally {
@@ -619,7 +619,7 @@ it("stop and continue resumes queue promotion after confirmed stop", async () =>
     await f.stop(a, "client.session.stopAndContinue");
     await f.state(a, "stopped", "cancelled");
     await f.state(a, "waiting", "completed");
-    expect((await f.rpc(a, "client.queue.snapshot"))["paused"]).toBe(false);
+    expect((await f.rpc(a, "client.queue.snapshot"))["pausedSessions"]).toHaveLength(0);
     expect(f.requests).toHaveLength(2);
   } finally {
     await f.close();
@@ -1023,3 +1023,60 @@ it("full lifecycle capacity refuses before commit and removal permits another ad
     await f.close();
   }
 });
+
+it("a stop holds only its own session's queue: a new session sends, and resume releases only that session", async () => {
+  const f = await fixture();
+  const firstA = f.hold(0);
+  const firstB = f.hold(2);
+  const pausedIn = async (client: PrivateLocalConnection) =>
+    ((await f.rpc(client, "client.queue.snapshot"))["pausedSessions"] as ControlObject[]).map(
+      (identity) => identity["sessionId"],
+    );
+  try {
+    const client = await f.connect("sessions");
+    const opened = await f.rpc(client, "client.runtime.open");
+    const profileA = object(opened["profile"])["id"];
+    await f.submit(client, "a-running");
+    await firstA.started;
+    await f.submit(client, "a-held");
+    await f.stop(client);
+    await f.state(client, "a-running", "cancelled");
+    expect(await pausedIn(client)).toEqual([profileA]);
+
+    const created = await f.rpc(client, "client.profile.copy", {
+      profileId: profileA,
+      displayName: "Fresh",
+    });
+    const profileB = object(object(created["result"])["profile"])["id"];
+    await f.rpc(client, "client.profile.select", { profileId: profileB, whileIdle: true });
+    await f.submit(client, "b-sent");
+    await f.state(client, "b-sent", "completed");
+    expect(f.requests).toHaveLength(2);
+    expect((await f.row(client, "a-held"))["state"]).toBe("queued");
+    expect(await pausedIn(client)).toEqual([profileA]);
+
+    await f.submit(client, "b-running");
+    await firstB.started;
+    await f.submit(client, "b-held");
+    await f.stop(client);
+    await f.state(client, "b-running", "cancelled");
+    expect((await pausedIn(client)).toSorted()).toEqual([profileA, profileB].toSorted());
+
+    const identity = object(
+      ((await f.rpc(client, "client.queue.snapshot"))["pausedSessions"] as ControlObject[]).find(
+        (held) => held["sessionId"] === profileA,
+      ),
+    );
+    await f.rpc(client, "client.queue.continue", { identity });
+    await f.state(client, "a-held", "completed");
+    expect((await f.row(client, "b-held"))["state"]).toBe("queued");
+    expect(await pausedIn(client)).toEqual([profileB]);
+    expect(f.requests).toHaveLength(4);
+
+    await f.rpc(client, "client.queue.continue");
+    await f.state(client, "b-held", "completed");
+    expect(await pausedIn(client)).toEqual([]);
+  } finally {
+    await f.close();
+  }
+}, 15_000);

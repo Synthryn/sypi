@@ -20,11 +20,16 @@ export const queuedRow = (
   text,
 });
 
-export const queueOf = (rows: readonly Row[], cursor = 1, paused = false): TestQueue => ({
+/** `pausedSessions` are session ids whose queues the runtime holds. */
+export const queueOf = (
+  rows: readonly Row[],
+  cursor = 1,
+  pausedSessions: readonly string[] = [],
+): TestQueue => ({
   epoch: "epoch",
   cursor: String(cursor),
   providerCapacity: 1,
-  paused,
+  pausedSessions: pausedSessions.map((sessionId) => ({ ...identity, sessionId })),
   mode: "fifo",
   controller: null,
   approvals: [],
@@ -41,16 +46,24 @@ export function fakeQueuePort(initial: TestQueue) {
     (queue = { ...queue, ...next, cursor: String(Number(queue.cursor) + 1) });
   const port: QueuePort = {
     mutate(action, row) {
-      log.push(row === undefined ? action : `${action} ${row.scope.submissionId}`);
+      log.push(`${action} ${row.scope.submissionId}`);
       if (refusal !== undefined) return Promise.reject(new Error(refusal));
       if (action === "resume") return Promise.reject(new Error("Admitted profile was deleted"));
       return Promise.resolve(
         bump({
-          paused: action === "continue" ? false : queue.paused,
-          rows:
-            row === undefined
-              ? queue.rows
-              : queue.rows.filter((entry) => entry.scope.submissionId !== row.scope.submissionId),
+          rows: queue.rows.filter((entry) => entry.scope.submissionId !== row.scope.submissionId),
+        }),
+      );
+    },
+    continue(held) {
+      log.push(held === undefined ? "continue" : `continue ${held.sessionId}`);
+      if (refusal !== undefined) return Promise.reject(new Error(refusal));
+      return Promise.resolve(
+        bump({
+          pausedSessions:
+            held === undefined
+              ? []
+              : queue.pausedSessions.filter((entry) => entry.sessionId !== held.sessionId),
         }),
       );
     },

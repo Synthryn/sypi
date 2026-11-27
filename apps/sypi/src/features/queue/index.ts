@@ -28,7 +28,7 @@ export function queueFeature(deps: { readonly source: QueueSource }): {
         slot: "stop",
         owner: "queue",
         op: { kind: "add", placement: "before" },
-        render: (() => createElement(QueuePanel, { source: scoped.source, control })) as never,
+        render: (() => createElement(QueuePanel, { view: scoped.view, control })) as never,
       });
       const undo = [
         actions.provide({
@@ -40,7 +40,7 @@ export function queueFeature(deps: { readonly source: QueueSource }): {
           id: QUEUE_CONTINUE,
           title: "Resume the paused queue",
           slash: ["continue-queue"],
-          run: () => control.continue(),
+          run: () => control.continue(scoped.view.get().session),
         }),
       ];
       return () => {

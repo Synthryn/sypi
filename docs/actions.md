@@ -36,7 +36,7 @@ Type `/` at the start of a prompt for the command list. Typing narrows it (fuzzy
 | `/instructions`            | `instructions.preview` | Preview the instructions of the next request                                                                  |
 | `/prompts`                 | `prompts.open`         | Insert one of your prompt templates                                                                           |
 | `/older`                   | `transcript.older`     | Load older saved messages                                                                                     |
-| `/continue-queue`          | `queue.continue`       | Resume a paused queue                                                                                         |
+| `/continue-queue`          | `queue.continue`       | Resume the paused queue of this session                                                                       |
 | `/quit-settings`           | `quit.settings`        | What quitting does with work still running                                                                    |
 | `/resume-subscription`     | `subscription.resume`  | Resume a paused subscription now                                                                              |
 | `/cancel-subscription`     | `subscription.cancel`  | Cancel the requests waiting on a paused subscription                                                          |

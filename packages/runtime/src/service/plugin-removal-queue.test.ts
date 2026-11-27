@@ -213,7 +213,7 @@ it.each([
         await stopped;
       }
       const before = await rpc("client.queue.snapshot");
-      expect(before["paused"]).toBe(paused);
+      expect(before["pausedSessions"]).toHaveLength(paused ? 1 : 0);
       expect(requests).toBe(1);
       expect(aborted).toBe(paused);
       if (!fixture.management.remove) throw new Error("removal unavailable");

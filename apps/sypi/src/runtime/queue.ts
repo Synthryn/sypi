@@ -1,3 +1,4 @@
+import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snapshot.ts";
 import { createStore, type Store } from "../state/store.ts";
 import { failure, type ControlResult } from "./control.ts";
@@ -20,13 +21,15 @@ export interface QueueRow {
 
 export interface QueueView {
   readonly rows: readonly QueueRow[];
-  /** The runtime holds queued rows until the person continues (after a stop, or a blocked turn). */
-  readonly paused: boolean;
+  /** Sessions whose queued rows the runtime holds until the person continues (after a stop, or a failed turn). */
+  readonly pausedSessions: readonly string[];
 }
 
-/** The two runtime calls the queue needs; the fixture has none. */
+/** The runtime calls the queue needs; the fixture has none. */
 export interface QueuePort {
-  mutate(action: "remove" | "resume" | "continue", row?: RuntimeRow): Promise<RuntimeQueue>;
+  mutate(action: "remove" | "resume", row: RuntimeRow): Promise<RuntimeQueue>;
+  /** Releases one session's held messages, or every session's without an identity. */
+  continue(identity?: EventHistoryIdentity): Promise<RuntimeQueue>;
   /** Stops the active run and lets the queue go on with the next message. */
   stopAndContinue(): Promise<void>;
 }
@@ -42,12 +45,12 @@ export interface QueueSource {
   remove(id: string): Promise<ControlResult>;
   /** Re-admit a suspended message under its original profile. */
   resume(id: string): Promise<ControlResult>;
-  /** Let the paused queue go on. */
-  continue(): Promise<ControlResult>;
+  /** Let a paused session's queue go on (every paused session's without one). */
+  continue(sessionId?: string): Promise<ControlResult>;
   stopAndContinue(): Promise<ControlResult>;
 }
 
-const EMPTY: QueueView = { rows: [], paused: false };
+const EMPTY: QueueView = { rows: [], pausedSessions: [] };
 const NOT_CONNECTED: ControlResult = { ok: false, reason: "no runtime is connected" };
 const LIVE: readonly string[] = ["queued", "running", "suspended"];
 
@@ -63,6 +66,7 @@ export function createQueueSource(
 ): QueueSource {
   const view = createStore<QueueView>(EMPTY);
   let known = new Map<string, RuntimeRow>();
+  let paused = new Map<string, EventHistoryIdentity>();
   let seen: { readonly epoch: string; readonly cursor: bigint } | undefined;
 
   const source: QueueSource = {
@@ -75,8 +79,9 @@ export function createQueueSource(
       observe?.(queue);
       const live = queue.rows.filter((row) => LIVE.includes(row.state));
       known = new Map(live.map((row) => [rowId(row), row]));
+      paused = new Map(queue.pausedSessions.map((identity) => [identity.sessionId, identity]));
       view.set({
-        paused: queue.paused,
+        pausedSessions: [...paused.keys()],
         rows: live.map((row) => ({
           id: rowId(row),
           sessionId: row.scope.identity.sessionId,
@@ -99,8 +104,18 @@ export function createQueueSource(
     async resume(id) {
       return act("resume", id);
     },
-    async continue() {
-      return act("continue");
+    async continue(sessionId) {
+      if (port === undefined) return NOT_CONNECTED;
+      const identity = sessionId === undefined ? undefined : paused.get(sessionId);
+      if (sessionId !== undefined && identity === undefined) {
+        return { ok: false, reason: "that session's queue is not paused" };
+      }
+      try {
+        source.follow(await port.continue(identity));
+        return { ok: true };
+      } catch (error) {
+        return failure(error);
+      }
     },
     async stopAndContinue() {
       if (port === undefined) return NOT_CONNECTED;
@@ -113,13 +128,10 @@ export function createQueueSource(
     },
   };
 
-  async function act(
-    action: "remove" | "resume" | "continue",
-    id?: string,
-  ): Promise<ControlResult> {
+  async function act(action: "remove" | "resume", id: string): Promise<ControlResult> {
     if (port === undefined) return NOT_CONNECTED;
-    const row = id === undefined ? undefined : known.get(id);
-    if (id !== undefined && row === undefined) {
+    const row = known.get(id);
+    if (row === undefined) {
       return { ok: false, reason: "that message is no longer queued" };
     }
     try {

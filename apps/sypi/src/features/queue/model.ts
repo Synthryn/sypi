@@ -1,6 +1,6 @@
 import type { QueueConfig } from "../../config/domains/queue.ts";
 import type { ControlResult } from "../../runtime/control.ts";
-import type { QueueRow, QueueSource, QueueView } from "../../runtime/queue.ts";
+import type { QueueRow, QueueSource } from "../../runtime/queue.ts";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/store.ts";
@@ -36,7 +36,7 @@ export function rowLine(
   });
 }
 
-export function titleLine(config: QueueConfig, view: QueueView): string {
+export function titleLine(config: QueueConfig, view: SessionQueueView): string {
   return fill(view.paused ? config.pausedTitle : config.title, { count: String(view.rows.length) });
 }
 
@@ -47,7 +47,7 @@ export const buttonLabel = (template: string, index: number): string =>
  * The panel shows while anything waits or the queue is held back (the way out must stay visible).
  * One message being served is a turn, not a queue.
  */
-export const shown = (config: QueueConfig, view: QueueView): boolean =>
+export const shown = (config: QueueConfig, view: SessionQueueView): boolean =>
   config.enabled && (view.rows.some((row) => row.state !== "running") || view.paused);
 
 export interface QueueUi {
@@ -60,7 +60,7 @@ export interface QueueControl {
   toggle(): void;
   remove(id: string): Promise<ControlResult>;
   resume(id: string): Promise<ControlResult>;
-  continue(): Promise<ControlResult>;
+  continue(session: string | undefined): Promise<ControlResult>;
   stopContinue(): Promise<ControlResult>;
 }
 
@@ -76,48 +76,48 @@ export function createQueueControl(source: QueueSource): QueueControl {
     toggle: () => ui.set((state) => ({ ...state, expanded: !state.expanded })),
     remove: (id) => act(() => source.remove(id)),
     resume: (id) => act(() => source.resume(id)),
-    continue: () => act(() => source.continue()),
+    continue: (session) => act(() => source.continue(session)),
     stopContinue: () => act(() => source.stopAndContinue()),
   };
 }
 
-/**
- * The runtime's queue as the active session sees it: only its own messages, and a pause only
- * where it belongs (the session it began in, or one with messages held behind it). A new session
- * so starts with an empty, unpaused queue while the old one keeps its own with it.
- */
+/** The queue as the active session sees it: its own messages, and whether its own queue is held. */
+export interface SessionQueueView {
+  readonly rows: readonly QueueRow[];
+  readonly paused: boolean;
+  /** Undefined before a real session is chosen; then everything shows and Resume releases all. */
+  readonly session: string | undefined;
+}
+
 export function sessionQueue(
   source: QueueSource,
   client: ClientStore,
-): { readonly source: QueueSource; readonly dispose: () => void } {
-  let pausedIn: string | undefined;
-  const derive = (): QueueView => {
+): { readonly view: Store<SessionQueueView>; readonly dispose: () => void } {
+  const derive = (): SessionQueueView => {
     const whole = source.view.get();
     const active = client.get().activeSessionId;
     // The stand-in session shown while the runtime attaches is nobody's.
     const session = active === CONNECTING_SESSION ? undefined : active;
-    // A pause belongs to the first real session seen while it holds, until it lifts.
-    if (!whole.paused) pausedIn = undefined;
-    else pausedIn ??= session;
-    // With no session chosen yet there is nothing to scope by.
-    const rows =
-      session === undefined ? whole.rows : whole.rows.filter((row) => row.sessionId === session);
-    const paused =
-      whole.paused &&
-      (session === undefined ||
-        pausedIn === session ||
-        rows.some((row) => row.state !== "running"));
-    return { rows, paused };
+    if (session === undefined) {
+      return { rows: whole.rows, paused: whole.pausedSessions.length > 0, session };
+    }
+    return {
+      rows: whole.rows.filter((row) => row.sessionId === session),
+      paused: whole.pausedSessions.includes(session),
+      session,
+    };
   };
-  const view = createStore<QueueView>(derive());
+  const view = createStore<SessionQueueView>(derive());
   const update = (): void => {
     const next = derive();
     const now = view.get();
-    if (next.paused === now.paused && next.rows.length === now.rows.length) {
-      if (next.rows.every((row, index) => Object.is(row, now.rows[index]))) return;
+    if (next.paused === now.paused && next.session === now.session) {
+      if (next.rows.length === now.rows.length) {
+        if (next.rows.every((row, index) => Object.is(row, now.rows[index]))) return;
+      }
     }
     view.set(next);
   };
   const stops = [source.view.subscribe(update), client.subscribe(update)];
-  return { source: { ...source, view }, dispose: () => stops.forEach((stop) => stop()) };
+  return { view, dispose: () => stops.forEach((stop) => stop()) };
 }

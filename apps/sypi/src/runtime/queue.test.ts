@@ -56,12 +56,12 @@ describe("the queue source", () => {
   });
 
   it("continues a paused queue and reports a refusal with the runtime's reason", async () => {
-    const runtime = fakeQueuePort(queueOf([queuedRow(0)], 1, true));
+    const runtime = fakeQueuePort(queueOf([queuedRow(0)], 1, ["work"]));
     const source = createQueueSource(runtime.port);
     source.follow(runtime.current());
-    expect(source.view.get().paused).toBe(true);
+    expect(source.view.get().pausedSessions).toEqual(["work"]);
     await source.continue();
-    expect(source.view.get().paused).toBe(false);
+    expect(source.view.get().pausedSessions).toEqual([]);
     runtime.refuseWith("stop has not been confirmed");
     expect(await source.continue()).toEqual({ ok: false, reason: "stop has not been confirmed" });
     expect(await source.stopAndContinue()).toEqual({

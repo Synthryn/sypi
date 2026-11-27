@@ -516,7 +516,8 @@ export interface PrivateRuntimeSnapshot {
     readonly epoch: string;
     readonly cursor: string;
     readonly providerCapacity: 1;
-    readonly paused: boolean;
+    /** Sessions whose queued messages are held; every other session's queue keeps running. */
+    readonly pausedSessions: readonly EventHistoryIdentity[];
     readonly mode: "fifo" | "single-controller";
     readonly controller: string | null;
     readonly approvals: readonly JournalApprovalReceipt[];
@@ -911,6 +912,19 @@ function objectParamsWithOptional(
   return value;
 }
 
+const pauseKey = (identity: EventHistoryIdentity) =>
+  `${identity.runtimeId}\0${identity.historyId}\0${identity.sessionId}`;
+
+function isHistoryIdentity(value: unknown): value is EventHistoryIdentity {
+  return (
+    isRecord(value) &&
+    exactKeys(value, ["runtimeId", "historyId", "sessionId"]) &&
+    identifier(value["runtimeId"]) &&
+    identifier(value["historyId"]) &&
+    identifier(value["sessionId"])
+  );
+}
+
 function stopTarget(value: RpcParams | undefined): PrivateRuntimeStopTarget | undefined {
   const params = objectParams(value, ["identity", "submissionId", "execution"]);
   const identity = params?.["identity"];
@@ -918,11 +932,7 @@ function stopTarget(value: RpcParams | undefined): PrivateRuntimeStopTarget | un
   if (
     !params ||
     !identifier(params["submissionId"]) ||
-    !isRecord(identity) ||
-    !exactKeys(identity, ["runtimeId", "historyId", "sessionId"]) ||
-    !identifier(identity["runtimeId"]) ||
-    !identifier(identity["historyId"]) ||
-    !identifier(identity["sessionId"]) ||
+    !isHistoryIdentity(identity) ||
     !isRecord(execution) ||
     !exactKeys(execution, ["profileId", "runId", "generation", "configRevision"]) ||
     !identifier(execution["profileId"]) ||
@@ -2524,7 +2534,19 @@ export async function startPrivateRuntimeApplication(
   });
   const queueEpoch = randomUUID();
   let queueCursor = 0n;
-  let queuePaused: false | "stopped" | "blocked" = false;
+  /** A stop or a failed turn holds only its own session's queued messages. */
+  const queuePauses = new Map<
+    string,
+    { readonly identity: EventHistoryIdentity; readonly reason: "stopped" | "blocked" }
+  >();
+  const pauseSession = (identity: EventHistoryIdentity, reason: "stopped" | "blocked") => {
+    queuePauses.set(pauseKey(identity), { identity, reason });
+  };
+  /** The runtime-wide holds: a failed promotion with no known session, a detach, a quit. */
+  const pauseAllSessions = () => {
+    for (const entry of queue.values()) pauseSession(entry.receipt.scope.identity, "blocked");
+    for (const active of activeTurns.values()) pauseSession(active.identity, "blocked");
+  };
   let queueMode: "fifo" | "single-controller" = "fifo";
   let queueController: string | null = null;
   let queueBusy = false;
@@ -3286,7 +3308,7 @@ export async function startPrivateRuntimeApplication(
       epoch: queueEpoch,
       cursor: queueCursor.toString(),
       providerCapacity: 1,
-      paused: queuePaused !== false,
+      pausedSessions: [...queuePauses.values()].map((pause) => pause.identity),
       mode: queueMode,
       approvals: [...committedApprovals.values()],
       waitingApprovals: [...approvalRecords].flatMap(([approvalId, entry]) =>
@@ -3414,18 +3436,20 @@ export async function startPrivateRuntimeApplication(
     return issueClientSelectionToken(trustedSelection(current, connectionId));
   }
   function promoteQueue(): void {
+    let attempted: { readonly receipt: JournalQueueReceipt } | undefined;
     void serializeQueue(async () => {
       if (closing || queueBusy || activeTurns.size >= MAX_ACTIVE_SESSIONS) return;
       const head = [...queue.values()]
-        .filter(
-          (entry) =>
-            entry.receipt.state === "queued" &&
-            (!queuePaused || (queuePaused === "stopped" && entry.resumeAfterStop)),
-        )
+        .filter((entry) => {
+          if (entry.receipt.state !== "queued") return false;
+          const pause = queuePauses.get(pauseKey(entry.receipt.scope.identity));
+          return !pause || (pause.reason === "stopped" && entry.resumeAfterStop);
+        })
         .toSorted((a, b) =>
           BigInt(a.receipt.admissionSequence) < BigInt(b.receipt.admissionSequence) ? -1 : 1,
         )[0];
       if (!head?.run) return;
+      attempted = head;
       head.receipt = await journal.transitionQueue({
         scope: head.receipt.scope,
         expectedVersion: head.receipt.version,
@@ -3440,7 +3464,7 @@ export async function startPrivateRuntimeApplication(
         .then(
           () => undefined,
           () => {
-            queuePaused = "blocked";
+            pauseSession(head.receipt.scope.identity, "blocked");
           },
         )
         .then(async () => {
@@ -3458,7 +3482,8 @@ export async function startPrivateRuntimeApplication(
                 : view?.status === "stopped"
                   ? "cancelled"
                   : "failed";
-            if (!view || view.status === "reconciliation-required") queuePaused = "blocked";
+            if (!view || view.status === "reconciliation-required")
+              pauseSession(head.receipt.scope.identity, "blocked");
             head.receipt = await journal.transitionQueue({
               scope: head.receipt.scope,
               expectedVersion: head.receipt.version,
@@ -3472,14 +3497,14 @@ export async function startPrivateRuntimeApplication(
               view?.status === "stopped" &&
               controllingUsers.size > 0
             )
-              queuePaused = false;
+              queuePauses.delete(pauseKey(head.receipt.scope.identity));
             queueBusy = false;
             publishQueue();
           });
           return undefined;
         })
         .catch(() => {
-          queuePaused = "blocked";
+          pauseSession(head.receipt.scope.identity, "blocked");
           queueBusy = false;
           publishQueue();
         })
@@ -3495,7 +3520,8 @@ export async function startPrivateRuntimeApplication(
         });
       activeDispatches.add(work);
     }).catch(() => {
-      queuePaused = "blocked";
+      if (attempted) pauseSession(attempted.receipt.scope.identity, "blocked");
+      else pauseAllSessions();
       publishQueue();
     });
   }
@@ -4394,8 +4420,12 @@ export async function startPrivateRuntimeApplication(
       activeTurns.size > 0
     )
       return;
-    if (!queuePaused)
-      for (const entry of queue.values()) if (entry.receipt.state === "queued") return;
+    for (const entry of queue.values())
+      if (
+        entry.receipt.state === "queued" &&
+        !queuePauses.has(pauseKey(entry.receipt.scope.identity))
+      )
+        return;
     idleTimer = setTimeout(
       () => {
         idleTimer = undefined;
@@ -4413,9 +4443,11 @@ export async function startPrivateRuntimeApplication(
     detachTimer = undefined;
   };
   const stopActiveTurn = async (active: ActiveTurn): Promise<boolean> => {
-    queuePaused = "stopped";
+    pauseSession(active.identity, "stopped");
     // Another Stop also pauses messages admitted after the previous Stop.
-    for (const entry of queue.values()) delete entry.resumeAfterStop;
+    for (const entry of queue.values())
+      if (pauseKey(entry.receipt.scope.identity) === pauseKey(active.identity))
+        delete entry.resumeAfterStop;
     publishQueue();
     const startedStopping = !active.controller.signal.aborted;
     if (startedStopping) active.controller.abort();
@@ -4429,12 +4461,10 @@ export async function startPrivateRuntimeApplication(
     return startedStopping;
   };
   const stopDetachedWork = () => {
-    queuePaused = "blocked";
+    pauseAllSessions();
     void serializeQueue(async () => {
       for (const active of activeTurns.values()) await stopActiveTurn(active);
-    }).catch(() => {
-      queuePaused = "blocked";
-    });
+    }).catch(pauseAllSessions);
   };
   const connectionAuthenticated = (
     connectionId: string,
@@ -6288,7 +6318,7 @@ export async function startPrivateRuntimeApplication(
           detachSettings.behavior = behavior;
           if (behavior === "stop") {
             await serializeQueue(async () => {
-              queuePaused = "blocked";
+              pauseAllSessions();
               for (const active of activeTurns.values()) await stopActiveTurn(active);
               publishQueue();
             });
@@ -7045,11 +7075,22 @@ export async function startPrivateRuntimeApplication(
           });
         }
         case "client.queue.continue": {
-          if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+          const params = objectParamsWithOptional(call.params, [], ["identity"]);
+          if (!params) return rpcError(call, -32602, "invalid parameters");
+          const target = params["identity"];
+          if (target !== undefined && !isHistoryIdentity(target))
+            return rpcError(call, -32602, "invalid session identity");
+          const held = (identity: EventHistoryIdentity) =>
+            target === undefined || pauseKey(identity) === pauseKey(target);
           return serializeQueue(async () => {
-            if ([...activeTurns.values()].some((active) => active.controller.signal.aborted))
+            if (
+              [...activeTurns.values()].some(
+                (active) => held(active.identity) && active.controller.signal.aborted,
+              )
+            )
               return rpcError(call, -32006, "stop has not been confirmed");
-            queuePaused = false;
+            for (const [key, pause] of queuePauses)
+              if (held(pause.identity)) queuePauses.delete(key);
             publishQueue();
             promoteQueue();
             return response(call, queueSnapshot());
@@ -10173,7 +10214,9 @@ export async function startPrivateRuntimeApplication(
                 queue.set(key, {
                   releaseCustomization,
                   receipt,
-                  resumeAfterStop: queuePaused === "stopped" && !delegation,
+                  resumeAfterStop:
+                    queuePauses.get(pauseKey(admitted.admission.scope.identity))?.reason ===
+                      "stopped" && !delegation,
                   ...(admitted.admission.generationLease
                     ? { lease: admitted.admission.generationLease }
                     : {}),

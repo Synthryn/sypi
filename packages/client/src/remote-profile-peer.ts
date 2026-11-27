@@ -590,8 +590,12 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     queue: NonNullable<RuntimeClientSnapshot["queue"]>,
   ): Promise<NonNullable<RuntimeClientSnapshot["queue"]>>;
   mutateQueue?(
-    action: "remove" | "resume" | "continue",
-    row?: NonNullable<RuntimeClientSnapshot["queue"]>["rows"][number],
+    action: "remove" | "resume",
+    row: NonNullable<RuntimeClientSnapshot["queue"]>["rows"][number],
+  ): Promise<NonNullable<RuntimeClientSnapshot["queue"]>>;
+  /** Releases one session's held messages, or every session's when no identity is given. */
+  continueQueue?(
+    identity?: EventHistoryIdentity,
   ): Promise<NonNullable<RuntimeClientSnapshot["queue"]>>;
   stopAndContinue?(
     identity: EventHistoryIdentity,
@@ -1010,7 +1014,13 @@ export function privateRuntimeQueue(value: unknown): NonNullable<RuntimeClientSn
     typeof value["cursor"] !== "string" ||
     !/^(0|[1-9]\d*)$/u.test(value["cursor"]) ||
     value["providerCapacity"] !== 1 ||
-    typeof value["paused"] !== "boolean" ||
+    !Array.isArray(value["pausedSessions"]) ||
+    value["pausedSessions"].some((identity: unknown) => {
+      return (
+        !record(identity) ||
+        !["runtimeId", "historyId", "sessionId"].every((key) => text(identity[key]))
+      );
+    }) ||
     !["fifo", "single-controller"].includes(String(value["mode"])) ||
     (value["controller"] !== null && !text(value["controller"])) ||
     !Array.isArray(value["rows"]) ||
@@ -3158,12 +3168,12 @@ export function createRemoteProfilePeer(
       return queue;
     },
     async mutateQueue(action, row) {
-      const result = await call(
-        `client.queue.${action}`,
-        row ? { scope: row.scope, expectedVersion: row.version } : {},
-      );
+      await call(`client.queue.${action}`, { scope: row.scope, expectedVersion: row.version });
+      return privateRuntimeQueue(await call("client.queue.snapshot", {}));
+    },
+    async continueQueue(identity) {
       return privateRuntimeQueue(
-        action === "continue" ? result : await call("client.queue.snapshot", {}),
+        await call("client.queue.continue", identity === undefined ? {} : { identity }),
       );
     },
     async stopAndContinue(identity, submissionId, execution) {

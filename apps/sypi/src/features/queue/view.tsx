@@ -1,21 +1,27 @@
 import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
-import { useStore } from "../../state/store.ts";
+import { useStore, type Store } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { buttonLabel, rowLine, shown, titleLine, type QueueControl } from "./model.ts";
-import type { QueueSource } from "../../runtime/queue.ts";
+import {
+  buttonLabel,
+  rowLine,
+  shown,
+  titleLine,
+  type QueueControl,
+  type SessionQueueView,
+} from "./model.ts";
 
 /** Above the composer: the messages waiting for the provider, each removable, and the way to go on. */
 export function QueuePanel({
-  source,
+  view: scoped,
   control,
 }: {
-  readonly source: QueueSource;
+  readonly view: Store<SessionQueueView>;
   readonly control: QueueControl;
 }): ReactElement | null {
   const { theme, config } = useEnvironment();
   const { columns } = useRenderContext().viewport;
-  const view = useStore(source.view, (state) => state);
+  const view = useStore(scoped, (state) => state);
   const ui = useStore(control.ui, (state) => state);
   const settings = config.queue;
   if (!shown(settings, view)) return null;
@@ -26,7 +32,7 @@ export function QueuePanel({
   const resume = (
     <button
       className={`${button} bg-accent text-on-accent`}
-      onClick={() => void control.continue()}
+      onClick={() => void control.continue(view.session)}
     >
       {settings.continueLabel}
     </button>

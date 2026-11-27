@@ -828,7 +828,7 @@ it("selected MCP tool asks for original profile consent and persistent revoke bl
     nextPending = deferred<ControlObject>();
     nextTerminal = deferred<ControlObject>();
     await submit("second", restored);
-    expect(await rpc("client.queue.snapshot")).toMatchObject({ paused: false });
+    expect(await rpc("client.queue.snapshot")).toMatchObject({ pausedSessions: [] });
     const refused = await waitNotice(nextPending.promise, "second consent");
     expect(calls).toBe(1);
     expect(object(refused["execution"])["profileId"]).toBe(originalProfile);

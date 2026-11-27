@@ -18,6 +18,8 @@ export function peerQueue(
   const port: QueuePort = {
     mutate: (action, row) =>
       peer.mutateQueue?.(action, row) ?? Promise.reject(new Error("this runtime has no queue")),
+    continue: (identity) =>
+      peer.continueQueue?.(identity) ?? Promise.reject(new Error("this runtime has no queue")),
     async stopAndContinue() {
       const active = target() ?? (await peer.openWorkspace()).activeStop;
       if (active === undefined) throw new Error("nothing is running");

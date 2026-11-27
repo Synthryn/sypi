@@ -80,7 +80,7 @@ describe("the message queue", () => {
   it("marks waiting rows paused after a stop until the queue is resumed", async () => {
     const t = await mount(TWO());
     expect(t.view.frame()).not.toContain("Queue paused");
-    await t.publish({ paused: true });
+    await t.publish({ pausedSessions: queueOf([], 1, ["work"]).pausedSessions });
     expect(t.view.frame()).toContain("Queue paused");
     expect(t.view.frame()).toContain("1. paused");
     await t.press("Resume queue");
@@ -99,7 +99,7 @@ describe("the message queue", () => {
   });
 
   it("keeps a paused queue visible even when it is empty, so the way out stays", async () => {
-    const t = await mount(queueOf([], 1, true));
+    const t = await mount(queueOf([], 1, ["work"]));
     expect(t.view.frame()).toContain("Queue paused");
     expect(t.view.frame()).toContain("Resume queue");
   });
@@ -155,7 +155,7 @@ const inSession = (
 
 describe("the queue across sessions", () => {
   it("a paused queue stays with its session: a new session starts empty and unpaused", async () => {
-    const t = await mount(queueOf([queuedRow(0)], 1, true));
+    const t = await mount(queueOf([queuedRow(0)], 1, ["work"]));
     t.client.switchSession("work");
     await t.settle();
     expect(t.view.frame()).toContain("Queue paused");
@@ -175,30 +175,36 @@ describe("the queue across sessions", () => {
   it("a pause with nothing queued stays on the session whose turn failed, not on a new one", async () => {
     const t = await mount(queueOf([]));
     t.client.switchSession("work");
-    await t.publish({ paused: true });
+    await t.publish({ pausedSessions: queueOf([], 1, ["work"]).pausedSessions });
     expect(t.view.frame()).toContain("Queue paused");
     t.client.switchSession("fresh");
     await t.settle();
     expect(t.view.frame()).not.toContain("Queue");
   });
 
-  it("shows the pause again where the new session has a message held behind it", async () => {
-    const t = await mount(queueOf([queuedRow(0)], 1, true));
-    t.client.switchSession("work");
+  it("Resume releases the session it is pressed in and leaves another session's hold", async () => {
+    const sent = inSession("fresh", queuedRow(1, "queued", "work", "Sent anew"));
+    const t = await mount(queueOf([queuedRow(0), sent], 1, ["work", "fresh"]));
     t.client.switchSession("fresh");
-    await t.publish({
-      rows: [queuedRow(0), inSession("fresh", queuedRow(1, "queued", "work", "Sent anew"))],
-    });
-    expect(t.view.frame()).toContain("Queue paused");
+    await t.settle();
     expect(t.view.frame()).toContain("Sent anew");
     expect(t.view.frame()).not.toContain("Draft 1");
+    await t.press("Resume queue");
+    expect(t.runtime.log).toEqual(["continue fresh"]);
+    expect(t.view.frame()).not.toContain("Queue paused");
+    expect(t.view.frame()).toContain("1. queued");
+
+    t.client.switchSession("work");
+    await t.settle();
+    expect(t.view.frame()).toContain("Queue paused");
+    expect(t.view.frame()).toContain("1. paused");
   });
 });
 
 describe("the queue settings", () => {
   it("change the labels, the row text, its length and the collapse width as they are edited", async () => {
     const t = await mount(
-      queueOf([queuedRow(0, "queued", "work", "a rather long message to cut")], 1, true),
+      queueOf([queuedRow(0, "queued", "work", "a rather long message to cut")], 1, ["work"]),
     );
     t.config.set(
       configWith({
@@ -268,8 +274,8 @@ describe("the queue actions", () => {
   });
 
   it("the palette can resume a paused queue", async () => {
-    const t = install(queueOf([queuedRow(0)], 1, true));
+    const t = install(queueOf([queuedRow(0)], 1, ["work"]));
     expect(await t.actions.run("queue.continue")).toEqual({ ok: true });
-    expect(t.source.view.get().paused).toBe(false);
+    expect(t.source.view.get().pausedSessions).toEqual([]);
   });
 });

@@ -105,7 +105,7 @@ export function withWorkspaceSwitch(options: {
     followNotice: (params) => current.queue.followNotice(params),
     remove: (id) => current.queue.remove(id),
     resume: (id) => current.queue.resume(id),
-    continue: () => current.queue.continue(),
+    continue: (sessionId) => current.queue.continue(sessionId),
     stopAndContinue: () => current.queue.stopAndContinue(),
   };
   const extensionListeners = new Set<() => void>();

@@ -1027,7 +1027,7 @@ it("validates shared queue ownership and preserves cancelled terminal rows", () 
     epoch: "epoch",
     cursor: "2",
     providerCapacity: 1,
-    paused: true,
+    pausedSessions: [{ runtimeId: "runtime", historyId: "history", sessionId: "old-profile" }],
     mode: "single-controller",
     controller: "client",
     approvals: [],
