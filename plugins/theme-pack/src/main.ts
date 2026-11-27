@@ -203,8 +203,14 @@ initialized = (async () => {
   if (described.status !== "described") throw new Error(described.reason);
   const view = described.results[1];
   if (!view) throw new Error("Missing themes view registration");
+  const provided = process.env["SYPI_PLUGIN_THEMES_DIR"];
   const stateDirectory = process.env["SYPI_PLUGIN_STATE_DIR"];
-  const fallback = stateDirectory === undefined ? undefined : defaultThemesFolder(stateDirectory);
+  const fallback =
+    provided !== undefined && provided !== ""
+      ? { folder: provided, standard: true }
+      : stateDirectory === undefined
+        ? undefined
+        : defaultThemesFolder(stateDirectory);
   consumer = new ThemesConsumer(handshake.instance, request, view, fallback);
 })();
 void initialized.catch((error) => {

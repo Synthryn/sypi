@@ -145,6 +145,56 @@ describe("the message queue", () => {
   });
 });
 
+const inSession = (
+  sessionId: string,
+  row: TestQueue["rows"][number],
+): TestQueue["rows"][number] => ({
+  ...row,
+  scope: { ...row.scope, identity: { ...row.scope.identity, sessionId } },
+});
+
+describe("the queue across sessions", () => {
+  it("a paused queue stays with its session: a new session starts empty and unpaused", async () => {
+    const t = await mount(queueOf([queuedRow(0)], 1, true));
+    t.client.switchSession("work");
+    await t.settle();
+    expect(t.view.frame()).toContain("Queue paused");
+    expect(t.view.frame()).toContain("Draft 1");
+
+    t.client.switchSession("fresh");
+    await t.settle();
+    expect(t.view.frame()).not.toContain("Queue");
+    expect(t.view.frame()).not.toContain("Draft 1");
+
+    t.client.switchSession("work");
+    await t.settle();
+    expect(t.view.frame()).toContain("Queue paused");
+    expect(t.view.frame()).toContain("Draft 1");
+  });
+
+  it("a pause with nothing queued stays on the session whose turn failed, not on a new one", async () => {
+    const t = await mount(queueOf([]));
+    t.client.switchSession("work");
+    await t.publish({ paused: true });
+    expect(t.view.frame()).toContain("Queue paused");
+    t.client.switchSession("fresh");
+    await t.settle();
+    expect(t.view.frame()).not.toContain("Queue");
+  });
+
+  it("shows the pause again where the new session has a message held behind it", async () => {
+    const t = await mount(queueOf([queuedRow(0)], 1, true));
+    t.client.switchSession("work");
+    t.client.switchSession("fresh");
+    await t.publish({
+      rows: [queuedRow(0), inSession("fresh", queuedRow(1, "queued", "work", "Sent anew"))],
+    });
+    expect(t.view.frame()).toContain("Queue paused");
+    expect(t.view.frame()).toContain("Sent anew");
+    expect(t.view.frame()).not.toContain("Draft 1");
+  });
+});
+
 describe("the queue settings", () => {
   it("change the labels, the row text, its length and the collapse width as they are edited", async () => {
     const t = await mount(

@@ -1,4 +1,5 @@
 import type { SypiConfig } from "../config/schema.ts";
+import type { Store } from "../state/store.ts";
 import type { RuntimePolicy } from "./connect-shared.ts";
 
 /** What the runtime is told of the user's settings: it masks, resumes, falls back and edits by them. */
@@ -26,4 +27,21 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
       unattendedMinutes: ask.unattendedMinutes,
     },
   };
+}
+
+/** Tells the runtime the policy now and again whenever the settings change it. */
+export function followRuntimePolicy(
+  session: { setPolicy(policy: RuntimePolicy): Promise<unknown> },
+  config: Store<SypiConfig>,
+): () => void {
+  let sent = "";
+  const push = (): void => {
+    const policy = runtimePolicy(config.get());
+    const key = JSON.stringify(policy);
+    if (key === sent) return;
+    sent = key;
+    void session.setPolicy(policy);
+  };
+  push();
+  return config.subscribe(push);
 }

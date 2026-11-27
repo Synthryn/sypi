@@ -1,0 +1,138 @@
+import { mkdirSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { SypiConfig } from "../config/schema.ts";
+import type { Store } from "../state/store.ts";
+import { buildCatalog, type ThemeCatalog } from "./registry.ts";
+import { loadUserThemes } from "./spec.ts";
+import { BUILTIN_THEMES } from "./themes/builtin.ts";
+import type { ThemeSpec } from "./tokens.ts";
+
+/** A catalog that follows the user themes folder; views re-read it when `subscribe` calls back. */
+export interface LiveCatalog extends ThemeCatalog {
+  subscribe(listener: () => void): () => void;
+}
+
+export interface ThemeWatch {
+  readonly catalog: LiveCatalog;
+  stop(): void;
+}
+
+/** Name, size, modification time and inode of every `*.json`: an added, removed or rewritten theme changes it. */
+function folderStamp(directory: string): string {
+  let names: string[];
+  try {
+    names = readdirSync(directory)
+      .filter((name) => name.endsWith(".json"))
+      .toSorted();
+  } catch {
+    return "missing";
+  }
+  return names
+    .map((name) => {
+      try {
+        const stat = statSync(join(directory, name));
+        return `${name}:${stat.size}:${stat.mtimeMs}:${stat.ino}`;
+      } catch {
+        return `${name}:gone`;
+      }
+    })
+    .join("|");
+}
+
+/**
+ * The catalog of `builtin` plus the themes in `directory()`, reloaded within `pollMs` of any change
+ * to the folder (polled like the settings files: watcher events are unreliable on a loaded Mac).
+ */
+export function watchThemes(options: {
+  readonly builtin: readonly ThemeSpec[];
+  readonly directory: () => string;
+  readonly initial: ThemeCatalog;
+  readonly pollMs?: number;
+}): ThemeWatch {
+  let current = options.initial;
+  let stamp = folderStamp(options.directory());
+  let loading = false;
+  let stopped = false;
+  const listeners = new Set<() => void>();
+  const refresh = async (): Promise<void> => {
+    loading = true;
+    try {
+      const directory = options.directory();
+      stamp = folderStamp(directory);
+      const user = await loadUserThemes(directory); // reports a bad file; it cannot throw
+      if (stopped) return;
+      current = buildCatalog(options.builtin, user.specs, user.problems);
+      for (const listener of listeners) listener();
+    } finally {
+      loading = false;
+    }
+  };
+  const timer = setInterval(() => {
+    if (!loading && !stopped && folderStamp(options.directory()) !== stamp) void refresh();
+  }, options.pollMs ?? 250);
+  timer.unref();
+  const catalog: LiveCatalog = {
+    get themes() {
+      return current.themes;
+    },
+    get problems() {
+      return current.problems;
+    },
+    get: (id) => current.get(id),
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+  return {
+    catalog,
+    stop() {
+      stopped = true;
+      clearInterval(timer);
+      listeners.clear();
+    },
+  };
+}
+
+/** Tells the runtime where the user themes live, so the theme pack installs where they are read. */
+export function publishThemesDirectory(stateDirectory: string, directory: string): void {
+  mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
+  const file = join(stateDirectory, "user-themes.json");
+  const temporary = `${file}.${process.pid}.tmp`;
+  writeFileSync(temporary, JSON.stringify({ directory }), { mode: 0o600 });
+  renameSync(temporary, file);
+}
+
+/**
+ * The live catalog over the user themes folder named by `config`. With a `stateDirectory` the
+ * folder is also recorded there (now and whenever it changes) for the runtime to hand on.
+ */
+export function followThemeFolder(options: {
+  readonly initial: ThemeCatalog;
+  readonly config: Store<SypiConfig>;
+  readonly stateDirectory?: string;
+}): ThemeWatch {
+  const folder = (): string => options.config.get().theme.directory;
+  const watch = watchThemes({
+    builtin: BUILTIN_THEMES,
+    directory: folder,
+    initial: options.initial,
+  });
+  let published = folder();
+  const { stateDirectory } = options;
+  const stopPublishing =
+    stateDirectory === undefined
+      ? () => undefined
+      : options.config.subscribe(() => {
+          if (folder() === published) return;
+          published = folder();
+          publishThemesDirectory(stateDirectory, published);
+        });
+  return {
+    catalog: watch.catalog,
+    stop() {
+      stopPublishing();
+      watch.stop();
+    },
+  };
+}

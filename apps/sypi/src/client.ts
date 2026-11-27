@@ -33,7 +33,7 @@ import { ProfileStore } from "./features/profiles/store.ts";
 import { createPaletteFeature } from "./features/palette/index.tsx";
 import { createTranscriptFeature } from "./features/transcript/index.ts";
 import { createComposerFeature, withMentions } from "./features/composer/index.ts";
-import { runtimePolicy } from "./runtime/policy.ts";
+import { followRuntimePolicy } from "./runtime/policy.ts";
 import { createHarIntake, harFeature, withHars } from "./features/har/index.tsx";
 import { isRemote } from "./features/environment/host.ts";
 import {
@@ -55,6 +55,7 @@ import { createStore } from "./state/store.ts";
 import { tailwindThemeCss } from "./theme/css.ts";
 import { tailwindOptions } from "./theme/snapshot.ts";
 import { applyOverrides, buildCatalog } from "./theme/registry.ts";
+import { followThemeFolder, publishThemesDirectory } from "./theme/live.ts";
 import { loadUserThemes } from "./theme/spec.ts";
 import { BUILTIN_THEMES } from "./theme/themes/builtin.ts";
 import { connectRuntimeFor, fixtureName, stateDirectoryFor } from "./runtime/open.ts";
@@ -91,6 +92,7 @@ async function main(): Promise<void> {
   if (fixture === undefined) {
     // Overlaps the runtime's start with the theme load below; a failure after this cancels it.
     const state = stateDirectoryFor(args);
+    publishThemesDirectory(state, config.theme.directory); // the runtime hands it to the theme pack
     beginEarlyLaunch(
       state,
       workspace,
@@ -105,20 +107,26 @@ async function main(): Promise<void> {
     );
   }
   const user = await loadUserThemes(config.theme.directory);
-  const catalog = buildCatalog(BUILTIN_THEMES, user.specs, user.problems);
-  const active = catalog.get(config.theme.id);
+  const initial = buildCatalog(BUILTIN_THEMES, user.specs, user.problems);
+  const active = initial.get(config.theme.id);
   if (active === undefined) {
     throw new Error(
-      `unknown theme "${config.theme.id}"; available: ${catalog.themes.map((t) => t.id).join(", ")}`,
+      `unknown theme "${config.theme.id}"; available: ${initial.themes.map((t) => t.id).join(", ")}`,
     );
   }
-  for (const problem of [...settings.problems.map(formatProblem), ...catalog.problems]) {
+  for (const problem of [...settings.problems.map(formatProblem), ...initial.problems]) {
     process.stderr.write(`sypi: ${problem}\n`);
   }
   // A bad key setting stops the launch with its reason; the first mount reuses this compile.
   let keymap = { key: bindingsKey(config), compiled: buildKeymap(config) };
   const client = createClientStore();
   const configStore = createStore(config);
+  const themes = followThemeFolder({
+    initial,
+    config: configStore,
+    ...(fixture === undefined ? { stateDirectory: stateDirectoryFor(args) } : {}),
+  });
+  const catalog = themes.catalog;
   const open = (target: string): Promise<RuntimeSession> =>
     connectRuntimeFor(
       args,
@@ -218,16 +226,7 @@ async function main(): Promise<void> {
     const approvals = approvalsFeature({ client, control });
     const subscription = subscriptionFeature({ source: session.subscription });
     // The runtime masks and resumes by the user's settings, so it hears about them now and on change.
-    let sentPolicy = "";
-    const pushPolicy = (): void => {
-      const policy = runtimePolicy(configStore.get());
-      const key = JSON.stringify(policy);
-      if (key === sentPolicy) return;
-      sentPolicy = key;
-      void session.setPolicy(policy);
-    };
-    pushPolicy();
-    const stopPolicy = configStore.subscribe(pushPolicy);
+    const stopPolicy = followRuntimePolicy(session, configStore);
     const sessionCommands = sessionCommandsFeature({ client, control });
     const subagents = subagentsFeature({ source: session.subagents });
     const actions = createActionRegistry(() => {
@@ -379,6 +378,7 @@ async function main(): Promise<void> {
     }
     stopRebinding();
     stopPolicy();
+    themes.stop();
     closing = true;
     releaseLate();
     await lateInstall;

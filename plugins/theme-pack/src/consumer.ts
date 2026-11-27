@@ -179,7 +179,7 @@ export class ThemesConsumer {
       context.preview = describePlan(plan);
       context.status =
         plan.install.length > 0
-          ? `Ready to add ${plan.install.length} theme file(s) to ${folder}. Nothing is written until you choose Install themes; then restart SyPi and pick them in Settings > Appearance.${elsewhere ? ` SyPi's state is not in the usual place, so set Settings > Appearance > User themes folder to ${folder}.` : ""}`
+          ? `Ready to add ${plan.install.length} theme file(s) to ${folder}. Nothing is written until you choose Install themes; SyPi then lists them in Settings > Appearance at once.${elsewhere ? ` SyPi's themes folder was not provided, so set Settings > Appearance > User themes folder to ${folder}.` : ""}`
           : `Nothing to install in ${folder}: every pack theme is already there or kept.`;
     } catch (error) {
       context.status = error instanceof Error ? error.message : String(error);
@@ -196,7 +196,7 @@ export class ThemesConsumer {
       try {
         // Plan again: a file added since the preview is kept, not replaced.
         const written = installThemes(pending.folder, planInstall(pending.folder));
-        context.status = `Installed ${written} theme(s) in ${pending.folder}. Restart SyPi, then choose one in Settings > Appearance.${pending.elsewhere ? ` Set Settings > Appearance > User themes folder to ${pending.folder} first.` : ""}`;
+        context.status = `Installed ${written} theme(s) in ${pending.folder}; choose one in Settings > Appearance, no restart needed.${pending.elsewhere ? ` Set Settings > Appearance > User themes folder to ${pending.folder} first.` : ""}`;
         context.preview = "";
         context.pending = undefined;
       } catch (error) {

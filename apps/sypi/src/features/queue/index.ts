@@ -1,7 +1,13 @@
 import { createElement } from "react";
 import type { QueueSource } from "../../runtime/queue.ts";
 import type { Feature } from "../feature.ts";
-import { createQueueControl, QUEUE_CONTINUE, STOP_CONTINUE, type QueueControl } from "./model.ts";
+import {
+  createQueueControl,
+  QUEUE_CONTINUE,
+  sessionQueue,
+  STOP_CONTINUE,
+  type QueueControl,
+} from "./model.ts";
 import { QueuePanel } from "./view.tsx";
 
 /**
@@ -16,12 +22,13 @@ export function queueFeature(deps: { readonly source: QueueSource }): {
   const control = createQueueControl(deps.source);
   const feature: Feature = {
     id: "queue",
-    install: ({ slots, actions }) => {
+    install: ({ slots, actions, client }) => {
+      const scoped = sessionQueue(deps.source, client);
       const panel = slots.register({
         slot: "stop",
         owner: "queue",
         op: { kind: "add", placement: "before" },
-        render: (() => createElement(QueuePanel, { source: deps.source, control })) as never,
+        render: (() => createElement(QueuePanel, { source: scoped.source, control })) as never,
       });
       const undo = [
         actions.provide({
@@ -38,6 +45,7 @@ export function queueFeature(deps: { readonly source: QueueSource }): {
       ];
       return () => {
         for (const step of undo.toReversed()) step();
+        scoped.dispose();
         if (panel.ok) panel.registration.dispose();
       };
     },

@@ -69,6 +69,9 @@ it("installs through the plugin manager, previews, and only after approval write
   const stateDirectory = join(root, "state");
   mkdirSync(workspaceDirectory);
   mkdirSync(stateDirectory, { mode: 0o700 });
+  // What the client records: a folder that is not <home>/themes, so only the host can have told the plugin.
+  const themes = join(root, "custom", "my-themes");
+  writeFileSync(join(stateDirectory, "user-themes.json"), JSON.stringify({ directory: themes }));
   expect(
     openPrivateProfileStore({ stateDirectory, workspaceDirectory }).create(
       {
@@ -180,32 +183,32 @@ it("installs through the plugin manager, previews, and only after approval write
       return JSON.stringify((await peer.contributionSnapshot("themes-panel")).snapshot);
     };
 
-    // Default folder is <home>/themes beside the state directory; previewed first.
+    // The folder the client recorded (not one derivable from the state layout); previewed first.
     const preview = await command();
-    expect(preview).toContain(`Ready to add 8 theme file(s) to ${join(root, "themes")}`);
+    expect(preview).toContain(`Ready to add 8 theme file(s) to ${themes}`);
     expect(preview).toContain("Tokyo Night (tokyo-night, dark): will be added");
-    expect(existsSync(join(root, "themes"))).toBe(false);
+    expect(existsSync(themes)).toBe(false);
 
     // Discarding writes nothing.
     expect(await press("cancel")).toContain("nothing was written");
-    expect(existsSync(join(root, "themes"))).toBe(false);
+    expect(existsSync(themes)).toBe(false);
 
     // Approval installs files the client's own theme loader accepts.
     await command();
     expect(await press("install")).toContain("Installed 8 theme(s)");
-    const loaded = await loadUserThemes(join(root, "themes"));
+    const loaded = await loadUserThemes(themes);
     expect(loaded.problems).toEqual([]);
     expect(loaded.specs.map((spec) => spec.id).toSorted()).toEqual(
       THEMES.map((t) => t.id).toSorted(),
     );
 
     // Installed themes are recognised; a user's own file is never replaced.
-    writeFileSync(join(root, "themes", "nord.json"), '{"mine":true}');
+    writeFileSync(join(themes, "nord.json"), '{"mine":true}');
     const again = await command();
     expect(again).toContain("Nord (nord, dark): kept (your own file)");
     expect(again).toContain("GitHub Dark (github-dark, dark): already installed");
     expect(again).toContain("Nothing to install");
-    expect(readFileSync(join(root, "themes", "nord.json"), "utf8")).toBe('{"mine":true}');
+    expect(readFileSync(join(themes, "nord.json"), "utf8")).toBe('{"mine":true}');
 
     // An explicit folder wins and must be absolute.
     expect(await command("relative/dir")).toContain("Cannot tell where your themes folder is");

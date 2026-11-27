@@ -21,12 +21,12 @@ GitHub Dark, GitHub Light, Nord, Catppuccin Mocha, Catppuccin Latte, Tokyo Night
 
 ## Use
 
-`/themes [folder]` previews, then (on approval) installs the pack into SyPi's user themes folder, the folder SyPi's Appearance editor reads at start-up.
+`/themes [folder]` previews, then (on approval) installs the pack into SyPi's user themes folder; SyPi watches that folder, so the themes show up without a restart.
 
-- **Folder:** by default `<SyPi home>/themes`, derived from the default layout (`<home>/state` holds SyPi's state). With a custom state directory or a custom **User themes folder** setting, pass the absolute folder: `/themes /path/to/themes`.
+- **Folder:** the folder SyPi reads its user themes from (the **User themes folder** setting, default `<SyPi home>/themes`) is handed to the plugin by the runtime (`SYPI_PLUGIN_THEMES_DIR`), so `/themes` needs no argument. An older runtime that provides none falls back to the folder beside SyPi's state; pass an absolute folder with `/themes /path/to/themes` to override.
 - **Preview and approval:** shows each theme as _will be added_, _already installed_ or _kept (your own file)_. Nothing is written until you press **Install themes**; **Discard** drops it.
 - **Safety:** only missing files are created (exclusive create). A file you edited or created with the same name is never replaced; reinstalling an unchanged pack is a no-op. Nothing outside the chosen folder is touched.
-- **Choosing a theme:** SyPi reads user themes when it starts. After installing, restart SyPi and pick a theme in Settings > Appearance (or set `theme.id`). To remove a theme, delete its file.
+- **Choosing a theme:** SyPi watches its themes folder; `/themes` installs into it (the folder SyPi resolved, including a custom "User themes folder") and the new themes appear in Settings > Appearance (or set `theme.id`) without a restart. To remove a theme, delete its file.
 
 ## Authority
 

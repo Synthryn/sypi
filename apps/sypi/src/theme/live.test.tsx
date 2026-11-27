@@ -1,0 +1,131 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { ReactElement } from "react";
+import { render } from "sytui/testing";
+import { afterEach, describe, expect, it } from "vitest";
+import { registerDefaultActions } from "../actions/defaults.ts";
+import { createActionRegistry } from "../actions/registry.ts";
+import { App } from "../app.tsx";
+import { createSlotRegistry } from "../slots/registry.ts";
+import { createAppStore } from "../state/app-state.ts";
+import { createStore } from "../state/store.ts";
+import { testConfig } from "../testing/settings.ts";
+import { tailwindThemeCss } from "./css.ts";
+import { useEnvironment } from "./context.tsx";
+import { publishThemesDirectory, watchThemes, type ThemeWatch } from "./live.ts";
+import { buildCatalog } from "./registry.ts";
+import { BUILTIN_THEMES } from "./themes/builtin.ts";
+import { userThemesDirectory } from "../../../../packages/runtime/src/plugins/user-themes.ts";
+
+const folders: string[] = [];
+const watches: ThemeWatch[] = [];
+const folder = (): string => {
+  const made = mkdtempSync(join(tmpdir(), "sypi-live-themes-"));
+  folders.push(made);
+  return made;
+};
+const watch = (directory: string): ThemeWatch => {
+  const made = watchThemes({
+    builtin: BUILTIN_THEMES,
+    directory: () => directory,
+    initial: buildCatalog(BUILTIN_THEMES),
+    pollMs: 20,
+  });
+  watches.push(made);
+  return made;
+};
+const aurora = (name = "Aurora") =>
+  JSON.stringify({ id: "aurora", name, extends: BUILTIN_THEMES[0]?.id });
+const until = async (done: () => boolean): Promise<void> => {
+  for (let tries = 0; tries < 200 && !done(); tries++) await sleep(10);
+  expect(done()).toBe(true);
+};
+
+afterEach(() => {
+  for (const made of watches.splice(0)) made.stop();
+  for (const made of folders.splice(0)) rmSync(made, { recursive: true, force: true });
+});
+
+describe("the live theme catalog", () => {
+  it("lists a theme written to the folder, follows its edits and drops it when deleted", async () => {
+    const directory = folder();
+    const live = watch(directory);
+    let notified = 0;
+    live.catalog.subscribe(() => notified++);
+    expect(live.catalog.get("aurora")).toBeUndefined();
+
+    writeFileSync(join(directory, "aurora.json"), aurora());
+    await until(() => live.catalog.get("aurora") !== undefined);
+    expect(live.catalog.get("aurora")?.name).toBe("Aurora");
+    expect(live.catalog.themes.map((theme) => theme.id)).toContain("aurora");
+
+    writeFileSync(join(directory, "aurora.json"), aurora("Aurora Borealis"));
+    await until(() => live.catalog.get("aurora")?.name === "Aurora Borealis");
+
+    writeFileSync(join(directory, "broken.json"), "{ not json");
+    await until(() => live.catalog.problems.some((problem) => problem.includes("broken.json")));
+    expect(live.catalog.get("aurora")).toBeDefined();
+
+    rmSync(join(directory, "aurora.json"));
+    await until(() => live.catalog.get("aurora") === undefined);
+    expect(notified).toBeGreaterThanOrEqual(4);
+  });
+
+  it("publishes the folder for the runtime to hand to the theme pack", () => {
+    const state = folder();
+    expect(userThemesDirectory(state)).toBeUndefined();
+    publishThemesDirectory(state, "/home/me/.sypi/themes");
+    expect(userThemesDirectory(state)).toBe("/home/me/.sypi/themes");
+    publishThemesDirectory(state, "/elsewhere");
+    expect(userThemesDirectory(state)).toBe("/elsewhere");
+    writeFileSync(join(state, "user-themes.json"), JSON.stringify({ directory: "relative" }));
+    expect(userThemesDirectory(state)).toBeUndefined();
+  });
+});
+
+function NameProbe(): ReactElement {
+  return <span>{`theme-now:${useEnvironment().theme.name}`}</span>;
+}
+
+describe("applying a theme installed while the app runs", () => {
+  it("shows the chosen theme as soon as its file appears, with no restart", async () => {
+    const directory = folder();
+    const live = watch(directory);
+    const config = testConfig();
+    const store = createAppStore({ themeId: "aurora", runtime: undefined });
+    const actions = createActionRegistry();
+    registerDefaultActions(actions, { store, catalog: live.catalog, exit: () => undefined });
+    expect(() => actions.run("theme.set", "aurora")).toThrow("unknown theme");
+    const slots = createSlotRegistry();
+    slots.declare("transcript", () => <NameProbe />);
+    const first = buildCatalog(BUILTIN_THEMES).themes[0];
+    if (first === undefined) throw new Error("no built-in theme");
+    const app = (
+      <App
+        store={store}
+        catalog={live.catalog}
+        config={createStore(config)}
+        actions={actions}
+        slots={slots}
+      />
+    );
+    const view = await render(app, {
+      columns: 100,
+      rows: 30,
+      tailwind: { theme: tailwindThemeCss(first) },
+    });
+    try {
+      expect(view.frame()).toContain(`theme-now:${first.name}`);
+
+      writeFileSync(join(directory, "aurora.json"), aurora());
+      await until(() => live.catalog.get("aurora") !== undefined);
+      await view.rerender(app);
+      expect(view.frame()).toContain("theme-now:Aurora");
+      expect(await actions.run("theme.set", "aurora")).toMatchObject({ ok: true });
+    } finally {
+      await view.unmount();
+    }
+  });
+});

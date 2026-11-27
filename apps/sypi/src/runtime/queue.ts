@@ -11,6 +11,8 @@ export type QueueRowState = "queued" | "running" | "suspended";
 export interface QueueRow {
   /** Stable for the life of the row; what `remove` and `resume` take. */
   readonly id: string;
+  /** The session the message was sent in. */
+  readonly sessionId: string;
   readonly state: QueueRowState;
   readonly profile: string;
   readonly text: string;
@@ -77,6 +79,7 @@ export function createQueueSource(
         paused: queue.paused,
         rows: live.map((row) => ({
           id: rowId(row),
+          sessionId: row.scope.identity.sessionId,
           state: row.state as QueueRowState,
           profile: row.profileId,
           text: row.text,

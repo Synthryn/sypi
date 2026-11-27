@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactElement } from "react";
+import { useEffect, useMemo, useSyncExternalStore, type ReactElement } from "react";
 import { ThemeProvider, useAction } from "sytui";
 import { keyBindings } from "./actions/defaults.ts";
 import type { ActionRegistry } from "./actions/registry.ts";
@@ -13,10 +13,12 @@ import { EnvironmentProvider } from "./theme/context.tsx";
 import { themeVariables } from "./theme/css.ts";
 import { applyAppearance } from "./theme/appearance.ts";
 import { applyOverrides, type ThemeCatalog } from "./theme/registry.ts";
+import type { LiveCatalog } from "./theme/live.ts";
 
 export interface AppProps {
   readonly store: AppStore;
-  readonly catalog: ThemeCatalog;
+  /** A `LiveCatalog` redraws the app when the themes folder changes. */
+  readonly catalog: ThemeCatalog | LiveCatalog;
   /** Live: replaced whenever applied settings change. */
   readonly config: Store<SypiConfig>;
   readonly actions: ActionRegistry;
@@ -54,7 +56,11 @@ export function App({
   );
   const graphics = useGraphics();
   const themeId = useStore(store, (state) => state.themeId);
-  const base = catalog.get(themeId) ?? catalog.themes[0];
+  const themes = useSyncExternalStore(
+    (listener) => ("subscribe" in catalog ? catalog.subscribe(listener) : () => undefined),
+    () => catalog.themes,
+  );
+  const base = catalog.get(themeId) ?? themes[0];
   if (base === undefined) throw new Error("no usable theme");
   const shown = useMemo(() => {
     const themed = applyOverrides(base, { ...config.theme.overrides });
