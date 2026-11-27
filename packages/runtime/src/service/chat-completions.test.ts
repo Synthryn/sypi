@@ -206,6 +206,9 @@ it("private chat completions uses the selected account without replay", async ()
       expectedRevision: revision(initialText),
       replacement: replacementText,
     });
+    // The change is worked out by the runtime and survives the client's decoding and answer.
+    expect(approval.preview).toMatchObject({ added: 1, removed: 1, truncated: false });
+    expect(approval.preview?.patch).toContain("+edited by the selected private model");
     await approvalPeer.decideApproval(approval, "allow-once");
     const submission = parseRpcEnvelope(await submissionPromise);
     expect(result(submission)).toMatchObject({ status: "admitted" });

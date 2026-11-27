@@ -322,8 +322,10 @@ export function createRuntimeAdapter(
         ...waitingApprovals.map((approval) => approval.approvalId),
         ...(view.waitingElsewhere ?? []),
       ]);
+      // The call that waits is the latest one with no outcome: running, or unknown from a snapshot cut before its result.
       const runningTool = view.transcript.findLast(
-        (entry) => entry.kind === "tool" && entry.status === "running",
+        (entry) =>
+          entry.kind === "tool" && (entry.status === "running" || entry.status === "unknown"),
       );
       for (const approvalId of waiting) {
         const known = entities.approvals[approvalId];

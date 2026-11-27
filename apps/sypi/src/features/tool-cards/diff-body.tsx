@@ -24,15 +24,31 @@ export const DIFF_CLASSES = {
   markerRemoved: "text-danger font-bold",
 } as const;
 
-/** How an edit's change is drawn: SyTUI's diff view with the user's layout and context settings. */
-export function DiffBody({ diff }: { readonly diff: string }): ReactElement {
+/** A panel's diff: no hunk row and no padding rows, so every row of its height is a changed or context line. */
+const BARE_CLASSES = {
+  ...DIFF_CLASSES,
+  root: "flex flex-col w-full min-w-0 px-2",
+  hunk: "hidden",
+} as const;
+
+/**
+ * How an edit's change is drawn: SyTUI's diff view with the user's layout and context settings.
+ * `bare` leaves out the hunk row and the padding rows, for a panel that names the file itself.
+ */
+export function DiffBody({
+  diff,
+  bare = false,
+}: {
+  readonly diff: string;
+  readonly bare?: boolean;
+}): ReactElement {
   const { config } = useEnvironment();
   return (
     <DiffView
       patch={asPatch(diff)}
       mode={config.tools.diffMode}
       context={config.tools.diffContext}
-      classes={DIFF_CLASSES}
+      classes={bare ? BARE_CLASSES : DIFF_CLASSES}
     />
   );
 }

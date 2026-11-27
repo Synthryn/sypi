@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Approvals preview the change from the runtime
+
+- A file edit or write approval carries a bounded, masked diff the runtime works out from the file it will change
+  (`preview`: unified hunk, `added`/`removed` counts, `truncated`). The client draws it and no longer reads the
+  workspace itself, so it works for a remote runtime.
+- The panel gives the diff the room: the file name sits in the title row, no scope line, hunk or padding rows.
+  `Alt+Up`/`Alt+Down` scroll a row and `Alt+PageUp`/`Alt+PageDown` a page (`approval.scrollUp` and friends,
+  `approvals.smoothScroll`).
+- An edit card whose approval is still open reads `Waiting for your approval` (`approvals.waiting`) instead of
+  `Tool result · outcome unknown`, then shows its diff.
+
 ### Four new official packages
 
 Optional, separately installed and listed in the catalog (see [extensions](docs/extensions.md#official-packages)):

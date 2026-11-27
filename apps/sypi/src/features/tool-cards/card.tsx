@@ -52,6 +52,12 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const t = config.tools;
   const call = useStore(client, (s) => selectToolCall(s, toolCallId));
   const timing = useStore(client, (s) => s.entities.toolTimings[toolCallId]);
+  // A call whose approval is still in the panel has no outcome yet; saying so beats "outcome unknown".
+  const waiting = useStore(client, (s) =>
+    Object.values(s.entities.approvals).some(
+      (approval) => approval.status === "pending" && approval.toolCallId === toolCallId,
+    ),
+  );
   const sessionId = useStore(
     client,
     (s) => selectMessage(s, call?.messageId ?? "")?.sessionId ?? s.activeSessionId,
@@ -130,18 +136,26 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           {editorLabel}
         </button>
       )}
-      {open && (
+      {open &&
+        waiting &&
+        kind === "edit" && (
+          // Nothing to copy or open yet: the change is in the approval panel.
+          <span className="text-subtle">{config.approvals.waiting}</span>
+        )}
+      {open && !(waiting && kind === "edit") && (
         <Body
           client={client}
           sessionId={sessionId}
           cardId={toolCallId}
           kind={kind}
           call={parsed}
-          output={call.output}
+          output={waiting ? config.approvals.waiting : call.output}
           exitCode={call.exitCode}
         />
       )}
-      {open && call.original !== undefined && <OriginalButton original={call.original} />}
+      {open && !waiting && call.original !== undefined && (
+        <OriginalButton original={call.original} />
+      )}
     </div>
   );
 }

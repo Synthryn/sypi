@@ -17,7 +17,7 @@ export function approvalsFeature(deps: {
   const approvals = createApprovals(deps);
   const feature: Feature = {
     id: "approvals",
-    install: ({ slots, actions }) => {
+    install: ({ slots, actions, config }) => {
       slots.declare("approval", () =>
         createElement(ApprovalDock, { client: deps.client, approvals }),
       );
@@ -28,6 +28,21 @@ export function approvalsFeature(deps: {
           run: approvals.handlers[choice],
         }),
       );
+      const scrolls = [
+        ["approval.scrollUp", -1, "line"],
+        ["approval.scrollDown", 1, "line"],
+        ["approval.pageUp", -1, "page"],
+        ["approval.pageDown", 1, "page"],
+      ] as const;
+      for (const [id, direction, unit] of scrolls) {
+        undo.push(
+          actions.provide({
+            id,
+            title: id,
+            run: () => approvals.scrollBy(direction, unit, config.get().approvals.smoothScroll),
+          }),
+        );
+      }
       return () => {
         for (const step of undo.toReversed()) step();
       };

@@ -26,6 +26,10 @@ export const PARITY_EXCEPTIONS: Readonly<Record<string, string>> = {
   "session.send": "pointer route is the composer's Send button, which is not a palette entry",
   "composer.newline": "a typing key inside the composer; there is nothing to click",
   "transcript.jumpTail": "pointer route is the transcript's jump-to-live pill",
+  "approval.scrollUp": "pointer route is the mouse wheel over the approval panel",
+  "approval.scrollDown": "pointer route is the mouse wheel over the approval panel",
+  "approval.pageUp": "pointer route is the mouse wheel over the approval panel",
+  "approval.pageDown": "pointer route is the mouse wheel over the approval panel",
   "pane.escape": "only meaningful while a pane has focus; pointer focus moves by click",
 };
 
@@ -77,6 +81,34 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
       keyScope: "session",
     },
     { id: "approval.deny", title: "Approval: deny", keys: ["ctrl+x"], keyScope: "session" },
+    {
+      id: "approval.scrollUp",
+      title: "Approval: scroll up",
+      keys: ["alt+up"],
+      keyScope: "session",
+      palette: false,
+    },
+    {
+      id: "approval.scrollDown",
+      title: "Approval: scroll down",
+      keys: ["alt+down"],
+      keyScope: "session",
+      palette: false,
+    },
+    {
+      id: "approval.pageUp",
+      title: "Approval: page up",
+      keys: ["alt+pageup"],
+      keyScope: "session",
+      palette: false,
+    },
+    {
+      id: "approval.pageDown",
+      title: "Approval: page down",
+      keys: ["alt+pagedown"],
+      keyScope: "session",
+      palette: false,
+    },
     {
       id: "run.stopContinue",
       title: "Stop and continue queue",

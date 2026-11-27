@@ -1,3 +1,4 @@
+import type { DirectHandle } from "sytui";
 import type { ActionHandler } from "../../actions/defaults.ts";
 import type { ApprovalChoice, RuntimeControl } from "../../runtime/control.ts";
 import type { ApprovalEntity } from "../../state/entities.ts";
@@ -56,6 +57,10 @@ export interface Approvals {
   decide(approvalId: string, choice: ApprovalChoice, pattern?: string): ReturnType<ActionHandler>;
   /** One action per answer: each answers the approval the dock shows now. */
   readonly handlers: Readonly<Record<ApprovalChoice, ActionHandler>>;
+  /** The dock's scrolling part, set by the view while it is drawn. */
+  readonly scrollBox: { current: DirectHandle | null };
+  /** Moves the dock's scrolling part by a row or a page (one row short of its height); `smooth` glides. */
+  scrollBy(direction: 1 | -1, unit: "line" | "page", smooth: boolean): ReturnType<ActionHandler>;
 }
 
 export function createApprovals(deps: {
@@ -89,9 +94,23 @@ export function createApprovals(deps: {
       return decide(current.id, choice);
     };
 
+  const scrollBox: { current: DirectHandle | null } = { current: null };
+  const scrollBy: Approvals["scrollBy"] = (direction, unit, smooth) => {
+    const at = scrollBox.current?.getScroll();
+    const rect = scrollBox.current?.getRect();
+    if (scrollBox.current === null || !at || !rect) {
+      return { ok: false, reason: "no approval is waiting" };
+    }
+    const rows = unit === "page" ? Math.max(1, rect.height - 1) : 1;
+    scrollBox.current.scrollTo(Math.max(0, at.offset.row + direction * rows), { smooth });
+    return { ok: true };
+  };
+
   return {
     ui,
     decide,
+    scrollBox,
+    scrollBy,
     handlers: {
       once: answer("once"),
       session: answer("session"),

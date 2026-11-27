@@ -54,7 +54,8 @@ export function ApprovalDock({
   const shown = lines.slice(0, settings.maxArgumentLines);
   const hidden = lines.length - shown.length;
   const patch = change === undefined ? [] : maskForDisplay(change.patch, config).split("\n");
-  // The three header lines name the file and the hunk; the limit counts the lines below them.
+  // The first two lines name the file (the title row says it instead); the third opens the hunk and is not drawn.
+  const file = patch[0]?.replace(/^--- /u, "") ?? "";
   const diffCut = patch.length - 3 > settings.diffLines;
   const diffShown =
     diffCut && diffOpenId !== current.id ? patch.slice(0, 3 + settings.diffLines) : patch;
@@ -90,9 +91,16 @@ export function ApprovalDock({
       >
         <div className={`flex flex-row items-center shrink-0 ${gap}`}>
           <Chip tone="warning">{settings.title}</Chip>
-          <span className={`${theme.typography.strong} text-ink flex-1`}>
+          <span className={`${theme.typography.strong} text-ink`}>
             {detail?.tool ?? current.prompt}
           </span>
+          {change === undefined ? (
+            <span className="flex-1" />
+          ) : (
+            <span className={`flex-1 min-w-0 truncate text-subtle ${theme.typography.mono}`}>
+              {file}
+            </span>
+          )}
           {change !== undefined && (
             <>
               <span className="text-success">{`+${change.added}`}</span>
@@ -101,10 +109,10 @@ export function ApprovalDock({
           )}
           {queued > 0 && <Chip>{withCount(settings.queue, queued)}</Chip>}
         </div>
-        {detail !== undefined && (
+        {detail !== undefined && change === undefined && (
           <span className="text-subtle shrink-0">{`${settings.scopeLabel}: ${detail.scope}`}</span>
         )}
-        <div className="flex flex-col min-h-0 shrink overflow-y-auto">
+        <div ref={approvals.scrollBox} className="flex flex-col min-h-0 shrink overflow-y-auto">
           {shown.length > 0 && (
             <div
               className={`flex flex-col px-2 bg-canvas overflow-y-auto ${theme.radius.control} ${clipped ? `max-h-[${settings.codeRows}rem]` : ""}`}
@@ -118,9 +126,10 @@ export function ApprovalDock({
           )}
           {change !== undefined && (
             <div className="flex flex-col shrink-0">
-              <div className={`flex flex-col bg-canvas ${theme.radius.control}`}>
-                <DiffBody diff={diffShown.join("\n")} />
+              <div className="flex flex-col bg-canvas">
+                <DiffBody diff={diffShown.slice(2).join("\n")} bare />
               </div>
+              {change.truncated && <span className="text-subtle">{settings.diffCut}</span>}
               {diffCut && (
                 <button
                   className={`self-start text-accent ${theme.typography.chrome}`}
@@ -147,7 +156,9 @@ export function ApprovalDock({
             <span className="text-danger">{`${settings.failed}: ${failure}`}</span>
           )}
         </div>
-        <div className={`flex flex-row flex-wrap items-center shrink-0 pt-1 ${gap}`}>
+        <div
+          className={`flex flex-row flex-wrap items-center shrink-0 ${change === undefined ? "pt-1" : ""} ${gap}`}
+        >
           {choices.map(([choice]) => {
             const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
             return (

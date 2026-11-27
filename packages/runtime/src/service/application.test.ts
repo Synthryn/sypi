@@ -7879,6 +7879,7 @@ it("profile switches preserve admitted work and approval targets", async () => {
       expectedRevision: `sha256:${createHash("sha256").update(before).digest("hex")}`,
       replacementDigest: `sha256:${createHash("sha256").update(after).digest("hex")}`,
       replacement: after,
+      preview: { added: 1, removed: 1, truncated: false },
       execution: admittedExecutionA,
     });
     const openedWhileAActive = object(result(await rpc(controlClient, "client.runtime.open", {})));

@@ -7,7 +7,6 @@ import type {
   RemoteWorkspaceSnapshot,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { ApprovalDetail, ApprovalPattern } from "../state/entities.ts";
-import { editDiff } from "./approval-diff.ts";
 import { commandPatterns } from "./approval-patterns.ts";
 import type { RuntimeStatus } from "../state/app-state.ts";
 import {
@@ -33,28 +32,9 @@ import type { QueueSource } from "./queue.ts";
 import type { QuitSource } from "./quit.ts";
 import type { ProfileAdmin } from "./profile-admin.ts";
 
-const described = new WeakMap<PrivateRuntimeApproval, ApprovalDetail>();
-
-/** What a file approval asks for, in the words the approval dock shows (worked out once per request). */
+/** What a file approval asks for, in the words the approval dock shows; the change comes from the runtime. */
 export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDetail {
-  const known = described.get(approval);
-  if (known !== undefined) return known;
-  const detail = describeFileApproval(approval);
-  described.set(approval, detail);
-  return detail;
-}
-
-function describeFileApproval(approval: PrivateRuntimeApproval): ApprovalDetail {
   const model = approval.principal === undefined ? "" : approval.principal.model;
-  const diff =
-    approval.operation === undefined || approval.operation === "read"
-      ? undefined
-      : editDiff(
-          approval.path,
-          approval.resourcePath,
-          approval.expectedRevision,
-          approval.replacement,
-        );
   return {
     tool: approval.operation ?? "file",
     arguments: [
@@ -67,7 +47,7 @@ function describeFileApproval(approval: PrivateRuntimeApproval): ApprovalDetail 
         : [`replacement: ${approval.replacement.length} characters`]),
     ].join("\n"),
     scope: approval.resourcePath,
-    ...(diff === undefined ? {} : { diff }),
+    ...(approval.preview === undefined ? {} : { diff: approval.preview }),
   };
 }
 

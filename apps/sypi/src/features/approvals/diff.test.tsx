@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeDiff } from "../../runtime/approval-diff.ts";
+import { changePreview } from "../../../../../packages/runtime/src/service/approval-preview.ts";
 import type { ApprovalDetail } from "../../state/entities.ts";
 import { EDIT, mount } from "./harness.tsx";
 
@@ -8,7 +8,12 @@ const AFTER = `${BEFORE}export const b = 2;\n`;
 
 const withDiff = (before: string, after: string): ApprovalDetail => ({
   ...EDIT,
-  diff: changeDiff("src/app.ts", before, after) ?? { patch: "", added: 0, removed: 0 },
+  diff: changePreview("src/app.ts", before, after) ?? {
+    patch: "",
+    added: 0,
+    removed: 0,
+    truncated: false,
+  },
 });
 
 describe("approval dock diff for an edit", () => {
@@ -64,16 +69,103 @@ describe("approval dock diff for an edit", () => {
   });
 });
 
-describe("working out the change of an edit", () => {
-  it("counts only the lines that differ and keeps the unchanged ones around them as context", () => {
-    const diff = changeDiff("a.ts", "one\ntwo\nthree\nfour\n", "one\ntwo\nTHREE\nfour\n");
-    expect(diff).toMatchObject({ added: 1, removed: 1 });
-    expect(diff?.patch).toBe(
-      "--- a.ts\n+++ a.ts\n@@ -1,4 +1,4 @@\n one\n two\n-three\n+THREE\n four",
-    );
+const numbered = (count: number, prefix: string) =>
+  Array.from({ length: count }, (_, index) => `${prefix} ${index}`).join("\n");
+
+describe("how much of the dock the diff gets", () => {
+  it("fits twelve changed rows beside the answers in the default dock height, with no header rows", async () => {
+    const t = await mount({ approvals: { showArguments: false }, layout: { dockMaxRows: 16 } });
+    try {
+      await t.ask("a1", withDiff("", `${numbered(13, "row")}\n`));
+      const frame = t.view.frame();
+      expect(frame).toContain("row 11");
+      expect(frame).not.toContain("row 12");
+      expect(frame).toContain("Allow once");
+      expect(frame).not.toContain("@@");
+      expect(frame).not.toContain("---");
+      expect(frame).not.toContain("Scope:");
+    } finally {
+      await t.view.unmount();
+    }
   });
 
-  it("finds nothing to show when the text is the same", () => {
-    expect(changeDiff("a.ts", "same\n", "same\n")).toBeUndefined();
+  it("names the file in the title row, and keeps the scope line for an approval with no diff", async () => {
+    const t = await mount();
+    try {
+      await t.ask("a1", withDiff(BEFORE, AFTER));
+      expect(t.view.frame()).toContain("edit src/app.ts");
+      await t.ask("a2", EDIT);
+      await t.resolve("a1");
+      expect(t.view.frame()).toContain("Scope: edits to src/app.ts");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("says when the runtime cut the preview short, in the user's words", async () => {
+    const t = await mount({ approvals: { diffCut: "Longer than shown" } });
+    try {
+      const cut = {
+        ...EDIT,
+        diff: { patch: "--- a\n+++ a\n@@ -1,0 +1,1 @@\n+x", added: 1, removed: 0, truncated: true },
+      };
+      await t.ask("a1", cut);
+      expect(t.view.frame()).toContain("Longer than shown");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});
+
+const open = () =>
+  mount({
+    approvals: { showArguments: false, diffLines: 100, smoothScroll: false },
+    layout: { dockMaxRows: 16 },
+  });
+
+// A drawn diff row ends before the panel border.
+const row = (n: number) => new RegExp(`row ${n} +\u2502`, "u");
+
+describe("scrolling the dock with the keys", () => {
+  const long = withDiff("", `${numbered(40, "row")}\n`);
+
+  it("a page down shows later rows and a page up comes back", async () => {
+    const t = await open();
+    try {
+      await t.ask("a1", long);
+      expect(t.view.frame()).toMatch(row(0));
+      expect(t.view.frame()).not.toMatch(row(20));
+      await t.actions.run("approval.pageDown");
+      await t.view.findByText(/row 15/u);
+      expect(t.view.frame()).not.toMatch(row(0));
+      await t.actions.run("approval.pageUp");
+      await t.view.findByText(/row 0/u);
+      expect(t.view.frame()).not.toMatch(row(15));
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("a line down moves by exactly one row", async () => {
+    const t = await open();
+    try {
+      await t.ask("a1", long);
+      expect(t.view.frame()).toMatch(row(0));
+      await t.actions.run("approval.scrollDown");
+      await t.view.findByText(/row 12/u);
+      expect(t.view.frame()).not.toMatch(row(0));
+      expect(t.view.frame()).toMatch(row(1));
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("refuses when no approval is waiting", async () => {
+    const t = await open();
+    try {
+      expect(await t.actions.run("approval.pageDown")).toMatchObject({ ok: false });
+    } finally {
+      await t.view.unmount();
+    }
   });
 });

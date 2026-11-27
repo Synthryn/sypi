@@ -94,6 +94,7 @@ import { captureSelectedMcpTools, type SelectedMcpTool } from "../agent/file-tur
 import { configureRunTools, inFlightKey, RunTools, runToolsFor } from "../agent/run-tools.ts";
 import type { AskAnswer } from "../tools/ask.ts";
 import { Redactor } from "../redaction/redactor.ts";
+import { approvalPreview, type ApprovalPreview } from "./approval-preview.ts";
 import { TodoStore, todoSessionKey } from "../tools/todo.ts";
 import { createPluginRuntime } from "../plugins/runtime.ts";
 import { parseToolDeadlinePolicy } from "../plugins/tool-deadlines.ts";
@@ -698,6 +699,8 @@ export interface PrivateRuntimeApproval {
   readonly expectedRevision: string;
   readonly replacementDigest: string;
   readonly replacement: string;
+  /** The change the write would make, masked and bounded; absent for a read or when it cannot be shown. */
+  readonly preview?: ApprovalPreview;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1393,6 +1396,7 @@ function resolvedView(
 function publicApproval(
   approvalId: string,
   approval: RuntimeApprovalRequest,
+  redactor: Redactor,
 ): PrivateRuntimeApproval {
   const request = approval.target;
   const expectedRevision =
@@ -1400,6 +1404,12 @@ function publicApproval(
   if (typeof expectedRevision !== "string") {
     throw new TypeError("approved file replacement requires a captured revision");
   }
+  const preview = approvalPreview(
+    approval,
+    approval.operation,
+    { ...request, expectedRevision },
+    redactor,
+  );
   return {
     approvalId,
     approvalBinding: request.approvalBinding,
@@ -1412,6 +1422,7 @@ function publicApproval(
     expectedRevision,
     replacementDigest: `sha256:${digest(request.replacement)}`,
     replacement: request.replacement,
+    ...(preview === undefined ? {} : { preview }),
   };
 }
 
@@ -1430,6 +1441,7 @@ function encodeApprovalBinding(value: unknown): PrivateRuntimeApproval | undefin
       "expectedRevision",
       "replacementDigest",
       "replacement",
+      ...(Object.hasOwn(value, "preview") ? ["preview"] : []),
     ])
   )
     return undefined;
@@ -3812,7 +3824,7 @@ export async function startPrivateRuntimeApplication(
       if (
         !supplied ||
         !pending ||
-        JSON.stringify(publicApproval(supplied.approvalId, pending.request)) !==
+        JSON.stringify(publicApproval(supplied.approvalId, pending.request, redactor)) !==
           JSON.stringify(supplied)
       )
         return undefined;
@@ -4025,7 +4037,7 @@ export async function startPrivateRuntimeApplication(
     commandExecution.settingsSummary(commandApprovalOptionsFor(session.profile.id));
   const pendingApprovalSnapshot = (): PrivateRuntimeApproval | undefined => {
     for (const [approvalId, pending] of pendingApprovals) {
-      return publicApproval(approvalId, pending.request);
+      return publicApproval(approvalId, pending.request, redactor);
     }
     return undefined;
   };
@@ -4074,7 +4086,7 @@ export async function startPrivateRuntimeApplication(
         return;
       }
       const approvalId = randomUUID();
-      const projected = publicApproval(approvalId, request);
+      const projected = publicApproval(approvalId, request, redactor);
       const abort = () => {
         void serializeQueue(async () => {
           await commitApproval(approvalId, controlValue(projected), "denied");

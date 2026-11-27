@@ -72,4 +72,35 @@ describe("an edit card across the call's life", () => {
       output: "a.ts · +1 / -0 · collapsed diff",
     });
   });
+
+  it("ties a waiting approval to the edit that has no outcome yet, so its card can say it waits", () => {
+    const client = createClientStore({ schedule: () => () => undefined });
+    const adapter = createRuntimeAdapter(client);
+    const done: RuntimeEntry = {
+      id: "tool-1",
+      kind: "tool",
+      status: "completed",
+      title: "effect-1",
+      content: "a.ts · +1 / -0 · collapsed diff",
+      tool: "edit",
+      input: "{}",
+    };
+    const waiting: RuntimeEntry = {
+      id: "tool-2",
+      kind: "tool",
+      status: "unknown",
+      title: "effect-2",
+      content: "Tool result · outcome unknown",
+      tool: "edit",
+      input: "{}",
+    };
+    adapter.ingest({
+      profile: { label: "P" },
+      projection: projection(),
+      transcript: [done, waiting],
+      waitingElsewhere: ["a1"],
+    });
+    client.flush();
+    expect(client.get().entities.approvals["a1"]?.toolCallId).toBe("tool-2");
+  });
 });

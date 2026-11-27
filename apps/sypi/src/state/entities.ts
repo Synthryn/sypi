@@ -47,13 +47,16 @@ export interface ToolCallEntity {
   readonly original?: { readonly submissionId: string; readonly effectId: string };
 }
 
-/** What the runtime says it is being asked to allow; absent until the runtime reports it. */
-/** What a file write would change, as a unified diff, with the lines it adds and removes. */
+/** What a file write would change, as the runtime worked it out: a unified diff, masked and bounded. */
 export interface ApprovalDiff {
   readonly patch: string;
   readonly added: number;
   readonly removed: number;
+  /** The runtime cut the patch at its bound; the counts still describe the whole change. */
+  readonly truncated: boolean;
 }
+
+/** What the runtime says it is being asked to allow; absent until the runtime reports it. */
 
 export interface ApprovalDetail {
   readonly tool: string;

@@ -53,6 +53,12 @@ export const approvalsDiffLines = intSetting({
   description: "Longest diff drawn before the rest is cut; a button then shows all of it.",
   ui: { tab: "Appearance", group: "Approvals", label: "Diff lines" },
 });
+export const approvalsSmoothScroll = boolSetting({
+  id: "approvals.smoothScroll",
+  default: true,
+  description: "Glide the panel to where its scroll keys point instead of jumping there.",
+  ui: { tab: "Appearance", group: "Approvals", label: "Smooth scrolling" },
+});
 export const approvalsShowKeys = boolSetting({
   id: "approvals.showKeys",
   default: true,
@@ -140,6 +146,18 @@ export const approvalsAlwaysProgram = text(
   "Button that grants this program with any arguments in this folder from now on.",
   "Always allow this program here",
 );
+export const approvalsWaiting = text(
+  "waiting",
+  "Waiting for your approval",
+  "Shown on the tool card of a call that waits for an answer in the approval panel.",
+  "Waiting label",
+);
+export const approvalsDiffCut = text(
+  "diffCut",
+  "The change is longer than this preview",
+  "Note under a change preview the runtime cut short.",
+  "Preview cut label",
+);
 
 export const APPROVALS_SETTINGS = [
   approvalsEnabled,
@@ -148,6 +166,7 @@ export const APPROVALS_SETTINGS = [
   approvalsCodeRows,
   approvalsShowDiff,
   approvalsDiffLines,
+  approvalsSmoothScroll,
   approvalsShowKeys,
   approvalsRedactMask,
   approvalsTitle,
@@ -164,6 +183,8 @@ export const APPROVALS_SETTINGS = [
   approvalsFailed,
   approvalsAlwaysPositions,
   approvalsAlwaysProgram,
+  approvalsWaiting,
+  approvalsDiffCut,
 ] as const;
 
 export interface ApprovalsConfig {
@@ -173,6 +194,7 @@ export interface ApprovalsConfig {
   readonly codeRows: number;
   readonly showDiff: boolean;
   readonly diffLines: number;
+  readonly smoothScroll: boolean;
   readonly showKeys: boolean;
   readonly redactMask: string;
   readonly title: string;
@@ -189,6 +211,8 @@ export interface ApprovalsConfig {
   readonly failed: string;
   readonly alwaysPositions: string;
   readonly alwaysProgram: string;
+  readonly waiting: string;
+  readonly diffCut: string;
 }
 
 export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T): ApprovalsConfig {
@@ -199,6 +223,7 @@ export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     codeRows: get(approvalsCodeRows),
     showDiff: get(approvalsShowDiff),
     diffLines: get(approvalsDiffLines),
+    smoothScroll: get(approvalsSmoothScroll),
     showKeys: get(approvalsShowKeys),
     redactMask: get(approvalsRedactMask),
     title: get(approvalsTitle),
@@ -215,5 +240,7 @@ export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     failed: get(approvalsFailed),
     alwaysPositions: get(approvalsAlwaysPositions),
     alwaysProgram: get(approvalsAlwaysProgram),
+    waiting: get(approvalsWaiting),
+    diffCut: get(approvalsDiffCut),
   };
 }

@@ -1273,6 +1273,18 @@ function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] 
   );
 }
 
+function approvalPreviewShape(value: unknown): boolean {
+  return (
+    record(value) &&
+    Object.keys(value).length === 4 &&
+    typeof value["patch"] === "string" &&
+    value["patch"].length <= 1_048_576 &&
+    Number.isSafeInteger(value["added"]) &&
+    Number.isSafeInteger(value["removed"]) &&
+    typeof value["truncated"] === "boolean"
+  );
+}
+
 function privateRuntimeApproval(value: unknown): PrivateRuntimeApproval | undefined {
   if (value === undefined) return undefined;
   const legacyKeys = [
@@ -1287,12 +1299,13 @@ function privateRuntimeApproval(value: unknown): PrivateRuntimeApproval | undefi
     "replacement",
   ];
   const currentKeys = [...legacyKeys.slice(0, 2), "operation", "principal", ...legacyKeys.slice(2)];
+  const extra = record(value) && Object.hasOwn(value, "preview") ? 1 : 0;
   if (
     !record(value) ||
     !(
-      (Object.keys(value).length === legacyKeys.length &&
+      (Object.keys(value).length === legacyKeys.length + extra &&
         legacyKeys.every((key) => Object.hasOwn(value, key))) ||
-      (Object.keys(value).length === currentKeys.length &&
+      (Object.keys(value).length === currentKeys.length + extra &&
         currentKeys.every((key) => Object.hasOwn(value, key)))
     ) ||
     !record(value["execution"]) ||
@@ -1337,6 +1350,9 @@ function privateRuntimeApproval(value: unknown): PrivateRuntimeApproval | undefi
     ) {
       throw new Error("private runtime returned an invalid approval operation or principal");
     }
+  }
+  if (extra === 1 && !approvalPreviewShape(value["preview"])) {
+    throw new Error("private runtime returned an invalid approval preview");
   }
   return value as unknown as PrivateRuntimeApproval;
 }
