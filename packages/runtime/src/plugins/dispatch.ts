@@ -1250,7 +1250,12 @@ export async function createPluginEffectLedger(input: {
       "state.read": state,
       "state.compare-exchange": state,
       "desktop.submit": createDesktopBackend(),
-      "network.request": new NetworkRequestBackend(input.destinations, input.credentials),
+      "network.request": new NetworkRequestBackend(
+        input.destinations,
+        input.credentials,
+        undefined,
+        input.workspaceDirectory,
+      ),
       "presentation.publish": input.presentation,
       ...(input.turns
         ? {

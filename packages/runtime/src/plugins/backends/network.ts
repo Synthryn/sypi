@@ -24,6 +24,13 @@ import {
   type PrivateNetworkDestinations,
   type NetworkDestination,
 } from "./destinations.ts";
+import {
+  createDownload,
+  openUpload,
+  releaseDownload,
+  saveResponse,
+  workspaceFile,
+} from "./network-files.ts";
 
 const REQUEST_BYTES = 16 * 1024;
 const RESPONSE_BYTES = 16 * 1024;
@@ -69,14 +76,18 @@ export class NetworkRequestBackend implements EffectBackend {
   private readonly destinations: PrivateNetworkDestinations;
   private readonly credentials: NetworkCredentialResolver;
   private readonly resolver: NetworkResolver;
+  /** Workspace that `bodyFile` and `saveTo` paths must lie in; without one, file transfer is refused. */
+  private readonly saveRoot: string | undefined;
   constructor(
     destinations: PrivateNetworkDestinations,
     credentials: NetworkCredentialResolver,
     resolver: NetworkResolver = (hostname) => lookup(hostname, { all: true, verbatim: true }),
+    saveRoot?: string,
   ) {
     this.destinations = destinations;
     this.credentials = credentials;
     this.resolver = resolver;
+    this.saveRoot = saveRoot;
   }
   async prepare(effect: PluginHostEffectSpec, context: EffectBackendContext) {
     if (effect.kind !== "network.request") throw new EffectRefusal("unavailable");
@@ -86,6 +97,8 @@ export class NetworkRequestBackend implements EffectBackend {
     let address: { address: string; family: number };
     let headers: Record<string, string>;
     const secrets = new Set<string>();
+    let bodyFile: string | undefined;
+    let saveTo: string | undefined;
     const controller = new AbortController();
     const stop = () => controller.abort();
     context.signal.addEventListener("abort", stop, { once: true });
@@ -141,6 +154,21 @@ export class NetworkRequestBackend implements EffectBackend {
       )
         throw new EffectRefusal("not-authorized");
       requestUrl = url;
+      if (request.bodyFile !== undefined || request.saveTo !== undefined) {
+        bodyFile =
+          request.bodyFile === undefined
+            ? undefined
+            : workspaceFile(this.saveRoot, request.bodyFile);
+        saveTo =
+          request.saveTo === undefined ? undefined : workspaceFile(this.saveRoot, request.saveTo);
+        if (
+          destination.maxFileBytes === undefined ||
+          (request.bodyFile !== undefined &&
+            (request.method !== "POST" || request.body !== "" || bodyFile === undefined)) ||
+          (request.saveTo !== undefined && saveTo === undefined)
+        )
+          throw new EffectRefusal("not-authorized");
+      }
       const hostname = url.hostname.replace(/^\[|\]$/gu, "");
       const records = isIP(hostname)
         ? [{ address: hostname, family: isIP(hostname) }]
@@ -197,17 +225,15 @@ export class NetworkRequestBackend implements EffectBackend {
     let used = false;
     const withholdResponseBody =
       secrets.size > 0 && destination.returnCredentialedResponseBody !== true;
-    const redactions = [
-      ...new Set(
-        [...(withholdResponseBody ? [] : secrets)].flatMap((secret) => [
-          secret,
-          Buffer.from(secret).toString("base64"),
-          Buffer.from(secret).toString("base64url"),
-          encodeURIComponent(secret),
-        ]),
-      ),
-    ]
-      .filter(Boolean)
+    const secretForms = [...secrets]
+      .flatMap((secret) => [
+        secret,
+        Buffer.from(secret).toString("base64"),
+        Buffer.from(secret).toString("base64url"),
+        encodeURIComponent(secret),
+      ])
+      .filter(Boolean);
+    const redactions = [...new Set(withholdResponseBody ? [] : secretForms)]
       .toSorted((a, b) => b.length - a.length)
       .map(
         (secret) =>
@@ -235,7 +261,29 @@ export class NetworkRequestBackend implements EffectBackend {
         } catch {
           return Promise.reject(new EffectRefusal("not-authorized"));
         }
+        const files = {
+          upload:
+            bodyFile === undefined
+              ? undefined
+              : openUpload(bodyFile, destination.maxFileBytes ?? 0),
+          fd: saveTo === undefined ? undefined : createDownload(saveTo),
+        };
+        if (
+          (bodyFile !== undefined && files.upload === undefined) ||
+          (saveTo !== undefined && files.fd === undefined)
+        ) {
+          files.upload?.stream.destroy();
+          if (files.fd !== undefined && saveTo !== undefined)
+            releaseDownload(files.fd, saveTo, false);
+          return Promise.reject(new EffectFailure({ effects: "none", reason: "not-delivered" }));
+        }
+        const upload = files.upload;
+        const download =
+          files.fd === undefined || saveTo === undefined
+            ? undefined
+            : { fd: files.fd, path: saveTo };
         return new Promise<PluginHostJson>((resolve, reject) => {
+          let kept = false;
           let sent = false;
           let received = false;
           let settled = false;
@@ -243,6 +291,8 @@ export class NetworkRequestBackend implements EffectBackend {
           const finish = (value?: PluginHostJson) => {
             if (settled) return;
             settled = true;
+            upload?.stream.destroy();
+            if (download) releaseDownload(download.fd, download.path, kept);
             if (value !== undefined) resolve(value);
             else
               reject(
@@ -257,7 +307,7 @@ export class NetworkRequestBackend implements EffectBackend {
               url,
               {
                 method: request.method,
-                headers,
+                headers: upload ? { ...headers, "Content-Length": String(upload.size) } : headers,
                 agent: false,
                 rejectUnauthorized: true,
                 ...(destination.ca === undefined ? {} : { ca: destination.ca }),
@@ -314,6 +364,27 @@ export class NetworkRequestBackend implements EffectBackend {
                     bodyWithheld: "unsupported-content-encoding",
                   });
                   response.destroy();
+                  return;
+                }
+                if (download !== undefined && statusCode >= 200 && statusCode < 300) {
+                  void (async () => {
+                    const saved = await saveResponse(
+                      response,
+                      download.fd,
+                      destination.maxFileBytes ?? 0,
+                      secretForms.map((secret) => Buffer.from(secret)),
+                    );
+                    if (saved === undefined) return finish();
+                    kept = "bytes" in saved;
+                    finish({
+                      ...metadata,
+                      statusCode,
+                      body: "",
+                      ...("bytes" in saved
+                        ? { savedBytes: saved.bytes }
+                        : { bodyWithheld: saved.withheld }),
+                    });
+                  })();
                   return;
                 }
                 const chunks: Buffer[] = [];
@@ -383,7 +454,10 @@ export class NetworkRequestBackend implements EffectBackend {
                 }
                 // Conservatively uncertain once bytes are handed to the transport.
                 sent = true;
-                req.end(request.body);
+                if (upload) {
+                  upload.stream.on("error", () => req.destroy());
+                  upload.stream.pipe(req);
+                } else req.end(request.body);
               };
               socket.once(url.protocol === "https:" ? "secureConnect" : "connect", ready);
             });

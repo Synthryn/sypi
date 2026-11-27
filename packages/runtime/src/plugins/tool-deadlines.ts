@@ -35,6 +35,8 @@ export const DEFAULT_TOOL_DEADLINES: ToolDeadlinePolicy = Object.freeze({
     "ssh-hosts": { tools: { "ssh.exec": 630_000 } },
     // Several children work in parallel and each may run for minutes.
     subagents: { tools: { "delegate-tool": 900_000 } },
+    // Image models routinely take longer than a minute; the network effect itself caps at 120 s.
+    "image-gen": { tools: { "image.generate": 130_000 } },
   }),
 });
 

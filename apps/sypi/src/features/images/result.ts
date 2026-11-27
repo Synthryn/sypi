@@ -77,3 +77,18 @@ export function imagesInOutput(output: string, label: string): ImageResult | und
     ? undefined
     : { images: found, text: output.replace(DATA_URL, "").trim() };
 }
+
+/**
+ * The picture files a tool saved: a JSON object whose `paths` list names image files
+ * (`{ "paths": ["out/cat.png"] }`). `undefined` for any other output.
+ */
+export function imageFilesInOutput(
+  output: string,
+  isImage: (path: string) => boolean,
+): string[] | undefined {
+  if (!output.includes('"paths"')) return undefined;
+  const paths = object(parseJson(output.trim()))?.["paths"];
+  if (!Array.isArray(paths)) return undefined;
+  const files = paths.filter((path): path is string => typeof path === "string" && isImage(path));
+  return files.length === 0 ? undefined : files;
+}

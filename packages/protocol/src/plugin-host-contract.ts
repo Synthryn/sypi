@@ -187,6 +187,10 @@ export type PluginHostEffectSpec =
       readonly url?: string;
       readonly headers: Readonly<Record<string, string>>;
       readonly body: string;
+      /** Absolute workspace file sent as the body (`body` must be empty); needs the destination's `maxFileBytes`. */
+      readonly bodyFile?: string;
+      /** Absolute workspace path a 2xx response body is saved to, never overwriting; needs `maxFileBytes`. */
+      readonly saveTo?: string;
     };
 export type PluginHostEffectValue =
   | PluginTurnEffectValue
@@ -203,7 +207,12 @@ export type PluginHostEffectValue =
       readonly status: "accepted" | "unavailable";
     }
   | { readonly status: "submitted" }
-  | { readonly statusCode: number; readonly body: string };
+  | {
+      readonly statusCode: number;
+      readonly body: string;
+      /** Bytes written to `saveTo` when the response was saved. */
+      readonly savedBytes?: number;
+    };
 export interface PluginHostOccurrenceReference {
   readonly instanceId: PluginHostId;
   readonly occurrenceId: PluginHostId;
@@ -735,7 +744,11 @@ function effectSpec(value: unknown, mode?: ContributionMode): boolean {
           Object.entries(item).every(([key, entry]) => text(key, 256, 1) && text(entry, 16384)),
         body: (item) => text(item, 16384),
       },
-      { url: (item) => text(item, 4096, 1) },
+      {
+        url: (item) => text(item, 4096, 1),
+        bodyFile: (item) => text(item, 4096, 1),
+        saveTo: (item) => text(item, 4096, 1),
+      },
     )
   );
 }

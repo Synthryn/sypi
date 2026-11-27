@@ -3,7 +3,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { fill, localImageSource } from "./intake.ts";
 import type { ImagesConfig } from "../../config/domains/images.ts";
 import { absolutePath, describeImage, extensionSet, isImagePath, type ImageData } from "./media.ts";
-import { imagesInOutput, type ImageResult } from "./result.ts";
+import { imageFilesInOutput, imagesInOutput, type ImageResult } from "./result.ts";
 import { ImageView } from "./view.tsx";
 import { basename } from "node:path";
 
@@ -65,17 +65,24 @@ export function FileImage({ path }: { readonly path: string }): ReactElement {
   return <span className="text-subtle">{loaded.state === "pending" ? "" : loaded.reason}</span>;
 }
 
-/** Whether a call produced pictures: some in its output, or a `read` of an image file. */
+const filesIn = (t: ImagesConfig, output: string): string[] | undefined => {
+  const extensions = extensionSet(t.extensions);
+  return imageFilesInOutput(output, (path) => isImagePath(path, extensions));
+};
+
+/** Whether a call produced pictures: some in its output, files it saved, or a `read` of an image file. */
 export function hasPicture(t: ImagesConfig, reads: boolean, path: string, output: string): boolean {
   return (
     imagesInOutput(output, t.resultName) !== undefined ||
+    filesIn(t, output) !== undefined ||
     (reads && path !== "" && isImagePath(path, extensionSet(t.extensions)))
   );
 }
 
 /**
  * What a tool card shows instead of its text body when the call produced pictures: the images in
- * its output, or the file a `read` of an image path names. `undefined` for any other call.
+ * its output, the files it saved, or the file a `read` of an image path names. `undefined` for any
+ * other call.
  */
 export function pictureOf(
   t: ImagesConfig,
@@ -85,5 +92,14 @@ export function pictureOf(
 ): ReactElement | undefined {
   if (!hasPicture(t, reads, path, output)) return undefined;
   const found = imagesInOutput(output, t.resultName);
-  return found === undefined ? <FileImage path={path} /> : <ImageResults result={found} />;
+  if (found !== undefined) return <ImageResults result={found} />;
+  const files = filesIn(t, output);
+  if (files === undefined) return <FileImage path={path} />;
+  return (
+    <div className="flex flex-col">
+      {files.map((file) => (
+        <FileImage key={file} path={file} />
+      ))}
+    </div>
+  );
 }

@@ -93,6 +93,23 @@ The same rule covers persistent file-read consent inside a command's read-only
 Only its consecutive grants can refresh result release; revocation fences remain
 in force even when a later grant exists.
 
+### Large bodies through workspace files
+
+A host frame carries at most 64 KiB, so bodies of megabytes (generated images, uploads) move
+through files instead. A trusted destination opts in with `maxFileBytes` (1 KiB to 64 MiB).
+Then a `network.request` may carry `saveTo`: an absolute path inside the workspace that the
+host creates exclusively (an existing file or symlink is never opened) and fills with a 2xx
+response body, so the plugin receives `{ statusCode, body: "", savedBytes }`. A non-2xx answer
+still returns its short text body and leaves no file. The transfer stops past `maxFileBytes`
+and when the body contains the stored credential in plain, base64, base64url or
+URL-encoded form; the partial file is removed and the result carries `bodyWithheld`
+(`response-body-limit` or `credential-bearing response withheld`). A `POST` may instead
+carry `bodyFile` (with an empty `body`): a regular, non-symlink workspace file of at most
+`maxFileBytes`, sent with an exact `Content-Length`. Both paths are resolved against the
+workspace's real location; without `maxFileBytes`, outside paths, relative paths and
+missing directories are refused before any request. See the
+[image package](../plugins/image-gen/README.md).
+
 ## Test-only language peers
 
 The Python and stdlib-only Rust peers in `tests/fixtures/protocol-peer/` are

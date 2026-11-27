@@ -63,6 +63,13 @@ it("user destination edits revoke old revisions and retain private ownership", (
     }
     const configured = reopened.setFromUser({ ...input, ca: "test CA" });
     expect(store.resolve(configured.id, configured.revision).ca).toBe("test CA");
+    for (const maxFileBytes of [0, 1023, 64 * 1024 * 1024 + 1, 1.5, "big"]) {
+      expect(() => store.setFromUser({ ...input, maxFileBytes: maxFileBytes as number })).toThrow(
+        "invalid destination",
+      );
+    }
+    const files = reopened.setFromUser({ ...input, maxFileBytes: 32 * 1024 * 1024 });
+    expect(store.resolve(files.id, files.revision).maxFileBytes).toBe(32 * 1024 * 1024);
     const withoutCA = reopened.setFromUser({ ...input, credentialReference: null });
     const path = join(state, "network-destinations", "destinations.json");
     expect(statSync(path).mode & 0o777).toBe(0o600);

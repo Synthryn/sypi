@@ -19,6 +19,8 @@ export interface NetworkDestination {
   readonly returnCredentialedResponseBody?: boolean;
   /** Cap on a GET response body; defaults to DEFAULT_RESPONSE_BYTES, never above MAX_RESPONSE_BYTES. */
   readonly maxResponseBytes?: number;
+  /** Allows workspace-file uploads and saved responses up to this size (MIN to MAX_FILE_BYTES). */
+  readonly maxFileBytes?: number;
   readonly ca?: string;
 }
 const LIMIT = 64 * 1024;
@@ -29,6 +31,9 @@ const LIMIT = 64 * 1024;
  */
 export const DEFAULT_RESPONSE_BYTES = 4096;
 export const MAX_RESPONSE_BYTES = 48 * 1024;
+/** Files move through disk, not through a host frame, so the cap is only a sanity limit. */
+export const MIN_FILE_BYTES = 1024;
+export const MAX_FILE_BYTES = 64 * 1024 * 1024;
 const identifier = (value: unknown): value is string =>
   typeof value === "string" && /^[a-zA-Z0-9._-]{1,128}$/u.test(value);
 
@@ -45,7 +50,8 @@ function validate(value: unknown): asserts value is NetworkDestination {
           (key) =>
             key !== "returnCredentialedResponseBody" &&
             key !== "urlPrefix" &&
-            key !== "maxResponseBytes",
+            key !== "maxResponseBytes" &&
+            key !== "maxFileBytes",
         )
         .toSorted()
         .join(),
@@ -61,6 +67,10 @@ function validate(value: unknown): asserts value is NetworkDestination {
       (!Number.isSafeInteger(d.maxResponseBytes) ||
         d.maxResponseBytes < 1024 ||
         d.maxResponseBytes > MAX_RESPONSE_BYTES)) ||
+    (d.maxFileBytes !== undefined &&
+      (!Number.isSafeInteger(d.maxFileBytes) ||
+        d.maxFileBytes < MIN_FILE_BYTES ||
+        d.maxFileBytes > MAX_FILE_BYTES)) ||
     (d.returnCredentialedResponseBody !== undefined &&
       typeof d.returnCredentialedResponseBody !== "boolean") ||
     (d.ca !== undefined &&
