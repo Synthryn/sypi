@@ -237,6 +237,23 @@ describe("composer slash completion", () => {
     }
   });
 
+  it("an exact command name outranks the longer commands it begins", async () => {
+    const { view } = await mount({
+      actions: { commands: { "help.open": { rename: "pr", title: "Pick a request" } } },
+    });
+    try {
+      await view.user.keyboard("/pr");
+      const frame = view.frame();
+      expect(frame).toContain("/profile");
+      expect(frame.indexOf("Pick a request")).toBeLessThan(frame.indexOf("Choose profile"));
+      await view.user.keyboard("{Enter}");
+      expect(view.frame()).toContain("Help is not available yet");
+      expect(view.frame()).not.toContain("Choose profile is not available");
+    } finally {
+      await view.unmount();
+    }
+  });
+
   it("shows aliases, filters fuzzily and moves the choice with the arrows", async () => {
     const { view } = await mount();
     try {

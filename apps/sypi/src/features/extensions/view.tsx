@@ -5,7 +5,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Extensions } from "./model.ts";
 import { Btn, Card, fill, Field, Heading, Row } from "./kit.tsx";
-import { Button, Chip, Reveal } from "../ui.tsx";
+import { Button, Chip, Opening, Reveal } from "../ui.tsx";
 import { revealIn } from "./reveal.ts";
 import { ReviewSheet } from "./review.tsx";
 import { DataDisclosure, PluginProfilePanel, UpdateProgress } from "./ops.tsx";
@@ -150,7 +150,7 @@ export function ExtensionsManager({
           {labels.title}
         </span>
         <div className="flex-1" />
-        {onClose !== undefined && <Btn label={labels.closeLabel} onClick={onClose} />}
+        {onClose !== undefined && <Btn header label={labels.closeLabel} onClick={onClose} />}
       </Row>
       {state.error !== undefined && <span className="text-danger">{state.error}</span>}
       {state.notice !== undefined && <span className="text-success">{state.notice}</span>}
@@ -230,15 +230,17 @@ export function ExtensionsSheet({
           aria-label="Extensions"
           className={`flex flex-col h-full w-full overflow-y-auto ${theme.typography.body}`}
         >
-          <Reveal.Provider value={(target) => revealIn(box.current, target)}>
-            <ExtensionsManager
-              autoFocus
-              extensions={extensions}
-              profile={profile}
-              views={views}
-              onClose={extensions.close}
-            />
-          </Reveal.Provider>
+          <Opening>
+            <Reveal.Provider value={(target) => revealIn(box.current, target)}>
+              <ExtensionsManager
+                autoFocus
+                extensions={extensions}
+                profile={profile}
+                views={views}
+                onClose={extensions.close}
+              />
+            </Reveal.Provider>
+          </Opening>
         </Dialog>
       </Modal>
     </ModalOverlay>

@@ -3,7 +3,7 @@ import { Dialog, Modal, ModalOverlay } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Card, Field, fill, Row } from "../extensions/kit.tsx";
-import { Button, Chip } from "../ui.tsx";
+import { Button, Chip, Opening } from "../ui.tsx";
 import type { Destinations } from "./model.ts";
 
 function Form({ destinations }: { readonly destinations: Destinations }): ReactElement | null {
@@ -125,7 +125,7 @@ export function DestinationsManager({
         {state.form === undefined && (
           <Btn label={labels.addLabel} onClick={destinations.startAdd} />
         )}
-        {onClose !== undefined && <Btn label={labels.closeLabel} onClick={onClose} />}
+        {onClose !== undefined && <Btn header label={labels.closeLabel} onClick={onClose} />}
       </Row>
       {state.error !== undefined && (
         <span className="text-danger break-words">
@@ -178,7 +178,9 @@ export function DestinationsSheet({
           aria-label="Network destinations"
           className="flex flex-col h-full w-full overflow-y-auto"
         >
-          <DestinationsManager destinations={destinations} onClose={destinations.close} />
+          <Opening>
+            <DestinationsManager destinations={destinations} onClose={destinations.close} />
+          </Opening>
         </Dialog>
       </Modal>
     </ModalOverlay>

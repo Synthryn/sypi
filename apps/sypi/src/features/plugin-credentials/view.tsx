@@ -5,14 +5,18 @@ import { graphemes } from "../../text/graphemes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Card, fill, Row } from "../extensions/kit.tsx";
 import { Chip } from "../plugin-views/grid.tsx";
+import { Opening } from "../ui.tsx";
 import type { Credentials, Reference } from "./model.ts";
 
 function TokenRow({
   credentials,
   row,
+  autoFocus,
 }: {
   readonly credentials: Credentials;
   readonly row: Reference;
+  /** The first row of a sheet has the focus when it opens. */
+  readonly autoFocus: boolean;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const labels = config.pluginCredentials;
@@ -39,6 +43,7 @@ function TokenRow({
         style={{ height: "3rem" }}
       >
         <TextArea
+          autoFocus={autoFocus}
           className="h-full w-full text-ink"
           placeholder={labels.placeholder}
           value={labels.maskGlyph.repeat(graphemes(draft).length)}
@@ -84,8 +89,8 @@ export function PluginCredentials({
           {labels.title}
         </span>
         <div className="flex-1" />
-        <Btn label={labels.refreshLabel} onClick={() => void credentials.refresh()} />
-        {onClose !== undefined && <Btn label={labels.closeLabel} onClick={onClose} />}
+        <Btn header label={labels.refreshLabel} onClick={() => void credentials.refresh()} />
+        {onClose !== undefined && <Btn header label={labels.closeLabel} onClick={onClose} />}
       </Row>
       <span className="text-subtle break-words">{labels.intro}</span>
       {state.error !== undefined && (
@@ -97,8 +102,13 @@ export function PluginCredentials({
       {state.status === "ready" && state.references.length === 0 && (
         <span className="text-subtle">{labels.emptyLabel}</span>
       )}
-      {state.references.map((row) => (
-        <TokenRow key={row.reference} credentials={credentials} row={row} />
+      {state.references.map((row, at) => (
+        <TokenRow
+          key={row.reference}
+          credentials={credentials}
+          row={row}
+          autoFocus={onClose !== undefined && at === 0}
+        />
       ))}
     </div>
   );
@@ -116,7 +126,9 @@ export function PluginCredentialsSheet({
     <ModalOverlay isOpen onOpenChange={(next) => !next && credentials.close()}>
       <Modal className="w-full h-full bg-canvas">
         <Dialog aria-label="Plugin tokens" className="flex flex-col h-full w-full overflow-y-auto">
-          <PluginCredentials credentials={credentials} onClose={credentials.close} />
+          <Opening>
+            <PluginCredentials credentials={credentials} onClose={credentials.close} />
+          </Opening>
         </Dialog>
       </Modal>
     </ModalOverlay>

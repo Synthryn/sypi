@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { inMemoryDestinations } from "../../runtime/destinations.ts";
 import { inMemoryProfileEditor } from "../../runtime/profile-editor-memory.ts";
+import { composerFeature } from "../composer/index.ts";
+import type { Feature } from "../feature.ts";
+import { paletteFeature, PALETTE_OPEN } from "../palette/index.tsx";
 import { mountFeature } from "../testing.tsx";
 import { FORGE_SETUP_OPEN, forgeSetupFeature } from "./index.tsx";
 
@@ -120,5 +123,34 @@ describe("guided Git host setup", () => {
       ["gitea-read", "gitea-token"],
     ]);
     expect(m.editor.saved("main")?.packages[0]?.packageId).toBe("gitea");
+  });
+
+  it("opened from the palette, the first field takes the typing even with a composer behind", async () => {
+    const destinations = inMemoryDestinations();
+    const editor = inMemoryProfileEditor({
+      profiles: [{ id: "main", name: "Main", body: { packages: [] } }],
+      active: "main",
+    });
+    const forge = forgeSetupFeature({ destinations, editor });
+    const together: Feature = {
+      id: "forge-palette-composer",
+      install: (context) => {
+        const undo = [paletteFeature, composerFeature, forge].map((part) => part.install(context));
+        return () => undo.forEach((step) => step());
+      },
+    };
+    const m = await mountFeature(together, ["palette", "composer"], { columns: 110 });
+    unmount = () => m.view.unmount();
+    await m.actions.run(PALETTE_OPEN);
+    await m.settle();
+    await m.view.user.keyboard("Git host");
+    await m.view.user.keyboard("{Enter}");
+    await m.settle();
+    await m.view.user.keyboard("git.example.invalid");
+    await m.settle();
+    // The address sits in the form's first field, not in the composer behind the sheet.
+    const rows = m.view.frame().split("\n");
+    const server = rows.findIndex((row) => row.includes("Server"));
+    expect(rows[server + 1]).toContain("git.example.invalid");
   });
 });

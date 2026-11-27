@@ -9,15 +9,23 @@ export function Btn({
   onClick,
   accent = false,
   disabled = false,
+  header = false,
 }: {
   readonly label: string;
   readonly onClick: () => void;
   readonly accent?: boolean;
   /** Drawn quiet and inert: pressing it does nothing. */
   readonly disabled?: boolean;
+  /** A button in a sheet's header (see `Button`). */
+  readonly header?: boolean;
 }): ReactElement {
   return (
-    <Button kind={accent ? "primary" : "secondary"} disabled={disabled} onClick={onClick}>
+    <Button
+      kind={accent ? "primary" : "secondary"}
+      disabled={disabled}
+      header={header}
+      onClick={onClick}
+    >
       {label}
     </Button>
   );

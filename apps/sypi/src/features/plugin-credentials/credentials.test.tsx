@@ -36,6 +36,7 @@ const press = async (m: Mounted, name: RegExp) => {
   await m.view.user.press(m.view.getByRole("button", { name }));
   await m.settle();
 };
+
 const type = async (m: Mounted, text: string) => {
   await m.view.user.press(m.view.getByRole("textbox"));
   await m.view.user.keyboard(text);
@@ -50,6 +51,17 @@ async function withDestination(): Promise<DestinationsSource> {
 }
 
 describe("plugin tokens", () => {
+  it("the sheet opens with the first token field ready for typing", async () => {
+    const m = await mount(await withDestination(), { pluginCredentials: { maskGlyph: "*" } }, [
+      "palette",
+    ]);
+    await m.actions.run(PLUGIN_CREDENTIALS_OPEN);
+    await m.settle();
+    await m.view.user.keyboard("hunter2");
+    await m.settle();
+    expect(m.view.frame()).toContain("*******");
+  });
+
   it("opens as a sheet from the palette action and closes again", async () => {
     const m = await mount(await withDestination(), {}, ["palette"]);
     await m.actions.run(PLUGIN_CREDENTIALS_OPEN);

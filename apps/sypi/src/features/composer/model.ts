@@ -128,10 +128,11 @@ export function matchRank(
   mode: ComposerConfig["completionMatch"],
 ): number | undefined {
   const lower = name.toLowerCase();
-  if (query === "" || lower.startsWith(query)) return 0;
+  if (lower === query) return 0;
+  if (query === "" || lower.startsWith(query)) return 1;
   if (mode === "prefix") return undefined;
   const at = lower.indexOf(query);
-  if (at >= 0) return 1 + at;
+  if (at >= 0) return 2 + at;
   let cursor = -1;
   let span = 0;
   for (const letter of query) {

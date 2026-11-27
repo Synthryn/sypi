@@ -1,4 +1,11 @@
-import { createContext, useContext, type ReactElement, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import type { DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 
@@ -7,6 +14,24 @@ export const Refocus = createContext<() => void>(() => undefined);
 
 /** Scrolls a scrolling page so a button that just took the focus (Tab) is on screen. */
 export const Reveal = createContext<(target: DirectHandle) => void>(() => undefined);
+
+const OpeningContext = createContext(false);
+
+/** How long a sheet counts as opening: its modal picks the first focus target on its first layout, within a frame or two. */
+const OPENING_MS = 250;
+
+/**
+ * Wraps a sheet's content. While the sheet opens, its header buttons (`Button` with `header`) cannot
+ * take the focus, so the modal's first focus lands on the first field and not on the Close button above it.
+ */
+export function Opening({ children }: { readonly children: ReactNode }): ReactElement {
+  const [opening, setOpening] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setOpening(false), OPENING_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return <OpeningContext.Provider value={opening}>{children}</OpeningContext.Provider>;
+}
 
 export type ButtonKind = "primary" | "secondary" | "ghost" | "danger";
 
@@ -27,18 +52,23 @@ export function Button({
   kind = "secondary",
   onClick,
   disabled = false,
+  header = false,
   children,
 }: {
   readonly kind?: ButtonKind;
   readonly onClick: () => void;
   readonly disabled?: boolean;
+  /** A button in a sheet's header: not focusable while the sheet opens (see `Opening`). */
+  readonly header?: boolean;
   readonly children: ReactNode;
 }): ReactElement {
   const { theme } = useEnvironment();
   const refocus = useContext(Refocus);
   const reveal = useContext(Reveal);
+  const opening = useContext(OpeningContext);
   return (
     <button
+      {...(opening && header ? { focusable: false } : {})}
       className={buttonClass(kind, theme.radius.control, disabled)}
       onFocus={(event) => reveal(event.target)}
       onClick={() => {

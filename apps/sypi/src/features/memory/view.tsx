@@ -3,6 +3,7 @@ import { Dialog, Modal, ModalOverlay, TextArea } from "sytui";
 import type { MemoryItem } from "../../runtime/memory.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Button, Opening } from "../ui.tsx";
 import { filterMemories, provenance, type Memory } from "./model.ts";
 
 function Row({ memory, item }: { readonly memory: Memory; readonly item: MemoryItem }) {
@@ -85,42 +86,41 @@ export function MemorySheet({ memory }: { readonly memory: Memory }): ReactEleme
     <ModalOverlay isOpen onOpenChange={(next) => !next && memory.close()}>
       <Modal className="w-full h-full bg-canvas">
         <Dialog aria-label={labels.title} className="flex flex-col h-full w-full">
-          <div className={`flex flex-row items-center ${gap} px-2 bg-surface`}>
-            <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-              {labels.title}
-            </span>
-            <span className="text-subtle">
-              {labels.countLabel
-                .replace("{shown}", String(shown.length))
-                .replace("{total}", String(state.items.length))}
-            </span>
-            <div className="flex-1" />
-            <button
-              className={`px-2 bg-raised text-ink ${theme.radius.control}`}
-              onClick={memory.close}
-            >
-              {labels.closeLabel}
-            </button>
-          </div>
-          <div className={`flex flex-row ${gap} px-2`}>
-            <span className="text-accent">{theme.icons.prompt}</span>
-            <div className="flex-1" style={{ height: "1rem" }}>
-              <TextArea
-                autoFocus
-                className="h-full w-full text-ink"
-                placeholder={labels.searchPlaceholder}
-                value={state.query}
-                onChange={memory.setQuery}
-              />
+          <Opening>
+            <div className={`flex flex-row items-center ${gap} px-2 bg-surface`}>
+              <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+                {labels.title}
+              </span>
+              <span className="text-subtle">
+                {labels.countLabel
+                  .replace("{shown}", String(shown.length))
+                  .replace("{total}", String(state.items.length))}
+              </span>
+              <div className="flex-1" />
+              <Button header onClick={memory.close}>
+                {labels.closeLabel}
+              </Button>
             </div>
-          </div>
-          {state.error !== undefined && <span className="px-2 text-danger">{state.error}</span>}
-          {note !== "" && <span className="px-2 text-subtle">{note}</span>}
-          <div className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${gap} px-2`}>
-            {shown.map((item) => (
-              <Row key={item.id} memory={memory} item={item} />
-            ))}
-          </div>
+            <div className={`flex flex-row ${gap} px-2`}>
+              <span className="text-accent">{theme.icons.prompt}</span>
+              <div className="flex-1" style={{ height: "1rem" }}>
+                <TextArea
+                  autoFocus
+                  className="h-full w-full text-ink"
+                  placeholder={labels.searchPlaceholder}
+                  value={state.query}
+                  onChange={memory.setQuery}
+                />
+              </div>
+            </div>
+            {state.error !== undefined && <span className="px-2 text-danger">{state.error}</span>}
+            {note !== "" && <span className="px-2 text-subtle">{note}</span>}
+            <div className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${gap} px-2`}>
+              {shown.map((item) => (
+                <Row key={item.id} memory={memory} item={item} />
+              ))}
+            </div>
+          </Opening>
         </Dialog>
       </Modal>
     </ModalOverlay>

@@ -21,7 +21,9 @@ const plan = (items: number): TodoPhase[] => [
 ];
 
 let seq = 0;
-const say = (i: number, role: "user" | "assistant") =>
+/** One long line: a narrow terminal wraps it onto several rows. */
+const WIDE = "word ".repeat(24);
+const say = (i: number, role: "user" | "assistant", filler = "") =>
   [
     { sessionId: "s1", seq: ++seq, type: "message.started", messageId: `m${i}`, role },
     {
@@ -30,7 +32,7 @@ const say = (i: number, role: "user" | "assistant") =>
       type: "block.delta",
       messageId: `m${i}`,
       blockId: `b${i}`,
-      text: `note ${i}\n\nlast line ${i}`,
+      text: `note ${i} ${filler}\n\nlast line ${i}`,
     },
   ] as const;
 
@@ -77,6 +79,18 @@ describe("follow tail", () => {
     t.emit(...say(2, "assistant"));
     await t.settle();
     expect(t.view.frame()).toContain("last line 2");
+    expect(t.view.frame()).not.toContain("Jump to live");
+  });
+
+  it("keeps following when the terminal narrows and the messages wrap taller", async () => {
+    const t = await mountFeature(transcriptFeature, ["transcript"], { columns: 150 });
+    mounted = t;
+    t.client.switchSession("s1");
+    for (let i = 0; i < 12; i++) t.emit(...say(i, "user", WIDE));
+    await t.settle();
+    await t.view.user.resize(40, 44);
+    await t.settle();
+    expect(t.view.frame()).toContain("last line 11");
     expect(t.view.frame()).not.toContain("Jump to live");
   });
 });

@@ -2357,6 +2357,57 @@ export async function startPrivateRuntimeApplication(
       await refreshUserText(scope, generation);
     }
   }
+  /** The submissions a session is running now: their saved views do not exist until the turn ends. */
+  function runningScopes(current: SessionContext): ConversationScope[] {
+    const saved = new Set(views.loadSessionView(current.identity).map((view) => view.submissionId));
+    return current.projection.submissions
+      .filter(
+        (submission) =>
+          submission.disposition === "started" &&
+          submission.terminal === null &&
+          !submission.submissionId.startsWith("ready-") &&
+          !saved.has(submission.submissionId),
+      )
+      .map((submission) => ({
+        identity: current.identity,
+        clientId: submission.clientId,
+        submissionId: submission.submissionId,
+        profileId: current.profile.id,
+      }));
+  }
+  /** Reads what a run in flight has shown so far, so a client that attaches mid-run sees it. */
+  async function refreshRunningWindow(current: SessionContext): Promise<void> {
+    if (current !== session) return;
+    const generation = assistantWindowGeneration;
+    for (const scope of runningScopes(current)) {
+      await refreshUserText(scope, generation);
+    }
+  }
+  /** The transcript rows of the runs in flight: the prompt and the tool calls so far (the reply streams as progress). */
+  function runningEntries(current: SessionContext): PrivateRuntimeSnapshot["transcript"] {
+    return runningScopes(current).flatMap((scope) => {
+      const key = assistantDisplayKey(scope);
+      const user = userText.get(key);
+      return [
+        ...(user === undefined
+          ? []
+          : [
+              {
+                id: `user-${scope.submissionId}`,
+                canonicalMessage: true as const,
+                kind: "user" as const,
+                status: "completed" as const,
+                title: "you",
+                content: user,
+              },
+            ]),
+        // A call with no outcome yet is the one in flight, not an unknown result.
+        ...(toolResults.get(key) ?? []).map((entry) =>
+          entry.status === "unknown" ? { ...entry, status: "running" as const } : entry,
+        ),
+      ];
+    });
+  }
   function snapshotFor(
     session: SessionContext,
     catalog: ReturnType<typeof openPrivateProfileCatalog>,
@@ -2403,17 +2454,19 @@ export async function startPrivateRuntimeApplication(
             content: item.content,
           })),
         ...(() => {
-          const conversation = snapshot.transcript.flatMap((entry) => {
-            if (entry.kind !== "assistant" || !entry.id.startsWith("assistant-")) return [entry];
-            const submissionId = entry.id.slice("assistant-".length);
-            const scope = visibleTranscriptEntries(
-              session.profile.id,
-              viewStore.loadSessionView(session.identity),
-              new Set(session.projection.submissions.map((item) => item.submissionId)),
-              startupRecovery.get(session.profile.id),
-            ).find((item) => item.scope.submissionId === submissionId)?.scope;
-            return [...(scope ? (toolResults.get(assistantDisplayKey(scope)) ?? []) : []), entry];
-          });
+          const conversation = [...snapshot.transcript, ...runningEntries(session)].flatMap(
+            (entry) => {
+              if (entry.kind !== "assistant" || !entry.id.startsWith("assistant-")) return [entry];
+              const submissionId = entry.id.slice("assistant-".length);
+              const scope = visibleTranscriptEntries(
+                session.profile.id,
+                viewStore.loadSessionView(session.identity),
+                new Set(session.projection.submissions.map((item) => item.submissionId)),
+                startupRecovery.get(session.profile.id),
+              ).find((item) => item.scope.submissionId === submissionId)?.scope;
+              return [...(scope ? (toolResults.get(assistantDisplayKey(scope)) ?? []) : []), entry];
+            },
+          );
           const marked = withCompactionMarkers(
             conversation,
             viewStore
@@ -7262,6 +7315,7 @@ export async function startPrivateRuntimeApplication(
         case "client.runtime.open":
         case "client.profile.list": {
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+          await refreshRunningWindow(session);
           const outgoing = response(
             call,
             snapshotFor(
