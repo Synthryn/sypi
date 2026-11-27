@@ -5,6 +5,7 @@ import {
   type PluginHostMethod,
   type PluginHostRequest,
   type PluginHostMethodMap,
+  type PluginHostJson,
 } from "sypi/sdk/host";
 import type { ContributionDescriptor, ContributionMode } from "sypi/sdk/contributions";
 import { Backend, type Configuration, type Input } from "./backend.ts";
@@ -67,9 +68,15 @@ async function invoke(
       controller.signal,
     );
     if (controller.signal.aborted) throw new Error("Cancelled");
-    const json = JSON.stringify(result ?? null);
-    if (Buffer.byteLength(json) > 24000)
-      throw new Error("Result exceeds 24000 bytes; narrow the request");
+    // Structural search declares a typed result the client can draw as a card; the rest carry JSON text.
+    let output: PluginHostJson = {};
+    if (p.handler.id === "code.ast-search") output = result as PluginHostJson;
+    else {
+      const json = JSON.stringify(result ?? null);
+      if (Buffer.byteLength(json) > 24000)
+        throw new Error("Result exceeds 24000 bytes; narrow the request");
+      output = { json };
+    }
     send({
       jsonrpc: "2.0",
       id: frame.id,
@@ -77,7 +84,7 @@ async function invoke(
         instanceId: p.instanceId,
         invocationId: p.invocationId,
         status: "completed",
-        output: { json },
+        output,
       },
     });
   } catch (error) {

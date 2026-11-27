@@ -223,3 +223,55 @@ export function tableOfObjects(
     ? undefined
     : { columns, rows: value.map((item) => columns.map((key) => shown(item[key]))) };
 }
+
+/** One hit of a structural search: where it is and the code that matched. */
+export interface Hit {
+  readonly path: string;
+  readonly startLine: number;
+  readonly endLine: number;
+  readonly text: string;
+  readonly captures: readonly (readonly [string, string])[];
+}
+
+/** A search result: the hits (in file order) with how many there are and what the tool said. */
+export interface Search {
+  readonly pattern: string;
+  readonly language: string;
+  readonly count: number;
+  readonly files: number;
+  readonly truncated: boolean;
+  readonly message: string;
+  readonly hits: readonly Hit[];
+}
+
+/**
+ * A search result (`matches`, each with a `path`, `startLine` and `text`); `undefined` for any other
+ * object. An empty list reads as a search only when the tool counted it or said why it is empty.
+ */
+export function searchOf(value: unknown): Search | undefined {
+  if (!isObject(value) || !Array.isArray(value["matches"])) return undefined;
+  const hits: Hit[] = [];
+  for (const item of value["matches"]) {
+    const line = isObject(item) ? num(item["startLine"]) : undefined;
+    if (!isObject(item) || typeof item["path"] !== "string" || line === undefined) return undefined;
+    hits.push({
+      path: item["path"],
+      startLine: line,
+      endLine: num(item["endLine"]) ?? line,
+      text: text(item["text"]),
+      captures: metaOf(item["captures"]),
+    });
+  }
+  const count = num(value["count"]);
+  const message = text(value["message"]);
+  if (hits.length === 0 && count === undefined && message === "") return undefined;
+  return {
+    pattern: text(value["pattern"]),
+    language: text(value["language"]),
+    count: count ?? hits.length,
+    files: num(value["files"]) ?? new Set(hits.map((hit) => hit.path)).size,
+    truncated: value["truncated"] === true,
+    message,
+    hits,
+  };
+}

@@ -1,14 +1,16 @@
 #!/usr/bin/env node
-// `node scripts/qualify/run.mjs <forgejo|ssh-hosts> [--out <dir>]`: headless end-to-end qualification
+// `node scripts/qualify/run.mjs <forgejo|ssh-hosts|reader-formats|ast-search> [--out <dir>]`: headless end-to-end qualification
 // with a scripted model, auto-approved plugin requests and screenshots at checkpoints only. Build and
 // pack first (`pnpm run build`; in the plugin: `pnpm run build && pnpm run pack`).
 import { mkdirSync } from "node:fs";
+import * as astSearch from "./ast-search.mjs";
 import * as forgejo from "./forgejo.mjs";
 import * as readerFormats from "./reader-formats.mjs";
 import * as sshHosts from "./ssh-hosts.mjs";
 import { failures, freeLoopbackProvider, spawnHelper, startRuntime } from "./lib.mjs";
 
 const SCENARIOS = {
+  "ast-search": { run: astSearch.astSearch, scripts: astSearch.scripts },
   forgejo: { run: forgejo.forgejo, scripts: forgejo.scripts },
   "ssh-hosts": { run: sshHosts.sshHosts, scripts: sshHosts.scripts },
   "reader-formats": { run: readerFormats.readerFormats, scripts: readerFormats.scripts },

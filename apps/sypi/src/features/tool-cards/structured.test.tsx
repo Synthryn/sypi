@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { mount, toggle, unmountCards } from "./harness.tsx";
+import { mount, rowWith, toggle, unmountCards } from "./harness.tsx";
 
 afterEach(unmountCards);
 
@@ -12,6 +12,14 @@ const call = (output: unknown, name = "reader_formats") => ({
 });
 const open = { tools: { collapsedOther: false } };
 const file = (path: string) => ({ path, size: 10, dir: false });
+
+const hit = (path: string, startLine: number, text: string) => ({
+  path,
+  startLine,
+  endLine: startLine,
+  text,
+  captures: { A: "log" },
+});
 
 describe("a package's JSON result", () => {
   it("draws a reader result as a card: type, path, size, summary, truncation and metadata", async () => {
@@ -130,6 +138,58 @@ describe("a package's JSON result", () => {
     expect(column("main.ts")).toBeGreaterThan(column("app/"));
     expect(column("app/")).toBeGreaterThan(column("src/"));
     expect(column("README.md")).toBe(column("src/"));
+  });
+
+  it("draws search matches grouped by file, each snippet at its own line numbers", async () => {
+    const m = await mount(
+      [
+        call(
+          {
+            language: "typescript",
+            pattern: "$A.info($$$)",
+            count: 3,
+            files: 2,
+            truncated: false,
+            matches: [
+              hit("src/a.ts", 12, "log.info('first')"),
+              hit("src/a.ts", 40, "log.info('second')"),
+              hit("src/b.ts", 7, "log.info('third')"),
+            ],
+          },
+          "code_ast_search",
+        ),
+      ],
+      open,
+    );
+    const frame = m.view.frame();
+    expect(frame.split("src/a.ts")).toHaveLength(2);
+    expect(frame).toContain("3 matches in 2 files");
+    expect(frame).toContain("A = log");
+    expect(rowWith(frame, "first")).toContain("12");
+    expect(rowWith(frame, "second")).toContain("40");
+    expect(frame.indexOf("src/a.ts")).toBeLessThan(frame.indexOf("third"));
+    expect(frame).not.toContain('"matches"');
+  });
+
+  it("says why a search found nothing, and honours the count label setting", async () => {
+    const m = await mount(
+      [
+        call(
+          {
+            language: "rust",
+            pattern: "fn $A()",
+            count: 0,
+            matches: [],
+            message: "Unsupported language: rust",
+          },
+          "code_ast_search",
+        ),
+      ],
+      { ...open, search: { matchesLabel: "{n} hits / {files} files" } },
+    );
+    const frame = m.view.frame();
+    expect(frame).toContain("Unsupported language: rust");
+    expect(frame).toContain("0 hits / 0 files");
   });
 
   it("draws a command result as its command, exit chip, duration and output, hiding what is false or null", async () => {

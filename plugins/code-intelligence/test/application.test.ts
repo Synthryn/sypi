@@ -225,7 +225,7 @@ it("installed language tools require separate consent, propose managed edits, an
     await management.approve("user", reviewed.reviewId, "profile");
     scope.generation = management.list().generation;
     const tools = select();
-    expect(tools).toHaveLength(6);
+    expect(tools).toHaveLength(7);
     expect(serverPids(workspace)).toEqual([]);
     const tool = (id: string) => {
       const found = tools.find((entry) => entry.plugin.key.contributionId === `code.${id}`);
@@ -263,6 +263,22 @@ it("installed language tools require separate consent, propose managed edits, an
     expect(
       await invoke("references", { file: "main.ts", position: text.indexOf("answer") }),
     ).toHaveLength(3);
+    expect(await tool("ast-search").invoke({ pattern: "const $N: number = $V" })).toMatchObject({
+      status: "completed",
+      output: {
+        count: 1,
+        matches: [
+          {
+            path: "main.ts",
+            startLine: 1,
+            captures: [
+              { key: "N", value: "answer" },
+              { key: "V", value: "42" },
+            ],
+          },
+        ],
+      },
+    });
     expect(await invoke("symbols", { query: "answer" })).toEqual(
       expect.arrayContaining([expect.objectContaining({ name: "answer" })]),
     );
@@ -405,6 +421,7 @@ it("installed language tools require separate consent, propose managed edits, an
         "code.rename",
         "code.symbols",
         "code.ast-edit",
+        "code.ast-search",
       ]),
     );
     const pids = serverPids(workspace);

@@ -7,6 +7,7 @@ import {
   type OwnedSession,
 } from "../../../packages/runtime/src/commands/process-runner.ts";
 import assert from "node:assert/strict";
+import { astSearch } from "./ast-search.ts";
 
 export interface Configuration {
   workspace: string;
@@ -21,6 +22,9 @@ export interface Input {
   query?: string;
   refactor?: string;
   action?: string;
+  pattern?: string;
+  paths?: string[];
+  maxResults?: number;
 }
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 interface OpenedDocument {
@@ -207,6 +211,8 @@ export class Backend {
   }
   async invoke(method: string, input: Input, signal: AbortSignal): Promise<unknown> {
     if (signal.aborted) throw new Error("Cancelled");
+    // Structural search reads files in-process; no language server is involved.
+    if (method === "ast-search") return astSearch(this.workspace, input, signal);
     const language = input.language ?? "typescript";
     const builtin = ["typescript", "javascript"].includes(language);
     const configured = this.config.servers?.[language];

@@ -1,17 +1,22 @@
 import { useState, type ReactElement } from "react";
+import { CodeBlock } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Chip, Grid } from "../plugin-views/grid.tsx";
 import { CommandResult } from "./command-result.tsx";
 import { DiffBody, isPatch } from "./diff-body.tsx";
 import { Limited } from "./limited.tsx";
+import { languageOf } from "./model.ts";
 import {
   commandOutputOf,
   jsonOf,
   readingOf,
+  searchOf,
   tableOfObjects,
   treeRow,
   type Entry,
+  type Hit,
   type Reading,
+  type Search,
 } from "./structured-model.ts";
 import { formatSize } from "./web-model.ts";
 
@@ -93,6 +98,69 @@ function ReadingCard({ reading }: { readonly reading: Reading }): ReactElement {
   );
 }
 
+/** Consecutive hits in one file, so a file's path is drawn once above its snippets. */
+function byFile(hits: readonly Hit[]): readonly (readonly [string, readonly Hit[]])[] {
+  const groups: [string, Hit[]][] = [];
+  for (const hit of hits) {
+    const last = groups.at(-1);
+    if (last?.[0] === hit.path) last[1].push(hit);
+    else groups.push([hit.path, [hit]]);
+  }
+  return groups;
+}
+
+/** A search result: the count, then each file with its matches as highlighted code at their lines. */
+function SearchCard({ search }: { readonly search: Search }): ReactElement {
+  const { config, theme } = useEnvironment();
+  const { gap } = theme.spacing[config.density];
+  const labels = config.pluginViews;
+  return (
+    <div className={`flex flex-col ${gap}`}>
+      <div className={`flex flex-row flex-wrap items-center ${gap}`}>
+        {search.language !== "" && <Chip tone="info">{search.language}</Chip>}
+        {search.pattern !== "" && (
+          <span className={`text-ink break-words ${theme.typography.mono}`}>{search.pattern}</span>
+        )}
+        <div className="flex-1" />
+        {search.truncated && <Chip tone="warning">{labels.truncatedLabel}</Chip>}
+      </div>
+      {search.message !== "" && <span className="text-warning break-words">{search.message}</span>}
+      <span className="text-subtle">
+        {config.search.matchesLabel
+          .replace("{n}", String(search.count))
+          .replace("{files}", String(search.files))}
+      </span>
+      <Limited
+        items={search.hits}
+        render={(shown) => (
+          <div className={`flex flex-col ${gap}`}>
+            {byFile(shown).map(([path, hits]) => (
+              <div key={path} className="flex flex-col">
+                <span className={`${theme.typography.strong} text-accent break-words`}>{path}</span>
+                {hits.map((hit, at) => (
+                  <div key={`${hit.startLine}:${at}`} className="flex flex-col">
+                    <CodeBlock
+                      code={hit.text}
+                      language={languageOf(path)}
+                      lineNumbers
+                      firstLineNumber={hit.startLine}
+                    />
+                    {hit.captures.length > 0 && (
+                      <span className="text-subtle break-words">
+                        {hit.captures.map(([name, value]) => `${name} = ${value}`).join("  ")}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+      />
+    </div>
+  );
+}
+
 const isContainer = (value: unknown): value is object =>
   typeof value === "object" && value !== null;
 const scalar = (value: unknown): string =>
@@ -159,6 +227,8 @@ function Node({
 export function StructuredResult({ value }: { readonly value: unknown }): ReactElement {
   const command = commandOutputOf(value);
   if (command !== undefined) return <CommandResult result={command} />;
+  const search = searchOf(value);
+  if (search !== undefined) return <SearchCard search={search} />;
   const reading = readingOf(value);
   if (reading !== undefined) return <ReadingCard reading={reading} />;
   const table = tableOfObjects(value);

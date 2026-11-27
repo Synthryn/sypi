@@ -1,8 +1,8 @@
 # Optional code intelligence
 
-This separately installed package adds six individually consented model tools:
+This separately installed package adds seven individually consented model tools:
 `code.diagnostics`, `code.definition`, `code.references`, `code.rename`,
-`code.symbols`, and `code.ast-edit`. Core does not include this package or its
+`code.symbols`, `code.ast-edit`, and `code.ast-search`. Core does not include this package or its
 TypeScript dependency. Installation does not select tools or grant invocation.
 
 ## Build and install
@@ -86,3 +86,19 @@ pull diagnostics requires LSP 3.17 `textDocument/diagnostic` or
 server-initiated edits, dynamic registration and external AST refactors are not
 supported. External results preserve server-native URI/range shapes. This package
 does not promise atomic multi-file edits or automatic edit application.
+
+## Structural search
+
+`code.ast-search` finds code by shape using the bundled TypeScript parser (read-only,
+no server). The pattern is ordinary code in which `$NAME` matches any one node (a
+repeated name must match equal text) and `$$$NAME` matches zero or more list items
+such as arguments, parameters or statements; a pattern without modifiers such as `export`
+or `async` also matches declarations that have them; `$_` and `$$$` match without capturing.
+Examples: `$A.foo($$$)`, `function $F($$$) { $$$ }`, `if ($C) return $X;`. Optional
+inputs: `language` (`typescript` default, or `javascript`), `paths` (workspace-relative
+globs with `*`, `**`, `?`, `{a,b}`; a glob without `/` matches file names at any
+depth, a directory selects its contents) and `maxResults` (default 50, at most 500).
+Results carry path, line range, snippet and captures per match, and say when they were
+truncated. `node_modules`, `.git`, symlinks and files over 1 MiB are skipped. Any
+other language returns an explicit "Unsupported language" result with the supported
+list; no external server is consulted for structural search.

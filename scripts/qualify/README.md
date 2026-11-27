@@ -18,6 +18,8 @@ runtime and client without a screen, and without fighting timing:
 | `forgejo`   | Guided "Connect a Git host" form typed in the client, `/pr`, a model-staged comment, **Post**, the posted card; `fake-forgejo.mjs` logs every request and the POST body to `forgejo-requests.log`. |
 | `ssh-hosts` | Add `lh=jarod@localhost`, approve it, **Use my SSH agent**, check reachability, `ssh.exec uname -a`, `ssh.read /etc/hosts`, cards expanded. Needs Remote Login and a key in the agent.             |
 
+| `ast-search` | `code.ast-search` over a two-file TypeScript sample (`$LOG.info($$$ARGS)`); the match card grouped by file with snippets at their line numbers. |
+
 Prerequisites: `pnpm run build` at the root; in the plugin `pnpm run build && pnpm run pack`; Node 22;
 `unset NO_COLOR CI FORCE_COLOR` is done for the children. Built-in local providers listen on fixed
 loopback ports (LM Studio 1234, Ollama 11434, vLLM 8000); the driver takes the first free one.

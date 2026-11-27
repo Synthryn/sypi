@@ -7,7 +7,8 @@
     "code.references": "Find references",
     "code.rename": "Rename symbol",
     "code.symbols": "List symbols",
-    "code.ast-edit": "Rewrite by structure"
+    "code.ast-edit": "Rewrite by structure",
+    "code.ast-search": "Search by structure"
   },
   "identity": {
     "origin": "local:sypi-code-intelligence",
@@ -185,6 +186,139 @@
         "additionalProperties": false
       },
       "consent": { "family": "plugin", "capability": "tool.invoke" }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "code.ast-search",
+      "description": "Structural (AST) search of TypeScript/JavaScript files in the workspace. The pattern is code in which $NAME matches any one node (reuse a name to require equal text) and $$$NAME matches zero or more list items, e.g. `$A.foo($$$)`. Returns path, line range and snippet per match; other languages report unsupported. Read-only.",
+      "handler": {
+        "id": "code.ast-search",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "maxItems": 16
+          },
+          "maxResults": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": ["pattern"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "pattern": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "files": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "supported": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "matches": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "maxLength": 1024
+                },
+                "startLine": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "endLine": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 600
+                },
+                "captures": {
+                  "type": "array",
+                  "maxItems": 32,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "value": {
+                        "type": "string",
+                        "maxLength": 128
+                      }
+                    },
+                    "required": ["key", "value"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["path", "startLine", "endLine", "text"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["language", "pattern", "count", "files", "truncated", "matches"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
     }
   ],
   "loops": [],
