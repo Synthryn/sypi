@@ -64,7 +64,7 @@ describe("portable plugin views", () => {
     });
     const m = await mount(fake);
     const frame = m.view.frame();
-    for (const text of ["Choose preferences", "Compile", "Ready", "plugin · plugin"]) {
+    for (const text of ["Choose preferences", "Compile", "Ready", "Plugin", "Preferences"]) {
       expect(frame).toContain(text);
     }
 
@@ -155,11 +155,8 @@ describe("portable plugin views", () => {
       });
       const m = await mount(fake);
       const frame = m.view.frame();
-      expect(frame).toContain("untrusted-package · plugin");
-      expect(frame.indexOf("untrusted-package · plugin")).toBeLessThan(
-        frame.indexOf("SyPi approval"),
-      );
-      expect(frame.indexOf("Plugin content")).toBeLessThan(frame.indexOf("SyPi approval"));
+      expect(frame.indexOf("Untrusted package")).toBeLessThan(frame.indexOf("SyPi approval"));
+      expect(frame).not.toContain("Plugin content");
       await m.view.user.keyboard(keys);
       await m.settle();
       const sent = fake.actions.map(({ value }) => value);
@@ -169,6 +166,15 @@ describe("portable plugin views", () => {
     // Two choices with the same label are two different choices.
     expect(await send("{Enter}")).toEqual([{ kind: "choice", optionId: "once-a" }]);
     expect(await send("{Tab}{Enter}")).toEqual([{ kind: "choice", optionId: "once-b" }]);
+  });
+
+  it("the header names the package and the view once, with no generic label", async () => {
+    const fake = fakeViews();
+    fake.set({ deliveries: [delivery({ root: PREFERENCES, packageId: "ssh-hosts" })] });
+    const frame = (await mount(fake)).view.frame();
+    expect(frame).toContain("Ssh hosts");
+    expect(frame.split("Preferences").length - 1).toBe(1);
+    expect(frame).not.toContain("Plugin content");
   });
 
   it("the frame's wording and the views themselves follow the settings", async () => {
@@ -182,7 +188,7 @@ describe("portable plugin views", () => {
       },
     });
     const frame = m.view.frame();
-    for (const text of ["from prefs", "BEGIN", "Send Name"]) expect(frame).toContain(text);
+    for (const text of ["from Prefs", "BEGIN", "Send Name"]) expect(frame).toContain(text);
     const hidden = await mount(fake, { pluginViews: { show: false } });
     expect(hidden.view.frame()).not.toContain("Choose preferences");
   });
@@ -256,7 +262,7 @@ describe("a package's text", () => {
     ).view.frame();
     expect(frame).toContain("budget provider requests 2, active 2.");
     expect(frame).not.toContain('{"providerRequests"');
-    expect(frame).toContain("subagents · plugin");
+    expect(frame).toContain("Subagents");
   });
 
   it("keeps a package's limits and guidance behind a details button", async () => {

@@ -6,7 +6,7 @@ import type {
 } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import { useStore } from "../../state/store.ts";
 import { PluginBody, PluginDetails } from "../tool-cards/plugin-body.tsx";
-import { pluginText } from "../tool-cards/plugin-text.ts";
+import { packageName, pluginText } from "../tool-cards/plugin-text.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../extensions/kit.tsx";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
@@ -27,17 +27,20 @@ export function Nodes({
   node,
   control,
   depth = 0,
+  untitled = false,
 }: {
   readonly node: PublicClientNode;
   /** Draws one control; `undefined` draws every control inert (a module with no handles). */
   readonly control: DrawControl | undefined;
   readonly depth?: number;
+  /** A group's own title is drawn elsewhere (the frame's header): leave it out. */
+  readonly untitled?: boolean;
 }): ReactElement {
   switch (node.kind) {
     case "text":
       return <TextNode text={node.text} />;
     case "group":
-      return <Group node={node} control={control} depth={depth} />;
+      return <Group node={node} control={control} depth={depth} untitled={untitled} />;
     default:
       return <>{control?.(node, "secondary") ?? <Inert node={node} />}</>;
   }
@@ -85,10 +88,12 @@ function Group({
   node,
   control,
   depth,
+  untitled,
 }: {
   readonly node: GroupNode;
   readonly control: DrawControl | undefined;
   readonly depth: number;
+  readonly untitled: boolean;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const { gap, padCard } = theme.spacing[config.density];
@@ -136,7 +141,7 @@ function Group({
   const stack = <div className={`flex flex-col ${gap}`}>{body}</div>;
   return depth !== 1 ? (
     <div className={`flex flex-col ${depth === 0 ? "" : "pl-1"}`}>
-      {title}
+      {!untitled && title}
       {stack}
     </div>
   ) : (
@@ -217,20 +222,26 @@ export function PortableView({
   };
   const { gap, padCard } = theme.spacing[config.density];
   const sides = padCard.replace(/(^|\s)p-/gu, "$1px-");
+  // The view's title (its root group's label) sits in the header beside who drew it.
+  const title =
+    shown.kind !== "notification" && shown.view.root.kind === "group" ? shown.view.root.label : "";
   return (
     <div
       className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${sides} ${theme.typography.body}`}
     >
       <div className={`flex flex-row items-center ${gap}`}>
-        <Chip tone="info">{fill(labels.frameTitle, { package: packageId })}</Chip>
-        <span className={`${theme.typography.chrome} text-subtle`}>{labels.frameStart}</span>
+        <Chip tone="info">{fill(labels.frameTitle, { package: packageName(packageId) })}</Chip>
+        {title !== "" && <span className={`${theme.typography.strong} text-ink`}>{title}</span>}
+        {labels.frameStart !== "" && (
+          <span className={`${theme.typography.chrome} text-subtle`}>{labels.frameStart}</span>
+        )}
       </div>
       {shown.kind === "notification" ? (
         <PluginBody output={shown.text} prefix={`${shown.severity}: `} />
       ) : (
         <>
           <Table view={shown.view} />
-          <Nodes node={shown.view.root} control={control} />
+          <Nodes node={shown.view.root} control={control} untitled />
         </>
       )}
       {state.status[deliveryId] !== undefined && (

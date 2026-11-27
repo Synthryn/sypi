@@ -252,9 +252,29 @@ describe("/ssh panel", () => {
     expect(t.panelText()).toContain("web is reachable");
     await t.press("approve:web");
     await t.call("ssh.exec", { host: "web", command: "echo card" });
-    expect(t.panelText()).not.toContain("echo card");
-    await t.consumer.command("o", scope, "");
+    // The open panel follows the call without /ssh being run again.
     expect(t.panelText()).toMatch(/web {2}·  ssh\.exec {2}·  echo card {2}·  \d+ ms {2}·  exit 0/u);
+    expect(t.panelText()).toContain("used just now");
+  });
+
+  it("keeps the filter the person typed when a call refreshes the panel", async () => {
+    const t = await configured();
+    await t.press("approve:web");
+    await t.consumer.command("o", scope, "web");
+    expect(t.panelText()).toContain("Hosts (1 of 2)");
+    await t.call("ssh.exec", { host: "web", command: "true" });
+    expect(t.panelText()).toContain("Hosts (1 of 2)");
+    expect(t.panelText()).not.toContain("host:down");
+    await t.consumer.command("o", scope, "");
+    expect(t.panelText()).toContain("Hosts (2)");
+  });
+
+  it("publishes no panel for a call when the person never opened /ssh", async () => {
+    const t = await configured();
+    await t.press("approve:web");
+    const shown = t.host.panels.length;
+    await t.call("ssh.exec", { host: "web", command: "true" });
+    expect(t.host.panels).toHaveLength(shown);
   });
 
   it("filters, adds, removes hosts and rejects bad input without changing anything", async () => {

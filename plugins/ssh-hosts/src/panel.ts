@@ -113,7 +113,8 @@ export function panelChildren(
     {
       kind: "group",
       nodeId: "hosts",
-      label: `Hosts (${hosts.length})`,
+      label:
+        filter === "" ? `Hosts (${hosts.length})` : `Hosts (${shown.length} of ${hosts.length})`,
       children:
         listed.length === 0
           ? [

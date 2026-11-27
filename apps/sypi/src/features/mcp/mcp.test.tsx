@@ -67,6 +67,15 @@ const next = async (m: Mounted, times = 1) => {
 };
 
 describe("MCP settings", () => {
+  it("opens with the Add button focused, not Close: Enter starts the form and the id field takes the typing", async () => {
+    const m = await mount();
+    await m.view.user.keyboard("{Enter}");
+    await m.settle();
+    await type(m, "files");
+    expect(m.view.frame()).toContain("Save");
+    expect(m.view.frame()).toContain("files");
+  });
+
   it("lists the configured servers with transport, scope and token state, never the token", async () => {
     const m = await mount();
     const frame = m.view.frame();

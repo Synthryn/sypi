@@ -237,6 +237,30 @@ export const toolsPluginDetails = label(
   "Package details button",
   "Button on a package's card that shows its limits and guidance.",
 );
+export const toolsCommandTruncated = label(
+  "commandTruncated",
+  "output truncated",
+  "Command output cut",
+  "Note under a package command's output that was cut short.",
+);
+export const toolsCommandTimedOut = label(
+  "commandTimedOut",
+  "timed out",
+  "Command timed out",
+  "Chip on a package command's card when it ran out of time.",
+);
+export const toolsCommandSignal = label(
+  "commandSignal",
+  "signal {signal}",
+  "Command signal",
+  "Chip on a package command's card when a signal ended it; {signal} is its name.",
+);
+export const toolsCommandRefused = label(
+  "commandRefused",
+  "refused",
+  "Command refused",
+  "Chip on a package command's card when the package refused to run it.",
+);
 
 export const TOOLS_SETTINGS = [
   ...Object.values(collapsed),
@@ -265,6 +289,10 @@ export const TOOLS_SETTINGS = [
   toolsPluginNamed,
   toolsPluginParallel,
   toolsPluginDetails,
+  toolsCommandTruncated,
+  toolsCommandTimedOut,
+  toolsCommandSignal,
+  toolsCommandRefused,
 ] as const;
 
 export interface ToolsConfig {
@@ -294,6 +322,10 @@ export interface ToolsConfig {
   readonly pluginNamed: boolean;
   readonly pluginParallel: string;
   readonly pluginDetails: string;
+  readonly commandTruncated: string;
+  readonly commandTimedOut: string;
+  readonly commandSignal: string;
+  readonly commandRefused: string;
 }
 
 export function toolsConfig(get: <T>(definition: SettingDefinition<T>) => T): ToolsConfig {
@@ -326,5 +358,9 @@ export function toolsConfig(get: <T>(definition: SettingDefinition<T>) => T): To
     pluginNamed: get(toolsPluginNamed),
     pluginParallel: get(toolsPluginParallel),
     pluginDetails: get(toolsPluginDetails),
+    commandTruncated: get(toolsCommandTruncated),
+    commandTimedOut: get(toolsCommandTimedOut),
+    commandSignal: get(toolsCommandSignal),
+    commandRefused: get(toolsCommandRefused),
   };
 }

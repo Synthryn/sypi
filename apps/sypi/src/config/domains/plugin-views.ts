@@ -10,13 +10,13 @@ import { labelSettings } from "./label-table.ts";
 const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
   frameTitle: [
     "Provenance line",
-    "{package} · plugin",
-    "The host's line over a package's view; {package} is the package that drew it.",
+    "{package}",
+    "The host's label over a package's view, before the view's title; {package} is the package's name.",
   ],
   frameStart: [
     "Frame start",
-    "Plugin content",
-    "The host's label beside the provenance line of the content a package drew.",
+    "",
+    "Extra host label after the view's title in a package's frame; empty shows none.",
   ],
   applyLabel: [
     "Apply button",

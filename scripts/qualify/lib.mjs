@@ -265,8 +265,8 @@ export async function viewAction({ rpc }, found, value) {
   });
 }
 
-/** Submits one user message and resolves when the turn ends (or after `ms`). */
-export async function sendMessage({ connection, rpc, parseRpcEnvelope }, text, ms = 90000) {
+/** Submits one user message; `ended` settles when the turn ends. */
+export async function startMessage({ connection, rpc, parseRpcEnvelope }, text) {
   const ended = new Promise((done) => {
     connection.onFrame((frame) => {
       const envelope = parseRpcEnvelope(frame);
@@ -280,10 +280,15 @@ export async function sendMessage({ connection, rpc, parseRpcEnvelope }, text, m
     selectionRevision: opened.selectionRevision,
     payload: { text },
   });
+  return { ended };
+}
+
+/** Sends a message and waits for the turn to end (or `ms`). */
+export async function sendMessage(client, text, ms = 90000) {
+  const { ended } = await startMessage(client, text);
   return Promise.race([ended, sleep(ms)]);
 }
 
-/** Key string for a mouse click at 1-based terminal column and row (SGR press and release). */
 export const click = (col, row) => `\x1b[<0;${col};${row}M\x1b[<0;${col};${row}m`;
 
 /** Polls `read` until it returns something, so checkpoints wait for state instead of for time. */

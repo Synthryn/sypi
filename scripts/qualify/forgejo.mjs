@@ -61,6 +61,11 @@ export async function forgejo({ run, out, model, log }) {
     await useFakeModel(client, model.provider);
     await installPlugin(client, "forgejo");
     log("plugin installed");
+    // The sheet opens with its first field focused: the typed address lands there (not on Close).
+    shot("forgejo-0-sheet.png", {
+      keys: ["\x10", "Connect a Git host", "\r", `http://127.0.0.1:${port}`],
+      settle: 2.5,
+    });
     // Checkpoint 1: the guided form, filled in and submitted by typing, as a person would.
     shot("forgejo-1-setup.png", {
       keys: [

@@ -1,8 +1,11 @@
-import { useState, type ReactElement, type ReactNode } from "react";
+import { useState, type ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Chip, Grid } from "../plugin-views/grid.tsx";
+import { CommandResult } from "./command-result.tsx";
 import { DiffBody, isPatch } from "./diff-body.tsx";
+import { Limited } from "./limited.tsx";
 import {
+  commandOutputOf,
   jsonOf,
   readingOf,
   tableOfObjects,
@@ -12,40 +15,13 @@ import {
 } from "./structured-model.ts";
 import { formatSize } from "./web-model.ts";
 
-/** The first `resultRows` items, with a button that shows the rest and one that shortens again. */
-function Limited<T>({
-  items,
-  render,
-}: {
-  readonly items: readonly T[];
-  readonly render: (shown: readonly T[]) => ReactNode;
-}): ReactElement {
-  const { config, theme } = useEnvironment();
-  const labels = config.pluginViews;
-  const [all, setAll] = useState(false);
-  const hidden = Math.max(0, items.length - labels.resultRows);
-  return (
-    <div className="flex flex-col">
-      {render(all || hidden === 0 ? items : items.slice(0, labels.resultRows))}
-      {hidden > 0 && (
-        <button
-          className={`${theme.typography.chrome} text-accent self-start`}
-          onClick={() => setAll(!all)}
-        >
-          {all ? labels.lessLabel : labels.moreLabel.replace("{n}", String(hidden))}
-        </button>
-      )}
-    </div>
-  );
-}
-
 function EntryRow({ entry }: { readonly entry: Entry }): ReactElement {
   const { config } = useEnvironment();
   const { depth, name } = treeRow(entry);
   return (
     <div className="flex flex-row gap-2" style={{ paddingLeft: `${depth * 2}rem` }}>
       <span className={entry.dir ? "text-accent" : "text-subtle"}>
-        {entry.dir ? config.tools.closedGlyph : " "}
+        {entry.dir ? config.tools.openGlyph : " "}
       </span>
       <span className={`flex-1 min-w-0 break-words ${entry.dir ? "text-accent" : "text-ink"}`}>
         {name}
@@ -181,6 +157,8 @@ function Node({
  * entries, metadata) as a card with a table or a file tree, any other JSON as a folding key/value list.
  */
 export function StructuredResult({ value }: { readonly value: unknown }): ReactElement {
+  const command = commandOutputOf(value);
+  if (command !== undefined) return <CommandResult result={command} />;
   const reading = readingOf(value);
   if (reading !== undefined) return <ReadingCard reading={reading} />;
   const table = tableOfObjects(value);

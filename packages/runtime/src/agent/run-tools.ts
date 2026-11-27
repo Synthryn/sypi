@@ -28,6 +28,17 @@ export interface RunToolsOptions {
   readonly jobs?: Partial<JobLimits>;
 }
 
+/** What a tool call in flight is: its kind, and for a package tool which one with its arguments. */
+export interface InFlightCall {
+  readonly kind: string;
+  readonly plugin?: { readonly packageId: string; readonly contributionId: string };
+  readonly arguments?: Readonly<Record<string, unknown>>;
+}
+
+/** Key of `RunTools.inFlight`: the submission and the call within it. */
+export const inFlightKey = (submissionId: string, callId: string): string =>
+  JSON.stringify([submissionId, callId]);
+
 /** Runtime-owned services the tool loop reads per journal; set once at startup. */
 export class RunTools {
   readonly todos: TodoStore;
@@ -41,6 +52,8 @@ export class RunTools {
   /** Commands the model started in the background; they belong to one session each. */
   readonly jobs: JobManager;
   readonly #sinks = new Map<string, ActivitySink>();
+  /** Calls announced but not settled, so the transcript can name a tool call that has no outcome yet. */
+  readonly inFlight = new Map<string, InFlightCall>();
 
   constructor(options: RunToolsOptions) {
     this.todos = options.todos;
@@ -193,12 +206,14 @@ export class BatchActivity {
   readonly #redactor: Redactor;
   readonly #running = new Map<string, RunningTool>();
   readonly #tools = new Map<string, string>();
+  readonly #inFlight: Map<string, InFlightCall>;
 
   constructor(tools: RunTools, scope: JournalScope, sink: ActivitySink) {
     this.#sink = sink;
     this.#scope = scope;
     this.#heartbeatMs = tools.heartbeatMs;
     this.#redactor = tools.redactor;
+    this.#inFlight = tools.inFlight;
     const results: { callId: string; result: ToolResultLike }[] = [];
     const push = results.push.bind(results);
     results.push = (...items) => {
@@ -214,6 +229,11 @@ export class BatchActivity {
 
   intent(callId: string, call: IntentSubject, given: string | undefined): void {
     this.#tools.set(callId, call.kind);
+    const plugin = call.binding?.plugin?.key;
+    this.#inFlight.set(inFlightKey(this.#scope.submissionId, callId), {
+      kind: call.kind,
+      ...(plugin === undefined ? {} : { plugin, arguments: call.arguments ?? {} }),
+    });
     this.#sink({
       kind: "run.intent",
       ...this.#ids(callId),
@@ -250,6 +270,7 @@ export class BatchActivity {
     if (!running) return;
     clearInterval(running.timer);
     this.#running.delete(callId);
+    this.#inFlight.delete(inFlightKey(this.#scope.submissionId, callId));
     this.#sink({
       kind: "tool.finished",
       ...this.#ids(callId),
@@ -262,6 +283,8 @@ export class BatchActivity {
   close(): void {
     for (const running of this.#running.values()) clearInterval(running.timer);
     this.#running.clear();
+    for (const callId of this.#tools.keys())
+      this.#inFlight.delete(inFlightKey(this.#scope.submissionId, callId));
   }
 }
 

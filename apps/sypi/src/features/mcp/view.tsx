@@ -6,7 +6,6 @@ import { graphemes } from "../../text/graphemes.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Card, Field, fill, Heading, Row } from "../extensions/kit.tsx";
-import { Opening } from "../ui.tsx";
 import type { McpContext } from "./context.ts";
 import { joinArgs, type Mcp, type McpForm } from "./model.ts";
 
@@ -246,7 +245,7 @@ export function McpManager({
         </span>
         <div className="flex-1" />
         <Btn label={labels.addLabel} onClick={mcp.startAdd} />
-        {onClose !== undefined && <Btn header label={labels.closeLabel} onClick={onClose} />}
+        {onClose !== undefined && <Btn label={labels.closeLabel} onClick={onClose} />}
       </Row>
       {state.error !== undefined && <span className="text-danger">{state.error}</span>}
       {state.form !== undefined && (
@@ -286,9 +285,7 @@ export function McpSheet({
     <ModalOverlay isOpen onOpenChange={(next) => !next && mcp.close()}>
       <Modal className="w-full h-full bg-canvas">
         <Dialog aria-label="MCP servers" className="flex flex-col h-full w-full overflow-y-auto">
-          <Opening>
-            <McpManager mcp={mcp} context={context} onClose={mcp.close} />
-          </Opening>
+          <McpManager mcp={mcp} context={context} onClose={mcp.close} />
         </Dialog>
       </Modal>
     </ModalOverlay>

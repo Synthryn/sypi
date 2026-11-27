@@ -11,6 +11,7 @@ import {
   installPlugin,
   pluginCommand,
   sendMessage,
+  startMessage,
   sleep,
   transcript,
   until,
@@ -21,6 +22,7 @@ import {
 /** What the scripted model does for each prompt. */
 export const scripts = {
   "run uname": { tool: "ssh.exec", args: { host: "lh", command: "uname -a" } },
+  "run slow": { tool: "ssh.exec", args: { host: "lh", command: "sleep 16; echo slow" } },
   "read the hosts": { tool: "ssh.read", args: { host: "lh", path: "/etc/hosts", lineCount: 6 } },
 };
 
@@ -68,6 +70,24 @@ export async function sshHosts({ run, out, model, log }) {
   await pluginCommand(client, "ssh", "lh");
   await sleep(2000);
   log(capture(run, join(out, "ssh-4-recent.png"), { settle: 2.5 }));
+  // A tool still running already carries its own name, not a placeholder.
+  const slow = await startMessage(client, "run slow on lh");
+  const running = await until("the running tool call", async () =>
+    (await transcript(client)).find((entry) => entry.kind === "tool" && entry.status === "running"),
+  );
+  log(`running entry: ${JSON.stringify({ tool: running.tool, title: running.title })}`);
+  // The spinner keeps the screen busy, so the capture ends at its own short limit.
+  log(
+    capture(run, join(out, "ssh-4b-running.png"), {
+      settle: 2,
+      rows: 80,
+      cellsOnly: true,
+      timeout: 8,
+    }),
+  );
+  await slow.ended;
+  // The panel opened above follows the tool call that just ran, without opening /ssh again.
+  log(capture(run, join(out, "ssh-5-after-slow.png"), { settle: 2.5 }));
   log(`approvals: ${JSON.stringify(client.approvals)}`);
   const tools = (await transcript(client)).filter((entry) => entry.kind === "tool");
   check(

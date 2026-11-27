@@ -48,21 +48,51 @@ export function jsonOf(source: string): object | undefined {
   }
 }
 
-/** Archives often list only files: add each folder above them once, so the tree shows where a name sits. */
+const segmentsOf = (path: string): string[] =>
+  path.split("/").filter((part) => part !== "" && part !== ".");
+
+/** Folders before files at each level, then by name; a folder comes before what it holds. */
+function treeOrder(a: Entry, b: Entry): number {
+  const [left, right] = [segmentsOf(a.path), segmentsOf(b.path)];
+  for (let at = 0; at < Math.min(left.length, right.length); at++) {
+    if (left[at] === right[at]) continue;
+    const folder = (parts: readonly string[], entry: Entry) => parts.length > at + 1 || entry.dir;
+    const [leftFolder, rightFolder] = [folder(left, a), folder(right, b)];
+    if (leftFolder !== rightFolder) return leftFolder ? -1 : 1;
+    return (left[at] ?? "").localeCompare(right[at] ?? "");
+  }
+  return left.length - right.length;
+}
+
+/**
+ * Archive entries as the tree they are: `./` prefixes dropped, listed folder by folder (an archive's
+ * own order is the order it was packed in), with each folder above its contents drawn once even when
+ * the archive lists only files.
+ */
 function withParents(entries: readonly Entry[]): readonly Entry[] {
-  const seen = new Set(entries.filter((e) => e.dir).map((e) => e.path.replace(/\/+$/u, "")));
-  return entries.flatMap((entry) => {
-    const parts = entry.path.split("/").filter((part) => part !== "");
-    const above: Entry[] = [];
-    for (let at = 1; at < parts.length; at++) {
-      const path = parts.slice(0, at).join("/");
-      if (!seen.has(path)) {
-        seen.add(path);
-        above.push({ path: `${path}/`, size: undefined, dir: true });
+  const seen = new Set<string>();
+  return entries
+    .flatMap((entry): Entry[] => {
+      const path = segmentsOf(entry.path).join("/");
+      return path === "" ? [] : [{ ...entry, path }];
+    })
+    .toSorted(treeOrder)
+    .flatMap((entry) => {
+      const parts = entry.path.split("/");
+      const above: Entry[] = [];
+      for (let at = 1; at < parts.length; at++) {
+        const path = parts.slice(0, at).join("/");
+        if (!seen.has(path)) {
+          seen.add(path);
+          above.push({ path, size: undefined, dir: true });
+        }
       }
-    }
-    return [...above, entry];
-  });
+      if (entry.dir) {
+        if (seen.has(entry.path)) return above;
+        seen.add(entry.path);
+      }
+      return [...above, entry];
+    });
 }
 
 /**
@@ -78,6 +108,45 @@ export function parseJsonResult(output: string): unknown {
   } catch {
     return undefined;
   }
+}
+
+/** What a program's run reports: the command, how it ended and what it printed. */
+export interface CommandOutput {
+  readonly command: string;
+  readonly host: string;
+  /** `null` when it never exited with a code (killed, timed out, refused). */
+  readonly exitCode: number | null;
+  readonly durationMs: number | undefined;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly signal: string;
+  readonly timedOut: boolean;
+  readonly truncated: boolean;
+  readonly refused: boolean;
+}
+
+/**
+ * A command-output result (`command`, `exitCode`, `stdout` and/or `stderr`, as the ssh package's
+ * `ssh.exec` returns); `undefined` for any other object.
+ */
+export function commandOutputOf(value: unknown): CommandOutput | undefined {
+  if (!isObject(value) || typeof value["command"] !== "string" || !("exitCode" in value))
+    return undefined;
+  if (typeof value["stdout"] !== "string" && typeof value["stderr"] !== "string") return undefined;
+  const code = value["exitCode"];
+  if (code !== null && typeof code !== "number") return undefined;
+  return {
+    command: value["command"],
+    host: text(value["host"]),
+    exitCode: code,
+    durationMs: num(value["durationMs"]),
+    stdout: text(value["stdout"]),
+    stderr: text(value["stderr"]),
+    signal: text(value["signal"]),
+    timedOut: value["timedOut"] === true,
+    truncated: value["truncated"] === true,
+    refused: value["refused"] === true,
+  };
 }
 
 /** A result in the reader shape (a `type` or `kind`, with a summary, path, rows or entries), else `undefined`. */

@@ -41,6 +41,15 @@ const first = async (m: Mounted) => {
 };
 
 describe("network destinations", () => {
+  it("opens with the Add button focused, not Close: Enter starts the form and the id field takes the typing", async () => {
+    const m = await mount();
+    await m.view.user.keyboard("{Enter}");
+    await m.settle();
+    await type(m, "alerts");
+    expect(m.view.frame()).toContain("Save destination");
+    expect(m.view.frame()).toContain("alerts");
+  });
+
   it("creates, edits and deletes a destination, and an edit changes the revision", async () => {
     const m = await mount();
     expect(m.view.frame()).toContain("No destinations");

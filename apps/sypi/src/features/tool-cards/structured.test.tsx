@@ -11,6 +11,7 @@ const call = (output: unknown, name = "reader_formats") => ({
   ok: true,
 });
 const open = { tools: { collapsedOther: false } };
+const file = (path: string) => ({ path, size: 10, dir: false });
 
 describe("a package's JSON result", () => {
   it("draws a reader result as a card: type, path, size, summary, truncation and metadata", async () => {
@@ -107,6 +108,92 @@ describe("a package's JSON result", () => {
     expect(frame).toContain("src/");
     expect(frame).toContain("lib/");
     expect(frame.indexOf("src/")).toBeLessThan(frame.indexOf("app.ts"));
+  });
+
+  it("lists an archive folder by folder with no ./ root, whatever order it was packed in", async () => {
+    const entries = [
+      { path: "./", size: 0, dir: true },
+      file("./src/lib/util.ts"),
+      file("./README.md"),
+      file("./src/app/main.ts"),
+      { path: "./src/", size: 0, dir: true },
+    ];
+    const m = await mount([call({ kind: "tar", path: "a.tar", entries })], open);
+    const rows = m.view.frame().split("\n");
+    const at = (text: string) => rows.findIndex((row) => row.includes(text));
+    const names = ["src/", "app/", "main.ts", "lib/", "util.ts", "README.md"];
+    expect(names.map(at)).toEqual(names.map(at).toSorted((a, b) => a - b));
+    expect(names.every((name) => at(name) > 0)).toBe(true);
+    expect(rows.some((row) => row.includes("./"))).toBe(false);
+    // A file sits under the folder it is in: indented one step past it.
+    const column = (text: string) => rows[at(text)]?.indexOf(text) ?? -1;
+    expect(column("main.ts")).toBeGreaterThan(column("app/"));
+    expect(column("app/")).toBeGreaterThan(column("src/"));
+    expect(column("README.md")).toBe(column("src/"));
+  });
+
+  it("draws a command result as its command, exit chip, duration and output, hiding what is false or null", async () => {
+    const output = {
+      host: "lh",
+      exitCode: 0,
+      refused: false,
+      command: "uname -a",
+      signal: null,
+      stdout: "Darwin box 25.2.0\n",
+      stderr: "",
+      truncated: false,
+      timedOut: false,
+      durationMs: 31,
+    };
+    const frame = (await mount([call(output, "ssh_exec")], open)).view.frame();
+    for (const text of ["$ uname -a", "exit 0", "31ms", "Darwin box 25.2.0", "lh"])
+      expect(frame).toContain(text);
+    for (const noise of ["signal", "refused", "timedOut", "truncated", "false", "null"])
+      expect(frame).not.toContain(noise);
+  });
+
+  it("marks a failed, timed-out or cut command result and shows its error output", async () => {
+    const output = {
+      host: "lh",
+      exitCode: 2,
+      refused: false,
+      command: "make",
+      signal: "SIGTERM",
+      stdout: "",
+      stderr: "boom\n",
+      truncated: true,
+      timedOut: true,
+      durationMs: 5000,
+    };
+    const frame = (await mount([call(output, "ssh_exec")], open)).view.frame();
+    for (const text of [
+      "exit 2",
+      "timed out",
+      "signal SIGTERM",
+      "5.0s",
+      "boom",
+      "output truncated",
+    ])
+      expect(frame).toContain(text);
+  });
+
+  it("a refused command shows why and no exit code", async () => {
+    const output = {
+      host: "lh",
+      exitCode: null,
+      refused: true,
+      command: "",
+      signal: null,
+      stdout: "",
+      stderr: "Host lh is not approved.",
+      truncated: false,
+      timedOut: false,
+      durationMs: 0,
+    };
+    const frame = (await mount([call(output, "ssh_exec")], open)).view.frame();
+    expect(frame).toContain("refused");
+    expect(frame).toContain("Host lh is not approved.");
+    expect(frame).not.toContain("exit ");
   });
 
   it("shows other JSON as folding key and value rows instead of a raw block", async () => {

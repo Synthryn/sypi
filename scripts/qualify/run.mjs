@@ -4,12 +4,14 @@
 // pack first (`pnpm run build`; in the plugin: `pnpm run build && pnpm run pack`).
 import { mkdirSync } from "node:fs";
 import * as forgejo from "./forgejo.mjs";
+import * as readerFormats from "./reader-formats.mjs";
 import * as sshHosts from "./ssh-hosts.mjs";
 import { failures, freeLoopbackProvider, spawnHelper, startRuntime } from "./lib.mjs";
 
 const SCENARIOS = {
   forgejo: { run: forgejo.forgejo, scripts: forgejo.scripts },
   "ssh-hosts": { run: sshHosts.sshHosts, scripts: sshHosts.scripts },
+  "reader-formats": { run: readerFormats.readerFormats, scripts: readerFormats.scripts },
 };
 const name = process.argv[2];
 const flag = process.argv.indexOf("--out");

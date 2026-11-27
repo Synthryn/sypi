@@ -5,7 +5,6 @@ import { graphemes } from "../../text/graphemes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Card, fill, Row } from "../extensions/kit.tsx";
 import { Chip } from "../plugin-views/grid.tsx";
-import { Opening } from "../ui.tsx";
 import type { Credentials, Reference } from "./model.ts";
 
 function TokenRow({
@@ -89,8 +88,8 @@ export function PluginCredentials({
           {labels.title}
         </span>
         <div className="flex-1" />
-        <Btn header label={labels.refreshLabel} onClick={() => void credentials.refresh()} />
-        {onClose !== undefined && <Btn header label={labels.closeLabel} onClick={onClose} />}
+        <Btn label={labels.refreshLabel} onClick={() => void credentials.refresh()} />
+        {onClose !== undefined && <Btn label={labels.closeLabel} onClick={onClose} />}
       </Row>
       <span className="text-subtle break-words">{labels.intro}</span>
       {state.error !== undefined && (
@@ -126,9 +125,7 @@ export function PluginCredentialsSheet({
     <ModalOverlay isOpen onOpenChange={(next) => !next && credentials.close()}>
       <Modal className="w-full h-full bg-canvas">
         <Dialog aria-label="Plugin tokens" className="flex flex-col h-full w-full overflow-y-auto">
-          <Opening>
-            <PluginCredentials credentials={credentials} onClose={credentials.close} />
-          </Opening>
+          <PluginCredentials credentials={credentials} onClose={credentials.close} />
         </Dialog>
       </Modal>
     </ModalOverlay>

@@ -122,8 +122,9 @@ export function createCredentials(
     state,
     refresh,
     async open() {
-      patch({ open: true });
+      // Open once the rows are there, so the first token field exists for the sheet's first focus.
       await refresh();
+      patch({ open: true });
     },
     close: () => patch({ open: false }),
     edit(reference, display) {

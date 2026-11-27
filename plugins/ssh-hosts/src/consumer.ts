@@ -40,6 +40,8 @@ interface Context {
 
 export class SshConsumer {
   private readonly contexts = new Map<string, Context>();
+  /** Sessions whose person opened /ssh, with the filter they typed: their panel follows the tool calls. */
+  private readonly opened = new Map<string, string>();
   private lock: Promise<unknown> = Promise.resolve();
   constructor(
     readonly instance: PluginHostInstance,
@@ -171,6 +173,20 @@ export class SshConsumer {
     context.viewRevision = revision;
   }
 
+  /** Shows the panel again with what this call changed (Recent commands, last used) if the person has it open. */
+  private async refreshPanel(occurrenceId: string, scope: PluginHostScope) {
+    const filter = this.opened.get(scope.sessionId);
+    if (filter === undefined) return;
+    try {
+      const context = this.context(scope);
+      context.filter = filter;
+      context.notice = "";
+      await this.publish(occurrenceId, scope, context);
+    } catch {
+      // The command already ran; a stale panel must not turn its result into a failure.
+    }
+  }
+
   private async remember(
     occurrenceId: string,
     host: Host,
@@ -273,6 +289,7 @@ export class SshConsumer {
       throw error instanceof SpawnFailure ? new Refusal(error.message) : error;
     }
     await this.remember(occurrenceId, host, tool, remote.display, result);
+    await this.refreshPanel(occurrenceId, scope);
     return resultOf(tool, args, host, planned, result);
   }
 
@@ -288,6 +305,7 @@ export class SshConsumer {
     const context = this.context(scope);
     context.filter = typeof argument === "string" ? argument.trim() : "";
     context.notice = "";
+    this.opened.set(scope.sessionId, context.filter);
     await this.publish(occurrenceId, scope, context);
     return { status: "shown" };
   }

@@ -1,6 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
 import { Dialog, Modal, ModalOverlay, TextArea } from "sytui";
-import { Opening } from "../ui.tsx";
 import { useStore } from "../../state/store.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -31,7 +30,7 @@ function Form({ setup }: { readonly setup: ForgeSetup }): ReactElement {
           {labels.title}
         </span>
         <div className="flex-1" />
-        <Btn header label={labels.closeLabel} onClick={setup.close} />
+        <Btn label={labels.closeLabel} onClick={setup.close} />
       </Row>
       <span className="text-subtle break-words">{labels.intro}</span>
       {state.error !== undefined && <span className="text-danger break-words">{state.error}</span>}
@@ -103,9 +102,7 @@ export function ForgeSetupSheet({ setup }: { readonly setup: ForgeSetup }): Reac
           aria-label="Connect a Git host"
           className="flex flex-col h-full w-full overflow-y-auto"
         >
-          <Opening>
-            <Form setup={setup} />
-          </Opening>
+          <Form setup={setup} />
         </Dialog>
       </Modal>
     </ModalOverlay>

@@ -90,7 +90,7 @@ import {
   type GrantScope,
 } from "../permissions/grants.ts";
 import { captureSelectedMcpTools, type SelectedMcpTool } from "../agent/file-turn-core.ts";
-import { configureRunTools, RunTools, runToolsFor } from "../agent/run-tools.ts";
+import { configureRunTools, inFlightKey, RunTools, runToolsFor } from "../agent/run-tools.ts";
 import type { AskAnswer } from "../tools/ask.ts";
 import { Redactor } from "../redaction/redactor.ts";
 import { TodoStore, todoSessionKey } from "../tools/todo.ts";
@@ -301,7 +301,12 @@ import {
   setRunEditFormat,
 } from "../tools/edit-formats/index.ts";
 import { MAX_SHELL_COMMAND, placeUserCommands, UserShellLog } from "../sessions/user-shell.ts";
-import { readableOutput, retainedCall, type RetainedCall } from "../sessions/retained-call.ts";
+import {
+  pluginToolLabel,
+  readableOutput,
+  retainedCall,
+  type RetainedCall,
+} from "../sessions/retained-call.ts";
 import {
   captureFileToolDescriptions,
   type FileToolDescriptions,
@@ -2159,6 +2164,23 @@ export async function startPrivateRuntimeApplication(
   const toolResults = new Map<string, PrivateRuntimeSnapshot["transcript"]>();
   const userShell = new UserShellLog();
   let assistantWindowGeneration = 0;
+  /** The name and arguments of a call that has not settled, so its card is named from the start. */
+  function inFlightCall(
+    submissionId: string,
+    effect: { readonly effectId: string; readonly outcome: unknown },
+  ): { readonly tool?: string; readonly input?: string } {
+    const flying =
+      effect.outcome === null
+        ? runToolsFor(journal)?.inFlight.get(inFlightKey(submissionId, effect.effectId))
+        : undefined;
+    if (flying === undefined) return {};
+    return flying.plugin === undefined
+      ? { tool: flying.kind, input: "{}" }
+      : {
+          tool: pluginToolLabel(flying.plugin.packageId, flying.plugin.contributionId),
+          input: JSON.stringify(flying.arguments ?? {}),
+        };
+  }
   /** The tool calls recorded for one submission, as transcript entries. */
   async function toolEntries(
     scope: ConversationScope,
@@ -2226,7 +2248,7 @@ export async function startPrivateRuntimeApplication(
         content,
         original: { submissionId: scope.submissionId, effectId: effect.effectId },
         ...(call === undefined
-          ? {}
+          ? inFlightCall(scope.submissionId, effect)
           : {
               tool: call.tool,
               input: JSON.stringify(call.input),
