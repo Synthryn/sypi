@@ -35,8 +35,7 @@ export function createTranscriptFeature(
         actions.provide({
           id: JUMP_ACTION,
           title: "Jump to live tail",
-          keys: ["end"],
-          keyScope: "transcript",
+          keys: ["ctrl+end"],
           run: () => control.jump(),
         }),
         actions.provide({

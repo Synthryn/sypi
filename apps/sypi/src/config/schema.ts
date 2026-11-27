@@ -62,6 +62,7 @@ import {
   transcriptPackageRequestCollapsed,
   transcriptPackageRequestLabel,
   transcriptJumpLabel,
+  transcriptResizeFollowMs,
   transcriptRetryLabel,
   transcriptGroupReplies,
   transcriptRoleLabels,
@@ -193,6 +194,8 @@ export interface SypiConfig extends DomainConfig {
     readonly thinkingOpenGlyph: string;
     readonly thinkingClosedGlyph: string;
     readonly jumpLabel: string;
+    /** How long after a resize a transcript that was at the live end keeps returning to it. */
+    readonly resizeFollowMs: number;
     readonly failedTitle: string;
     readonly blockedTitle: string;
     readonly refusedTitle: string;
@@ -315,6 +318,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       thinkingOpenGlyph: get(transcriptThinkingOpenGlyph),
       thinkingClosedGlyph: get(transcriptThinkingClosedGlyph),
       jumpLabel: get(transcriptJumpLabel),
+      resizeFollowMs: get(transcriptResizeFollowMs),
       failedTitle: get(transcriptFailedTitle),
       blockedTitle: get(transcriptBlockedTitle),
       refusedTitle: get(transcriptRefusedTitle),

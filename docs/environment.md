@@ -84,7 +84,7 @@ conversation costs what the screen shows. Older saved messages load as you scrol
 `history.pageSize` (8, the most the runtime allows); at most `history.maxPages` (4) pages stay in
 memory, further ones are dropped and reloaded when you return, and a gap line (`history.gap`) marks
 where. A page loads when you are `history.trigger` messages (1) from the edge. `/older` loads one
-on demand; End or `transcript.jumpTail` returns to the live end, and scrolling away from it stops
+on demand; End (in the feed) or `transcript.jumpTail` (Ctrl+End, from anywhere) returns to the live end, and scrolling away from it stops
 the feed following new output. The session library (`/sessions`) opens stored sessions and searches
 the saved messages of all of them. Frame-time budgets for these paths run with
 `pnpm --filter sypi-app run test:perf`.

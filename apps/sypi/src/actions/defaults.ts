@@ -105,8 +105,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     {
       id: "transcript.jumpTail",
       title: "Jump to live tail",
-      keys: ["end"],
-      keyScope: "transcript",
+      keys: ["ctrl+end"],
     },
     { id: "pane.escape", title: "Leave pane focus", keys: ["ctrl+\\"], keyScope: "pane" },
     { id: "panes.lazygit.open", title: "Open lazygit", keys: [keys.lazygit] },

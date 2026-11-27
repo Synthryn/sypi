@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
-import { VirtualFeed, type VirtualFeedHandle } from "sytui";
+import { useRenderContext, VirtualFeed, type VirtualFeedHandle } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -21,32 +21,16 @@ export interface TailControl {
   reveal: (id: string) => void;
 }
 
-interface FeedKeyEvent {
-  readonly key: string;
-  readonly modifiers: readonly string[];
-  preventDefault(): void;
-}
-
-/** `ctrl+end` style chords against a key event, modifier order and case ignored. */
-function chordMatches(event: FeedKeyEvent, chords: readonly string[]): boolean {
-  const pressed = [...event.modifiers.map((m) => m.toLowerCase()), event.key.toLowerCase()]
-    .toSorted()
-    .join("+");
-  return chords.some((chord) => chord.toLowerCase().split("+").toSorted().join("+") === pressed);
-}
-
 function Feed({
   client,
   sessionId,
   groups,
-  actions,
   control,
   paging,
 }: {
   client: ClientStore;
   sessionId: string;
   groups: readonly Group[];
-  actions: ActionRegistry;
   control: TailControl;
   paging: HistoryPaging | undefined;
 }): ReactElement {
@@ -84,16 +68,38 @@ function Feed({
     };
   }, [control]);
 
-  const jumpChords = () => actions.get(JUMP_ACTION)?.keys ?? [];
+  // The viewport changed while the feed followed the tail: until the end is back (or the settings'
+  // window passes) the feed returns to it whenever the new layout moves it away, unless the user
+  // presses a key in the feed first.
+  const followUntil = useRef(0);
+  const stopFollowing = () => {
+    followUntil.current = 0;
+  };
+  const { columns, rows } = useRenderContext().viewport;
+  const resizeFollowMs = useEnvironment().config.transcript.resizeFollowMs;
+  const sized = useRef(`${columns}x${rows}`);
+  useEffect(() => {
+    const size = `${columns}x${rows}`;
+    if (sized.current === size) return;
+    sized.current = size;
+    const now = Date.now();
+    if (atTailRef.current || now < followUntil.current) followUntil.current = now + resizeFollowMs;
+  }, [columns, rows, resizeFollowMs]);
+
+  // Sending a message is asking to see the answer: follow again, wherever the feed was left.
+  const newest = ids.at(-1);
+  const seen = useRef(newest);
+  useEffect(() => {
+    if (seen.current === newest) return;
+    seen.current = newest;
+    if (newest !== undefined && client.get().entities.messages[newest]?.role === "user") {
+      // Aimed at the message itself: it is placed once laid out, which a plain jump to the end
+      // would not wait for.
+      handle.current?.scrollToIndex(idsRef.current.length - 1, "end");
+    }
+  }, [client, newest]);
   return (
-    <div
-      className="relative flex flex-1 flex-col min-h-0"
-      onKeyDown={(event) => {
-        if (!chordMatches(event, jumpChords())) return;
-        event.preventDefault();
-        control.jump();
-      }}
-    >
+    <div className="relative flex flex-1 flex-col min-h-0" onKeyDown={stopFollowing}>
       <VirtualFeed
         ref={handle}
         items={ids}
@@ -101,6 +107,12 @@ function Feed({
         renderItem={(id, at) => <MessageItem client={client} messageId={id} group={groups[at]} />}
         initialPosition={savedAnchor.current === undefined ? "tail" : "head"}
         onTailChange={(tail) => {
+          if (tail) followUntil.current = 0;
+          else if (Date.now() < followUntil.current) {
+            // A resize or rewrap moved the end away from a viewport that was following it.
+            handle.current?.jumpToTail();
+            return;
+          }
           // Back at the live end: a page still on its way is no longer wanted.
           if (tail && !atTailRef.current) paging?.cancel();
           atTailRef.current = tail;
@@ -164,7 +176,6 @@ export function Transcript({
       client={client}
       sessionId={sessionId}
       groups={groups}
-      actions={actions}
       control={control}
       paging={paging}
     />

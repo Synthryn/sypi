@@ -21,6 +21,12 @@ describe("keymap and command overrides from settings", () => {
     expect(defaultCatalog(moved).byKey("escape")).toBeUndefined();
   });
 
+  it("jump to live is a global chord, so it works with the composer focused, and rebindable", () => {
+    expect(chords(testConfig(), "transcript.jumpTail")).toEqual(["control+end"]);
+    const moved = testConfig({ actions: { keymap: { "transcript.jumpTail": { keys: ["f8"] } } } });
+    expect(chords(moved, "transcript.jumpTail")).toEqual(["f8"]);
+  });
+
   it("an empty list unbinds the action", () => {
     const config = testConfig({ actions: { keymap: { "run.stop": { keys: [] } } } });
     expect(chords(config, "run.stop")).toEqual([]);

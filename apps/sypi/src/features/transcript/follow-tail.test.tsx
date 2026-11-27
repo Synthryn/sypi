@@ -93,4 +93,67 @@ describe("follow tail", () => {
     expect(t.view.frame()).toContain("last line 11");
     expect(t.view.frame()).not.toContain("Jump to live");
   });
+
+  it("keeps following a streaming reply through a burst of resizes and back", async () => {
+    const t = await mountFeature(transcriptFeature, ["transcript"], { columns: 150 });
+    mounted = t;
+    t.client.switchSession("s1");
+    t.emit(...say(0, "user"));
+    t.emit(...say(1, "assistant", WIDE));
+    await t.settle();
+    for (const columns of [120, 90, 60, 45, 40, 70, 110, 150]) {
+      await t.view.user.resize(columns, 44);
+      t.emit({
+        sessionId: "s1",
+        seq: ++seq,
+        type: "block.delta",
+        messageId: "m1",
+        blockId: "b1",
+        text: ` ${WIDE}`,
+      });
+    }
+    await t.settle();
+    t.emit(...say(2, "assistant"));
+    await t.settle();
+    expect(t.view.frame()).toContain("last line 2");
+    expect(t.view.frame()).not.toContain("Jump to live");
+  });
+
+  it("follows again once the user sends a message after scrolling away", async () => {
+    const t = await mount(40);
+    await t.view.user.scroll(t.view.getByText("last line 39"), -60);
+    await t.settle();
+    await t.view.findByText("Jump to live");
+    t.emit(...say(40, "user"));
+    await t.settle();
+    expect(t.view.frame()).toContain("last line 40");
+    expect(t.view.frame()).not.toContain("Jump to live");
+  });
+
+  it("one press on Jump to live returns to a reply that is still streaming", async () => {
+    const t = await mount(40);
+    t.emit(...say(40, "assistant"));
+    await t.settle();
+    await t.view.user.scroll(t.view.getByText("last line 40"), -60);
+    await t.settle();
+    await t.view.findByText("Jump to live");
+    const grow = (i: number) =>
+      t.emit({
+        sessionId: "s1",
+        seq: ++seq,
+        type: "block.delta",
+        messageId: "m40",
+        blockId: "b40",
+        text: `\n\nmore ${i}`,
+      });
+    grow(0);
+    await t.settle();
+    const press = t.view.user.press(t.view.getByText("Jump to live"));
+    grow(1);
+    await press;
+    grow(2);
+    await t.settle();
+    expect(t.view.frame()).toContain("more 2");
+    expect(t.view.frame()).not.toContain("Jump to live");
+  });
 });
