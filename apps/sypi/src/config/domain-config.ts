@@ -14,6 +14,7 @@ import { promptsConfig, type PromptsConfig } from "./domains/prompts.ts";
 import { usageConfig, type UsageConfig } from "./domains/usage.ts";
 import { statsConfig, type StatsConfig } from "./domains/stats.ts";
 import { failureConfig, type FailureConfig } from "./domains/failures.ts";
+import { importSheetConfig, type ImportSheetConfig } from "./domains/import-sheet.ts";
 import { profileEditorConfig, type ProfileEditorConfig } from "./domains/profile-editor.ts";
 import { sheetsConfig, type SheetsConfig } from "./domains/sheets.ts";
 import { grantsConfig, type GrantsConfig } from "./domains/grants.ts";
@@ -111,6 +112,7 @@ export interface DomainConfig {
   readonly stats: StatsConfig;
   readonly failures: FailureConfig;
   readonly profileEditor: ProfileEditorConfig;
+  readonly importSheet: ImportSheetConfig;
   readonly sheets: SheetsConfig;
   readonly grants: GrantsConfig;
   readonly destinations: DestinationsConfig;
@@ -178,6 +180,7 @@ export function domainConfigFrom(
     stats: statsConfig(get),
     failures: failureConfig(get),
     profileEditor: profileEditorConfig(get),
+    importSheet: importSheetConfig(get),
     sheets: sheetsConfig(get),
     grants: grantsConfig(get),
     destinations: destinationsConfig(get),

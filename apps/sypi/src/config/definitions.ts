@@ -67,6 +67,7 @@ import { HAR_SETTINGS } from "./domains/har.ts";
 import { EMPTY_STATE_SETTINGS } from "./domains/empty-state.ts";
 import { ONBOARDING_SETTINGS, onboardingDone } from "./domains/onboarding.ts";
 import { PROFILES_SETTINGS, profilesActive } from "./domains/profiles.ts";
+import { IMPORT_SHEET_SETTINGS } from "./domains/import-sheet.ts";
 import { PROFILE_EDITOR_SETTINGS } from "./domains/profile-editor.ts";
 import { SHEETS_SETTINGS } from "./domains/sheets.ts";
 import { GRANTS_SETTINGS } from "./domains/grants.ts";
@@ -279,6 +280,7 @@ export const SETTINGS = createRegistry([
   ...SUBAGENTS_SETTINGS,
   ...PROFILES_SETTINGS,
   ...PROFILE_EDITOR_SETTINGS,
+  ...IMPORT_SHEET_SETTINGS,
   ...SHEETS_SETTINGS,
   ...GRANTS_SETTINGS,
   ...DESTINATIONS_SETTINGS,

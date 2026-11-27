@@ -18,7 +18,7 @@ const WARNING_TEXT: Readonly<Record<ProfileTransferWarning, keyof ProfileEditorC
 export const warningText = (warning: ProfileTransferWarning, labels: ProfileEditorConfig): string =>
   String(labels[WARNING_TEXT[warning]]);
 
-function List({
+export function List({
   heading,
   items,
   tone,
@@ -53,7 +53,7 @@ export function PreviewPanel({
   preview,
 }: {
   readonly page: EditorPage;
-  readonly preview: Preview;
+  readonly preview: Exclude<Preview, { kind: "sources" }>;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.profileEditor;

@@ -1,5 +1,5 @@
 import type { Binding, ProfileDraft, ProfileSummary } from "../../runtime/profile-editor.ts";
-import type { ExportView, ImportView } from "../../runtime/profile-transfer.ts";
+import type { ExportView, ExternalSource, ImportView } from "../../runtime/profile-transfer.ts";
 import type { Target } from "./editor-rows.ts";
 
 export type Preview =
@@ -10,7 +10,16 @@ export type Preview =
       /** The warnings were read and the document is shown. */
       readonly reviewed: boolean;
     }
-  | { readonly kind: "import"; readonly path: string; readonly view: ImportView };
+  | { readonly kind: "import"; readonly path: string; readonly view: ImportView }
+  /** Other tools' files found on this machine: the checked ones become a disabled copy. */
+  | {
+      readonly kind: "sources";
+      readonly found: readonly ExternalSource[];
+      /** Ids of the chosen items; nothing is chosen until the user does. */
+      readonly checked: readonly string[];
+      /** Index into the found items, in the order they are listed. */
+      readonly cursor: number;
+    };
 
 export interface EditorState {
   readonly open: boolean;

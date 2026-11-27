@@ -8,6 +8,7 @@ import { linkText, type Row, type Target } from "./editor-rows.ts";
 import { hintRows, KeyHints } from "../key-hints.tsx";
 import { Button, Card, Chip, Refocus } from "../ui.tsx";
 import { Tabs } from "./tabs.tsx";
+import { SourcesSheet } from "./sources-view.tsx";
 import { PreviewPanel } from "./transfer-view.tsx";
 
 interface KeyEvent {
@@ -47,6 +48,8 @@ function keyActions(page: EditorPage, onClient: () => void): Record<string, () =
     Delete: () => page.requestDelete(),
     e: () => page.startExport(),
     i: () => page.startInput("import"),
+    o: () => page.openSources(),
+    " ": () => page.toggleItem(),
     f: () => page.link("follow"),
     z: () => page.link("freeze"),
     d: () => page.link("detach"),
@@ -148,10 +151,11 @@ export function RuntimeProfilesView({
     text.deleteLabel,
     text.exportLabel,
     text.importLabel,
+    text.scanLabel,
     text.closeLabel,
   ];
   const footer = Math.ceil(
-    buttons.reduce((sum, label) => sum + label.length + 6, 0) / Math.max(1, columns),
+    buttons.reduce((sum, label) => sum + label.length + 8, 0) / Math.max(1, columns),
   );
   const showHints = !typing && state.preview === undefined;
   const hintLines = !showHints ? 0 : hintRows(text.hints, columns - 2, config.layout.hintsOneRow);
@@ -234,7 +238,9 @@ export function RuntimeProfilesView({
             );
           })}
         </div>
-        {state.preview !== undefined ? (
+        {state.preview?.kind === "sources" ? (
+          <SourcesSheet page={page} sheet={state.preview} />
+        ) : state.preview !== undefined ? (
           <PreviewPanel page={page} preview={state.preview} />
         ) : (
           <div className="flex flex-col flex-1 min-h-0 px-2">
@@ -274,6 +280,7 @@ export function RuntimeProfilesView({
           </Button>
           <Button onClick={() => void page.startExport()}>{text.exportLabel}</Button>
           <Button onClick={() => page.startInput("import")}>{text.importLabel}</Button>
+          <Button onClick={() => void page.openSources()}>{text.scanLabel}</Button>
           <Button kind="ghost" onClick={() => page.close()}>
             {text.closeLabel}
           </Button>

@@ -1,9 +1,16 @@
+import { homedir } from "node:os";
 import type { RemoteProfilePeerWithTransfer as Peer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { McpServerSetting } from "../../../../packages/runtime/src/mcp/settings.ts";
 import {
   previewExternalImport,
   type ExternalImportPreview,
 } from "../../../../packages/runtime/src/profiles/external-import.ts";
+import {
+  combineExternalItems,
+  scanExternalSources,
+  type ExternalItem,
+  type ExternalSource,
+} from "../../../../packages/runtime/src/profiles/external-sources.ts";
 import type {
   PortableCoreProfile,
   ProfileTransferWarning,
@@ -12,7 +19,14 @@ import type { CreateResult, ProfileSummary } from "./profile-editor.ts";
 
 export { unavailableTransfer } from "./profile-transfer-unavailable.ts";
 
-export type { PortableCoreProfile, ProfileTransferWarning };
+export type { ExternalItem, ExternalSource, PortableCoreProfile, ProfileTransferWarning };
+
+/** Where other tools keep their files: the home and the project the client was started in. */
+export interface ScanRoots {
+  readonly home: string;
+  readonly project: string;
+}
+const defaultRoots = (): ScanRoots => ({ home: homedir(), project: process.cwd() });
 
 export type Reply<T> =
   | { readonly ok: true; readonly value: T }
@@ -47,8 +61,15 @@ export interface TransferSource {
   exportPreview(profileId: string): Promise<Reply<ExportView>>;
   /** Read an instruction file, MCP settings file or skills folder; creates nothing. */
   previewImport(path: string): Promise<Reply<ImportView>>;
-  /** Create the profile the preview describes, with every MCP server it holds disabled, and serve it. */
-  confirmImport(view: ImportView, name: string): Promise<Reply<Imported>>;
+  /** Other tools' MCP servers, instructions and skills found under the home and the project; reads only. */
+  scanSources(): Promise<Reply<readonly ExternalSource[]>>;
+  /** What the chosen items would create together; creates nothing. */
+  previewItems(items: readonly ExternalItem[]): Promise<Reply<ImportView>>;
+  /**
+   * Create the profile the preview describes, with every MCP server it holds disabled. It is
+   * served at once unless `serve` is false, which leaves the profile that runs untouched.
+   */
+  confirmImport(view: ImportView, name: string, serve?: boolean): Promise<Reply<Imported>>;
 }
 
 const reasonOf = (error: unknown): string =>
@@ -63,19 +84,26 @@ async function guarded<T>(work: () => Promise<T>): Promise<Reply<T>> {
 }
 
 /** Profile transfer over the private peer; the outside file is read here, the profile is made there. */
-export function peerTransfer(peer: Peer): TransferSource {
+export function peerTransfer(peer: Peer, roots: ScanRoots = defaultRoots()): TransferSource {
   return {
     exportPreview: (profileId) => guarded(() => peer.exportProfile(profileId)),
+    scanSources: () => guarded(() => scanExternalSources(roots)),
+    previewItems: (items) =>
+      guarded(async () => {
+        const read = combineExternalItems(items);
+        const checked = await peer.previewProfileImport(read.document, read.servers);
+        return { ...read, ...checked };
+      }),
     previewImport: (path) =>
       guarded(async () => {
         const read: ExternalImportPreview = await previewExternalImport(path);
         const checked = await peer.previewProfileImport(read.document, read.servers);
         return { ...read, ...checked };
       }),
-    confirmImport: (view, name) =>
+    confirmImport: (view, name, serve = true) =>
       guarded(async () => {
         const made = await peer.importProfile(view.document, name, view.servers);
-        await peer.selectProfile(made.profile.id);
+        if (serve) await peer.selectProfile(made.profile.id);
         return {
           profile: { id: made.profile.id, name: made.profile.displayName },
           warnings: made.warnings,
@@ -89,10 +117,20 @@ export function inMemoryTransfer(
   exports: Readonly<Record<string, ExportView>> = {},
   /** Makes the profile a confirmed import becomes; without it the import is only recorded. */
   create?: (name: string) => Promise<CreateResult>,
-): TransferSource & { readonly imported: readonly { view: ImportView; name: string }[] } {
-  const imported: { view: ImportView; name: string }[] = [];
+  roots: ScanRoots = defaultRoots(),
+): TransferSource & {
+  readonly imported: readonly { view: ImportView; name: string; serve: boolean }[];
+} {
+  const imported: { view: ImportView; name: string; serve: boolean }[] = [];
   return {
     imported,
+    scanSources: () => guarded(() => scanExternalSources(roots)),
+    previewItems: (items) =>
+      guarded(async () => ({
+        ...combineExternalItems(items),
+        omittedPrivateFields: [],
+        warnings: ["auth-bindings-unbound", "skills-unbound"] as const,
+      })),
     exportPreview: (id) => {
       const view = exports[id];
       return Promise.resolve(
@@ -110,8 +148,8 @@ export function inMemoryTransfer(
           warnings: ["auth-bindings-unbound", "skills-unbound"] as const,
         };
       }),
-    async confirmImport(view, name) {
-      imported.push({ view, name });
+    async confirmImport(view, name, serve = true) {
+      imported.push({ view, name, serve });
       const made = create === undefined ? undefined : await create(name);
       if (made !== undefined && !made.ok) return { ok: false, reason: made.reason };
       const profile = made?.ok === true ? made.profile : { id: name.toLowerCase(), name };

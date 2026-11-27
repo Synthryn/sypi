@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
 import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { parse as parseToml } from "smol-toml";
 import { isAlias, isCollection, isPair, parseAllDocuments, visit as visitYaml } from "yaml";
 import { parseMcpServerSetting, type McpServerSetting } from "../mcp/settings.ts";
 import { parseSkillInstructions } from "../skills/discovery.ts";
@@ -244,7 +245,7 @@ async function checkImportPath(source: ImportSource): Promise<string> {
   return canonical;
 }
 
-async function readSource(path: string, source?: ImportSource): Promise<string> {
+export async function readSource(path: string, source?: ImportSource): Promise<string> {
   let info;
   try {
     if (source) await checkImportPath(source);
@@ -320,9 +321,14 @@ const importLocations = [
   ["OpenCode", "project", ".opencode"],
 ] as const;
 
-function parseSettings(source: string, extension: string): Record<string, unknown> {
-  if (extension === ".toml")
-    throw new TypeError("source TOML: parser unavailable; no settings translated.");
+export function parseSettings(source: string, extension: string): Record<string, unknown> {
+  if (extension === ".toml") {
+    try {
+      return record(parseToml(source), "source");
+    } catch {
+      throw new TypeError("source TOML: fix TOML syntax in a separate copy, then preview again.");
+    }
+  }
   if (extension === ".yml" || extension === ".yaml") {
     try {
       // Silent parsing suppresses the multiple-documents error, so require exactly one document.
@@ -555,89 +561,7 @@ export async function previewExternalImport(
     const root = parseSettings(source, extname(path).toLowerCase());
     if (discovered && (Object.hasOwn(root, "version") || Object.hasOwn(root, "formatVersion")))
       throw new TypeError("source: unknown explicit version; no settings translated.");
-    const secrets = collectSecrets(root);
-    try {
-      const { known } = previewSettings(root, mapped, unsupported, secretReferences, secrets);
-      const configs = Object.hasOwn(root, "mcpServers")
-        ? record(root["mcpServers"], "mcpServers")
-        : {};
-      if (Object.keys(configs).length > 128)
-        throw new TypeError("mcpServers: keep at most 128 servers.");
-      for (const key of Object.keys(root)) if (!known.has(key)) unsupported.push(key);
-      for (const [id, raw] of Object.entries(configs)) {
-        const privateId = containsSecret(id, secrets);
-        const field = privateId
-          ? "mcpServers.[credential omitted]"
-          : scrubSecrets(`mcpServers.${id}`, secrets);
-        if (privateId) {
-          secretReferences.push(`${field}: credential-bearing server identifier omitted`);
-          continue;
-        }
-        const config = record(raw, field);
-        let sensitive = false;
-        for (const [key, value] of Object.entries(config)) {
-          if (key === "env" || key === "headers") {
-            for (const reference of Object.keys(record(value, `${field}.${key}`)))
-              secretReferences.push(
-                `${sourceLabel(`${field}.${key}.${reference}`)}: referenced only, never imported`,
-              );
-          } else if (secretKey.test(key))
-            secretReferences.push(
-              `${sourceLabel(`${field}.${key}`)}: referenced only, never imported`,
-            );
-          else if (!["command", "args", "url"].includes(key)) unsupported.push(`${field}.${key}`);
-          if (["command", "args", "url"].includes(key)) {
-            if (
-              containsSecret(value, secrets) ||
-              (key === "args" &&
-                Array.isArray(value) &&
-                value.some((arg: unknown) => typeof arg === "string" && secretKey.test(arg)))
-            )
-              sensitive = true;
-          }
-        }
-        if (sensitive) {
-          secretReferences.push(`${field}: secret-like transport omitted; configure it separately`);
-          continue;
-        }
-        try {
-          if (typeof config["url"] === "string") {
-            const url = new URL(config["url"]);
-            if (url.search || url.hash || url.username || url.password) {
-              secretReferences.push(`${field}.url: credential-bearing URL omitted`);
-              continue;
-            }
-          }
-          const server = parseMcpServerSetting({
-            id,
-            name: id,
-            enabled: false,
-            transport:
-              config["url"] === undefined
-                ? { kind: "stdio", command: config["command"], argv: config["args"] ?? [] }
-                : { kind: "remote", url: config["url"] },
-          });
-          servers.push(server);
-          mapped.push(`${field} → profile MCP server (disabled; enable separately after review)`);
-        } catch {
-          unsupported.push(
-            `${field}: use a valid server ID and an absolute command with string args, or an HTTP(S) URL without credentials`,
-          );
-        }
-      }
-      for (const list of [mapped, unsupported, secretReferences])
-        for (const [index, text] of list.entries())
-          list[index] = scrubSecrets(text, secrets, list === secretReferences);
-    } catch (error) {
-      // Credentials in the original error must not escape through its cause or stack.
-      // oxlint-disable-next-line eslint/preserve-caught-error
-      throw new TypeError(
-        scrubSecrets(
-          error instanceof Error ? error.message : "source JSON: invalid settings.",
-          secrets,
-        ),
-      );
-    }
+    translateSettings(root, mapped, unsupported, secretReferences, servers);
   } else {
     instructions(await readSource(path), "instruction file");
   }
@@ -649,4 +573,97 @@ export async function previewExternalImport(
     skills: {},
   });
   return { document, servers, mapped, unsupported, secretReferences };
+}
+
+/** Maps a settings object's MCP servers and reports the rest; servers arrive disabled, secrets scrubbed. */
+export function translateSettings(
+  root: Record<string, unknown>,
+  mapped: string[],
+  unsupported: string[],
+  secretReferences: string[],
+  servers: McpServerSetting[],
+): void {
+  const secrets = collectSecrets(root);
+  try {
+    const { known } = previewSettings(root, mapped, unsupported, secretReferences, secrets);
+    const configs = Object.hasOwn(root, "mcpServers")
+      ? record(root["mcpServers"], "mcpServers")
+      : {};
+    if (Object.keys(configs).length > 128)
+      throw new TypeError("mcpServers: keep at most 128 servers.");
+    for (const key of Object.keys(root)) if (!known.has(key)) unsupported.push(key);
+    for (const [id, raw] of Object.entries(configs)) {
+      const privateId = containsSecret(id, secrets);
+      const field = privateId
+        ? "mcpServers.[credential omitted]"
+        : scrubSecrets(`mcpServers.${id}`, secrets);
+      if (privateId) {
+        secretReferences.push(`${field}: credential-bearing server identifier omitted`);
+        continue;
+      }
+      const config = record(raw, field);
+      let sensitive = false;
+      for (const [key, value] of Object.entries(config)) {
+        if (key === "env" || key === "headers") {
+          for (const reference of Object.keys(record(value, `${field}.${key}`)))
+            secretReferences.push(
+              `${sourceLabel(`${field}.${key}.${reference}`)}: referenced only, never imported`,
+            );
+        } else if (secretKey.test(key))
+          secretReferences.push(
+            `${sourceLabel(`${field}.${key}`)}: referenced only, never imported`,
+          );
+        else if (!["command", "args", "url"].includes(key)) unsupported.push(`${field}.${key}`);
+        if (["command", "args", "url"].includes(key)) {
+          if (
+            containsSecret(value, secrets) ||
+            (key === "args" &&
+              Array.isArray(value) &&
+              value.some((arg: unknown) => typeof arg === "string" && secretKey.test(arg)))
+          )
+            sensitive = true;
+        }
+      }
+      if (sensitive) {
+        secretReferences.push(`${field}: secret-like transport omitted; configure it separately`);
+        continue;
+      }
+      try {
+        if (typeof config["url"] === "string") {
+          const url = new URL(config["url"]);
+          if (url.search || url.hash || url.username || url.password) {
+            secretReferences.push(`${field}.url: credential-bearing URL omitted`);
+            continue;
+          }
+        }
+        const server = parseMcpServerSetting({
+          id,
+          name: id,
+          enabled: false,
+          transport:
+            config["url"] === undefined
+              ? { kind: "stdio", command: config["command"], argv: config["args"] ?? [] }
+              : { kind: "remote", url: config["url"] },
+        });
+        servers.push(server);
+        mapped.push(`${field} → profile MCP server (disabled; enable separately after review)`);
+      } catch {
+        unsupported.push(
+          `${field}: use a valid server ID and an absolute command with string args, or an HTTP(S) URL without credentials`,
+        );
+      }
+    }
+    for (const list of [mapped, unsupported, secretReferences])
+      for (const [index, text] of list.entries())
+        list[index] = scrubSecrets(text, secrets, list === secretReferences);
+  } catch (error) {
+    // Credentials in the original error must not escape through its cause or stack.
+    // oxlint-disable-next-line eslint/preserve-caught-error
+    throw new TypeError(
+      scrubSecrets(
+        error instanceof Error ? error.message : "source JSON: invalid settings.",
+        secrets,
+      ),
+    );
+  }
 }

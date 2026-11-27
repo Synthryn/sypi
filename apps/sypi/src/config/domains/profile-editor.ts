@@ -36,6 +36,26 @@ const labels = labelSettings("profileEditor", "Profiles", "Profile editor", {
     "Import file",
     "Starts importing an outside file as a new profile.",
   ],
+  scanLabel: [
+    "Scan button",
+    "Find other tools",
+    "Looks for other tools' MCP servers, instructions and skills on this machine.",
+  ],
+  noSources: [
+    "Nothing found text",
+    "No other tool's MCP servers, instructions or skills were found here.",
+    "Shown when the scan finds no other tool's files.",
+  ],
+  noneChosen: [
+    "Nothing chosen text",
+    "Check at least one item to import.",
+    "Shown when importing with no item checked.",
+  ],
+  sourcesImported: [
+    "Scan imported notice",
+    "Created {name}; nothing is turned on, MCP servers are disabled and the running profile is unchanged",
+    "Shown after importing found items; {name} is the new profile.",
+  ],
   closeLabel: ["Close button", "Close", "Leaves the Profiles page."],
   rowName: ["Name row", "Name", "Label of the profile's name."],
   rowInstructions: ["Instructions row", "Instructions", "Label of the profile's instructions."],
@@ -137,7 +157,7 @@ const labels = labelSettings("profileEditor", "Profiles", "Profile editor", {
   ],
   hints: [
     "Key hints",
-    "\u2191\u2193 move  Tab rows  Enter use or edit  f follow  z freeze  d detach  s save  x discard  n new  c copy  Del delete  e export  i import  v client settings  Esc close",
+    "\u2191\u2193 move  Tab rows  Enter use or edit  f follow  z freeze  d detach  s save  x discard  n new  c copy  Del delete  e export  i import  o find tools  v client settings  Esc close",
     "Hint line of the Profiles page.",
   ],
   saved: ["Saved notice", "Saved {name}", "Shown after saving; {name} is the profile."],

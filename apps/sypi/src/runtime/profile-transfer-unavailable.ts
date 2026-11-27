@@ -6,5 +6,11 @@ const UNAVAILABLE = "this runtime does not transfer profiles";
 export function unavailableTransfer(): TransferSource {
   const refused = (): Promise<{ ok: false; reason: string }> =>
     Promise.resolve({ ok: false, reason: UNAVAILABLE });
-  return { exportPreview: refused, previewImport: refused, confirmImport: refused };
+  return {
+    exportPreview: refused,
+    previewImport: refused,
+    scanSources: refused,
+    previewItems: refused,
+    confirmImport: refused,
+  };
 }

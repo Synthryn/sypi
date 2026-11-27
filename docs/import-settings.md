@@ -37,8 +37,39 @@ Resource directories are reported without recursively scanning their contents.
 Resource directories report only the documented settings files inside them, not the whole
 agent directory (which also contains credentials and sessions).
 The `.opencode` resource directory is unsupported as a settings document.
+Codex `config.toml` is listed here as unsupported settings; its MCP servers are read by **Find other tools** below.
 Old SyPi discovery requires an owner-pinned legacy revision and location/format
 inventory; none is available, so no legacy paths or translations are invented.
+
+## Find other tools
+
+In Profiles press `o` (or choose **Find other tools**) to scan the fixed paths below
+for MCP servers, instructions, rules and skills that other tools left under the
+home and the current project. The sheet lists what each tool has, with one
+checkbox per item and a preview of the lines a copy would add; the highlighted
+item's unsupported fields and credential names are shown under it. Nothing is
+checked at first. Space checks an item, Enter creates a new profile from the
+checked ones, Esc imports nothing. Items that cannot be imported (a secret-like
+text, a private path, bad skill metadata, a command that is not absolute, a
+linked path) stay listed with the reason and cannot be checked.
+
+Importing never runs anything: MCP servers arrive disabled, instructions and skill
+text become independent text copies, credentials are named and never carried, and
+the running profile stays the same until you choose **Use**.
+
+| Tool           | Servers (home / project)                                                                                     | Instructions, rules and skills                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| VS Code        | user `settings.json` and `mcp.json` (`mcp.servers`, `servers`) / `.vscode/mcp.json`, `.vscode/settings.json` |                                                                                                                  |
+| Cursor         | `~/.cursor/mcp.json` / `.cursor/mcp.json`                                                                    | `.cursorrules`, `.cursor/rules/*.md,*.mdc`                                                                       |
+| Windsurf       | `~/.codeium/windsurf/mcp_config.json`                                                                        | `.windsurfrules`, `.windsurf/rules/*.md`, `~/.codeium/windsurf/memories/global_rules.md`                         |
+| Claude Code    | `~/.claude.json` / `.mcp.json`                                                                               | `CLAUDE.md`, `~/.claude/CLAUDE.md`, `.claude/skills/*/SKILL.md`, `~/.claude/skills/*/SKILL.md`                   |
+| Claude Desktop | `claude_desktop_config.json` under `~/Library/Application Support/Claude` or `~/.config/Claude`              |                                                                                                                  |
+| Gemini CLI     | `~/.gemini/settings.json` / `.gemini/settings.json`                                                          | `GEMINI.md`, `~/.gemini/GEMINI.md`                                                                               |
+| OpenCode       | `~/.config/opencode/opencode.json` / `opencode.json`, `opencode.jsonc` (`mcp`)                               | `AGENTS.md`, `~/.config/opencode/AGENTS.md`, `.opencode/skill/*/SKILL.md`, `~/.config/opencode/skill/*/SKILL.md` |
+| Codex CLI      | `~/.codex/config.toml` / `.codex/config.toml` (`mcp_servers`)                                                | `AGENTS.md`, `~/.codex/AGENTS.md`                                                                                |
+| GitHub Copilot |                                                                                                              | `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md`                                      |
+
+Labels, marks and the preview length are settings under Profiles, Import sheet.
 
 ## Safety and supported translation
 
@@ -51,11 +82,6 @@ for preview, including root containment and the opened file's identity. These
 checks are path-based: a process running as the same user that swaps directories
 during the preview could still point it at another file that user can already
 read. The preview is shown only to that user and remains scrubbed.
-
-Codex TOML files are discovered but **unsupported**: there is no approved TOML
-parser in the existing runtime dependency set. Discovery does not execute a
-helper or add a dependency, and never treats TOML as instruction text. A parser
-requires the repository dependency-policy review before translation can be added.
 
 All supported documents feed the existing neutral preview: instruction text and
 disabled MCP definitions can be copied independently; model/provider values,

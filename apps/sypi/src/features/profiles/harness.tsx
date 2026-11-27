@@ -12,7 +12,11 @@ import { inMemoryDestinations } from "../../runtime/destinations.ts";
 import { inMemoryGrants } from "../../runtime/grants.ts";
 import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
 import { inMemoryProfileEditor } from "../../runtime/profile-editor-memory.ts";
-import { inMemoryTransfer, type ExportView } from "../../runtime/profile-transfer.ts";
+import {
+  inMemoryTransfer,
+  type ExportView,
+  type ScanRoots,
+} from "../../runtime/profile-transfer.ts";
 import { grantsFeature } from "../grants/index.tsx";
 import { profilesFeature } from "./index.tsx";
 import { ProfileStore } from "./store.ts";
@@ -23,7 +27,9 @@ afterEach(async () => {
 });
 
 /** Two runtime profiles (`main` in use, `alpha`) with the in-memory draft rules, and two models to choose from. */
-export function testAdmin(options: { exports?: Record<string, ExportView> } = {}) {
+export function testAdmin(
+  options: { exports?: Record<string, ExportView>; roots?: ScanRoots } = {},
+) {
   const editor = inMemoryProfileEditor({
     profiles: [
       { id: "main", name: "Main", body: { instructions: "Be brief." } },
@@ -36,7 +42,7 @@ export function testAdmin(options: { exports?: Record<string, ExportView> } = {}
     ],
   });
   const grants = inMemoryGrants({ profile: "main" });
-  const transfer = inMemoryTransfer(options.exports, (name) => editor.create(name));
+  const transfer = inMemoryTransfer(options.exports, (name) => editor.create(name), options.roots);
   const admin: ProfileAdmin & {
     editor: typeof editor;
     transfer: typeof transfer;

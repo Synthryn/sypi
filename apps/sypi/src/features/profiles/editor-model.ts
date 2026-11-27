@@ -1,8 +1,10 @@
 import type { ProfileEditorConfig } from "../../config/domains/profile-editor.ts";
 import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
+import type { ImportView } from "../../runtime/profile-transfer.ts";
 import type { DraftResult, ProfileDraft, SectionId } from "../../runtime/profile-editor.ts";
 import { createStore, type Store } from "../../state/store.ts";
 import { draftOf, START, type EditorState } from "./editor-state.ts";
+import { chosen, moved, toggled } from "./sources-model.ts";
 import { fill } from "../session-commands/model.ts";
 import {
   CONTEXT_CHOICES,
@@ -42,6 +44,12 @@ export interface EditorPage {
   startExport(): Promise<void>;
   reviewExport(): void;
   confirmImport(): Promise<void>;
+  /** Scan the home and project for other tools' MCP servers, instructions and skills. */
+  openSources(): Promise<void>;
+  /** Check or uncheck an item of the sources sheet: the one under the cursor, or `at`. */
+  toggleItem(at?: number): void;
+  /** Create a profile from the checked items; MCP servers stay disabled and the served profile stays. */
+  confirmSources(): Promise<void>;
   closePreview(): void;
 }
 
@@ -226,15 +234,40 @@ export function createEditorPage(deps: {
     const { preview } = state.get();
     if (preview?.kind === "export") patch({ preview: { ...preview, reviewed: true } });
   };
-  const confirmImport = async () => {
-    const { preview } = state.get();
-    if (preview?.kind !== "import") return;
-    const made = await transfer.confirmImport(preview.view, text().importName);
+  const create = async (view: ImportView, serve: boolean, notice: string): Promise<void> => {
+    const made = await transfer.confirmImport(view, text().importName, serve);
     if (!made.ok) return refused(made.reason);
     patch({ preview: undefined });
     await readList(made.value.profile.id);
     await openDraft(state.get().selected);
-    patch({ notice: fill(text().imported, { name: made.value.profile.name }), row: 0 });
+    patch({ notice: fill(notice, { name: made.value.profile.name }), row: 0 });
+  };
+  const confirmImport = async () => {
+    const { preview } = state.get();
+    if (preview?.kind !== "import") return;
+    await create(preview.view, true, text().imported);
+  };
+  const openSources = async () => {
+    const found = await transfer.scanSources();
+    if (!found.ok) return refused(found.reason);
+    if (found.value.length === 0) return patch({ notice: text().noSources });
+    patch({
+      preview: { kind: "sources", found: found.value, checked: [], cursor: 0 },
+      notice: undefined,
+    });
+  };
+  const toggleItem = (at?: number) => {
+    const { preview } = state.get();
+    if (preview?.kind === "sources") patch({ preview: toggled(preview, at) });
+  };
+  const confirmSources = async () => {
+    const { preview } = state.get();
+    if (preview?.kind !== "sources") return;
+    const items = chosen(preview);
+    if (items.length === 0) return patch({ notice: text().noneChosen });
+    const view = await transfer.previewItems(items);
+    if (!view.ok) return refused(view.reason);
+    await create(view.value, false, text().sourcesImported);
   };
 
   return {
@@ -258,6 +291,7 @@ export function createEditorPage(deps: {
     setTab: (tab) => patch({ tab, input: undefined }),
     move(delta) {
       const s = state.get();
+      if (s.preview?.kind === "sources") return patch({ preview: moved(s.preview, delta) });
       if (s.focus === "rows") {
         patch({ row: Math.max(0, Math.min(rows().length - 1, s.row + delta)) });
         return;
@@ -274,6 +308,7 @@ export function createEditorPage(deps: {
       const s = state.get();
       if (s.preview !== undefined) {
         if (s.preview.kind === "import") return confirmImport();
+        if (s.preview.kind === "sources") return confirmSources();
         return s.preview.reviewed ? undefined : reviewExport();
       }
       if (s.focus === "profiles") return use();
@@ -337,11 +372,14 @@ export function createEditorPage(deps: {
     startExport,
     reviewExport,
     confirmImport,
+    openSources,
+    toggleItem,
+    confirmSources,
     closePreview() {
       const { preview } = state.get();
       patch({
         preview: undefined,
-        ...(preview?.kind === "import" ? { notice: text().importCancelled } : {}),
+        ...(preview?.kind === "export" ? {} : { notice: text().importCancelled }),
       });
     },
   };

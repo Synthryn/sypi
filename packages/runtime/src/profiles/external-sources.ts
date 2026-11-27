@@ -1,0 +1,441 @@
+import { lstat, readdir } from "node:fs/promises";
+import { basename, extname, join, resolve } from "node:path";
+import type { McpServerSetting } from "../mcp/settings.ts";
+import { redactStructured } from "../redaction/structured.ts";
+import { parseSkillInstructions } from "../skills/discovery.ts";
+import {
+  parseSettings,
+  readSource,
+  translateSettings,
+  type ExternalImportPreview,
+} from "./external-import.ts";
+import { parsePortableCoreProfile } from "./import-export.ts";
+
+/**
+ * Other tools' configuration, found and read as inert data. Nothing here runs a command, loads a
+ * plugin, writes a source or enables anything: an MCP server arrives disabled, an instruction or
+ * skill is an independent text copy, and credentials are named, never carried.
+ */
+export type ExternalKind = "mcp" | "instructions" | "skill";
+
+export interface ExternalItem {
+  /** Stable across scans of the same files. */
+  readonly id: string;
+  readonly product: string;
+  readonly kind: ExternalKind;
+  /** The server id, file name or skill name. */
+  readonly label: string;
+  /** Where it was read: `~/` for the home, relative for the project. */
+  readonly path: string;
+  /** What the copy holds: the text of an instruction or skill, a summary of an MCP server. */
+  readonly preview: string;
+  readonly instructions?: string;
+  readonly server?: McpServerSetting;
+  readonly mapped: readonly string[];
+  readonly unsupported: readonly string[];
+  readonly secretReferences: readonly string[];
+  /** Why it cannot be imported; the item is still listed. */
+  readonly blocked?: string;
+}
+
+export interface ExternalSource {
+  readonly product: string;
+  readonly items: readonly ExternalItem[];
+}
+
+type Scope = "home" | "project";
+type Dialect = "plain" | "opencode" | "gemini";
+
+interface McpFile {
+  readonly product: string;
+  readonly scope: Scope;
+  readonly path: string;
+  /** Where the server table sits inside the document. */
+  readonly key: readonly string[];
+  readonly dialect?: Dialect;
+}
+interface TextFile {
+  readonly product: string;
+  readonly scope: Scope;
+  readonly path: string;
+  readonly kind: "instructions" | "skill";
+  /** A folder: every file with one of these endings (instructions) or every skill folder. */
+  readonly folder?: readonly string[];
+}
+
+const MAC_CODE = "Library/Application Support/Code/User";
+const MAC_CLAUDE = "Library/Application Support/Claude";
+const MCP_FILES: readonly McpFile[] = [
+  { product: "VS Code", scope: "project", path: ".vscode/mcp.json", key: ["servers"] },
+  { product: "VS Code", scope: "project", path: ".vscode/settings.json", key: ["mcp", "servers"] },
+  { product: "VS Code", scope: "home", path: `${MAC_CODE}/mcp.json`, key: ["servers"] },
+  { product: "VS Code", scope: "home", path: `${MAC_CODE}/settings.json`, key: ["mcp", "servers"] },
+  { product: "VS Code", scope: "home", path: ".config/Code/User/mcp.json", key: ["servers"] },
+  {
+    product: "VS Code",
+    scope: "home",
+    path: ".config/Code/User/settings.json",
+    key: ["mcp", "servers"],
+  },
+  { product: "Cursor", scope: "project", path: ".cursor/mcp.json", key: ["mcpServers"] },
+  { product: "Cursor", scope: "home", path: ".cursor/mcp.json", key: ["mcpServers"] },
+  {
+    product: "Windsurf",
+    scope: "home",
+    path: ".codeium/windsurf/mcp_config.json",
+    key: ["mcpServers"],
+  },
+  { product: "Claude Code", scope: "project", path: ".mcp.json", key: ["mcpServers"] },
+  { product: "Claude Code", scope: "home", path: ".claude.json", key: ["mcpServers"] },
+  {
+    product: "Claude Desktop",
+    scope: "home",
+    path: `${MAC_CLAUDE}/claude_desktop_config.json`,
+    key: ["mcpServers"],
+  },
+  {
+    product: "Claude Desktop",
+    scope: "home",
+    path: ".config/Claude/claude_desktop_config.json",
+    key: ["mcpServers"],
+  },
+  {
+    product: "Gemini CLI",
+    scope: "home",
+    path: ".gemini/settings.json",
+    key: ["mcpServers"],
+    dialect: "gemini",
+  },
+  {
+    product: "Gemini CLI",
+    scope: "project",
+    path: ".gemini/settings.json",
+    key: ["mcpServers"],
+    dialect: "gemini",
+  },
+  {
+    product: "OpenCode",
+    scope: "home",
+    path: ".config/opencode/opencode.json",
+    key: ["mcp"],
+    dialect: "opencode",
+  },
+  {
+    product: "OpenCode",
+    scope: "project",
+    path: "opencode.json",
+    key: ["mcp"],
+    dialect: "opencode",
+  },
+  {
+    product: "OpenCode",
+    scope: "project",
+    path: "opencode.jsonc",
+    key: ["mcp"],
+    dialect: "opencode",
+  },
+  { product: "Codex CLI", scope: "home", path: ".codex/config.toml", key: ["mcp_servers"] },
+  { product: "Codex CLI", scope: "project", path: ".codex/config.toml", key: ["mcp_servers"] },
+];
+
+const MD = [".md", ".mdc"];
+const TEXT_FILES: readonly TextFile[] = [
+  { product: "Cursor", scope: "project", path: ".cursorrules", kind: "instructions" },
+  { product: "Cursor", scope: "project", path: ".cursor/rules", kind: "instructions", folder: MD },
+  { product: "Windsurf", scope: "project", path: ".windsurfrules", kind: "instructions" },
+  {
+    product: "Windsurf",
+    scope: "project",
+    path: ".windsurf/rules",
+    kind: "instructions",
+    folder: MD,
+  },
+  {
+    product: "Windsurf",
+    scope: "home",
+    path: ".codeium/windsurf/memories/global_rules.md",
+    kind: "instructions",
+  },
+  { product: "Claude Code", scope: "home", path: ".claude/CLAUDE.md", kind: "instructions" },
+  { product: "Claude Code", scope: "project", path: "CLAUDE.md", kind: "instructions" },
+  { product: "Claude Code", scope: "home", path: ".claude/skills", kind: "skill", folder: [] },
+  { product: "Claude Code", scope: "project", path: ".claude/skills", kind: "skill", folder: [] },
+  { product: "Gemini CLI", scope: "home", path: ".gemini/GEMINI.md", kind: "instructions" },
+  { product: "Gemini CLI", scope: "project", path: "GEMINI.md", kind: "instructions" },
+  { product: "OpenCode", scope: "home", path: ".config/opencode/AGENTS.md", kind: "instructions" },
+  { product: "OpenCode", scope: "home", path: ".config/opencode/skill", kind: "skill", folder: [] },
+  { product: "OpenCode", scope: "project", path: ".opencode/skill", kind: "skill", folder: [] },
+  { product: "Codex CLI", scope: "home", path: ".codex/AGENTS.md", kind: "instructions" },
+  // Both tools read this one file; it is listed once.
+  { product: "Codex CLI, OpenCode", scope: "project", path: "AGENTS.md", kind: "instructions" },
+  {
+    product: "GitHub Copilot",
+    scope: "project",
+    path: ".github/copilot-instructions.md",
+    kind: "instructions",
+  },
+  {
+    product: "GitHub Copilot",
+    scope: "project",
+    path: ".github/instructions",
+    kind: "instructions",
+    folder: [".instructions.md"],
+  },
+];
+
+const FOLDER_LIMIT = 64;
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : "the file could not be read";
+
+const describe = (scope: Scope, path: string): string => (scope === "home" ? `~/${path}` : path);
+
+const exists = async (path: string): Promise<boolean> => {
+  try {
+    await lstat(path);
+    return true;
+  } catch (error) {
+    // A linked or unreadable path is listed (and refused on read), not hidden.
+    return (error as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+};
+
+function blockedItem(
+  base: Pick<ExternalItem, "id" | "product" | "kind" | "label" | "path">,
+  reason: string,
+): ExternalItem {
+  return {
+    ...base,
+    preview: "",
+    mapped: [],
+    unsupported: [],
+    secretReferences: [],
+    blocked: reason,
+  };
+}
+
+/** One tool's server entry in the shared `command`/`args`/`url`/`env`/`headers` shape. */
+function normalize(raw: unknown, dialect: Dialect): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const { type: _type, ...config } = raw as Record<string, unknown>;
+  if (dialect === "opencode") {
+    const { command, environment, enabled: _enabled, ...rest } = config;
+    const [exe, ...args] = Array.isArray(command) ? command : [command];
+    return {
+      ...rest,
+      command: exe,
+      ...(Array.isArray(command) ? { args } : {}),
+      ...(environment === undefined ? {} : { env: environment }),
+    };
+  }
+  if (dialect === "gemini") {
+    const { httpUrl, ...rest } = config;
+    return httpUrl === undefined ? rest : { ...rest, url: httpUrl };
+  }
+  return config;
+}
+
+function serverSummary(server: McpServerSetting): string {
+  const transport = server.transport;
+  return transport.kind === "stdio"
+    ? `command: ${[transport.command, ...transport.argv].join(" ")}`
+    : `url: ${transport.url}`;
+}
+
+function serverItem(
+  file: McpFile,
+  id: string,
+  raw: unknown,
+  base: Pick<ExternalItem, "id" | "product" | "kind" | "label" | "path">,
+): ExternalItem {
+  const mapped: string[] = [];
+  const unsupported: string[] = [];
+  const secretReferences: string[] = [];
+  const servers: McpServerSetting[] = [];
+  try {
+    translateSettings(
+      { mcpServers: { [id]: normalize(raw, file.dialect ?? "plain") } },
+      mapped,
+      unsupported,
+      secretReferences,
+      servers,
+    );
+  } catch (error) {
+    return blockedItem(base, messageOf(error));
+  }
+  const server = servers[0];
+  if (server === undefined)
+    return blockedItem(base, unsupported[0] ?? secretReferences[0] ?? "not a usable MCP server");
+  return {
+    ...base,
+    preview: serverSummary(server),
+    server,
+    mapped,
+    unsupported,
+    secretReferences,
+  };
+}
+
+async function mcpItems(roots: Record<Scope, string>, file: McpFile): Promise<ExternalItem[]> {
+  const full = join(roots[file.scope], file.path);
+  if (!(await exists(full))) return [];
+  const shown = describe(file.scope, file.path);
+  const base = { product: file.product, kind: "mcp" as const, path: shown };
+  try {
+    const extension = extname(file.path) === ".toml" ? ".toml" : ".jsonc";
+    const text = await readSource(full, {
+      root: resolve(roots[file.scope]),
+      relativePath: file.path,
+    });
+    let table: unknown = parseSettings(text, extension);
+    for (const part of file.key)
+      table =
+        table && typeof table === "object" ? (table as Record<string, unknown>)[part] : undefined;
+    if (table === undefined) return [];
+    if (!table || typeof table !== "object" || Array.isArray(table))
+      return [
+        blockedItem(
+          { ...base, id: `${file.product}|${shown}`, label: basename(file.path) },
+          `${file.key.join(".")}: use an object of servers.`,
+        ),
+      ];
+    return Object.entries(table).map(([id, raw]) =>
+      serverItem(file, id, raw, { ...base, id: `${file.product}|${shown}|${id}`, label: id }),
+    );
+  } catch (error) {
+    return [
+      blockedItem(
+        { ...base, id: `${file.product}|${shown}`, label: basename(file.path) },
+        messageOf(error),
+      ),
+    ];
+  }
+}
+
+async function textItem(
+  roots: Record<Scope, string>,
+  file: TextFile,
+  relativePath: string,
+  label: string,
+): Promise<ExternalItem> {
+  const shown = describe(file.scope, relativePath);
+  const base = {
+    id: `${file.product}|${shown}`,
+    product: file.product,
+    kind: file.kind,
+    label,
+    path: shown,
+  };
+  try {
+    const source = await readSource(join(roots[file.scope], relativePath), {
+      root: resolve(roots[file.scope]),
+      relativePath,
+    });
+    const body = file.kind === "skill" ? parseSkillInstructions(source, label) : source;
+    if (body === undefined)
+      return blockedItem(
+        base,
+        "add valid YAML name (matching the folder) and description frontmatter.",
+      );
+    if (redactStructured(source).changed)
+      return blockedItem(base, "secret-like content omitted; configure credentials separately");
+    // Same limits the profile enforces: size, NUL and private paths.
+    parsePortableCoreProfile({
+      format: "sypi-core-profile",
+      version: 1,
+      appearance: { theme: "dark" },
+      instructions: { text: body },
+      skills: {},
+    });
+    return {
+      ...base,
+      preview: body,
+      instructions: body,
+      mapped: [`${shown} → instructions.text (independent text copy)`],
+      unsupported:
+        file.kind === "skill"
+          ? [`${shown}: scripts, assets and tool permissions are not imported`]
+          : [],
+      secretReferences: [],
+    };
+  } catch (error) {
+    return blockedItem(base, messageOf(error));
+  }
+}
+
+async function textItems(roots: Record<Scope, string>, file: TextFile): Promise<ExternalItem[]> {
+  const full = join(roots[file.scope], file.path);
+  if (!(await exists(full))) return [];
+  if (file.folder === undefined)
+    return [await textItem(roots, file, file.path, basename(file.path))];
+  let names: string[];
+  try {
+    names = (await readdir(full, { withFileTypes: true }))
+      .filter((entry) => (file.kind === "skill" ? entry.isDirectory() : !entry.isDirectory()))
+      .map((entry) => entry.name)
+      .filter(
+        (name) => file.kind === "skill" || (file.folder ?? []).some((end) => name.endsWith(end)),
+      )
+      .toSorted((a, b) => a.localeCompare(b))
+      .slice(0, FOLDER_LIMIT);
+  } catch {
+    return [];
+  }
+  return Promise.all(
+    names.map((name) =>
+      file.kind === "skill"
+        ? textItem(roots, file, `${file.path}/${name}/SKILL.md`, name)
+        : textItem(roots, file, `${file.path}/${name}`, name),
+    ),
+  );
+}
+
+/** Fixed paths under the two roots only; never walks ancestors or unlisted folders. */
+export async function scanExternalSources(roots: {
+  home: string;
+  project: string;
+}): Promise<readonly ExternalSource[]> {
+  const found = new Map<string, ExternalItem[]>();
+  const seen = new Set<string>();
+  const add = (items: ExternalItem[]): void => {
+    for (const item of items) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      found.set(item.product, [...(found.get(item.product) ?? []), item]);
+    }
+  };
+  for (const file of MCP_FILES) add(await mcpItems(roots, file));
+  for (const file of TEXT_FILES) add(await textItems(roots, file));
+  return [...found].map(([product, items]) => ({ product, items }));
+}
+
+/** The one preview the chosen items make together; refuses blocked items and server ids that clash. */
+export function combineExternalItems(items: readonly ExternalItem[]): ExternalImportPreview {
+  const servers: McpServerSetting[] = [];
+  for (const item of items) {
+    if (item.blocked !== undefined)
+      throw new TypeError(`${item.product} ${item.path}: ${item.blocked}`);
+    if (item.server === undefined) continue;
+    if (servers.some((server) => server.id === item.server?.id))
+      throw new TypeError(`${item.server.id}: two chosen servers share this id; leave one out.`);
+    servers.push(item.server);
+  }
+  const document = parsePortableCoreProfile({
+    format: "sypi-core-profile",
+    version: 1,
+    appearance: { theme: "dark" },
+    instructions: {
+      text: items
+        .map((item) => item.instructions)
+        .filter((text) => text !== undefined)
+        .join("\n\n"),
+    },
+    skills: {},
+  });
+  return {
+    document,
+    servers,
+    mapped: items.flatMap((item) => item.mapped),
+    unsupported: items.flatMap((item) => item.unsupported),
+    secretReferences: items.flatMap((item) => item.secretReferences),
+  };
+}
