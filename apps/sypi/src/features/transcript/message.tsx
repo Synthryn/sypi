@@ -13,6 +13,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { CopyCodeBlocks } from "./code-copy.tsx";
 import { buttonClass } from "../ui.tsx";
+import { PackageRequestLine, packageRequest } from "./package-request.tsx";
 import { failureText, ranTools } from "./failure.ts";
 
 /** What the message slots receive: the entity to draw. */
@@ -207,9 +208,11 @@ export function userMessage(client: ClientStore): (props: MessageProps) => React
   return function UserMessage({ messageId }) {
     const message = useStore(client, (s) => selectMessage(s, messageId));
     const text = useStore(client, (s) => joinBlocks(s, messageId));
-    return message === undefined ? (
-      <></>
-    ) : (
+    const request = packageRequest(text);
+    if (message === undefined) return <></>;
+    if (request !== undefined)
+      return <PackageRequestLine client={client} messageId={messageId} request={request} />;
+    return (
       <Frame role="user">
         <p className="break-words text-ink">{text}</p>
       </Frame>

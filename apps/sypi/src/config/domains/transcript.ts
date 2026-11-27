@@ -115,6 +115,23 @@ export const transcriptCodeLineNumbers = boolSetting({
   ui: ui("Code line numbers"),
 });
 
+export const transcriptPackageRequestLabel = textSetting({
+  id: "transcript.packageRequestLabel",
+  default: "Asked",
+  empty: true,
+  description:
+    "Word before the package name on the quiet line that stands for a question an installed package asked the model on the user's behalf.",
+  ui: ui("Package request label"),
+});
+
+export const transcriptPackageRequestCollapsed = boolSetting({
+  id: "transcript.packageRequestCollapsed",
+  default: true,
+  description:
+    "Package requests start folded to one line; unfold one to read the question the package sent.",
+  ui: ui("Fold package requests"),
+});
+
 const failedText = (id: string, value: string, label: string, description: string) =>
   textSetting({ id: `transcript.${id}`, default: value, empty: true, description, ui: ui(label) });
 

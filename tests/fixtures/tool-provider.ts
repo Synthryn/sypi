@@ -71,6 +71,16 @@ export function createToolProviderFixture() {
           }),
         ),
       ]);
+    // The advisor package's role binds to this same model; it answers its brief with fixed advice.
+    if (content?.includes("You are the advisor"))
+      return reply(id, [
+        message(
+          `${id}-advice`,
+          "Split this into two commits: first the parser change with its tests, then the rename. " +
+            "Risk: the rename touches the public export, so run the type check before you push. " +
+            "Verify the lockfile did not change by accident.",
+        ),
+      ]);
     const request = /^call ([^{]+?)\s*(\{.*\})?\s*$/su.exec(content ?? "");
     if (request === null)
       return reply(id, [message(`${id}-help`, "Say `call <tool> [json arguments]`.")]);

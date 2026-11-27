@@ -1,0 +1,91 @@
+/** What the user sets under Plugins → Package settings for `advisor`; every field is optional. */
+export interface Settings {
+  /** The child role bound to this package in `hostChildWork.roles`; it names the advisor model. */
+  readonly role: string;
+  /** Auto mode before the session has been switched with /advisor on or off. */
+  readonly auto: boolean;
+  /** Auto mode asks for a consult after this many tool calls without one. */
+  readonly autoAfterToolCalls: number;
+  /** `hold` refuses the first risky call of a turn until a consult happened; `nudge` only asks. */
+  readonly riskyEdits: "hold" | "nudge" | "off";
+  /** Regular expressions tested against "<kind> <target>", e.g. "write src/auth/login.ts". */
+  readonly riskyPatterns: readonly string[];
+  readonly maxConsultsPerTurn: number;
+  /** Estimated tokens (4 bytes each) one session may spend on consults, question and advice. */
+  readonly tokenBudget: number;
+  readonly recentMessages: number;
+  readonly summaryBytes: number;
+  readonly diffBytes: number;
+}
+
+export const DEFAULT_RISKY: readonly string[] = [
+  "^(edit|write) .*(\\.env|lock|migrat|auth|secret|credential|Dockerfile|\\.github/|\\.sql$)",
+  "^command .*(\\brm +-\\w*[rf]|git +(push|reset +--hard|clean|rebase)|drop +table|\\bsudo\\b|chmod +-R|\\bmkfs|\\bdd +if=)",
+];
+
+export const DEFAULTS: Settings = {
+  role: "advisor",
+  auto: false,
+  autoAfterToolCalls: 8,
+  riskyEdits: "hold",
+  riskyPatterns: DEFAULT_RISKY,
+  maxConsultsPerTurn: 2,
+  tokenBudget: 60_000,
+  recentMessages: 6,
+  summaryBytes: 12_000,
+  diffBytes: 6_000,
+};
+
+const bad = (what: string): never => {
+  throw new Error(`Invalid advisor settings: ${what}`);
+};
+const whole = (value: unknown, name: string, min: number, max: number): number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max
+    ? value
+    : bad(`${name} must be a whole number from ${min} to ${max}`);
+
+/** `null`/absent means all defaults; anything unknown or out of range is refused, never guessed. */
+export function settings(value: unknown): Settings {
+  if (value === null || value === undefined) return DEFAULTS;
+  if (typeof value !== "object" || Array.isArray(value)) return bad("expected an object");
+  const input = value as Record<string, unknown>;
+  for (const key of Object.keys(input)) if (!(key in DEFAULTS)) bad(`unknown setting "${key}"`);
+  const pick = <K extends keyof Settings>(key: K, read: (v: unknown) => Settings[K]) =>
+    input[key] === undefined ? DEFAULTS[key] : read(input[key]);
+  return {
+    role: pick("role", (v) =>
+      typeof v === "string" && /^[A-Za-z0-9._-]{1,64}$/u.test(v)
+        ? v
+        : bad("role must be a role id"),
+    ),
+    auto: pick("auto", (v) => (typeof v === "boolean" ? v : bad("auto must be true or false"))),
+    autoAfterToolCalls: pick("autoAfterToolCalls", (v) => whole(v, "autoAfterToolCalls", 1, 200)),
+    riskyEdits: pick("riskyEdits", (v) =>
+      v === "hold" || v === "nudge" || v === "off" ? v : bad("riskyEdits is hold, nudge or off"),
+    ),
+    riskyPatterns: pick("riskyPatterns", (v) => {
+      if (!Array.isArray(v) || v.length > 32) return bad("riskyPatterns must be a short list");
+      for (const source of v) {
+        if (typeof source !== "string" || source.length === 0 || source.length > 200)
+          bad("each risky pattern is a short regular expression");
+        try {
+          RegExp(String(source), "iu").test("");
+        } catch {
+          bad(`"${String(source)}" is not a regular expression`);
+        }
+      }
+      return v as string[];
+    }),
+    maxConsultsPerTurn: pick("maxConsultsPerTurn", (v) => whole(v, "maxConsultsPerTurn", 1, 20)),
+    tokenBudget: pick("tokenBudget", (v) => whole(v, "tokenBudget", 1_000, 5_000_000)),
+    recentMessages: pick("recentMessages", (v) => whole(v, "recentMessages", 1, 30)),
+    summaryBytes: pick("summaryBytes", (v) => whole(v, "summaryBytes", 2_000, 60_000)),
+    diffBytes: pick("diffBytes", (v) => whole(v, "diffBytes", 0, 30_000)),
+  };
+}
+
+/** Compiled once per call; settings are already validated. */
+export const risky = (config: Settings, label: string): boolean =>
+  config.riskyPatterns.some((source) => new RegExp(source, "iu").test(label));
+
+export const tokens = (text: string): number => Math.ceil(Buffer.byteLength(text) / 4);

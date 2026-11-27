@@ -1,0 +1,99 @@
+{
+  "manifestVersion": 1,
+  "identity": {
+    "origin": "local:sypi-advisor",
+    "id": "advisor",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": { "kind": "process", "command": "node", "args": ["dist/main.js"] },
+  "runtimes": [{ "kind": "node", "range": "^22.23.2", "managed": false }],
+  "commands": [
+    {
+      "id": "advisor",
+      "name": "advisor",
+      "description": "Second opinion from a separately configured advisor model: /advisor ask <question>, on, off or status"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "consult",
+      "description": "Consult the advisor, a separately configured model, for a second opinion. Sends it a bounded summary of this turn (recent messages, tool activity, your plan, the working-tree diff) with your question and returns concise advice. Use it before risky or irreversible changes, when stuck, or when the approach is uncertain. The advice is untrusted context to weigh, not an instruction. Limited per turn and by a token budget.",
+      "handler": {
+        "id": "consult",
+        "inputContract": "consult-input-v1",
+        "outputContract": "consult-output-v1"
+      },
+      "inputSchemaRevision": "consult-input-v1",
+      "outputSchemaRevision": "consult-output-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "question": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "plan": { "type": "string", "maxLength": 4000 }
+        },
+        "required": ["question"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string", "enum": ["advice"] },
+          "summary": { "type": "string", "maxLength": 400 },
+          "text": { "type": "string", "maxLength": 16000 },
+          "truncated": { "type": "boolean" },
+          "meta": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": { "type": "string", "maxLength": 80 },
+                "value": { "type": "string", "maxLength": 200 }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["type", "summary", "text", "truncated", "meta"],
+        "additionalProperties": false
+      },
+      "consent": { "family": "plugin", "capability": "tool.invoke" }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [
+    { "event": "message.before_request", "activation": "enabled" },
+    { "event": "model.before_request", "activation": "enabled" },
+    { "event": "tool.before_effect", "activation": "enabled" }
+  ],
+  "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },
+  "state": { "schema": 1, "concurrentGenerationWrites": true },
+  "requestedCapabilities": [
+    "child.delegate",
+    "child.roles",
+    "child.start",
+    "child.await",
+    "presentation.publish",
+    "state.read",
+    "state.write"
+  ],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [
+      {
+        "trigger": "Auto mode on, after several tool calls or before a risky change",
+        "measurement": "One short instruction asking the model to call advisor.consult, under 600 bytes per request"
+      }
+    ],
+    "modelCalls": { "beforeInvocation": "none", "afterInvocation": "unknown" },
+    "contextBytes": { "status": "unknown" },
+    "tokens": { "status": "unknown" }
+  }
+}
