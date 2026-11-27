@@ -1,3 +1,4 @@
+import { trackEffects } from "./touched.ts";
 import { createInterface } from "node:readline";
 import {
   decodePluginHostFrame,
@@ -81,6 +82,7 @@ function request<M extends PluginHostMethod>(
   send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
   return promise;
 }
+const tracker = trackEffects(request);
 
 async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>) {
   await initialized;
@@ -103,7 +105,13 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
         });
     reply({ status: "completed", output });
   } catch (error) {
-    reply({ status: "failed", effects: "unknown", reason: String(error).slice(0, 1024) });
+    reply({
+      status: "failed",
+      effects: tracker.effects(p.occurrenceId),
+      reason: String(error).slice(0, 1024),
+    });
+  } finally {
+    tracker.finish(p.occurrenceId);
   }
 }
 
@@ -199,7 +207,7 @@ const initialized = (async () => {
   });
   if (described.status !== "described" || !described.results[1])
     throw new Error("Contribution registration refused");
-  const host = new Host(instance, request);
+  const host = new Host(instance, tracker.request);
   const recorder = new Recorder();
   advisor = new Advisor(
     host,

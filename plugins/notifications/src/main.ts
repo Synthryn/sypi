@@ -1,3 +1,4 @@
+import { trackEffects } from "./touched.ts";
 import {
   decodePluginHostFrame,
   type PluginHostEnvelope,
@@ -38,6 +39,7 @@ const request: Request = <M extends PluginHostMethod>(
     });
     send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
   });
+const tracker = trackEffects(request);
 const diagnostic = (error: unknown) => {
   const message = String(error).slice(0, 1024);
   process.stderr.write(`${message}\n`);
@@ -99,7 +101,7 @@ async function handle(frame: PluginHostRequest) {
             instanceId: p.instanceId,
             invocationId: p.invocationId,
             status: "failed",
-            effects: "unknown",
+            effects: tracker.effects(p.occurrenceId),
             reason: String(error).slice(0, 1024),
           },
         });
@@ -114,6 +116,8 @@ async function handle(frame: PluginHostRequest) {
             output: null,
           },
         });
+    } finally {
+      tracker.finish(p.occurrenceId);
     }
   }
 }
@@ -234,7 +238,7 @@ initialized = (async () => {
   if (!view) throw new Error("Missing notifications view registration");
   const sessionStatus = described.results[2];
   if (!sessionStatus) throw new Error("Missing session notification registration");
-  consumer = new NotificationConsumer(handshake.instance, request, view, sessionStatus);
+  consumer = new NotificationConsumer(handshake.instance, tracker.request, view, sessionStatus);
   for (const registration of described.results.slice(3))
     await request("host.events.subscribe", {
       instanceId,

@@ -62,7 +62,6 @@ export function lateFeatures(deps: {
     memoryFeature({ source: session.memory }),
     extensionsFeature({
       source: session.extensions,
-      run: (command) => control.send(`/${command}`),
       ...(session.pluginProfile === undefined || session.pluginViews === undefined
         ? {}
         : { profile: { source: session.pluginProfile, views: session.pluginViews } }),

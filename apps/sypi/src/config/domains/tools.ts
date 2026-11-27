@@ -210,6 +210,14 @@ export const toolsAskTimedOut = label(
   "Chip of a question that answered itself when its time ran out.",
 );
 
+export const toolsSummaryKeys = textSetting({
+  id: "tools.summaryKeys",
+  default: "path, file, query, pattern, command, url, host, name, id, title",
+  empty: true,
+  description:
+    "Arguments (comma separated, first match wins) a package or other tool's collapsed card names; the full arguments show once when it opens.",
+  ui: ui("Tool cards", "Card summary arguments"),
+});
 export const toolsPluginNamed = boolSetting({
   id: "tools.pluginNamed",
   default: true,
@@ -253,6 +261,7 @@ export const TOOLS_SETTINGS = [
   toolsAskPending,
   toolsAskSkipped,
   toolsAskTimedOut,
+  toolsSummaryKeys,
   toolsPluginNamed,
   toolsPluginParallel,
   toolsPluginDetails,
@@ -281,6 +290,7 @@ export interface ToolsConfig {
   readonly askPending: string;
   readonly askSkipped: string;
   readonly askTimedOut: string;
+  readonly summaryKeys: string;
   readonly pluginNamed: boolean;
   readonly pluginParallel: string;
   readonly pluginDetails: string;
@@ -312,6 +322,7 @@ export function toolsConfig(get: <T>(definition: SettingDefinition<T>) => T): To
     askPending: get(toolsAskPending),
     askSkipped: get(toolsAskSkipped),
     askTimedOut: get(toolsAskTimedOut),
+    summaryKeys: get(toolsSummaryKeys),
     pluginNamed: get(toolsPluginNamed),
     pluginParallel: get(toolsPluginParallel),
     pluginDetails: get(toolsPluginDetails),

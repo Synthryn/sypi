@@ -2,7 +2,6 @@ import { createElement } from "react";
 import type { ExtensionsSource } from "../../runtime/extensions.ts";
 import type { PluginProfileSource } from "../../runtime/plugin-profile.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
-import type { ControlResult } from "../../runtime/control.ts";
 import type { Feature } from "../feature.ts";
 import { createContributions } from "./contributions.ts";
 import { createExtensions } from "./model.ts";
@@ -20,8 +19,6 @@ export const EXTENSIONS_OPEN = "extensions.open";
  */
 export function extensionsFeature(deps: {
   readonly source: ExtensionsSource;
-  /** Sends a slash command to the session, for the actions extensions declare. */
-  readonly run: (command: string) => Promise<ControlResult>;
   /** The profile draft behind the plugin order and layout controls, with what packages register. */
   readonly profile?: { readonly source: PluginProfileSource; readonly views: PluginViews };
 }): Feature {
@@ -42,7 +39,7 @@ export function extensionsFeature(deps: {
               () => config.get().extensionOps,
             );
       const panel = profile === undefined ? {} : { profile, views: deps.profile?.views };
-      const contributions = createContributions({ slots, actions, run: deps.run });
+      const contributions = createContributions({ slots });
       let lastInstalled = extensions.state.get().installed;
       const stop = extensions.state.subscribe(() => {
         const { installed } = extensions.state.get();

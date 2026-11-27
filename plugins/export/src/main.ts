@@ -1,3 +1,4 @@
+import { trackEffects } from "./touched.ts";
 import {
   decodePluginHostFrame,
   type PluginHostEnvelope,
@@ -42,6 +43,7 @@ const request: Request = <M extends PluginHostMethod>(
     });
     send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
   });
+const tracker = trackEffects(request);
 const diagnostic = (error: unknown) => {
   const message = String(error).slice(0, 1024);
   process.stderr.write(`${message}\n`);
@@ -91,7 +93,7 @@ async function handle(frame: PluginHostRequest) {
             instanceId: p.instanceId,
             invocationId: p.invocationId,
             status: "failed",
-            effects: "unknown",
+            effects: tracker.effects(p.occurrenceId),
             reason: String(error).slice(0, 1024),
           },
         });
@@ -106,6 +108,8 @@ async function handle(frame: PluginHostRequest) {
             output: null,
           },
         });
+    } finally {
+      tracker.finish(p.occurrenceId);
     }
   }
 }
@@ -207,7 +211,7 @@ initialized = (async () => {
   const workspace = process.env["SYPI_PLUGIN_WORKSPACE"];
   if (!stateDirectory || !workspace) throw new Error("Missing plugin state or workspace location");
   // The plugin state directory sits directly inside the runtime's state directory, next to the journal.
-  consumer = new ExportConsumer(handshake.instance, request, view, {
+  consumer = new ExportConsumer(handshake.instance, tracker.request, view, {
     workspace,
     journal: join(dirname(stateDirectory), "journal.sqlite"),
   });

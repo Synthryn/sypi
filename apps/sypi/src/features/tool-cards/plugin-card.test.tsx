@@ -70,6 +70,19 @@ describe("a plugin tool call that did not complete", () => {
     expect(m.view.frame()).toContain("Cannot run ssh: spawn ssh ENOENT");
   });
 
+  it("names what the call is about in its header and shows the arguments once, when it opens", async () => {
+    const m = await mount([failed]);
+    const row = rowWith(m.view.frame(), "ssh-hosts.ssh.exec");
+    expect(row).toContain("uptime");
+    expect(row).not.toContain("{");
+    expect(m.view.frame()).not.toContain('"command"');
+    await toggle(m, /ssh-hosts\.ssh\.exec/u);
+    expect(m.view.frame().split('"command"')).toHaveLength(2);
+    m.config.set(configWith({ tools: { summaryKeys: "host" } }));
+    await m.settle();
+    expect(rowWith(m.view.frame(), "ssh-hosts.ssh.exec")).toContain("web");
+  });
+
   it("says the outcome is unknown, with the reason, when the call may have run", async () => {
     const m = await mount([{ ...failed, id: "u1", output: "pipe closed mid-call", unknown: true }]);
     expect(rowWith(m.view.frame(), "ssh-hosts.ssh.exec")).toContain("\u25B2");

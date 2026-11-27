@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { ControlResult } from "../../runtime/control.ts";
 import {
   inMemoryExtensions,
   type ExtensionDetails,
@@ -36,15 +35,9 @@ const CLOCK: ExtensionDetails = {
 };
 const CLOCK_2: ExtensionDetails = { ...CLOCK, version: "1.1.0" };
 
-const sent: string[] = [];
-const run = (command: string): Promise<ControlResult> => {
-  sent.push(command);
-  return Promise.resolve({ ok: true });
-};
-
 /** Status line and extension manager together, so contributions can be seen where they land. */
 function both(source: ExtensionsSource): Feature {
-  const manager = extensionsFeature({ source, run });
+  const manager = extensionsFeature({ source });
   return {
     id: "both",
     install: (context) => {
@@ -113,26 +106,23 @@ describe("extension manager", () => {
     ]) {
       expect(frame).toContain(text);
     }
-    // Reviewing installed nothing: no segment and no action yet.
+    // Reviewing installed nothing: no segment yet.
     expect(frame).not.toContain("Clock v1.0.0 enabled");
-    expect(m.actions.get("extension.clock.show")).toBeUndefined();
   });
 
-  it("installing after review makes the segment and action appear live, and removing hides them", async () => {
+  it("installing after review makes the segment appear live, and removing hides it", async () => {
     const m = await mount(source());
     await typePath(m, "/ext/clock");
     await press(m, /^Review$/u);
     await press(m, /^Install$/u);
     expect(await behindSheet(m)).toContain("12:34 tick");
-    expect(m.actions.get("extension.clock.show")).toBeDefined();
-    await m.actions.run("extension.clock.show");
-    expect(sent).toEqual(["time"]);
+    // Its command is the package command's one palette entry, not a second one from here.
+    expect(m.actions.list().filter((a) => a.id.startsWith("extension.clock."))).toEqual([]);
 
     await press(m, /^Remove$/u);
     expect(m.view.frame()).toContain("Remove Clock for good?");
     await press(m, /Yes, remove/u);
     expect(await behindSheet(m)).not.toContain("12:34 tick");
-    expect(m.actions.get("extension.clock.show")).toBeUndefined();
   });
 
   it("shows a pending state while the runtime switches an extension, and one press is enough", async () => {
@@ -168,7 +158,6 @@ describe("extension manager", () => {
     await press(m, /^Install$/u);
     await press(m, /^Disable$/u);
     expect(await behindSheet(m)).not.toContain("12:34 tick");
-    expect(m.actions.get("extension.clock.show")).toBeUndefined();
     await press(m, /^Enable$/u);
     expect(await behindSheet(m)).toContain("12:34 tick");
   });
@@ -188,7 +177,7 @@ describe("extension manager", () => {
   });
 
   it("is the content of the Extensions tab of Settings", async () => {
-    const m = await mountFeature(extensionsFeature({ source: source(), run }), [
+    const m = await mountFeature(extensionsFeature({ source: source() }), [
       "settings.section.extensions",
     ]);
     unmount = () => m.view.unmount();

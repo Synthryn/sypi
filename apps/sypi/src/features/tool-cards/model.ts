@@ -142,8 +142,24 @@ export function mcpParts(name: string): { server: string; tool: string } {
     : { server: dotted.slice(0, at), tool: dotted.slice(at + 1) };
 }
 
+const scalar = (value: unknown): string =>
+  typeof value === "string" || typeof value === "number" ? String(value) : "";
+
+/** The first of `keys` (comma separated) the call carries as text or a number, else its first scalar argument. */
+function argumentSummary(args: Args, keys: string): string {
+  const wanted = keys.split(",").map((key) => key.trim());
+  const named = wanted.map((key) => scalar(args[key])).find((value) => value !== "");
+  return (
+    named ??
+    Object.values(args)
+      .map(scalar)
+      .find((value) => value !== "") ??
+    ""
+  );
+}
+
 /** One line for the collapsed header: what the call is about. */
-export function summarize(kind: ToolKind, call: Call): string {
+export function summarize(kind: ToolKind, call: Call, summaryKeys = ""): string {
   const { args, text } = call;
   switch (kind) {
     case "read": {
@@ -191,7 +207,7 @@ export function summarize(kind: ToolKind, call: Call): string {
     case "ask":
       return str(args, "question") || text;
     case "other":
-      return text !== "" ? text : Object.keys(args).length === 0 ? "" : JSON.stringify(args);
+      return text !== "" ? text : argumentSummary(args, summaryKeys);
   }
 }
 

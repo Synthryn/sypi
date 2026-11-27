@@ -92,7 +92,6 @@ async function mount(
   const m = await mountFeature(
     extensionsFeature({
       source: held.source,
-      run: () => Promise.resolve({ ok: true }),
       ...(profile === undefined ? {} : { profile: { source: profile, views: views.views } }),
     }),
     ["palette"],

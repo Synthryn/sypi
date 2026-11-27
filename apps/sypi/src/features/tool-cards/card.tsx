@@ -110,7 +110,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
               ? waitSummary(call.output, t)
               : kind === "plugin"
                 ? pluginSummary
-                : summarize(kind, parsed),
+                : summarize(kind, parsed, t.summaryKeys),
             config,
           )}
         </span>

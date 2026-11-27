@@ -1,3 +1,4 @@
+import { trackEffects } from "./touched.ts";
 import {
   decodePluginHostFrame,
   encodePluginHostFrame,
@@ -61,6 +62,7 @@ const request: Request = <M extends PluginHostMethod>(
     });
     send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
   });
+const tracker = trackEffects(request);
 const diagnostic = (error: unknown) => {
   const message = String(error).slice(0, 1024);
   process.stderr.write(`${message}\n`);
@@ -132,10 +134,12 @@ async function handle(frame: PluginHostRequest) {
           instanceId: p.instanceId,
           invocationId: p.invocationId,
           status: "failed",
-          effects: "unknown",
+          effects: tracker.effects(p.occurrenceId),
           reason: String(error).slice(0, 1024),
         },
       });
+    } finally {
+      tracker.finish(p.occurrenceId);
     }
   }
 }
@@ -245,7 +249,7 @@ initialized = (async () => {
   if (described.status !== "described") throw new Error(described.reason);
   const view = described.results.at(-1);
   if (!view) throw new Error("Missing memory view registration");
-  consumer = new MemoryConsumer(handshake.instance, request, view, (effect) => {
+  consumer = new MemoryConsumer(handshake.instance, tracker.request, view, (effect) => {
     try {
       encodePluginHostFrame(
         {

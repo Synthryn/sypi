@@ -1,3 +1,4 @@
+import { trackEffects } from "./touched.ts";
 import {
   decodePluginHostFrame,
   type PluginHostEnvelope,
@@ -43,6 +44,7 @@ const request: Request = <M extends PluginHostMethod>(
     });
     send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
   });
+const tracker = trackEffects(request);
 const diagnostic = (error: unknown) => {
   process.stderr.write(`${String(error).slice(0, 1024)}\n`);
 };
@@ -84,10 +86,12 @@ async function handle(frame: PluginHostRequest) {
         instanceId: p.instanceId,
         invocationId: p.invocationId,
         status: "failed",
-        effects: "unknown",
+        effects: tracker.effects(p.occurrenceId),
         reason: String(error).slice(0, 1024),
       },
     });
+  } finally {
+    tracker.finish(p.occurrenceId);
   }
 }
 let buffered: number[] = [];
@@ -191,7 +195,7 @@ const initialized = (async () => {
   if (described.status !== "described") throw new Error(described.reason);
   const view = described.results[1];
   if (!view) throw new Error("Missing goal progress view registration");
-  consumer = new GoalConsumer(handshake.instance, request, view);
+  consumer = new GoalConsumer(handshake.instance, tracker.request, view);
 })();
 void initialized.catch((error) => {
   diagnostic(error);

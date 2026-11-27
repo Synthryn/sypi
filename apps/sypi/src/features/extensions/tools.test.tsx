@@ -34,7 +34,6 @@ async function mount(
   const m = await mountFeature(
     extensionsFeature({
       source: inMemoryExtensions({}),
-      run: () => Promise.resolve({ ok: true }),
       profile: { source: profile, views: views.views },
     }),
     ["palette"],
@@ -77,7 +76,6 @@ describe("model tools in the profile editor", () => {
     const m = await mountFeature(
       extensionsFeature({
         source,
-        run: () => Promise.resolve({ ok: true }),
         profile: { source: profile, views: views.views },
       }),
       ["palette"],
