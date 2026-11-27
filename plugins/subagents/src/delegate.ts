@@ -119,6 +119,8 @@ export async function delegate(
   })) as unknown as Offered;
   const disclosure = `Effective limits: ${JSON.stringify(offered.effectiveLimits)}. ${GUIDANCE}`;
   const unknown = tasks.filter((task) => !offered.roles.some((role) => role.roleId === task.role));
+  if (offered.roles.length === 0)
+    return `No subagent roles are configured for this profile, so nothing can be delegated. Add roles under pluginConfiguration.local.hostChildWork.roles (README: Configuration), or turn the subagents package off and on to get the default roles. ${disclosure}`;
   if (unknown.length > 0)
     return `Role not offered: ${[...new Set(unknown.map((task) => task.role))].join(", ")}. Offered roles: ${offered.roles.map((role) => role.roleId).join(", ")}. ${disclosure}`;
   const single = tasks.length === 1 && !tasks[0]?.isolate;

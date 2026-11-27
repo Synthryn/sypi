@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Subagents work out of the box
+
+- Enabling the subagents package in a profile with none of its roles now binds two default roles
+  (`general`, `reviewer`) to the profile's own model; explicit `hostChildWork` bindings are never
+  replaced. With no roles at all, the delegate tool says what to configure instead of a bare
+  "Role not offered".
+
 ### Long turns keep going
 
 - A turn no longer stops after three model requests. Each profile has a per-turn request budget

@@ -96,3 +96,64 @@ it("the scripted provider spawns three children through the subagents package an
     rmSync(root, { recursive: true, force: true });
   }
 }, 60_000);
+
+/**
+ * A fresh profile that only names a model gets the subagents package's default roles when the
+ * package is approved for it, so the delegate tool has roles to offer without any hand editing.
+ */
+it("approving the subagents package gives a fresh profile default roles on its own model", async () => {
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-subagent-default-")));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  const provider = createSubagentProviderFixture({ stepMs: 20 });
+  const { hostChildWork: _roles, ...local } = provider.profile.sections.pluginConfiguration
+    .local as Record<string, unknown> as Record<string, unknown>;
+  const bare = {
+    ...provider.profile,
+    sections: {
+      ...provider.profile.sections,
+      pluginConfiguration: {
+        local: { ...local, hostSelections: { loop: { kind: "core" }, tools: [] } },
+      },
+    },
+  };
+  openPrivateProfileStore({ stateDirectory, workspaceDirectory }).create(bare, []);
+  const app = await startPrivateRuntimeApplication({
+    stateDirectory,
+    workspaceDirectory,
+    provider,
+  });
+  const client = await connectPrivateLocalService({
+    socketPath: app.socketPath,
+    credentialPath: app.credentialPaths.user,
+  });
+  try {
+    const peer = createRemoteProfilePeer(client);
+    await peer.openWorkspace();
+    const artifact = resolve(".cache/catalog/sypi-subagents-0.1.0.tgz");
+    const plugins = createPluginClient(client, portableContributionMode);
+    const digest = `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`;
+    await plugins.approvePlugin((await plugins.reviewPlugin(artifact, digest)).reviewId);
+    const saved = openPrivateProfileStore({ stateDirectory, workspaceDirectory }).loadProfile(
+      provider.profile.id,
+    );
+    const work = (
+      saved?.status === "available"
+        ? saved.definition.sections.pluginConfiguration?.local?.["hostChildWork"]
+        : undefined
+    ) as { roles: { roleId: string; contributionId: string; modelReference: string }[] };
+    expect(
+      work.roles
+        .filter((role) => role.contributionId === "delegate-tool")
+        .map((role) => role.roleId),
+    ).toEqual(["general", "reviewer"]);
+    expect(work.roles.every((role) => role.modelReference === provider.modelReference)).toBe(true);
+  } finally {
+    await client.close();
+    await app.close();
+    makePluginFixtureWritable(root);
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 60_000);

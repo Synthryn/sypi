@@ -1,4 +1,5 @@
 import { PluginLimitError } from "../plugins/host-state.ts";
+import { withDefaultChildRoles } from "../profiles/default-child-roles.ts";
 import { hostSelectionsOf, withPackageTools } from "../profiles/plugin-tool-selection.ts";
 import { isBrowserLogin, isDeviceLogin } from "../providers/registry.ts";
 import { RuntimeProvisioner } from "../provisioning/provision.ts";
@@ -2619,6 +2620,18 @@ export async function startPrivateRuntimeApplication(
             enabled === true ? tools : undefined,
           ),
         );
+      if (enabled === true && !wasEnabled) {
+        const roles = withDefaultChildRoles(
+          local["hostChildWork"],
+          origin,
+          packageId,
+          draft.sections.authReferences?.local,
+          filePolicy.grants
+            .filter((grant) => grant.operations.includes("read"))
+            .map(({ id }) => id),
+        );
+        if (roles !== local["hostChildWork"]) local["hostChildWork"] = controlValue(roles);
+      }
       profileCatalog.updateDraft(editor, profileId, {
         ...draft.sections,
         pluginConfiguration: {
