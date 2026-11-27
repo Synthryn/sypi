@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
-import type { ClientStore } from "../../state/client-store.ts";
-import { selectMessage, selectSessionUi } from "../../state/selectors.ts";
+import type { ClientState, ClientStore } from "../../state/client-store.ts";
+import { selectBlock, selectMessage, selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 
@@ -19,6 +19,25 @@ export function packageRequest(text: string): PackageRequest | undefined {
   return found?.[1] === undefined
     ? undefined
     : { packageId: found[1], role: found[2], body: found[3] ?? "" };
+}
+
+/**
+ * True for the model's answer to a package's question: the package shows its own outcome, so the raw
+ * reply (often JSON meant for the package) is not chat. A failed answer stays, so the failure shows.
+ */
+export function isPackageReply(state: ClientState, messageId: string): boolean {
+  const message = selectMessage(state, messageId);
+  const ids = state.entities.sessions[message?.sessionId ?? ""]?.messageIds;
+  const before = ids?.[(ids?.indexOf(messageId) ?? 0) - 1];
+  const text = (selectMessage(state, before ?? "")?.blockIds ?? [])
+    .map((id) => selectBlock(state, id)?.text ?? "")
+    .join("\n");
+  return (
+    message?.role === "assistant" &&
+    message.failure === undefined &&
+    selectMessage(state, before ?? "")?.role === "user" &&
+    packageRequest(text) !== undefined
+  );
 }
 
 /**

@@ -1,7 +1,9 @@
 import { useState, type ReactElement, type ReactNode } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Chip, Grid } from "../plugin-views/grid.tsx";
+import { DiffBody, isPatch } from "./diff-body.tsx";
 import {
+  jsonOf,
   readingOf,
   tableOfObjects,
   treeRow,
@@ -60,6 +62,7 @@ function ReadingCard({ reading }: { readonly reading: Reading }): ReactElement {
   const labels = config.pluginViews;
   const { gap } = theme.spacing[config.density];
   const lines = reading.text === "" ? [] : reading.text.split("\n");
+  const json = reading.type === "json" ? jsonOf(reading.text) : undefined;
   return (
     <div className={`flex flex-col ${gap}`}>
       <div className={`flex flex-row flex-wrap items-center ${gap}`}>
@@ -92,17 +95,23 @@ function ReadingCard({ reading }: { readonly reading: Reading }): ReactElement {
           )}
         />
       )}
-      {lines.length > 0 && (
-        <div className={`flex flex-col bg-surface px-2 ${theme.radius.control}`}>
-          <Limited
-            items={lines}
-            render={(shown) => (
-              <span className={`text-ink break-words ${theme.typography.mono}`}>
-                {shown.join("\n")}
-              </span>
-            )}
-          />
-        </div>
+      {json !== undefined ? (
+        <JsonTree value={json} />
+      ) : isPatch(reading.text) ? (
+        <DiffBody diff={reading.text} />
+      ) : (
+        lines.length > 0 && (
+          <div className={`flex flex-col bg-surface px-2 ${theme.radius.control}`}>
+            <Limited
+              items={lines}
+              render={(shown) => (
+                <span className={`text-ink break-words ${theme.typography.mono}`}>
+                  {shown.join("\n")}
+                </span>
+              )}
+            />
+          </div>
+        )
       )}
     </div>
   );
@@ -172,7 +181,6 @@ function Node({
  * entries, metadata) as a card with a table or a file tree, any other JSON as a folding key/value list.
  */
 export function StructuredResult({ value }: { readonly value: unknown }): ReactElement {
-  const { config } = useEnvironment();
   const reading = readingOf(value);
   if (reading !== undefined) return <ReadingCard reading={reading} />;
   const table = tableOfObjects(value);
@@ -181,6 +189,12 @@ export function StructuredResult({ value }: { readonly value: unknown }): ReactE
       <Limited items={table.rows} render={(rows) => <Grid header={table.columns} rows={rows} />} />
     );
   }
+  return <JsonTree value={value} />;
+}
+
+/** Any JSON as folding key/value rows. */
+function JsonTree({ value }: { readonly value: unknown }): ReactElement {
+  const { config } = useEnvironment();
   const children = Array.isArray(value)
     ? value.map((item, at): [string, unknown] => [String(at), item])
     : Object.entries(value as object);

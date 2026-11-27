@@ -33,6 +33,20 @@ const thinking: FixtureScript = {
   },
 };
 
+/** A package's own question to the model (the git commit message request) and the model's JSON reply. */
+const packageAsk: FixtureScript = {
+  async run(turn) {
+    turn.begin(
+      "[Package local:sypi-git/git]\nWrite a Conventional Commit message for the staged change.",
+    );
+    await turn.say(
+      "assistant-1",
+      "assistant",
+      '{"type":"fix","scope":"notes","subject":"update notes wording","body":""}',
+    );
+  },
+};
+
 const tools: FixtureScript = {
   async run(turn) {
     turn.begin("Add a greeting to src/app.ts and run the tests.");
@@ -309,6 +323,7 @@ export const FIXTURE_SCRIPTS = {
   history,
   stream,
   ask: asking,
+  package: packageAsk,
   jobs,
   web,
 } as const satisfies Record<string, FixtureScript>;

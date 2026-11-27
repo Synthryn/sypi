@@ -38,6 +38,33 @@ function metaOf(value: unknown): readonly (readonly [string, string])[] {
   return isObject(value) ? Object.entries(value).map(([key, item]) => [key, shown(item)]) : [];
 }
 
+/** The object or list inside a JSON reader's text; `undefined` when it is cut off or only a scalar. */
+export function jsonOf(source: string): object | undefined {
+  try {
+    const value: unknown = JSON.parse(source);
+    return typeof value === "object" && value !== null ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Archives often list only files: add each folder above them once, so the tree shows where a name sits. */
+function withParents(entries: readonly Entry[]): readonly Entry[] {
+  const seen = new Set(entries.filter((e) => e.dir).map((e) => e.path.replace(/\/+$/u, "")));
+  return entries.flatMap((entry) => {
+    const parts = entry.path.split("/").filter((part) => part !== "");
+    const above: Entry[] = [];
+    for (let at = 1; at < parts.length; at++) {
+      const path = parts.slice(0, at).join("/");
+      if (!seen.has(path)) {
+        seen.add(path);
+        above.push({ path: `${path}/`, size: undefined, dir: true });
+      }
+    }
+    return [...above, entry];
+  });
+}
+
 /**
  * The JSON a tool returned, when it is an object or a list; `undefined` for plain text, so the card
  * keeps drawing it as the text it is.
@@ -98,7 +125,7 @@ export function readingOf(value: unknown): Reading | undefined {
     truncated: value["truncated"] === true,
     columns: Array.isArray(value["columns"]) ? value["columns"].map(shown) : [],
     rows,
-    entries,
+    entries: withParents(entries),
     meta: metaOf(value["meta"] ?? value["metadata"]),
   };
 }

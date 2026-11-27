@@ -79,6 +79,36 @@ describe("a package's JSON result", () => {
     expect(m.view.frame()).toContain("b.ts");
   });
 
+  it("reads a JSON file's text as folding keys instead of a block of braces", async () => {
+    const text = JSON.stringify({ users: [{ name: "ada" }], meta: { total: 3 } });
+    const m = await mount([call({ kind: "json", path: "d.json", summary: "object", text })], open);
+    const frame = m.view.frame();
+    expect(frame).toContain("users");
+    expect(frame).toContain("meta");
+    expect(frame).not.toContain('"users"');
+  });
+
+  it("draws a command's unified diff with the diff view, not as plain lines", async () => {
+    const text =
+      "diff --git a/n.txt b/n.txt\n--- a/n.txt\n+++ b/n.txt\n@@ -1,2 +1,2 @@\n one\n-two\n+three";
+    const m = await mount([call({ text, truncated: false }, "git_diff")], open);
+    const frame = m.view.frame();
+    expect(frame).toContain("three");
+    expect(frame).not.toContain("diff --git");
+  });
+
+  it("shows the folders above files an archive lists without folder entries", async () => {
+    const entries = [
+      { path: "src/app.ts", size: 10, dir: false },
+      { path: "src/lib/util.ts", size: 20, dir: false },
+    ];
+    const m = await mount([call({ kind: "zip", path: "a.zip", entries })], open);
+    const frame = m.view.frame();
+    expect(frame).toContain("src/");
+    expect(frame).toContain("lib/");
+    expect(frame.indexOf("src/")).toBeLessThan(frame.indexOf("app.ts"));
+  });
+
   it("shows other JSON as folding key and value rows instead of a raw block", async () => {
     const m = await mount([call({ status: "ok", nested: { inner: { deep: 1 } } }, "ping")], open);
     const frame = m.view.frame();

@@ -13,6 +13,9 @@ export function asPatch(diff: string): string {
   return [`@@ -1,${String(count("- "))} +1,${String(count("+ "))} @@`, ...lines].join("\n");
 }
 
+/** Whether a command's output is a unified diff (git diff, git show) rather than plain text. */
+export const isPatch = (text: string): boolean => /^(diff --git |@@ -\d)/mu.test(text);
+
 /** Added and removed rows from the theme's own green and red, never SyTUI's focus-ring default. */
 export const DIFF_CLASSES = {
   lineAdded: "bg-success-soft",

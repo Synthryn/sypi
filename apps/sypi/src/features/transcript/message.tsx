@@ -13,7 +13,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { CopyCodeBlocks } from "./code-copy.tsx";
 import { buttonClass } from "../ui.tsx";
-import { PackageRequestLine, packageRequest } from "./package-request.tsx";
+import { PackageRequestLine, isPackageReply, packageRequest } from "./package-request.tsx";
 import { failureText, ranTools } from "./failure.ts";
 
 /** What the message slots receive: the entity to draw. */
@@ -377,6 +377,8 @@ export const MessageItem = memo(function MessageItem({
 }: MessageItemProps): ReactElement {
   const { config } = useEnvironment();
   const role = useStore(client, (s) => selectMessage(s, messageId)?.role);
+  const hidden = useStore(client, (s) => isPackageReply(s, messageId));
+  if (hidden) return <></>;
   const slot =
     role === "user" ? "message.user" : role === "assistant" ? "message.assistant" : undefined;
   return (

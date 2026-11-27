@@ -55,3 +55,28 @@ describe("a question a package asked the model", () => {
     });
   });
 });
+
+describe("the model's reply to a package's question", () => {
+  const REPLY = '{"subject":"fix: parser","body":""}';
+  async function answered(transcript = {}) {
+    const m = await show("[Package local:sypi-git/git]\nWrite a commit message", transcript);
+    m.emit(
+      { sessionId: "s1", seq: 3, type: "message.started", messageId: "a", role: "assistant" },
+      { sessionId: "s1", seq: 4, type: "block.delta", messageId: "a", blockId: "a-b", text: REPLY },
+    );
+    await m.settle();
+    return m;
+  }
+
+  it("is not a chat message: no raw JSON next to the quiet line", async () => {
+    const frame = (await answered()).view.frame();
+    expect(frame).toContain("git");
+    expect(frame).not.toContain("fix: parser");
+  });
+
+  it("stays out of the chat even when the request line is unfolded", async () => {
+    const frame = (await answered({ packageRequestCollapsed: false })).view.frame();
+    expect(frame).toContain("Write a commit message");
+    expect(frame).not.toContain("fix: parser");
+  });
+});
