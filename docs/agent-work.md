@@ -17,6 +17,17 @@ A turn that uses its budget closes cleanly and shows a **Paused at the request l
 `runtime.continueText` in the same session. A runtime that was killed mid-request is never resumed
 automatically.
 
+## What a turn looks like
+
+An assistant turn draws as one bubble under one label: its text, thinking and tool calls in the order
+they happened (`transcript.groupReplies`, on by default; off gives each its own bubble). Text the
+model writes before a tool call is saved with the turn and stays where it was written, so the
+order text, tool, text, tool, reply survives a reload or a reattach; each round's text is bounded
+and redacted. A tool card shows its arguments in words and folds the raw JSON behind **Show
+arguments**. When a package refuses a request (plan mode, stream rules, an advisor hold) the turn
+ends with a **Request stopped** card, `Stopped by <package>: <reason>`, with Retry; the next message
+goes on in the same session.
+
 ## The plan (todos)
 
 The core `todo` tool keeps a phased list per session. It shows in the sidebar and as a card in the
@@ -92,8 +103,12 @@ commands are absent.
 ## Memory
 
 The optional [memory package](../plugins/memory/README.md) stores profile-local records the agent
-can write, read, search (plain substring match, no embeddings) and delete; **Memory**
-(`memory.open`) lists them. It is not a hosted service.
+can write, read, search (exact substring), rank, pin and delete; **Memory** (`memory.open`) lists
+them. `memory.recall` ranks by word match (BM25) scaled by recency and pins, all locally with no
+embeddings. `memory.reflect` asks a `reflect` child role to consolidate memories into a proposal
+that is saved only when you run `/memory-reflect-apply` (`/memory-reflect-discard` drops it). With
+`autoRecall` on (off by default) the best matches for your message join the request within a token
+budget, and the memory panel says what was added. It is not a hosted service.
 
 ## The queue
 

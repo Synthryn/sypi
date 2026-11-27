@@ -11,8 +11,9 @@ tool has its own consent.
 state, and the catalog's packages that are not installed yet (`extensions.showCatalog`). The
 bundled catalog holds the official packages (all unsigned, pinned by digest): `goal`, `memory`,
 `plan`, `search-fetch`, `notifications`, `code-intelligence`, `subagents`, `reducer`, `browser`,
-`export`, `theme-pack`, `git`, `reader-formats`, `ssh-hosts`, `forgejo`, `image-gen`, `advisor`
-and `skills-registry` (see [Official packages](#official-packages)).
+`export`, `theme-pack`, `git`, `reader-formats`, `ssh-hosts`, `forgejo`, `image-gen`, `advisor`,
+`skills-registry`, `eval-kernel`, `security-scan`, `debugger` and `stream-rules` (see
+[Official packages](#official-packages)).
 
 1. Choose a catalog package (**Details**) or give the path of a local extension folder (**Review**).
 2. Read the review: origin, version, digest, the permission declaration and the **unsigned**
@@ -36,7 +37,12 @@ it withdraws them. The extension manager lists the tools under **Tools offered t
 with an **Offer** or **Withdraw** button, so you can switch one tool off without removing the
 package. Offering a tool never grants it: every call still asks for consent. A profile holds at
 most 16 package instances. A package tool that runs too long is cut at the tool deadline the host
-sets for it.
+sets for it. A package names itself in cards and panels with its `displayName` and may give each
+tool a title (`toolTitles`), so a card reads `Git · Show diff` and folds raw arguments behind **Show
+arguments** when it already draws them in words. A tool that runs arbitrary code or programs
+(`eval.run`, `debug.launch`, `debug.evaluate`) declares that every call asks: its approval offers no
+session or saved grant. A tool a package declares read-only is the only kind of package tool plan
+mode lets run.
 
 **Plugin tokens.** A package that talks to a service you choose (Forgejo, an image endpoint, a
 search engine) uses a network destination you create under **Network destinations**
@@ -61,7 +67,11 @@ attached, and the old one stays until it is idle.
 - A _command_ (stdio) server has a command line and environment variables. Values you type are
   stored by the runtime, kept out of approval and review text, and shown only as `value stored`.
 - A _remote_ server uses HTTP(S) with destinations pinned and private addresses refused unless
-  you allow them. Bearer tokens are supported; MCP OAuth is supported per server.
+  you allow them. Bearer tokens are supported; so is MCP OAuth: a server that requires it shows a
+  **Sign in** button. The runtime discovers the authorization server, registers a client (or uses the
+  client id you configure), runs the PKCE code flow on a loopback redirect or, when no browser can
+  reach the machine (SSH), asks you to paste the address the browser ended on, and keeps the tokens
+  in its private credential store per profile and server. Sign out revokes them.
 - Connecting is explicit, and each server's tools are listed (`mcp.maxTools` at a time) and admitted
   one by one.
 - **Resources and prompts.** A server's advertised resources and prompts are listed without
@@ -107,7 +117,7 @@ nothing, and each tool or command asks for its own consent. Evidence per package
 | Package           | Adds                                                                                                                                                                                                                       |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `export`          | `/export [path] [--format html\|md]`: previews, then writes the session as one self-contained HTML page or Markdown inside the workspace, with secrets masked; never overwrites a file                                     |
-| `theme-pack`      | `/themes [folder]`: previews, then installs eight theme files (GitHub, Nord, Catppuccin, Tokyo Night, Solarized) into your themes folder without replacing a file of yours; restart to pick one                            |
+| `theme-pack`      | `/themes [folder]`: previews, then installs eight theme files (GitHub, Nord, Catppuccin, Tokyo Night, Solarized) into your themes folder without replacing a file of yours; SyPi picks them up without a restart           |
 | `git`             | Read-only tools `git.status`, `git.diff`, `git.log`, `git.show`, `git.blame`, `git.branch`, and `/commit`: stages a checklist, drafts a Conventional Commit message with the selected model and commits only on your press |
 | `reader-formats`  | Read-only, bounded `pdf.read`, `archive.list`, `archive.read` (zip, tar, tar.gz), `sqlite.query` and `json.query`; no network                                                                                              |
 | `ssh-hosts`       | `ssh.hosts`, `ssh.exec`, `ssh.read`, `ssh.ls` through your system `ssh`, and a `/ssh` panel; a host is unusable until you approve it there, and ssh never prompts (`BatchMode`)                                            |
@@ -115,6 +125,17 @@ nothing, and each tool or command asks for its own consent. Evidence per package
 | `image-gen`       | `image.generate`: sends a prompt to an OpenAI-compatible images endpoint you choose and saves the pictures as new workspace files, shown inline; uses file-backed network bodies                                           |
 | `advisor`         | `/advisor ask`, `advisor.consult` and an optional auto mode: a bounded, redacted summary of the turn goes to a separately configured model whose advice is untrusted context; loop and token budget limits apply           |
 | `skills-registry` | `/skills` panel and commands to search, install, update and remove skills from a git repository or folder after a review sheet, plus `skill.create` for a model-drafted skill you review                                   |
+| `eval-kernel`     | `eval.run`, `eval.reset` and `/eval`: Python and JavaScript kernels that keep their variables between cells; tables, JSON and PNG figures come back as typed results; every `eval.run` asks and shows the code             |
+| `security-scan`   | `security.scan` and `/security`: an offline scan for secrets (masked), risky code patterns and, from an advisory file you supply, vulnerable pinned dependencies                                                           |
+| `debugger`        | `debug.*` tools and `/debug`: breakpoints, stepping, stack, variables and evaluate through the Debug Adapter Protocol (built-in Node adapter, `debugpy` for Python); launch and evaluate ask on every call                 |
+| `stream-rules`    | `/rules`: declarative rules over replies and tool calls that `remind` the model, `hold` a call until you answer or `stop` the turn; a stop reads `Stopped by Stream rules: <message>`                                      |
+
+Several older packages grew with these. `plan` adds **plan mode**: `/plan` holds every edit, write,
+command and non-read-only package or MCP tool until you approve a plan the agent submits (`/plan
+checklist` keeps the old checklist). `memory` adds ranked `memory.recall`, pins, an approved
+`memory.reflect` and optional auto-recall of the best matches into each request. `code-intelligence`
+adds structural `code.ast-search` and returns typed results (tables, match lists, symbol trees,
+diffs) for every tool. `search-fetch` tries several engines in order (above).
 
 Packages that call a service need a destination you create under **Network destinations** and,
 for authenticated ones, a token under **Plugin tokens**; their READMEs give the exact settings:
@@ -122,7 +143,10 @@ for authenticated ones, a token under **Plugin tokens**; their READMEs give the 
 [git](../plugins/git/README.md), [reader-formats](../plugins/reader-formats/README.md),
 [ssh-hosts](../plugins/ssh-hosts/README.md), [forgejo](../plugins/forgejo/README.md),
 [image-gen](../plugins/image-gen/README.md), [advisor](../plugins/advisor/README.md),
-[skills-registry](../plugins/skills-registry/README.md).
+[skills-registry](../plugins/skills-registry/README.md), [eval-kernel](../plugins/eval-kernel/README.md),
+[security-scan](../plugins/security-scan/README.md), [debugger](../plugins/debugger/README.md),
+[stream-rules](../plugins/stream-rules/README.md), [plan](../plugins/plan/README.md),
+[memory](../plugins/memory/README.md), [code-intelligence](../plugins/code-intelligence/README.md).
 
 ## Browser package
 

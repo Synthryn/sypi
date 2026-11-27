@@ -83,6 +83,9 @@ A project adds `<workspace>/.sypi/*.toml` for settings that belong to the projec
 - The agent can stop and ask you a question (a card above the composer), start long commands in
   the background (the Jobs tray, `/jobs`) and delegate to subagents; `/fork` copies a session
   from any message and `/tree` shows its family. See [agents and work](docs/agent-work.md).
+- `/plan` (with the plan package) holds edits until you approve a plan, `/stats` charts tokens, cost,
+  models and tools by day, and Profiles → **Find other tools** imports MCP servers, rules and skills
+  other tools left on this machine ([importing settings](docs/import-settings.md#find-other-tools)).
 
 ## Documentation
 
@@ -122,7 +125,10 @@ Runtime and package reference:
   [git](plugins/git/README.md), [reader formats](plugins/reader-formats/README.md),
   [ssh hosts](plugins/ssh-hosts/README.md), [forgejo](plugins/forgejo/README.md),
   [image generation](plugins/image-gen/README.md), [advisor](plugins/advisor/README.md),
-  [skills registry](plugins/skills-registry/README.md)
+  [skills registry](plugins/skills-registry/README.md), [plan](plugins/plan/README.md),
+  [code kernels](plugins/eval-kernel/README.md), [security scan](plugins/security-scan/README.md),
+  [debugger](plugins/debugger/README.md), [stream rules](plugins/stream-rules/README.md),
+  [code intelligence](plugins/code-intelligence/README.md)
 
 For development see [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). The client's
 tests run with `cd apps/sypi && pnpm exec vitest run`; timing budgets run with

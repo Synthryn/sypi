@@ -2,13 +2,13 @@
 
 The private Node ESM package has five supported entrypoints:
 
-| Import                   | Contents                                                             |
-| ------------------------ | -------------------------------------------------------------------- |
-| `sypi/sdk/protocol`      | Public session codecs, types and negotiation                         |
-| `sypi/sdk/host`          | Host framing, method types and turn-service ABI types                |
-| `sypi/sdk/hooks`         | Hook inputs, outputs and guards                                      |
-| `sypi/sdk/contributions` | Reviewed contribution descriptors, schemas, selections and snapshots |
-| `sypi/sdk/client`        | Transport-free `PublicExchange`                                      |
+| Import                   | Contents                                                              |
+| ------------------------ | --------------------------------------------------------------------- |
+| `sypi/sdk/protocol`      | Public session codecs, types and negotiation                          |
+| `sypi/sdk/host`          | Host framing, method types, turn-service ABI types and `trackEffects` |
+| `sypi/sdk/hooks`         | Hook inputs, outputs and guards                                       |
+| `sypi/sdk/contributions` | Reviewed contribution descriptors, schemas, selections and snapshots  |
+| `sypi/sdk/client`        | Transport-free `PublicExchange`                                       |
 
 Package version `0.5.0`, product Alpha `0.1.0`, and negotiated wire versions are
 separate. These pre-release contribution shapes replace the earlier shapes
@@ -137,6 +137,38 @@ It compiles the fixture into a temporary directory, checks the shared corpus,
 and covers registration/readiness, invocation, cancellation, failure and cleanup.
 Missing `rustc` fails the cell; Rust is not required by default tests or CI.
 
+## Manifest fields
+
+A manifest (`plugin-manifest.json`) is a closed object: an unknown key refuses it as
+`invalid-metadata`. Every field, with where it is explained:
+
+| Field                   | Required | Meaning                                                                                                                          |
+| ----------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `manifestVersion`       | yes      | Always `1`                                                                                                                       |
+| `identity`              | yes      | `origin`, `id`, `version`, `digest`; the digest is the reviewed identity                                                         |
+| `hostProtocol`          | yes      | Supported host protocol range, such as `1.x`                                                                                     |
+| `platforms`             | yes      | Non-empty list such as `darwin-arm64`, `linux-x64`                                                                               |
+| `dependencies`          | yes      | Identities of other packages (at most 1024; the official packages declare none)                                                  |
+| `entry`                 | yes      | `{kind: "declarative"}` or `{kind: "process", command, args}`                                                                    |
+| `runtimes`              | yes      | `{kind, range, managed}` per runtime the process needs                                                                           |
+| `commands`              | yes      | Slash commands: `{id, name, description}`                                                                                        |
+| `tools`                 | yes      | Complete tool descriptors, with `consent.readOnly` and `everyCall` ([Model-facing tools](#model-facing-tools))                   |
+| `loops`, `providers`    | no       | Complete loop and provider descriptors                                                                                           |
+| `childRoles`            | no       | Suggested default child roles                                                                                                    |
+| `hooks`                 | yes      | `{event, activation}` per hook the package registers ([Request and tool transforms](#request-and-tool-transforms))               |
+| `ui`                    | yes      | `portable`, `surfaces`, optional `richRenderers` (`table`, portable only) and `layouts`                                          |
+| `state`                 | yes      | `schema`, `concurrentGenerationWrites`, optional `migrateFrom` and `migration` ([migrations](#developer-owned-state-migrations)) |
+| `requestedCapabilities` | yes      | The exact permissions the package asks for, unique; empty with `permissionMode: "inherit-profile"`                               |
+| `permissionMode`        | no       | `"inherit-profile"`: effects use the profile's own consent instead of a declared ceiling                                         |
+| `impact`                | yes      | Self-reported static prompt, conditional prompt, model calls, context bytes and tokens; review metadata only                     |
+| `hostValues`            | no       | Values the host hands the process at start: `userThemesDirectory`, `sshAgentSocket`, `packageSettings`                           |
+| `guidedSetup`           | no       | `"git-host"`: the client's guided Git host setup writes into this package                                                        |
+| `displayName`           | no       | How people read the package (at most 64 characters)                                                                              |
+| `toolTitles`            | no       | Tool contribution id to a human title (at most 64 characters)                                                                    |
+
+`loops`, `providers`, `childRoles`, `hostValues`, `guidedSetup`, `displayName` and `toolTitles`
+are described under [Reviewed contributions](#reviewed-contributions).
+
 ## Reviewed contributions
 
 `PluginManifest` is exported from `sypi/sdk/contributions`. Manifest version 1
@@ -178,6 +210,13 @@ A manifest may add `guidedSetup` (currently only `"git-host"`): the client's gui
 recipe writes its settings into whichever installed, enabled package declares it, so core names no
 package. For `git-host` the package reads settings `{baseUrl, repository?, read, writes}` over
 network destinations.
+
+A manifest may add `displayName` (1 to 64 characters, no leading or trailing space), how people read
+the package: panel headers, the extension manager and tool cards name it instead of its id. It may
+also add `toolTitles`, a map from a tool's contribution id to a human title of the same bounds
+(`"ssh.exec": "Run on host"`); an id that names no tool in the manifest refuses it. A card's title
+reads `<display name> · <tool title>` (`tools.pluginToolTitle`). Both are display text: they are not
+part of the tool's identity, schema or consent.
 
 Portable publications retain a read-only text rendering in session history, including
 the producing package/version, digest and execution provenance. History does not
@@ -294,6 +333,12 @@ the ordinary tool-result/conversation path.
 The package's declared or inherit-profile permission mode is preserved for nested
 tool effects: declared grants are checked against the admitted ceiling; inherited
 effects use their separate host consent. Tool invocation never changes that mode.
+
+A tool's `consent` may carry two optional flags, each only ever `true`. `readOnly` is the package's
+own declaration that the tool changes nothing outside its own state: plan mode lets it run and
+request hooks see it as `readOnly`; it changes no consent rule. `everyCall` makes each call ask on
+its own: the approval offers no session or saved grant (it says so), and an existing grant does
+not cover the tool. Use it for tools that run arbitrary code or programs.
 
 ## User-command model submissions
 
@@ -650,6 +695,11 @@ timeout, an exception or output outside the contract stops the phase: the provid
 request is not sent, or the tool call does not run and the model receives a policy
 denial. There is no fallback to the untransformed value. Text over the contract's
 size limit is never delivered and also stops the request.
+
+A refused output may carry `message`, the reason in the plugin's words. The runtime bounds it to 200
+characters, redacts it and shows the failed turn as `Stopped by <package display name>: <message>`;
+the failure is the turn's `request-refused`, which keeps Retry and does not block the session. A
+hook that crashes or times out is named the same way, without a message.
 
 Hooks never receive the selected provider credential: instructions or turns that
 contain it are refused before any hook runs. Stop cancels the hook in flight and starts

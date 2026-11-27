@@ -2,6 +2,77 @@
 
 ## Unreleased
 
+### Four new official packages
+
+Optional, separately installed and listed in the catalog (see [extensions](docs/extensions.md#official-packages)):
+
+- `eval-kernel`: `eval.run` and `eval.reset` keep a Python and a JavaScript kernel per session between cells, like
+  a notebook. Tables, JSON and PNG figures come back as typed results (figures are saved under the workspace and
+  drawn inline); `/eval` shows kernels, recent cells and a Reset button. Not a sandbox: each `eval.run` asks for its
+  own consent and shows the code.
+- `security-scan`: `security.scan` and `/security` scan the workspace offline for secrets (masked in every
+  snippet), risky code patterns and, with an advisory file you supply, known-vulnerable pinned dependencies.
+- `debugger`: `debug.*` tools and a `/debug` panel drive a program through the Debug Adapter Protocol (a built-in
+  Node adapter, and Python through `debugpy`): breakpoints, run to a stop, step, stack, variables and evaluate.
+  `debug.launch` and `debug.evaluate` ask on every call.
+- `stream-rules`: declarative rules that watch the model's replies and tool calls and `remind` the model, `hold` a
+  call until you answered, or `stop` the turn; `/rules` shows each rule and how often it fired. The stop reads
+  `Stopped by Stream rules: <message>`.
+
+### Plan mode, ranked memory and structural code search
+
+- `plan`: `/plan` turns on plan mode. The agent may read and search; every edit, write, command and MCP or package
+  tool that is not read-only is refused until you approve a plan it submits with `plan__submit` (**Approve**,
+  **Revise**, **Cancel**). The approved plan is added to every later request, so compaction cannot lose it. The old
+  checklist moved to `/plan checklist`. Not a sandbox: the hold is a request hook and the host's permission checks
+  still apply.
+- `memory`: `memory.recall` ranks memories locally (BM25 scaled by recency and pins), `memory.pin` pins one, and
+  `memory.reflect` asks a bound `reflect` child role to consolidate memories into a proposal that is saved only
+  when you run `/memory-reflect-apply`. Optional auto-recall (`autoRecall`, off by default) adds the best matches to
+  the request within a token budget; the memory panel shows a chip saying what was added. Memory approval has
+  buttons.
+- `code-intelligence`: `code.ast-search` finds code by shape (`$NAME`, `$$$NAME` metavariables, TypeScript and
+  JavaScript, no server). Every code tool now returns a typed result drawn as a card (diagnostics table,
+  match lists, symbol tree, diffs with the exact edits) instead of a JSON string.
+
+### Hooks see MCP and package calls; tools can insist on asking
+
+- `tool.before_effect` hooks now receive MCP and package tool calls (`mcp-tool`: source, owner, alias, redacted
+  arguments, `readOnly`) and may refuse them, never rewrite them. Every request and tool hook input carries the run
+  scope (`root`, or the `child` role that owns the run).
+- A package tool may declare `consent.readOnly` (it changes nothing outside its own state; plan mode lets it run)
+  and `consent.everyCall` (each call is approved on its own: the approval offers no session or saved grant).
+  `debug.launch`, `debug.evaluate` and `eval.run` use the second.
+- A manifest may carry `displayName` and `toolTitles`: tool cards read `<display name> · <tool title>`, panels
+  and the extension manager use the display name, and a card that already draws its arguments in words folds the
+  raw JSON behind a **Show arguments** button (`tools.pluginToolTitle`, `tools.argumentsShow`,
+  `tools.argumentsHide`). A package's panel is capped at `pluginViews.maxShare` percent of the window, and a view
+  draws one panel. Model aliases of package tools are now the readable `<package>__<tool>`.
+- `trackEffects` in `sypi/sdk/host` lets a plugin report whether a failed invocation ran an effect. See the
+  [plugin SDK](docs/plugin-sdk.md).
+
+### MCP OAuth, and importing other tools' setup
+
+- A remote MCP server that requires OAuth gets a **Sign in** button on the MCP page: the runtime discovers the
+  authorization server, registers a client when it offers to (or uses a configured client id) and completes the PKCE
+  code flow, on a loopback redirect or, over SSH, by pasting the address the browser ended on. Tokens stay in the
+  runtime's private credential store per profile and server (`mcp.signInPollMs`, `mcp.showScopes`, `mcp.newScope`).
+- In Profiles, **Find other tools** (`o`) scans fixed paths of VS Code, Cursor, Windsurf, Claude Code and Desktop,
+  Gemini CLI, OpenCode, Codex CLI and GitHub Copilot for MCP servers, rules, instructions and skills, and creates a
+  profile from the items you check. A bare command such as `npx` or `uvx` is resolved on the `PATH` of the process
+  that opens the sheet and stored as an absolute path; a name found nowhere stays listed as blocked. Servers arrive
+  disabled. See [importing settings](docs/import-settings.md#find-other-tools). Codex `config.toml` servers are now
+  read; the file's other settings are not.
+
+### One bubble per assistant turn
+
+- An assistant turn's text, thinking and tool calls draw in one bubble under a single label
+  (`transcript.groupReplies`, default on; off restores a bubble each). Queue rows show the state as a badge beside
+  the message text. Approval and question docks fit an 80x30 terminal; `/help` lists the commands.
+- A finished tool call replaces its placeholder result instead of leaving both.
+- Startup verifies the native SyTUI binding on every start instead of trusting a cached digest; the active theme
+  alone is resolved at start and settings reload does less work.
+
 ### A plugin's refusal reads as one, and no longer blocks the session
 
 - A request hook that refuses a request (stream rules `stop`, plan mode, an advisor hold) can say why: the refused
@@ -37,8 +108,9 @@
   (`1`/`2`/`3`, `m` switches the chart), the cache hit share, a by-model-and-provider table and the top tools by
   calls and failures. Totals live in a ledger of daily figures (`stats-ledger.json` in the SyPi home) that
   is updated incrementally: opening the page reads at most `stats.readBudget` older saved requests (`r` reads
-  more) and repainting reads none. The runtime stores no clock time for a request, so a request is dated when
-  the client sees its run finish; history nobody watched is counted as undated and left off the chart.
+  more) and repainting reads none. A request is dated by the finish time the runtime now records on its usage
+  receipt (`finishedAtMs`); receipts saved before that was recorded are counted as undated and left off the chart.
+  An older ledger is migrated: its request tallies are dropped and read again under the runtime's own finish times.
   Currency, symbol, rate, decimals, token format, ranges, chart style and day boundary are settings.
 
 ### Packages declare what the host gives them

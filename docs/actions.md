@@ -33,6 +33,7 @@ Type `/` at the start of a prompt for the command list. Typing narrows it (fuzzy
 | `/theme <id>`              | `theme.set`            | Switch theme                                                                                                  |
 | `/usage`                   | `usage.open`           | Token, cost and context-window use of the session                                                             |
 | `/receipts`                | `usage.receipts.open`  | Saved requests and their receipts                                                                             |
+| `/stats`                   | `stats.open`           | Tokens, cost, models, tools and activity by day (a page with a chart and tables)                              |
 | `/instructions`            | `instructions.preview` | Preview the instructions of the next request                                                                  |
 | `/prompts`                 | `prompts.open`         | Insert one of your prompt templates                                                                           |
 | `/older`                   | `transcript.older`     | Load older saved messages                                                                                     |

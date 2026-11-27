@@ -9,7 +9,7 @@ Nothing is downloaded. Python is the system `python3` (searched on `PATH`, then 
 
 ## Consent
 
-This is not a sandbox. A cell runs with your full OS access: it can read and write your files, start programs and use the network. So every `eval.run` is an ordinary `tool.invoke` consent, and the approval shows the call's arguments, which is the language and the full code. Allow once is the default; "for the session" or a saved grant covers every later cell of that tool, whatever the code, so grant it only when you would approve any code from that model. Reset and the panel never run code.
+This is not a sandbox. A cell runs with your full OS access: it can read and write your files, start programs and use the network. So `eval.run` asks on every call (`consent.everyCall`): the approval shows the call's arguments, which is the language and the full code, and offers no "for the session" or saved grant, so no later cell runs unseen. Reset and the panel never run code.
 
 ## eval.run
 
