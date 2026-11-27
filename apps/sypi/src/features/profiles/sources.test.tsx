@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -128,6 +128,36 @@ describe("import sheet from other tools", () => {
     const m = await mountProfiles(admin, { columns: 120 });
     await openSheet(m);
     expect(m.frame()).toContain("No other tool's MCP servers");
+  });
+
+  it("shows a bare command resolved on the PATH and imports it disabled; a missing one is blocked", async () => {
+    const bin = realpathSync(mkdtempSync(join(tmpdir(), "sypi-bin-")));
+    bases.push(bin);
+    writeFileSync(join(bin, "npx"), "#!/bin/sh\n", { mode: 0o755 });
+    const { roots } = scene({
+      home: {
+        ".cursor/mcp.json": JSON.stringify({
+          mcpServers: {
+            fetch: { command: "npx", args: ["-y", "fetch-server"] },
+            lost: { command: "uvx", args: ["lost-server"] },
+          },
+        }),
+      },
+      project: {},
+    });
+    const admin = testAdmin({ roots: { ...roots, path: bin } });
+    const m = await mountProfiles(admin, { columns: 120 });
+    await openSheet(m);
+    expect(m.frame()).toContain(`+ command: npx -> ${join(bin, "npx")} -y fetch-server`);
+    await m.keys("{ArrowDown}");
+    expect(m.frame()).toContain("uvx: not found on PATH");
+    await m.keys("{ArrowUp}");
+    await m.keys(" ");
+    await m.keys("{Enter}");
+    const made = admin.transfer.imported[0];
+    expect(made?.view.servers.map((s) => [s.id, s.enabled, s.transport])).toEqual([
+      ["fetch", false, { kind: "stdio", command: join(bin, "npx"), argv: ["-y", "fetch-server"] }],
+    ]);
   });
 
   it("the marks and the preview length are settings", async () => {

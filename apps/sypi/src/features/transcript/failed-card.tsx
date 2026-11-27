@@ -31,6 +31,7 @@ export function FailedCard({
   const copy = useCopy();
   const reason = useStore(client, (s) => selectMessage(s, messageId)?.failure?.reason);
   const blocked = useStore(client, (s) => selectMessage(s, messageId)?.failure?.blocked === true);
+  const refused = useStore(client, (s) => selectMessage(s, messageId)?.failure?.refused === true);
   const limit = useStore(client, (s) => selectMessage(s, messageId)?.failure?.limit === true);
   const text = useStore(client, (s) => joinBlocks(s, messageId));
   const request = useStore(client, (s) => requestBefore(s, messageId));
@@ -42,7 +43,13 @@ export function FailedCard({
       <div className={`flex flex-row ${gap}`}>
         <span className="text-danger">{theme.icons.danger}</span>
         <span className={`${theme.typography.strong} text-danger`}>
-          {blocked ? t.blockedTitle : limit ? t.limitTitle : t.failedTitle}
+          {blocked
+            ? t.blockedTitle
+            : limit
+              ? t.limitTitle
+              : refused
+                ? t.refusedTitle
+                : t.failedTitle}
         </span>
       </div>
       {details !== "" && <p className="break-words text-ink">{details}</p>}

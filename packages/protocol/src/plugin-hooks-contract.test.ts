@@ -13,6 +13,8 @@ import {
   type PluginObserverInput,
 } from "./plugin-hooks-contract.ts";
 
+const refusal = (message: unknown) => ({ status: "refused", reason: "policy", message });
+
 const scope = {
   runtimeId: "runtime",
   historyId: "history",
@@ -216,6 +218,10 @@ it("transform projections preserve causal identity while leaving effect authoriz
   expect(isPluginHookOutput(model, { status: "refused", reason: "unsupported-content" })).toBe(
     true,
   );
+  expect(isPluginHookOutput(model, refusal("secret-like text in the reply"))).toBe(true);
+  expect(isPluginHookOutput(model, refusal(""))).toBe(false);
+  expect(isPluginHookOutput(model, refusal(7))).toBe(false);
+  expect(isPluginHookOutput(model, { ...refusal("why"), extra: true })).toBe(false);
   expect(isPluginHookOutput(model, { status: "unchanged" })).toBe(true);
 
   const tools: readonly PluginHookTool[] = [

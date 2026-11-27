@@ -38,8 +38,24 @@ export class RequestTransformRefusal extends Error {
   }
 }
 
-type Transform = (input: PluginTransformInput, signal?: AbortSignal) => Promise<unknown>;
-const transforms = new WeakMap<Admitted, Record<Phase, Transform[]>>();
+interface BoundTransform {
+  /** The package's display name: what the user is told stopped the request. */
+  readonly source: string;
+  readonly run: (input: PluginTransformInput, signal?: AbortSignal) => Promise<unknown>;
+}
+const transforms = new WeakMap<Admitted, Record<Phase, BoundTransform[]>>();
+const refusals = new WeakMap<Admitted, string>();
+const MAX_REFUSAL_REASON = 200;
+
+/**
+ * What a request hook said when it kept a request from going out, attributed to its package and
+ * taken once: the failed turn shows it instead of a wording about the session itself.
+ */
+export function takeRequestRefusal(admitted: Admitted): string | undefined {
+  const text = refusals.get(admitted);
+  refusals.delete(admitted);
+  return text;
+}
 
 /** Absence leaves every request and tool call exactly as built by the core. */
 export function bindRequestTransforms(
@@ -63,6 +79,14 @@ export function bindRequestTransforms(
     selected[descriptor.phase].push(binding);
   }
   if (Object.values(selected).every((list) => list.length === 0)) return;
+  const graph = (() => {
+    try {
+      return dispatcher.generations.current().graph;
+    } catch {
+      return undefined;
+    }
+  })();
+  const packages = graph?.packages ?? [];
   const owner = {
     identity: admitted.admission.scope.identity,
     profileId: admitted.execution.profileId,
@@ -72,9 +96,14 @@ export function bindRequestTransforms(
     admittedConfig: admitted.admission.profile as unknown as PluginHostJson,
     permissionCeiling: [],
   };
-  const invoke =
-    (binding: Binding): Transform =>
-    async (input, signal) => {
+  const invoke = (binding: Binding): BoundTransform => ({
+    source:
+      packages.find(
+        ({ review: { manifest } }) =>
+          manifest.identity.origin === binding.key.origin &&
+          manifest.identity.id === binding.key.packageId,
+      )?.review.manifest.displayName ?? binding.key.packageId,
+    run: async (input, signal) => {
       const deadline = AbortSignal.timeout(REQUEST_TRANSFORM_DEADLINE_MS);
       const outcome = await dispatcher.invokeCustomization(
         { registrationId: binding.registrationId, expectedRevision: binding.revision },
@@ -86,7 +115,8 @@ export function bindRequestTransforms(
       );
       if (outcome.status !== "completed") throw new Error("transform did not complete");
       return outcome.output;
-    };
+    },
+  });
   transforms.set(admitted, {
     "message.before_request": selected["message.before_request"].map(invoke),
     "model.before_request": selected["model.before_request"].map(invoke),
@@ -129,23 +159,41 @@ async function apply<T>(
   const list = transforms.get(admitted)?.[phase] ?? [];
   let current = initial;
   for (const transform of list) {
+    // A hook that did not answer cleanly still keeps the request back; the user is told which one.
+    const failed = () => {
+      if (phase !== "tool.before_effect")
+        refusals.set(
+          admitted,
+          `Stopped by ${transform.source}: its hook failed, so nothing was sent.`,
+        );
+      return new RequestTransformRefusal(phase, "failed");
+    };
     // A stopped turn starts no further hooks; the dispatcher cancels the one in flight.
     if (signal?.aborted) throw new RequestTransformRefusal(phase, "failed");
     const request = input(scopeOf(admitted, operationId), current);
     // Values outside the hook contract (for example oversized text) are never delivered.
-    if (!isPluginHookInput(request)) throw new RequestTransformRefusal(phase, "failed");
+    if (!isPluginHookInput(request)) throw failed();
     let output: unknown;
     try {
-      output = capturePluginHookOutput(request, await transform(request, signal));
+      output = capturePluginHookOutput(request, await transform.run(request, signal));
     } catch {
-      throw new RequestTransformRefusal(phase, "failed");
+      throw signal?.aborted ? new RequestTransformRefusal(phase, "failed") : failed();
     }
-    if (!output || typeof output !== "object" || !("status" in output))
-      throw new RequestTransformRefusal(phase, "failed");
+    if (!output || typeof output !== "object" || !("status" in output)) throw failed();
     if (output.status === "unchanged") continue;
-    if (output.status === "refused") throw new RequestTransformRefusal(phase, "refused");
-    if (output.status !== "replaced" || !("value" in output))
-      throw new RequestTransformRefusal(phase, "failed");
+    if (output.status === "refused") {
+      if (phase !== "tool.before_effect") {
+        const said =
+          "message" in output && typeof output.message === "string" ? output.message : "";
+        const reason = said.replace(/\s+/gu, " ").trim().slice(0, MAX_REFUSAL_REASON);
+        refusals.set(
+          admitted,
+          `Stopped by ${transform.source}: ${reason === "" ? "it refused this request." : reason}`,
+        );
+      }
+      throw new RequestTransformRefusal(phase, "refused");
+    }
+    if (output.status !== "replaced" || !("value" in output)) throw failed();
     current = read(output.value as Record<string, unknown>);
   }
   return current;

@@ -57,6 +57,13 @@ export async function streamRules({ run, out, model, log }) {
     rows.some((entry) => entry.kind === "assistant" && entry.status === "failed") &&
       !rows.some((entry) => /must never be requested/u.test(entry.content ?? "")),
   );
+  const failed = rows.findLast((entry) => entry.kind === "assistant" && entry.status === "failed");
+  check(
+    "the failed turn names the package and its reason, not a blocked session",
+    failed?.title !== "session cannot continue" &&
+      /^Stopped by Stream rules: .*secret/u.test(failed?.content ?? "") &&
+      !(failed?.content ?? "").includes("sk-abcdefgh"),
+  );
   await pluginCommand(client, "rules", "");
   await until("the stop to be shown", async () =>
     (await panel(client)).includes("stopped this turn"),

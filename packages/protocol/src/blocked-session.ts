@@ -3,3 +3,6 @@ export const BLOCKED_SESSION_TITLE = "session cannot continue";
 
 /** Title of the transcript entry for a turn that stopped at its model-request limit; Continue resumes it. */
 export const TURN_LIMIT_TITLE = "turn limit reached";
+
+/** Title of the transcript entry for a turn a plugin refused to send; the session can go on. */
+export const REQUEST_REFUSED_TITLE = "request refused";

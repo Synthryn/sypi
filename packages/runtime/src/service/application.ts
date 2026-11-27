@@ -19,7 +19,7 @@ import {
   type SessionCatalogQuery,
   type SessionMetadataValues,
 } from "../../../protocol/src/session-catalog.ts";
-import { bindRequestTransforms } from "../plugins/request-transforms.ts";
+import { bindRequestTransforms, takeRequestRefusal } from "../plugins/request-transforms.ts";
 import { bindResultProjection } from "../plugins/result-projection.ts";
 import { withModelControls, providerFamily } from "../providers/_shared/model-controls.ts";
 import { validateModelControls, type ModelControls } from "../../../protocol/src/model-controls.ts";
@@ -259,7 +259,11 @@ import {
   type ConversationScope,
   type JournalDiscoveryBatch,
 } from "../storage/journal.ts";
-import { BLOCKED_SESSION_TITLE, TURN_LIMIT_TITLE } from "../../../protocol/src/blocked-session.ts";
+import {
+  BLOCKED_SESSION_TITLE,
+  REQUEST_REFUSED_TITLE,
+  TURN_LIMIT_TITLE,
+} from "../../../protocol/src/blocked-session.ts";
 import {
   openSessionViewStore,
   type SavedSessionView,
@@ -1507,6 +1511,8 @@ const FAILURE_MESSAGES: Readonly<Record<string, string>> = {
     "This session can't continue: its earlier messages could not be rebuilt into a request for the selected provider or account, so nothing was sent. Check the provider/account, or start a new session to carry on.",
   "provider-unreachable":
     "Could not connect to the provider (connection refused or network error). Nothing was sent. Check that the provider is running and its base URL, then retry.",
+  "request-refused":
+    "A plugin stopped this request, so nothing was sent. You can send the next message.",
 };
 
 /** What a run that did not complete says for itself, in place of its raw status name. */
@@ -1568,9 +1574,11 @@ function visibleTranscriptEntries(
           ? "assistant"
           : view.failure === "context-unavailable"
             ? BLOCKED_SESSION_TITLE
-            : view.status === "continuation-required"
-              ? TURN_LIMIT_TITLE
-              : "saved run status",
+            : view.failure === "request-refused"
+              ? REQUEST_REFUSED_TITLE
+              : view.status === "continuation-required"
+                ? TURN_LIMIT_TITLE
+                : "saved run status",
       content:
         view.status === "stopped" && !view.text
           ? "Stopped before any reply"
@@ -1581,13 +1589,14 @@ function visibleTranscriptEntries(
                 MAX_HISTORY_TEXT,
               ) ??
               withReason(
-                (view.failure === undefined ? undefined : FAILURE_MESSAGES[view.failure]) ??
+                (view.failure === "request-refused" ? view.detail : undefined) ??
+                  (view.failure === undefined ? undefined : FAILURE_MESSAGES[view.failure]) ??
                   (view.effectStatus === "outcome-unknown"
                     ? "Operation outcome unknown. No automatic replay was attempted."
                     : view.status === "provider-failed"
                       ? "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying."
                       : (STATUS_MESSAGES[view.status] ?? view.status)),
-                view.detail,
+                view.failure === "request-refused" ? undefined : view.detail,
               )),
     },
   }));
@@ -5443,6 +5452,15 @@ export async function startPrivateRuntimeApplication(
       });
     }
     const result = outcome;
+    const refusal = takeRequestRefusal(admitted);
+    if (
+      refusal !== undefined &&
+      (result?.status === "context-unavailable" || result?.status === "provider-failed")
+    ) {
+      // A hook kept the request back: say who and why (redacted, within the saved-detail bound).
+      observed.rejection = "request-refused";
+      observed.detail = redactor.text("transcript", refusal).slice(0, 400);
+    }
     const stopped = result?.status === "stopped";
     const interrupted = stopped || activeTurn.controller.signal.aborted;
     const status = stopped

@@ -267,6 +267,8 @@ export type PluginTransformOutput =
   | {
       readonly status: "refused";
       readonly reason: "invalid-input" | "unsupported-content" | "policy";
+      /** Why, in the plugin's words; the runtime bounds, redacts and attributes it before showing it. */
+      readonly message?: string;
     }
   | {
       readonly status: "replaced";
@@ -638,7 +640,8 @@ function output(original: PluginHookInput, value: unknown): boolean {
   if (value["status"] === "unchanged") return keys(value, ["status"]);
   if (value["status"] === "refused")
     return (
-      keys(value, ["status", "reason"]) &&
+      (keys(value, ["status", "reason"]) ||
+        (keys(value, ["status", "reason", "message"]) && text(value["message"], true))) &&
       (value["reason"] === "invalid-input" ||
         value["reason"] === "unsupported-content" ||
         value["reason"] === "policy")

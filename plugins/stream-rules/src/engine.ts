@@ -12,7 +12,7 @@ import {
 
 export type Outcome =
   | { readonly status: "unchanged" }
-  | { readonly status: "refused"; readonly reason: "policy" }
+  | { readonly status: "refused"; readonly reason: "policy"; readonly message?: string }
   | { readonly status: "replaced"; readonly value: { readonly instructions: readonly string[] } };
 
 const UNCHANGED: Outcome = { status: "unchanged" };
@@ -53,6 +53,12 @@ export interface Deps {
   readonly workspace: string | undefined;
 }
 
+/** A stop: `why` is for the panel, `shown` is the rule's own words for the card on the failed turn. */
+interface Why {
+  readonly why: string;
+  readonly shown: string;
+}
+
 /** What one session remembers while the process lives. */
 interface Live {
   /** User messages in the latest request: a hold lifts once the user has said something since. */
@@ -62,9 +68,9 @@ interface Live {
   pending: string[];
   readonly held: Map<string, number>;
   /** Why the next request must not go out, set by a stopping tool rule. */
-  stopNext: string | undefined;
+  stopNext: Why | undefined;
   /** Requests already stopped, with why: a repeat of the same request stays stopped. */
-  readonly stopped: Map<string, string>;
+  readonly stopped: Map<string, Why>;
   /** What each request was given, so a repeated run of its hook gives the same. */
   readonly delivered: Map<string, string[]>;
   readonly state: SessionState;
@@ -136,10 +142,10 @@ export class Engine {
     }
   }
 
-  private refuse(live: Live, operationId: string, why: string): Outcome {
-    live.stopped.set(operationId, why);
-    live.state.stopped = why;
-    return REFUSED;
+  private refuse(live: Live, operationId: string, stop: Why): Outcome {
+    live.stopped.set(operationId, stop);
+    live.state.stopped = stop.why;
+    return { status: "refused", reason: "policy", message: [...stop.shown].slice(0, 400).join("") };
   }
 
   private messages(
@@ -165,7 +171,8 @@ export class Engine {
         if (rule.watch !== "text" || !regex?.test(message.text)) continue;
         const text = rule.message ?? `A reply matched rule "${rule.id}".`;
         hits.push({ rule: rule.id, action: rule.action, what: "assistant reply" });
-        if (rule.action === "stop") stop ??= `Rule "${rule.id}" stopped this turn: ${text}`;
+        if (rule.action === "stop")
+          stop ??= { why: `Rule "${rule.id}" stopped this turn: ${text}`, shown: text };
         else live.pending.push(`Rule "${rule.id}": ${text}`);
       }
     }
@@ -189,7 +196,10 @@ export class Engine {
       if (rule.action === "remind") {
         if (first) live.pending.push(`Rule "${rule.id}": ${text}`);
       } else if (rule.action === "stop") {
-        live.stopNext = `Rule "${rule.id}" stopped this turn at ${call.what}: ${text}`;
+        live.stopNext = {
+          why: `Rule "${rule.id}" stopped this turn at ${call.what}: ${text}`,
+          shown: `${rule.id} stopped the turn at ${call.what}: ${text}`,
+        };
         refused = true;
       } else {
         const key = `${rule.id}\0${call.label}`;

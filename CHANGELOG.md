@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### A plugin's refusal reads as one, and no longer blocks the session
+
+- A request hook that refuses a request (stream rules `stop`, plan mode, an advisor hold) can say why: the refused
+  output takes an optional `message`. The failed turn's card reads `Stopped by <package display name>: <message>`
+  (bounded to 200 characters, redacted) under a `Request stopped` title (`transcript.refusedTitle`) instead of
+  "This session can't continue"; a hook that crashed is named the same way. The refusal is saved as the turn's
+  `request-refused` failure, which keeps Retry and does not offer a new session: the next message goes on.
+
 ### The transcript keeps what the model said between tool calls
 
 - Text the model writes before a tool call is saved with the turn and shown where it was written: text, tool, text,

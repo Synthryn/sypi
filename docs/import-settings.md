@@ -37,7 +37,7 @@ Resource directories are reported without recursively scanning their contents.
 Resource directories report only the documented settings files inside them, not the whole
 agent directory (which also contains credentials and sessions).
 The `.opencode` resource directory is unsupported as a settings document.
-Codex `config.toml` is listed here as unsupported settings; its MCP servers are read by **Find other tools** below.
+Codex `config.toml` settings other than its MCP servers are not imported; its MCP servers are read by **Find other tools** below.
 Old SyPi discovery requires an owner-pinned legacy revision and location/format
 inventory; none is available, so no legacy paths or translations are invented.
 
@@ -50,8 +50,14 @@ checkbox per item and a preview of the lines a copy would add; the highlighted
 item's unsupported fields and credential names are shown under it. Nothing is
 checked at first. Space checks an item, Enter creates a new profile from the
 checked ones, Esc imports nothing. Items that cannot be imported (a secret-like
-text, a private path, bad skill metadata, a command that is not absolute, a
+text, a private path, bad skill metadata, a command that cannot be found, a
 linked path) stay listed with the reason and cannot be checked.
+
+A server whose command is a bare name (`npx`, `uvx`, `node`, `python`) is looked up on
+the PATH of the process that opens the sheet. The preview shows the lookup
+(`npx -> /opt/homebrew/bin/npx`) and the server is stored with the resolved absolute
+path, disabled. A name found nowhere on that PATH stays listed as blocked; a relative
+path such as `./run.sh` is never resolved.
 
 Importing never runs anything: MCP servers arrive disabled, instructions and skill
 text become independent text copies, credentials are named and never carried, and
@@ -77,7 +83,7 @@ JSON, JSONC comments/trailing commas and YAML mappings are inert data. Reads are
 capped at 1 MiB per file. YAML rejects collection-valued mapping keys, aliases,
 custom tags, more than one document and nesting beyond 32 levels; parser warnings
 never echo source values. Symbolic source files and linked standard-path parent
-directories are not followed. Selected candidates are checked again when opened
+directories are not followed. Selected files are checked again when opened
 for preview, including root containment and the opened file's identity. These
 checks are path-based: a process running as the same user that swaps directories
 during the preview could still point it at another file that user can already

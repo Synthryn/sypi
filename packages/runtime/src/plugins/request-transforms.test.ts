@@ -5,6 +5,7 @@ import type { PluginCommandDispatcher } from "./dispatch.ts";
 import {
   bindRequestTransforms,
   RequestTransformRefusal,
+  takeRequestRefusal,
   transformRequestInstructions,
   transformRequestMessages,
 } from "./request-transforms.ts";
@@ -13,7 +14,10 @@ import { MAX_HOOK_ARGUMENT_CHARS } from "../../../protocol/src/plugin-hooks-cont
 type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
 type Handler = (input: Record<string, unknown>) => unknown;
 
-function fixture(hooks: readonly { id: string; phase: string; handle: Handler }[], role?: object) {
+function fixture(
+  hooks: readonly { id: string; phase: string; handle: Handler; displayName?: string }[],
+  role?: object,
+) {
   const reads: unknown[] = [];
   const invoked: string[] = [];
   const admitted = {
@@ -30,7 +34,11 @@ function fixture(hooks: readonly { id: string; phase: string; handle: Handler }[
         : {},
     },
     customization: {
-      bindings: hooks.map(({ id }) => ({ registrationId: id, revision: `${id}-r` })),
+      bindings: hooks.map(({ id }) => ({
+        registrationId: id,
+        revision: `${id}-r`,
+        key: { origin: "origin", packageId: id },
+      })),
     },
     tools: {
       read: async (input: unknown) => {
@@ -40,6 +48,20 @@ function fixture(hooks: readonly { id: string; phase: string; handle: Handler }[
     },
   } as unknown as Admitted;
   const dispatcher = {
+    generations: {
+      current: () => ({
+        graph: {
+          packages: hooks.map(({ id, displayName }) => ({
+            review: {
+              manifest: {
+                identity: { origin: "origin", id },
+                ...(displayName === undefined ? {} : { displayName }),
+              },
+            },
+          })),
+        },
+      }),
+    },
     customizationDescriptor: (_run: string, reference: { registrationId: string }) => {
       const hook = hooks.find(({ id }) => id === reference.registrationId);
       return hook && { kind: "transforming-hook", phase: hook.phase };
@@ -287,4 +309,79 @@ it("arguments too large for a hook are withheld, and a hook can refuse an MCP ca
     status: "completed",
     toolResults: [{ callId: "call", result: { status: "denied", reason: "policy" } }],
   });
+});
+
+const refuse = (message?: string) => () => ({
+  status: "refused",
+  reason: "policy",
+  ...(message === undefined ? {} : { message }),
+});
+
+it("a refused request keeps the hook's own words, attributed to the package's display name", async () => {
+  const stopping = fixture([
+    {
+      id: "stream-rules",
+      displayName: "Stream rules",
+      phase: "model.before_request",
+      handle: refuse("secret-like text in the reply"),
+    },
+  ]);
+  await expect(transformRequestInstructions(stopping.admitted, "r", ["base"])).rejects.toEqual(
+    new RequestTransformRefusal("model.before_request", "refused"),
+  );
+  expect(takeRequestRefusal(stopping.admitted)).toBe(
+    "Stopped by Stream rules: secret-like text in the reply",
+  );
+  // Said once: the next turn of the same admission starts clean.
+  expect(takeRequestRefusal(stopping.admitted)).toBeUndefined();
+});
+
+it("a refusal without words names the package id, and long or multi-line words are bounded", async () => {
+  const silent = fixture([{ id: "quiet-pkg", phase: "model.before_request", handle: refuse() }]);
+  await expect(transformRequestInstructions(silent.admitted, "r", ["b"])).rejects.toBeDefined();
+  expect(takeRequestRefusal(silent.admitted)).toBe(
+    "Stopped by quiet-pkg: it refused this request.",
+  );
+  const wordy = fixture([
+    {
+      id: "wordy",
+      phase: "message.before_request",
+      handle: refuse(`one\n\ntwo ${"x".repeat(500)}`),
+    },
+  ]);
+  await expect(
+    transformRequestMessages(wordy.admitted, "r", [{ id: "1", role: "user", text: "hi" }]),
+  ).rejects.toBeDefined();
+  const said = takeRequestRefusal(wordy.admitted) ?? "";
+  expect(said.startsWith("Stopped by wordy: one two xxx")).toBe(true);
+  expect(said).not.toContain("\n");
+  expect(said.length).toBe("Stopped by wordy: ".length + 200);
+});
+
+it("a hook that crashes is named too, while a stopped turn and a refused tool call say nothing", async () => {
+  const crashing = fixture([
+    {
+      id: "broken",
+      displayName: "Broken hook",
+      phase: "model.before_request",
+      handle: () => {
+        throw new Error("plugin crashed");
+      },
+    },
+  ]);
+  await expect(transformRequestInstructions(crashing.admitted, "r", ["b"])).rejects.toBeDefined();
+  expect(takeRequestRefusal(crashing.admitted)).toBe(
+    "Stopped by Broken hook: its hook failed, so nothing was sent.",
+  );
+  const tagging = fixture([{ id: "a", phase: "model.before_request", handle: append("A") }]);
+  const stopped = new AbortController();
+  stopped.abort();
+  await expect(
+    transformRequestInstructions(tagging.admitted, "r", ["b"], stopped.signal),
+  ).rejects.toBeDefined();
+  expect(takeRequestRefusal(tagging.admitted)).toBeUndefined();
+  const call = { kind: "read" as const, callId: "call", path: "a.txt" };
+  const tool = fixture([{ id: "t", phase: "tool.before_effect", handle: refuse("no") }]);
+  await executeFileToolBatch(tool.admitted, [call]);
+  expect(takeRequestRefusal(tool.admitted)).toBeUndefined();
 });

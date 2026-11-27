@@ -22,6 +22,7 @@ export interface MessageEntity {
   readonly failure?: {
     readonly reason?: string;
     readonly blocked?: true;
+    readonly refused?: true;
     readonly limit?: true;
   };
 }

@@ -22,7 +22,7 @@ fired in this session.
   ask, not an approval dialog: the host's own permission checks and approvals still apply to what runs.
 - `stop`: for a reply, the request that would carry it onward is refused, so the turn ends and nothing
   further goes to the model. For a tool rule the call is refused and the turn ends at the next request. The
-  run shows only that a plugin refused; `/rules` shows the rule and its `message` as "Last stop".
+  failed turn's card reads "Stopped by Stream rules: <the rule's message>"; `/rules` shows the rule as "Last stop".
 
 ## Settings
 

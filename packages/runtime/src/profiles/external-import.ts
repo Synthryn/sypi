@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
-import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { extname, isAbsolute, join, relative, sep } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { isAlias, isCollection, isPair, parseAllDocuments, visit as visitYaml } from "yaml";
 import { parseMcpServerSetting, type McpServerSetting } from "../mcp/settings.ts";
@@ -293,34 +293,6 @@ export async function readSource(path: string, source?: ImportSource): Promise<s
   }
 }
 
-export interface ImportCandidate extends ImportSource {
-  readonly product: string;
-  readonly path: string;
-  readonly shape: string;
-  readonly version: string;
-  readonly status: "ready" | "unknown" | "malformed" | "unsupported";
-}
-
-const importLocations = [
-  ["Claude Code", "home", ".claude/settings.json"],
-  ["Claude Code", "project", ".claude/settings.json"],
-  ["Claude Code", "project", ".claude/settings.local.json"],
-  ["Claude Code", "home", ".claude.json"],
-  ["Codex", "home", ".codex/config.toml"],
-  ["Codex", "project", ".codex/config.toml"],
-  ["Pi", "home", ".pi/agent/settings.json"],
-  ["Pi", "project", ".pi/settings.json"],
-  ["Oh-My-Pi", "home", ".omp/agent/config.yml"],
-  ["Oh-My-Pi", "home", ".omp/agent/config.yaml"],
-  ["Oh-My-Pi", "home", ".omp/agent/settings.json"],
-  ["Oh-My-Pi", "project", ".omp/config.yml"],
-  ["Oh-My-Pi", "project", ".omp/settings.json"],
-  ["OpenCode", "home", ".config/opencode/opencode.json"],
-  ["OpenCode", "project", "opencode.json"],
-  ["OpenCode", "project", "opencode.jsonc"],
-  ["OpenCode", "project", ".opencode"],
-] as const;
-
 export function parseSettings(source: string, extension: string): Record<string, unknown> {
   if (extension === ".toml") {
     try {
@@ -407,107 +379,8 @@ function stripJsonComments(source: string): string {
   return result;
 }
 
-/** Only fixed paths beneath caller-selected roots; never enumerate or load executable resources. */
-export async function discoverImportCandidates(roots: {
-  home: string;
-  project: string;
-}): Promise<readonly ImportCandidate[]> {
-  const candidates: ImportCandidate[] = [];
-  const seen = new Set<string>();
-  for (const [product, scope, location] of importLocations) {
-    const path = join(roots[scope], location);
-    const source = { root: resolve(roots[scope]), relativePath: location };
-    if (seen.has(path)) continue;
-    seen.add(path);
-    // Reject linked parent directories as well as linked leaves; do not traverse resource trees.
-    let current = roots[scope];
-    try {
-      for (const part of location.split("/")) {
-        if ((await lstat(current)).isSymbolicLink()) throw new Error("linked parent");
-        current = join(current, part);
-      }
-      await lstat(path);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
-      candidates.push({
-        product,
-        path,
-        ...source,
-        shape: "unreadable or linked path",
-        version: "unknown",
-        status: "unsupported",
-      });
-      continue;
-    }
-    const extension = extname(path).toLowerCase();
-    let shape = extension.slice(1) || "resource directory";
-    let version = "unversioned; shape only";
-    let status: ImportCandidate["status"] = "ready";
-    try {
-      if (extension === ".toml" || !extension) {
-        status = "unsupported";
-        shape =
-          extension === ".toml" ? "TOML; parser unavailable" : "resource directory; not scanned";
-      } else {
-        const root = parseSettings(await readSource(path, source), extension);
-        collectSecrets(root);
-        shape += " settings object";
-        const keys = Object.keys(root);
-        if (
-          keys.length &&
-          !keys.some((key) =>
-            [
-              "model",
-              "defaultModel",
-              "defaultProvider",
-              "modelRoles",
-              "theme",
-              "permissions",
-              "permission",
-              "hooks",
-              "mcpServers",
-              "mcp",
-              "provider",
-              "projects",
-              "$schema",
-              "enabledModels",
-              "compaction",
-            ].includes(key),
-          )
-        ) {
-          shape = "unknown settings object";
-          status = "unknown";
-        }
-        if (Object.hasOwn(root, "version") || Object.hasOwn(root, "formatVersion")) {
-          version = "unknown explicit version";
-          status = "unknown";
-        }
-      }
-    } catch {
-      status = "malformed";
-      shape = "unreadable, unsafe or malformed settings";
-      version = "unknown";
-    }
-    candidates.push({ product, path, ...source, shape, version, status });
-  }
-  return candidates;
-}
-
-export async function previewImportCandidate(
-  candidate: ImportCandidate,
-): Promise<ExternalImportPreview> {
-  if (candidate.status !== "ready")
-    throw new TypeError(
-      `${candidate.shape} · ${candidate.version}. No settings translated. Source unchanged.`,
-    );
-  return previewExternalImport(join(candidate.root, candidate.relativePath), candidate);
-}
-
 /** Reads selected offline formats only; no commands, configuration writes or source edits. */
-export async function previewExternalImport(
-  path: string,
-  discovered?: ImportSource,
-): Promise<ExternalImportPreview> {
+export async function previewExternalImport(path: string): Promise<ExternalImportPreview> {
   const mapped: string[] = [],
     unsupported: string[] = [],
     secretReferences: string[] = [];
@@ -531,7 +404,6 @@ export async function previewExternalImport(
       "source: choose a readable instruction file, MCP JSON file or skills directory.",
     );
   }
-  if (discovered && !info.isFile()) throw new TypeError("source: choose a regular settings file.");
   if (info.isDirectory() && !info.isSymbolicLink()) {
     const entries = await readdir(path, { withFileTypes: true });
     if (entries.length > 256)
@@ -557,10 +429,8 @@ export async function previewExternalImport(
       );
     }
   } else if ([".json", ".jsonc", ".yml", ".yaml", ".toml"].includes(extname(path).toLowerCase())) {
-    const source = await readSource(path, discovered);
+    const source = await readSource(path);
     const root = parseSettings(source, extname(path).toLowerCase());
-    if (discovered && (Object.hasOwn(root, "version") || Object.hasOwn(root, "formatVersion")))
-      throw new TypeError("source: unknown explicit version; no settings translated.");
     translateSettings(root, mapped, unsupported, secretReferences, servers);
   } else {
     instructions(await readSource(path), "instruction file");

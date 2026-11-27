@@ -9,6 +9,30 @@ let cached: { readonly key: string; readonly redactor: Redactor } | undefined;
  * the user's settings; the text a tool receives is never passed through here.
  */
 export function maskForDisplay(text: string, config: SypiConfig): string {
+  return redactorFor(config).text("display", text);
+}
+
+/**
+ * A tool result with secrets masked. JSON is masked value by value and written back as JSON, so a
+ * quote beside a masked value cannot break it; anything else is masked as text.
+ */
+export function maskResultForDisplay(output: string, config: SypiConfig): string {
+  const trimmed = output.trim();
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      const value: unknown = JSON.parse(trimmed);
+      if (typeof value === "object" && value !== null) {
+        const masked = redactorFor(config).data("display", value);
+        return JSON.stringify(masked, null, trimmed.includes("\n") ? 2 : undefined);
+      }
+    } catch {
+      // Not JSON after all: masked as text below.
+    }
+  }
+  return maskForDisplay(output, config);
+}
+
+function redactorFor(config: SypiConfig): Redactor {
   const { redaction, approvals } = config;
   const key = JSON.stringify([approvals.redactMask, redaction.display, redaction.patterns]);
   if (cached?.key !== key) {
@@ -21,5 +45,5 @@ export function maskForDisplay(text: string, config: SypiConfig): string {
       }),
     };
   }
-  return cached.redactor.text("display", text);
+  return cached.redactor;
 }

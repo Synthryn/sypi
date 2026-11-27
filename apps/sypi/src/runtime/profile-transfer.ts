@@ -25,6 +25,8 @@ export type { ExternalItem, ExternalSource, PortableCoreProfile, ProfileTransfer
 export interface ScanRoots {
   readonly home: string;
   readonly project: string;
+  /** The PATH bare MCP commands (`npx`) are resolved on; the client's own when absent. */
+  readonly path?: string;
 }
 const defaultRoots = (): ScanRoots => ({ home: homedir(), project: process.cwd() });
 

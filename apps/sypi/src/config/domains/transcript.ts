@@ -167,6 +167,12 @@ export const transcriptBlockedTitle = failedText(
   "Blocked session title",
   "Title of the card shown when a session cannot rebuild its earlier messages into a request.",
 );
+export const transcriptRefusedTitle = failedText(
+  "refusedTitle",
+  "Request stopped",
+  "Request stopped title",
+  "Title of the card shown when a plugin refused to let a request go to the model; the next message can still be sent.",
+);
 export const transcriptNewSessionLabel = failedText(
   "newSessionLabel",
   "Start new session",

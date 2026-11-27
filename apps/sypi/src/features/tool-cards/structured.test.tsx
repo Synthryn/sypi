@@ -280,4 +280,15 @@ describe("a package's JSON result", () => {
     expect(frame).not.toContain("truncated");
     expect(frame).not.toContain("false");
   });
+
+  it("masks a secret in a JSON value and still draws the structured card", async () => {
+    const m = await mount(
+      [call({ status: "ok", snippet: 'const password = "hunter2value";' }, "ping")],
+      open,
+    );
+    const frame = m.view.frame();
+    expect(frame).toContain("snippet");
+    expect(frame).not.toContain('"status"');
+    expect(frame).not.toContain("hunter2value");
+  });
 });

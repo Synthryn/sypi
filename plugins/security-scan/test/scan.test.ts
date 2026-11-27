@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { configuration, DEFAULTS, ignorer, type Configuration } from "../src/config.ts";
 import { card, run, type Input } from "../src/report.ts";
-import { redactStructured } from "../../../packages/runtime/src/redaction/structured.ts";
 import { searchOf } from "../../../apps/sypi/src/features/tool-cards/structured-model.ts";
 import { ADVISORIES, ghToken, makeWorkspace } from "./fixture.ts";
 
@@ -173,18 +172,6 @@ describe("settings and the card", () => {
     expect(search?.hits[0]?.captures.map(([key]) => key)).toEqual(["severity", "rule", "fix"]);
     expect(search?.hits[0]?.captures[0]?.[1]).toBe("critical");
     expect(search?.pattern).toMatch(/critical/u);
-  });
-
-  it("stays valid JSON after the client masks secret-named assignments in it", () => {
-    const { report } = scan(
-      {},
-      {},
-      { "odd.ts": 'eval(x); const secret = fn("a"); const token = "ghp";\n' },
-    );
-    const drawn = redactStructured(JSON.stringify(card(report))).value;
-    const parsed = JSON.parse(drawn) as { matches: { path: string; text: string }[] };
-    expect(parsed.matches.filter((m) => m.path === "odd.ts")).toHaveLength(1);
-    expect(parsed.matches.find((m) => m.path === "src/server.ts")?.text).toContain("[redacted]");
   });
 
   it("keeps a huge result inside the host frame", () => {

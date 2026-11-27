@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   BLOCKED_SESSION_TITLE,
+  REQUEST_REFUSED_TITLE,
   TURN_LIMIT_TITLE,
 } from "../../../../../packages/protocol/src/blocked-session.ts";
 import { createRuntimeAdapter, type RuntimeEntry } from "../../runtime/adapter.ts";
@@ -168,6 +169,29 @@ describe("a failed turn", () => {
     expect(frame).not.toContain("Retry");
     await m.view.user.press(m.view.getByRole("button", { name: "Start new session" }));
     expect(sent).toEqual(["<new>"]);
+  });
+
+  it("a request a plugin stopped says who and why, and does not call the session blocked", async () => {
+    const m = await failedTurn({
+      title: REQUEST_REFUSED_TITLE,
+      content: "Stopped by Stream rules: secret-like text in the reply",
+    });
+    const frame = m.view.frame().replace(/\s+/gu, " ");
+    expect(frame).toContain("Request stopped");
+    expect(frame).toContain("Stopped by Stream rules: secret-like text in the reply");
+    expect(frame).not.toContain("can't continue");
+    expect(frame).not.toContain("Start new session");
+    expect(frame).toContain("Retry");
+    await m.view.user.press(m.view.getByRole("button", { name: "Retry" }));
+    expect(sent).toEqual(["build the thing"]);
+  });
+
+  it("words the plugin-stopped title from the settings", async () => {
+    const m = await failedTurn(
+      { title: REQUEST_REFUSED_TITLE, content: "Stopped by Stream rules: nope" },
+      { transcript: { refusedTitle: "Held back" } },
+    );
+    expect(m.view.frame()).toContain("Held back");
   });
 
   it("a session that cannot continue also offers to fork from its last good message", async () => {

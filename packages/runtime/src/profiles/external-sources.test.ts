@@ -177,14 +177,58 @@ describe("external MCP sources", () => {
         },
       }),
     });
-    const found = await scanExternalSources(place);
+    const found = await scanExternalSources({ ...place, path: "" });
     const withenv = item(found, "Cursor", "withenv");
     expect(withenv.blocked).toBeUndefined();
     expect(withenv.server?.enabled).toBe(false);
     expect(withenv.secretReferences.join("\n")).toContain("API_KEY");
     expect(JSON.stringify(found)).not.toContain("synthetic-private");
     expect(item(found, "Cursor", "query").blocked).toBeDefined();
-    expect(item(found, "Cursor", "npx").blocked).toContain("absolute command");
+    expect(item(found, "Cursor", "npx").blocked).toContain("not found on PATH");
+  });
+
+  it("resolves a bare command on the client's PATH and imports it disabled", async () => {
+    const bin = await mkdtemp(join(realpathSync(tmpdir()), "sypi-bin-"));
+    roots.push(bin);
+    const tool = join(bin, "real-npx");
+    await writeFile(tool, "#!/bin/sh\n", { mode: 0o755 });
+    await symlink(tool, join(bin, "npx"));
+    await writeFile(join(bin, "plain"), "x", { mode: 0o644 });
+    const place = await fixture({
+      ".cursor/mcp.json": json({
+        mcpServers: {
+          viaPath: { command: "npx", args: ["-y", "pkg"] },
+          notExecutable: { command: "plain" },
+          missing: { command: "uvx" },
+          relative: { command: "./run.sh" },
+        },
+      }),
+    });
+    const found = await scanExternalSources({ ...place, path: `relative/dir:${bin}` });
+    const server = item(found, "Cursor", "viaPath");
+    expect(server.blocked).toBeUndefined();
+    expect(server.server?.enabled).toBe(false);
+    expect(server.server?.transport).toMatchObject({ command: tool, argv: ["-y", "pkg"] });
+    expect(server.preview).toBe(`command: npx -> ${join(bin, "npx")} (${tool}) -y pkg`);
+    expect(server.mapped.join("\n")).toContain(`npx -> ${join(bin, "npx")}`);
+    expect(item(found, "Cursor", "notExecutable").blocked).toContain("not found on PATH");
+    expect(item(found, "Cursor", "missing").blocked).toContain("not found on PATH");
+    expect(item(found, "Cursor", "relative").blocked).toContain("absolute command");
+    const without = await scanExternalSources({ ...place, path: "" });
+    expect(item(without, "Cursor", "viaPath").blocked).toContain("not found on PATH");
+  });
+
+  it("resolves an OpenCode command array's first element", async () => {
+    const bin = await mkdtemp(join(realpathSync(tmpdir()), "sypi-bin-"));
+    roots.push(bin);
+    await writeFile(join(bin, "uvx"), "#!/bin/sh\n", { mode: 0o755 });
+    const place = await fixture(
+      {},
+      { "opencode.json": json({ mcp: { a: { command: ["uvx", "tool"] } } }) },
+    );
+    const server = item(await scanExternalSources({ ...place, path: bin }), "OpenCode", "a");
+    expect(server.blocked).toBeUndefined();
+    expect(server.server?.transport).toMatchObject({ command: join(bin, "uvx"), argv: ["tool"] });
   });
 
   it("lists a malformed file as blocked instead of hiding it", async () => {

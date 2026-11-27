@@ -27,15 +27,13 @@
     "product": "Codex",
     "scope": "home",
     "path": ".codex/config.toml",
-    "source": "model = \"example/small\"\n",
-    "unsupported": true
+    "source": "model = \"example/small\"\n"
   },
   {
     "product": "Codex",
     "scope": "project",
     "path": ".codex/config.toml",
-    "source": "approval_policy = \"on-request\"\n",
-    "unsupported": true
+    "source": "approval_policy = \"on-request\"\n"
   },
   {
     "product": "Pi",

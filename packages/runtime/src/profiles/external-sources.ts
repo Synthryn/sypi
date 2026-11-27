@@ -1,5 +1,6 @@
-import { lstat, readdir } from "node:fs/promises";
-import { basename, extname, join, resolve } from "node:path";
+import { constants } from "node:fs";
+import { access, lstat, readdir, realpath, stat } from "node:fs/promises";
+import { basename, delimiter, extname, isAbsolute, join, resolve } from "node:path";
 import type { McpServerSetting } from "../mcp/settings.ts";
 import { redactStructured } from "../redaction/structured.ts";
 import { parseSkillInstructions } from "../skills/discovery.ts";
@@ -234,26 +235,58 @@ function normalize(raw: unknown, dialect: Dialect): unknown {
   return config;
 }
 
-function serverSummary(server: McpServerSetting): string {
+function serverSummary(server: McpServerSetting, resolved?: string): string {
   const transport = server.transport;
-  return transport.kind === "stdio"
-    ? `command: ${[transport.command, ...transport.argv].join(" ")}`
-    : `url: ${transport.url}`;
+  if (transport.kind !== "stdio") return `url: ${transport.url}`;
+  return `command: ${[resolved ?? transport.command, ...transport.argv].join(" ")}`;
 }
 
-function serverItem(
+/**
+ * A bare command name (`npx`, `uvx`) as the launching client's PATH sees it: the first executable
+ * regular file in an absolute PATH folder. Returns that hit and its canonical path, which is what
+ * the runtime requires (and what is stored).
+ */
+async function findOnPath(
+  command: string,
+  path: string,
+): Promise<{ found: string; canonical: string } | undefined> {
+  for (const folder of path.split(delimiter)) {
+    if (!isAbsolute(folder)) continue;
+    const found = join(folder, command);
+    try {
+      await access(found, constants.X_OK);
+      if ((await stat(found)).isFile()) return { found, canonical: await realpath(found) };
+    } catch {
+      // not here; try the next folder
+    }
+  }
+  return undefined;
+}
+
+async function serverItem(
   file: McpFile,
   id: string,
   raw: unknown,
+  path: string,
   base: Pick<ExternalItem, "id" | "product" | "kind" | "label" | "path">,
-): ExternalItem {
+): Promise<ExternalItem> {
   const mapped: string[] = [];
   const unsupported: string[] = [];
   const secretReferences: string[] = [];
   const servers: McpServerSetting[] = [];
+  let config = normalize(raw, file.dialect ?? "plain");
+  let resolved: string | undefined;
+  const command = (config as { command?: unknown } | null)?.command;
+  if (typeof command === "string" && command !== "" && !/[\\/]/u.test(command)) {
+    const hit = await findOnPath(command, path);
+    if (hit === undefined)
+      return blockedItem(base, `${command}: not found on PATH; use an absolute command path`);
+    config = { ...(config as object), command: hit.canonical };
+    resolved = `${command} -> ${hit.found}${hit.canonical === hit.found ? "" : ` (${hit.canonical})`}`;
+  }
   try {
     translateSettings(
-      { mcpServers: { [id]: normalize(raw, file.dialect ?? "plain") } },
+      { mcpServers: { [id]: config } },
       mapped,
       unsupported,
       secretReferences,
@@ -265,9 +298,10 @@ function serverItem(
   const server = servers[0];
   if (server === undefined)
     return blockedItem(base, unsupported[0] ?? secretReferences[0] ?? "not a usable MCP server");
+  if (resolved !== undefined) mapped.push(`${id}: command ${resolved} (found on PATH)`);
   return {
     ...base,
-    preview: serverSummary(server),
+    preview: serverSummary(server, resolved),
     server,
     mapped,
     unsupported,
@@ -275,7 +309,11 @@ function serverItem(
   };
 }
 
-async function mcpItems(roots: Record<Scope, string>, file: McpFile): Promise<ExternalItem[]> {
+async function mcpItems(
+  roots: Record<Scope, string>,
+  file: McpFile,
+  path: string,
+): Promise<ExternalItem[]> {
   const full = join(roots[file.scope], file.path);
   if (!(await exists(full))) return [];
   const shown = describe(file.scope, file.path);
@@ -298,8 +336,14 @@ async function mcpItems(roots: Record<Scope, string>, file: McpFile): Promise<Ex
           `${file.key.join(".")}: use an object of servers.`,
         ),
       ];
-    return Object.entries(table).map(([id, raw]) =>
-      serverItem(file, id, raw, { ...base, id: `${file.product}|${shown}|${id}`, label: id }),
+    return await Promise.all(
+      Object.entries(table).map(([id, raw]) =>
+        serverItem(file, id, raw, path, {
+          ...base,
+          id: `${file.product}|${shown}|${id}`,
+          label: id,
+        }),
+      ),
     );
   } catch (error) {
     return [
@@ -389,10 +433,14 @@ async function textItems(roots: Record<Scope, string>, file: TextFile): Promise<
   );
 }
 
-/** Fixed paths under the two roots only; never walks ancestors or unlisted folders. */
+/**
+ * Fixed paths under the two roots only; never walks ancestors or unlisted folders. `path` is the
+ * launching client's PATH (default: this process's), used to resolve bare MCP commands.
+ */
 export async function scanExternalSources(roots: {
   home: string;
   project: string;
+  path?: string;
 }): Promise<readonly ExternalSource[]> {
   const found = new Map<string, ExternalItem[]>();
   const seen = new Set<string>();
@@ -403,7 +451,8 @@ export async function scanExternalSources(roots: {
       found.set(item.product, [...(found.get(item.product) ?? []), item]);
     }
   };
-  for (const file of MCP_FILES) add(await mcpItems(roots, file));
+  const path = roots.path ?? process.env["PATH"] ?? "";
+  for (const file of MCP_FILES) add(await mcpItems(roots, file, path));
   for (const file of TEXT_FILES) add(await textItems(roots, file));
   return [...found].map(([product, items]) => ({ product, items }));
 }

@@ -8,7 +8,6 @@ import {
   realpathSync,
 } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
-import { redactStructured } from "../../../packages/runtime/src/redaction/structured.ts";
 import { ignorer, SEVERITIES, type Configuration, type Severity } from "./config.ts";
 import { CODE_RULES, ENTROPY_RULE, extensionOf, SECRET_RULES, type Rule } from "./rules.ts";
 
@@ -60,10 +59,6 @@ const mask = (secret: string) =>
 function snippetOf(line: string, secrets: readonly string[], limit: number): string {
   let shown = line.trim();
   for (const secret of secrets) shown = shown.split(secret).join(mask(secret));
-  // The client masks secret-named assignments again when it draws the result; a quote left next to
-  // a hidden value would then break the JSON, so a line it would change is cleaned of quotes here.
-  const hidden = redactStructured(shown);
-  if (hidden.changed) shown = hidden.value.replace(/["'\\]/gu, "");
   return shown.length > limit ? `${shown.slice(0, limit - 1)}…` : shown;
 }
 

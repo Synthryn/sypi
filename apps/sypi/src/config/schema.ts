@@ -55,6 +55,7 @@ import {
   transcriptCopyDetailsLabel,
   transcriptFailedTitle,
   transcriptBlockedTitle,
+  transcriptRefusedTitle,
   transcriptNewSessionLabel,
   transcriptLimitTitle,
   transcriptContinueLabel,
@@ -194,6 +195,7 @@ export interface SypiConfig extends DomainConfig {
     readonly jumpLabel: string;
     readonly failedTitle: string;
     readonly blockedTitle: string;
+    readonly refusedTitle: string;
     readonly newSessionLabel: string;
     readonly limitTitle: string;
     readonly continueLabel: string;
@@ -315,6 +317,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       jumpLabel: get(transcriptJumpLabel),
       failedTitle: get(transcriptFailedTitle),
       blockedTitle: get(transcriptBlockedTitle),
+      refusedTitle: get(transcriptRefusedTitle),
       newSessionLabel: get(transcriptNewSessionLabel),
       limitTitle: get(transcriptLimitTitle),
       continueLabel: get(transcriptContinueLabel),

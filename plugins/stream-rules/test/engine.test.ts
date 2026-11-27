@@ -110,7 +110,8 @@ it("stop: a reply with a secret-like string refuses the request with a reason, a
   const f = fixture(null);
   const talk: ["assistant", string] = ["assistant", `Use ${SECRET} to log in`];
   const stopped = await f.messages("q1", ["user", "go"], talk);
-  expect(stopped).toEqual({ status: "refused", reason: "policy" });
+  expect(stopped).toMatchObject({ status: "refused", reason: "policy" });
+  expect(stopped).toHaveProperty("message", expect.stringContaining("looks like a secret"));
   expect(await f.messages("q1", ["user", "go"], talk)).toEqual(stopped);
   // The user continues: the same reply is not stopped again.
   expect(await f.messages("q2", ["user", "go"], talk, ["user", "ok"])).toEqual({

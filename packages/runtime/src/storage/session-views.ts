@@ -42,13 +42,15 @@ export type SessionViewFailure =
   | "provider-unauthorized"
   | "provider-rate-limited"
   | "provider-unreachable"
-  | "context-unavailable";
+  | "context-unavailable"
+  | "request-refused";
 const FAILURES = new Set<string>([
   "no-model-bound",
   "provider-unauthorized",
   "provider-rate-limited",
   "provider-unreachable",
   "context-unavailable",
+  "request-refused",
 ]);
 
 export interface SessionViewInput {

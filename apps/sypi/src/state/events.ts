@@ -92,6 +92,8 @@ export type UiEvent =
       readonly reason?: string;
       /** The session cannot continue: retrying the same request cannot work. */
       readonly blocked?: true;
+      /** A plugin refused the request: the card says who and why, and the next message can proceed. */
+      readonly refused?: true;
       /** The turn stopped at its model-request limit: Continue resumes it. */
       readonly limit?: true;
     })
@@ -218,6 +220,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
           failed.failure = {
             ...(event.reason === undefined ? {} : { reason: event.reason }),
             ...(event.blocked === true ? { blocked: true } : {}),
+            ...(event.refused === true ? { refused: true } : {}),
             ...(event.limit === true ? { limit: true } : {}),
           };
         }

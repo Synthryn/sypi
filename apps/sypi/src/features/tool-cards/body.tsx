@@ -1,7 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { CodeBlock } from "sytui";
 import type { ToolKind } from "../../config/domains/tools.ts";
-import { maskForDisplay } from "../../redaction.ts";
+import { maskForDisplay, maskResultForDisplay } from "../../redaction.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
@@ -157,7 +157,7 @@ export function Body(props: BodyProps): ReactElement | null {
   );
   // Secrets in a call's text are masked as drawn; the call the runtime ran is untouched.
   const mask = (text: string): string => maskForDisplay(text, config);
-  const output = mask(props.output);
+  const output = maskResultForDisplay(props.output, config);
   const rows = (lines: readonly string[], render: RowsProps["render"], tail = false) => (
     <Rows
       client={client}

@@ -1,5 +1,6 @@
 import {
   BLOCKED_SESSION_TITLE,
+  REQUEST_REFUSED_TITLE,
   TURN_LIMIT_TITLE,
 } from "../../../../packages/protocol/src/blocked-session.ts";
 import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
@@ -252,6 +253,7 @@ export function createRuntimeAdapter(
             messageId,
             ...(reason === undefined ? {} : { reason }),
             ...(entry.title === BLOCKED_SESSION_TITLE ? { blocked: true } : {}),
+            ...(entry.title === REQUEST_REFUSED_TITLE ? { refused: true } : {}),
             ...(entry.title === TURN_LIMIT_TITLE ? { limit: true } : {}),
           });
         }
