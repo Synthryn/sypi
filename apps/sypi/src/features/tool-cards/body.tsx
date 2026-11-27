@@ -137,6 +137,15 @@ function resultOf(output: string): ReactElement | undefined {
   return value === undefined ? undefined : <StructuredResult value={value} />;
 }
 
+/** The table or text of a JSON result that also lists pictures; `undefined` when it has neither. */
+function alongsidePicture(output: string): ReactElement | undefined {
+  const value = parseJsonResult(output);
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  if (!["columns", "rows", "text"].some((key) => key in value)) return undefined;
+  const rest = Object.fromEntries(Object.entries(value).filter(([key]) => key !== "paths"));
+  return <StructuredResult value={rest} />;
+}
+
 /** The expanded part of a card: what the call did, drawn per kind. */
 export function Body(props: BodyProps): ReactElement | null {
   const { client, sessionId, cardId, kind, call } = props;
@@ -161,7 +170,18 @@ export function Body(props: BodyProps): ReactElement | null {
   );
   const { args } = call;
   const picture = pictureOf(config.images, kind === "read", filePathOf(kind, call), output);
-  if (picture !== undefined) return picture;
+  // A result that also carries a table or text (an eval cell) shows it above the pictures.
+  if (picture !== undefined) {
+    const extra = kind === "read" ? undefined : alongsidePicture(output);
+    return extra === undefined ? (
+      picture
+    ) : (
+      <div className="flex flex-col">
+        {extra}
+        {picture}
+      </div>
+    );
+  }
   if (kind === "web" && hasWebResult(call, output)) {
     return (
       <WebBody client={client} sessionId={sessionId} cardId={cardId} call={call} output={output} />
