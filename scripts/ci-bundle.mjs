@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // Keep the transport input bound to the same manifest as the local setup loader.
-const MANIFEST_SHA256 = "b13b81500dc0519c0ed774ed06e20b6dc837ec54e2c5cf9ee6ea1a058e34df77";
+const MANIFEST_SHA256 = "a38aea20e9c04686e9f27f686b0cf7742f8f08d3c1ef31c483677fc9b567ab61";
 const FORGEJO_ORIGIN = "https://git.jarodschupp.com";
 const GITHUB_API_ORIGIN = "https://api.github.com";
 const GITHUB_ASSET_ORIGIN = "https://release-assets.githubusercontent.com";
