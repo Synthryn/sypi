@@ -517,9 +517,8 @@ function runFileTurn(
         input.recordContributors,
         mcpTools,
       ),
-    shouldSuspend: (turn) =>
-      turn.status === "continuation-required" ||
-      (turn.status === "reconciliation-required" && !turn.closed),
+    // A budget stop (continuation-required) is a clean boundary: every tool result is persisted, so Continue is safe.
+    shouldSuspend: (turn) => turn.status === "reconciliation-required" && !turn.closed,
     suspendedResult,
     conflictResult: ({ sameProvider, previous }) => {
       const prior = sameProvider ? (previous as AdmittedResponsesFileTurnResult) : undefined;
@@ -900,6 +899,8 @@ async function executeTurn(
 
     // The next request is rebuilt from its newly persisted causal cut, not this local projection.
     if (roundNumber === maxModelRequests) {
+      // Every tool result of this round is stored, so the turn closes cleanly and Continue can resume it.
+      await completeConversationSubmission(journal, admitted);
       return result("continuation-required", {
         responses: Object.freeze(responses),
         toolResults: Object.freeze(toolResults),

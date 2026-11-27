@@ -59,7 +59,11 @@ import { askSide } from "./side-question.ts";
 import { modelContextLimits, type ModelContextLimits } from "../context/capacity.ts";
 import { MAX_FORK_EXCERPT } from "../../../protocol/src/session-fork.ts";
 import { forkSession } from "./session-fork.ts";
-import { DEFAULT_CONTEXT_SETTINGS, contextSettings } from "../profiles/context-settings.ts";
+import {
+  DEFAULT_CONTEXT_SETTINGS,
+  contextSettings,
+  requestBudget,
+} from "../profiles/context-settings.ts";
 import { selectPluginTools, type SelectedModelTool } from "../plugins/tools.ts";
 import { resolvePluginCustomization } from "../profiles/customization.ts";
 import {
@@ -251,7 +255,7 @@ import {
   type ConversationScope,
   type JournalDiscoveryBatch,
 } from "../storage/journal.ts";
-import { BLOCKED_SESSION_TITLE } from "../../../protocol/src/blocked-session.ts";
+import { BLOCKED_SESSION_TITLE, TURN_LIMIT_TITLE } from "../../../protocol/src/blocked-session.ts";
 import {
   openSessionViewStore,
   type SavedSessionView,
@@ -1489,7 +1493,7 @@ const STATUS_MESSAGES: Readonly<Record<string, string>> = {
   "reconciliation-required":
     "The reply was cut off, so what it did is not certain. Nothing was replayed; check the workspace, then send the message again to retry.",
   "continuation-required":
-    'The reply stopped before it was finished. Send a message such as "continue" to carry on.',
+    'The turn reached its limit of model requests before it finished. Nothing was lost; send "continue" to carry on, or raise the limit in the profile\'s Context settings.',
   "invalid-tool-batch":
     "The model asked for tools in a way the runtime could not run, so nothing ran.",
 };
@@ -1543,23 +1547,27 @@ function visibleTranscriptEntries(
           ? "assistant"
           : view.failure === "context-unavailable"
             ? BLOCKED_SESSION_TITLE
-            : "saved run status",
+            : view.status === "continuation-required"
+              ? TURN_LIMIT_TITLE
+              : "saved run status",
       content:
         view.status === "stopped" && !view.text
           ? "Stopped before any reply"
-          : ((view.text ?? assistantText?.get(assistantDisplayKey(view)))?.slice(
-              0,
-              MAX_HISTORY_TEXT,
-            ) ??
-            withReason(
-              (view.failure === undefined ? undefined : FAILURE_MESSAGES[view.failure]) ??
-                (view.effectStatus === "outcome-unknown"
-                  ? "Operation outcome unknown. No automatic replay was attempted."
-                  : view.status === "provider-failed"
-                    ? "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying."
-                    : (STATUS_MESSAGES[view.status] ?? view.status)),
-              view.detail,
-            )),
+          : view.status === "continuation-required"
+            ? [view.text, STATUS_MESSAGES["continuation-required"]].filter(Boolean).join("\n\n")
+            : ((view.text ?? assistantText?.get(assistantDisplayKey(view)))?.slice(
+                0,
+                MAX_HISTORY_TEXT,
+              ) ??
+              withReason(
+                (view.failure === undefined ? undefined : FAILURE_MESSAGES[view.failure]) ??
+                  (view.effectStatus === "outcome-unknown"
+                    ? "Operation outcome unknown. No automatic replay was attempted."
+                    : view.status === "provider-failed"
+                      ? "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying."
+                      : (STATUS_MESSAGES[view.status] ?? view.status)),
+                view.detail,
+              )),
     },
   }));
   for (const submission of recovery?.submissions ?? []) {
@@ -4918,6 +4926,9 @@ export async function startPrivateRuntimeApplication(
         text: warningPrefix,
       });
     const observed: { rejection?: SessionViewFailure; detail?: string } = {};
+    const turnSettings = contextSettings(
+      admitted.admission.profile.profile.sections.context?.values ?? {},
+    );
     const credentials = providers.map((item) => item.selection.apiKey);
     const peerOptions = {
       ...(options.pluginRoute ? { pluginDispatcher: options.pluginRoute.dispatcher } : {}),
@@ -4983,7 +4994,11 @@ export async function startPrivateRuntimeApplication(
         usageReceipts?.record(observation);
       },
       journal,
-      maxModelRequests: 3,
+      maxModelRequests: requestBudget(
+        childSignal === undefined
+          ? turnSettings.maxModelRequestsPerTurn
+          : turnSettings.maxModelRequestsPerChild,
+      ),
       publish: (result: ClientTurnDisplayResult) => {
         outcome = result;
         return true;

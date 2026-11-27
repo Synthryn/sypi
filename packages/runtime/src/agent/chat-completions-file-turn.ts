@@ -515,9 +515,8 @@ export function runAdmittedChatCompletionsFileLoop(input: {
     ],
     execute: (scope) =>
       executeTurn(input, selection, options, scope, builtinToolDefinitions, allowWrite, mcpTools),
-    shouldSuspend: (turn) =>
-      turn.status === "continuation-required" ||
-      (turn.status === "reconciliation-required" && !turn.closed),
+    // A budget stop (continuation-required) is a clean boundary: every tool result is persisted, so Continue is safe.
+    shouldSuspend: (turn) => turn.status === "reconciliation-required" && !turn.closed,
     suspendedResult,
     conflictResult: () =>
       result("reconciliation-required", {
@@ -860,6 +859,8 @@ async function executeTurn(
       });
     }
     if (roundNumber === input.maxModelRequests) {
+      // Every tool result of this round is stored, so the turn closes cleanly and Continue can resume it.
+      await completeConversationSubmission(journal, admitted);
       return result("continuation-required", {
         responses: Object.freeze(responses),
         toolResults: Object.freeze(toolResults),

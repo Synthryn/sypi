@@ -15,7 +15,7 @@ export interface Arguments {
   /** Start the runtime with its deterministic private provider instead of a configured one. */
   readonly fixtureProvider: boolean;
   /** Scripted behaviour of that provider; `subagents` has the model delegate to three child agents. */
-  readonly fixtureScenario: "subagents" | "ask" | "tools" | "jobs" | undefined;
+  readonly fixtureScenario: "subagents" | "ask" | "tools" | "jobs" | "chain" | undefined;
 }
 
 export { USAGE };
@@ -49,7 +49,7 @@ export function parseArguments(args: readonly string[]): Arguments {
   const scenario = found["--fixture-scenario"];
   if (
     scenario !== undefined &&
-    (!["subagents", "ask", "tools", "jobs"].includes(scenario) || !fixtureProvider)
+    (!["subagents", "ask", "tools", "jobs", "chain"].includes(scenario) || !fixtureProvider)
   ) {
     throw new Error(USAGE);
   }
@@ -83,7 +83,7 @@ export function runtimeArguments(
   toolHeartbeatMs: number,
   fixtureProvider = false,
   access?: ToolAccess,
-  fixtureScenario?: "subagents" | "ask" | "tools" | "jobs",
+  fixtureScenario?: "subagents" | "ask" | "tools" | "jobs" | "chain",
 ): string[] {
   const commands = access?.commands.filter((path) => existsSync(path)) ?? [];
   return [

@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { BLOCKED_SESSION_TITLE } from "../../../../../packages/protocol/src/blocked-session.ts";
+import {
+  BLOCKED_SESSION_TITLE,
+  TURN_LIMIT_TITLE,
+} from "../../../../../packages/protocol/src/blocked-session.ts";
 import { createRuntimeAdapter, type RuntimeEntry } from "../../runtime/adapter.ts";
 import { copySink } from "../tool-cards/copy.ts";
 import { configWith, mountFeature } from "../testing.tsx";
@@ -136,6 +139,25 @@ describe("a failed turn", () => {
     expect(frame).toContain("Oops");
     expect(frame).toContain("Again");
     expect(frame).not.toContain("Copy details");
+  });
+
+  it("a turn that used its request budget offers Continue, which sends the continue message", async () => {
+    const m = await failedTurn({ title: TURN_LIMIT_TITLE, content: "Hit the limit." });
+    const frame = m.view.frame();
+    expect(frame).toContain("Paused at the request limit");
+    expect(frame).not.toContain("Request failed");
+    expect(frame).not.toContain("Retry");
+    await m.view.user.press(m.view.getByRole("button", { name: "Continue" }));
+    expect(sent).toEqual(["Continue."]);
+  });
+
+  it("words the request-limit card from the settings", async () => {
+    const m = await failedTurn(
+      { title: TURN_LIMIT_TITLE, content: "Hit the limit." },
+      { transcript: { limitTitle: "Budget used", continueLabel: "Keep going" } },
+    );
+    expect(m.view.frame()).toContain("Budget used");
+    expect(m.view.frame()).toContain("Keep going");
   });
 
   it("a session that cannot continue offers a new session instead of a retry that cannot work", async () => {

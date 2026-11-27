@@ -90,6 +90,8 @@ export type UiEvent =
       readonly reason?: string;
       /** The session cannot continue: retrying the same request cannot work. */
       readonly blocked?: true;
+      /** The turn stopped at its model-request limit: Continue resumes it. */
+      readonly limit?: true;
     })
   | (Base & { readonly type: "run.started"; readonly runId: string })
   | (Base & {
@@ -214,6 +216,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
           failed.failure = {
             ...(event.reason === undefined ? {} : { reason: event.reason }),
             ...(event.blocked === true ? { blocked: true } : {}),
+            ...(event.limit === true ? { limit: true } : {}),
           };
         }
         break;

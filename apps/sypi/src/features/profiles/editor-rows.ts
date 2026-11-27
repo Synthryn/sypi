@@ -42,9 +42,15 @@ export const CONTEXT_CHOICES = {
   method: ["summary", "truncate"],
 } as const;
 
-/** One context setting from the text typed for it: the threshold is a number, the rest is text. */
+const NUMERIC_CONTEXT = new Set([
+  "warningThreshold",
+  "maxModelRequestsPerTurn",
+  "maxModelRequestsPerChild",
+]);
+
+/** One context setting from the text typed for it: the thresholds and budgets are numbers, the rest is text. */
 export const contextChange = (key: string, value: string): ContextChange => ({
-  updates: { [key]: key === "warningThreshold" ? Number(value) : unescapeLines(value) },
+  updates: { [key]: NUMERIC_CONTEXT.has(key) ? Number(value) : unescapeLines(value) },
 });
 
 /** An id, or a name only one profile has; `null` when the name is shared, `undefined` when unknown. */
@@ -181,6 +187,8 @@ export function rowsOf(
       contextRow("boundary", labels.rowBoundary, "cycle", false),
       contextRow("method", labels.rowMethod, "cycle", false),
       contextRow("summaryPrompt", labels.rowSummary, "text", false),
+      contextRow("maxModelRequestsPerTurn", labels.rowTurnBudget, "text", false),
+      contextRow("maxModelRequestsPerChild", labels.rowChildBudget, "text", false),
     ],
     grants: () => [
       { id: "grants", kind: "grants", label: labels.rowGrants, value: labels.rowGrantsValue },

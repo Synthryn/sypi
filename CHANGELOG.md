@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Long turns keep going
+
+- A turn no longer stops after three model requests. Each profile has a per-turn request budget
+  (Context settings `maxModelRequestsPerTurn`, default 100, `0` = unbounded; `maxModelRequestsPerChild`,
+  default 30, for subagent turns); the turn keeps calling tools until the model is done, a stop, the
+  usage limits or the budget ends it. Every request is rebuilt from the stored conversation, so
+  compaction still happens mid-turn when the window fills.
+- A turn that uses its budget closes cleanly (all tool results stored) and shows a "Paused at the
+  request limit" card with a `Continue` button (`transcript.limitTitle`, `transcript.continueLabel`)
+  that sends `runtime.continueText`. Continue now works in the same session; before, it was refused
+  until the runtime restarted. A runtime killed mid-request is still never resumed automatically.
+- Contributor fixture: `--fixture-provider --fixture-scenario chain`, then `chain <steps>`.
+
 ### Forking sessions
 
 - `/fork` copies the conversation up to the last finished reply into a new session (same profile

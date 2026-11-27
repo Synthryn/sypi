@@ -165,3 +165,15 @@ export const transcriptNewSessionLabel = failedText(
   "Start new session button",
   "Button on the blocked-session card that opens a fresh session.",
 );
+export const transcriptLimitTitle = failedText(
+  "limitTitle",
+  "Paused at the request limit",
+  "Request limit title",
+  "Title of the card shown when a turn used its whole model-request budget before finishing.",
+);
+export const transcriptContinueLabel = failedText(
+  "continueLabel",
+  "Continue",
+  "Continue button",
+  "Button on the request-limit card that sends the continue message to carry on.",
+);

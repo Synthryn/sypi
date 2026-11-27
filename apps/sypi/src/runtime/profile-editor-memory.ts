@@ -128,7 +128,11 @@ export function inMemoryProfileEditor(options: {
       const base = { ...(draft?.body.context ?? DEFAULT_CONTEXT) };
       for (const key of patch.clear ?? []) Object.assign(base, { [key]: DEFAULT_CONTEXT[key] });
       const next = { ...base, ...patch.updates };
-      if (!(next.warningThreshold > 0 && next.warningThreshold <= 100))
+      const budgets = [next.maxModelRequestsPerTurn, next.maxModelRequestsPerChild];
+      if (
+        !(next.warningThreshold > 0 && next.warningThreshold <= 100) ||
+        !budgets.every((n) => Number.isInteger(n) && n >= 0 && n <= 10_000)
+      )
         return Promise.resolve({ ok: false, reason: "invalid Context settings" });
       return change(id, { context: next }, "context");
     },

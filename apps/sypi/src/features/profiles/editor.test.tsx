@@ -183,6 +183,24 @@ describe("runtime profile editor", () => {
   });
 });
 
+describe("request budget rows", () => {
+  it("edits the per-turn budget as a number, accepts zero and refuses a fractional value", async () => {
+    const m = await mountProfiles(testAdmin(), { columns: 60 });
+    await openPage(m);
+    await row(m, 11);
+    expect(m.frame()).toContain("Requests per turn");
+    await retype(m, "100", "0");
+    await m.keys("s");
+    expect(m.admin.editor.saved("main")?.context.maxModelRequestsPerTurn).toBe(0);
+    await m.keys("{Enter}");
+    await m.keys("{Backspace}");
+    await m.keys("2.5");
+    await m.keys("{Enter}");
+    expect(m.frame()).toContain("invalid");
+    expect(m.admin.editor.saved("main")?.context.maxModelRequestsPerTurn).toBe(0);
+  });
+});
+
 describe("draft rules", () => {
   it("creates and copies without disturbing the original draft, and tells equal names apart by id", async () => {
     const m = await mountProfiles();
@@ -311,7 +329,7 @@ describe("draft rules", () => {
   it("the footer keeps every control reachable with the longest page in a narrow terminal", async () => {
     const m = await mountProfiles(testAdmin(), { columns: 40 });
     await openPage(m);
-    await row(m, 12);
+    await row(m, 14);
     const frame = m.frame();
     expect(frame).toContain("New profile");
     expect(frame).toContain("Save");
@@ -363,7 +381,7 @@ describe("profile editor settings", () => {
     await openPage(m);
     await m.keys("{ArrowDown}");
     await m.keys("{Tab}");
-    await m.keys("{ArrowDown}".repeat(11));
+    await m.keys("{ArrowDown}".repeat(13));
     await m.keys("{Enter}");
     await new Promise((resolve) => setTimeout(resolve, 20));
     await m.settle();

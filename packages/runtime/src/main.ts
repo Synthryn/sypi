@@ -312,6 +312,7 @@ const FIXTURE_SCENARIOS = {
   ask: { file: "ask-provider.ts", factory: "createAskProviderFixture" },
   tools: { file: "tool-provider.ts", factory: "createToolProviderFixture" },
   jobs: { file: "jobs-provider.ts", factory: "createJobsProviderFixture" },
+  chain: { file: "chain-provider.ts", factory: "createChainProviderFixture" },
 } as const;
 export type FixtureScenario = keyof typeof FIXTURE_SCENARIOS;
 

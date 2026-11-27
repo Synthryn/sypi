@@ -72,6 +72,8 @@ it("inherited auto settings remain explicit and admitted resolved snapshots do n
     boundary: "next-run",
     warningThreshold: 80,
     summaryPrompt: "Preserve the task.",
+    maxModelRequestsPerTurn: 100,
+    maxModelRequestsPerChild: 30,
   });
   expect(admitted.sections.context.provenance["/compaction"]).toMatchObject({
     profileId: "parent",
@@ -80,6 +82,13 @@ it("inherited auto settings remain explicit and admitted resolved snapshots do n
   profiles.set("parent", profile("parent", { context: { local: { compaction: "ask" } } }));
   expect(resolveProfile(input(profiles)).sections.context.values["compaction"]).toBe("ask");
   expect(admitted.sections.context.values["compaction"]).toBe("auto");
+});
+it("request budgets accept whole numbers from zero and reject the rest", () => {
+  expect(contextSettings({ maxModelRequestsPerTurn: 0 }).maxModelRequestsPerTurn).toBe(0);
+  for (const bad of [-1, 1.5, 10_001, "9", Number.NaN]) {
+    expect(() => contextSettings({ maxModelRequestsPerTurn: bad } as never)).toThrow(TypeError);
+    expect(() => contextSettings({ maxModelRequestsPerChild: bad } as never)).toThrow(TypeError);
+  }
 });
 it("invalid Context choices and thresholds reject without replacing saved settings", () => {
   for (const values of [

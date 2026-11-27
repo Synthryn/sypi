@@ -61,6 +61,16 @@ const labels = labelSettings("profileEditor", "Profiles", "Profile editor", {
   rowBoundary: ["Boundary row", "Compact at", "Label of when a compaction starts."],
   rowMethod: ["Method row", "Compaction method", "Label of how a compaction shortens the context."],
   rowSummary: ["Summary row", "Summary prompt", "Label of the prompt that steers a summary."],
+  rowTurnBudget: [
+    "Turn budget row",
+    "Requests per turn (0 = no limit)",
+    "Label of how many model requests one turn may make before it offers Continue.",
+  ],
+  rowChildBudget: [
+    "Subagent budget row",
+    "Requests per subagent (0 = no limit)",
+    "Label of how many model requests one subagent turn may make.",
+  ],
   rowGrants: ["Grants row", "Permissions", "Label of the row that opens the profile's grants."],
   rowGrantsValue: ["Grants value", "review effective grants", "Text of the grants row."],
   rowTransfer: ["Transfer row", "Portable copy", "Label of the row for export and import."],

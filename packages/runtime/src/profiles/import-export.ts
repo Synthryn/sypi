@@ -171,6 +171,8 @@ export function parsePortableCoreProfile(
       boundary: "choose next-request or next-run",
       method: "choose summary or truncate",
       summaryPrompt: "use nonempty text of at most 16 KiB",
+      maxModelRequestsPerTurn: "use a whole number from 0 (unbounded) to 10000",
+      maxModelRequestsPerChild: "use a whole number from 0 (unbounded) to 10000",
     };
     for (const [field, value] of Object.entries(raw)) {
       try {
