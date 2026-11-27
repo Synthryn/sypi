@@ -1444,16 +1444,26 @@ export async function captureProviderRequestContext(input: {
     !input.skipRequestTransforms &&
     hasRequestTransforms(input.admitted, "message.before_request")
   ) {
-    // Only plain-text turns this provider replays as text are offered; native opaque turns
-    // are sent as stored. Canonical records are never rewritten.
-    const offered = records.filter(
-      (record) =>
-        (record.kind === "user-message" ||
-          (record.kind === "assistant-message" &&
-            nativeOpaque(record, providerId, input.accountBindingId) === undefined)) &&
-        isObject(record.content) &&
-        typeof record.content["text"] === "string",
-    );
+    // Plain-text turns are offered. A native opaque reply is replayed as stored, so it is offered
+    // to be read but a hook that changes its text fails the request rather than being ignored.
+    // Canonical records are never rewritten.
+    const asStored = new Set<string>();
+    const offered = records.filter((record) => {
+      if (
+        !(
+          (record.kind === "user-message" || record.kind === "assistant-message") &&
+          isObject(record.content) &&
+          typeof record.content["text"] === "string"
+        )
+      )
+        return false;
+      if (
+        record.kind === "assistant-message" &&
+        nativeOpaque(record, providerId, input.accountBindingId) !== undefined
+      )
+        asStored.add(record.sequence);
+      return true;
+    });
     let replaced: readonly { readonly id: string; readonly text: string }[];
     try {
       const messages = offered.map((record) => ({
@@ -1480,6 +1490,10 @@ export async function captureProviderRequestContext(input: {
     records = records.map((record) => {
       const next = text.get(record.sequence);
       if (next === undefined || next === recordText(record)) return record;
+      if (asStored.has(record.sequence))
+        throw new ProviderRequestContextError(
+          "A plugin changed a reply the provider replays as stored; the request was not sent.",
+        );
       changedSequences.add(record.sequence);
       return Object.freeze({ ...record, content: Object.freeze({ text: next }) });
     });

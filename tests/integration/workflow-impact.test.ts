@@ -460,6 +460,35 @@ it("installed workflow hooks compose in user order and last replacement wins", a
   }
 }, 40_000);
 
+it("a message hook reads the provider's stored replies but cannot rewrite them", async () => {
+  const f = await fixture();
+  try {
+    await f.install(
+      contributionArchive(f.root, "tag", [
+        {
+          kind: "transforming-hook",
+          contributionId: "message-tag",
+          phase: "message.before_request",
+          handler: {
+            id: "message-tag",
+            inputContract: "hook-input-v1",
+            outputContract: "hook-output-v1",
+          },
+        },
+      ]),
+    );
+    // Only the user's message exists on the first request; the tag lands on it.
+    const first = await f.turn(false);
+    expect(JSON.stringify(first.requests[0]?.["messages"])).toContain("[message-tag]");
+    // The second request carries the stored reply; the hook tags it too, and that fails closed.
+    const second = await f.turn(false, "failed");
+    expect(JSON.stringify(second.invocations)).toContain('"role":"assistant","text":"done');
+    expect(second.requests).toEqual([]);
+  } finally {
+    await f.close();
+  }
+}, 40_000);
+
 it("installed extension loops compose request transforms and refuse failed or authority-changing hooks", async () => {
   const f = await fixture(true);
   try {
