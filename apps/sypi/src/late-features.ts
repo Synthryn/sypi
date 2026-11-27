@@ -19,6 +19,7 @@ import { onboardingFeature } from "./features/onboarding/index.tsx";
 import { originalsFeature } from "./features/originals/index.tsx";
 import { pluginNoticesFeature } from "./features/plugin-notices/index.ts";
 import { pluginViewsFeature } from "./features/plugin-views/index.tsx";
+import { planModeFeature } from "./features/plan-mode/index.ts";
 import { profilesFeature } from "./features/profiles/index.tsx";
 import { settingsFeature } from "./features/settings/index.tsx";
 import { skillsFeature } from "./features/skills/index.tsx";
@@ -79,7 +80,10 @@ export function lateFeatures(deps: {
     }),
     ...(session.pluginViews === undefined
       ? []
-      : [pluginViewsFeature({ views: session.pluginViews })]),
+      : [
+          pluginViewsFeature({ views: session.pluginViews }),
+          planModeFeature({ views: session.pluginViews }),
+        ]),
     skillsFeature({
       source: session.skills(() =>
         listSkills(session.status.workspace, skillRoots(config.get().composer.skillRoots)),

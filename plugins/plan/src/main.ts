@@ -6,8 +6,13 @@ import {
   type PluginHostMethod,
   type PluginHostRequest,
 } from "sypi/sdk/host";
+import type { PluginTransformInput } from "sypi/sdk/hooks";
 import type { ContributionMode } from "sypi/sdk/contributions";
-import { PlanConsumer, declarations, type Request } from "./consumer.ts";
+import { PlanConsumer, actionHandler, declarations, type Request } from "./consumer.ts";
+import { HOOKS, SUBMIT, modeDeclarations } from "./mode-declarations.ts";
+import { PlanMode } from "./mode-runtime.ts";
+import { Effects, ModeStore } from "./mode-store.ts";
+import { MODE_VIEW, ModePanel } from "./mode-view.ts";
 
 const pending = new Map<
   string,
@@ -54,9 +59,37 @@ const diagnostic = (error: unknown) => {
     });
 };
 let consumer: PlanConsumer;
+let planMode: PlanMode;
 let initialized: Promise<void>;
 let work = Promise.resolve();
 const cancelled = new Set<string>();
+type Invocation = Extract<PluginHostRequest, { method: "plugin.invoke" | "plugin.view.action" }>;
+/** Hooks and the agent's tool run beside a waiting command: a command's own model turn calls the hooks. */
+const runsAlone = (frame: PluginHostRequest) =>
+  frame.method === "plugin.invoke" &&
+  (frame.params.handler.id === SUBMIT || HOOKS.includes(frame.params.handler.id));
+function answer(frame: Invocation, occurrenceId: string) {
+  if (frame.method === "plugin.view.action")
+    return frame.params.viewId === MODE_VIEW
+      ? planMode.action(frame.params)
+      : consumer.action(frame.params);
+  const input = frame.params.input as { arguments?: { text?: unknown } } | null;
+  const id = frame.params.handler.id;
+  if (id === SUBMIT) return planMode.submit(occurrenceId, frame.params.scope, frame.params.input);
+  if (HOOKS.includes(id))
+    return planMode.hook(occurrenceId, frame.params.input as unknown as PluginTransformInput);
+  const said = input?.arguments?.text;
+  if (id === "review-command")
+    return consumer.reviewCommand(occurrenceId, frame.params.scope, said);
+  const [word = "", ...rest] = typeof said === "string" ? said.trim().split(/\s+/u) : [];
+  if (word === "checklist")
+    return consumer.command(
+      occurrenceId,
+      frame.params.scope,
+      rest.length > 0 ? rest.join(" ") : undefined,
+    );
+  return planMode.command(occurrenceId, frame.params.scope, typeof said === "string" ? said : "");
+}
 async function handle(frame: PluginHostRequest) {
   await initialized;
   if (frame.method === "plugin.invoke" || frame.method === "plugin.view.action") {
@@ -64,20 +97,7 @@ async function handle(frame: PluginHostRequest) {
     try {
       if (!p.occurrenceId) throw new Error("Missing admitted occurrence");
       if (cancelled.delete(p.invocationId)) throw new Error("Cancelled");
-      const output =
-        frame.method === "plugin.view.action"
-          ? await consumer.action(frame.params)
-          : frame.params.handler.id === "review-command"
-            ? await consumer.reviewCommand(
-                p.occurrenceId,
-                p.scope,
-                (frame.params.input as { arguments?: { text?: unknown } } | null)?.arguments?.text,
-              )
-            : await consumer.command(
-                p.occurrenceId,
-                p.scope,
-                (frame.params.input as { arguments?: { text?: unknown } } | null)?.arguments?.text,
-              );
+      const output = await answer(frame, p.occurrenceId);
       send({
         jsonrpc: "2.0",
         id: frame.id,
@@ -168,7 +188,10 @@ process.stdin.on("data", (bytes: Buffer) => {
           id: frame.id,
           result: { instanceId: frame.params.instanceId, invocationId: id, status: "accepted" },
         });
-      } else if ("id" in frame) work = work.then(() => handle(frame)).catch(diagnostic);
+      } else if ("id" in frame) {
+        if (runsAlone(frame)) void handle(frame).catch(diagnostic);
+        else work = work.then(() => handle(frame)).catch(diagnostic);
+      }
     }
   } catch (error) {
     diagnostic(error);
@@ -195,7 +218,11 @@ initialized = (async () => {
     instanceId,
     handshake: {
       protocols: [{ major: 1, minor: 1 }],
-      requiredFeatures: ["contribution.registry.v1", "contribution.portable.v1"],
+      requiredFeatures: [
+        "contribution.registry.v1",
+        "contribution.portable.v1",
+        "contribution.hooks.v1",
+      ],
       optionalFeatures: [],
       requiredInteractions: ["text", "group", "input", "button"],
       optionalInteractions: [],
@@ -207,12 +234,20 @@ initialized = (async () => {
   const described = await request("host.contributions.describe", {
     instanceId,
     expectedRegistryRevision: revision,
-    mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
+    mutations: [...declarations, ...modeDeclarations(actionHandler)].map((descriptor) => ({
+      kind: "add",
+      descriptor,
+    })),
   });
   if (described.status !== "described") throw new Error(described.reason);
   const view = described.results[1];
-  if (!view) throw new Error("Missing plan view registration");
+  const modeView = described.results[3];
+  if (!view || !modeView) throw new Error("Missing plan view registration");
   consumer = new PlanConsumer(handshake.instance, tracker.request, view);
+  planMode = new PlanMode(
+    new ModeStore(new Effects(handshake.instance, tracker.request)),
+    new ModePanel(new Effects(handshake.instance, tracker.request), modeView),
+  );
 })();
 void initialized.catch((error) => {
   diagnostic(error);

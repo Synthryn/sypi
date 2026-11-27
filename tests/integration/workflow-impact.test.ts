@@ -602,11 +602,25 @@ it("installed official workflows disclose measured active and inactive marginal 
       const active = await f.turn();
       expect(active.modelRequests - bare.modelRequests, id).toBe(0);
       expect(active.toolCalls - bare.toolCalls, id).toBe(0);
-      expect(active.handlers).toEqual(id === "reducer" ? ["reduce"] : []);
+      // Reducer and plan are the packages with request hooks: they answer each request, even idle.
+      expect(active.handlers).toEqual(
+        id === "reducer"
+          ? ["reduce"]
+          : id === "plan"
+            ? [
+                "plan-before-model",
+                "plan-before-model",
+                "plan-before-tool",
+                "plan-before-model",
+                "plan-before-model",
+              ]
+            : [],
+      );
       const commands: Record<string, { modelRequests: number; toolCalls: number }> = {};
       if (id === "goal") commands["goal"] = await f.command("goal", "Measured goal");
       if (id === "plan") {
         commands["plan"] = await f.command("plan", "Measured plan");
+        commands["checklist"] = await f.command("plan", "checklist Measured checklist");
         commands["review"] = await f.command("review", "review.txt");
       }
       if (id === "subagents")
@@ -620,6 +634,7 @@ it("installed official workflows disclose measured active and inactive marginal 
         goal: { goal: { modelRequests: 0, toolCalls: 0 } },
         plan: {
           plan: { modelRequests: 0, toolCalls: 0 },
+          checklist: { modelRequests: 0, toolCalls: 0 },
           review: { modelRequests: 2, toolCalls: 1 },
         },
         subagents: { delegate: { modelRequests: 1, toolCalls: 0 } },

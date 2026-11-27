@@ -29,7 +29,11 @@ const root = {
   nodeId: "plan",
   label: "Planning checklist (not approval)",
   children: [
-    { kind: "text" as const, nodeId: "status", text: "Use /plan <text> to create a plan." },
+    {
+      kind: "text" as const,
+      nodeId: "status",
+      text: "Use /plan checklist <text> to create a plan.",
+    },
     {
       kind: "input" as const,
       nodeId: "stages",
@@ -45,7 +49,8 @@ export const declarations: readonly ContributionDescriptor[] = [
     kind: "command",
     contributionId: "plan",
     name: "plan",
-    description: "Create or inspect a planning checklist",
+    description:
+      "Plan mode: /plan starts it, then approve, revise <what> or cancel; /plan checklist keeps a manual checklist",
     handler: commandHandler,
     placement: { surface: "command-palette", position: 0 },
   },
@@ -57,7 +62,7 @@ export const declarations: readonly ContributionDescriptor[] = [
     requiredInteractions: ["group", "text", "input", "button"],
     fallback: {
       kind: "text",
-      text: "Use /plan to inspect planning checklists. Checklists do not approve execution.",
+      text: "Use /plan checklist to inspect planning checklists. Checklists do not approve execution.",
     },
     root,
     actionHandler,
@@ -192,7 +197,7 @@ export class PlanConsumer {
     const plan = context.state.plans[context.selected];
     const text = plan
       ? `${context.selected + 1}/${context.state.plans.length}: ${plan.text}\n${plan.stages.map((label, index) => `${index < plan.completed ? "[x]" : "[ ]"} ${label}`).join("\n")}\n${plan.done ? "Done" : "In progress"}`
-      : "No plans. Use /plan <text>.";
+      : "No plans. Use /plan checklist <text>.";
     const delivery: ContributionDelivery = {
       kind: "panel",
       view: {
@@ -317,7 +322,7 @@ export class PlanConsumer {
   }
   private async requestReview(occurrenceId: string, context: Context, input: string) {
     const plan = context.state.plans[context.selected];
-    if (!plan) throw new Error("Create a plan with /plan first");
+    if (!plan) throw new Error("Create a plan with /plan checklist first");
     const review: Review = {
       id: randomUUID(),
       paths: reviewPaths(input),
@@ -396,7 +401,7 @@ export class PlanConsumer {
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const context = this.contexts.get(this.key(params.scope));
     if (!context || params.scope.profileId !== this.instance.profileId)
-      throw new Error("Open /plan first");
+      throw new Error("Open /plan checklist first");
     try {
       if (params.nodeId === "stages" && params.value.kind === "input")
         context.draft = params.value.text;
@@ -430,7 +435,7 @@ export class PlanConsumer {
         } else throw new Error("Unsupported plan action");
       } else throw new Error("Unsupported plan action");
     } catch (error) {
-      context.status = `${String(error)}. Reopen /plan to refresh after a conflict.`;
+      context.status = `${String(error)}. Reopen /plan checklist to refresh after a conflict.`;
     }
     await this.publish(params.occurrenceId, params.scope, context);
     return { status: context.status, state: context.state };

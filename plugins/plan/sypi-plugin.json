@@ -1,6 +1,9 @@
 {
   "manifestVersion": 1,
   "displayName": "Plan",
+  "toolTitles": {
+    "submit": "Submit plan"
+  },
   "identity": {
     "origin": "local:sypi-plan",
     "id": "plan",
@@ -13,23 +16,117 @@
   "entry": { "kind": "process", "command": "node", "args": ["dist/main.js"] },
   "runtimes": [{ "kind": "node", "range": "^22.23.2", "managed": false }],
   "commands": [
-    { "id": "plan", "name": "plan", "description": "Create or inspect a planning checklist" },
+    {
+      "id": "plan",
+      "name": "plan",
+      "description": "Plan mode: /plan starts it, then approve, revise <what> or cancel; /plan checklist keeps a manual checklist"
+    },
     {
       "id": "review-command",
       "name": "review",
       "description": "Request read-only model review of named files"
     }
   ],
-  "tools": [],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "submit",
+      "description": "Hand the user your plan while plan mode is on: a short title, the ordered steps (each with the files it touches) and the risks. The user then approves, revises or cancels it; nothing is edited or run until it is approved. Call it once you have researched enough, not before.",
+      "handler": {
+        "id": "submit",
+        "inputContract": "submit-input-v1",
+        "outputContract": "submit-output-v1"
+      },
+      "inputSchemaRevision": "submit-input-v1",
+      "outputSchemaRevision": "submit-output-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "steps": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": { "type": "string", "minLength": 1, "maxLength": 240 },
+                "files": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "items": { "type": "string", "minLength": 1, "maxLength": 120 }
+                }
+              },
+              "required": ["text"],
+              "additionalProperties": false
+            }
+          },
+          "risks": {
+            "type": "array",
+            "maxItems": 10,
+            "items": { "type": "string", "minLength": 1, "maxLength": 240 }
+          }
+        },
+        "required": ["title", "steps"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string", "enum": ["plan"] },
+          "summary": { "type": "string", "maxLength": 400 },
+          "columns": {
+            "type": "array",
+            "maxItems": 4,
+            "items": { "type": "string", "maxLength": 40 }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "array",
+              "maxItems": 4,
+              "items": { "type": "string", "maxLength": 1200 }
+            }
+          },
+          "text": { "type": "string", "maxLength": 4000 },
+          "truncated": { "type": "boolean" },
+          "meta": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": { "type": "string", "maxLength": 80 },
+                "value": { "type": "string", "maxLength": 200 }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["type", "summary", "columns", "rows", "text", "truncated", "meta"],
+        "additionalProperties": false
+      },
+      "consent": { "family": "plugin", "capability": "tool.invoke" }
+    }
+  ],
   "loops": [],
   "providers": [],
-  "hooks": [],
+  "hooks": [
+    { "event": "model.before_request", "activation": "enabled" },
+    { "event": "tool.before_effect", "activation": "enabled" }
+  ],
   "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },
   "state": { "schema": 1, "concurrentGenerationWrites": true },
   "requestedCapabilities": ["state.read", "state.write", "presentation.publish", "model.submit"],
   "impact": {
     "staticPrompt": [],
-    "conditionalPrompt": [],
+    "conditionalPrompt": [
+      {
+        "trigger": "Plan mode on (after /plan, until the plan is cancelled)",
+        "measurement": "One instruction per model request: under 900 bytes while planning or waiting, the approved plan (at most 5500 bytes plus its preamble) once approved"
+      }
+    ],
     "modelCalls": { "beforeInvocation": "none", "afterInvocation": "unknown" },
     "contextBytes": { "status": "unknown" },
     "tokens": { "status": "unknown" }

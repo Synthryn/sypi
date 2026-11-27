@@ -18,6 +18,9 @@ export interface ContextUsage {
   readonly certainty: Certainty;
 }
 
+/** Where the plan package's plan mode stands for the status line; absent while it is off. */
+export type PlanPhase = "planning" | "review" | "approved";
+
 export interface AppState {
   readonly themeId: string;
   readonly runtime: RuntimeStatus | undefined;
@@ -29,6 +32,8 @@ export interface AppState {
   readonly signedIn?: string;
   /** A pane fills the conversation area; kept by the panes feature, read by the shell. */
   readonly paneFullscreen?: boolean;
+  /** The plan package's plan mode, kept by the plan-mode feature. */
+  readonly planMode?: PlanPhase | undefined;
 }
 
 export type AppStore = Store<AppState>;

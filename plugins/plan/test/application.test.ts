@@ -265,7 +265,12 @@ it.each(["allow-once", "always-workspace"] as const)(
           profileId: snapshot.profile.id,
           expectedConfigRevision: current.snapshot.configRevision,
           submissionId: `plan-${++serial}`,
-          arguments: text === undefined ? null : { text },
+          arguments:
+            name !== "plan"
+              ? text === undefined
+                ? null
+                : { text }
+              : { text: text === undefined ? "checklist" : `checklist ${text}` },
         });
         expect(admitted).toMatchObject({ status: "admitted" });
         operationId = admitted.operationId;

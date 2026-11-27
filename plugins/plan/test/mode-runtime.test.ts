@@ -1,0 +1,231 @@
+import { expect, it } from "vitest";
+import type { PluginHookTool, PluginTransformInput } from "sypi/sdk/hooks";
+import type { PluginHostInstance, PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
+import { PlanMode, type Outcome } from "../src/mode-runtime.ts";
+import { Effects, ModeStore } from "../src/mode-store.ts";
+import { ModePanel } from "../src/mode-view.ts";
+
+type EffectSpec = Parameters<Effects["run"]>[1];
+type Action = PluginHostMethodMap["plugin.view.action"]["params"];
+
+/** The host's state and presentation effects, in memory. */
+class FakeEffects extends Effects {
+  readonly state = new Map<string, { revision: string; value: unknown }>();
+  readonly published: { status: string; phase: string; controls: string[] }[] = [];
+  failReads = false;
+  constructor() {
+    super({ package: { id: "plan" }, generation: "g" } as unknown as PluginHostInstance, () => {
+      throw new Error("no host");
+    });
+  }
+  override async run(_occurrenceId: string, effect: EffectSpec): Promise<unknown> {
+    if (effect.kind === "state.read") {
+      if (this.failReads) throw new Error("state.read: refused");
+      return this.state.get(effect.key) ?? { revision: null, value: null };
+    }
+    if (effect.kind === "state.compare-exchange") {
+      const held = this.state.get(effect.key)?.revision ?? null;
+      if (held !== effect.expectedRevision) throw new Error("state.compare-exchange: conflict");
+      const revision = `r${this.state.size}-${held ?? "new"}`;
+      this.state.set(effect.key, { revision, value: effect.value });
+      return { revision };
+    }
+    if (effect.kind === "presentation.publish" && effect.delivery.kind === "panel") {
+      const { root } = effect.delivery.view;
+      const nodes = root.kind === "group" ? root.children : [];
+      const text = (id: string) => {
+        const node = nodes.find((child) => child.nodeId === id);
+        return node?.kind === "text" ? node.text : "";
+      };
+      this.published.push({
+        phase: text("phase").replace("Phase: ", ""),
+        status: text("status"),
+        controls: nodes
+          .filter((n) => n.kind === "button" || n.kind === "input")
+          .map((n) => n.nodeId),
+      });
+      return { revision: `p${this.published.length}` };
+    }
+    throw new Error(`unexpected ${effect.kind}`);
+  }
+}
+
+const scope = (runId = "run-1"): PluginHostScope => ({
+  runtimeId: "rt",
+  historyId: "h",
+  sessionId: "s",
+  profileId: "p",
+  runId,
+  operationId: `op-${runId}`,
+  generation: "g",
+  configRevision: "c",
+});
+const PLAN = {
+  title: "Rework login",
+  steps: [{ text: "Change the check", files: ["a.ts"] }],
+  risks: ["Sessions drop"],
+};
+
+function app(effects = new FakeEffects()) {
+  const mode = new PlanMode(
+    new ModeStore(effects),
+    new ModePanel(effects, { registrationId: "reg", revision: "rev" }),
+  );
+  const last = () => effects.published.at(-1);
+  const edit: PluginHookTool = {
+    kind: "edit",
+    callId: "c",
+    path: "a.ts",
+    expectedRevision: "r",
+    replacement: "x",
+  };
+  const read: PluginHookTool = { kind: "read", callId: "c", path: "a.ts", range: null };
+  const tool = (call: PluginHookTool, runId?: string) =>
+    mode.hook("occ", {
+      phase: "tool.before_effect",
+      scope: scope(runId),
+      batchId: "b",
+      tool: call,
+    });
+  const model = (runId?: string) =>
+    mode.hook("occ", {
+      phase: "model.before_request",
+      scope: scope(runId),
+      requestId: "q",
+      instructions: ["base"],
+    });
+  const said = (text: string) => mode.command("occ", scope(), text);
+  const press = (nodeId: string, value: Action["value"] = { kind: "press" }) =>
+    mode.action({ occurrenceId: "occ", scope: scope(), nodeId, value } as unknown as Action);
+  return { effects, mode, last, edit, read, tool, model, said, press };
+}
+const added = (outcome: Outcome) =>
+  outcome.status === "replaced" ? outcome.value.instructions.slice(1).join("\n") : "";
+
+it("each command word makes its transition and publishes the panel with the controls that fit", async () => {
+  const t = app();
+  await t.said("");
+  expect(t.last()).toMatchObject({ phase: "planning", controls: ["cancel"] });
+  await t.mode.submit("occ", scope(), PLAN);
+  expect(t.last()).toMatchObject({
+    phase: "review",
+    controls: ["feedback", "approve", "revise", "cancel"],
+  });
+  await t.said("revise cover logout");
+  expect(t.last()).toMatchObject({ phase: "planning" });
+  await t.mode.submit("occ", scope(), PLAN);
+  await t.said("approve");
+  expect(t.last()).toMatchObject({ phase: "approved", controls: ["cancel"] });
+  await t.said("status");
+  expect(t.last()?.phase).toBe("approved");
+  await t.said("cancel");
+  expect(t.last()).toMatchObject({ phase: "off", controls: [] });
+});
+
+it("a transition the phase does not allow leaves the mode and says why in the panel", async () => {
+  const t = app();
+  await t.said("approve");
+  expect(t.last()).toMatchObject({ phase: "off" });
+  expect(t.last()?.status).toBe("Plan mode is off");
+  await t.said("");
+  await t.said("revise too soon");
+  expect(t.last()).toMatchObject({ phase: "planning" });
+  expect(t.last()?.status).toContain("no submitted plan");
+});
+
+it("the panel's buttons drive the same transitions, and Revise needs the typed feedback", async () => {
+  const t = app();
+  await t.said("");
+  await t.mode.submit("occ", scope(), PLAN);
+  await t.press("revise");
+  expect(t.last()).toMatchObject({ phase: "review" });
+  expect(t.last()?.status).toBe("Say what should change");
+  await t.press("feedback", { kind: "input", text: "cover logout" });
+  await t.press("revise");
+  expect(t.last()?.phase).toBe("planning");
+  expect(added(await t.model())).toContain("sent your plan back: cover logout");
+  await t.mode.submit("occ", scope(), PLAN);
+  await t.press("approve");
+  expect(t.last()?.phase).toBe("approved");
+  await t.press("cancel");
+  expect(t.last()?.phase).toBe("off");
+  await expect(t.press("unknown")).rejects.toThrow("Unsupported plan action");
+});
+
+it("holds edits and commands while planning or waiting, never reads, and explains once per run", async () => {
+  const t = app();
+  expect(await t.tool(t.edit)).toEqual({ status: "unchanged" });
+  expect(await t.model()).toEqual({ status: "unchanged" });
+  await t.said("");
+  expect(await t.tool(t.edit)).toEqual({ status: "refused", reason: "policy" });
+  expect(await t.tool(t.read)).toEqual({ status: "unchanged" });
+  // The hook may run twice for one request: both carry the explanation, a later run does not.
+  expect(added(await t.model())).toContain("refused your edit a.ts call");
+  expect(added(await t.model())).toContain("refused your edit a.ts call");
+  expect(added(await t.model("run-2"))).not.toContain("refused your");
+  await t.mode.submit("occ", scope(), PLAN);
+  expect(await t.tool(t.edit)).toEqual({ status: "refused", reason: "policy" });
+  expect(added(await t.model())).toContain('"Rework login" is waiting');
+});
+
+it("approval releases the hold and pins the plan in every request until it is cancelled", async () => {
+  const t = app();
+  await t.said("");
+  await t.mode.submit("occ", scope(), PLAN);
+  await t.said("approve");
+  expect(await t.tool(t.edit)).toEqual({ status: "unchanged" });
+  for (const run of ["run-1", "run-2", "run-9"])
+    expect(added(await t.model(run))).toContain("1. Change the check [files: a.ts]");
+  await t.said("cancel");
+  expect(await t.model()).toEqual({ status: "unchanged" });
+});
+
+it("the agent's plan outside plan mode, after approval or malformed comes back as a refusal card", async () => {
+  const t = app();
+  const refused = async (input: unknown) =>
+    (await t.mode.submit("occ", scope(), input)) as { summary: string; text: string };
+  expect(await refused(PLAN)).toMatchObject({
+    summary: "Plan not submitted",
+    text: expect.stringContaining("off"),
+  });
+  await t.said("");
+  expect(await refused({ title: "x", steps: [] })).toMatchObject({ summary: "Plan not submitted" });
+  expect(await t.mode.submit("occ", scope(), PLAN)).toMatchObject({
+    type: "plan",
+    columns: ["#", "Step", "Files"],
+    rows: [["1", "Change the check", "a.ts"]],
+  });
+  await t.said("approve");
+  expect(await refused(PLAN)).toMatchObject({ text: expect.stringContaining("already approved") });
+});
+
+it("a plan mode and its plan survive the package process restarting", async () => {
+  const first = app();
+  await first.said("fix login");
+  await first.mode.submit("occ", scope(), PLAN);
+  await first.said("approve");
+  const second = app(first.effects);
+  expect(added(await second.model())).toContain("Rework login");
+  await second.said("status");
+  expect(second.last()).toMatchObject({ phase: "approved" });
+});
+
+it("an unreadable state never fails a request", async () => {
+  const effects = new FakeEffects();
+  effects.failReads = true;
+  const t = app(effects);
+  expect(await t.tool(t.edit)).toEqual({ status: "unchanged" });
+  expect(await t.model()).toEqual({ status: "unchanged" });
+  await expect(t.said("")).rejects.toThrow("state.read");
+});
+
+it("never touches the conversation messages", async () => {
+  const t = app();
+  await t.said("");
+  const input: PluginTransformInput = {
+    phase: "message.before_request",
+    scope: scope(),
+    messages: [],
+  };
+  expect(await t.mode.hook("occ", input)).toEqual({ status: "unchanged" });
+});

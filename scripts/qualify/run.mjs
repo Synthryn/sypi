@@ -7,6 +7,7 @@ import { mkdirSync } from "node:fs";
 import * as astSearch from "./ast-search.mjs";
 import * as evalKernel from "./eval-kernel.mjs";
 import * as forgejo from "./forgejo.mjs";
+import * as plan from "./plan.mjs";
 import * as readerFormats from "./reader-formats.mjs";
 import * as sshHosts from "./ssh-hosts.mjs";
 import { failures, freeLoopbackProvider, spawnHelper, startRuntime } from "./lib.mjs";
@@ -17,6 +18,7 @@ const SCENARIOS = {
   "ssh-hosts": { run: sshHosts.sshHosts, scripts: sshHosts.scripts },
   "eval-kernel": { run: evalKernel.evalKernel, scripts: evalKernel.scripts },
   "reader-formats": { run: readerFormats.readerFormats, scripts: readerFormats.scripts },
+  plan: { run: plan.plan, scripts: plan.scripts },
 };
 const name = process.argv[2];
 const flag = process.argv.indexOf("--out");

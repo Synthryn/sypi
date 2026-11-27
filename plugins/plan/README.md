@@ -1,6 +1,6 @@
-# Planning and change-review package
+# Plan mode, planning checklist and change review
 
-Optional, separately installed `@sypi/plan`; absent from the core artifact and startup. Requires Node 22.23.2 and the public SyPi SDK at build time; the bundled process has no runtime npm dependencies. No hooks, provider, loop, or reviewer registration.
+Optional, separately installed `@sypi/plan`; absent from the core artifact and startup. Requires Node 22.23.2 and the public SyPi SDK at build time; the bundled process has no runtime npm dependencies. It registers two request hooks (`model.before_request`, `tool.before_effect`) that do nothing while plan mode is off, one model tool (`submit`), and no provider, loop or reviewer.
 
 ## Build and install
 
@@ -15,9 +15,28 @@ pnpm run pack
 
 In SyPi's trusted plugin manager review and approve the absolute path to `sypi-plan-0.1.0.tgz` and its SHA-256 digest. Review the declared runtime, capabilities and impact before installation. Enable for the desired profile; installation is not a permission grant. No restart is required for install or removal.
 
-## Plans and stages
+## Plan mode
 
-`/plan <text>` creates a checklist (1–4096 UTF-8 bytes); `/plan` opens retained plans. Public command arguments are `{ "text": "your plan" }`; `null` or `{}` opens without creating. Previous/Next browse plans; Advance stage checks the next stage, and Mark done completes the checklist. These manual counters are not review results or approval.
+Plan first, then act. `/plan` turns it on for the session; the agent may read, search and think, but every edit, write and command is refused until you approve a plan.
+
+| Step                      | What happens                                                                                                                                                                                                               |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/plan` or `/plan <task>` | Plan mode is on (status chip **Plan mode**). With `<task>` the client sends it to the agent as your message.                                                                                                               |
+| Agent researches          | Reads and searches run as usual. An edit, write or command gets a policy denial, and the agent's next request says why, so it keeps researching instead of retrying.                                                       |
+| Agent submits a plan      | The `plan__submit` tool takes a title, ordered steps (each with the files it touches) and the risks. It returns a result card (steps as a table) and the panel shows the plan with **Approve**, **Revise** and **Cancel**. |
+| **Approve**               | Plan mode ends and the changes are allowed. The approved plan is added to every later request (so compaction cannot lose it) and the agent is told to seed the todo list from its steps before it starts.                  |
+| **Revise**                | Type what should change in the field, apply it, then press Revise (or `/plan revise <what>`). The plan goes back to the agent with your words; it submits a new one. Writing to the agent while a plan waits works too.    |
+| **Cancel**                | `/plan cancel` or `/plan off`: plan mode ends and the plan is dropped, approved or not. `/plan status` shows where it stands; `/plan approve` approves from the keyboard.                                                  |
+
+The mode is per session and survives restarts. Select the `submit` tool for the profile (**Extensions → Plan → tools**) so the agent is offered it; without it the agent can only describe a plan in prose and nothing can be approved.
+
+**What it is not:** a sandbox. The hold is a request hook that refuses core `edit`, `write` and `command` calls; MCP and other package tools are not offered to hooks, and the host's own permission checks and approvals apply to everything the agent does. A hook that cannot read its stored mode lets the request through rather than failing it.
+
+Context cost: while the mode is on, one instruction (under 900 bytes) is added to each model request; once approved, the plan itself (at most 5500 bytes) plus a short preamble.
+
+## Checklists and stages
+
+`/plan checklist <text>` creates a checklist (1–4096 UTF-8 bytes); `/plan checklist` opens retained plans. Public command arguments are `{ "text": "checklist your plan" }`; `{ "text": "checklist" }` opens without creating. Previous/Next browse plans; Advance stage checks the next stage, and Mark done completes the checklist. These manual counters are not review results or approval.
 
 Edit **Stages for new plans (JSON array)**, then **Save stages**. Defaults are Outline, Review, Verify. Supply 1–16 nonempty criteria/stage labels of at most 128 UTF-8 bytes. Saved stages apply to future plans and future review requests; existing plans and requests retain their captured stages.
 
@@ -37,6 +56,6 @@ The portable panel displays the request and structured results linked to its pla
 
 The manifest requests package-local `state.read`, `state.write` (durable compare/exchange), `presentation.publish`, and user-command-only `model.submit`. The package cannot widen the read-only ceiling, submit from a view/observer/background context, approve commands, change execution mode or appoint itself reviewer. “Read-only” applies to managed workspace/external effects, not package-local storage. SyPi does not sandbox arbitrary Node process code.
 
-Preferences, plans and review results are profile-scoped in the package namespace. A concurrent stale save is refused, never overwritten; reopen `/plan` to refresh. Invalid/incompatible stored data is retained, not reset. Storage is bounded to 64 plans and 48,000 serialized bytes; each retained review is limited to 12,000 serialized bytes, each supplied file to 8192 characters. Full storage refuses additions without eviction; choose smaller file sets.
+Preferences, plans and review results are profile-scoped in the package namespace. A concurrent stale save is refused, never overwritten; reopen `/plan checklist` to refresh. Invalid/incompatible stored data is retained, not reset. Storage is bounded to 64 plans and 48,000 serialized bytes; each retained review is limited to 12,000 serialized bytes, each supplied file to 8192 characters. Full storage refuses additions without eviction; choose smaller file sets.
 
-Remove with **keep data** (ordinary removal). SyPi detaches commands/view registrations; plans, preferences and results remain. Reinstall the same origin/package identity for the same profile and invoke `/plan` to see them again, including after application restart. Do not manually delete the state directory if you want retention. No automatic execution or resume occurs.
+Remove with **keep data** (ordinary removal). SyPi detaches commands/view registrations and the hooks; plans, plan-mode state, preferences and results remain. Reinstall the same origin/package identity for the same profile and invoke `/plan checklist` (or `/plan status`) to see them again, including after application restart. Do not manually delete the state directory if you want retention. No automatic execution or resume occurs.

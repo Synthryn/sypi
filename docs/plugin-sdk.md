@@ -580,14 +580,18 @@ responses. Its baseline is one completed core read: two model requests and one
 tool call. Enabling goal, plan, subagents, reducer, memory, notifications or
 search-fetch individually adds **zero requests and zero tool calls** to that
 same workload; disabling each also adds zero. The reducer actually projects the
-read result. No optional model tools are selected in this comparison.
+read result. The plan package's two request hooks answer every request and the
+tool call (the journey asserts their handler calls) without a model or tool call
+of their own, and change nothing while plan mode is off. No optional model tools
+are selected in this comparison.
 
 Explicit command workloads have separate measured totals:
 
 | Installed command                                                | Model requests | Tool calls |
 | ---------------------------------------------------------------- | -------------: | ---------: |
 | `/goal <text>`                                                   |              0 |          0 |
-| `/plan <text>`                                                   |              0 |          0 |
+| `/plan <text>` (starts plan mode)                                |              0 |          0 |
+| `/plan checklist <text>`                                         |              0 |          0 |
 | `/review review.txt` (one read and final structured answer)      |              2 |          1 |
 | `/delegate review <task>` (one configured child, no child tools) |              1 |          0 |
 | `/memory-list`                                                   |              0 |          0 |

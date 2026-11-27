@@ -53,6 +53,7 @@ import { EXTENSIONS_SETTINGS } from "./domains/extensions.ts";
 import { MCP_SETTINGS } from "./domains/mcp.ts";
 import { MCP_CONTEXT_SETTINGS } from "./domains/mcp-context.ts";
 import { PLUGIN_VIEWS_SETTINGS } from "./domains/plugin-views.ts";
+import { PLAN_MODE_SETTINGS } from "./domains/plan-mode.ts";
 import { EXTENSION_OPS_SETTINGS } from "./domains/extension-ops.ts";
 import { SKILLS_SETTINGS } from "./domains/skills.ts";
 import { MODELS_SETTINGS } from "./domains/models.ts";
@@ -251,6 +252,7 @@ export const SETTINGS = createRegistry([
   ...MCP_SETTINGS,
   ...MCP_CONTEXT_SETTINGS,
   ...PLUGIN_VIEWS_SETTINGS,
+  ...PLAN_MODE_SETTINGS,
   ...EXTENSION_OPS_SETTINGS,
   ...SKILLS_SETTINGS,
   ...MODELS_SETTINGS,

@@ -37,7 +37,7 @@ const scope = {
 const features = new Set(["host.supervision.v1", "host.effects.v1", "host.contributions.v1"]);
 const mode = {
   protocol: { major: 1, minor: 1 },
-  features: ["contribution.registry.v1", "contribution.portable.v1"],
+  features: ["contribution.registry.v1", "contribution.portable.v1", "contribution.hooks.v1"],
   interactions: ["text", "group", "input", "button"],
   limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 32 },
 };
@@ -91,7 +91,7 @@ async function failedInvoke(execute: (effect: string) => Record<string, unknown>
           "host.contributions.describe": {
             status: "described",
             registryRevision: "next",
-            results: [0, 1, 2].map((n) => ({
+            results: [0, 1, 2, 3, 4, 5, 6].map((n) => ({
               kind: "added",
               registrationId: `registration-${n}`,
               revision: "revision",
