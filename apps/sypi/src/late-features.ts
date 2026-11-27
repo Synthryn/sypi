@@ -1,6 +1,7 @@
 import type { Settings } from "./config/settings.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { destinationsFeature } from "./features/destinations/index.tsx";
+import { forgeSetupFeature } from "./features/forge-setup/index.tsx";
 import { pluginCredentialsFeature } from "./features/plugin-credentials/index.tsx";
 import { extensionsFeature } from "./features/extensions/index.tsx";
 import type { Feature } from "./features/feature.ts";
@@ -51,6 +52,7 @@ export function lateFeatures(deps: {
     grantsFeature({ source: session.admin.grants }),
     destinationsFeature({ source: session.admin.destinations }),
     pluginCredentialsFeature({ source: session.admin.destinations }),
+    forgeSetupFeature({ destinations: session.admin.destinations, editor: session.admin.editor }),
     onboardingFeature({
       settings,
       themes: () => catalog.themes.map((t) => t.id),

@@ -33,6 +33,16 @@ function Form({ destinations }: { readonly destinations: Destinations }): ReactE
         value={form.credential}
         onChange={(credential) => destinations.patchForm({ credential })}
       />
+      <Field
+        placeholder={labels.maxResponsePlaceholder}
+        value={form.maxResponseBytes}
+        onChange={(maxResponseBytes) => destinations.patchForm({ maxResponseBytes })}
+      />
+      <Field
+        placeholder={labels.maxFilePlaceholder}
+        value={form.maxFileBytes}
+        onChange={(maxFileBytes) => destinations.patchForm({ maxFileBytes })}
+      />
       <Row>
         <Btn
           label={fill(labels.methodLabel, { method: form.method })}
@@ -63,6 +73,19 @@ function Form({ destinations }: { readonly destinations: Destinations }): ReactE
           onClick={() => destinations.patchForm({ urlPrefix: !form.urlPrefix })}
         />
       </Row>
+      <Row>
+        <Btn
+          label={fill(labels.bodyLabel, { state: word(form.returnCredentialedResponseBody) })}
+          onClick={() =>
+            destinations.patchForm({
+              returnCredentialedResponseBody: !form.returnCredentialedResponseBody,
+            })
+          }
+        />
+      </Row>
+      {form.returnCredentialedResponseBody && (
+        <span className="text-warning break-words">{labels.bodyRisk}</span>
+      )}
       <Row>
         <Btn accent label={labels.saveLabel} onClick={() => void destinations.save()} />
         {form.mode === "edit" && (

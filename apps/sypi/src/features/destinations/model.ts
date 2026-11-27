@@ -15,6 +15,9 @@ export interface DestinationForm {
   readonly allowPrivateAddresses: boolean;
   readonly loopbackDevelopment: boolean;
   readonly urlPrefix: boolean;
+  readonly returnCredentialedResponseBody: boolean;
+  readonly maxResponseBytes: string;
+  readonly maxFileBytes: string;
 }
 
 export interface DestinationsState {
@@ -47,7 +50,14 @@ export interface Destinations {
 }
 
 /** What a form holds becomes the draft the runtime stores; an empty credential field means none. */
-function draftOf(form: DestinationForm): DestinationDraft {
+function draftOf(form: DestinationForm, bad: (field: string) => void): DestinationDraft {
+  const bytes = (field: string, text: string): number | undefined => {
+    if (text.trim() === "") return undefined;
+    if (!/^\d+$/u.test(text.trim())) bad(field);
+    return Number(text.trim());
+  };
+  const response = bytes("maxResponseBytes", form.maxResponseBytes);
+  const file = bytes("maxFileBytes", form.maxFileBytes);
   return {
     id: form.id.trim(),
     url: form.url.trim(),
@@ -56,6 +66,9 @@ function draftOf(form: DestinationForm): DestinationDraft {
     loopbackDevelopment: form.loopbackDevelopment,
     credentialReference: form.credential.trim() === "" ? null : form.credential.trim(),
     ...(form.urlPrefix ? { urlPrefix: true } : {}),
+    ...(form.returnCredentialedResponseBody ? { returnCredentialedResponseBody: true } : {}),
+    ...(response === undefined ? {} : { maxResponseBytes: response }),
+    ...(file === undefined ? {} : { maxFileBytes: file }),
   };
 }
 
@@ -104,6 +117,9 @@ export function createDestinations(
           allowPrivateAddresses: false,
           loopbackDevelopment: false,
           urlPrefix: false,
+          returnCredentialedResponseBody: false,
+          maxResponseBytes: "",
+          maxFileBytes: "",
         },
       }),
     startEdit(id) {
@@ -119,6 +135,9 @@ export function createDestinations(
           allowPrivateAddresses: found.allowPrivateAddresses,
           loopbackDevelopment: found.loopbackDevelopment,
           urlPrefix: found.urlPrefix === true,
+          returnCredentialedResponseBody: found.returnCredentialedResponseBody === true,
+          maxResponseBytes: found.maxResponseBytes?.toString() ?? "",
+          maxFileBytes: found.maxFileBytes?.toString() ?? "",
         },
       });
     },
@@ -129,7 +148,14 @@ export function createDestinations(
     cancelForm: () => patch({ form: undefined, error: undefined }),
     async save() {
       const { form } = state.get();
-      if (form !== undefined) apply(await source.save(draftOf(form)), true);
+      if (form === undefined) return;
+      let invalid: string | undefined;
+      const draft = draftOf(form, (field) => (invalid ??= field));
+      if (invalid !== undefined) {
+        patch({ error: config().badNumber.replace("{field}", invalid) });
+        return;
+      }
+      apply(await source.save(draft), true);
       if (state.get().error === undefined) patch({ form: undefined });
     },
     async remove() {

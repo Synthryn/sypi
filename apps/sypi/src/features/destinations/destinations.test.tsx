@@ -117,6 +117,42 @@ describe("network destinations", () => {
     expect(m.view.frame()).toContain("rev rev-1");
   });
 
+  it("sets the response caps and the credentialed body switch, and refuses a non-number", async () => {
+    const m = await mount();
+    await press(m, /Add destination/u);
+    await type(m, "forge");
+    await next(m);
+    await type(m, "https://git.example.invalid/api/v1/");
+    await next(m);
+    await type(m, "forgejo");
+    await next(m);
+    await type(m, "32x");
+    await press(m, /Save destination/u);
+    expect(m.view.frame()).toContain("maxResponseBytes must be a whole number");
+    expect(await first(m)).toBeUndefined();
+    await press(m, /Cancel/u);
+    await press(m, /Add destination/u);
+    await type(m, "forge");
+    await next(m);
+    await type(m, "https://git.example.invalid/api/v1/");
+    await next(m);
+    await next(m);
+    await type(m, "32768");
+    await next(m);
+    await type(m, "2048");
+    expect(m.view.frame()).not.toContain("can read what the server returns");
+    await press(m, /Return credentialed response: off/u);
+    expect(m.view.frame()).toContain("can read what the server returns");
+    await press(m, /Save destination/u);
+    expect(await first(m)).toMatchObject({
+      maxResponseBytes: 32768,
+      maxFileBytes: 2048,
+      returnCredentialedResponseBody: true,
+    });
+    await press(m, /Edit forge/u);
+    expect(m.view.frame()).toContain("Return credentialed response: on");
+  });
+
   it("says why the list cannot be read", async () => {
     const m = await mount({
       list: () => Promise.resolve({ ok: false, reason: "the runtime is not reachable" }),

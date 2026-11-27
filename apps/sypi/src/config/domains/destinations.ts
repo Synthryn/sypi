@@ -37,6 +37,31 @@ const labels = labelSettings("destinations", "Destinations", "Network destinatio
     "URL prefix: {state}",
     "Switches prefix matching of GET URLs; {state} is on or off.",
   ],
+  maxResponsePlaceholder: [
+    "Response cap hint",
+    "Response cap in bytes, 1024-49152 (optional)",
+    "Hint in the field capping a GET response.",
+  ],
+  maxFilePlaceholder: [
+    "File cap hint",
+    "File transfer cap in bytes (optional)",
+    "Hint in the field capping workspace file uploads and saved responses.",
+  ],
+  bodyLabel: [
+    "Credentialed body button",
+    "Return credentialed response: {state}",
+    "Switches whether a GET answer made with a stored token is handed to the plugin; {state} is on or off.",
+  ],
+  bodyRisk: [
+    "Credentialed body warning",
+    "On: the plugin can read what the server returns for your token, such as private data.",
+    "Warning shown while the credentialed response is returned to the plugin.",
+  ],
+  badNumber: [
+    "Number error",
+    "{field} must be a whole number of bytes",
+    "Shown for a cap that is not a whole number; {field} names it.",
+  ],
   on: ["On text", "on", "Word for an option that is on."],
   off: ["Off text", "off", "Word for an option that is off."],
   revisionLine: [
