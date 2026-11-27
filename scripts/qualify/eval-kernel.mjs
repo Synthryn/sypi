@@ -39,7 +39,7 @@ export const scripts = {
 
 export async function evalKernel({ run, out, model, log }) {
   const client = await connect(run.state);
-  await useFakeModel(client, model.provider);
+  await useFakeModel(client, model);
   await installPlugin(client, "eval-kernel");
   await sleep(1500);
   await sendMessage(client, "show the scores");

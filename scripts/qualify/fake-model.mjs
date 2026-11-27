@@ -3,7 +3,7 @@
 // A script may instead be { steps: [{ text?, tool?, args? }...], loop?, final?, error? }: one step per
 // model request of the turn (text is streamed before the step's tool call); `loop` repeats the last step
 // forever (a turn that never ends on its own); `error` answers with that HTTP status (a provider failure).
-// The built-in local providers use fixed loopback ports, so QUALIFY_MODEL_PORT must be one of them.
+// QUALIFY_MODEL_PORT is the loopback port to serve on (the driver picks a free one).
 import http from "node:http";
 
 const SCRIPTS = JSON.parse(process.env.QUALIFY_SCRIPTS ?? "{}");

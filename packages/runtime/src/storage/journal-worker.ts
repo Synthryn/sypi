@@ -59,6 +59,8 @@ import {
 import {
   decodeAssistantText,
   conversationCutLimits,
+  conversationSegmentLimit,
+  type ConversationSegment,
   type ConversationCutRequest,
   type ConversationRecordKind,
   type ConversationScope,
@@ -513,6 +515,7 @@ export type JournalCommand =
       readonly interruptedEffectId?: string;
     }
   | { readonly type: "conversation-read-assistant-text"; readonly scope: ConversationScope }
+  | { readonly type: "conversation-read-segments"; readonly scope: ConversationScope }
   | { readonly type: "conversation-capture-cut"; readonly request: ConversationCutRequest }
   | {
       readonly type: "conversation-read-cut";
@@ -1683,6 +1686,39 @@ function readLatestAssistantText(database: Database, scope: ConversationScope): 
     )
     .get(...conversationScopeValues(scope)) as { readonly content_json: string } | undefined;
   return row === undefined ? undefined : decodeAssistantText(row.content_json);
+}
+
+/** The latest records of a submission that a transcript shows, oldest first: each round's non-empty text and each tool result's call. */
+function readConversationSegments(
+  database: Database,
+  scope: ConversationScope,
+): ConversationSegment[] {
+  assertConversationScope(scope);
+  if (!conversationSubmission(database, scope) || !findSubmission(database, scope)) return [];
+  const rows = database
+    .prepare(
+      `SELECT sequence, kind, effect_id, content_json FROM conversation_records_v1
+     WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ?
+       AND submission_id = ? AND profile_id = ? AND kind IN ('assistant-message', 'tool-result')
+     ORDER BY length(sequence) DESC, sequence DESC LIMIT ?`,
+    )
+    .all(...conversationScopeValues(scope), conversationSegmentLimit) as {
+    readonly sequence: string;
+    readonly kind: "assistant-message" | "tool-result";
+    readonly effect_id: string | null;
+    readonly content_json: string;
+  }[];
+  const segments: ConversationSegment[] = [];
+  for (const row of rows.toReversed()) {
+    if (row.kind === "tool-result") {
+      if (row.effect_id !== null)
+        segments.push({ sequence: row.sequence, kind: "tool-result", effectId: row.effect_id });
+      continue;
+    }
+    const text = decodeAssistantText(row.content_json);
+    if (text.length > 0) segments.push({ sequence: row.sequence, kind: "assistant-message", text });
+  }
+  return segments;
 }
 
 function readConversationAdmissionsPage(
@@ -3325,6 +3361,9 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "conversation-read-assistant-text":
             value = readLatestAssistantText(database, message.scope);
+            break;
+          case "conversation-read-segments":
+            value = readConversationSegments(database, message.scope);
             break;
           case "conversation-text-page":
             value = readConversationTextPage(database, message);

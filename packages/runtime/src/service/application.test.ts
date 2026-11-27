@@ -2098,13 +2098,19 @@ function expectTranscriptTurn(
   assistantStatus: "completed" | "cancelled" = "completed",
   // Retained tool results are shown between the user message and the reply.
   toolResults = 0,
+  // Text the model wrote before its tool calls stands ahead of them, as its own rows.
+  spoken: readonly string[] = [],
 ): void {
   const entries = transcript(snapshot);
   expect(entries.map((entry) => object(entry)["kind"])).toEqual([
     "user",
+    ...spoken.map(() => "assistant"),
     ...Array.from({ length: toolResults }, () => "tool"),
     "assistant",
   ]);
+  expect(entries.slice(1, 1 + spoken.length).map((entry) => object(entry)["content"])).toEqual(
+    spoken,
+  );
   expect(entries).toContainEqual(
     expect.objectContaining({ kind: "user", status: "completed", content: userContent }),
   );
@@ -3200,6 +3206,7 @@ it("private runtime binds selected native provider and approved file continuatio
         finalText,
         "completed",
         2,
+        [progress],
       );
       expect(readFileSync(file, "utf8")).toBe(after);
       expect(result(parseRpcEnvelope(await submit))).toMatchObject({ status: "admitted" });
@@ -3214,6 +3221,7 @@ it("private runtime binds selected native provider and approved file continuatio
         finalText,
         "completed",
         2,
+        [progress],
       );
       expect(requests).toHaveLength(3);
     } finally {

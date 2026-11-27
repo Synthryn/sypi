@@ -30,7 +30,7 @@ export async function sshHosts({ run, out, model, log }) {
   if (!process.env.SSH_AUTH_SOCK)
     throw new Error("start this from a shell with an SSH agent (SSH_AUTH_SOCK)");
   const client = await connect(run.state);
-  await useFakeModel(client, model.provider);
+  await useFakeModel(client, model);
   await installPlugin(client, "ssh-hosts");
   const act = async (what, pattern, value) =>
     viewAction(client, await until(what, () => findAction(client, "ssh", pattern)), value);

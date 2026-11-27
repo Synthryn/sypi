@@ -19,7 +19,7 @@ function receiptFiles(dir) {
 
 export async function stats({ run, out, model, log }) {
   const client = await connect(run.state);
-  await useFakeModel(client, model.provider);
+  await useFakeModel(client, model);
   for (const text of ["first question", "second question", "third question", "fourth question"])
     await sendMessage(client, text);
   await sleep(500);

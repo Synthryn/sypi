@@ -58,7 +58,7 @@ export async function forgejo({ run, out, model, log }) {
   };
   try {
     const client = await connect(run.state);
-    await useFakeModel(client, model.provider);
+    await useFakeModel(client, model);
     await installPlugin(client, "forgejo");
     log("plugin installed");
     // The sheet opens with its first field focused: the typed address lands there (not on Close).

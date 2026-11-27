@@ -73,6 +73,7 @@ import {
   type ConversationRequestCut,
   type ConversationRequestCutInput,
   type ConversationScope,
+  type ConversationSegment,
   type ConversationStore,
   type StoredConversationCut,
   type StoredConversationRecord,
@@ -1098,6 +1099,10 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
         throw new Error("journal worker returned invalid assistant display text");
       }
       return text as string | undefined;
+    },
+    readSegments: async (unverifiedScope) => {
+      const scope = prepareConversationScope(unverifiedScope);
+      return request<readonly ConversationSegment[]>({ type: "conversation-read-segments", scope });
     },
     appendRecord: async (input) => {
       const write = prepareConversationWrite(input);

@@ -51,7 +51,7 @@ export async function codeIntel({ run, out, model, log }) {
     JSON.stringify({ compilerOptions: { strict: true }, include: ["src"] }),
   );
   const client = await connect(run.state);
-  await useFakeModel(client, model.provider);
+  await useFakeModel(client, model);
   await installPlugin(client, "code-intelligence");
   await sleep(1500);
   for (const prompt of Object.keys(scripts)) {

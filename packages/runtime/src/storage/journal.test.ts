@@ -706,6 +706,16 @@ it("assistant display reads preserve exact ownership and journal state across re
     const conversationSequence = metadata();
     expect(await journal.conversation.readLatestAssistantText(scope)).toBe("original reply 11");
     expect(await journal.conversation.readLatestAssistantText(neighbor)).toBe("neighbor reply");
+    // Every round's text, oldest first; the prompt and the neighbouring submission are not part of it.
+    expect((await journal.conversation.readSegments(scope)).map((part) => part.kind)).toEqual(
+      Array.from({ length: 12 }, () => "assistant-message"),
+    );
+    expect(await journal.conversation.readSegments(neighbor)).toMatchObject([
+      { kind: "assistant-message", text: "neighbor reply" },
+    ]);
+    expect(await journal.conversation.readSegments({ ...scope, submissionId: "missing" })).toEqual(
+      [],
+    );
     for (const missing of [
       { ...scope, submissionId: "missing" },
       { ...scope, clientId: "missing" },

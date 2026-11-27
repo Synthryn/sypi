@@ -26,7 +26,7 @@ export const scripts = {
 
 export async function failureCards({ run, out, model, log }) {
   const client = await connect(run.state);
-  await useFakeModel(client, model.provider);
+  await useFakeModel(client, model);
   writeFileSync(join(run.workspace, "notes.txt"), "alpha\nbeta\n");
   const shot = (name, options) =>
     log(capture(run, join(out, name), { settle: 4, cellsOnly: true, ...options }));

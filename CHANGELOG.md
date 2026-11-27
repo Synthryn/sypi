@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### The transcript keeps what the model said between tool calls
+
+- Text the model writes before a tool call is saved with the turn and shown where it was written: text, tool, text,
+  tool, reply, while the turn runs and after a reload or reattach (it used to be shown live and then dropped, leaving
+  only the closing reply). Each round's text is bounded and redacted like the rest of the transcript. What the model
+  is sent is unchanged.
+- `scripts/qualify` runs its fake model on a free port of its own instead of a built-in local provider's fixed one
+  (another run may hold those), and its submission ids are unique per run (a repeated id is replayed, not run).
+
 ### Sheets are pages; empty states, the question card and key hints
 
 - Extensions, MCP, Permissions, Destinations, Plugin tokens and Git host open as pages like Usage and Settings: the

@@ -30,12 +30,13 @@ loopback ports (LM Studio 1234, Ollama 11434, vLLM 8000); the driver takes the f
 Cell coordinates for clicks (`ssh-hosts` card toggles) are measured on an 80-row cell-mode screen; if the
 layout changes, re-measure from a capture.
 
-| Scenario           | What it covers                                                                                                                           |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `transcript-group` | A turn of three tool calls on the real runtime: one assistant bubble and label; a second capture with `transcript.groupReplies = false`. |
-| `failure-cards`    | Provider failure card, request-limit card (Continue), a held turn with a queued message, and the quit dialog.                            |
-| `leftovers`        | A crashed runtime's child worktree: the Apply/Discard card (`run.restart()`).                                                            |
-| `plugin-panels`    | `/ssh` hosts panel and the Memory page (a reflection is proposed; the page does not show it yet).                                        |
-| `fixture-surfaces` | Subagents tray, ask dock and jobs tray through `--fixture-provider --fixture-scenario`.                                                  |
+| Scenario           | What it covers                                                                                                                                                                |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `transcript-order` | Two turns (a client restart between and after) that each speak before every tool call: text, tool, text, tool, reply stay in order, turn after turn, live and after reattach. |
+| `transcript-group` | A turn of three tool calls on the real runtime: one assistant bubble and label; a second capture with `transcript.groupReplies = false`.                                      |
+| `failure-cards`    | Provider failure card, request-limit card (Continue), a held turn with a queued message, and the quit dialog.                                                                 |
+| `leftovers`        | A crashed runtime's child worktree: the Apply/Discard card (`run.restart()`).                                                                                                 |
+| `plugin-panels`    | `/ssh` hosts panel and the Memory page (a reflection is proposed; the page does not show it yet).                                                                             |
+| `fixture-surfaces` | Subagents tray, ask dock and jobs tray through `--fixture-provider --fixture-scenario`.                                                                                       |
 
 Runtime flags per scenario: `runtimeArgs` in `run.mjs` (`--allow-files .` lets `read` ask for approval; `autoApprove` answers it).

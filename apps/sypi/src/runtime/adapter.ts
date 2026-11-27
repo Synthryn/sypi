@@ -7,6 +7,7 @@ import type { RunActivityView } from "../../../../packages/client/src/run-activi
 import type { ApprovalDetail } from "../state/entities.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { UiEvent } from "../state/events.ts";
+import { spentReply } from "./rounds.ts";
 
 /** A transcript row in the shape both the real client and the fixture produce. */
 export interface RuntimeEntry {
@@ -80,6 +81,10 @@ export function createRuntimeAdapter(
 } {
   /** Blocks drawn from a running turn's progress: the saved entry later replaces them whole. */
   const liveBlocks = new Set<string>();
+  /** Round text rows already seen: each one, once saved, takes over from the live reply that streamed it. */
+  const rounds = new Set<string>();
+  /** Replies a running turn started: saved rows of that turn belong ahead of them. */
+  const liveReplies = new Set<string>();
   const live = (turn: LiveTurn): void => {
     const entities = client.pending();
     const { sessionId, submissionId } = turn;
@@ -106,6 +111,7 @@ export function createRuntimeAdapter(
         seq: ++seq,
       });
       liveBlocks.add(blockId);
+      if (role === "assistant") liveReplies.add(messageId);
     }
     if (out.length > 0) client.push(...out);
   };
@@ -144,11 +150,14 @@ export function createRuntimeAdapter(
         const id = view.transcript[at]?.id;
         if (id !== undefined && entities.messages[id] !== undefined) nearest = id;
       }
+      // A reply still streaming has no saved row yet; once it has one, the saved row stands in for it.
+      for (const entry of view.transcript) liveReplies.delete(entry.id);
+      const streaming = [...liveReplies].findLast((id) => entities.messages[id] !== undefined);
       for (const [index, entry] of view.transcript.entries()) {
         const messageId = entry.id;
         if (entities.messages[messageId] === undefined) {
           // A live reply may already stand where saved rows (tool cards) now belong ahead of it.
-          const before = following[index];
+          const before = following[index] ?? streaming;
           emit({
             type: "message.started",
             messageId,
@@ -245,6 +254,8 @@ export function createRuntimeAdapter(
           emit({ type: "block.delta", messageId, blockId, kind, text: content, replace: true });
         }
         liveBlocks.delete(blockId);
+        const spent = spentReply(messageId, content, rounds, liveBlocks, entities.blocks);
+        if (spent !== undefined) emit(spent);
       }
 
       const { submissions, waitingApprovals, recent } = view.projection;

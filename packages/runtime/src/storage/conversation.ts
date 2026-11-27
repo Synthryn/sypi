@@ -57,8 +57,18 @@ export interface ConversationRequestCut extends ConversationRequestCutInput {
   readonly checkpoint?: CompactionCheckpoint;
 }
 
+/** What a transcript shows of a submission's rounds, in the order they were recorded. */
+export type ConversationSegment =
+  | { readonly sequence: string; readonly kind: "assistant-message"; readonly text: string }
+  | { readonly sequence: string; readonly kind: "tool-result"; readonly effectId: string };
+
+/** The most records one submission's segment read returns (the latest ones), bounding what a transcript carries. */
+export const conversationSegmentLimit = 512;
+
 export interface ConversationStore {
   readLatestAssistantText(scope: ConversationScope): Promise<string | undefined>;
+  /** The round text and tool results of a submission, oldest first, so a transcript can interleave them. */
+  readSegments(scope: ConversationScope): Promise<readonly ConversationSegment[]>;
   appendRecord(input: ConversationRecordInput): Promise<ConversationRecord>;
   /** `interruptedEffectId` names a stopped model request allowed to remain outcome-unknown. */
   completeSubmission(scope: ConversationScope, interruptedEffectId?: string): Promise<boolean>;

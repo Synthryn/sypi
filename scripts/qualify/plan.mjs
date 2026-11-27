@@ -64,7 +64,7 @@ async function panel({ plugins }) {
 
 export async function plan({ run, out, model, log }) {
   const client = await connect(run.state);
-  await useFakeModel(client, model.provider);
+  await useFakeModel(client, model);
   await installPlugin(client, "plan");
   await sleep(1500);
   const shot = (name, options) => log(capture(run, join(out, name), options));

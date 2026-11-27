@@ -87,3 +87,46 @@ describe("a running turn's own text", () => {
     ]);
   });
 });
+
+const round = (sequence: number, content: string) =>
+  ({
+    id: `segment-sub-${sequence}`,
+    kind: "assistant",
+    status: "completed",
+    title: "assistant",
+    content,
+  }) as const;
+
+describe("text a running turn wrote before a tool call", () => {
+  const user = {
+    id: "user-sub",
+    kind: "user",
+    status: "completed",
+    title: "you",
+    content: "tidy up",
+  } as const;
+  it("stands as its own row once saved, and the live reply restarts empty for the next round", () => {
+    const { client, textOf, saved, live } = setup();
+    live({ user: "tidy up" });
+    live({ assistant: "First I look around." });
+    saved([user, round(2, "First I look around."), tool("tool-1")]);
+    expect(textOf("segment-sub-2")).toBe("First I look around.");
+    expect(textOf("assistant-sub")).toBe("");
+    live({ assistant: "Now the todo list." });
+    expect(textOf("assistant-sub")).toBe("Now the todo list.");
+    expect(client.get().entities.sessions["s"]?.messageIds).toEqual([
+      "user-sub",
+      "segment-sub-2",
+      "tool-1",
+      "assistant-sub",
+    ]);
+  });
+
+  it("leaves the live reply alone when it is not the text that was saved", () => {
+    const { textOf, saved, live } = setup();
+    live({ user: "tidy up" });
+    live({ assistant: "A later round already streaming." });
+    saved([user, round(2, "First I look around."), tool("tool-1")]);
+    expect(textOf("assistant-sub")).toBe("A later round already streaming.");
+  });
+});

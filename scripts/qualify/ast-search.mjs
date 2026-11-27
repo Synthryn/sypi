@@ -54,7 +54,7 @@ function writeSample(workspace) {
 export async function astSearch({ run, out, model, log }) {
   writeSample(run.workspace);
   const client = await connect(run.state);
-  await useFakeModel(client, model.provider);
+  await useFakeModel(client, model);
   await installPlugin(client, "code-intelligence");
   await sleep(1500);
   await sendMessage(client, "find the log calls");

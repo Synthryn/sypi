@@ -44,7 +44,7 @@ function packSample(workspace) {
 export async function readerFormats({ run, out, model, log }) {
   packSample(run.workspace);
   const client = await connect(run.state);
-  await useFakeModel(client, model.provider);
+  await useFakeModel(client, model);
   await installPlugin(client, "reader-formats");
   await sleep(1500);
   await sendMessage(client, "list the archive sample.tar");

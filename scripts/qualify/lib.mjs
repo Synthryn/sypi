@@ -1,7 +1,7 @@
 // Deterministic building blocks for headless end-to-end qualification: a private runtime, RPC-level
 // setup (model, plugin install, auto-approval), scripted fakes, and virtual-Kitty captures taken only
 // at checkpoints. Needs `pnpm run build`; never touches ~/.sypi (every run gets its own home).
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { fork, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -128,28 +128,35 @@ export async function connect(state) {
   };
 }
 
-/** Built-in local providers have fixed loopback ports; other runs may hold one, so take a free one. */
-const LOOPBACK = [
-  { provider: "lm-studio", port: 1234 },
-  { provider: "ollama", port: 11434 },
-  { provider: "vllm", port: 8000 },
-];
+/** A free loopback port for the fake model: other runs hold the built-in local providers' own ports. */
 export async function freeLoopbackProvider() {
-  for (const choice of LOOPBACK) {
-    const free = await new Promise((done) => {
-      const probe = createServer().once("error", () => done(false));
-      probe.listen(choice.port, "127.0.0.1", () => probe.close(() => done(true)));
-    });
-    if (free) return choice;
-  }
-  throw new Error("every local provider port is taken; try again later");
+  const probe = createServer();
+  await new Promise((done) => probe.listen(0, "127.0.0.1", done));
+  const { port } = probe.address();
+  await new Promise((done) => probe.close(done));
+  return { provider: "lm-studio", port };
 }
 
 /** Signs the keyless local provider in with `fake-model` and makes it the profile's model. */
-export async function useFakeModel({ peer, profileId }, provider) {
+export async function useFakeModel({ peer, profileId }, model) {
   await peer.providerAuth({
     action: "api-key",
-    account: { provider, accountId: "qualify", model: "fake-model", optionsJson: "" },
+    account: {
+      provider: model.provider,
+      accountId: "qualify",
+      model: "fake-model",
+      optionsJson: JSON.stringify({
+        "chat-completions": {
+          service: "local",
+          local: {
+            endpoint: `http://127.0.0.1:${model.port}/v1/chat/completions`,
+            capabilities: "functions",
+            responseMode: "sse",
+            usage: true,
+          },
+        },
+      }),
+    },
     apiKey: "",
   });
   const binding = (await peer.listProviderBindings()).find((entry) => entry.model === "fake-model");
@@ -272,6 +279,8 @@ export function capture(
   return done.stdout.trim().split("\n").at(-1) ?? done.stderr;
 }
 
+// A submission id is its sequence id, and an id the state directory has seen is replayed, not run: so ids are unique per process, as a real client's are.
+const RUN = randomUUID();
 let submissions = 0;
 /** Invokes a plugin slash command as the client does (`/name text`); returns its operation id. */
 export async function pluginCommand({ plugins, profileId }, name, text) {
@@ -285,7 +294,7 @@ export async function pluginCommand({ plugins, profileId }, name, text) {
     command: { registrationId: record.registrationId, expectedRevision: record.revision },
     profileId,
     expectedConfigRevision: snapshot.snapshot.configRevision,
-    submissionId: `qualify-${++submissions}`,
+    submissionId: `qualify-${RUN}-${++submissions}`,
     arguments: text === undefined ? null : { text },
   });
   // The command presents a new view revision; acting on an older one would press a handle it supersedes.
@@ -336,7 +345,7 @@ export async function startMessage({ connection, rpc, parseRpcEnvelope }, text) 
   });
   const opened = await rpc("client.runtime.open", {});
   await rpc("client.session.submit", {
-    sequenceId: `qualify-turn-${++submissions}`,
+    sequenceId: `qualify-turn-${RUN}-${++submissions}`,
     selectionRevision: opened.selectionRevision,
     payload: { text },
   });

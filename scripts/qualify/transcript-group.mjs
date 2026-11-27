@@ -26,7 +26,7 @@ export const scripts = {
 
 export async function transcriptGroup({ run, out, model, log }) {
   const client = await connect(run.state);
-  await useFakeModel(client, model.provider);
+  await useFakeModel(client, model);
   writeFileSync(join(run.workspace, "notes.txt"), "alpha\nbeta\n");
   writeFileSync(join(run.workspace, "todo.txt"), "one\ntwo\n");
   const stop = autoApprove(client);

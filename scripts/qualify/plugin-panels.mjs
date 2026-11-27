@@ -43,7 +43,7 @@ export const scripts = {
 
 export async function pluginPanels({ run, out, model, log }) {
   const client = await connect(run.state);
-  await useFakeModel(client, model.provider);
+  await useFakeModel(client, model);
   await installPlugin(client, "ssh-hosts");
   await installPlugin(client, "memory");
 

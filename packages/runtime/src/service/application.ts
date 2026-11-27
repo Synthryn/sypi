@@ -148,6 +148,7 @@ import {
 import type { UsageProvider, UsageObservation } from "../usage/reported.ts";
 import { parseSavedSessionRequestPage, savedSessionRequests } from "../usage/saved-requests.ts";
 import { isConversationSearchQuery } from "../storage/conversation-search.ts";
+import { interleaveRounds } from "./round-entries.ts";
 import { parseSessionFilter } from "../storage/session-filter-pages.ts";
 import {
   INITIAL_REQUEST_ID,
@@ -2259,6 +2260,22 @@ export async function startPrivateRuntimeApplication(
     }
     return results;
   }
+  /** A submission's rows between its prompt and closing reply: round text and tool calls in the order they happened. */
+  async function roundEntries(
+    scope: ConversationScope,
+    dropClosing: boolean,
+  ): Promise<PrivateRuntimeSnapshot["transcript"]> {
+    const [tools, segments] = await Promise.all([
+      toolEntries(scope),
+      journal.conversation.readSegments({
+        identity: scope.identity,
+        clientId: scope.clientId,
+        submissionId: scope.submissionId,
+        profileId: scope.profileId,
+      }),
+    ]);
+    return interleaveRounds(scope.submissionId, tools, segments, MAX_HISTORY_TEXT, dropClosing);
+  }
   async function refreshUserText(scope: ConversationScope, generation: number): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -2283,7 +2300,11 @@ export async function startPrivateRuntimeApplication(
       const shown = displayText(text);
       if (shown.length === 0) userText.delete(assistantDisplayKey(scope));
       else userText.set(assistantDisplayKey(scope), shown.slice(0, MAX_HISTORY_TEXT));
-      const results = await toolEntries(scope);
+      // A saved turn shows its closing reply as its own row; a running one has none yet.
+      const saved = views
+        .loadSessionView(scope.identity)
+        .some((view) => view.submissionId === scope.submissionId);
+      const results = await roundEntries(scope, saved);
       if (generation === assistantWindowGeneration)
         toolResults.set(assistantDisplayKey(scope), results);
     } catch {
@@ -2333,7 +2354,7 @@ export async function startPrivateRuntimeApplication(
     const found = await journal.discoverSubmissions(snapshot.child.identity, null);
     for (const { scope } of found.submissions) {
       const conversation = { ...scope, profileId: snapshot.child.execution.profileId };
-      for (const entry of await toolEntries(conversation))
+      for (const entry of await roundEntries(conversation, true))
         entries.push(open && entry.status === "unknown" ? { ...entry, status: "running" } : entry);
       const text = await journal.conversation.readLatestAssistantText(conversation);
       if (text !== undefined && text.length > 0)

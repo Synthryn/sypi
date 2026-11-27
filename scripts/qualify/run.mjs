@@ -17,6 +17,7 @@ import * as readerFormats from "./reader-formats.mjs";
 import * as sshHosts from "./ssh-hosts.mjs";
 import * as stats from "./stats.mjs";
 import * as transcriptGroup from "./transcript-group.mjs";
+import * as transcriptOrder from "./transcript-order.mjs";
 import { failures, freeLoopbackProvider, spawnHelper, startRuntime } from "./lib.mjs";
 
 const SCENARIOS = {
@@ -36,6 +37,11 @@ const SCENARIOS = {
   "plugin-panels": { run: pluginPanels.pluginPanels, scripts: pluginPanels.scripts },
   plan: { run: plan.plan, scripts: plan.scripts },
   stats: { run: stats.stats, scripts: stats.scripts },
+  "transcript-order": {
+    run: transcriptOrder.transcriptOrder,
+    scripts: transcriptOrder.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
   "transcript-group": {
     run: transcriptGroup.transcriptGroup,
     scripts: transcriptGroup.scripts,
