@@ -116,16 +116,6 @@ export const transcriptJumpLabel = textSetting({
   ui: ui("Jump to live label"),
 });
 
-export const transcriptResizeFollowMs = intSetting({
-  id: "transcript.resizeFollowMs",
-  default: 400,
-  min: 0,
-  max: 5000,
-  description:
-    "How long after the window is resized a transcript that was at the live end keeps returning to it.",
-  ui: ui("Follow after resize (ms)"),
-});
-
 export const transcriptCodeLineNumbers = boolSetting({
   id: "transcript.codeLineNumbers",
   default: false,

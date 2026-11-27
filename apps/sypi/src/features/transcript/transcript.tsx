@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
-import { useRenderContext, VirtualFeed, type VirtualFeedHandle } from "sytui";
+import { VirtualFeed, type VirtualFeedHandle } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -68,24 +68,6 @@ function Feed({
     };
   }, [control]);
 
-  // The viewport changed while the feed followed the tail: until the end is back (or the settings'
-  // window passes) the feed returns to it whenever the new layout moves it away, unless the user
-  // presses a key in the feed first.
-  const followUntil = useRef(0);
-  const stopFollowing = () => {
-    followUntil.current = 0;
-  };
-  const { columns, rows } = useRenderContext().viewport;
-  const resizeFollowMs = useEnvironment().config.transcript.resizeFollowMs;
-  const sized = useRef(`${columns}x${rows}`);
-  useEffect(() => {
-    const size = `${columns}x${rows}`;
-    if (sized.current === size) return;
-    sized.current = size;
-    const now = Date.now();
-    if (atTailRef.current || now < followUntil.current) followUntil.current = now + resizeFollowMs;
-  }, [columns, rows, resizeFollowMs]);
-
   // Sending a message is asking to see the answer: follow again, wherever the feed was left.
   const newest = ids.at(-1);
   const seen = useRef(newest);
@@ -99,7 +81,7 @@ function Feed({
     }
   }, [client, newest]);
   return (
-    <div className="relative flex flex-1 flex-col min-h-0" onKeyDown={stopFollowing}>
+    <div className="relative flex flex-1 flex-col min-h-0">
       <VirtualFeed
         ref={handle}
         items={ids}
@@ -107,12 +89,6 @@ function Feed({
         renderItem={(id, at) => <MessageItem client={client} messageId={id} group={groups[at]} />}
         initialPosition={savedAnchor.current === undefined ? "tail" : "head"}
         onTailChange={(tail) => {
-          if (tail) followUntil.current = 0;
-          else if (Date.now() < followUntil.current) {
-            // A resize or rewrap moved the end away from a viewport that was following it.
-            handle.current?.jumpToTail();
-            return;
-          }
           // Back at the live end: a page still on its way is no longer wanted.
           if (tail && !atTailRef.current) paging?.cancel();
           atTailRef.current = tail;
