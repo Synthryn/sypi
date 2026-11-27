@@ -1,3 +1,4 @@
+import { planPages, type Page } from "./contribution-pages.ts";
 import type { PluginSlotSelection } from "../../../protocol/src/plugin-customization-contract.ts";
 import { randomUUID } from "node:crypto";
 import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
@@ -57,21 +58,43 @@ export function retainContribution(store: SessionViewStore, item: PresentationDe
     content: text.length <= 4096 ? text : `${text.slice(0, 4096 - 15)}\n[truncated]`,
   });
 }
+/** Bytes of a page frame that are not records or deliveries: identity, revisions, envelope. */
+const FRAME_OVERHEAD = 4096;
+
+interface Plan {
+  readonly identity: PublicIdentity;
+  readonly cursor: ContributionSnapshot["cursor"];
+  readonly registryRevision: string;
+  readonly configRevision: string;
+  readonly records: ContributionSnapshot["records"];
+  readonly layout: readonly PluginSlotSelection[];
+  readonly deliveries: readonly PresentationDelivery[];
+  /** The deliveries as the snapshot carries them. */
+  readonly projected: ContributionSnapshot["deliveries"];
+  /** Parallel to `deliveries`; absent for a notification, which has no controls. */
+  readonly bindings: readonly (PublicViewBinding | undefined)[];
+  readonly pages: readonly Page[];
+}
+
+interface Attachment {
+  connectionId: string;
+  identity: PublicIdentity;
+  profileId: string;
+  subscriptionId: string | null;
+  send: (frame: Uint8Array) => boolean;
+  bindings: PublicViewBinding[];
+  deliveries: readonly PresentationDelivery[];
+  richKinds: readonly "table"[];
+  /** What the last first page read; later pages are cut from it. */
+  plan: Plan | undefined;
+}
+
+/** The bytes a value takes in a frame, with its separator. */
+const size = (value: unknown): number => Buffer.byteLength(JSON.stringify(value) ?? "") + 1;
+
 /** Live handles never enter persistence or replay; each replacement fences its predecessor. */
 export class AttachmentContributions {
-  private readonly attachments = new Map<
-    string,
-    {
-      connectionId: string;
-      identity: PublicIdentity;
-      profileId: string;
-      subscriptionId: string | null;
-      send: (frame: Uint8Array) => boolean;
-      bindings: PublicViewBinding[];
-      deliveries: readonly PresentationDelivery[];
-      richKinds: readonly "table"[];
-    }
-  >();
+  private readonly attachments = new Map<string, Attachment>();
   private readonly streamId = randomUUID();
   private sequence = 0n;
   private readonly unsubscribe: readonly (() => void)[];
@@ -131,6 +154,7 @@ export class AttachmentContributions {
         bindings: [],
         deliveries: [],
         richKinds: [],
+        plan: undefined,
       });
   }
   private attachment(connectionId: string, attachmentId: string) {
@@ -139,9 +163,8 @@ export class AttachmentContributions {
       throw new Error("attachment is not authorized");
     return entry;
   }
-  snapshot(connectionId: string, attachmentId: string, richKinds?: readonly "table"[]) {
-    const entry = this.attachment(connectionId, attachmentId);
-    if (richKinds) entry.richKinds = [...richKinds];
+  /** Reads the registry and this attachment's deliveries once, split into pages that each fit a frame. */
+  private plan(connectionId: string, entry: Attachment): Plan {
     const portable = <T extends { readonly rich?: { readonly kind: "table" } }>(value: T): T => {
       if (!value.rich || entry.richKinds.includes(value.rich.kind)) return value;
       const { rich: _rich, ...fallback } = value;
@@ -192,25 +215,76 @@ export class AttachmentContributions {
       visit(view.root);
       bindings.push({ target: view.target, execution: view.execution, scope: view.scope, actions });
     }
-    const snapshot: ContributionSnapshot = {
+    let nextBinding = 0;
+    const perDelivery = deliveries.map((item) =>
+      item.delivery.kind === "notification" ? undefined : bindings[nextBinding++],
+    );
+    const layout = this.layout(connectionId, entry.profileId);
+    const projected = deliveries.map(({ deliveryId, delivery }) => ({ deliveryId, delivery }));
+    return {
       identity: entry.identity,
       cursor: { streamId: this.streamId, sequence: String(this.sequence) },
       registryRevision: this.dispatcher.registry.revision,
       configRevision: this.configRevision(connectionId, entry.profileId),
       records,
-      layout: this.layout(connectionId, entry.profileId),
-      deliveries: deliveries.map(({ deliveryId, delivery }) => ({ deliveryId, delivery })),
+      layout,
+      deliveries,
+      projected,
+      bindings: perDelivery,
+      pages: planPages(
+        records.map(size),
+        projected.map((item, index) => size(item) + size(perDelivery[index])),
+        {
+          bytes: this.mode.limits.frameBytes - FRAME_OVERHEAD,
+          entries: this.mode.limits.collectionEntries,
+          firstReserve: size(layout),
+        },
+      ),
     };
-    const replacement = { snapshot, viewBindings: bindings };
-    // Validate the whole replacement before installing even one new handle.
+  }
+  /** One page of a plan as a complete replacement: the first carries the layout. */
+  private page(plan: Plan, index: number) {
+    const part = plan.pages[index] ?? { records: [], deliveries: [] };
+    const snapshot: ContributionSnapshot = {
+      identity: plan.identity,
+      cursor: plan.cursor,
+      registryRevision: plan.registryRevision,
+      configRevision: plan.configRevision,
+      records: part.records.map(
+        (at) => plan.records[at] as ContributionSnapshot["records"][number],
+      ),
+      ...(index === 0 ? { layout: plan.layout } : {}),
+      deliveries: part.deliveries.map(
+        (at) => plan.projected[at] as ContributionSnapshot["deliveries"][number],
+      ),
+    };
+    const viewBindings = part.deliveries.flatMap((at) => plan.bindings[at] ?? []);
+    const replacement = { snapshot, viewBindings };
+    // Validate the whole page before installing even one new handle.
     encodePublicResult("client.contributions.snapshot", "snapshot", replacement, undefined, {
       protocol: { major: 1, minor: 1 },
       features: ["plugin.contributions.v1"],
       contributionMode: this.mode,
     });
-    entry.deliveries = deliveries;
-    entry.bindings = bindings;
     return replacement;
+  }
+  /**
+   * Page `page` of the registry. Page 0 reads it fresh and installs every handle of the plan, so
+   * it fences its predecessor; later pages come from that plan, and a page past the end is empty.
+   */
+  snapshot(connectionId: string, attachmentId: string, richKinds?: readonly "table"[], page = 0) {
+    const entry = this.attachment(connectionId, attachmentId);
+    if (richKinds) entry.richKinds = [...richKinds];
+    if (page === 0) {
+      const plan = this.plan(connectionId, entry);
+      const replacement = this.page(plan, 0);
+      entry.plan = plan;
+      entry.deliveries = plan.deliveries;
+      entry.bindings = plan.bindings.flatMap((binding) => binding ?? []);
+      return replacement;
+    }
+    if (!entry.plan) throw new Error("stale-target");
+    return this.page(entry.plan, page);
   }
   subscribe(connectionId: string, attachmentId: string) {
     const entry = this.attachment(connectionId, attachmentId);
@@ -266,6 +340,8 @@ export class AttachmentContributions {
       if (!entry.subscriptionId) continue;
       try {
         const replacement = this.snapshot(entry.connectionId, attachmentId);
+        // A registry of several pages is not a notification: the client reads it page by page.
+        if ((entry.plan?.pages.length ?? 0) > 1) throw new Error("replacement spans pages");
         const frame = encodePublicNotification(
           {
             jsonrpc: "2.0",

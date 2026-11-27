@@ -58,6 +58,10 @@ export interface PluginContributionClient {
   onCommandOutcome?(listener: (outcome: CommandOutcome) => void): () => void;
 }
 
+/** A registry read again after it moved mid-read at most this often, and read in at most this many pages. */
+const MAX_SNAPSHOT_READS = 3;
+const MAX_SNAPSHOT_PAGES = 64;
+
 /** Uses the already authenticated private connection; never imports executable plugin code. */
 export function createPluginClient(
   connection: PrivateLocalConnection,
@@ -88,16 +92,45 @@ export function createPluginClient(
       throw new Error("invalid plugin management response");
     return structuredClone(envelope.result);
   });
+  type Replacement = PublicResult<"client.contributions.snapshot">;
+  /**
+   * The whole registry, read page by page until an empty page ends it. Pages are cut from one
+   * read, so a page that names other revisions means the registry moved: read again.
+   */
+  async function readSnapshot(attachmentId: string): Promise<Replacement> {
+    for (let attempt = 0; attempt < MAX_SNAPSHOT_READS; attempt++) {
+      const first = await request("client.contributions.snapshot", { attachmentId, richKinds });
+      let merged: Replacement = first;
+      for (let page = 1; page < MAX_SNAPSHOT_PAGES; page++) {
+        const next = await request("client.contributions.snapshot", {
+          attachmentId,
+          richKinds,
+          page,
+        });
+        const { snapshot } = next;
+        if (snapshot.records.length === 0 && snapshot.deliveries.length === 0) return merged;
+        if (
+          snapshot.registryRevision !== first.snapshot.registryRevision ||
+          snapshot.configRevision !== first.snapshot.configRevision
+        )
+          break;
+        merged = {
+          snapshot: {
+            ...merged.snapshot,
+            records: [...merged.snapshot.records, ...snapshot.records],
+            deliveries: [...merged.snapshot.deliveries, ...snapshot.deliveries],
+          },
+          viewBindings: [...merged.viewBindings, ...next.viewBindings],
+        };
+      }
+    }
+    throw new Error("the plugin registry kept changing while it was read");
+  }
   return {
     ...management,
-    contributionSnapshot(attachmentId: string) {
-      return request("client.contributions.snapshot", { attachmentId, richKinds });
-    },
+    contributionSnapshot: readSnapshot,
     async listPluginCommands(attachmentId: string) {
-      const { snapshot } = await request("client.contributions.snapshot", {
-        attachmentId,
-        richKinds,
-      });
+      const { snapshot } = await readSnapshot(attachmentId);
       return snapshot.records.filter(
         (record) => record.state === "eligible" && record.descriptor.kind === "command",
       );
@@ -146,12 +179,7 @@ export function createPluginClient(
         const subscribed = await request("client.session.subscribe", params);
         subscriptionId = subscribed.subscriptionId;
         // Subscribe first so the initial replacement cannot miss a registry transition.
-        listener(
-          await request("client.contributions.snapshot", {
-            attachmentId: params.attachmentId,
-            richKinds,
-          }),
-        );
+        listener(await readSnapshot(params.attachmentId));
         return async () => {
           remove();
           await request("client.session.unsubscribe", {

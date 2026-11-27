@@ -1,0 +1,219 @@
+import { expect, it } from "vitest";
+import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
+import type { ContributionRecord } from "../../../protocol/src/plugin-contribution-snapshot.ts";
+import {
+  encodePublicResult,
+  parsePublicNotification,
+  parsePublicRequest,
+} from "../../../protocol/src/public-session-contract.ts";
+import { createPluginClient } from "../../../client/src/plugin-client.ts";
+import type {
+  PluginCommandDispatcher,
+  PluginPresentationBackend,
+  PresentationDelivery,
+} from "../plugins/dispatch.ts";
+import { AttachmentContributions } from "./plugin-contributions.ts";
+
+const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+const context = {
+  protocol: { major: 1, minor: 1 },
+  features: ["plugin.commands.v1", "plugin.contributions.v1"],
+  contributionMode: portableContributionMode,
+} as const;
+
+/** A tool record the size a real plugin's is: over 1 KB. */
+const record = (packageId: string, index: number): ContributionRecord =>
+  ({
+    key: {
+      origin: `local:${packageId}`,
+      packageId,
+      contributionId: `${packageId}.tool${index}`,
+      generation: "generation",
+    },
+    package: {
+      origin: `local:${packageId}`,
+      id: packageId,
+      digest: `sha256:${"a".repeat(64)}`,
+      version: { major: 0, minor: 1, patch: 0 },
+    },
+    registrationId: `registration:${packageId}:${index}`,
+    revision: `record:${packageId}:${index}`,
+    state: "eligible",
+    descriptor: {
+      kind: "tool",
+      contributionId: `${packageId}.tool${index}`,
+      description: "d".repeat(1000),
+      handler: {
+        id: `${packageId}.tool${index}`,
+        inputContract: "json-v1",
+        outputContract: "json-v1",
+      },
+      inputSchemaRevision: "json-v1",
+      outputSchemaRevision: "json-v1",
+      inputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+      outputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+      consent: { family: "plugin", capability: "tool.invoke" },
+    },
+  }) as ContributionRecord;
+
+const panel = (index: number): PresentationDelivery =>
+  ({
+    deliveryId: `delivery-${index}`,
+    registrationId: `registration:view:${index}`,
+    occurrence: { identity, instance: { profileId: "profile" } },
+    delivery: {
+      kind: "panel",
+      view: {
+        target: { identity, operationId: "operation" },
+        execution: {
+          profileId: "profile",
+          configRevision: "config",
+          generation: "generation",
+          runId: "run",
+        },
+        scope: {
+          pluginId: `plugin${index}`,
+          pluginGeneration: "generation",
+          viewId: `view${index}`,
+          viewRevision: "revision",
+        },
+        requiredInteractions: ["text", "group", "button"],
+        fallback: { kind: "text", text: "panel" },
+        root: {
+          kind: "group",
+          nodeId: "root",
+          label: "Panel",
+          children: [
+            { kind: "text", nodeId: "body", text: "t".repeat(20000) },
+            { kind: "button", nodeId: "go", label: "Go" },
+          ],
+        },
+      },
+    },
+  }) as unknown as PresentationDelivery;
+
+const noop = (): void => undefined;
+
+/** A notification has no controls, so it carries no view binding. */
+const notice = (index: number, key: ContributionRecord["key"]): PresentationDelivery =>
+  ({
+    deliveryId: `notice-${index}`,
+    registrationId: `registration:notice:${index}`,
+    occurrence: { identity, instance: { profileId: "profile" } },
+    delivery: {
+      kind: "notification",
+      target: { identity, operationId: null },
+      execution: {
+        profileId: "profile",
+        configRevision: "config",
+        generation: "generation",
+        runId: null,
+      },
+      key,
+      severity: "info",
+      text: "done",
+    },
+  }) as unknown as PresentationDelivery;
+
+function serve(
+  records: readonly ContributionRecord[],
+  deliveries: readonly PresentationDelivery[],
+) {
+  let changed = noop;
+  const dispatcher = {
+    registry: { revision: "registry", subscribe: () => () => undefined, discover: () => records },
+    discover: () => records,
+  } as unknown as PluginCommandDispatcher;
+  const presentation = {
+    subscribe: (listener: () => void) => {
+      changed = listener;
+      return () => undefined;
+    },
+    subscribeDelivery: () => () => undefined,
+    snapshot: () => deliveries,
+  } as unknown as PluginPresentationBackend;
+  const joiner = new AttachmentContributions(
+    dispatcher,
+    presentation,
+    portableContributionMode,
+    () => "config",
+  );
+  const sent: Uint8Array[] = [];
+  joiner.attach("connection", "attachment", identity, "profile", (frame) => {
+    sent.push(frame);
+    return true;
+  });
+  const frames: number[] = [];
+  const client = createPluginClient(
+    {
+      async sendFrame(frame) {
+        const request = parsePublicRequest(frame, undefined, context);
+        if (request.method !== "client.contributions.snapshot") throw new Error("snapshot only");
+        const result = encodePublicResult(
+          request.method,
+          request.id,
+          joiner.snapshot(
+            "connection",
+            "attachment",
+            request.params.richKinds,
+            request.params.page,
+          ),
+          undefined,
+          context,
+        );
+        frames.push(result.byteLength);
+        return result;
+      },
+      onFrame: () => () => undefined,
+      async close() {},
+    },
+    portableContributionMode,
+  );
+  return { joiner, client, sent, frames, changed: () => changed() };
+}
+
+it("reads every record and view of 18 plugins through frames that each fit the limit", async () => {
+  const records = Array.from({ length: 18 }, (_unused, plugin) =>
+    Array.from({ length: 8 }, (_tool, tool) => record(`plugin${plugin}`, tool)),
+  ).flat();
+  const deliveries = [
+    panel(0),
+    notice(0, (records[0] as ContributionRecord).key),
+    panel(1),
+    panel(2),
+  ];
+  const { client, frames } = serve(records, deliveries);
+  const read = await client.contributionSnapshot("attachment");
+  expect(read.snapshot.records.map((item) => item.registrationId)).toEqual(
+    records.map((item) => item.registrationId),
+  );
+  expect(read.snapshot.deliveries.map((item) => item.deliveryId)).toEqual(
+    deliveries.map((item) => item.deliveryId),
+  );
+  expect(read.viewBindings).toHaveLength(3); // the notification has none
+  expect(frames.length).toBeGreaterThan(3);
+  expect(Math.max(...frames)).toBeLessThanOrEqual(portableContributionMode.limits.frameBytes);
+});
+
+it("sends a registry that fits one frame as a notification and a larger one as a repair", () => {
+  const small = serve([record("one", 0)], [panel(0)]);
+  small.joiner.subscribe("connection", "attachment");
+  small.changed();
+  expect(parsePublicNotification(small.sent[0] as Uint8Array, undefined, context).method).toBe(
+    "runtime.contributions.changed",
+  );
+  const records = Array.from({ length: 80 }, (_, index) => record("big", index));
+  const large = serve(records, [panel(0)]);
+  large.joiner.subscribe("connection", "attachment");
+  large.changed();
+  expect(parsePublicNotification(large.sent[0] as Uint8Array, undefined, context).method).toBe(
+    "runtime.session.repair",
+  );
+});
+
+it("serves an empty page past the end and refuses a later page before a first read", async () => {
+  const { joiner } = serve([record("one", 0)], []);
+  expect(() => joiner.snapshot("connection", "attachment", undefined, 1)).toThrow("stale-target");
+  joiner.snapshot("connection", "attachment");
+  expect(joiner.snapshot("connection", "attachment", undefined, 5).snapshot.records).toEqual([]);
+});

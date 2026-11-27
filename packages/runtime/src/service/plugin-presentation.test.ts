@@ -240,6 +240,7 @@ it("portable action consumes current attachment binding and fences replaced view
                   connectionId,
                   request.params.attachmentId,
                   request.params.richKinds,
+                  request.params.page,
                 ),
                 undefined,
                 context,

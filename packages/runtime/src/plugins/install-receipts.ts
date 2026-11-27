@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import {
   openPrivateSubdirectory,
-  readPrivateJson,
+  readPrivateUtf8,
   withPrivateFileLock,
   writePrivateJsonAtomic,
 } from "../storage/private-files.ts";
@@ -98,11 +98,14 @@ export class InstallReceiptStore {
       "plugin-packages",
     );
   }
+  /** The last file text that validated and its state, so an unchanged file is not validated again. */
+  private validated: { readonly text: string; readonly state: State } | undefined;
+  /** The validated state; callers treat it as read-only (`update` works on a copy). */
   private read(): State {
-    const value = readPrivateJson(this.path, LIMIT);
-    if (value === undefined)
-      return { version: 1, active: INITIAL, approvals: {}, transactions: [] };
-    const state = value as State;
+    const text = readPrivateUtf8(this.path, LIMIT);
+    if (text === undefined) return { version: 1, active: INITIAL, approvals: {}, transactions: [] };
+    if (this.validated?.text === text) return this.validated.state;
+    const state = JSON.parse(text) as State;
     const validGraph = (graph: GraphRevision): boolean =>
       typeof graph?.revision === "string" &&
       Array.isArray(graph.packages) &&
@@ -149,11 +152,12 @@ export class InstallReceiptStore {
       )
     )
       throw new Error("invalid installation receipts");
+    this.validated = { text, state };
     return state;
   }
   private update<T>(action: (state: State) => T, published?: (result: T) => void): T {
     return withPrivateFileLock(this.path, () => {
-      const state = this.read();
+      const state = structuredClone(this.read());
       const result = action(state);
       writePrivateJsonAtomic(this.path, state, LIMIT, () => published?.(result));
       return result;
@@ -163,11 +167,18 @@ export class InstallReceiptStore {
     if (!authenticatedUserInstance || authenticatedUserInstance.length > 256)
       throw new TypeError("authenticated user instance required");
     const binding = approvalBinding(review);
-    const id = randomUUID();
-    this.update((state) => {
+    return this.update((state) => {
+      // Every refresh approves the whole graph again; one receipt per binding keeps the file, which
+      // every read validates, from growing with each change.
+      const held = Object.entries(state.approvals).find(
+        ([, receipt]) =>
+          receipt.user === authenticatedUserInstance && isDeepStrictEqual(receipt.binding, binding),
+      );
+      if (held) return held[0];
+      const id = randomUUID();
       state.approvals[id] = { user: authenticatedUserInstance, binding };
+      return id;
     });
-    return id;
   }
   requireApproval(id: string, review: ReviewedArtifact): void {
     const receipt = this.read().approvals[id];
@@ -340,6 +351,14 @@ export class InstallReceiptStore {
       )
         throw new Error("activation is not committed");
       transaction.status = "acknowledged";
+      // The active graph keeps its transaction (the state is valid only with it); earlier
+      // acknowledged ones only repeat graphs nobody can roll back to.
+      state.transactions = state.transactions.filter(
+        (item) =>
+          item === transaction ||
+          item.status !== "acknowledged" ||
+          item.graph.revision === state.active.revision,
+      );
     });
   }
   recover(): {

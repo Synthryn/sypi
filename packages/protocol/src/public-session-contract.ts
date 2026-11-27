@@ -525,10 +525,22 @@ const methods = {
     result: object({ operationId: id, invocationId: id, status: literal("admitted") }),
   },
   "client.contributions.snapshot": {
+    // `page` (default 0) selects one bounded part of a registry larger than a frame; page 0 is
+    // computed fresh and later pages come from the plan it made. A page past the end is empty.
     params: union(
       object({ attachmentId: id }),
       object({ attachmentId: id, richKinds: unique(array(literal("table"), 1), (kind) => kind) }),
-    ) as Schema<{ readonly attachmentId: string; readonly richKinds?: readonly "table"[] }>,
+      object({ attachmentId: id, page: integer(0, 4096) }),
+      object({
+        attachmentId: id,
+        richKinds: unique(array(literal("table"), 1), (kind) => kind),
+        page: integer(0, 4096),
+      }),
+    ) as Schema<{
+      readonly attachmentId: string;
+      readonly richKinds?: readonly "table"[];
+      readonly page?: number;
+    }>,
     result: object({ snapshot: contributionSnapshot, viewBindings: array(binding) }),
   },
   "client.handshake": { params: handshake, result: handshakeResult },

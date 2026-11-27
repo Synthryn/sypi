@@ -94,3 +94,44 @@ it("repeat withdrawal preserves the selected survivor graph and rejects prepared
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it("repeated refreshes keep one receipt per binding and one acknowledged transaction", () => {
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-receipt-growth-")));
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  try {
+    const store = new InstallReceiptStore({
+      stateDirectory: join(root, "state"),
+      workspaceDirectory,
+    });
+    const template = JSON.parse(
+      readFileSync(
+        new URL("../../../../plugins/notifications/sypi-plugin.json", import.meta.url),
+        "utf8",
+      ),
+    ) as PluginManifest;
+    const review: ReviewedArtifact = {
+      sha256: `sha256:${"a".repeat(64)}`,
+      manifest: { ...template, identity: { ...template.identity, origin: "fixture", id: "one" } },
+    };
+    const directory = join(store.stagingDirectory, stagedPackageKey(review), "package");
+    let base = "initial";
+    const first = store.approve(review, "user");
+    for (let round = 0; round < 4; round++) {
+      expect(store.approve(review, "user")).toBe(first);
+      const graph = { revision: `graph-${round}`, packages: [{ review, directory }] };
+      const id = store.prepare(base, graph);
+      store.commit(id);
+      store.acknowledge(id);
+      base = graph.revision;
+    }
+    const kept = JSON.parse(
+      readFileSync(join(root, "state", "plugin-install-receipts", "state.json"), "utf8"),
+    ) as { approvals: object; transactions: { graph: { revision: string } }[] };
+    expect(Object.keys(kept.approvals)).toHaveLength(1);
+    expect(kept.transactions.map((item) => item.graph.revision)).toEqual(["graph-3"]);
+    expect(store.currentGraphRevisionForAdmission().revision).toBe("graph-3");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

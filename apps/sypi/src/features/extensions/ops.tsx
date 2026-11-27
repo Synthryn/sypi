@@ -142,18 +142,24 @@ const LAYOUT_BUTTONS: readonly (readonly [LayoutAction, keyof ExtensionOpsConfig
 export function PluginProfilePanel({
   profile,
   views,
+  installed,
 }: {
   readonly profile: PluginProfile;
   readonly views: PluginViews;
+  /** The installed list; the profile is read again whenever packages are turned on or off. */
+  readonly installed: readonly InstalledExtension[];
 }): ReactElement {
   const { config } = useEnvironment();
   const ops = config.extensionOps;
   const state = useStore(profile.state, (s) => s);
   const layouts = useLayouts(views);
   const tools = useTools(views);
+  // Turning a package on or off offers or withdraws its tools in the saved profile, so what was
+  // read before is stale.
+  const enabledKey = installed.map((item) => `${item.id}:${item.enabled}`).join(",");
   useEffect(() => {
     void profile.load();
-  }, [profile]);
+  }, [profile, enabledKey]);
   const placement = (selector: PluginSlotSelection["contents"][number]): string => {
     const slot = state.layout.find((entry) =>
       entry.contents.some(

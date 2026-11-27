@@ -6525,7 +6525,12 @@ export async function startPrivateRuntimeApplication(
           if (request.method === "client.contributions.snapshot")
             return response(
               call,
-              portable.snapshot(connectionId, attachmentId, request.params.richKinds),
+              portable.snapshot(
+                connectionId,
+                attachmentId,
+                request.params.richKinds,
+                request.params.page,
+              ),
             );
           if (request.method === "client.session.subscribe") {
             if (!sameHistoryIdentity(session.identity, request.params.identity))

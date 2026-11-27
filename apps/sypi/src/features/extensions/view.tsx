@@ -17,11 +17,14 @@ function ExtensionCard({
   extension,
   confirming,
   purging,
+  switching,
 }: {
   readonly extensions: Extensions;
   readonly extension: InstalledExtension;
   readonly confirming: boolean;
   readonly purging: boolean;
+  /** The runtime is turning this extension on or off. */
+  readonly switching: boolean;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const labels = config.extensions;
@@ -88,7 +91,14 @@ function ExtensionCard({
       ) : (
         <Row>
           <Btn
-            label={extension.enabled ? labels.disableLabel : labels.enableLabel}
+            disabled={switching}
+            label={
+              switching
+                ? labels.pendingLabel
+                : extension.enabled
+                  ? labels.disableLabel
+                  : labels.enableLabel
+            }
             onClick={() => void extensions.setEnabled(extension.id, !extension.enabled)}
           />
           <Btn
@@ -169,6 +179,7 @@ export function ExtensionsManager({
           extension={extension}
           confirming={state.confirming === extension.id}
           purging={state.purging === extension.id}
+          switching={state.switching === extension.id}
         />
       ))}
       {labels.showCatalog && offers.length > 0 && (
@@ -191,7 +202,7 @@ export function ExtensionsManager({
         </>
       )}
       {profile !== undefined && views !== undefined && (
-        <PluginProfilePanel profile={profile} views={views} />
+        <PluginProfilePanel profile={profile} views={views} installed={state.installed} />
       )}
     </div>
   );

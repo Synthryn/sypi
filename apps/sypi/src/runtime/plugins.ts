@@ -130,12 +130,15 @@ export async function openPluginSurface(
   let generation = 0;
   let closed = false;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Subscribe to the registry and panels of `to`; what was read of the previous session is dropped. */
-  const attach = async (to: PublicIdentity): Promise<void> => {
+  /**
+   * Subscribe to the registry and panels of `to`. What was read of the previous session is
+   * dropped, unless `keep` (the same session re-read after a repair): commands stay usable.
+   */
+  const attach = async (to: PublicIdentity, keep: boolean): Promise<void> => {
     const mine = ++generation;
     await unsubscribe?.().catch(() => undefined);
     unsubscribe = undefined;
-    current = undefined;
+    if (!keep) current = undefined;
     probed = false;
     attachmentId = randomUUID();
     const stop = await port.subscribeContributions(
@@ -148,10 +151,9 @@ export async function openPluginSurface(
       () => {
         if (mine !== generation) return;
         // The runtime asked for a repair or a frame did not parse: what was read is stale, so
-        // read it again instead of leaving the session without its packages for good.
-        current = undefined;
-        changed();
-        void settle(to);
+        // read it again, keeping what is shown until the new read lands, instead of leaving the
+        // session without its packages for good.
+        void settle(to, RETRY_FIRST_MS, true);
       },
     );
     if (mine === generation && !closed) unsubscribe = stop;
@@ -161,15 +163,19 @@ export async function openPluginSurface(
    * Attaches to `to`; a refusal (the runtime is still loading its packages) is retried with a
    * growing delay, so one early failure never leaves the whole session without plugin commands.
    */
-  const settle = async (to: PublicIdentity, delayMs: number = RETRY_FIRST_MS): Promise<void> => {
+  const settle = async (
+    to: PublicIdentity,
+    delayMs: number = RETRY_FIRST_MS,
+    keep = false,
+  ): Promise<void> => {
     clearTimeout(retryTimer);
     try {
-      await attach(to);
+      await attach(to, keep);
     } catch {
-      current = undefined;
+      if (!keep) current = undefined;
       if (!closed) {
         retryTimer = setTimeout(
-          () => void settle(to, Math.min(delayMs * 2, RETRY_MAX_MS)),
+          () => void settle(to, Math.min(delayMs * 2, RETRY_MAX_MS), keep),
           delayMs,
         );
         retryTimer.unref();

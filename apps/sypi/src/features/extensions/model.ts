@@ -24,6 +24,8 @@ export interface ExtensionsState {
   readonly confirming: string | undefined;
   /** The extension whose removal together with its data waits for an explicit yes. */
   readonly purging: string | undefined;
+  /** The extension the runtime is turning on or off; a second press on it does nothing. */
+  readonly switching: string | undefined;
   /** What the last removal did, for the person to read. */
   readonly notice: string | undefined;
 }
@@ -38,6 +40,7 @@ const START: ExtensionsState = {
   review: undefined,
   confirming: undefined,
   purging: undefined,
+  switching: undefined,
   notice: undefined,
 };
 
@@ -158,7 +161,15 @@ export function createExtensions(
         notice: text.replace("{name}", name).replace("{version}", version),
       });
     },
-    setEnabled: (id, enabled) => change(source.setEnabled(id, enabled)),
+    async setEnabled(id, enabled) {
+      if (state.get().switching !== undefined) return;
+      patch({ switching: id });
+      try {
+        await change(source.setEnabled(id, enabled));
+      } finally {
+        patch({ switching: undefined });
+      }
+    },
     async remove(id) {
       if (config().confirmRemove && state.get().confirming !== id) {
         patch({ confirming: id, purging: undefined });

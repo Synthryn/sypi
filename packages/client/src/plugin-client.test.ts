@@ -66,10 +66,13 @@ it("plugin client validates command and snapshot responses and subscribes before
           status: "accepted",
           viewRevision: "view-revision",
         });
+      const later = (call.params as { page?: number }).page !== undefined;
       return encodePublicResult(
         "client.contributions.snapshot",
         String(call.id),
-        replacement,
+        later
+          ? { snapshot: { ...replacement.snapshot, records: [], deliveries: [] }, viewBindings: [] }
+          : replacement,
         undefined,
         context,
       );
@@ -90,7 +93,12 @@ it("plugin client validates command and snapshot responses and subscribes before
     (value) => received.push(value),
     (error) => errors.push(error),
   );
-  expect(calls).toEqual(["client.session.subscribe", "client.contributions.snapshot"]);
+  // The registry is read page by page; an empty page ends the read.
+  expect(calls).toEqual([
+    "client.session.subscribe",
+    "client.contributions.snapshot",
+    "client.contributions.snapshot",
+  ]);
   const changed = encodePublicNotification(
     {
       jsonrpc: "2.0",
@@ -260,7 +268,10 @@ it("plugin client advertises renderer support on every attachment snapshot", asy
   await rich.listPluginCommands("rich-attachment");
   expect(requests).toEqual([
     { attachmentId: "rich-attachment", richKinds: ["table"] },
+    { attachmentId: "rich-attachment", richKinds: ["table"], page: 1 },
     { attachmentId: "portable-attachment", richKinds: [] },
+    { attachmentId: "portable-attachment", richKinds: [], page: 1 },
     { attachmentId: "rich-attachment", richKinds: ["table"] },
+    { attachmentId: "rich-attachment", richKinds: ["table"], page: 1 },
   ]);
 });

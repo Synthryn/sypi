@@ -135,6 +135,32 @@ describe("extension manager", () => {
     expect(m.actions.get("extension.clock.show")).toBeUndefined();
   });
 
+  it("shows a pending state while the runtime switches an extension, and one press is enough", async () => {
+    const inner = source();
+    const waiting: (() => void)[] = [];
+    let calls = 0;
+    const gated: ExtensionsSource = {
+      ...inner,
+      async setEnabled(id, enabled) {
+        calls++;
+        await new Promise<void>((resolve) => waiting.push(resolve));
+        return inner.setEnabled(id, enabled);
+      },
+    };
+    const m = await mount(gated);
+    await typePath(m, "/ext/clock");
+    await press(m, /^Review$/u);
+    await press(m, /^Install$/u);
+    await press(m, /^Disable$/u);
+    expect(m.view.frame()).toContain("Working…");
+    await press(m, /^Working…$/u);
+    expect(calls).toBe(1);
+    for (const resume of waiting) resume();
+    await m.settle();
+    expect(m.view.frame()).toContain("Enable");
+    expect(m.view.frame()).not.toContain("Working…");
+  });
+
   it("disabling takes the contributions away and enabling brings them back", async () => {
     const m = await mount(source());
     await typePath(m, "/ext/clock");
