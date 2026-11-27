@@ -207,7 +207,7 @@ export function OnboardingView({
           </div>
           {notice !== undefined && <span className="text-warning">{notice}</span>}
           {!importing && (
-            <div className="pt-1">
+            <div className="pb-1">
               <KeyHints hints={text["hints"] ?? ""} />
             </div>
           )}

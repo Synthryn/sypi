@@ -6,7 +6,7 @@ import { SETTINGS } from "../../config/definitions.ts";
 import { configFrom } from "../../config/schema.ts";
 import { Settings } from "../../config/settings.ts";
 import type { SettingDefinition } from "../../config/registry.ts";
-import { editTextOf, parseText, stepValue } from "./model.ts";
+import { editTextOf, parseText, stepValue, tabsOf } from "./model.ts";
 
 const definition = (id: string): SettingDefinition => {
   const found = SETTINGS.get(id);
@@ -73,5 +73,12 @@ describe("config hot reload", () => {
     expect(refused).toEqual([]);
     expect(unreflected).toEqual([]);
     expect(leaked).toEqual([]);
+  });
+
+  it("has no two tabs that differ only in spelling", () => {
+    const spellings = tabsOf(SETTINGS.definitions).map((tab) =>
+      tab.toLowerCase().replaceAll("our", "or"),
+    );
+    expect(spellings).toEqual([...new Set(spellings)]);
   });
 });

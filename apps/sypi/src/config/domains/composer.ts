@@ -12,7 +12,7 @@ export const composerAutoFocus = boolSetting({
 
 export const composerMinRows = intSetting({
   id: "composer.minRows",
-  default: 3,
+  default: 2,
   min: 1,
   max: 20,
   description: "Height of the empty composer, in text rows.",

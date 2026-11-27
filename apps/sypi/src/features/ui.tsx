@@ -80,17 +80,22 @@ export function Chip({
 /** A bordered group on the page's background, with an optional heading. */
 export function Card({
   heading,
+  spaced = false,
   children,
 }: {
   readonly heading?: string | undefined;
+  /** A form: its groups get the density's gap between them. */
+  readonly spaced?: boolean;
   readonly children: ReactNode;
 }): ReactElement {
   const { config, theme } = useEnvironment();
-  const { pad } = theme.spacing[config.density];
+  const { pad, gap } = theme.spacing[config.density];
   // Horizontal padding follows the theme's step; a card is never taller than its content needs.
   const padX = pad.replace(/^p-/u, "px-");
   return (
-    <div className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${padX}`}>
+    <div
+      className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${padX} ${spaced ? gap : ""}`}
+    >
       {heading !== undefined && (
         <span className={`${theme.typography.strong} text-ink`}>{heading}</span>
       )}

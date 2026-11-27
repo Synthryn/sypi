@@ -37,7 +37,7 @@ function Form({ setup }: { readonly setup: ForgeSetup }): ReactElement {
       {state.notice !== undefined && (
         <span className="text-success break-words">{state.notice}</span>
       )}
-      <Card>
+      <Card spaced>
         <Labeled label={labels.urlLabel}>
           <Field
             autoFocus

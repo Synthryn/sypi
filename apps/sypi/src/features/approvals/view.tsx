@@ -78,17 +78,17 @@ export function ApprovalDock({
       <div
         className={`flex flex-col min-h-0 shrink border border-warning bg-surface px-3 py-0 ${theme.radius.card} ${theme.typography.body}`}
       >
+        <div className={`flex flex-row items-center shrink-0 ${gap}`}>
+          <Chip tone="warning">{settings.title}</Chip>
+          <span className={`${theme.typography.strong} text-ink flex-1`}>
+            {detail?.tool ?? current.prompt}
+          </span>
+          {queued > 0 && <Chip>{withCount(settings.queue, queued)}</Chip>}
+        </div>
+        {detail !== undefined && (
+          <span className="text-subtle shrink-0">{`${settings.scopeLabel}: ${detail.scope}`}</span>
+        )}
         <div className="flex flex-col min-h-0 shrink overflow-y-auto">
-          <div className={`flex flex-row items-center ${gap}`}>
-            <Chip tone="warning">{settings.title}</Chip>
-            <span className={`${theme.typography.strong} text-ink flex-1`}>
-              {detail?.tool ?? current.prompt}
-            </span>
-            {queued > 0 && <Chip>{withCount(settings.queue, queued)}</Chip>}
-          </div>
-          {detail !== undefined && (
-            <span className="text-subtle">{`${settings.scopeLabel}: ${detail.scope}`}</span>
-          )}
           {shown.length > 0 && (
             <div
               className={`flex flex-col px-2 bg-canvas overflow-y-auto ${theme.radius.control} ${clipped ? `max-h-[${settings.codeRows}rem]` : ""}`}

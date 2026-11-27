@@ -47,7 +47,7 @@ export const sessionAutoCompact = boolSetting({
   default: false,
   description:
     "Compact the conversation before the next message once its context use reaches the threshold. Off asks nothing and compacts only with /compact.",
-  ui: { tab: "Behavior", group: "Session commands", label: "Auto-compact" },
+  ui: { tab: "Behaviour", group: "Session commands", label: "Auto-compact" },
 });
 export const sessionCompactThreshold = intSetting({
   id: "session.compactThreshold",
@@ -55,7 +55,7 @@ export const sessionCompactThreshold = intSetting({
   min: 10,
   max: 100,
   description: "Percent of the context window at which auto-compaction is staged.",
-  ui: { tab: "Behavior", group: "Session commands", label: "Auto-compact at (%)" },
+  ui: { tab: "Behaviour", group: "Session commands", label: "Auto-compact at (%)" },
 });
 export const sessionCompactMarker = text(
   "compactMarker",
@@ -133,7 +133,7 @@ export const sessionCdConfirm = choiceSetting({
   options: CD_CONFIRM,
   description:
     "When /cd asks before moving: always, only when the session has messages or a draft, or never.",
-  ui: { tab: "Behavior", group: "Session commands", label: "Confirm /cd" },
+  ui: { tab: "Behaviour", group: "Session commands", label: "Confirm /cd" },
 });
 export const sessionCdTitle = text(
   "cdTitle",

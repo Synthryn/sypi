@@ -97,7 +97,7 @@ export const settingsUiBlocked = label(
 );
 export const settingsUiHints = label(
   "hints",
-  "Up/Down choose  PgUp/PgDn scroll  Tab next tab  Enter edit  Left/Right adjust  Up from the first: panel",
+  "Up/Down choose  PgUp/PgDn scroll  Tab next tab  Enter edit  Left/Right adjust",
   "Hints",
   "Key hints under the list; empty hides them.",
   true,

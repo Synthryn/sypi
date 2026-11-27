@@ -133,4 +133,11 @@ describe("the live fixture through the whole shell", () => {
     const large = await waiting({ columns: 60, rows: 30 }, { layout: { minTranscriptRows: 12 } });
     expect(lineOf(large.view.frame(), "Permission needed")).toBeGreaterThan(smallLine);
   });
+
+  it("at 80x30 the approval's answers stay on screen while its arguments scroll", async () => {
+    const t = await waiting({ columns: 80, rows: 30 });
+    const frame = t.view.frame();
+    expect(frame).toContain("Allow once");
+    expect(frame).toContain("Deny");
+  });
 });

@@ -24,7 +24,7 @@ const labels = labelSettings("forgeSetup", "Destinations", "Git host setup", {
   ],
   numbersPlaceholder: [
     "Comment targets hint",
-    "Pull request or issue numbers the model may comment on, e.g. 7, 9 (optional)",
+    "Pull request or issue numbers, e.g. 7, 9 (optional)",
     "Hint in the field naming the numbers that get a comment destination.",
   ],
   tokenPlaceholder: [

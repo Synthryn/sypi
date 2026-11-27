@@ -23,7 +23,6 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}, dep
     slash: ["model"],
     run: () => void ran.push("model"),
   });
-  m.actions.register({ id: "help.open", title: "Help", run: () => void ran.push("help") });
   m.actions.register({
     id: "settings.open",
     title: "Settings",
@@ -44,6 +43,13 @@ describe("command palette", () => {
     await m.settle();
     expect(m.ran).toEqual(["model"]);
     expect(m.view.frame()).not.toContain("Choose model");
+  });
+
+  it("opens from the help command, which lists every command", async () => {
+    const m = await mount();
+    await m.actions.run("help.open");
+    await m.settle();
+    expect(m.view.frame()).toContain("Choose model");
   });
 
   it("lists settings and opens the chosen one in Settings", async () => {

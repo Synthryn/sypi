@@ -103,9 +103,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
         onClick={() => client.toggleExpanded(sessionId, toolCallId)}
       >
         <span className="text-subtle">{open ? t.openGlyph : t.closedGlyph}</span>
-        <span className="text-accent">
-          {t.icons[kind] === "" ? theme.icons.tool : t.icons[kind]}
-        </span>
+        {t.icons[kind] !== "" && <span className="text-accent">{t.icons[kind]}</span>}
         <span className={`${theme.typography.strong} text-ink`}>{heading}</span>
         <span
           className={`flex-1 min-w-0 truncate text-subtle ${CODE_KINDS.has(kind) ? theme.typography.mono : ""}`}

@@ -73,13 +73,15 @@ function Sidebar({ id, width }: { id: string; width: number }): ReactElement | n
 function Capped({
   min,
   max,
+  scroll = true,
   children,
 }: {
   min: number;
   max: number;
+  scroll?: boolean;
   children: ReactNode;
 }): ReactElement {
-  return <div className={cappedClass(min, max)}>{children}</div>;
+  return <div className={cappedClass(min, max, scroll)}>{children}</div>;
 }
 
 /**
@@ -125,7 +127,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
           <Capped min={1} max={config.ask.maxRows}>
             <Slot id="ask" />
           </Capped>
-          <Capped min={layout.dockMinRows} max={layout.dockMaxRows}>
+          <Capped min={layout.dockMinRows} max={layout.dockMaxRows} scroll={false}>
             <Slot id="approval" />
           </Capped>
           <Slot id="composer" />

@@ -202,11 +202,21 @@ export function createPaletteFeature(deps: PaletteDeps = {}): Feature {
       slots.declare("palette", () => (
         <Palette open={open} actions={actions} client={client} deps={deps} />
       ));
-      return actions.provide({
+      const undoOpen = actions.provide({
         id: PALETTE_OPEN,
         title: "Command palette",
         run: () => open.set(true),
       });
+      // Help is the searchable list of every command with its keys.
+      const undoHelp = actions.provide({
+        id: "help.open",
+        title: "Help",
+        run: () => open.set(true),
+      });
+      return () => {
+        undoOpen();
+        undoHelp();
+      };
     },
   };
 }

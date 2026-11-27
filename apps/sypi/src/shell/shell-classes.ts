@@ -4,9 +4,12 @@ import type { SypiConfig } from "../config/schema.ts";
 export const transcriptClass = (rows: number): string =>
   `flex flex-col flex-1 overflow-hidden min-h-[${rows}rem]`;
 
-/** A panel that keeps `min` rows and grows to `max` rows before it scrolls. */
-export const cappedClass = (min: number, max: number): string =>
-  `flex flex-col shrink min-h-[${min}rem] empty:min-h-0 overflow-y-auto max-h-[${max}rem]`;
+/**
+ * A panel that keeps `min` rows and grows to `max` rows before it scrolls. A panel that scrolls
+ * its own body (so its buttons stay in reach) passes `scroll` false and is only bounded here.
+ */
+export const cappedClass = (min: number, max: number, scroll = true): string =>
+  `flex flex-col shrink min-h-[${min}rem] empty:min-h-0 ${scroll ? "overflow-y-auto" : ""} max-h-[${max}rem]`;
 
 export const sidebarClass = (width: number): string =>
   `flex flex-col shrink-0 min-h-0 overflow-y-auto border-border bg-surface w-[${width}ch]`;
@@ -23,7 +26,7 @@ export function layoutClasses(
     cappedClass(1, layout.dockMaxRows),
     cappedClass(1, askMaxRows),
     cappedClass(1, pluginMaxRows),
-    cappedClass(layout.dockMinRows, layout.dockMaxRows),
+    cappedClass(layout.dockMinRows, layout.dockMaxRows, false),
     sidebarClass(layout.leftSidebarWidth),
     sidebarClass(layout.rightSidebarWidth),
   ];

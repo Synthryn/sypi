@@ -71,7 +71,7 @@ const icons = perKind((kind) =>
     id: `tools.icon${cap(kind)}`,
     default: "",
     empty: true,
-    description: `Marker of a ${WORD[kind].toLowerCase()} card; empty uses the theme's tool icon.`,
+    description: `Marker of a ${WORD[kind].toLowerCase()} card, drawn before its title; empty shows none.`,
     ui: ui("Tool cards", `${WORD[kind]} icon`),
   }),
 );
@@ -108,14 +108,14 @@ export const toolsShowElapsed = boolSetting({
 });
 export const toolsOpenGlyph = textSetting({
   id: "tools.openGlyph",
-  default: "\u2212",
+  default: "\u25be",
   empty: true,
   description: "Marker of an expanded tool card.",
   ui: ui("Tool cards", "Open marker"),
 });
 export const toolsClosedGlyph = textSetting({
   id: "tools.closedGlyph",
-  default: "+",
+  default: "\u25b8",
   empty: true,
   description: "Marker of a collapsed tool card.",
   ui: ui("Tool cards", "Closed marker"),
