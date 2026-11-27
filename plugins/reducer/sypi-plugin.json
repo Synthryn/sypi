@@ -1,5 +1,9 @@
 {
   "manifestVersion": 1,
+  "displayName": "Reducer",
+  "toolTitles": {
+    "original-read": "Read original output"
+  },
   "identity": {
     "origin": "local:sypi-reducer",
     "id": "reducer",

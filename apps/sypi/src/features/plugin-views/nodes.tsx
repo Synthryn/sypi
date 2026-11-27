@@ -6,7 +6,8 @@ import type {
 } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import { useStore } from "../../state/store.ts";
 import { PluginBody, PluginDetails } from "../tool-cards/plugin-body.tsx";
-import { packageName, pluginText } from "../tool-cards/plugin-text.ts";
+import { displayNameOf, pluginNames } from "../tool-cards/plugin-names.ts";
+import { pluginText } from "../tool-cards/plugin-text.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../extensions/kit.tsx";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
@@ -169,6 +170,7 @@ export function PortableView({
   const { config, theme, actions } = useEnvironment();
   const labels = config.pluginViews;
   const state = useStore(model.state, (s) => s);
+  const names = useStore(pluginNames, (s) => s);
   const { deliveryId, binding } = delivery;
   const shown = delivery.delivery;
   const packageId = shown.kind === "notification" ? shown.key.packageId : shown.view.scope.pluginId;
@@ -230,7 +232,9 @@ export function PortableView({
       className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${sides} ${theme.typography.body}`}
     >
       <div className={`flex flex-row items-center ${gap}`}>
-        <Chip tone="info">{fill(labels.frameTitle, { package: packageName(packageId) })}</Chip>
+        <Chip tone="info">
+          {fill(labels.frameTitle, { package: displayNameOf(names, packageId) })}
+        </Chip>
         {title !== "" && <span className={`${theme.typography.strong} text-ink`}>{title}</span>}
         {labels.frameStart !== "" && (
           <span className={`${theme.typography.chrome} text-subtle`}>{labels.frameStart}</span>
@@ -269,7 +273,7 @@ export function ViewsSurface({
   if (empty || !config.pluginViews.show || deliveries.length === 0) return null;
   return (
     <div className="flex flex-col shrink-0 px-1">
-      {newestPerView(deliveries).map(({ delivery, earlier }) => {
+      {newestPerView(deliveries).map((delivery) => {
         const packageId =
           delivery.delivery.kind === "notification"
             ? delivery.delivery.key.packageId
@@ -278,11 +282,6 @@ export function ViewsSurface({
         const open = opened.includes(delivery.deliveryId);
         return (
           <Fragment key={delivery.deliveryId}>
-            {earlier > 0 && (
-              <span className={`px-2 text-subtle ${theme.typography.chrome}`}>
-                {fill(config.pluginViews.earlierLabel, { n: String(earlier), package: packageId })}
-              </span>
-            )}
             {history && (
               <button
                 className={`px-2 text-subtle ${theme.typography.chrome}`}

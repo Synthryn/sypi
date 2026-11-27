@@ -1,5 +1,12 @@
 {
   "manifestVersion": 1,
+  "displayName": "Memory",
+  "toolTitles": {
+    "memory.write": "Save memory",
+    "memory.read": "Read memory",
+    "memory.search": "Search memory",
+    "memory.delete": "Forget memory"
+  },
   "identity": {
     "origin": "local:sypi-memory",
     "id": "memory",

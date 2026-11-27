@@ -1,5 +1,14 @@
 {
   "manifestVersion": 1,
+  "displayName": "Code intelligence",
+  "toolTitles": {
+    "code.diagnostics": "Check diagnostics",
+    "code.definition": "Find definition",
+    "code.references": "Find references",
+    "code.rename": "Rename symbol",
+    "code.symbols": "List symbols",
+    "code.ast-edit": "Rewrite by structure"
+  },
   "identity": {
     "origin": "local:sypi-code-intelligence",
     "id": "code-intelligence",

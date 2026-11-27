@@ -1,5 +1,6 @@
 {
   "manifestVersion": 1,
+  "displayName": "Plan",
   "identity": {
     "origin": "local:sypi-plan",
     "id": "plan",

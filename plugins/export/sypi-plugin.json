@@ -1,5 +1,6 @@
 {
   "manifestVersion": 1,
+  "displayName": "Export",
   "identity": {
     "origin": "local:sypi-export",
     "id": "export",

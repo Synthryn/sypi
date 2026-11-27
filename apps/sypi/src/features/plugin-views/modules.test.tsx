@@ -1,3 +1,4 @@
+import { setPluginNames } from "../tool-cards/plugin-names.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { regionsFor } from "../../shell/regions.ts";
 import { configWith, mountFeature } from "../testing.tsx";
@@ -41,11 +42,22 @@ describe("plugin sidebar modules", () => {
     fake.set({ records: [...first, ...second] });
     const m = await mount(fake);
     const frame = m.view.frame();
-    expect(frame).toContain("SyPi · Plugin content · fixture/alpha");
+    expect(frame).toContain("Alpha");
     expect(frame).toContain("ALPHA BODY");
     expect(frame).toContain("BETA BODY");
     expect(m.slots.resolve("sidebar.left")).toHaveLength(1);
     expect(m.slots.resolve("sidebar.right")).toHaveLength(1);
+  });
+
+  it("names a module by its package's display name, with no generic label", async () => {
+    setPluginNames([{ id: "alpha", displayName: "Alpha Tools", tools: [] }]);
+    const fake = fakeViews();
+    fake.set({ records: [...first, ...second] });
+    const m = await mount(fake);
+    const frame = m.view.frame();
+    setPluginNames([]);
+    expect(frame).toContain("Alpha Tools");
+    expect(frame).not.toContain("Plugin content");
   });
 
   it("each module folds on its own and keeps its fold across disable, enable and a narrow terminal", async () => {
@@ -62,13 +74,13 @@ describe("plugin sidebar modules", () => {
     // Turned off, the module is gone; turned on again it comes back folded, as it was left.
     fake.set({ records: second });
     await m.settle();
-    expect(m.view.frame()).not.toContain("fixture/alpha");
+    expect(m.view.frame()).not.toContain("Alpha");
     expect(m.slots.resolve("sidebar.left")).toHaveLength(0);
     expect(m.view.frame()).toContain("BETA BODY");
     fake.set({ records: [...first, ...second] });
     await m.settle();
     frame = m.view.frame();
-    expect(frame).toContain("fixture/alpha");
+    expect(frame).toContain("Alpha");
     expect(frame).not.toContain("ALPHA BODY");
     expect(frame).toContain("BETA BODY");
 
@@ -91,8 +103,8 @@ describe("plugin sidebar modules", () => {
     await m.settle();
     expect(m.slots.resolve("sidebar.left")).toHaveLength(0);
     expect(m.slots.resolve("sidebar.right")).toHaveLength(1);
-    expect(m.view.frame()).toContain("fixture/alpha");
-    expect(m.view.frame()).not.toContain("fixture/beta");
+    expect(m.view.frame()).toContain("Alpha");
+    expect(m.view.frame()).not.toContain("Beta");
     expect(m.view.frame()).not.toContain("ALPHA BODY");
 
     m.config.set(configWith({ pluginViews: { defaultExpanded: false } }));
@@ -110,7 +122,7 @@ describe("plugin sidebar modules", () => {
       ],
     });
     const m = await mount(fake);
-    expect(m.view.frame()).not.toContain("fixture/alpha");
+    expect(m.view.frame()).not.toContain("Alpha");
     expect(m.slots.resolve("sidebar.left")).toHaveLength(0);
   });
 });

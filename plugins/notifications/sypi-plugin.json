@@ -1,5 +1,6 @@
 {
   "manifestVersion": 1,
+  "displayName": "Notifications",
   "identity": {
     "origin": "local:sypi-notifications",
     "id": "notifications",

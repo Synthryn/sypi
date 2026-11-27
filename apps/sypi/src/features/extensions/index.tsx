@@ -4,6 +4,7 @@ import type { PluginProfileSource } from "../../runtime/plugin-profile.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
 import type { Feature } from "../feature.ts";
 import { createContributions } from "./contributions.ts";
+import { setPluginNames } from "../tool-cards/plugin-names.ts";
 import { createExtensions } from "./model.ts";
 import { createPluginProfile } from "./profile.ts";
 import { ExtensionsManager, ExtensionsSheet } from "./view.tsx";
@@ -46,6 +47,7 @@ export function extensionsFeature(deps: {
         if (installed === lastInstalled) return;
         lastInstalled = installed;
         contributions.sync(installed);
+        setPluginNames(installed);
       });
       const section = slots.register({
         slot: "settings.section.extensions",
@@ -72,6 +74,7 @@ export function extensionsFeature(deps: {
         unwatch?.();
         undo();
         stop();
+        setPluginNames([]);
         contributions.dispose();
         extensions.close();
         extensions.dispose();

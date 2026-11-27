@@ -5,7 +5,9 @@ import { maskForDisplay } from "../../redaction.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
+import { Arguments } from "./arguments.tsx";
 import { PluginBody } from "./plugin-body.tsx";
+import { pluginNames, toolNaming } from "./plugin-names.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { pictureOf } from "../images/results.tsx";
 import { AskBody, JobLink, WaitBody } from "./call-results.tsx";
@@ -139,6 +141,7 @@ function resultOf(output: string): ReactElement | undefined {
 export function Body(props: BodyProps): ReactElement | null {
   const { client, sessionId, cardId, kind, call } = props;
   const { config, theme } = useEnvironment();
+  const names = useStore(pluginNames, (s) => s);
   // Commands, paths and what a program printed are code: they never take the proportional face.
   const mono = (text: string): ReactElement => (
     <p className={`text-ink break-words ${theme.typography.mono}`}>{text}</p>
@@ -270,10 +273,17 @@ export function Body(props: BodyProps): ReactElement | null {
     case "skill":
     case "other": {
       const input = mask(Object.keys(args).length === 0 ? "" : JSON.stringify(args, null, 2));
+      const typed = kind === "other" ? resultOf(output) : undefined;
       return (
         <div className="flex flex-col">
-          {kind === "other" && input !== "" && <CodeBlock code={input} language="json" />}
-          {(kind === "other" ? resultOf(output) : undefined) ?? rows(linesOf(output), plain)}
+          {kind === "other" && (
+            <Arguments
+              json={input}
+              rawId={toolNaming(names, call.name) === undefined ? "" : call.name}
+              hidden={typed !== undefined}
+            />
+          )}
+          {typed ?? rows(linesOf(output), plain)}
         </div>
       );
     }

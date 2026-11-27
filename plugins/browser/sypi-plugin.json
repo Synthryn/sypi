@@ -1,5 +1,13 @@
 {
   "manifestVersion": 1,
+  "displayName": "Browser",
+  "toolTitles": {
+    "browser.open": "Open page",
+    "browser.read": "Read page",
+    "browser.screenshot": "Take screenshot",
+    "browser.har": "Capture network log",
+    "browser.close": "Close browser"
+  },
   "identity": {
     "origin": "local:sypi-browser",
     "id": "browser",

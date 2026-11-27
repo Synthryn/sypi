@@ -413,9 +413,16 @@ function parseManifest(value: ControlValue): PluginManifest {
   ] as const;
   const keys = [
     ...rootKeys,
-    ...["permissionMode", "loops", "providers", "childRoles", "hostValues", "guidedSetup"].filter(
-      (key) => fields && Object.hasOwn(fields, key),
-    ),
+    ...[
+      "permissionMode",
+      "loops",
+      "providers",
+      "childRoles",
+      "hostValues",
+      "guidedSetup",
+      "displayName",
+      "toolTitles",
+    ].filter((key) => fields && Object.hasOwn(fields, key)),
   ];
   if (!fields || !exactKeys(fields, keys)) reject("invalid-metadata");
   if (fields["manifestVersion"] !== 1) reject("unsupported-manifest-version");
@@ -491,6 +498,18 @@ function parseManifest(value: ControlValue): PluginManifest {
     !Array.isArray(hostValues) ||
     new Set(hostValues).size !== hostValues.length ||
     !hostValues.every(isHostValue)
+  )
+    reject("invalid-metadata");
+
+  const displayName =
+    fields["displayName"] === undefined ? undefined : text(fields["displayName"], 64);
+  const toolTitles = parseToolTitles(
+    fields["toolTitles"],
+    new Set(tools.map((tool) => tool.contributionId)),
+  );
+  if (
+    (fields["displayName"] !== undefined && displayName === undefined) ||
+    toolTitles === undefined
   )
     reject("invalid-metadata");
 
@@ -621,6 +640,8 @@ function parseManifest(value: ControlValue): PluginManifest {
     requestedCapabilities,
     ...(Object.hasOwn(fields, "hostValues") ? { hostValues: hostValues.filter(isHostValue) } : {}),
     ...(guidedSetup === undefined ? {} : { guidedSetup: guidedSetup as PluginGuidedSetup }),
+    ...(displayName === undefined ? {} : { displayName }),
+    ...(Object.hasOwn(fields, "toolTitles") ? { toolTitles } : {}),
     ...(permissionMode === "inherit-profile" ? { permissionMode } : {}),
     impact: {
       staticPrompt,
@@ -630,6 +651,23 @@ function parseManifest(value: ControlValue): PluginManifest {
       tokens,
     },
   };
+}
+
+/** Human titles by tool id; absent is none, and a title for a tool the package does not declare is refused. */
+function parseToolTitles(
+  value: unknown,
+  toolIds: ReadonlySet<string>,
+): Readonly<Record<string, string>> | undefined {
+  if (value === undefined) return {};
+  const fields = object(value);
+  if (!fields) return undefined;
+  const titles: Record<string, string> = {};
+  for (const [id, title] of Object.entries(fields)) {
+    const parsed = text(title, 64);
+    if (!toolIds.has(id) || parsed === undefined) return undefined;
+    titles[id] = parsed;
+  }
+  return titles;
 }
 
 function isHostValue(value: unknown): value is PluginHostValue {

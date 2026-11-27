@@ -11,7 +11,8 @@ import { OriginalButton } from "../originals/card-button.tsx";
 import { Body } from "./body.tsx";
 import { waitSummary } from "./call-model.ts";
 import { filePathOf, kindOf, parseCall, summarize } from "./model.ts";
-import { packageName, pluginText, pluginTitle } from "./plugin-text.ts";
+import { displayNameOf, pluginNames, toolNaming } from "./plugin-names.ts";
+import { pluginText, pluginTitle } from "./plugin-text.ts";
 
 /** Kinds whose one-line summary is a command, path or pattern: drawn in the code face. */
 const CODE_KINDS: ReadonlySet<ToolKind> = new Set([
@@ -59,6 +60,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
     client,
     (s) => sessionId !== undefined && toolCallId in selectSessionUi(s, sessionId).expanded,
   );
+  const names = useStore(pluginNames, (s) => s);
   const running = call?.status === "running";
   const spinner = useSpinner(running, t.spinnerFrames, t.spinnerMs);
   if (call === undefined || sessionId === undefined) return <></>;
@@ -80,6 +82,15 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           : { glyph: theme.icons.danger, color: "text-danger" };
   const { gap, padCard } = theme.spacing[config.density];
   const named = pluginTitle(parsed.text);
+  const tool = kind === "other" ? toolNaming(names, call.name) : undefined;
+  const heading =
+    kind === "plugin" && t.pluginNamed && named.pkg !== ""
+      ? displayNameOf(names, named.pkg)
+      : tool !== undefined && t.pluginToolTitle !== ""
+        ? t.pluginToolTitle.replace("{package}", tool.package).replace("{tool}", tool.tool)
+        : t.titles[kind] === ""
+          ? call.name
+          : t.titles[kind];
   const pluginSummary = (t.pluginNamed ? pluginText(named.rest, t) : pluginText(parsed.text, t))
     .text;
   const editorLabel = config.panes.openInEditorLabel;
@@ -95,13 +106,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
         <span className="text-accent">
           {t.icons[kind] === "" ? theme.icons.tool : t.icons[kind]}
         </span>
-        <span className={`${theme.typography.strong} text-ink`}>
-          {kind === "plugin" && t.pluginNamed && named.pkg !== ""
-            ? packageName(named.pkg)
-            : t.titles[kind] === ""
-              ? call.name
-              : t.titles[kind]}
-        </span>
+        <span className={`${theme.typography.strong} text-ink`}>{heading}</span>
         <span
           className={`flex-1 min-w-0 truncate text-subtle ${CODE_KINDS.has(kind) ? theme.typography.mono : ""}`}
         >

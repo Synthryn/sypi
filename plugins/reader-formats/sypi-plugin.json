@@ -1,5 +1,13 @@
 {
   "manifestVersion": 1,
+  "displayName": "Reader formats",
+  "toolTitles": {
+    "pdf.read": "Read PDF",
+    "archive.list": "List archive",
+    "archive.read": "Read archive file",
+    "sqlite.query": "Query SQLite",
+    "json.query": "Query JSON"
+  },
   "identity": {
     "origin": "local:sypi-reader-formats",
     "id": "reader-formats",

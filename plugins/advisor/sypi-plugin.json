@@ -1,5 +1,9 @@
 {
   "manifestVersion": 1,
+  "displayName": "Advisor",
+  "toolTitles": {
+    "consult": "Ask the advisor"
+  },
   "identity": {
     "origin": "local:sypi-advisor",
     "id": "advisor",

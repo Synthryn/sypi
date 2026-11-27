@@ -36,7 +36,14 @@ export interface ExtensionDetails {
   /** Every file the install would copy, relative to the package. */
   readonly files: readonly string[];
   readonly commands: readonly { readonly name: string; readonly description: string }[];
-  readonly tools: readonly { readonly name: string; readonly description: string }[];
+  /** The name the package asks to be shown by; absent means its id. */
+  readonly displayName?: string;
+  readonly tools: readonly {
+    readonly name: string;
+    readonly description: string;
+    /** A human title for the tool, when the package gives one. */
+    readonly title?: string;
+  }[];
   /** What it draws on the screen; for an installed extension, what the running package contributes. */
   readonly surfaces: ExtensionSurfaces;
   /** The runtime's own warning about what trusting the package means. */

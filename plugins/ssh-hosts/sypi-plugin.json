@@ -1,5 +1,12 @@
 {
   "manifestVersion": 1,
+  "displayName": "SSH hosts",
+  "toolTitles": {
+    "ssh.hosts": "List hosts",
+    "ssh.exec": "Run on host",
+    "ssh.read": "Read remote file",
+    "ssh.ls": "List remote folder"
+  },
   "identity": {
     "origin": "local:sypi-ssh-hosts",
     "id": "ssh-hosts",

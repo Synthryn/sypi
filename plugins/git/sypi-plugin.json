@@ -1,5 +1,14 @@
 {
   "manifestVersion": 1,
+  "displayName": "Git",
+  "toolTitles": {
+    "git.status": "Show status",
+    "git.diff": "Show diff",
+    "git.log": "Show history",
+    "git.show": "Show commit",
+    "git.blame": "Blame file",
+    "git.branch": "List branches"
+  },
   "identity": {
     "origin": "local:sypi-git",
     "id": "git",

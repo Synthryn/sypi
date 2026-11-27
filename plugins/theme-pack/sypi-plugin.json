@@ -1,5 +1,6 @@
 {
   "manifestVersion": 1,
+  "displayName": "Theme pack",
   "identity": {
     "origin": "local:sypi-theme-pack",
     "id": "theme-pack",

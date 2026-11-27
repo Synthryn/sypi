@@ -1,5 +1,10 @@
 {
   "manifestVersion": 1,
+  "displayName": "Web search and fetch",
+  "toolTitles": {
+    "web.fetch": "Fetch page",
+    "web.search": "Search the web"
+  },
   "identity": {
     "origin": "local:sypi-search-fetch",
     "id": "search-fetch",

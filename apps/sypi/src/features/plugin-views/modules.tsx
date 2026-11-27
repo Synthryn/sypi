@@ -3,6 +3,7 @@ import type { PublicClientNode } from "../../../../../packages/protocol/src/publ
 import { useStore, type Store } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, fill, Heading } from "../extensions/kit.tsx";
+import { displayNameOf, pluginNames } from "../tool-cards/plugin-names.ts";
 import { Nodes } from "./nodes.tsx";
 import type { SidebarSide } from "./sidebar.ts";
 
@@ -30,12 +31,16 @@ export function Modules({
   const { config } = useEnvironment();
   const labels = config.pluginViews;
   const modules = useStore(store, (state) => state[side]);
+  const names = useStore(pluginNames, (s) => s);
   return (
     <div className="flex flex-col">
       {modules.map((module) => (
         <div key={module.key} className="flex flex-col px-1 border border-border">
           <Heading>
-            {fill(labels.moduleFrame, { origin: module.origin, package: module.packageId })}
+            {fill(labels.moduleFrame, {
+              origin: module.origin,
+              package: displayNameOf(names, module.packageId),
+            })}
           </Heading>
           <div className="flex flex-row">
             <Btn

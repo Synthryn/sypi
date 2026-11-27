@@ -237,6 +237,24 @@ export const toolsPluginDetails = label(
   "Package details button",
   "Button on a package's card that shows its limits and guidance.",
 );
+export const toolsPluginToolTitle = label(
+  "pluginToolTitle",
+  "{package} \u00b7 {tool}",
+  "Package tool card title",
+  "Title of an installed package's tool card; {package} is the package's display name, {tool} the tool's own title.",
+);
+export const toolsArgumentsShow = label(
+  "argumentsShow",
+  "Show arguments",
+  "Show arguments button",
+  "Button that shows the call's raw arguments under a card that already draws them in words.",
+);
+export const toolsArgumentsHide = label(
+  "argumentsHide",
+  "Hide arguments",
+  "Hide arguments button",
+  "Button that hides the raw arguments again.",
+);
 export const toolsCommandTruncated = label(
   "commandTruncated",
   "output truncated",
@@ -289,6 +307,9 @@ export const TOOLS_SETTINGS = [
   toolsPluginNamed,
   toolsPluginParallel,
   toolsPluginDetails,
+  toolsPluginToolTitle,
+  toolsArgumentsShow,
+  toolsArgumentsHide,
   toolsCommandTruncated,
   toolsCommandTimedOut,
   toolsCommandSignal,
@@ -322,6 +343,9 @@ export interface ToolsConfig {
   readonly pluginNamed: boolean;
   readonly pluginParallel: string;
   readonly pluginDetails: string;
+  readonly pluginToolTitle: string;
+  readonly argumentsShow: string;
+  readonly argumentsHide: string;
   readonly commandTruncated: string;
   readonly commandTimedOut: string;
   readonly commandSignal: string;
@@ -358,6 +382,9 @@ export function toolsConfig(get: <T>(definition: SettingDefinition<T>) => T): To
     pluginNamed: get(toolsPluginNamed),
     pluginParallel: get(toolsPluginParallel),
     pluginDetails: get(toolsPluginDetails),
+    pluginToolTitle: get(toolsPluginToolTitle),
+    argumentsShow: get(toolsArgumentsShow),
+    argumentsHide: get(toolsArgumentsHide),
     commandTruncated: get(toolsCommandTruncated),
     commandTimedOut: get(toolsCommandTimedOut),
     commandSignal: get(toolsCommandSignal),

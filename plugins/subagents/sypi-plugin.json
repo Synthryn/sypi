@@ -1,5 +1,10 @@
 {
   "manifestVersion": 1,
+  "displayName": "Subagents",
+  "toolTitles": {
+    "delegate-tool": "Delegate task",
+    "delegate-apply": "Apply delegated work"
+  },
   "identity": {
     "origin": "local:sypi-subagents",
     "id": "subagents",

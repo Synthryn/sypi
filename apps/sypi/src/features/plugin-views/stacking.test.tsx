@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
-import { configWith, mountFeature } from "../testing.tsx";
+import { mountFeature } from "../testing.tsx";
 import { pluginViewsFeature } from "./index.tsx";
 import { delivery, fakeViews, holdBack } from "./testing.ts";
 
@@ -43,7 +43,7 @@ async function mount(deliveries: readonly ViewDelivery[]) {
 }
 
 describe("repeated panels of one package view", () => {
-  it("shows only the newest, with the older ones counted in one line", async () => {
+  it("replaces the older ones with the newest, leaving no count of them behind", async () => {
     const { m } = await mount([
       delivery({ deliveryId: "d1", packageId: "skills", revision: "1", root: panel("first list") }),
       delivery({
@@ -60,10 +60,7 @@ describe("repeated panels of one package view", () => {
     expect(frame).toContain("advice");
     expect(frame).not.toContain("first list");
     expect(frame).not.toContain("second list");
-    expect(frame).toContain("2 earlier from skills");
-    m.config.set(configWith({ pluginViews: { earlierLabel: "{package}: {n} before" } }));
-    await m.settle();
-    expect(m.view.frame()).toContain("skills: 2 before");
+    expect(frame).not.toContain("earlier");
   });
 });
 

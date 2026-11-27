@@ -115,6 +115,10 @@ export interface PluginManifest {
   readonly hostValues?: readonly PluginHostValue[];
   /** The guided setup recipe the package supports, when it does. */
   readonly guidedSetup?: PluginGuidedSetup;
+  /** How the package is named where people read it (a panel header, a tool card); absent means its id. */
+  readonly displayName?: string;
+  /** Human titles for tools by contribution id, e.g. `ssh.exec` -> "Run on host". */
+  readonly toolTitles?: Readonly<Record<string, string>>;
   /** Absent means the exact requestedCapabilities list; inheritance requires an empty list. */
   readonly permissionMode?: "inherit-profile";
   readonly impact: {

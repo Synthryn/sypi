@@ -1,3 +1,4 @@
+import { setPluginNames } from "../tool-cards/plugin-names.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import { configWith, mountFeature } from "../testing.tsx";
@@ -175,6 +176,16 @@ describe("portable plugin views", () => {
     expect(frame).toContain("Ssh hosts");
     expect(frame.split("Preferences").length - 1).toBe(1);
     expect(frame).not.toContain("Plugin content");
+  });
+
+  it("the header uses the display name the package declared", async () => {
+    setPluginNames([{ id: "ssh-hosts", displayName: "SSH hosts", tools: [] }]);
+    const fake = fakeViews();
+    fake.set({ deliveries: [delivery({ root: PREFERENCES, packageId: "ssh-hosts" })] });
+    const frame = (await mount(fake)).view.frame();
+    setPluginNames([]);
+    expect(frame).toContain("SSH hosts");
+    expect(frame).not.toContain("Ssh hosts");
   });
 
   it("the frame's wording and the views themselves follow the settings", async () => {

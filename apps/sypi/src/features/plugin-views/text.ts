@@ -91,31 +91,17 @@ export function columnWidths(
   );
 }
 
-export interface ShownDelivery {
-  readonly delivery: ViewDelivery;
-  /** How many older panels of the same package view this one replaces on screen. */
-  readonly earlier: number;
-}
-
 const keyOf = ({ deliveryId, delivery }: ViewDelivery): string =>
   delivery.kind === "notification"
     ? deliveryId
     : `${delivery.view.scope.pluginId}/${delivery.view.scope.viewId}`;
 
 /**
- * One entry per package view: the newest delivery of it, with the count of its older ones, so
- * repeating a command never stacks stale panels (their buttons are spent anyway). Notices stay.
+ * One entry per package view: its newest delivery. Publishing a view again replaces the one on
+ * screen (the old buttons are spent anyway), so it is never listed as history. Notices stay.
  */
-export function newestPerView(deliveries: readonly ViewDelivery[]): readonly ShownDelivery[] {
+export function newestPerView(deliveries: readonly ViewDelivery[]): readonly ViewDelivery[] {
   const last = new Map<string, number>();
-  const count = new Map<string, number>();
-  deliveries.forEach((delivery, at) => {
-    last.set(keyOf(delivery), at);
-    count.set(keyOf(delivery), (count.get(keyOf(delivery)) ?? 0) + 1);
-  });
-  return deliveries.flatMap((delivery, at) =>
-    last.get(keyOf(delivery)) === at
-      ? [{ delivery, earlier: (count.get(keyOf(delivery)) ?? 1) - 1 }]
-      : [],
-  );
+  deliveries.forEach((delivery, at) => last.set(keyOf(delivery), at));
+  return deliveries.filter((delivery, at) => last.get(keyOf(delivery)) === at);
 }

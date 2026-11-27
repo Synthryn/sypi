@@ -1,5 +1,20 @@
 {
   "manifestVersion": 1,
+  "displayName": "Forgejo",
+  "toolTitles": {
+    "forgejo.repo.view": "View repository",
+    "forgejo.pr.list": "List pull requests",
+    "forgejo.pr.view": "View pull request",
+    "forgejo.pr.diff": "Read pull request diff",
+    "forgejo.issue.list": "List issues",
+    "forgejo.issue.view": "View issue",
+    "forgejo.run.list": "List workflow runs",
+    "forgejo.run.view": "View workflow run",
+    "forgejo.run.logs": "Read run logs",
+    "forgejo.pr.comment": "Comment on pull request",
+    "forgejo.issue.comment": "Comment on issue",
+    "forgejo.pr.create": "Open pull request"
+  },
   "identity": {
     "origin": "local:sypi-forgejo",
     "id": "forgejo",

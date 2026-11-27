@@ -1,5 +1,9 @@
 {
   "manifestVersion": 1,
+  "displayName": "Skills",
+  "toolTitles": {
+    "skill.create": "Create skill"
+  },
   "identity": {
     "origin": "local:sypi-skills-registry",
     "id": "skills-registry",

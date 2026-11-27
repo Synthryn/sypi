@@ -45,8 +45,8 @@ const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
   ],
   moduleFrame: [
     "Sidebar module frame",
-    "SyPi · Plugin content · {origin}/{package}",
-    "The host's line over a package's sidebar module.",
+    "{package}",
+    "The host's line over a package's sidebar module; {package} is the package's display name, {origin} where it came from.",
   ],
   collapseLabel: ["Collapse button", "Collapse", "Button that folds a sidebar module."],
   expandLabel: ["Expand button", "Expand", "Button that unfolds a sidebar module."],
@@ -71,11 +71,6 @@ const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
     "Earlier panel hide line",
     "{package}: panel from an earlier session (hide)",
     "The line over an opened panel from an earlier session; choosing it collapses the panel again.",
-  ],
-  earlierLabel: [
-    "Earlier panels line",
-    "{n} earlier from {package}",
-    "One line standing for a package's older panels, which only its newest panel replaces; {n} is how many.",
   ],
   commandHint: [
     "Command description",

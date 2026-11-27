@@ -1,0 +1,75 @@
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { readPluginManifestImpact } from "./manifest.ts";
+
+const identity = {
+  origin: "local:hosts",
+  id: "ssh-hosts",
+  version: "1.0.0",
+  digest: `sha256:${"b".repeat(64)}`,
+};
+const tool = {
+  kind: "tool",
+  contributionId: "ssh.exec",
+  description: "Run a command on an approved host.",
+  handler: { id: "ssh.exec", inputContract: "json-v1", outputContract: "json-v1" },
+  inputSchemaRevision: "json-v1",
+  outputSchemaRevision: "json-v1",
+  inputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+  outputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+  consent: { family: "plugin", capability: "tool.invoke" },
+};
+const base = {
+  manifestVersion: 1,
+  identity,
+  hostProtocol: "^1.0.0",
+  platforms: ["darwin-arm64"],
+  dependencies: [],
+  entry: { kind: "declarative" },
+  runtimes: [],
+  commands: [],
+  tools: [tool],
+  hooks: [],
+  ui: { portable: true, surfaces: [] },
+  state: { schema: 1, concurrentGenerationWrites: false },
+  requestedCapabilities: [],
+  impact: {
+    staticPrompt: [],
+    conditionalPrompt: [],
+    modelCalls: { beforeInvocation: "none", afterInvocation: "workflow-dependent" },
+    contextBytes: { status: "unknown" },
+    tokens: { status: "unknown" },
+  },
+};
+
+async function disclose(extra: Record<string, unknown>) {
+  const root = await mkdtemp(join(await realpath(tmpdir()), "sypi-names-"));
+  try {
+    await writeFile(join(root, "plugin.json"), JSON.stringify({ ...base, ...extra }));
+    return await readPluginManifestImpact({
+      rootDirectory: root,
+      manifestPaths: ["plugin.json"],
+      requested: [identity],
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+it("carries a display name and tool titles to the disclosed manifest", async () => {
+  const result = await disclose({
+    displayName: "SSH hosts",
+    toolTitles: { "ssh.exec": "Run on host" },
+  });
+  expect(result.status).toBe("disclosed");
+  const manifest = result.status === "disclosed" ? result.manifests[0] : undefined;
+  expect(manifest?.displayName).toBe("SSH hosts");
+  expect(manifest?.toolTitles).toEqual({ "ssh.exec": "Run on host" });
+});
+
+it("refuses a title for a tool the package does not declare, and an empty display name", async () => {
+  expect((await disclose({ toolTitles: { "ssh.read": "Read" } })).status).not.toBe("disclosed");
+  expect((await disclose({ displayName: "" })).status).not.toBe("disclosed");
+});

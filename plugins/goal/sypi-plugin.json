@@ -1,5 +1,10 @@
 {
   "manifestVersion": 1,
+  "displayName": "Goal",
+  "toolTitles": {
+    "goal-checkpoint": "Record goal checkpoint",
+    "goal-run": "Run goal"
+  },
   "identity": {
     "origin": "local:sypi-goal",
     "id": "goal",

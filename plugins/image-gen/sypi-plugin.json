@@ -1,5 +1,9 @@
 {
   "manifestVersion": 1,
+  "displayName": "Image generation",
+  "toolTitles": {
+    "image.generate": "Generate image"
+  },
   "identity": {
     "origin": "local:sypi-image-gen",
     "id": "image-gen",

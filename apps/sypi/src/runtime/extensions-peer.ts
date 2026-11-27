@@ -86,10 +86,15 @@ function detailsOf(manifest: PluginManifest, description: string): ExtensionDeta
       name,
       description: about,
     })),
-    tools: manifest.tools.map((tool) => ({
-      name: tool.contributionId,
-      description: tool.description,
-    })),
+    ...(manifest.displayName === undefined ? {} : { displayName: manifest.displayName }),
+    tools: manifest.tools.map((tool) => {
+      const title = manifest.toolTitles?.[tool.contributionId];
+      return {
+        name: tool.contributionId,
+        description: tool.description,
+        ...(title === undefined ? {} : { title }),
+      };
+    }),
     surfaces: { statusSegments: [], actions: [] },
   };
 }
