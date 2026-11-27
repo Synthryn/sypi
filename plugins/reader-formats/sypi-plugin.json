@@ -169,7 +169,8 @@
       },
       "consent": {
         "family": "plugin",
-        "capability": "tool.invoke"
+        "capability": "tool.invoke",
+        "readOnly": true
       }
     },
     {
@@ -310,7 +311,8 @@
       },
       "consent": {
         "family": "plugin",
-        "capability": "tool.invoke"
+        "capability": "tool.invoke",
+        "readOnly": true
       }
     },
     {
@@ -456,7 +458,8 @@
       },
       "consent": {
         "family": "plugin",
-        "capability": "tool.invoke"
+        "capability": "tool.invoke",
+        "readOnly": true
       }
     },
     {
@@ -602,7 +605,8 @@
       },
       "consent": {
         "family": "plugin",
-        "capability": "tool.invoke"
+        "capability": "tool.invoke",
+        "readOnly": true
       }
     },
     {
@@ -748,7 +752,8 @@
       },
       "consent": {
         "family": "plugin",
-        "capability": "tool.invoke"
+        "capability": "tool.invoke",
+        "readOnly": true
       }
     }
   ],

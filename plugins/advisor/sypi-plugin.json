@@ -13,8 +13,18 @@
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
   "dependencies": [],
-  "entry": { "kind": "process", "command": "node", "args": ["dist/main.js"] },
-  "runtimes": [{ "kind": "node", "range": "^22.23.2", "managed": false }],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
   "commands": [
     {
       "id": "advisor",
@@ -37,8 +47,15 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "question": { "type": "string", "minLength": 1, "maxLength": 2000 },
-          "plan": { "type": "string", "maxLength": 4000 }
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "plan": {
+            "type": "string",
+            "maxLength": 4000
+          }
         },
         "required": ["question"],
         "additionalProperties": false
@@ -46,18 +63,35 @@
       "outputSchema": {
         "type": "object",
         "properties": {
-          "type": { "type": "string", "enum": ["advice"] },
-          "summary": { "type": "string", "maxLength": 400 },
-          "text": { "type": "string", "maxLength": 16000 },
-          "truncated": { "type": "boolean" },
+          "type": {
+            "type": "string",
+            "enum": ["advice"]
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
           "meta": {
             "type": "array",
             "maxItems": 12,
             "items": {
               "type": "object",
               "properties": {
-                "key": { "type": "string", "maxLength": 80 },
-                "value": { "type": "string", "maxLength": 200 }
+                "key": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 200
+                }
               },
               "required": ["key", "value"],
               "additionalProperties": false
@@ -67,18 +101,38 @@
         "required": ["type", "summary", "text", "truncated", "meta"],
         "additionalProperties": false
       },
-      "consent": { "family": "plugin", "capability": "tool.invoke" }
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
     }
   ],
   "loops": [],
   "providers": [],
   "hooks": [
-    { "event": "message.before_request", "activation": "enabled" },
-    { "event": "model.before_request", "activation": "enabled" },
-    { "event": "tool.before_effect", "activation": "enabled" }
+    {
+      "event": "message.before_request",
+      "activation": "enabled"
+    },
+    {
+      "event": "model.before_request",
+      "activation": "enabled"
+    },
+    {
+      "event": "tool.before_effect",
+      "activation": "enabled"
+    }
   ],
-  "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },
-  "state": { "schema": 1, "concurrentGenerationWrites": true },
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
   "requestedCapabilities": [
     "child.delegate",
     "child.roles",
@@ -96,8 +150,15 @@
         "measurement": "One short instruction asking the model to call advisor.consult, under 600 bytes per request"
       }
     ],
-    "modelCalls": { "beforeInvocation": "none", "afterInvocation": "unknown" },
-    "contextBytes": { "status": "unknown" },
-    "tokens": { "status": "unknown" }
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "unknown"
+    },
+    "contextBytes": {
+      "status": "unknown"
+    },
+    "tokens": {
+      "status": "unknown"
+    }
   }
 }
