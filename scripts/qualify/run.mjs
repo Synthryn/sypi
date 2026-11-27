@@ -14,6 +14,7 @@ import * as leftovers from "./leftovers.mjs";
 import * as plan from "./plan.mjs";
 import * as pluginPanels from "./plugin-panels.mjs";
 import * as readerFormats from "./reader-formats.mjs";
+import * as securityScan from "./security-scan.mjs";
 import * as sshHosts from "./ssh-hosts.mjs";
 import * as stats from "./stats.mjs";
 import * as transcriptGroup from "./transcript-group.mjs";
@@ -30,6 +31,7 @@ const SCENARIOS = {
   },
   "fixture-surfaces": { run: fixtureSurfaces.fixtureSurfaces, scripts: fixtureSurfaces.scripts },
   forgejo: { run: forgejo.forgejo, scripts: forgejo.scripts },
+  "security-scan": { run: securityScan.securityScan, scripts: securityScan.scripts },
   "ssh-hosts": { run: sshHosts.sshHosts, scripts: sshHosts.scripts },
   "eval-kernel": { run: evalKernel.evalKernel, scripts: evalKernel.scripts },
   "reader-formats": { run: readerFormats.readerFormats, scripts: readerFormats.scripts },
