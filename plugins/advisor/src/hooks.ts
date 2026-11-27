@@ -5,7 +5,7 @@ import type { Recorder } from "./summary.ts";
 
 export type Outcome =
   | { readonly status: "unchanged" }
-  | { readonly status: "refused"; readonly reason: "policy" }
+  | { readonly status: "refused"; readonly reason: "policy"; readonly message: string }
   | { readonly status: "replaced"; readonly value: { readonly instructions: readonly string[] } };
 
 /** The session's auto switch and settings, resolved by the caller (cached; failures mean off). */
@@ -86,7 +86,11 @@ export class Hooks {
       if (config.riskyEdits === "hold" && run.held === undefined) {
         run.held = label;
         run.nudge = `Advisor (auto mode): the call "${label.slice(0, 160)}" was held because it looks risky and the advisor has not reviewed this turn. ${ASK} now, weigh the advice, then retry the call or change course.`;
-        return { status: "refused", reason: "policy" };
+        return {
+          status: "refused",
+          reason: "policy",
+          message: `held a risky call until the advisor reviews this turn: ${label.slice(0, 160)}`,
+        };
       }
       run.nudge ??= `Advisor (auto mode): "${label.slice(0, 160)}" looks risky. ${ASK} before you make it.`;
     } else if (room && run.sinceConsult >= config.autoAfterToolCalls) {

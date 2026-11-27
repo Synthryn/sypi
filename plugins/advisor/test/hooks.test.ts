@@ -69,7 +69,11 @@ it("records the conversation and the tool log but changes nothing while auto mod
 
 it("holds the first risky call until the advisor was consulted, then explains on the next request", async () => {
   const f = fixture(true);
-  expect(await f.tool(write("src/auth/login.ts"))).toEqual({ status: "refused", reason: "policy" });
+  expect(await f.tool(write("src/auth/login.ts"))).toMatchObject({
+    status: "refused",
+    reason: "policy",
+    message: expect.stringContaining("src/auth/login.ts"),
+  });
   const next = await f.model(["base"]);
   expect(next).toMatchObject({ status: "replaced" });
   const instructions = (next as { value: { instructions: string[] } }).value.instructions;

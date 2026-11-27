@@ -115,3 +115,22 @@ it("the agent cannot submit a plan while plan mode is off", async () => {
     await app.close();
   }
 }, 90000);
+
+it("a held edit does not poison the session: the next message in plan mode runs normally", async () => {
+  const app = await planApp(planner());
+  try {
+    write(app.repo.root, ".env", "KEY=1\n");
+    await app.command("");
+    expect(await app.submit("Plan the login change")).toMatchObject({
+      params: { status: "completed" },
+    });
+    expect(app.bodies.some((body) => body.includes("Plan mode refused your edit .env"))).toBe(true);
+    expect(await app.submit("What did you find?")).toMatchObject({
+      params: { status: "completed" },
+    });
+    expect(app.bodies.at(-1)).toContain("What did you find?");
+    expect(readFileSync(join(app.repo.root, ".env"), "utf8")).toBe("KEY=1\n");
+  } finally {
+    await app.close();
+  }
+}, 90000);

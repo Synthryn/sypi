@@ -66,6 +66,7 @@ const scope = (runId = "run-1"): PluginHostScope => ({
   generation: "g",
   configRevision: "c",
 });
+const HOLD = "Plan mode holds edits until the plan is approved -- approve, revise or /plan off";
 const PLAN = {
   title: "Rework login",
   steps: [{ text: "Change the check", files: ["a.ts"] }],
@@ -186,14 +187,14 @@ it("holds edits and commands while planning or waiting, never reads, and explain
   expect(await t.tool(t.edit)).toEqual({ status: "unchanged" });
   expect(await t.model()).toEqual({ status: "unchanged" });
   await t.said("");
-  expect(await t.tool(t.edit)).toEqual({ status: "refused", reason: "policy" });
+  expect(await t.tool(t.edit)).toEqual({ status: "refused", reason: "policy", message: HOLD });
   expect(await t.tool(t.read)).toEqual({ status: "unchanged" });
   // The hook may run twice for one request: both carry the explanation, a later run does not.
   expect(added(await t.model())).toContain("refused your edit a.ts call");
   expect(added(await t.model())).toContain("refused your edit a.ts call");
   expect(added(await t.model("run-2"))).not.toContain("refused your");
   await t.mode.submit("occ", scope(), PLAN);
-  expect(await t.tool(t.edit)).toEqual({ status: "refused", reason: "policy" });
+  expect(await t.tool(t.edit)).toEqual({ status: "refused", reason: "policy", message: HOLD });
   expect(added(await t.model())).toContain('"Rework login" is waiting');
 });
 
@@ -212,12 +213,20 @@ it("holds MCP and package tools that are not read-only while planning or waiting
   expect(await t.tool(call("mcp", false))).toEqual({ status: "unchanged" });
   await t.said("");
   for (const source of ["mcp", "plugin"] as const) {
-    expect(await t.tool(call(source, false))).toEqual({ status: "refused", reason: "policy" });
+    expect(await t.tool(call(source, false))).toEqual({
+      status: "refused",
+      reason: "policy",
+      message: HOLD,
+    });
     expect(await t.tool(call(source, true))).toEqual({ status: "unchanged" });
   }
   expect(added(await t.model())).toContain("refused your mcp-tool git git__commit call");
   await t.mode.submit("occ", scope(), PLAN);
-  expect(await t.tool(call("mcp", false))).toEqual({ status: "refused", reason: "policy" });
+  expect(await t.tool(call("mcp", false))).toEqual({
+    status: "refused",
+    reason: "policy",
+    message: HOLD,
+  });
   await t.said("approve");
   expect(await t.tool(call("mcp", false))).toEqual({ status: "unchanged" });
 });

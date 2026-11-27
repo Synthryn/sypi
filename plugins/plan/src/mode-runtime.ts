@@ -21,11 +21,13 @@ import type { ModePanel } from "./mode-view.ts";
 
 export type Outcome =
   | { readonly status: "unchanged" }
-  | { readonly status: "refused"; readonly reason: "policy" }
+  | { readonly status: "refused"; readonly reason: "policy"; readonly message: string }
   | { readonly status: "replaced"; readonly value: { readonly instructions: readonly string[] } };
 
 const UNCHANGED: Outcome = { status: "unchanged" };
 const IDLE = "Plan mode is off.";
+const HOLD_MESSAGE =
+  "Plan mode holds edits until the plan is approved -- approve, revise or /plan off";
 
 const STATUS: Record<Mode["phase"], string> = {
   off: IDLE,
@@ -144,7 +146,7 @@ export class PlanMode {
       if (input.phase === "tool.before_effect") {
         if (!holds(mode, input.tool)) return UNCHANGED;
         this.held.set(sessionId, { runId: input.scope.runId, call: label(input.tool) });
-        return { status: "refused", reason: "policy" };
+        return { status: "refused", reason: "policy", message: HOLD_MESSAGE };
       }
       const refused = this.held.get(sessionId);
       const text = instruction(
