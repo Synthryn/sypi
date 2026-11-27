@@ -282,7 +282,9 @@ it("a package tool waiting for approval outlives the client and the idle timeout
 }, 60000);
 
 it("a client that returns inside the unattended window is shown the pending approval again", async () => {
-  await leaveWhileWaiting(1500, async ({ idle, original, connect }) => {
+  await leaveWhileWaiting(1500, async (left) => {
+    const { idle, original } = left;
+    const connect = (name: string) => left.connect(name);
     expect(await within(idle, 600)).toBe("alive");
     const second = await connect("second");
     try {

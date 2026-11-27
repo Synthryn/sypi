@@ -17,6 +17,7 @@ import {
   kindOfStored,
   operationRows,
   statusOf,
+  textOf,
   type Stored,
 } from "./stored.ts";
 
@@ -38,7 +39,7 @@ export function StoredHeader({ page, stored }: Props): ReactElement {
   const { gap } = theme.spacing[config.density];
   const state = useStore(page.state, (s) => s);
   const kind = kindOfStored(stored);
-  const title = config.tools.titles[kind] || humanize(String(stored.operation["kind"] ?? ""));
+  const title = config.tools.titles[kind] || humanize(textOf(stored.operation["kind"]));
   const file = fileOf(stored);
   const status = statusOf(stored);
   return (

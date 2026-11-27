@@ -27,7 +27,8 @@ export function storedOf(text: string): Stored | undefined {
   }
 }
 
-const textOf = (field: unknown): string => (typeof field === "string" ? field : "");
+/** A stored string field, or empty when the record holds something else there. */
+export const textOf = (field: unknown): string => (typeof field === "string" ? field : "");
 const countOf = (field: unknown): number => (typeof field === "number" ? field : 0);
 
 const KINDS: readonly [RegExp, ToolKind][] = [
@@ -40,7 +41,7 @@ const KINDS: readonly [RegExp, ToolKind][] = [
 
 /** The card kind the call belongs to, from what the runtime says it did. */
 export function kindOfStored({ operation, result }: Stored): ToolKind {
-  const said = `${String(operation["kind"] ?? "")} ${String(record(result)?.["operation"] ?? "")}`;
+  const said = `${textOf(operation["kind"])} ${textOf(record(result)?.["operation"])}`;
   return KINDS.find(([pattern]) => pattern.test(said))?.[1] ?? "other";
 }
 
