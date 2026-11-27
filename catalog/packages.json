@@ -8,9 +8,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Durable goals and progress checkpoints",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f7cb775edcbae52bc4b827f370d15c5fc81c6c7c/plugins/goal",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9742b991f4bf463a37239826977b8db647514c44/plugins/goal",
       "manifestSha256": "sha256:5cc1827ed88b03da7a265fa85ad6685d33fe13d4921150404c42355f2940fa85",
-      "artifactSha256": "sha256:5b3a345557b825e503e80ac3233150e39ab7d3e422f2bdf8dbd69a835a799699"
+      "artifactSha256": "sha256:9547faa67fa789d8875a0a15ea2181b3bc626e41b1883e6a52b064664f537e09"
     },
     {
       "id": "memory",
@@ -18,9 +18,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Profile-local persistent memory",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f7cb775edcbae52bc4b827f370d15c5fc81c6c7c/plugins/memory",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9742b991f4bf463a37239826977b8db647514c44/plugins/memory",
       "manifestSha256": "sha256:095fb3a98dcb54ce98d38b77139a52854bf9fb954599aad337d21431ecab1fc1",
-      "artifactSha256": "sha256:e74185dd8b4d3e8247e4fe0b5860dd5e55fe74791d72c3c08ff62e4e3c534148"
+      "artifactSha256": "sha256:09281cec5c586f130cc03622b9cce3ec299785603c07105c418e398841acb788"
     },
     {
       "id": "plan",
@@ -28,9 +28,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Planning checklists and advisory review",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f7cb775edcbae52bc4b827f370d15c5fc81c6c7c/plugins/plan",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9742b991f4bf463a37239826977b8db647514c44/plugins/plan",
       "manifestSha256": "sha256:f214903f52cc770556495bd09eac7fea96f5980eaf4c68e20e4249ca077354a9",
-      "artifactSha256": "sha256:d4bfc4878fae002ec220e3fcd06f759c8870f541277933cb656df846ae760cc8"
+      "artifactSha256": "sha256:fb58f617724f176f2a0e4976cab2eec1dd4f28c9e720a2d6893a320186304b3b"
     },
     {
       "id": "search-fetch",
@@ -38,7 +38,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Browserless web search and fetch",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f7cb775edcbae52bc4b827f370d15c5fc81c6c7c/plugins/search-fetch",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9742b991f4bf463a37239826977b8db647514c44/plugins/search-fetch",
       "manifestSha256": "sha256:98ad504cd7addaf17ca1c92dfab26c7dcf9772a85803e587665b627568ed27b4",
       "artifactSha256": "sha256:4cbf8bf52e4221401a4666241836c4ed0c945d4e6a89a1f33191f57305b0fcf0"
     },
@@ -48,9 +48,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Consented host notifications",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f7cb775edcbae52bc4b827f370d15c5fc81c6c7c/plugins/notifications",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9742b991f4bf463a37239826977b8db647514c44/plugins/notifications",
       "manifestSha256": "sha256:6e43b4138c76277c8f4a2237aea9f96735ab7a391ed71acc39f5788d0097a57f",
-      "artifactSha256": "sha256:324431077ce9210c94b5aed29bfe5530ac0e7245e9c3ed7e89d9be130cc50f56"
+      "artifactSha256": "sha256:093b163438a9e788f81c661fe96fe1ec0b0efce327d20ae53b377c8e81c8f752"
     },
     {
       "id": "code-intelligence",
@@ -58,9 +58,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Language-server and syntax tools",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f7cb775edcbae52bc4b827f370d15c5fc81c6c7c/plugins/code-intelligence",
-      "manifestSha256": "sha256:9fd368ec504535ae49fa6df40ca32b78911477bc3ae20083de063d587c5a5b36",
-      "artifactSha256": "sha256:0944616b96e4de9fd9dcf5a54e4bd7431437612393c73617860cf523636b3f99"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9742b991f4bf463a37239826977b8db647514c44/plugins/code-intelligence",
+      "manifestSha256": "sha256:90f92281d10497328a55c018e06e1ffdeaa35bee5644768a1f900e80f32d22f0",
+      "artifactSha256": "sha256:7dd0ad343dfb06771e8fdf91e2fd03123c54e31a826155be2ac29b128560d69a"
     },
     {
       "id": "subagents",
@@ -68,7 +68,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Explicit child work and handoffs",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f7cb775edcbae52bc4b827f370d15c5fc81c6c7c/plugins/subagents",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9742b991f4bf463a37239826977b8db647514c44/plugins/subagents",
       "manifestSha256": "sha256:30a852c373bc770f8396fc49890f1f634cb2f1988a9399b49091a79866d4d960",
       "artifactSha256": "sha256:8c95ff43c726a332cca440a4fb73ba92354785b5771150e5ae42176224847a22"
     },
@@ -78,7 +78,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Deterministic result projections and stored originals",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f7cb775edcbae52bc4b827f370d15c5fc81c6c7c/plugins/reducer",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9742b991f4bf463a37239826977b8db647514c44/plugins/reducer",
       "manifestSha256": "sha256:1180d1e6d3f684f85af9009bdc6c65bfa4f2641e0b6076d71b3bc2d1985f41d1",
       "artifactSha256": "sha256:f374f0af4870821b63d412988ba833529a029820970714ad238bfde3216b9759"
     },
@@ -88,7 +88,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Page open, read, screenshot and HAR capture through a locally installed Chromium-family browser; never downloads one",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f7cb775edcbae52bc4b827f370d15c5fc81c6c7c/plugins/browser",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9742b991f4bf463a37239826977b8db647514c44/plugins/browser",
       "manifestSha256": "sha256:1fe1b6ac4f6c96d8a1201eca9756c838663b83ecef244963e2bc991a31fae8cd",
       "artifactSha256": "sha256:c31cfbeb518a8ace4211cf03ff4a8c4c764df00f5a32b933865e8a91dcd8910e"
     },
@@ -98,9 +98,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Export a session to a styled HTML or Markdown file",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f7cb775edcbae52bc4b827f370d15c5fc81c6c7c/plugins/export",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9742b991f4bf463a37239826977b8db647514c44/plugins/export",
       "manifestSha256": "sha256:2cf32c535848aa4771be6419c9f0ebd5e23fb161edc8a54ce1cf1ad2c7a6bbbf",
-      "artifactSha256": "sha256:8973e14714b32159791f8b1a72d48069e6a2d997c9b629990f227aea8af4490b"
+      "artifactSha256": "sha256:96e097cc5186b39863399c45f9ca622ae2d6b1e626acb5fa16b9191acd3c6658"
     },
     {
       "id": "theme-pack",
@@ -108,9 +108,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Eight extra themes: GitHub, Nord, Catppuccin, Tokyo Night, Solarized",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f7cb775edcbae52bc4b827f370d15c5fc81c6c7c/plugins/theme-pack",
-      "manifestSha256": "sha256:e2e5366db412bef4515e1051fd5eec05e0f3ede5a4eaa0f9d08a2cae34ba9f94",
-      "artifactSha256": "sha256:0177d0cf52dc5435b314cc0b99db0f92071373b3f9b334cfdf034cc24e50ce43"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9742b991f4bf463a37239826977b8db647514c44/plugins/theme-pack",
+      "manifestSha256": "sha256:dbc2309e0dd75ef2d15d10c3ad4cb86b34e7a4ecf327988b25497caac205596c",
+      "artifactSha256": "sha256:645e31b3ce509ece1785454613d6c5c717287bbba6b84a1666545d52547b6abf"
     },
     {
       "id": "git",
@@ -118,7 +118,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Git tools for the model (status, diff, log, show, blame, branch) and /commit with a reviewed message",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f7cb775edcbae52bc4b827f370d15c5fc81c6c7c/plugins/git",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9742b991f4bf463a37239826977b8db647514c44/plugins/git",
       "manifestSha256": "sha256:e4405cc63010a8c8bd83187222a6d4eb326ad2f9846fa52b0e114301176c530c",
       "artifactSha256": "sha256:0d2ac2c87ae2cf31e80a1a79af7d327b8b13c1ced6ba3ce9c2d85bba79db7079"
     },
@@ -128,7 +128,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Read PDFs, zip/tar archives, SQLite databases and JSON files as bounded results",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f7cb775edcbae52bc4b827f370d15c5fc81c6c7c/plugins/reader-formats",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9742b991f4bf463a37239826977b8db647514c44/plugins/reader-formats",
       "manifestSha256": "sha256:2bbdefa6c4c211ca92abd29622200d6e8acf4372272baa557a4b4c7a82d00d83",
       "artifactSha256": "sha256:a27fe97d105c9352e0624e735f9efbfe9596d0e1be7aeca63174f023f9c238da"
     },
@@ -138,9 +138,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Run commands, read files and list directories on SSH hosts with per-host approval",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f7cb775edcbae52bc4b827f370d15c5fc81c6c7c/plugins/ssh-hosts",
-      "manifestSha256": "sha256:cffbea692df2c4e29c3c09c69bc23a81b5a977649e1c82c6b677080284d33493",
-      "artifactSha256": "sha256:e8118e815b0fd6c8661b916fd4e6de67038f74ffc49cafcb7dfcf4ad4d010115"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9742b991f4bf463a37239826977b8db647514c44/plugins/ssh-hosts",
+      "manifestSha256": "sha256:c46d52283d533b5629ab77a4a1c9193fb293d38bde818e544f258ff05c82f0ad",
+      "artifactSha256": "sha256:4555016f40b67b604ac99723aaa9788d83f6edcb30f58644f06434eb9c929b68"
     },
     {
       "id": "forgejo",
@@ -148,9 +148,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Forgejo pull requests, issues and Actions runs with approval-gated comments and PR creation",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f7cb775edcbae52bc4b827f370d15c5fc81c6c7c/plugins/forgejo",
-      "manifestSha256": "sha256:634accba9e4da1d296b67c732c0d55a5ba43434c4c46e7f13a8b4a4a867ebea4",
-      "artifactSha256": "sha256:f0b70281a27a46b5ab6071d4e75541a8fef035fc1f667c85840827f9c01af455"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9742b991f4bf463a37239826977b8db647514c44/plugins/forgejo",
+      "manifestSha256": "sha256:28c4ba0cacd004f2e2475fd572afd3cfa6e032944d77a3fb86d340f1a3ae626e",
+      "artifactSha256": "sha256:22237d5e1bc3086f54dbece87361d11a8a1134a7415ccdd3cc53805b73fd6229"
     },
     {
       "id": "advisor",
@@ -158,9 +158,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Second opinion from a separately configured advisor model: /advisor and advisor.consult",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f7cb775edcbae52bc4b827f370d15c5fc81c6c7c/plugins/advisor",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9742b991f4bf463a37239826977b8db647514c44/plugins/advisor",
       "manifestSha256": "sha256:ef0a70a81037eea669140af5507d922cdb82d6d8827569e0ce11619db0f947e9",
-      "artifactSha256": "sha256:69d611e14ce35ab4be0a6e0e80533e8eef4f2b8ed6c5f30517a606679b672b49"
+      "artifactSha256": "sha256:593457bcce499fe40b3ef49671ddc2c7ce855c2e8a48ad377bbc2d654ac5a321"
     },
     {
       "id": "image-gen",
@@ -168,7 +168,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Generate pictures through an OpenAI-compatible images endpoint; saves PNGs and shows them inline",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f7cb775edcbae52bc4b827f370d15c5fc81c6c7c/plugins/image-gen",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9742b991f4bf463a37239826977b8db647514c44/plugins/image-gen",
       "manifestSha256": "sha256:f02f9d1a6b5770f18f83ef9a767954bc4b8d064afe270ea8913850d504eec94a",
       "artifactSha256": "sha256:9a09ac8a7d996b60d80e3ecf18f352e53928c6ea995c10b75c217dbe94fecf8e"
     },
@@ -178,9 +178,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Find, install, update and remove skills from git repos or folders, with review sheets",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f7cb775edcbae52bc4b827f370d15c5fc81c6c7c/plugins/skills-registry",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9742b991f4bf463a37239826977b8db647514c44/plugins/skills-registry",
       "manifestSha256": "sha256:6de840d502782bab6b0a22704eb31b21efbc8a684908f9ae6bc4cfed7b469dbd",
-      "artifactSha256": "sha256:2e3bdc0fe709fa3ea4ba79873258c81a9e78418b3094094bbe285773b238d95c"
+      "artifactSha256": "sha256:2b642b0de13b23893f4b5f48a0219b72e42e061a8de19fa7797c5e1d54130d03"
     }
   ]
 }
