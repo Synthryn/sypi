@@ -13,6 +13,7 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 import type {
   PluginManifest,
+  PluginManifestChildRole,
   PluginManifestContributionDeclaration,
   PluginManifestIdentity,
 } from "../../../protocol/src/schemas/plugin-manifest.ts";
@@ -345,6 +346,49 @@ function descriptorArray<K extends ContributionDescriptor["kind"]>(
   return value as Extract<ContributionDescriptor, { kind: K }>[];
 }
 
+const MAX_CHILD_ROLES = 16;
+const MAX_CHILD_ROLE_INSTRUCTIONS = 2_048;
+
+/** Strict, bounded suggestions; each role serves only contributions the manifest declares. */
+function parseChildRoles(
+  value: unknown,
+  contributionIds: ReadonlySet<string>,
+): PluginManifestChildRole[] | undefined {
+  if (!Array.isArray(value) || value.length > MAX_CHILD_ROLES) return undefined;
+  const result: PluginManifestChildRole[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    const role = object(item);
+    if (!role || !exactKeys(role, ["roleId", "label", "instructions", "tools", "contributionIds"]))
+      return undefined;
+    const roleId = text(role["roleId"]);
+    const label = text(role["label"]);
+    const instructions = text(role["instructions"], MAX_CHILD_ROLE_INSTRUCTIONS);
+    const tools = stringArray(role["tools"], 2);
+    const ids = stringArray(role["contributionIds"], 8);
+    if (
+      roleId === undefined ||
+      label === undefined ||
+      instructions === undefined ||
+      !tools ||
+      !ids ||
+      ids.length === 0 ||
+      new Set(tools).size !== tools.length ||
+      !tools.every((tool): tool is "read" | "todo" => tool === "read" || tool === "todo") ||
+      new Set(ids).size !== ids.length ||
+      !ids.every((id) => contributionIds.has(id))
+    )
+      return undefined;
+    for (const id of ids) {
+      const key = JSON.stringify([roleId, id]);
+      if (seen.has(key)) return undefined;
+      seen.add(key);
+    }
+    result.push({ roleId, label, instructions, tools, contributionIds: ids });
+  }
+  return result;
+}
+
 function parseManifest(value: ControlValue): PluginManifest {
   const fields = object(value);
   const rootKeys = [
@@ -365,7 +409,7 @@ function parseManifest(value: ControlValue): PluginManifest {
   ] as const;
   const keys = [
     ...rootKeys,
-    ...["permissionMode", "loops", "providers"].filter(
+    ...["permissionMode", "loops", "providers", "childRoles"].filter(
       (key) => fields && Object.hasOwn(fields, key),
     ),
   ];
@@ -381,6 +425,13 @@ function parseManifest(value: ControlValue): PluginManifest {
   const commands = commandArray(fields["commands"]);
   const tools = descriptorArray(fields["tools"], "tool");
   const loops = descriptorArray(fields["loops"] ?? [], "loop");
+  const childRoles = parseChildRoles(
+    fields["childRoles"] ?? [],
+    new Set([
+      ...(commands?.map((command) => command.id) ?? []),
+      ...(tools?.map((tool) => tool.contributionId) ?? []),
+    ]),
+  );
   const providers = descriptorArray(fields["providers"] ?? [], "provider");
   const hooks = hookArray(fields["hooks"]);
   const ui = object(fields["ui"]);
@@ -401,6 +452,7 @@ function parseManifest(value: ControlValue): PluginManifest {
     commands === undefined ||
     tools === undefined ||
     loops === undefined ||
+    childRoles === undefined ||
     providers === undefined ||
     hooks === undefined ||
     !ui ||
@@ -536,6 +588,7 @@ function parseManifest(value: ControlValue): PluginManifest {
     commands,
     tools,
     ...(Object.hasOwn(fields, "loops") ? { loops } : {}),
+    ...(Object.hasOwn(fields, "childRoles") ? { childRoles } : {}),
     ...(Object.hasOwn(fields, "providers") ? { providers } : {}),
     hooks,
     ui: {

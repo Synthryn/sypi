@@ -145,6 +145,22 @@
     }
   ],
   "loops": [],
+  "childRoles": [
+    {
+      "roleId": "general",
+      "label": "General",
+      "instructions": "You are a helper working for the main agent on one task. Answer it directly and briefly; say plainly what you could not do.",
+      "tools": ["read", "todo"],
+      "contributionIds": ["delegate", "delegate-tool"]
+    },
+    {
+      "roleId": "reviewer",
+      "label": "Reviewer",
+      "instructions": "You review what the task describes. List concrete risks and mistakes, most serious first; do not rewrite the work.",
+      "tools": ["read", "todo"],
+      "contributionIds": ["delegate", "delegate-tool"]
+    }
+  ],
   "providers": [],
   "hooks": [],
   "ui": {

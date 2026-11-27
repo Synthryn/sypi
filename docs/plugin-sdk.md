@@ -147,6 +147,14 @@ Existing command, observer, controller, portable view, configuration, workflow,
 reviewer and navigation families retain their separate feature requirements.
 Unknown required features refuse activation, not silently downgrade authority.
 
+A manifest may add `childRoles` (at most 16): suggested default roles for its own child-work
+contributions, each `{roleId, label, instructions (at most 2048 characters), tools, contributionIds}`.
+`tools` is a subset of `read` and `todo`; `contributionIds` (1 to 8) must name the manifest's own
+commands or tools; unknown keys and duplicate role/contribution pairs refuse the manifest. A
+suggestion is not a grant: when the package is enabled in a profile that binds none of its roles,
+the host binds them to that profile's own model, adds `read` and file grants only where the host
+already holds a read grant, and never replaces explicit `hostChildWork` bindings.
+
 Portable publications retain a read-only text rendering in session history, including
 the producing package/version, digest and execution provenance. History does not
 invoke plugins or retain callback/action handles; disabling or removing a package

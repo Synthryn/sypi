@@ -1,4 +1,5 @@
 import { PluginLimitError } from "../plugins/host-state.ts";
+import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { withDefaultChildRoles } from "../profiles/default-child-roles.ts";
 import { hostSelectionsOf, withPackageTools } from "../profiles/plugin-tool-selection.ts";
 import { isBrowserLogin, isDeviceLogin } from "../providers/registry.ts";
@@ -2658,15 +2659,14 @@ export async function startPrivateRuntimeApplication(
   const durableJournal = { ...journal, conversation: { ...journal.conversation } };
   let pluginLifecycleActive = false;
   const networkDestinations = new PrivateNetworkDestinations(stateDirectory, workspaceDirectory);
-  /** The model tools an installed package declares. */
-  function installedToolIds(origin: string, packageId: string): readonly string[] {
-    const found = options.pluginManagement
+  /** The reviewed manifest of an installed package. */
+  function installedManifest(origin: string, packageId: string): PluginManifest | undefined {
+    return options.pluginManagement
       ?.list()
       .packages.find(
         ({ binding }) =>
           binding.manifest.identity.origin === origin && binding.manifest.identity.id === packageId,
-      );
-    return found?.binding.manifest.tools.map((tool) => tool.contributionId) ?? [];
+      )?.binding.manifest;
   }
   function setProfilePackage(
     profileId: string,
@@ -2674,7 +2674,7 @@ export async function startPrivateRuntimeApplication(
     packageId: string,
     enabled: boolean | null,
     captureRestore?: (restore: () => void) => void,
-    tools: readonly string[] = installedToolIds(origin, packageId),
+    manifest: PluginManifest | undefined = installedManifest(origin, packageId),
   ): void {
     const editor = `plugin-enablement-${randomUUID()}`;
     const draft = profileCatalog.openDraft(editor, profileId);
@@ -2699,14 +2699,15 @@ export async function startPrivateRuntimeApplication(
             local["hostSelections"],
             origin,
             packageId,
-            enabled === true ? tools : undefined,
+            enabled === true
+              ? (manifest?.tools.map((tool) => tool.contributionId) ?? [])
+              : undefined,
           ),
         );
-      if (enabled === true && !wasEnabled) {
+      if (enabled === true && !wasEnabled && manifest) {
         const roles = withDefaultChildRoles(
           local["hostChildWork"],
-          origin,
-          packageId,
+          manifest,
           draft.sections.authReferences?.local,
           filePolicy.grants
             .filter((grant) => grant.operations.includes("read"))
@@ -2790,8 +2791,8 @@ export async function startPrivateRuntimeApplication(
           workspaceDirectory,
           managedRuntimes: runtimeProvisioner,
           runtimeId: sessionIdentity(stateDirectory, "").runtimeId,
-          enableProfile: (profileId, origin, packageId, captureRestore, tools) =>
-            setProfilePackage(profileId, origin, packageId, true, captureRestore, tools),
+          enableProfile: (profileId, origin, packageId, captureRestore, manifest) =>
+            setProfilePackage(profileId, origin, packageId, true, captureRestore, manifest),
           grants: journal.grants,
           credentials: async (reference, _destination, context) => {
             // A secret the user stored for this destination wins; it never leaves the host.

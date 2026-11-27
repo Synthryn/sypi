@@ -46,6 +46,21 @@ export interface PluginManifestHook {
   readonly activation: string;
 }
 
+/**
+ * Suggested default role for a package's child-work contributions. The host binds it to the
+ * profile's own model only when the package is enabled with none of its roles bound; the
+ * suggestion grants nothing beyond what the host already allows.
+ */
+export interface PluginManifestChildRole {
+  readonly roleId: string;
+  readonly label: string;
+  readonly instructions: string;
+  /** Host core tools the role may use; `read` applies only where a read grant exists. */
+  readonly tools: readonly ("read" | "todo")[];
+  /** Ids of the package's declared commands or tools the role serves. */
+  readonly contributionIds: readonly string[];
+}
+
 export interface PluginManifest {
   readonly manifestVersion: 1;
   readonly identity: PluginManifestIdentity;
@@ -57,6 +72,7 @@ export interface PluginManifest {
   readonly commands: readonly PluginManifestCommand[];
   readonly tools: readonly Extract<ContributionDescriptor, { kind: "tool" }>[];
   readonly loops?: readonly Extract<ContributionDescriptor, { kind: "loop" }>[];
+  readonly childRoles?: readonly PluginManifestChildRole[];
   readonly providers?: readonly Extract<ContributionDescriptor, { kind: "provider" }>[];
   readonly hooks: readonly PluginManifestHook[];
   readonly ui: {

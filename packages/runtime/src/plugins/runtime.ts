@@ -20,6 +20,7 @@ import type {
   PluginHostInstance,
   PluginHostJson,
 } from "../../../protocol/src/plugin-host-contract.ts";
+import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { ContributionRegistry } from "./contribution-registry.ts";
 import { PluginGenerationRegistry, type GenerationBinding } from "./generations.ts";
 import {
@@ -124,8 +125,8 @@ export function createPluginRuntime(input: {
     origin: string,
     packageId: string,
     captureRestore: (restore: () => void) => void,
-    /** The model tools the package declares, offered to the profile once it is enabled. */
-    tools: readonly string[],
+    /** The reviewed manifest: its tools and suggested child roles are offered once enabled. */
+    manifest: PluginManifest,
   ): void;
   profiles(): readonly PluginRuntimeProfile[];
   /** All durable profile identities, including profiles currently refused admission. */
@@ -894,7 +895,7 @@ export function createPluginRuntime(input: {
             (restore) => {
               restoreProfile = restore;
             },
-            review.manifest.tools.map((tool) => tool.contributionId),
+            review.manifest,
           );
         },
         rollback: async () => {
