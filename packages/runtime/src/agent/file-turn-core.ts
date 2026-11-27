@@ -198,6 +198,12 @@ export type PluginModelToolResult =
       readonly trust: "untrusted";
       readonly provenance: ControlValue;
     }
+  | {
+      readonly status: "failed";
+      readonly operation: "plugin-tool";
+      readonly reason: string;
+      readonly trust: "untrusted";
+    }
   | { readonly status: "denied"; readonly reason: "policy" | "stopped" }
   | {
       readonly status: "reconcile";
@@ -997,12 +1003,19 @@ async function runFileToolBatch(
       | HarCallResult
       | AskToolResult
       | WaitToolResult;
+    // Set as a plugin call advances: whether it is one, whether it may have run, how to record why not.
+    let pluginCall = false;
+    let pluginInvoked = false;
+    let retainPluginFailure:
+      | ((outcome: "failed" | "unknown", reason: string) => Promise<void>)
+      | undefined;
     try {
       if (call.kind === "mcp-tool") {
         const binding = call.binding;
         const execution = admitted.execution;
         const authorizeInvocation = binding.authorizeInvocation;
         if ("plugin" in binding) {
+          pluginCall = true;
           if (
             !journal ||
             !binding.authorizeInvocation() ||
@@ -1028,24 +1041,47 @@ async function runFileToolBatch(
           const intent = await journal.recordIntent(scope, call.callId, operation);
           if (!intent.created)
             return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          const { effect } = intent;
+          if (effect)
+            retainPluginFailure = (outcome, reason) => {
+              retainPluginFailure = undefined; // one original per effect
+              return binding.retainFailure(effect, operation, outcome, reason);
+            };
+          pluginInvoked = true;
           const invocation = await binding.invoke(call.arguments, signal);
-          if (invocation.status === "completed" && intent.effect)
+          if (invocation.status === "completed" && intent.effect) {
+            retainPluginFailure = undefined;
             await binding.retain(intent.effect, operation, invocation.output ?? null);
+          }
           if (invocation.status === "unknown") {
+            const diagnostic =
+              invocation.reason === undefined
+                ? undefined
+                : failureReason(journal, invocation.reason);
+            await retainPluginFailure?.("unknown", diagnostic ?? "The outcome is unknown");
             toolResults.push({
               callId: call.callId,
               result: {
                 status: "reconcile",
                 reason: "outcome-unknown",
-                ...(invocation.reason === undefined ? {} : { diagnostic: invocation.reason }),
+                ...(diagnostic === undefined ? {} : { diagnostic }),
               },
             });
             return { status: "reconcile", toolResults: Object.freeze(toolResults) };
           }
+          const failure =
+            invocation.status === "failed"
+              ? failureReason(journal, invocation.reason ?? "")
+              : undefined;
+          if (failure !== undefined) await retainPluginFailure?.("failed", failure);
           const settled = await journal.recordResult(
             scope,
             call.callId,
-            invocation.status === "completed" ? "completed" : "cancelled",
+            invocation.status === "completed"
+              ? "completed"
+              : failure === undefined
+                ? "cancelled"
+                : "failed",
           );
           // The dispatcher settles admitted work under its lease and live consent, not discovery.
           if (!settled.created)
@@ -1066,7 +1102,14 @@ async function runFileToolBatch(
                       registrationRevision: binding.plugin.registrationRevision,
                     },
                   }
-                : { status: "denied", reason: "policy" },
+                : failure === undefined
+                  ? { status: "denied", reason: "policy" }
+                  : {
+                      status: "failed",
+                      operation: "plugin-tool",
+                      reason: failure,
+                      trust: "untrusted",
+                    },
           });
           continue;
         }
@@ -1261,7 +1304,29 @@ async function runFileToolBatch(
             })
           : { status: "denied", reason: "policy" };
       }
-    } catch {
+    } catch (error) {
+      if (pluginCall) {
+        const reason = failureReason(journal, error);
+        // Only a call that was handed to the plugin may have run; anything earlier provably did not.
+        await retainPluginFailure?.(pluginInvoked ? "unknown" : "failed", reason);
+        if (pluginInvoked) {
+          toolResults.push({
+            callId: call.callId,
+            result: { status: "reconcile", reason: "outcome-unknown", diagnostic: reason },
+          });
+          return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+        }
+        try {
+          await journal?.recordResult(admitted.admission.scope, call.callId, "failed");
+        } catch {
+          // Without a recorded intent there is nothing to settle.
+        }
+        toolResults.push({
+          callId: call.callId,
+          result: { status: "failed", operation: "plugin-tool", reason, trust: "untrusted" },
+        });
+        continue;
+      }
       return { status: "reconcile", toolResults: Object.freeze(toolResults) };
     }
     if (
@@ -1279,6 +1344,13 @@ async function runFileToolBatch(
     }
   }
   return { status: "completed", toolResults: Object.freeze(toolResults) };
+}
+
+function failureReason(journal: Journal | undefined, cause: unknown): string {
+  const raw = cause instanceof Error ? cause.message : typeof cause === "string" ? cause : "";
+  const redacted = builtinRedact(raw);
+  const text = runToolsFor(journal)?.redactor.text("transcript", redacted) ?? redacted;
+  return text.trim().slice(0, 300) || "The tool call failed";
 }
 
 function notRunResult(): McpToolResult {

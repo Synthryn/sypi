@@ -51,7 +51,8 @@ Type `<name> <value>` in the panel's setting box. An empty value resets text set
 | ---------------- | ------- | ----------------------------------------------------------------------------------------- |
 | `sshPath`        | `ssh`   | executable (a bare name is looked up on `/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin`) |
 | `configPath`     | empty   | alternate ssh config file instead of `~/.ssh/config`                                      |
-| `agentSocket`    | empty   | `SSH_AUTH_SOCK` for ssh (see limits)                                                      |
+| `agentSocket`    | empty   | `SSH_AUTH_SOCK` for ssh; wins over the agent below                                        |
+| `useAgent`       | off     | `on` lets ssh use the agent socket SyPi was started with (the panel button does the same) |
 | `connectTimeout` | 10      | seconds, 1-120                                                                            |
 | `execTimeout`    | 30      | default command timeout, 1-600                                                            |
 | `maxTimeout`     | 300     | ceiling for a requested `timeoutSeconds`, 1-600                                           |
@@ -60,7 +61,15 @@ Type `<name> <value>` in the panel's setting box. An empty value resets text set
 ## Limits
 
 - The plugin process does not inherit your shell environment (no `PATH`, no `SSH_AUTH_SOCK`). Key
-  files, `IdentityAgent` in ssh config and macOS `UseKeychain` work; for an agent set `agentSocket`.
+  files, `IdentityAgent` in ssh config and macOS `UseKeychain` work. Keys held only in your SSH agent
+  fail with `Permission denied (publickey)` until you press **Use my SSH agent** in `/ssh` (setting
+  `useAgent`, off by default). SyPi then gives ssh the agent socket it was itself started with
+  (`SSH_AUTH_SOCK`); the host offers that one value to this plugin only, and the plugin never passes it
+  to ssh before you agree. With no socket in SyPi's environment the panel says so; set `agentSocket`
+  to a socket path instead.
+- A call that fails before anything ran on the remote host (the settings cannot be read, `ssh` cannot
+  be started) is reported as refused, with the reason. Only a failure after ssh started leaves the
+  outcome unknown.
 - A tool call lives inside the host's tool deadline (currently 10 seconds including start-up); the
   command timeout is clamped to what is left of it, so long jobs need to be started in the background
   on the remote (`nohup ... &`) and polled.

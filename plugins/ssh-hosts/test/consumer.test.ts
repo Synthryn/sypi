@@ -2,7 +2,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { SshConsumer, type Request } from "../src/consumer.ts";
-import { plan } from "../src/tools.ts";
+import { plan, Refusal } from "../src/tools.ts";
 import { fakeSsh, scratch, settings } from "./helpers.ts";
 
 const root = scratch("consumer");
@@ -27,6 +27,7 @@ function memoryHost() {
   let revision: string | null = null;
   let value: unknown = null;
   let version = 0;
+  let unreadable = false;
   const panels: { root: { children: unknown[] }; fallback: { text: string } }[] = [];
   let last: { kind: string; [key: string]: unknown } | undefined;
   const request = (async (method: string, params: Record<string, unknown>) => {
@@ -35,6 +36,8 @@ function memoryHost() {
       return { actionId: "a", actionRevision: "r", remainingMs: 5000 };
     }
     const effect = last;
+    if (effect?.kind === "state.read" && unreadable)
+      return { status: "refused", reason: "unavailable", effects: "none" };
     if (effect?.kind === "state.read")
       return { status: "completed", value: { revision, value, mutation: null } };
     if (effect?.kind === "state.compare-exchange") {
@@ -48,7 +51,14 @@ function memoryHost() {
     panels.push(delivery.view);
     return { status: "completed", value: { revision: `view-${panels.length}` } };
   }) as unknown as Request;
-  return { request, panels, state: () => value as Record<string, never> };
+  return {
+    request,
+    panels,
+    state: () => value as Record<string, never>,
+    breakReads: () => {
+      unreadable = true;
+    },
+  };
 }
 
 const instance = {
@@ -59,9 +69,9 @@ const instance = {
 } as never;
 const view = { registrationId: "reg", revision: "view-0" };
 
-function setup() {
+function setup(offeredAgent = "") {
   const host = memoryHost();
-  const consumer = new SshConsumer(instance, host.request, view, () => 1_000_000);
+  const consumer = new SshConsumer(instance, host.request, view, () => 1_000_000, offeredAgent);
   const press = (nodeId: string, value: object = { kind: "press" }) =>
     consumer.action({ occurrenceId: "o", scope, nodeId, value } as never);
   const call = (tool: string, input: object) =>
@@ -289,5 +299,78 @@ describe("/ssh panel", () => {
         value: { kind: "press" },
       } as never),
     ).rejects.toThrow("Profile mismatch");
+  });
+});
+
+describe("calls that fail before anything ran", () => {
+  it("report a refusal, not an unknown outcome, when ssh cannot be started", async () => {
+    const t = await configured();
+    await t.press("approve:web");
+    await t.press("set", { kind: "input", text: `sshPath ${join(root, "missing-ssh")}` });
+    expect(await t.call("ssh.exec", { host: "web", command: "true" })).toMatchObject({
+      refused: true,
+      stderr: expect.stringContaining("Cannot run"),
+    });
+  });
+
+  it("report a refusal when the stored settings cannot be read, for every tool", async () => {
+    const t = await configured();
+    await t.press("approve:web");
+    t.host.breakReads();
+    expect(await t.call("ssh.exec", { host: "web", command: "true" })).toMatchObject({
+      refused: true,
+      stderr: expect.stringContaining("Cannot read the SSH host settings"),
+    });
+    // The host list has no refusal shape: it fails, and the failure says nothing ran.
+    await expect(t.call("ssh.hosts", {})).rejects.toBeInstanceOf(Refusal);
+  });
+});
+
+describe("the SSH agent", () => {
+  interface Caller {
+    call(tool: string, input: object): Promise<unknown>;
+  }
+  const socketOf = async (t: Caller) => {
+    await t.call("ssh.exec", { host: "web", command: "true" });
+    return fake.sockets().at(-1);
+  };
+  const withAgent = async (offered: string) => {
+    const t = setup(offered);
+    await t.press("set", { kind: "input", text: `sshPath ${fake.path}` });
+    await t.press("set", { kind: "input", text: `configPath ${configFile}` });
+    await t.press("approve:web");
+    return t;
+  };
+
+  it("is not given to ssh until the user turns it on, and not after they turn it off", async () => {
+    const t = await withAgent("/run/agent.sock");
+    await t.consumer.command("o", scope, "");
+    expect(t.panelText()).toContain("Use my SSH agent");
+    expect(await socketOf(t)).toBe("");
+
+    await t.press("agent:on");
+    expect(t.panelText()).toContain("Stop using my SSH agent");
+    expect(await socketOf(t)).toBe("/run/agent.sock");
+
+    await t.press("agent:off");
+    expect(t.panelText()).toContain("Use my SSH agent");
+    expect(await socketOf(t)).toBe("");
+  });
+
+  it("cannot be turned on when the host offered no socket, and says why", async () => {
+    const t = await withAgent("");
+    await t.consumer.command("o", scope, "");
+    expect(t.panelText()).toContain("SSH_AUTH_SOCK unset");
+    expect(t.panelText()).not.toContain("Use my SSH agent");
+    await t.press("agent:on");
+    expect(t.panelText()).toContain("Not changed: SyPi was not given an SSH agent socket");
+    expect(await socketOf(t)).toBe("");
+  });
+
+  it("yields to a socket the user typed themselves", async () => {
+    const t = await withAgent("/run/agent.sock");
+    await t.press("agent:on");
+    await t.press("set", { kind: "input", text: "agentSocket /home/me/own.sock" });
+    expect(await socketOf(t)).toBe("/home/me/own.sock");
   });
 });

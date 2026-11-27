@@ -30,7 +30,15 @@ export interface HttpResponse {
 }
 export type Transport = (request: HttpRequest) => Promise<HttpResponse>;
 
-export class ForgejoError extends Error {}
+/** `effects` is "none" unless a POST may already have been delivered when it failed. */
+export class ForgejoError extends Error {
+  constructor(
+    message: string,
+    readonly effects: "none" | "unknown" = "none",
+  ) {
+    super(message);
+  }
+}
 
 const STATUS_HINT: Readonly<Record<number, string>> = {
   401: "Forgejo refused the request as unauthenticated; the destination needs a Forgejo token.",
@@ -79,7 +87,7 @@ export class Forgejo {
     });
     return this.checked(response);
   }
-  private checked(response: HttpResponse): { body: string; truncated: boolean } {
+  private checked(response: HttpResponse, mutating = false): { body: string; truncated: boolean } {
     if (response.withheld)
       throw new ForgejoError(
         `The host withheld the response body (${response.withheld}); the destination must allow credentialed response bodies.`,
@@ -89,6 +97,8 @@ export class Forgejo {
       const hint = STATUS_HINT[response.status];
       throw new ForgejoError(
         [`HTTP ${response.status}`, message, hint].filter((part) => part).join(": "),
+        // A server error may still have applied the write; a client error did not.
+        mutating && response.status >= 500 ? "unknown" : "none",
       );
     }
     return { body: response.body, truncated: response.truncated };
@@ -219,6 +229,7 @@ export class Forgejo {
     // A credentialed destination may withhold the body; the status still says what happened.
     const { body } = this.checked(
       response.withheld ? { status: response.status, body: "", truncated: false } : response,
+      true,
     );
     const created = record(safeJson(body));
     return { status: response.status, url: text(created["html_url"]) };

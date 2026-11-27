@@ -6,6 +6,7 @@ import {
   type PluginHostRequest,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
+import { ForgejoError } from "./api.ts";
 import { ForgejoConsumer, declarations, type Request } from "./consumer.ts";
 
 const pending = new Map<
@@ -91,7 +92,7 @@ async function handle(frame: PluginHostRequest) {
             instanceId: p.instanceId,
             invocationId: p.invocationId,
             status: "failed",
-            effects: "unknown",
+            effects: error instanceof ForgejoError ? error.effects : "unknown",
             reason: String(error).slice(0, 1024),
           },
         });

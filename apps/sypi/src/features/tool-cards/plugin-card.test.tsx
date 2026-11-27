@@ -51,3 +51,29 @@ describe("a package's saved tool card", () => {
     expect(rowWith(m.view.frame(), "Extension")).toContain("subagents");
   });
 });
+
+describe("a plugin tool call that did not complete", () => {
+  const failed = {
+    id: "f1",
+    name: "ssh-hosts.ssh.exec",
+    input: JSON.stringify({ host: "web", command: "uptime" }),
+    output: "Cannot run ssh: spawn ssh ENOENT",
+    ok: false,
+  };
+
+  it("is a card named after the tool with the failure mark and its reason, not a bare tool card", async () => {
+    const m = await mount([failed]);
+    const row = rowWith(m.view.frame(), "ssh-hosts.ssh.exec");
+    expect(row).toContain("\u2717");
+    expect(m.view.frame()).not.toContain("tool-");
+    await toggle(m, /ssh-hosts\.ssh\.exec/u);
+    expect(m.view.frame()).toContain("Cannot run ssh: spawn ssh ENOENT");
+  });
+
+  it("says the outcome is unknown, with the reason, when the call may have run", async () => {
+    const m = await mount([{ ...failed, id: "u1", output: "pipe closed mid-call", unknown: true }]);
+    expect(rowWith(m.view.frame(), "ssh-hosts.ssh.exec")).toContain("\u25B2");
+    await toggle(m, /ssh-hosts\.ssh\.exec/u);
+    expect(m.view.frame()).toContain("pipe closed mid-call");
+  });
+});

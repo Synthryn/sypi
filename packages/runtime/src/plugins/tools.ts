@@ -27,6 +27,16 @@ export interface SelectedPluginTool {
   invoke(arguments_: ControlObject, signal?: AbortSignal): Promise<PluginInvocationResult>;
   /** Keeps the call and its result as the effect's original so the saved transcript can show the card. */
   retain(effect: JournalEffect, operation: ControlObject, value: ControlValue): Promise<void>;
+  /**
+   * Keeps why a call did not complete, so the saved transcript shows its name and reason: "failed"
+   * when it provably never ran, "unknown" when it may have.
+   */
+  retainFailure(
+    effect: JournalEffect,
+    operation: ControlObject,
+    outcome: "failed" | "unknown",
+    reason: string,
+  ): Promise<void>;
 }
 export type SelectedModelTool = SelectedMcpTool | SelectedPluginTool;
 
@@ -130,6 +140,29 @@ export function selectPluginTools(input: {
             });
           } catch {
             // The card is a convenience; the model still gets the result.
+          }
+        },
+        retainFailure: async (
+          effect: JournalEffect,
+          operation: ControlObject,
+          outcome: "failed" | "unknown",
+          reason: string,
+        ) => {
+          try {
+            await input.originals?.capture(effect, {
+              operation,
+              result:
+                outcome === "failed"
+                  ? { status: "failed", operation: "plugin-tool", reason }
+                  : {
+                      status: "partial",
+                      captureStatus: "partial",
+                      operation: "plugin-tool",
+                      reason,
+                    },
+            });
+          } catch {
+            // The card is a convenience; the model still hears the outcome.
           }
         },
       });

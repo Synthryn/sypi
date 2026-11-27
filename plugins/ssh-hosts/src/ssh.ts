@@ -4,6 +4,9 @@ import type { Host } from "./hosts.ts";
 import type { Settings } from "./state.ts";
 
 export const STDERR_BYTES = 4000;
+
+/** ssh could not be started at all (missing binary, permissions): nothing ran anywhere. */
+export class SpawnFailure extends Error {}
 // The plugin does not inherit the shell environment, so ssh gets a fixed, minimal one.
 const SYSTEM_PATH = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin";
 
@@ -160,7 +163,8 @@ export function runSsh(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      reject(new Error(`Cannot run ${settings.sshPath}: ${error.message}`));
+      const message = `Cannot run ${settings.sshPath}: ${error.message}`;
+      reject(child.pid === undefined ? new SpawnFailure(message) : new Error(message));
     });
     // `close` waits for the pipes; after `exit` give trailing output a moment, then settle.
     child.on("close", finish);

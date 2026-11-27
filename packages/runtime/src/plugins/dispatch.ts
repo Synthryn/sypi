@@ -892,6 +892,13 @@ export class PluginCommandDispatcher {
       return result;
     } catch (error) {
       if (error instanceof EffectRefusal) return { status: dispatched ? "unknown" : "cancelled" };
+      // Nothing reached the plugin yet, so the call provably never ran.
+      if (!dispatched)
+        return {
+          status: "failed",
+          effects: "none",
+          reason: error instanceof Error ? error.message : String(error),
+        };
       throw error;
     } finally {
       this.loopSettlements.get(operationId)?.settle();

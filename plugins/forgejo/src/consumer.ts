@@ -174,10 +174,17 @@ export class ForgejoConsumer {
     if (result.status !== "completed")
       throw new ForgejoError(
         `Network ${result.status}${result.status === "failed" && request.method === "POST" ? "; the request may have been delivered, check Forgejo before retrying" : ""}`,
+        request.method === "POST" && (result.status === "failed" || result.status === "unknown")
+          ? "unknown"
+          : "none",
       );
     const value = record(result.value);
     const status = value["statusCode"];
-    if (typeof status !== "number") throw new ForgejoError("Invalid network response");
+    if (typeof status !== "number")
+      throw new ForgejoError(
+        "Invalid network response",
+        request.method === "POST" ? "unknown" : "none",
+      );
     return {
       status,
       body: typeof value["body"] === "string" ? value["body"] : "",

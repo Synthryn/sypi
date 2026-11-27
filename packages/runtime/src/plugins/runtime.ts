@@ -2,6 +2,7 @@ import { installedRuntimeVersions, managedRuntimeEnvironment } from "../provisio
 import type { RuntimeProvisioner } from "../provisioning/provision.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { SSH_HOSTS_PACKAGE, offeredSshAgent } from "./ssh-agent.ts";
 import { userThemesDirectory } from "./user-themes.ts";
 import { resolve, relative, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -739,6 +740,10 @@ export function createPluginRuntime(input: {
                     const themes = userThemesDirectory(input.stateDirectory);
                     return themes === undefined ? {} : { SYPI_PLUGIN_THEMES_DIR: themes };
                   })()
+                : {}),
+              ...(binding.instance.package.origin === SSH_HOSTS_PACKAGE.origin &&
+              binding.instance.package.id === SSH_HOSTS_PACKAGE.id
+                ? offeredSshAgent(process.env)
                 : {}),
             },
             stateRoot: input.stateDirectory,

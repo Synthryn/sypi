@@ -6,7 +6,8 @@ import {
   type PluginHostRequest,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
-import { SshConsumer, declarations, type Request } from "./consumer.ts";
+import { SshConsumer, type Request } from "./consumer.ts";
+import { declarations } from "./declarations.ts";
 import { Refusal } from "./tools.ts";
 
 const pending = new Map<
@@ -209,7 +210,14 @@ initialized = (async () => {
   if (described.status !== "described") throw new Error(described.reason);
   const view = described.results[declarations.length - 1];
   if (!view) throw new Error("Missing ssh view registration");
-  consumer = new SshConsumer(handshake.instance, request, view);
+  // The host's offer of the user's agent socket; ssh sees it only once the user allows it in /ssh.
+  consumer = new SshConsumer(
+    handshake.instance,
+    request,
+    view,
+    Date.now,
+    process.env["SYPI_PLUGIN_SSH_AUTH_SOCK"] ?? "",
+  );
 })();
 void initialized.catch((error) => {
   diagnostic(error);

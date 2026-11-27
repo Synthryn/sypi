@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import type {
   PluginHostEffectSpec,
   PluginHostInstance,
@@ -7,15 +6,18 @@ import type {
   PluginHostMethodMap,
   PluginHostScope,
 } from "sypi/sdk/host";
-import type { ContributionDelivery, ContributionDescriptor } from "sypi/sdk/contributions";
+import type { ContributionDelivery } from "sypi/sdk/contributions";
+import { IDLE, root } from "./declarations.ts";
 import { allHosts, approvalKey, isApproved, parseAdded, type Host } from "./hosts.ts";
 import { interactionsOf, panelChildren } from "./panel.ts";
-import { runSsh, script, type RunResult } from "./ssh.ts";
+import { SpawnFailure, runSsh, script, type RunResult } from "./ssh.ts";
 import { Refusal, hostName, plan, refused, resultOf } from "./tools.ts";
 import {
   MAX_ADDED,
   MAX_RECENT,
+  agentSocketFor,
   applySetting,
+  type Settings,
   assertStorable,
   omit,
   emptyState,
@@ -27,47 +29,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
 ) => Promise<PluginHostMethodMap[M]["result"]>;
-
-export const commandHandler = { id: "ssh", inputContract: "json-v1", outputContract: "json-v1" };
-export const actionHandler = {
-  id: "ssh-action",
-  inputContract: "json-v1",
-  outputContract: "json-v1",
-};
-
-const manifest: { tools: readonly ContributionDescriptor[] } = JSON.parse(
-  readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
-);
-const IDLE = "Use /ssh to manage remote hosts.";
-const root = {
-  kind: "group" as const,
-  nodeId: "ssh",
-  label: "Remote hosts",
-  children: [{ kind: "text" as const, nodeId: "status", text: IDLE }],
-};
-
-// The host validates tool declarations against the reviewed manifest before registering them.
-export const declarations: readonly ContributionDescriptor[] = [
-  ...manifest.tools,
-  {
-    kind: "command",
-    contributionId: "ssh",
-    name: "ssh",
-    description: "Manage remote hosts: approval, reachability, added hosts and limits",
-    handler: commandHandler,
-    placement: { surface: "command-palette", position: 0 },
-  },
-  {
-    kind: "view",
-    contributionId: "ssh-view",
-    viewId: "ssh",
-    placement: { surface: "session-panel", position: 0 },
-    requiredInteractions: ["group", "text"],
-    fallback: { kind: "text", text: IDLE },
-    root,
-    actionHandler,
-  },
-];
 
 const STATE_KEY = "ssh";
 
@@ -85,7 +46,14 @@ export class SshConsumer {
     private readonly request: Request,
     private readonly view: { registrationId: string; revision: string },
     private readonly clock: () => number = Date.now,
+    /** The agent socket the host offered; used only once the user turns the agent on. */
+    private readonly offeredAgent = "",
   ) {}
+
+  /** The settings ssh runs with: the agent socket is filled in only with the user's consent. */
+  private withAgent(settings: Settings): Settings {
+    return { ...settings, agentSocket: agentSocketFor(settings, this.offeredAgent) };
+  }
 
   private key(scope: PluginHostScope) {
     return JSON.stringify([scope.operationId, scope.runId]);
@@ -162,6 +130,7 @@ export class SshConsumer {
       context.notice,
       this.clock(),
       context.filter,
+      this.offeredAgent !== "",
     );
     const delivery: ContributionDelivery = {
       kind: "panel",
@@ -259,7 +228,10 @@ export class SshConsumer {
     if (!input || typeof input !== "object" || Array.isArray(input))
       throw new Refusal("Invalid input");
     const args = input as { readonly [key: string]: PluginHostJson };
-    const { state } = await this.load(occurrenceId);
+    // A state-read failure happens before anything reaches the remote host.
+    const { state } = await this.load(occurrenceId).catch((error: unknown) => {
+      throw new Refusal(`Cannot read the SSH host settings: ${String(error)}`);
+    });
     const hosts = allHosts(state);
     if (tool === "ssh.hosts")
       return {
@@ -289,11 +261,17 @@ export class SshConsumer {
         `Host "${host.alias}" is not approved. Ask the user to press Approve ${host.alias} in /ssh, then retry.`,
       );
     }
-    const result = await runSsh(host, state.settings, remote.text, {
-      timeoutMs: planned.timeoutSeconds * 1000,
-      outputBytes: planned.outputBytes,
-      ...(signal ? { signal } : {}),
-    });
+    let result: RunResult;
+    try {
+      result = await runSsh(host, this.withAgent(state.settings), remote.text, {
+        timeoutMs: planned.timeoutSeconds * 1000,
+        outputBytes: planned.outputBytes,
+        ...(signal ? { signal } : {}),
+      });
+    } catch (error) {
+      // ssh never started, so nothing ran on the remote host.
+      throw error instanceof SpawnFailure ? new Refusal(error.message) : error;
+    }
     await this.remember(occurrenceId, host, tool, remote.display, result);
     return resultOf(tool, args, host, planned, result);
   }
@@ -320,7 +298,7 @@ export class SshConsumer {
     let ok = false;
     let ms = 0;
     try {
-      const result = await runSsh(host, settings, script("true", "true").text, {
+      const result = await runSsh(host, this.withAgent(settings), script("true", "true").text, {
         timeoutMs: (settings.connectTimeout + 3) * 1000,
         outputBytes: 100,
       });
@@ -354,7 +332,19 @@ export class SshConsumer {
       const { state } = await this.load(occurrenceId);
       const hosts = allHosts(state);
       const host = hosts.find((candidate) => candidate.alias === alias);
-      if (value.kind === "press" && host && verb === "check")
+      if (value.kind === "press" && (nodeId === "agent:on" || nodeId === "agent:off")) {
+        const on = nodeId === "agent:on";
+        if (on && this.offeredAgent === "")
+          throw new Error(
+            "SyPi was not given an SSH agent socket. Set agentSocket to one instead.",
+          );
+        await this.update(occurrenceId, (next) => {
+          next.settings.useAgent = on;
+        });
+        context.notice = on
+          ? "ssh may now use your SSH agent."
+          : "ssh no longer uses your SSH agent.";
+      } else if (value.kind === "press" && host && verb === "check")
         context.notice = await this.check(occurrenceId, host, state);
       else if (value.kind === "press" && host && verb === "approve") {
         const at = this.clock();

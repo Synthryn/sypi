@@ -6,6 +6,8 @@ export interface Settings {
   configPath: string;
   /** Agent socket handed to ssh (the plugin does not inherit the shell environment); empty means none. */
   agentSocket: string;
+  /** The user allowed ssh to use the agent socket the host offered (off until they say so). */
+  useAgent: boolean;
   connectTimeout: number;
   execTimeout: number;
   maxTimeout: number;
@@ -58,16 +60,21 @@ export const DEFAULT_SETTINGS: Settings = {
   sshPath: "ssh",
   configPath: "",
   agentSocket: "",
+  useAgent: false,
   connectTimeout: 10,
   execTimeout: 30,
   maxTimeout: 300,
   maxOutput: 16000,
 };
-type Spec = { kind: "text"; max: number } | { kind: "int"; min: number; max: number };
+type Spec =
+  | { kind: "text"; max: number }
+  | { kind: "int"; min: number; max: number }
+  | { kind: "flag" };
 export const SETTING_SPECS: Record<keyof Settings, Spec> = {
   sshPath: { kind: "text", max: 1024 },
   configPath: { kind: "text", max: 1024 },
   agentSocket: { kind: "text", max: 1024 },
+  useAgent: { kind: "flag" },
   connectTimeout: { kind: "int", min: 1, max: 120 },
   execTimeout: { kind: "int", min: 1, max: 600 },
   maxTimeout: { kind: "int", min: 1, max: 600 },
@@ -96,6 +103,10 @@ export function applySetting(settings: Settings, line: string): Settings {
   const key = name as keyof Settings;
   const spec = SETTING_SPECS[key];
   const value = (match?.[2] ?? "").trim();
+  if (spec.kind === "flag") {
+    if (!/^(on|off)$/iu.test(value)) throw new Error(`${key} must be on or off`);
+    return { ...settings, [key]: value.toLowerCase() === "on" };
+  }
   if (spec.kind === "text") {
     if (value.length > spec.max || value.includes("\0")) throw new Error(`${key} is too long`);
     return { ...settings, [key]: value === "" ? DEFAULT_SETTINGS[key] : value };
@@ -105,6 +116,10 @@ export function applySetting(settings: Settings, line: string): Settings {
     throw new Error(`${key} must be a whole number from ${spec.min} to ${spec.max}`);
   return { ...settings, [key]: number };
 }
+
+/** The socket ssh gets: one the user typed wins; the host's offer counts only once they allowed it. */
+export const agentSocketFor = (settings: Settings, offered: string): string =>
+  settings.agentSocket !== "" ? settings.agentSocket : settings.useAgent ? offered : "";
 
 const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value)
@@ -129,11 +144,17 @@ export function parseState(value: unknown): State {
   const input = record(value);
   const state = emptyState();
   const settings = record(input["settings"]);
-  const values: Record<string, string | number> = { ...DEFAULT_SETTINGS };
+  const values: Record<string, string | number | boolean> = { ...DEFAULT_SETTINGS };
   for (const key of SETTING_NAMES) {
     const spec = SETTING_SPECS[key];
     const raw = settings[key];
-    if (spec.kind === "text" && typeof raw === "string" && raw !== "" && raw.length <= spec.max)
+    if (spec.kind === "flag" && typeof raw === "boolean") values[key] = raw;
+    else if (
+      spec.kind === "text" &&
+      typeof raw === "string" &&
+      raw !== "" &&
+      raw.length <= spec.max
+    )
       values[key] = raw;
     else if (
       spec.kind === "int" &&

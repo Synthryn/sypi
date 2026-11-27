@@ -19,7 +19,12 @@ export const scratch = (name: string) =>
  * locally with `sh -c`, so ssh.read/ssh.ls are exercised against a real shell. A destination named
  * `down` fails the way an unreachable host does.
  */
-export function fakeSsh(directory: string): { path: string; calls(): string[][] } {
+export function fakeSsh(directory: string): {
+  path: string;
+  calls(): string[][];
+  /** The SSH_AUTH_SOCK each call ran with ("" when it had none). */
+  sockets(): string[];
+} {
   mkdirSync(directory, { recursive: true });
   const path = join(directory, "ssh");
   writeFileSync(
@@ -27,6 +32,7 @@ export function fakeSsh(directory: string): { path: string; calls(): string[][] 
     `#!/bin/sh
 dir=$(dirname "$0")
 { for a in "$@"; do printf '%s\\n' "$a"; done; echo '--end--'; } >> "$dir/argv.log"
+printf '%s\\n' "$SSH_AUTH_SOCK" >> "$dir/sock.log"
 dest=""; last=""
 for a in "$@"; do dest="$last"; last="$a"; done
 if [ "$dest" = down ]; then echo "ssh: connect to host down port 22: Connection refused" >&2; exit 255; fi
@@ -34,18 +40,20 @@ exec sh -c "$last"
 `,
   );
   chmodSync(path, 0o755);
+  const lines = (file: string, separator: string) => {
+    try {
+      return readFileSync(join(directory, file), "utf8").split(separator);
+    } catch {
+      return [];
+    }
+  };
   return {
     path,
-    calls: () => {
-      try {
-        return readFileSync(join(directory, "argv.log"), "utf8")
-          .split("--end--\n")
-          .filter((block) => block !== "")
-          .map((block) => block.split("\n").slice(0, -1));
-      } catch {
-        return [];
-      }
-    },
+    calls: () =>
+      lines("argv.log", "--end--\n")
+        .filter((block) => block !== "")
+        .map((block) => block.split("\n").slice(0, -1)),
+    sockets: () => lines("sock.log", "\n").slice(0, -1),
   };
 }
 

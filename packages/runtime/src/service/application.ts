@@ -2171,7 +2171,12 @@ export async function startPrivateRuntimeApplication(
       if (classifyUsageRequest(effect.effectId)) continue;
       let content = `Tool result · ${effect.outcome ?? "outcome unknown"}`;
       let call: RetainedCall | undefined;
-      if (effect.outcome === "completed") {
+      // A failed or unknown call keeps an original only when a plugin tool recorded why.
+      if (
+        effect.outcome === "completed" ||
+        effect.outcome === "failed" ||
+        effect.outcome === null
+      ) {
         const value = await createOriginalStore({
           directory: join(stateDirectory, "originals"),
           scope,
@@ -2186,7 +2191,8 @@ export async function startPrivateRuntimeApplication(
             root: realpathSync(workspaceDirectory),
             policy: filePolicy,
           };
-          const edit = retainedFileEditOriginal(shared);
+          const edit =
+            effect.outcome === "completed" ? retainedFileEditOriginal(shared) : undefined;
           const result = isRecord(value["result"]) ? value["result"] : undefined;
           if (
             edit &&
@@ -2198,6 +2204,7 @@ export async function startPrivateRuntimeApplication(
           )
             content = `${edit.operation["path"]} · +${result["added"]} / -${result["removed"]} · collapsed diff`;
           call = retainedCall(commandExecution, shared);
+          if (effect.outcome !== "completed" && call?.reason === undefined) call = undefined;
           if (call?.output !== undefined) content = call.output;
         }
       }

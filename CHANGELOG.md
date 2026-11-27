@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Failed plugin calls say why
+
+- A plugin tool call that fails no longer shows as a bare "tool" card or "Operation outcome unknown".
+  A call that provably never ran (the plugin refused it, or it failed before being handed over) is
+  a failed card with the tool's name and the reason, and the model is told the same reason; only a call
+  that may have run stays unknown, now with its reason (redacted) shown.
+- `ssh-hosts` reports failures before anything ran (unreadable settings, ssh cannot be started) as
+  refusals, not unknown outcomes. A new **Use my SSH agent** button in `/ssh` (setting `useAgent`, off by
+  default) lets ssh use the agent socket SyPi was started with; the runtime offers it to that plugin only.
+
 ### Subagents work out of the box
 
 - Enabling the subagents package in a profile with none of its roles now binds two default roles

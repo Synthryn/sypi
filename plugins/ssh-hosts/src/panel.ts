@@ -1,5 +1,5 @@
 import { isApproved, type Host } from "./hosts.ts";
-import { SETTING_NAMES, type State } from "./state.ts";
+import { SETTING_NAMES, type Settings, type State } from "./state.ts";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -70,12 +70,40 @@ function hostGroup(host: Host, state: State, now: number): Node {
   };
 }
 
+const text = (value: string): Node => ({ kind: "text", nodeId: "agent-status", text: value });
+
+/** The one place the user lets ssh see their SSH agent; off until they press the button. */
+function agentNodes(settings: Settings, offered: boolean): Node[] {
+  if (settings.agentSocket !== "")
+    return [
+      text("ssh uses the agent socket you set (agentSocket). Clear it to use your own agent."),
+    ];
+  if (!offered)
+    return [
+      text(
+        "SyPi started without an SSH agent (SSH_AUTH_SOCK unset), so keys held only in an agent fail. Set agentSocket to a socket path to use one.",
+      ),
+    ];
+  return settings.useAgent
+    ? [
+        text("ssh may use your SSH agent, so keys held only in the agent work."),
+        { kind: "button", nodeId: "agent:off", label: "Stop using my SSH agent" },
+      ]
+    : [
+        text(
+          "Off: ssh cannot see your SSH agent, so keys held only in it fail with Permission denied (publickey). Allow it to let ssh sign with your agent's keys.",
+        ),
+        { kind: "button", nodeId: "agent:on", label: "Use my SSH agent" },
+      ];
+}
+
 export function panelChildren(
   hosts: readonly Host[],
   state: State,
   notice: string,
   now: number,
   filter: string,
+  agentOffered: boolean,
 ): Node[] {
   const shown = hosts.filter((host) => host.alias.includes(filter) || host.target.includes(filter));
   const listed = shown.slice(0, MAX_HOSTS_SHOWN);
@@ -138,6 +166,12 @@ export function panelChildren(
                 ago(now, entry.at),
               ].join("  ·  "),
             })),
+    },
+    {
+      kind: "group",
+      nodeId: "agent",
+      label: "SSH agent",
+      children: agentNodes(state.settings, agentOffered),
     },
     {
       kind: "text",

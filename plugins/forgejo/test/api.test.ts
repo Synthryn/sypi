@@ -279,6 +279,21 @@ describe("failures and writes", () => {
   });
 });
 
+const failure = (promise: Promise<unknown>) =>
+  promise.catch((error: unknown) => (error instanceof ForgejoError ? error.effects : "other"));
+
+describe("what a failure says about effects", () => {
+  it("is none for a read and for a write the server refused, unknown only for a server error on a write", async () => {
+    const url = new Forgejo(BASE, async () => ok("")).apiUrl("acme/app", "/issues/9/comments");
+    const missing = serve({ status: 404, body: "", truncated: false });
+    expect(await failure(missing.api.pull("acme/app", 1))).toBe("none");
+    const refused = serve({ status: 422, body: "{}", truncated: false });
+    expect(await failure(refused.api.post(url, {}))).toBe("none");
+    const broken = serve({ status: 502, body: "", truncated: false });
+    expect(await failure(broken.api.post(url, {}))).toBe("unknown");
+  });
+});
+
 describe("reading cut-off JSON", () => {
   it("returns complete documents untouched", () => {
     expect(parseLenient('{"a":[1,2]}')).toEqual({ value: { a: [1, 2] }, complete: true });

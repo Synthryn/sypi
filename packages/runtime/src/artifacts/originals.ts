@@ -359,7 +359,9 @@ export function createOriginalStore(input: {
       const current = await receiptFor(effect);
       if (
         !current ||
-        (current.receipt.outcome !== "completed" && current.receipt.outcome !== null) ||
+        (current.receipt.outcome !== "completed" &&
+          current.receipt.outcome !== "failed" &&
+          current.receipt.outcome !== null) ||
         (current.receipt.outcome === "completed" && current.receipt.resultSequence === null) ||
         !SHA256.test(current.submission.payloadDigest)
       ) {
@@ -419,6 +421,11 @@ export function createOriginalStore(input: {
       const resultObject = controlObject(controlObject(storedResult)?.["result"]);
       if (
         current.receipt.outcome !== "completed" &&
+        !(
+          current.receipt.outcome === "failed" &&
+          resultObject?.["status"] === "failed" &&
+          resultObject["operation"] === "plugin-tool"
+        ) &&
         !(
           current.receipt.outcome === null &&
           resultObject?.["status"] === "partial" &&

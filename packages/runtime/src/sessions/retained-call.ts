@@ -27,6 +27,8 @@ export interface RetainedCall {
   readonly exitCode?: number;
   /** A command's or plugin tool's captured output, when the original has not expired. */
   readonly output?: string;
+  /** Why a plugin tool call did not complete (it failed, or its outcome is unknown). */
+  readonly reason?: string;
 }
 
 /** Most matches a retained search keeps for a client to list. */
@@ -142,10 +144,12 @@ export function retainedCall(
     const label = isRecord(key)
       ? pluginToolLabel(String(key["packageId"]), String(key["contributionId"]))
       : "plugin";
+    const reason = typeof result["reason"] === "string" ? result["reason"] : undefined;
     return {
       tool: label,
       input: isRecord(operation["arguments"]) ? operation["arguments"] : {},
-      output: JSON.stringify(result["value"] ?? null),
+      output: reason ?? JSON.stringify(result["value"] ?? null),
+      ...(reason === undefined ? {} : { reason }),
     };
   }
 
