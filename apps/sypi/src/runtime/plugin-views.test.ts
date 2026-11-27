@@ -153,7 +153,8 @@ describe("plugin views of the runtime connection", () => {
     };
     const surface = await openPluginSurface(repairing, IDENTITY, () => "p");
     resets[0]?.(new Error("repair"));
-    expect(surface.views.records()).toEqual([]);
+    // The commands already known stay until the new read lands.
+    expect(surface.views.records().map((r) => r.registrationId)).toEqual(["plan-plan"]);
     await vi.waitFor(() =>
       expect(surface.views.records().map((r) => r.registrationId)).toEqual(["plan-plan"]),
     );
