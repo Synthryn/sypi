@@ -1,0 +1,888 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Debugger",
+  "toolTitles": {
+    "debug.launch": "Launch under debugger",
+    "debug.breakpoints": "Breakpoints",
+    "debug.continue": "Continue",
+    "debug.step": "Step",
+    "debug.pause": "Pause",
+    "debug.stack": "Call stack",
+    "debug.variables": "Variables",
+    "debug.evaluate": "Evaluate",
+    "debug.stop": "Stop debugging"
+  },
+  "identity": {
+    "origin": "local:sypi-debugger",
+    "id": "debugger",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "debug",
+      "name": "debug",
+      "description": "Show the debugging session: state, call stack and breakpoints"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "debug.launch",
+      "description": "Run a program under a debugger, or attach to one that already runs, and return where it first stops or how it ended. Node.js programs use an inspector adapter that is built in; Python needs debugpy already installed (nothing is downloaded; a missing piece is explained). Set breakpoints with debug.breakpoints first (before or after launching). The program runs with the user's full OS access, so every launch needs the user's approval, which shows the call. One program per session: stop the current one first.",
+      "handler": {
+        "id": "debug.launch",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "adapter": {
+            "type": "string",
+            "enum": ["node", "python"],
+            "description": "Debug adapter; chosen from the program's extension when omitted (.py is Python, anything else Node.js)"
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["launch", "attach"],
+            "description": "launch (default) starts program; attach joins a process that runs with an inspector or debugpy listening"
+          },
+          "program": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "Script to run, relative to the workspace or absolute (launch)"
+          },
+          "args": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "description": "Arguments of the program"
+          },
+          "cwd": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "Working directory; the workspace when omitted"
+          },
+          "env": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 2000,
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*=.*$"
+            },
+            "description": "Extra environment variables as NAME=value texts (up to 32)"
+          },
+          "stopOnEntry": {
+            "type": "boolean",
+            "description": "Stop before the first line runs"
+          },
+          "host": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Host to attach to; 127.0.0.1 by default"
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "Inspector or debugpy port to attach to (attach)"
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60,
+            "description": "How long to wait for the program to stop or end before reporting that it still runs; capped by the package settings"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 80,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 140
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["type", "ok", "state", "summary", "text", "columns", "rows", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "debug.breakpoints",
+      "description": "Set, clear or list breakpoints by file and line, optionally with a condition (an expression in the program's language) or a log message (printed instead of stopping; {expr} is interpolated), or choose whether the program stops on exceptions. Works before and during a session; the next stop report shows which ones are set.",
+      "handler": {
+        "id": "debug.breakpoints",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["set", "clear", "list", "exceptions"],
+            "description": "What to do"
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "Source file, relative to the workspace or absolute (set; optional filter for clear)"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000000,
+            "description": "1-based line (set; optional filter for clear)"
+          },
+          "condition": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Stop only when this expression is true (set)"
+          },
+          "logMessage": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Print this instead of stopping; {expr} is evaluated (set)"
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["none", "uncaught", "all"],
+            "description": "Stop on no exceptions, uncaught ones or all (exceptions)"
+          }
+        },
+        "required": ["action"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 80,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 140
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["type", "ok", "state", "summary", "text", "columns", "rows", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "debug.continue",
+      "description": "Resume the stopped program and wait until it stops again (breakpoint, exception, end) or the wait ends, then report where it is, with the source around the stop and what it printed.",
+      "handler": {
+        "id": "debug.continue",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "timeoutSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60,
+            "description": "How long to wait for the program to stop or end before reporting that it still runs; capped by the package settings"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 80,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 140
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["type", "ok", "state", "summary", "text", "columns", "rows", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "debug.step",
+      "description": "Step the stopped program one line over a call, into it or out of the current function, then report where it stopped.",
+      "handler": {
+        "id": "debug.step",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["over", "in", "out"],
+            "description": "Step over, in or out"
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60,
+            "description": "How long to wait for the program to stop or end before reporting that it still runs; capped by the package settings"
+          }
+        },
+        "required": ["kind"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 80,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 140
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["type", "ok", "state", "summary", "text", "columns", "rows", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "debug.pause",
+      "description": "Interrupt a running program and report where it is.",
+      "handler": {
+        "id": "debug.pause",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "timeoutSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60,
+            "description": "How long to wait for the program to stop or end before reporting that it still runs; capped by the package settings"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 80,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 140
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["type", "ok", "state", "summary", "text", "columns", "rows", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "debug.stack",
+      "description": "List the call stack of the stopped program (frame, location, frameId) with the source around the top frame.",
+      "handler": {
+        "id": "debug.stack",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "levels": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Frames to list"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 80,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 140
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["type", "ok", "state", "summary", "text", "columns", "rows", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "debug.variables",
+      "description": "Read variables of the stopped program: the scopes of a frame (global scopes only when named), or the children of a variablesReference from an earlier result. depth expands nested objects up to 3 levels; rows are capped, and the result says when more exist. A variablesReference is valid only until the program resumes.",
+      "handler": {
+        "id": "debug.variables",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "frameId": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2000000000,
+            "description": "Frame id from debug.stack or a stop report; the top frame when omitted"
+          },
+          "scope": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Only scopes whose name contains this (for example Local or Global)"
+          },
+          "variablesReference": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2000000000,
+            "description": "Expand this variable instead of a frame's scopes"
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3,
+            "description": "How many levels of nested objects to expand (default 0)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 80,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 140
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["type", "ok", "state", "summary", "text", "columns", "rows", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "debug.evaluate",
+      "description": "Evaluate an expression in the stopped program's frame and return its value. This runs code in the program, which can change its state or have side effects, so every call needs the user's approval, which shows the expression.",
+      "handler": {
+        "id": "debug.evaluate",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "Expression in the program's language"
+          },
+          "frameId": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2000000000,
+            "description": "Frame id from debug.stack or a stop report; the top frame when omitted"
+          }
+        },
+        "required": ["expression"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 80,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 140
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["type", "ok", "state", "summary", "text", "columns", "rows", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "debug.stop",
+      "description": "End the debugging session: stop a launched program, or detach from an attached one.",
+      "handler": {
+        "id": "debug.stop",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 80,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 140
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["type", "ok", "state", "summary", "text", "columns", "rows", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "requestedCapabilities": ["presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

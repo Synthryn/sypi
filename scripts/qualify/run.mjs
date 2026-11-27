@@ -6,6 +6,7 @@
 import { mkdirSync } from "node:fs";
 import * as astSearch from "./ast-search.mjs";
 import * as codeIntel from "./code-intel.mjs";
+import * as debuggerScenario from "./debugger.mjs";
 import * as evalKernel from "./eval-kernel.mjs";
 import * as failureCards from "./failure-cards.mjs";
 import * as fixtureSurfaces from "./fixture-surfaces.mjs";
@@ -24,6 +25,7 @@ import { failures, freeLoopbackProvider, spawnHelper, startRuntime } from "./lib
 const SCENARIOS = {
   "ast-search": { run: astSearch.astSearch, scripts: astSearch.scripts },
   "code-intel": { run: codeIntel.codeIntel, scripts: codeIntel.scripts },
+  debugger: { run: debuggerScenario.debuggerScenario, scripts: debuggerScenario.scripts },
   "failure-cards": {
     run: failureCards.failureCards,
     scripts: failureCards.scripts,
