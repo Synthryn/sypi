@@ -201,6 +201,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/8f99a7c0b76a22b7f6b24fc56a272f02c79bb4a3/plugins/security-scan",
       "manifestSha256": "sha256:8143de85787b3a20ab37da2b727d3c174245eb02af2cd2d6c0a4772966356af2",
       "artifactSha256": "sha256:c2df5574ee0578c1032622c3bb109abc94b519f8c569dabf2a076e0d8899e913"
+    },
+    {
+      "id": "debugger",
+      "origin": "local:sypi-debugger",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Debug programs from SyPi: breakpoints, stepping, stack, variables and evaluate",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1674416be50e822a51d6725d23f6035024ba192d/plugins/debugger",
+      "manifestSha256": "sha256:3d85981fd53061ed6569d1e02f04030be608b2b553e61830194dda3b0351ad1f",
+      "artifactSha256": "sha256:f89c16817d3e7dce0a76320725eaf300ad25547350025bab85f02e1540fc5677"
     }
   ]
 }
