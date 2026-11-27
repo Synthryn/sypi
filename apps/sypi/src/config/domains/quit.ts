@@ -34,6 +34,18 @@ export const quitBody = text(
   "Dialog text",
   "Explanation under the title.",
 );
+export const quitApprovalWait = text(
+  "approvalWait",
+  "Approval pending: it waits {minutes} min in the background, then is cancelled.",
+  "Approval wait note",
+  "Shown when an approval is pending; {minutes} is filled in from approvals.unattendedMinutes.",
+);
+export const quitApprovalForever = text(
+  "approvalForever",
+  "Approval pending: it waits in the background until you return.",
+  "Approval wait note (no limit)",
+  "Shown when an approval is pending and approvals.unattendedMinutes is 0.",
+);
 export const quitBackgroundLabel = text(
   "backgroundLabel",
   "Keep running in background",
@@ -106,6 +118,8 @@ export const QUIT_SETTINGS: readonly SettingDefinition[] = [
   quitRememberDefault,
   quitTitle,
   quitBody,
+  quitApprovalWait,
+  quitApprovalForever,
   quitBackgroundLabel,
   quitStopLabel,
   quitRememberLabel,
@@ -124,6 +138,8 @@ export interface QuitConfig {
   readonly rememberDefault: boolean;
   readonly title: string;
   readonly body: string;
+  readonly approvalWait: string;
+  readonly approvalForever: string;
   readonly backgroundLabel: string;
   readonly stopLabel: string;
   readonly rememberLabel: string;
@@ -145,6 +161,8 @@ export function quitConfig(get: Get): QuitConfig {
     rememberDefault: get(quitRememberDefault),
     title: get(quitTitle),
     body: get(quitBody),
+    approvalWait: get(quitApprovalWait),
+    approvalForever: get(quitApprovalForever),
     backgroundLabel: get(quitBackgroundLabel),
     stopLabel: get(quitStopLabel),
     rememberLabel: get(quitRememberLabel),

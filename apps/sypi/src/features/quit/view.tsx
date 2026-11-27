@@ -47,6 +47,14 @@ export function QuitDialog({ control }: { readonly control: QuitControl }): Reac
                 {words.title}
               </span>
               <span className="text-subtle">{words.body}</span>
+              {ui.approvalWaitMinutes !== null && (
+                <span className="text-subtle">
+                  {(ui.approvalWaitMinutes === 0
+                    ? words.approvalForever
+                    : words.approvalWait
+                  ).replace("{minutes}", String(ui.approvalWaitMinutes))}
+                </span>
+              )}
               {button(words.backgroundLabel, () => void control.answer("continue"), "primary")}
               {button(words.stopLabel, () => void control.answer("stop"), "danger")}
               {button(

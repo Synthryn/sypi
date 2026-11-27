@@ -4,7 +4,7 @@ import type { RuntimePolicy } from "./connect-shared.ts";
 
 /** What the runtime is told of the user's settings: it masks, resumes, falls back and edits by them. */
 export function runtimePolicy(config: SypiConfig): RuntimePolicy {
-  const { subscription: pause, redaction, subagents, edits, ask } = config;
+  const { subscription: pause, redaction, subagents, edits, ask, approvals } = config;
   return {
     resumeJitterSeconds: pause.resumeJitterSeconds,
     unstatedBackoffSeconds: pause.unstatedBackoffSeconds,
@@ -21,6 +21,7 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
       ]),
     ),
     childParallel: subagents.parallel,
+    approvals: { unattendedMinutes: approvals.unattendedMinutes },
     ask: {
       enabled: ask.enabled,
       timeoutSeconds: ask.timeoutSeconds,

@@ -15,6 +15,15 @@ export const approvalsEnabled = boolSetting({
   description: "Show the approval panel above the composer when the agent asks for permission.",
   ui: { tab: "Appearance", group: "Approvals", label: "Show approval panel" },
 });
+export const approvalsUnattendedMinutes = intSetting({
+  id: "approvals.unattendedMinutes",
+  default: 60,
+  min: 0,
+  max: 1440,
+  description:
+    "Minutes a run that waits for an approval keeps waiting while no SyPi window is attached (after you quit and keep it running) before the approval is cancelled and the runtime exits. 0 waits until a window returns.",
+  ui: { tab: "Behaviour", group: "Approvals", label: "Wait when unattended (minutes)" },
+});
 export const approvalsShowArguments = boolSetting({
   id: "approvals.showArguments",
   default: true,
@@ -161,6 +170,7 @@ export const approvalsDiffCut = text(
 
 export const APPROVALS_SETTINGS = [
   approvalsEnabled,
+  approvalsUnattendedMinutes,
   approvalsShowArguments,
   approvalsMaxArgumentLines,
   approvalsCodeRows,
@@ -189,6 +199,7 @@ export const APPROVALS_SETTINGS = [
 
 export interface ApprovalsConfig {
   readonly enabled: boolean;
+  readonly unattendedMinutes: number;
   readonly showArguments: boolean;
   readonly maxArgumentLines: number;
   readonly codeRows: number;
@@ -218,6 +229,7 @@ export interface ApprovalsConfig {
 export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T): ApprovalsConfig {
   return {
     enabled: get(approvalsEnabled),
+    unattendedMinutes: get(approvalsUnattendedMinutes),
     showArguments: get(approvalsShowArguments),
     maxArgumentLines: get(approvalsMaxArgumentLines),
     codeRows: get(approvalsCodeRows),

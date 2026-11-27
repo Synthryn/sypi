@@ -10,6 +10,8 @@ export interface QuitUi {
   readonly remember: boolean;
   /** The remembered choice as last read. */
   readonly choice: QuitChoice;
+  /** Minutes a pending approval waits without this client (0: for ever); null when none is pending. */
+  readonly approvalWaitMinutes: number | null;
   readonly error: string;
 }
 
@@ -38,6 +40,7 @@ export function createQuitControl(
     pending: false,
     remember: false,
     choice: null,
+    approvalWaitMinutes: null,
     error: "",
   });
   const patch = (next: Partial<QuitUi>): void => ui.set((state) => ({ ...state, ...next }));
@@ -62,9 +65,9 @@ export function createQuitControl(
     async request() {
       if (ui.get().dialog !== null || ui.get().pending) return;
       await run(async () => {
-        const { active, choice } = await source.state();
+        const { active, choice, approvalWaitMinutes } = await source.state();
         // A remembered choice is applied as is; there is nothing to remember again.
-        patch({ choice, remember: false });
+        patch({ choice, approvalWaitMinutes, remember: false });
         if (!active) exit();
         else if (choice !== null) await finish(choice);
         else patch({ remember: rememberDefault(), dialog: "quit" });

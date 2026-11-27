@@ -11,6 +11,8 @@ interface Options {
   /** Holds `quit` until released, to observe the waiting state. */
   readonly hold?: boolean;
   readonly refuse?: string;
+  /** A pending approval's unattended window in minutes; absent: none pending. */
+  readonly approvalWaitMinutes?: number;
 }
 
 async function mount(options: Options = {}) {
@@ -19,7 +21,12 @@ async function mount(options: Options = {}) {
   let release!: () => void;
   const gate = options.hold === true ? new Promise<void>((done) => (release = done)) : undefined;
   const source: QuitSource = {
-    state: () => Promise.resolve({ active: options.active ?? true, choice }),
+    state: () =>
+      Promise.resolve({
+        active: options.active ?? true,
+        choice,
+        approvalWaitMinutes: options.approvalWaitMinutes ?? null,
+      }),
     remember(next) {
       log.push(`remember ${String(next)}`);
       choice = next;
@@ -99,6 +106,25 @@ describe("quitting", () => {
       expect(t.exits).toEqual(["exit"]);
     });
   }
+
+  it("says how long a pending approval waits in the background, in the user's words", async () => {
+    const t = await mount({ approvalWaitMinutes: 45 });
+    await t.run("app.quit");
+    expect(t.view.frame()).toContain("it waits 45 min in the background");
+    t.config.set(configWith({ quit: { approvalWait: "Approval holds {minutes} min." } }));
+    await t.settle();
+    expect(t.view.frame()).toContain("Approval holds 45 min.");
+  });
+
+  it("says a pending approval waits for ever when the window is 0, and says nothing with none pending", async () => {
+    const forever = await mount({ approvalWaitMinutes: 0 });
+    await forever.run("app.quit");
+    expect(forever.view.frame()).toContain("it waits in the");
+    await mounted?.view.unmount();
+    const none = await mount();
+    await none.run("app.quit");
+    expect(none.view.frame()).not.toContain("approval");
+  });
 
   it("is as wide in columns as the setting says, and never wider than the window", async () => {
     const t = await mount();

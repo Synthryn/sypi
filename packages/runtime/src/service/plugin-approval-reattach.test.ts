@@ -164,10 +164,20 @@ it("a client that attaches while a package tool waits for approval is asked it a
   );
 }, 60000);
 
-it("a runtime whose last client leaves a package tool waiting for approval exits on its idle timeout", async () => {
+/** A package tool waits for approval, the only client leaves, and `check` watches the runtime. */
+async function leaveWhileWaiting(
+  approvalUnattendedMs: number,
+  check: (ctx: {
+    app: Awaited<ReturnType<typeof startPrivateRuntimeApplication>>;
+    idle: Promise<"idle">;
+    original: PluginApproval;
+    connect(id: string): ReturnType<typeof connectPrivateLocalService>;
+    leftAt: number;
+  }) => Promise<void>,
+): Promise<void> {
   await managedFixture(
     async ({ artifactPath, sha256, workspace, stateDirectory }) => {
-      const appState = join(stateDirectory, "reattach-runtime");
+      const appState = join(stateDirectory, "idle-runtime");
       mkdirSync(appState, { mode: 0o700 });
       const store = openPrivateProfileStore({
         stateDirectory: appState,
@@ -211,6 +221,7 @@ it("a runtime whose last client leaves a package tool waiting for approval exits
           fetcher: toolCallingModel("Inspect"),
         },
         idleTimeoutMs: 100,
+        approvalUnattendedMs,
       });
       const connect = (clientInstanceId: string) =>
         connectPrivateLocalService({
@@ -238,15 +249,10 @@ it("a runtime whose last client leaves a package tool waiting for approval exits
             payload: { text: "Use the inspect tool" },
           }),
         );
-        await waiting;
+        const original = await waiting;
         const idle = app.waitForIdle().then(() => "idle" as const);
         await first.close();
-        const outcome = await Promise.race([
-          idle,
-          new Promise<"alive">((resolve) => setTimeout(() => resolve("alive"), 5000)),
-        ]);
-        // The package host is running and its call waits for a person who left.
-        expect(outcome).toBe("idle");
+        await check({ app, idle, original, connect, leftAt: Date.now() });
         await app.stopActiveWork();
       } finally {
         await first.close();
@@ -258,4 +264,40 @@ it("a runtime whose last client leaves a package tool waiting for approval exits
     true,
     true,
   );
+}
+
+const within = <T>(promise: Promise<T>, ms: number) =>
+  Promise.race([
+    promise,
+    new Promise<"alive">((resolve) => setTimeout(() => resolve("alive"), ms)),
+  ]);
+
+it("a package tool waiting for approval outlives the client and the idle timeout for the unattended window, then the runtime exits", async () => {
+  await leaveWhileWaiting(1500, async ({ idle, leftAt }) => {
+    // The idle timeout (100 ms) passes while the window (1.5 s) still holds the run.
+    expect(await within(idle, 900)).toBe("alive");
+    expect(await within(idle, 3000)).toBe("idle");
+    expect(Date.now() - leftAt).toBeGreaterThanOrEqual(1500);
+  });
+}, 60000);
+
+it("a client that returns inside the unattended window is shown the pending approval again", async () => {
+  await leaveWhileWaiting(1500, async ({ idle, original, connect }) => {
+    expect(await within(idle, 600)).toBe("alive");
+    const second = await connect("second");
+    try {
+      const peer = createRemoteProfilePeer(second);
+      const replayed = new Promise<PluginApproval>((resolve) => peer.onPluginApproval(resolve));
+      await peer.openWorkspace();
+      expect((await replayed).approvalId).toBe(original.approvalId);
+    } finally {
+      await second.close();
+    }
+  });
+}, 60000);
+
+it("a window of 0 waits for the approval for ever", async () => {
+  await leaveWhileWaiting(0, async ({ idle }) => {
+    expect(await within(idle, 1500)).toBe("alive");
+  });
 }, 60000);

@@ -11,6 +11,7 @@ const POLICY: RuntimePolicy = {
   editFormats: { profiles: {}, models: {} },
   childFallbacks: {},
   childParallel: 4,
+  approvals: { unattendedMinutes: 60 },
   ask: { enabled: true, timeoutSeconds: 0, unattendedMinutes: 10 },
 };
 

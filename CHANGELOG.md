@@ -228,6 +228,12 @@ Optional, separately installed and listed in the catalog (see [extensions](docs/
 
 ### Questions from the agent
 
+- A run waiting for an approval no longer keeps a runtime alive for ever, nor loses the approval
+  after the 30 s idle timeout: with no window attached it still counts as live work for
+  `approvals.unattendedMinutes` (default 60; `0` waits until a window returns), then the approval
+  is cancelled durably (never replayed) and the runtime exits. The quit dialog says how long a
+  pending approval will wait (`quit.approvalWait`, `quit.approvalForever`).
+
 - The core `ask` tool lets the model stop mid-turn and ask a single choice, a multiple choice or
   free text, with optional per-option descriptions, a recommended option and a timeout (up to an
   hour). The question shows as a card above the composer (arrows, Enter, Space, Tab for your own

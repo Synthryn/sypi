@@ -8,7 +8,12 @@ export type QuitChoice = "continue" | "stop" | null;
  * calls reject with the runtime's reason.
  */
 export interface QuitSource {
-  state(): Promise<{ readonly active: boolean; readonly choice: QuitChoice }>;
+  /** `approvalWaitMinutes`: how long a run waiting on an approval outlives this client (0: for ever); null when none waits. */
+  state(): Promise<{
+    readonly active: boolean;
+    readonly choice: QuitChoice;
+    readonly approvalWaitMinutes: number | null;
+  }>;
   remember(choice: QuitChoice): Promise<void>;
   /** Tell the runtime what to do with the work before this client goes: keep it or stop it. */
   quit(behavior: Exclude<QuitChoice, null>): Promise<void>;
@@ -24,7 +29,7 @@ export const peerQuit = (peer: ExitPeer): QuitSource => ({
 export function noWorkQuit(): QuitSource {
   let choice: QuitChoice = null;
   return {
-    state: () => Promise.resolve({ active: false, choice }),
+    state: () => Promise.resolve({ active: false, choice, approvalWaitMinutes: null }),
     remember: (next) => {
       choice = next;
       return Promise.resolve();

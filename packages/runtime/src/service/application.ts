@@ -478,6 +478,11 @@ export interface PrivateRuntimeApplicationOptions {
   readonly toolHeartbeatMs?: number;
   /** Unattended reclamation delay in milliseconds; defaults to 30 seconds. */
   readonly idleTimeoutMs?: number;
+  /**
+   * How long a run waiting on an approval nobody can see still counts as live work once no
+   * client is attached (default 60 minutes; 0 waits for ever). The user's policy replaces it.
+   */
+  readonly approvalUnattendedMs?: number;
   readonly skillsSettingsRootDirectory?: string;
   readonly mcpSettingsRootDirectory?: string;
   readonly originalRetentionClock?: () => number;
@@ -4605,17 +4610,35 @@ export async function startPrivateRuntimeApplication(
   const attachedClients = new Set<string>();
   let idleTimer: NodeJS.Timeout | undefined;
   let idleWait: { timeoutMs: number; resolve(): void } | undefined;
+  let approvalWindowMs = options.approvalUnattendedMs ?? 3_600_000;
+  /** When the runtime lost its last client; undefined while one is attached. */
+  let unattendedSince: number | undefined;
+  /** When each pending approval first appeared, so an approval raised unattended gets its own window. */
+  const approvalSince = new Map<string, number>();
   /** Set by a user's retire request: the runtime exits as soon as nothing is attached or running. */
   let retiring = false;
-  /** A run that waits for an answer nobody attached can give does not keep the runtime alive. */
-  const waitingForUser = (turn: ActiveTurn): boolean =>
-    [...approvalRecords.values()].some(
-      (record) => record.receipt === undefined && sameExecution(record.execution, turn.execution),
-    ) ||
-    [...pendingPluginApprovals.values()].some(
-      (pending) => pending.target.execution.runId === turn.execution.runId,
-    );
-  function idleEligible(): boolean {
+  const pendingApprovalIds = (turn: ActiveTurn): string[] => [
+    ...[...approvalRecords]
+      .filter(
+        ([, record]) =>
+          record.receipt === undefined && sameExecution(record.execution, turn.execution),
+      )
+      .map(([id]) => id),
+    ...[...pendingPluginApprovals]
+      .filter(([, pending]) => pending.target.execution.runId === turn.execution.runId)
+      .map(([id]) => id),
+  ];
+  /**
+   * A run that waits only for an approval is live work for the unattended window, then it
+   * stops counting. Infinity: the window is 0 and the approval waits for ever.
+   */
+  const approvalDeadline = (ids: readonly string[]): number =>
+    approvalWindowMs === 0
+      ? Infinity
+      : Math.max(...ids.map((id) => Math.max(approvalSince.get(id) ?? 0, unattendedSince ?? 0))) +
+        approvalWindowMs;
+  /** Milliseconds until the runtime counts as idle, or undefined while live work holds it. */
+  function idleEligible(): number | undefined {
     if (
       closing ||
       !idleWait ||
@@ -4625,29 +4648,45 @@ export async function startPrivateRuntimeApplication(
       activeDispatches.size > turnDispatches.size ||
       turnDispatches.size > activeTurns.size
     )
-      return false;
-    for (const turn of activeTurns.values()) if (!waitingForUser(turn)) return false;
+      return undefined;
+    const now = Date.now();
+    let wait = 0;
+    for (const turn of activeTurns.values()) {
+      const ids = pendingApprovalIds(turn);
+      if (ids.length === 0) return undefined;
+      if (!retiring) wait = Math.max(wait, approvalDeadline(ids) - now);
+    }
+    if (wait === Infinity) return undefined;
     for (const entry of queue.values())
       if (
         entry.receipt.state === "queued" &&
         !queuePauses.has(pauseKey(entry.receipt.scope.identity))
       )
-        return false;
-    return true;
+        return undefined;
+    return wait;
   }
   function updateIdle() {
     clearTimeout(idleTimer);
     idleTimer = undefined;
-    if (!idleEligible()) return;
+    const now = Date.now();
+    if (attachedClients.size > 0) unattendedSince = undefined;
+    else unattendedSince ??= now;
+    const live = new Set([...approvalRecords.keys(), ...pendingPluginApprovals.keys()]);
+    for (const id of approvalSince.keys()) if (!live.has(id)) approvalSince.delete(id);
+    for (const id of live) if (!approvalSince.has(id)) approvalSince.set(id, now);
+    const wait = idleEligible();
+    if (wait === undefined) return;
     idleTimer = setTimeout(
       () => {
         idleTimer = undefined;
         // An approval may have been answered after the timer was armed.
-        if (!idleEligible()) return;
+        const left = idleEligible();
+        if (left === undefined) return;
+        if (left > 0) return updateIdle();
         idleWait?.resolve();
         idleWait = undefined;
       },
-      retiring ? 0 : (idleWait?.timeoutMs ?? 0),
+      retiring ? 0 : wait + (idleWait?.timeoutMs ?? 0),
     );
   }
   let detachTimer: ReturnType<typeof setTimeout> | undefined;
@@ -6494,6 +6533,12 @@ export async function startPrivateRuntimeApplication(
               activeTurns.size > 0 ||
               [...queue.values()].some((entry) => entry.receipt.state === "queued"),
             choice: quitSettings.read(),
+            // Minutes a run waiting on an approval outlives the client (0: for ever); null when none waits.
+            approvalWaitMinutes: [...activeTurns.values()].some(
+              (turn) => pendingApprovalIds(turn).length > 0,
+            )
+              ? Math.ceil(approvalWindowMs / 60_000)
+              : null,
           });
         }
         case "client.runtime.quitChoice.set": {
@@ -7136,6 +7181,7 @@ export async function startPrivateRuntimeApplication(
               "unstatedBackoffSeconds",
               "editFormats",
               "ask",
+              "approvals",
               "pluginToolDeadlines",
               "childParallel",
             ],
@@ -7171,6 +7217,17 @@ export async function startPrivateRuntimeApplication(
               ask["unattendedMinutes"] > 1440)
           )
             return rpcError(call, -32602, "invalid ask settings");
+          const approvals = params?.["approvals"];
+          if (
+            approvals !== undefined &&
+            (!isRecord(approvals) ||
+              !exactKeys(approvals, ["unattendedMinutes"]) ||
+              typeof approvals["unattendedMinutes"] !== "number" ||
+              !Number.isInteger(approvals["unattendedMinutes"]) ||
+              approvals["unattendedMinutes"] < 0 ||
+              approvals["unattendedMinutes"] > 1440)
+          )
+            return rpcError(call, -32602, "invalid approval settings");
           const parallel = params?.["childParallel"];
           if (
             parallel !== undefined &&
@@ -7212,6 +7269,10 @@ export async function startPrivateRuntimeApplication(
             (managedPlugins?.dispatcher ?? options.pluginRoute?.dispatcher)?.setToolDeadlines(
               deadlines,
             );
+          if (isRecord(approvals)) {
+            approvalWindowMs = (approvals["unattendedMinutes"] as number) * 60_000;
+            updateIdle();
+          }
           if (isRecord(ask))
             runTools.asks.configure({
               enabled: ask["enabled"] as boolean,

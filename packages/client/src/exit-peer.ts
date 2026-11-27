@@ -7,7 +7,8 @@ import type { PrivateLocalConnection } from "./local-connection.ts";
 import type { QuitChoice } from "../../runtime/src/service/quit-settings.ts";
 
 export interface ExitPeer {
-  state(): Promise<{ active: boolean; choice: QuitChoice }>;
+  /** `approvalWaitMinutes`: how long a run waiting on an approval outlives the client (0: for ever), null when none waits. */
+  state(): Promise<{ active: boolean; choice: QuitChoice; approvalWaitMinutes: number | null }>;
   remember(choice: QuitChoice): Promise<void>;
   quit(behavior: Exclude<QuitChoice, null>): Promise<void>;
   /**
@@ -43,10 +44,17 @@ export function createExitPeer(connection: PrivateLocalConnection): ExitPeer {
         typeof result["active"] !== "boolean" ||
         (result["choice"] !== null &&
           result["choice"] !== "continue" &&
-          result["choice"] !== "stop")
+          result["choice"] !== "stop") ||
+        !("approvalWaitMinutes" in result) ||
+        (result["approvalWaitMinutes"] !== null &&
+          typeof result["approvalWaitMinutes"] !== "number")
       )
         throw new Error("Invalid quit state");
-      return { active: result["active"], choice: result["choice"] };
+      return {
+        active: result["active"],
+        choice: result["choice"],
+        approvalWaitMinutes: result["approvalWaitMinutes"],
+      };
     },
     async remember(choice) {
       await call("client.runtime.quitChoice.set", { choice });
