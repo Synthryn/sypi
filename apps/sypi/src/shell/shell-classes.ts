@@ -14,7 +14,13 @@ export const cappedClass = (min: number, max: number, scroll = true): string =>
 export const sidebarClass = (width: number): string =>
   `flex flex-col shrink-0 min-h-0 overflow-y-auto border-border bg-surface w-[${width}ch]`;
 
-/** Every class string the shell derives from `layout`, the question card's and the plugin panel's height. */
+/** The plugin panel's tallest size: its row setting, held to its share of a short window. */
+export const panelRows = (
+  views: { readonly maxRows: number; readonly maxShare: number },
+  rows: number,
+): number => Math.min(views.maxRows, Math.max(3, Math.floor((rows * views.maxShare) / 100)));
+
+/** Every class string the shell derives from `layout`, the question card's height, and the plugin panel's at every height a window can give it. */
 export function layoutClasses(
   layout: SypiConfig["layout"],
   askMinRows: number,
@@ -27,6 +33,7 @@ export function layoutClasses(
     cappedClass(1, layout.dockMaxRows),
     cappedClass(askMinRows, askMaxRows, false),
     cappedClass(1, pluginMaxRows),
+    ...Array.from({ length: Math.max(0, pluginMaxRows - 3) }, (_, i) => cappedClass(1, i + 3)),
     cappedClass(layout.dockMinRows, layout.dockMaxRows, false),
     sidebarClass(layout.leftSidebarWidth),
     sidebarClass(layout.rightSidebarWidth),

@@ -1,7 +1,7 @@
 import { useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { useRenderContext } from "sytui";
 import { regionsFor } from "./regions.ts";
-import { cappedClass, sidebarClass, transcriptClass } from "./shell-classes.ts";
+import { cappedClass, panelRows, sidebarClass, transcriptClass } from "./shell-classes.ts";
 import { Slot, useSlots } from "../slots/slot.tsx";
 import type { SlotRegistry } from "../slots/registry.ts";
 import type { AppStore } from "../state/app-state.ts";
@@ -83,10 +83,6 @@ function Capped({
 }): ReactElement {
   return <div className={cappedClass(min, max, scroll)}>{children}</div>;
 }
-
-/** The plugin panel's tallest size: its row setting, held to its share of a short window. */
-const panelRows = (views: { readonly maxRows: number; readonly maxShare: number }, rows: number) =>
-  Math.min(views.maxRows, Math.max(3, Math.floor((rows * views.maxShare) / 100)));
 
 /**
  * Both compositions share one tree so a slot's own state survives switching live: Minimal leaves

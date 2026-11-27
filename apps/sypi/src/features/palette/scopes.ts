@@ -35,14 +35,30 @@ export function parseQuery(
 
 const MID_WORD = 500;
 
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+const wordChar = (code: number): boolean =>
+  code < 128
+    ? (code >= 97 && code <= 122) || (code >= 65 && code <= 90) || (code >= 48 && code <= 57)
+    : LETTER_OR_DIGIT.test(String.fromCodePoint(code));
+
+/** Whether a word (a letter or digit not preceded by one) starts at `index`. */
+function wordStart(haystack: string, index: number): boolean {
+  if (!wordChar(haystack.codePointAt(index) ?? 0)) return false;
+  if (index === 0) return true;
+  const before = haystack.charCodeAt(index - 1);
+  const low = before >= 0xdc00 && before <= 0xdfff && index >= 2;
+  return !wordChar(low ? (haystack.codePointAt(index - 2) ?? before) : before);
+}
+
 /** Lower is better; `undefined` when `needle` is neither inside `haystack` nor spread over it in order. */
 function score(haystack: string, needle: string): number | undefined {
-  const starts = [...haystack.matchAll(/(?<![\p{L}\p{N}])[\p{L}\p{N}]/gu)].map((m) => m.index);
-  const word = starts.find((start) => haystack.startsWith(needle, start));
-  // A word that begins with the text beats the text inside a word, which beats a spread match.
-  if (word !== undefined) return word;
   const at = haystack.indexOf(needle);
-  if (at >= 0) return MID_WORD + at;
+  if (at >= 0) {
+    // A word that begins with the text beats the text inside a word, which beats a spread match.
+    for (let i = at; i >= 0; i = haystack.indexOf(needle, i + 1))
+      if (wordStart(haystack, i)) return i;
+    return MID_WORD + at;
+  }
   let found = 0;
   for (const letter of haystack) {
     if (letter === needle[found]) found++;

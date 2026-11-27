@@ -89,8 +89,8 @@ async function main(): Promise<void> {
     if (!result.ok) throw new Error(result.message);
   }
   const config = configFrom(settings, home);
+  const loadingThemes = loadUserThemes(config.theme.directory); // overlaps the runtime's start; a failure later cancels it
   if (fixture === undefined) {
-    // Overlaps the runtime's start with the theme load below; a failure after this cancels it.
     const state = stateDirectoryFor(args);
     publishThemesDirectory(state, config.theme.directory); // the runtime hands it to the theme pack
     beginEarlyLaunch(
@@ -106,7 +106,7 @@ async function main(): Promise<void> {
       ),
     );
   }
-  const user = await loadUserThemes(config.theme.directory);
+  const user = await loadingThemes;
   const initial = buildCatalog(BUILTIN_THEMES, user.specs, user.problems);
   const active = initial.get(config.theme.id);
   if (active === undefined) {

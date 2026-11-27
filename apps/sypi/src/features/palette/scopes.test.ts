@@ -42,3 +42,12 @@ it("ranks a word that starts with the query above the query inside a word or spr
     "Collapse or expand the current todo phase",
   ]);
 });
+
+it("finds a word start after non-ASCII letters and astral symbols, and not inside a word", () => {
+  const items = [{ label: "naïvextend" }, { label: "😀extend" }, { label: "été extend" }];
+  expect(rank(items, "extend").map((item) => item.label)).toEqual([
+    "😀extend",
+    "été extend",
+    "naïvextend",
+  ]);
+});
