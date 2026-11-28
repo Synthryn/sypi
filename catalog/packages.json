@@ -411,6 +411,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e3145f6676ce6194f6a5d5dc77636b1c8a0ab90f/plugins/kubernetes",
       "manifestSha256": "sha256:b4621c345f72247698195b7556dc0cfc01ea8bb7a59eb8f8a4640900b39c5531",
       "artifactSha256": "sha256:6f65040484c387d864c7626644aabe02a5643329e9b02d07e527fed55f325046"
+    },
+    {
+      "id": "linear",
+      "origin": "local:sypi-linear",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Linear issues: search, view, create, update and comment (held for Post), /linear panel and a session link",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/4a860f4805f85f4c8a7fbca190693ffac5eb8927/plugins/linear",
+      "manifestSha256": "sha256:d0e35279f3064fe839b3993d6262c5a31ea86422aa8937b2d2f540df39498ddd",
+      "artifactSha256": "sha256:6c8f5c63d92d4d2df7bc0841278a2b6264887a096a091d0225856145f4ea99f6"
     }
   ]
 }
