@@ -118,6 +118,26 @@ describe("plugin tokens", () => {
     expect(m.view.frame()).toContain("Token cleared");
   });
 
+  it("pressing the scheme button walks through token, Bearer and the bare X-API-Key header", async () => {
+    const source = await withDestination();
+    const sent: unknown[] = [];
+    const m = await mount({
+      ...source,
+      setCredential: (reference, value, scheme) => {
+        sent.push([reference, value, scheme]);
+        return (
+          source.setCredential?.(reference, value, scheme) ?? Promise.reject(new Error("none"))
+        );
+      },
+    });
+    await type(m, "abc123");
+    await press(m, /Sent as: token/u);
+    await press(m, /Sent as: Bearer/u);
+    expect(m.view.frame()).toContain("Sent as: X-API-Key");
+    await press(m, /Save token/u);
+    expect(sent).toEqual([["forgejo", "abc123", "X-API-Key"]]);
+  });
+
   it("says why the runtime refused a token and keeps the chip as it was", async () => {
     const m = await mount(await withDestination());
     await type(m, "a b");

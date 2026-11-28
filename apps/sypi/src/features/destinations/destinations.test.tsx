@@ -102,6 +102,19 @@ describe("network destinations", () => {
     expect(m.view.frame()).not.toContain("Save destination");
   });
 
+  it("the method button reaches PATCH after POST and GET", async () => {
+    const m = await mount(inMemoryDestinations());
+    await press(m, /Add destination/u);
+    await type(m, "edits");
+    await next(m);
+    await type(m, "https://example.invalid/api/");
+    await press(m, /Method: POST/u);
+    await press(m, /Method: GET/u);
+    expect(m.view.frame()).toContain("Method: PATCH");
+    await press(m, /Save destination/u);
+    expect(await first(m)).toMatchObject({ id: "edits", method: "PATCH" });
+  });
+
   it("every label, the starting method and the revision line are settings", async () => {
     const m = await mount(inMemoryDestinations(), {
       destinations: {

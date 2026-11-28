@@ -6635,14 +6635,14 @@ export async function startPrivateRuntimeApplication(
             (set &&
               (typeof params["value"] !== "string" ||
                 !/^[\x21-\x7e]{1,8192}$/u.test(params["value"]) ||
-                (params["scheme"] !== "token" && params["scheme"] !== "Bearer")))
+                !["token", "Bearer", "X-API-Key"].includes(params["scheme"] as string)))
           )
             return rpcError(call, -32602, "invalid network credential");
           if (set)
             networkSecrets.set(
               params["reference"],
               params["value"] as string,
-              params["scheme"] as "token" | "Bearer",
+              params["scheme"] as "token" | "Bearer" | "X-API-Key",
             );
           else if (call.method === "client.network.credential.clear")
             networkSecrets.clear(params["reference"]);

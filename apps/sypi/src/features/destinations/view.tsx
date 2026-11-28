@@ -1,4 +1,5 @@
 import { useEffect, type ReactElement } from "react";
+import { DESTINATION_METHODS } from "../../runtime/destinations.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Card, Field, fill, Row } from "../extensions/kit.tsx";
@@ -47,7 +48,12 @@ function Form({ destinations }: { readonly destinations: Destinations }): ReactE
         <Btn
           label={fill(labels.methodLabel, { method: form.method })}
           onClick={() =>
-            destinations.patchForm({ method: form.method === "POST" ? "GET" : "POST" })
+            destinations.patchForm({
+              method:
+                DESTINATION_METHODS[
+                  (DESTINATION_METHODS.indexOf(form.method) + 1) % DESTINATION_METHODS.length
+                ] ?? "POST",
+            })
           }
         />
         <Btn

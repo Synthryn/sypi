@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { CredentialStore, type CredentialBinding } from "../../providers/_shared/credentials.ts";
 
-export type NetworkSecretScheme = "token" | "Bearer";
+/** `token` and `Bearer` make an Authorization header; `X-API-Key` sends the bare secret in that header. */
+export type NetworkSecretScheme = "token" | "Bearer" | "X-API-Key";
 
 /**
  * Secrets a user stores for a network destination's `credentialReference` (for example a Forgejo
@@ -38,7 +39,9 @@ export class NetworkSecrets {
     const record = this.#record(reference);
     if (!record) return undefined;
     if (record.secret.type !== "api-key") throw new Error("Invalid network credential type");
-    return { Authorization: `${record.binding.model} ${record.secret.apiKey}` };
+    return record.binding.model === "X-API-Key"
+      ? { "X-API-Key": record.secret.apiKey }
+      : { Authorization: `${record.binding.model} ${record.secret.apiKey}` };
   }
   has(reference: string): boolean {
     return this.#record(reference) !== undefined;

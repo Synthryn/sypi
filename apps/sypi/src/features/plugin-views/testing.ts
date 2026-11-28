@@ -129,6 +129,22 @@ export const toolRecord = (
   });
 };
 
+/** A package view as the registry holds it, placed on `surface`. */
+export const viewRecord = (
+  packageId: string,
+  viewId: string,
+  surface: "session-panel" | "running-work",
+): ContributionRecord =>
+  record(packageId, `${viewId}-view`, {
+    kind: "view",
+    contributionId: `${viewId}-view`,
+    viewId,
+    placement: { surface, position: 0 },
+    requiredInteractions: ["text"],
+    fallback: { kind: "text", text: viewId },
+    root: { kind: "text", nodeId: "t", text: viewId },
+  });
+
 export const componentRecord = (
   packageId: string,
   contributionId: string,
@@ -163,6 +179,7 @@ export const layoutRecord = (
 export function delivery(options: {
   readonly deliveryId?: string;
   readonly packageId?: string;
+  readonly viewId?: string;
   readonly revision?: string;
   readonly root: PublicClientNode;
   readonly kind?: "panel" | "form" | "choices";
@@ -185,7 +202,7 @@ export function delivery(options: {
     scope: {
       pluginId: options.packageId ?? "plugin",
       pluginGeneration: "generation",
-      viewId: "view",
+      viewId: options.viewId ?? "view",
       viewRevision: options.revision ?? "1",
     },
     requiredInteractions: ["group", "text", "input", "choice", "button"],

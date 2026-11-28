@@ -24,7 +24,7 @@ export interface PluginManagementPeer {
   setNetworkCredential?(
     reference: string,
     value: string,
-    scheme: "token" | "Bearer",
+    scheme: "token" | "Bearer" | "X-API-Key",
   ): Promise<boolean>;
   clearNetworkCredential?(reference: string): Promise<boolean>;
   networkCredentialStored?(reference: string): Promise<boolean>;
@@ -249,7 +249,7 @@ function destinations(value: unknown): readonly NetworkDestination[] {
       !isPluginHostId(item["id"]) ||
       !isPluginHostId(item["revision"]) ||
       typeof item["url"] !== "string" ||
-      (item["method"] !== "POST" && item["method"] !== "GET") ||
+      !["POST", "GET", "PATCH"].includes(item["method"] as string) ||
       typeof item["allowPrivateAddresses"] !== "boolean" ||
       typeof item["loopbackDevelopment"] !== "boolean" ||
       (item["credentialReference"] !== null && !isPluginHostId(item["credentialReference"]))

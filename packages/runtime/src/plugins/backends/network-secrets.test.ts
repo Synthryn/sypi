@@ -1,0 +1,24 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { NetworkSecrets } from "./network-secrets.ts";
+
+it("each scheme becomes the header its service reads", () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-network-secrets-"));
+  mkdirSync(join(root, "workspace"));
+  try {
+    const secrets = new NetworkSecrets(join(root, "state"), join(root, "workspace"));
+    expect(secrets.header("missing")).toBeUndefined();
+    secrets.set("git", "abc", "token");
+    secrets.set("api", "abc", "Bearer");
+    secrets.set("tracker", "plane_api_1", "X-API-Key");
+    expect(secrets.header("git")).toEqual({ Authorization: "token abc" });
+    expect(secrets.header("api")).toEqual({ Authorization: "Bearer abc" });
+    expect(secrets.header("tracker")).toEqual({ "X-API-Key": "plane_api_1" });
+    secrets.set("tracker", "plane_api_2", "token");
+    expect(secrets.header("tracker")).toEqual({ Authorization: "token plane_api_2" });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -66,14 +66,16 @@ in-place migration preserves uncertainty and keeps previous-version hosts stoppe
 ### Bounded network reads
 
 `network.request` accepts `GET` with an empty `body` and optional `url`, in addition
-to `POST`. A trusted `PrivateNetworkDestinations` entry must match the method,
+to `POST` and `PATCH`. A trusted `PrivateNetworkDestinations` entry must match the method,
 destination ID/revision and exact URL, or explicitly grant a same-origin directory
-`urlPrefix` (GET only). Plugins cannot create these entries. No redirect is
+`urlPrefix` (any of the three methods; the user creates it, and each write still needs consent). Plugins cannot create these entries. No redirect is
 followed, no transport retry is made, private addresses require explicit permission,
 and DNS is validated/pinned. GET results report `sourceUrl`, `contentType` and
 `truncated`; bodies are capped at 4096 UTF-8 bytes and the occurrence deadline
 bounds all work. Reaching the cap conservatively reports truncation. Credentialed
 bodies remain withheld by default and credentialed content-type headers are hidden.
+A stored destination token is sent as `Authorization: token <value>` or `Bearer <value>`, or, for
+services that read an API-key header, as `X-API-Key: <value>` (scheme `X-API-Key`).
 See the [optional web package](../plugins/search-fetch/README.md) for installation
 and provider configuration. Alpha v1 includes search/HTTP retrieval, not a browser
 engine or custom browser-control adapter; browser MCPs remain independent third-party choices.
@@ -81,7 +83,7 @@ All network effects require separate destination/revision/method consent, includ
 declared-capability packages. Installation's generic `network.request` permission
 does not authorize a destination; a host without a consent service refuses network
 effects.
-The private destination editor supports both GET and POST and preserves the chosen
+The private destination editor supports GET, POST and PATCH and preserves the chosen
 method when editing. Credential references resolve from the occurrence's admitted
 profile snapshot, not later profile edits; live revocation checks still apply.
 A persistent destination grant created by a tool invocation may refresh that
@@ -162,7 +164,7 @@ A manifest (`plugin-manifest.json`) is a closed object: an unknown key refuses i
 | `permissionMode`        | no       | `"inherit-profile"`: effects use the profile's own consent instead of a declared ceiling                                         |
 | `impact`                | yes      | Self-reported static prompt, conditional prompt, model calls, context bytes and tokens; review metadata only                     |
 | `hostValues`            | no       | Values the host hands the process at start: `userThemesDirectory`, `sshAgentSocket`, `packageSettings`, `dataDirectory`          |
-| `guidedSetup`           | no       | `"git-host"` or `"git-host-api"`: the client's guided setup for that recipe writes into this package                             |
+| `guidedSetup`           | no       | `"git-host"`, `"git-host-api"` or `"work-tracker"`: the client's guided setup for that recipe writes into this package           |
 | `displayName`           | no       | How people read the package (at most 64 characters)                                                                              |
 | `toolTitles`            | no       | Tool contribution id to a human title (at most 64 characters)                                                                    |
 
@@ -215,6 +217,13 @@ package settings `{baseUrl, repository?, read, writes}` over network destination
 under a credential reference. For `git-host` the API lives under `<baseUrl>/api/v1/`; for
 `git-host-api` the address the person types is the API root itself (`<baseUrl>/`), and the `POST`
 destinations also cover creating issues and posting pull request reviews.
+A manifest may add `guidedSetup` (`"git-host"` or `"work-tracker"`): the client's guided setup for
+that recipe writes its settings into whichever installed, enabled package declares it, so core names
+no package. For `git-host` the package reads settings `{baseUrl, repository?, read, writes}` over
+network destinations. For `work-tracker` the settings are `{baseUrl, workspace, read, writes}`: a
+GET URL-prefix destination for the API, plus one POST and one PATCH destination at the workspace's
+folder prefix (`writes` entries are `{destinationId, destinationRevision, url, method}`), with the
+API key stored as an `X-API-Key` credential.
 
 A manifest may add `displayName` (1 to 64 characters, no leading or trailing space), how people read
 the package: panel headers, the extension manager and tool cards name it instead of its id. It may
@@ -235,6 +244,14 @@ publication volume cannot hide recent user, assistant or tool messages.
 Existing records from before this capture path are not reconstructed by executing a plugin.
 Unknown or malformed saved display records are ignored rather than interpreted as
 live contributions; private-file ownership and access checks still apply.
+
+### Status line segments
+
+A portable `view` placed on the `running-work` surface (declare `"running-work"` in `ui.surfaces`) is
+not drawn as a panel: the client draws the text of its newest publication in the status line, as
+segment `statusline.segment.<package id>.<view id>`. Publishing empty text hides it. A publication is
+per session, so each session's status line shows what the package last published for that session; the
+status line's own layout settings place it and decide whether unlisted segments show.
 
 ### Supervised rich views
 

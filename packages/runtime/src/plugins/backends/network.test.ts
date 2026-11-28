@@ -748,3 +748,72 @@ it("a stored token is sent as a token header and never comes back in the respons
     await s.close();
   }
 });
+
+it("a PATCH destination at a folder prefix sends its body and returns the answer", async () => {
+  const seen: {
+    method: string | undefined;
+    url: string | undefined;
+    body: string;
+    key: string | undefined;
+  }[] = [];
+  const s = await setup((req, res) => {
+    let body = "";
+    req.on("data", (chunk: Buffer) => (body += chunk.toString()));
+    req.on("end", () => {
+      seen.push({
+        method: req.method,
+        url: req.url,
+        body,
+        key: req.headers["x-api-key"] as string,
+      });
+      res.setHeader("content-type", "application/json");
+      res.end('{"ok":true}');
+    });
+  });
+  try {
+    const destination = s.store.setFromUser({
+      ...s.input,
+      id: "edits",
+      method: "PATCH",
+      url: `${s.input.url}api/`,
+      urlPrefix: true,
+      credentialReference: "tracker",
+      returnCredentialedResponseBody: true,
+    });
+    const backend = new NetworkRequestBackend(
+      s.store,
+      async () => ({ "X-API-Key": "plane_api_secret" }),
+      s.resolver,
+    );
+    const dispatch = async (method: "PATCH" | "POST", path: string) => {
+      const slot = await backend.prepare(
+        {
+          ...s.effect,
+          destinationId: destination.id,
+          method,
+          url: `${s.input.url}api/${path}`,
+          body: '{"state":"x"}',
+          destinationRevision: destination.revision,
+        },
+        s.context,
+      );
+      try {
+        return await slot.dispatch();
+      } finally {
+        slot.release();
+      }
+    };
+    expect(await dispatch("PATCH", "items/7/")).toMatchObject({
+      statusCode: 200,
+      body: '{"ok":true}',
+    });
+    expect(seen).toEqual([
+      { method: "PATCH", url: "/api/items/7/", body: '{"state":"x"}', key: "plane_api_secret" },
+    ]);
+    // The destination's method is part of its authority.
+    await expect(dispatch("POST", "items/7/")).rejects.toBeInstanceOf(EffectRefusal);
+    expect(seen).toHaveLength(1);
+  } finally {
+    await s.close();
+  }
+});

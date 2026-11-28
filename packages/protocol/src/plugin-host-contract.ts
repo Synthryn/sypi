@@ -183,7 +183,7 @@ export type PluginHostEffectSpec =
       readonly kind: "network.request";
       readonly destinationId: PluginHostId;
       readonly destinationRevision: PluginHostRevision;
-      readonly method: "POST" | "GET";
+      readonly method: "POST" | "GET" | "PATCH";
       readonly url?: string;
       readonly headers: Readonly<Record<string, string>>;
       readonly body: string;
@@ -738,7 +738,7 @@ function effectSpec(value: unknown, mode?: ContributionMode): boolean {
         kind: oneOf("network.request"),
         destinationId: isPluginHostId,
         destinationRevision: isPluginHostRevision,
-        method: oneOf("POST", "GET"),
+        method: oneOf("POST", "GET", "PATCH"),
         headers: (item) =>
           object(item) &&
           Object.entries(item).every(([key, entry]) => text(key, 256, 1) && text(entry, 16384)),

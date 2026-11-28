@@ -6,6 +6,7 @@ import {
 import type { PluginViewsConfig } from "../../config/domains/plugin-views.ts";
 import type { PluginViews, ViewDelivery } from "../../runtime/plugin-views.ts";
 import { createStore, type Store } from "../../state/store.ts";
+import { panelDeliveries } from "./status.ts";
 
 export interface ViewsState {
   readonly deliveries: readonly ViewDelivery[];
@@ -42,7 +43,7 @@ export function createPluginViews(
   config: () => PluginViewsConfig,
 ): PluginViewsModel {
   const state = createStore<ViewsState>({
-    deliveries: views.deliveries(),
+    deliveries: panelDeliveries(views),
     fields: {},
     used: [],
     status: {},
@@ -51,7 +52,7 @@ export function createPluginViews(
   let disposed = false;
   const patch = (next: Partial<ViewsState>): void => state.set((s) => ({ ...s, ...next }));
   const stop = views.subscribe(() => {
-    const deliveries = views.deliveries();
+    const deliveries = panelDeliveries(views);
     const live = new Set(deliveries.map(identityOf));
     const before = state.get();
     const gone = new Set(

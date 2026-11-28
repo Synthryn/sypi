@@ -55,7 +55,20 @@ it("user destination edits revoke old revisions and retain private ownership", (
     expect(() => store.setFromUser({ ...input, method: "PUT" as "POST" })).toThrow(
       "invalid destination",
     );
+    // A prefix names a folder: a file URL is refused, whatever the method.
     expect(() => store.setFromUser({ ...input, urlPrefix: true })).toThrow("invalid destination");
+    // PATCH is a write method like POST, and a folder prefix may be a write destination.
+    const folder = store.setFromUser({
+      ...input,
+      id: "edits",
+      method: "PATCH",
+      url: "https://example.invalid/api/",
+      urlPrefix: true,
+    });
+    expect(store.resolve(folder.id, folder.revision)).toMatchObject({
+      method: "PATCH",
+      urlPrefix: true,
+    });
     for (const ca of ["", 42, "x".repeat(16385)]) {
       expect(() => store.setFromUser({ ...input, ca: ca as string })).toThrow(
         "invalid destination",

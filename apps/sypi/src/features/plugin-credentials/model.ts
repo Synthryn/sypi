@@ -1,8 +1,9 @@
 import type { PluginCredentialsConfig } from "../../config/domains/plugin-credentials.ts";
-import type {
-  CredentialOutcome,
-  CredentialScheme,
-  DestinationsSource,
+import {
+  CREDENTIAL_SCHEMES,
+  type CredentialOutcome,
+  type CredentialScheme,
+  type DestinationsSource,
 } from "../../runtime/destinations.ts";
 import { createStore, type Store } from "../../state/store.ts";
 import { editMasked } from "../mcp/model.ts";
@@ -140,7 +141,10 @@ export function createCredentials(
       patch({
         schemes: {
           ...state.get().schemes,
-          [reference]: schemeOf(reference) === "token" ? "Bearer" : "token",
+          [reference]:
+            CREDENTIAL_SCHEMES[
+              (CREDENTIAL_SCHEMES.indexOf(schemeOf(reference)) + 1) % CREDENTIAL_SCHEMES.length
+            ] ?? "token",
         },
       });
     },

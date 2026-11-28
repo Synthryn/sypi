@@ -1,0 +1,101 @@
+import type { ReactElement, ReactNode } from "react";
+import { TextArea } from "sytui";
+import { useStore } from "../../state/store.ts";
+import { graphemes } from "../../text/graphemes.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { Btn, Card, Field, Row } from "../extensions/kit.tsx";
+import { editMasked } from "../mcp/model.ts";
+import { SheetPage } from "../sheet-page.tsx";
+import type { TrackerSetup } from "./model.ts";
+
+function Labeled({ label, children }: { readonly label: string; readonly children: ReactNode }) {
+  return (
+    <div className="flex flex-col">
+      <span className="text-subtle">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+function Form({ setup }: { readonly setup: TrackerSetup }): ReactElement {
+  const { config, theme } = useEnvironment();
+  const labels = config.trackerSetup;
+  const state = useStore(setup.state, (s) => s);
+  const mask = config.pluginCredentials.maskGlyph;
+  return (
+    <div
+      className={`flex flex-col ${theme.spacing[config.density].gap} px-2 py-1 ${theme.typography.body}`}
+    >
+      <span className="text-subtle break-words">{labels.intro}</span>
+      {state.error !== undefined && <span className="text-danger break-words">{state.error}</span>}
+      {state.notice !== undefined && (
+        <span className="text-success break-words">{state.notice}</span>
+      )}
+      <Card spaced>
+        <Labeled label={labels.urlLabel}>
+          <Field
+            autoFocus
+            placeholder={labels.urlPlaceholder}
+            value={state.form.url}
+            onChange={(url) => setup.patchForm({ url })}
+          />
+        </Labeled>
+        <Labeled label={labels.workspaceLabel}>
+          <Field
+            placeholder={labels.workspacePlaceholder}
+            value={state.form.workspace}
+            onChange={(workspace) => setup.patchForm({ workspace })}
+          />
+        </Labeled>
+        <Labeled label={labels.keyLabel}>
+          <div
+            className={`flex-1 px-2 bg-raised focus-within:ring-2 focus-within:ring-accent ${theme.radius.control}`}
+            style={{ height: "1rem" }}
+          >
+            <TextArea
+              className="h-full w-full text-ink"
+              placeholder={labels.keyPlaceholder}
+              value={mask.repeat(graphemes(state.form.key).length)}
+              onChange={(display) =>
+                setup.patchForm({
+                  key: editMasked(state.form.key, display.replaceAll("\n", ""), mask),
+                })
+              }
+            />
+          </div>
+        </Labeled>
+        <span className="text-subtle break-words">{labels.keyRisk}</span>
+        <Row>
+          <Btn
+            accent
+            disabled={state.busy}
+            label={labels.connectLabel}
+            onClick={() => void setup.connect()}
+          />
+        </Row>
+      </Card>
+    </div>
+  );
+}
+
+/** The guided work tracker setup as a full-screen sheet over the app. */
+export function TrackerSetupSheet({
+  setup,
+}: {
+  readonly setup: TrackerSetup;
+}): ReactElement | null {
+  const { config } = useEnvironment();
+  const labels = config.trackerSetup;
+  const open = useStore(setup.state, (s) => s.open);
+  if (!open) return null;
+  return (
+    <SheetPage
+      label={labels.title}
+      title={labels.title}
+      closeLabel={labels.closeLabel}
+      onClose={setup.close}
+    >
+      <Form setup={setup} />
+    </SheetPage>
+  );
+}

@@ -29,7 +29,7 @@ const labels = labelSettings("destinations", "Destinations", "Network destinatio
   methodLabel: [
     "Method button",
     "Method: {method}",
-    "Switches the request method; {method} is GET or POST.",
+    "Switches the request method; {method} is POST, GET or PATCH.",
   ],
   privateLabel: [
     "Private addresses button",
@@ -98,7 +98,7 @@ const labels = labelSettings("destinations", "Destinations", "Network destinatio
 export const destinationsDefaultMethod = choiceSetting({
   id: "destinations.defaultMethod",
   default: "POST",
-  options: ["POST", "GET"] as const,
+  options: ["POST", "GET", "PATCH"] as const,
   description: "Method a new destination starts with.",
   ui: { tab: "Destinations", group: "Network destinations", label: "New destination method" },
 });
@@ -116,7 +116,7 @@ export const DESTINATIONS_SETTINGS = [
 ] as const;
 
 export type DestinationsConfig = ReturnType<typeof labels.read> & {
-  readonly defaultMethod: "POST" | "GET";
+  readonly defaultMethod: "POST" | "GET" | "PATCH";
   readonly showRevision: boolean;
 };
 

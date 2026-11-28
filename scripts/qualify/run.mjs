@@ -20,6 +20,7 @@ import * as init from "./init.mjs";
 import * as leftovers from "./leftovers.mjs";
 import * as notebook from "./notebook.mjs";
 import * as plan from "./plan.mjs";
+import * as plane from "./plane.mjs";
 import * as pluginPanels from "./plugin-panels.mjs";
 import * as readerFormats from "./reader-formats.mjs";
 import * as review from "./review.mjs";
@@ -82,6 +83,7 @@ const SCENARIOS = {
   leftovers: { run: leftovers.leftovers, scripts: leftovers.scripts },
   "plugin-panels": { run: pluginPanels.pluginPanels, scripts: pluginPanels.scripts },
   plan: { run: plan.plan, scripts: plan.scripts },
+  plane: { run: plane.plane, scripts: plane.scripts },
   stats: { run: stats.stats, scripts: stats.scripts },
   "stream-rules": { run: streamRules.streamRules, scripts: streamRules.scripts },
   "task-runner": {

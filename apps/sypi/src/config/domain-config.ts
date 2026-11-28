@@ -20,6 +20,7 @@ import { sheetsConfig, type SheetsConfig } from "./domains/sheets.ts";
 import { grantsConfig, type GrantsConfig } from "./domains/grants.ts";
 import { destinationsConfig, type DestinationsConfig } from "./domains/destinations.ts";
 import { forgeSetupConfig, type ForgeSetupConfig } from "./domains/forge-setup.ts";
+import { trackerSetupConfig, type TrackerSetupConfig } from "./domains/tracker-setup.ts";
 import {
   pluginCredentialsConfig,
   type PluginCredentialsConfig,
@@ -118,6 +119,7 @@ export interface DomainConfig {
   readonly destinations: DestinationsConfig;
   readonly pluginCredentials: PluginCredentialsConfig;
   readonly forgeSetup: ForgeSetupConfig;
+  readonly trackerSetup: TrackerSetupConfig;
   readonly mcpContext: McpContextConfig;
   readonly pluginViews: PluginViewsConfig;
   readonly extensionOps: ExtensionOpsConfig;
@@ -186,6 +188,7 @@ export function domainConfigFrom(
     destinations: destinationsConfig(get),
     pluginCredentials: pluginCredentialsConfig(get),
     forgeSetup: forgeSetupConfig(get),
+    trackerSetup: trackerSetupConfig(get),
     mcpContext: mcpContextConfig(get),
     pluginViews: pluginViewsConfig(get),
     extensionOps: extensionOpsConfig(get),

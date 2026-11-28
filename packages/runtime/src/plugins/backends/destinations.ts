@@ -11,7 +11,7 @@ export interface NetworkDestination {
   readonly id: string;
   readonly revision: string;
   readonly url: string;
-  readonly method: "POST" | "GET";
+  readonly method: "POST" | "GET" | "PATCH";
   readonly urlPrefix?: boolean;
   readonly allowPrivateAddresses: boolean;
   readonly loopbackDevelopment: boolean;
@@ -58,7 +58,7 @@ function validate(value: unknown): asserts value is NetworkDestination {
     ) ||
     !identifier(d.id) ||
     !identifier(d.revision) ||
-    (d.method !== "POST" && d.method !== "GET") ||
+    !["POST", "GET", "PATCH"].includes(d.method) ||
     (d.urlPrefix !== undefined && typeof d.urlPrefix !== "boolean") ||
     typeof d.allowPrivateAddresses !== "boolean" ||
     typeof d.loopbackDevelopment !== "boolean" ||
@@ -84,7 +84,7 @@ function validate(value: unknown): asserts value is NetworkDestination {
     url.username ||
     url.password ||
     url.hash ||
-    (d.urlPrefix && (d.method !== "GET" || url.search || !url.pathname.endsWith("/"))) ||
+    (d.urlPrefix && (url.search || !url.pathname.endsWith("/"))) ||
     (url.protocol !== "https:" && !(url.protocol === "http:" && d.loopbackDevelopment)) ||
     (d.loopbackDevelopment && !d.allowPrivateAddresses)
   )

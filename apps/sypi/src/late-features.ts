@@ -3,6 +3,7 @@ import type { Settings } from "./config/settings.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { destinationsFeature } from "./features/destinations/index.tsx";
 import { forgeSetupFeature } from "./features/forge-setup/index.tsx";
+import { trackerSetupFeature } from "./features/tracker-setup/index.tsx";
 import { pluginCredentialsFeature } from "./features/plugin-credentials/index.tsx";
 import { extensionsFeature } from "./features/extensions/index.tsx";
 import type { Feature } from "./features/feature.ts";
@@ -18,6 +19,7 @@ import { modelsFeature } from "./features/models/index.tsx";
 import { onboardingFeature } from "./features/onboarding/index.tsx";
 import { originalsFeature } from "./features/originals/index.tsx";
 import { pluginNoticesFeature } from "./features/plugin-notices/index.ts";
+import { pluginStatusFeature } from "./features/plugin-status/index.ts";
 import { pluginViewsFeature } from "./features/plugin-views/index.tsx";
 import { planModeFeature } from "./features/plan-mode/index.ts";
 import { profilesFeature } from "./features/profiles/index.tsx";
@@ -61,6 +63,11 @@ export function lateFeatures(deps: {
       editor: session.admin.editor,
       extensions: session.extensions,
     }),
+    trackerSetupFeature({
+      destinations: session.admin.destinations,
+      editor: session.admin.editor,
+      extensions: session.extensions,
+    }),
     onboardingFeature({
       settings,
       themes: () => catalog.themes.map((t) => t.id),
@@ -82,6 +89,7 @@ export function lateFeatures(deps: {
       ? []
       : [
           pluginViewsFeature({ views: session.pluginViews }),
+          pluginStatusFeature({ views: session.pluginViews }),
           planModeFeature({ views: session.pluginViews }),
         ]),
     skillsFeature({

@@ -131,7 +131,7 @@ export class NetworkRequestBackend implements EffectBackend {
       if (controller.signal.aborted) throw new EffectRefusal("unavailable");
       safeHeaders(request.headers);
       if (
-        (request.method !== "POST" && request.method !== "GET") ||
+        !["POST", "GET", "PATCH"].includes(request.method) ||
         (request.method === "GET" && request.body !== "") ||
         Buffer.byteLength(request.body) + Buffer.byteLength(JSON.stringify(request.headers)) >
           REQUEST_BYTES
