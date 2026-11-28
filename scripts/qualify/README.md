@@ -88,3 +88,4 @@ layout changes, re-measure from a capture.
 | `fixture-surfaces` | Subagents tray and child view, ask dock (also 80x30), jobs tray and viewer, profile editor and settings page at 80 columns through `--fixture-provider`; `SURFACES=ask,jobs` limits the run. Scenarios that need a model wait for a free local provider port. |
 
 Runtime flags per scenario: `runtimeArgs` in `run.mjs` (`--allow-files .` lets `read` ask for approval; `autoApprove` answers it).
+| `search-replace` | A fixture workspace with a `.gitignore`d folder and `node_modules`: `/grep needle` draws a table per file with the match highlighted and leaves the ignored files out, the model searches with `search.text`, the Replace toggle shows a diff per file, a skipped file is excluded, and **Replace in selected files** writes the rest through approved edits and reports the count. |

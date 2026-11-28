@@ -31,6 +31,7 @@ import * as graphqlScenario from "./graphql.mjs";
 import * as httpClient from "./http-client.mjs";
 import * as envDoctor from "./env-doctor.mjs";
 import * as envFiles from "./env-files.mjs";
+import * as searchReplace from "./search-replace.mjs";
 import * as errorTracker from "./error-tracker.mjs";
 import * as i18n from "./i18n.mjs";
 import * as init from "./init.mjs";
@@ -155,6 +156,7 @@ const SCENARIOS = {
   },
   "env-doctor": { run: envDoctor.envDoctor, scripts: envDoctor.scripts },
   "env-files": { run: envFiles.envFiles, scripts: envFiles.scripts },
+  "search-replace": { run: searchReplace.searchReplace, scripts: searchReplace.scripts },
   "secrets-scan": {
     run: secretsScan.secretsScan,
     scripts: secretsScan.scripts,
