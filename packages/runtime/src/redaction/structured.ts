@@ -11,7 +11,11 @@ const AUTHORIZATION = new RegExp(
   "giu",
 );
 const ASSIGNED = new RegExp(
-  String.raw`\b((?:[a-z][a-z0-9]*[_-])*(?:api[_-]?key|token|password|passwd|secret|credential|credentials))\b(["']?\s*[:=]\s*)${VALUE}`,
+  String.raw`\b((?:[a-z][a-z0-9]*[_-])*(?:api[_-]?key|password|passwd|secret|credential|credentials))\b(["']?\s*[:=]\s*)${VALUE}`,
+  "giu",
+);
+const TOKEN_ASSIGNED = new RegExp(
+  String.raw`\b((?:[a-z][a-z0-9]*[_-])*token)\b(["']?\s*[:=]\s*)${VALUE}`,
   "giu",
 );
 const FLAG = new RegExp(
@@ -19,6 +23,22 @@ const FLAG = new RegExp(
   "giu",
 );
 const BEARER = /\bBearer\s+[A-Za-z0-9._~+/-]+=*/giu;
+const CREDENTIAL_SHAPE = /^[A-Za-z0-9._~+/=$-]+$/u;
+
+/** Credential-looking: a known key shape, a JWT, or a long unbroken run mixing letters and digits. */
+function looksSecret(raw: string): boolean {
+  const value = raw.replace(/^["']|["']$/gu, "");
+  for (const shape of [KEY_PREFIXES, JWT, LONG_HEX]) {
+    shape.lastIndex = 0;
+    if (shape.test(value)) return true;
+  }
+  return (
+    value.length >= 12 &&
+    CREDENTIAL_SHAPE.test(value) &&
+    /\d/u.test(value) &&
+    /[A-Za-z]/u.test(value)
+  );
+}
 const URL_CREDENTIAL = /\b([A-Za-z][A-Za-z0-9+.-]*:\/\/[^:/@\s]+:)[^@\s]+@/giu;
 const KEY_PREFIXES =
   /\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,}|AIza[A-Za-z0-9_-]{20,})\b/gu;
@@ -59,10 +79,14 @@ export function redactStructured(
       hide(match, key + separator),
     );
   }
-  value = value.replace(FLAG, (match, prefix: string) => hide(match, prefix));
-  value = value.replace(BEARER, (match) =>
-    hide(match, /^Bearer\s+/iu.exec(match)?.[0] ?? "", "", "Bearer "),
+  value = value.replace(TOKEN_ASSIGNED, (match, key: string, separator: string) =>
+    looksSecret(match.slice(key.length + separator.length)) ? hide(match, key + separator) : match,
   );
+  value = value.replace(FLAG, (match, prefix: string) => hide(match, prefix));
+  value = value.replace(BEARER, (match) => {
+    const prefix = /^Bearer\s+/iu.exec(match)?.[0] ?? "";
+    return looksSecret(match.slice(prefix.length)) ? hide(match, prefix, "", "Bearer ") : match;
+  });
   value = value.replace(URL_CREDENTIAL, (match, prefix: string) => hide(match, prefix, "@"));
   for (const pattern of [KEY_PREFIXES, JWT, LONG_HEX])
     value = value.replace(pattern, (match) => hide(match));
