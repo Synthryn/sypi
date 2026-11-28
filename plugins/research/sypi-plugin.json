@@ -1,0 +1,166 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Deep research",
+  "toolTitles": {
+    "research.report": "Research a question"
+  },
+  "identity": {
+    "origin": "local:sypi-research",
+    "id": "research",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "research",
+      "name": "research",
+      "description": "Deep research on a question with cited sources. /research <question> arms it for the agent's next turn; /research cancel drops it; /research alone shows the panel."
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "research.report",
+      "description": "Research a question in depth and return a cited markdown report. A planner splits the question into sub-questions; read-only researcher children search and read the web for them in parallel (rounds of follow-up questions follow, within a time budget); sources are merged and numbered, and the report is saved. Use it for questions that need several sources, not for one lookup. The researcher role needs the web search and fetch tools. depth, breadth and maxSources may lower the package settings, never raise them.",
+      "handler": {
+        "id": "research.report",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3
+          },
+          "breadth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+          },
+          "maxSources": {
+            "type": "integer",
+            "minimum": 3,
+            "maximum": 60
+          }
+        },
+        "required": ["question"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 25600
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "sources": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60
+          },
+          "saved": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "required": ["text", "complete", "sources", "saved"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    }
+  ],
+  "loops": [],
+  "childRoles": [
+    {
+      "roleId": "researcher",
+      "label": "Researcher",
+      "instructions": "You research one sub-question using your web search and fetch tools: search, open the best pages, and report only what you read, with the page address of every claim. Prefer primary and recent sources. If you have no web search or fetch tool, reply with exactly NO_WEB_TOOLS. Reply in the exact format the task asks for.",
+      "tools": ["read"],
+      "contributionIds": ["research.report"]
+    },
+    {
+      "roleId": "planner",
+      "label": "Research planner",
+      "instructions": "You plan and write up research. Split questions into independent sub-questions, find gaps in findings, and write short summaries that cite only the numbered sources you are given. Reply in the exact format the task asks for.",
+      "tools": ["read"],
+      "contributionIds": ["research.report"]
+    }
+  ],
+  "providers": [],
+  "hooks": [
+    {
+      "event": "model.before_request",
+      "activation": "enabled"
+    }
+  ],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "hostValues": ["dataDirectory"],
+  "requestedCapabilities": [
+    "child.roles",
+    "child.start",
+    "child.await",
+    "child.status",
+    "child.cancel",
+    "job.register",
+    "presentation.publish"
+  ],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [
+      {
+        "trigger": "The person armed a question with /research and the agent has not started it",
+        "measurement": "One instruction of about 60 words per request until research.report is called"
+      }
+    ],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "unknown"
+    },
+    "contextBytes": {
+      "status": "unknown"
+    },
+    "tokens": {
+      "status": "unknown"
+    }
+  }
+}

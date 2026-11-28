@@ -41,6 +41,8 @@ export const DEFAULT_TOOL_DEADLINES: ToolDeadlinePolicy = Object.freeze({
     "eval-kernel": { tools: { "eval.run": 330_000 } },
     // A whole test suite may run for minutes; the plugin's own timeout (at most 900 s) ends it first.
     "test-runner": { tools: { "tests.run": 930_000 } },
+    // Research plans, runs rounds of parallel children and writes up; its own time budget (at most 1800 s) ends it first.
+    research: { tools: { "research.report": 1_800_000 } },
   }),
 });
 

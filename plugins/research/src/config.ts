@@ -1,0 +1,102 @@
+/** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
+export interface Configuration {
+  /** Whether research.report and the /research hook work at all. */
+  readonly enabled: boolean;
+  /** Rounds of research: after each one the planner may ask follow-up questions. */
+  readonly depth: number;
+  /** Sub-questions researched per round, in parallel. */
+  readonly breadth: number;
+  /** Sources kept in a report; later new ones are dropped, and so are the citations to them. */
+  readonly maxSources: number;
+  /** The child role that researches one sub-question with the search and fetch tools. */
+  readonly researcherRole: string;
+  /** The child role that plans, asks follow-ups and writes the summary (the researcher role when not offered). */
+  readonly plannerRole: string;
+  /** Seconds a whole research may take; running children are stopped, finished work is reported. */
+  readonly budgetSeconds: number;
+  /** Whether a child writes a cited summary on top of the per-question findings. */
+  readonly writeSummary: boolean;
+  /** Whether a researcher role without any extension or MCP tool is refused up front. */
+  readonly requireWebTools: boolean;
+  /** Whether a research shows in the host's Jobs tray (with a stop button). */
+  readonly hostJobs: boolean;
+  /** Whether the finished report is also saved to the package's data folder. */
+  readonly saveReports: boolean;
+  /** Characters of the report the tool hands back to the model (the saved file has all of it). */
+  readonly resultChars: number;
+  /** Characters of the report the panel draws. */
+  readonly panelChars: number;
+  /** Sources listed in the panel's table. */
+  readonly sourcesShown: number;
+  /** Saved reports listed in the panel. */
+  readonly reportsShown: number;
+  /** What the panel's Start button puts in the message box. */
+  readonly startText: string;
+}
+
+export const DEFAULTS: Configuration = {
+  enabled: true,
+  depth: 2,
+  breadth: 4,
+  maxSources: 20,
+  researcherRole: "researcher",
+  plannerRole: "planner",
+  budgetSeconds: 600,
+  writeSummary: true,
+  requireWebTools: true,
+  hostJobs: true,
+  saveReports: true,
+  resultChars: 12000,
+  panelChars: 3000,
+  sourcesShown: 20,
+  reportsShown: 5,
+  startText: "Run the research.",
+};
+
+const NUMBERS: Readonly<Record<string, readonly [number, number]>> = {
+  depth: [1, 3],
+  breadth: [1, 8],
+  maxSources: [3, 60],
+  budgetSeconds: [30, 1800],
+  resultChars: [1000, 24000],
+  panelChars: [500, 8000],
+  sourcesShown: [1, 60],
+  reportsShown: [0, 12],
+};
+const FLAGS = ["enabled", "writeSummary", "requireWebTools", "hostJobs", "saveReports"] as const;
+const TEXTS: Readonly<Record<string, readonly [number, number]>> = {
+  researcherRole: [1, 128],
+  plannerRole: [1, 128],
+  startText: [1, 200],
+};
+
+const fail = (why: string) => new Error(`Invalid research configuration: ${why}`);
+
+export function configuration(value: unknown): Configuration {
+  if (value === null || value === undefined) return DEFAULTS;
+  if (typeof value !== "object" || Array.isArray(value)) throw fail("expected an object");
+  const input = value as Record<string, unknown>;
+  for (const key of Object.keys(input)) if (!(key in DEFAULTS)) throw fail(`unknown ${key}`);
+  const out: Record<string, unknown> = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(NUMBERS)) {
+    const given = input[key];
+    if (given === undefined) continue;
+    if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
+      throw fail(`${key} must be a whole number from ${min} to ${max}`);
+    out[key] = given;
+  }
+  for (const key of FLAGS) {
+    const given = input[key];
+    if (given === undefined) continue;
+    if (typeof given !== "boolean") throw fail(`${key} must be true or false`);
+    out[key] = given;
+  }
+  for (const [key, [min, max]] of Object.entries(TEXTS)) {
+    const given = input[key];
+    if (given === undefined) continue;
+    if (typeof given !== "string" || given.trim().length < min || given.length > max)
+      throw fail(`${key} must be text of ${min} to ${max} characters`);
+    out[key] = given.trim();
+  }
+  return out as unknown as Configuration;
+}

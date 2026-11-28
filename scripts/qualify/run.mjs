@@ -29,6 +29,7 @@ import * as plan from "./plan.mjs";
 import * as plane from "./plane.mjs";
 import * as pluginPanels from "./plugin-panels.mjs";
 import * as readerFormats from "./reader-formats.mjs";
+import * as researchScenario from "./research.mjs";
 import * as review from "./review.mjs";
 import * as securityScan from "./security-scan.mjs";
 import * as shellHooks from "./shell-hooks.mjs";
@@ -80,6 +81,7 @@ const SCENARIOS = {
   github: { run: github.github, scripts: github.scripts },
   "http-client": { run: httpClient.httpClient, scripts: httpClient.scripts },
   init: { run: init.initScenario, scripts: init.scripts },
+  research: { run: researchScenario.research, scripts: researchScenario.scripts },
   review: { run: review.review, scripts: review.scripts },
   "security-scan": { run: securityScan.securityScan, scripts: securityScan.scripts },
   "shell-hooks": {
