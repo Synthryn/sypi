@@ -1,0 +1,166 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Voice",
+  "toolTitles": {
+    "voice.speak": "Read aloud"
+  },
+  "identity": {
+    "origin": "local:sypi-voice",
+    "id": "voice",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "speak",
+      "name": "speak",
+      "description": "Read the last reply aloud, or the text you give it: /speak [text] or /speak stop"
+    },
+    {
+      "id": "hush",
+      "name": "hush",
+      "description": "Stop speaking at once"
+    },
+    {
+      "id": "voice",
+      "name": "voice",
+      "description": "Speech engine, voices and auto-speak switches: /voice, /voice replies|approvals|finished on|off, /voice test"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "voice.speak",
+      "description": "Read text aloud through the computer's speech engine (macOS say, Linux espeak-ng or spd-say; nothing is downloaded). Use it when the user asks you to read something aloud, or to say a short spoken version of your answer when voice replies are on. Markdown is stripped and code blocks are summarized, so pass prose, not code; keep it to a few sentences. Returns at once while speech continues; a new call replaces speech in progress unless the user set speech to queue.",
+      "handler": {
+        "id": "voice.speak",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000,
+            "description": "What to say aloud, plain prose or Markdown"
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["speech"]
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 2400
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["type", "summary", "text", "truncated", "meta"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [
+    {
+      "event": "message.before_request",
+      "activation": "enabled"
+    },
+    {
+      "event": "model.before_request",
+      "activation": "enabled"
+    },
+    {
+      "event": "approval.waiting",
+      "activation": "on-demand"
+    },
+    {
+      "event": "run.settled",
+      "activation": "on-demand"
+    }
+  ],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "requestedCapabilities": ["presentation.publish", "state.read", "state.write"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [
+      {
+        "trigger": "Voice replies switched on for the session",
+        "measurement": "One short instruction asking the model to call voice.speak at the end of its answer, under 400 bytes per request"
+      }
+    ],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "unknown"
+    },
+    "tokens": {
+      "status": "unknown"
+    }
+  }
+}

@@ -1,0 +1,246 @@
+import type {
+  PluginHostJson,
+  PluginHostMethodMap,
+  PluginHostObserveParams,
+  PluginHostScope,
+} from "sypi/sdk/host";
+import type { Settings } from "./config.ts";
+import { detect, listVoices, type Engine } from "./engine.ts";
+import { AUTOS, effective, parseSession, type Auto, type Host, type SessionState } from "./host.ts";
+import type { Panel, View } from "./panel.ts";
+import type { Recorder } from "./recorder.ts";
+import type { Speaker } from "./speaker.ts";
+import { prepare } from "./text.ts";
+
+export interface Invocation {
+  readonly occurrenceId: string;
+  readonly scope: PluginHostScope;
+}
+
+const USAGE =
+  "Use /speak to read the last reply, /speak <text> to read something, /speak stop (or /hush) to stop, /voice for the panel, /voice replies|approvals|finished on|off.";
+const onOff = (on: boolean) => (on ? "on" : "off");
+const TEST_TEXT = "This is how SyPi sounds.";
+const MAX_SPEAK = 8000;
+
+const clip = (value: string, max = 300): string =>
+  value.length > max ? `${value.slice(0, max)}…` : value;
+
+/** The session's resolved settings and switches; cached until the configuration revision changes. */
+interface Resolved {
+  readonly config: Settings;
+  readonly state: SessionState;
+}
+/** `loaded` is false when the switches could not be read (a request hook may not read state). */
+type Cached = Resolved & { readonly configRevision: string; readonly loaded: boolean };
+
+export class Voice {
+  private readonly cache = new Map<string, Cached>();
+  private readonly announced = new Set<string>();
+
+  constructor(
+    private readonly host: Host,
+    private readonly panel: Panel,
+    readonly recorder: Recorder,
+    private readonly speaker: Speaker,
+  ) {}
+
+  /** Settings and switches for a session; commands, tools and observers may read the saved switches. */
+  async resolve({ occurrenceId, scope }: Invocation, fresh = false): Promise<Resolved> {
+    const cached = this.cache.get(scope.sessionId);
+    if (!fresh && cached?.loaded && cached.configRevision === scope.configRevision) return cached;
+    const config = await this.host.settings(occurrenceId, scope.configRevision);
+    const { state } = await this.host.load(occurrenceId, scope.sessionId);
+    const resolved = { config, state, configRevision: scope.configRevision, loaded: true };
+    this.cache.set(scope.sessionId, resolved);
+    return resolved;
+  }
+
+  /**
+   * What the request hooks see. Hooks have no state access, so they use the switches the last
+   * command, tool call or run end loaded (else the package settings); a failure means no instruction.
+   */
+  async control(occurrenceId: string, scope: PluginHostScope) {
+    let cached = this.cache.get(scope.sessionId);
+    if (cached?.configRevision !== scope.configRevision) {
+      const config = await this.host.settings(occurrenceId, scope.configRevision);
+      cached = {
+        config,
+        state: cached?.state ?? parseSession(null),
+        configRevision: scope.configRevision,
+        loaded: false,
+      };
+      this.cache.set(scope.sessionId, cached);
+    }
+    return { config: cached.config, auto: effective(cached.config, cached.state) };
+  }
+
+  private say(
+    config: Settings,
+    source: string,
+  ): { text: string; engine: Engine; truncated: boolean; status: string } | { problem: string } {
+    const engine = detect(config);
+    if ("problem" in engine) return engine;
+    const spoken = prepare(source, config);
+    if (spoken.text === "") return { problem: "There is nothing to say in that text." };
+    const status = this.speaker.speak(
+      { engine, voice: config.voice, rate: config.rate, text: spoken.text },
+      config.interrupt,
+    );
+    return { ...spoken, engine, status };
+  }
+
+  private async view(
+    config: Settings,
+    state: SessionState,
+    scope: PluginHostScope,
+    notice: string,
+  ): Promise<View> {
+    const engine = detect(config);
+    const now = this.speaker.status;
+    const auto = effective(config, state);
+    return {
+      notice,
+      speaking: now.speaking,
+      queued: now.queued,
+      ready: !("problem" in engine),
+      engine:
+        "problem" in engine
+          ? engine.problem
+          : `Engine: ${engine.kind} (${engine.path}) · voice: ${config.voice ?? "default"} · ${config.rate} words per minute`,
+      auto: `Auto-speak (this session): replies ${onOff(auto.replies)} · approvals ${onOff(auto.approvals)} · finished ${onOff(auto.finished)}`,
+      spoken: now.text,
+      error: now.error,
+      lastReply: this.recorder.lastReply(scope.sessionId),
+      voices: "problem" in engine ? [] : await listVoices(engine),
+      maxVoices: config.panelVoices,
+    };
+  }
+
+  private async show(call: Invocation, notice: string, fresh = false) {
+    const { config, state } = await this.resolve(call, fresh);
+    await this.panel.show(
+      call.occurrenceId,
+      call.scope,
+      await this.view(config, state, call.scope, notice),
+    );
+    return { text: notice === "" ? "Voice panel shown." : notice };
+  }
+
+  /** Starts speech and describes the outcome in one sentence. */
+  private speakNow(config: Settings, source: string): string {
+    const done = this.say(config, source);
+    if ("problem" in done) return `⚠ ${done.problem}`;
+    const words = done.text.split(/\s+/u).length;
+    return `${done.status === "queued" ? "Queued" : "Speaking"} ${words} words with ${done.engine.kind}${done.truncated ? " (cut at the length limit)" : ""}.`;
+  }
+
+  /** `/speak`, `/hush` and `/voice`. */
+  async command(handler: string, input: PluginHostJson, call: Invocation): Promise<PluginHostJson> {
+    const said = (input as { arguments?: { text?: unknown } } | null)?.arguments?.text;
+    const line = typeof said === "string" ? said.trim() : "";
+    const [word = ""] = line.split(/\s+/u);
+    const rest = line.slice(word.length).trim();
+    const { config } = await this.resolve(call);
+    if (handler === "hush" || (handler === "speak" && word === "stop" && rest === "")) {
+      return { text: this.speaker.stop() ? "Stopped speaking." : "Nothing was being spoken." };
+    }
+    if (handler === "speak") {
+      if (line !== "") return { text: this.speakNow(config, line) };
+      const last = this.recorder.lastReply(call.scope.sessionId);
+      return {
+        text:
+          last === undefined
+            ? "No reply seen yet. Replies reach the voice plugin when your next message is sent; ask the model to read something aloud, or turn on auto-speak for replies."
+            : this.speakNow(config, last),
+      };
+    }
+    if (word === "stop")
+      return { text: this.speaker.stop() ? "Stopped speaking." : "Nothing was being spoken." };
+    if (word === "test") return this.show(call, this.speakNow(config, TEST_TEXT));
+    if ((AUTOS as readonly string[]).includes(word) && (rest === "on" || rest === "off")) {
+      const auto = word as Auto;
+      await this.host.update(call.occurrenceId, call.scope, (state) => {
+        state[auto] = rest === "on";
+      });
+      return this.show(call, `Auto-speak for ${auto} is ${rest} for this session.`, true);
+    }
+    if (word === "" || word === "status") return this.show(call, "");
+    return this.show(call, USAGE);
+  }
+
+  /** `voice.speak`: the model chooses what is read aloud. */
+  async tool(input: PluginHostJson, call: Invocation): Promise<PluginHostJson> {
+    const given = (input as { text?: unknown } | null)?.text;
+    if (typeof given !== "string" || given.trim() === "" || given.length > MAX_SPEAK)
+      throw new Error(`text must be 1 to ${MAX_SPEAK} characters`);
+    const { config } = await this.resolve(call);
+    const done = this.say(config, given);
+    if ("problem" in done)
+      return {
+        type: "speech",
+        summary: "Not spoken",
+        text: done.problem,
+        truncated: false,
+        meta: [],
+      };
+    return {
+      type: "speech",
+      summary: done.status === "queued" ? "Queued to speak" : "Speaking",
+      text: clip(done.text, 2000),
+      truncated: done.truncated,
+      meta: [
+        { key: "engine", value: done.engine.kind },
+        { key: "voice", value: config.voice ?? "default" },
+        { key: "rate", value: `${config.rate} wpm` },
+      ],
+    };
+  }
+
+  /** Approval waiting and run ended: short spoken phrases, if the session has them switched on. */
+  async observe(params: PluginHostObserveParams) {
+    const { event } = params;
+    if (event.context.kind !== "operation") return;
+    const scope = event.context.scope;
+    const call = { occurrenceId: params.occurrenceId, scope };
+    if (event.phase === "approval.waiting") {
+      const key = event.relatedId ?? event.eventId;
+      if (this.announced.has(key)) return;
+      const { config, state } = await this.resolve(call);
+      if (!effective(config, state).approvals) return;
+      this.announced.add(key);
+      if (this.announced.size > 256)
+        this.announced.delete(this.announced.values().next().value as string);
+      this.say(config, config.approvalPhrase);
+    } else if (event.phase === "run.settled") {
+      const { config, state } = await this.resolve(call);
+      if (!effective(config, state).finished) return;
+      if (event.outcome === "completed") this.say(config, config.finishedPhrase);
+      else if (event.outcome === "failed") this.say(config, config.failedPhrase);
+    }
+  }
+
+  /** Panel buttons. */
+  async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
+    const call = { occurrenceId: params.occurrenceId, scope: params.scope };
+    const { config } = await this.resolve(call);
+    const pressed = params.value.kind === "press" ? params.nodeId : "";
+    const notice =
+      pressed === "stop"
+        ? this.speaker.stop()
+          ? "Stopped speaking."
+          : "Nothing was being spoken."
+        : pressed === "test"
+          ? this.speakNow(config, TEST_TEXT)
+          : pressed === "speak-last"
+            ? this.speakLast(call, config)
+            : "Not changed: that action is not supported.";
+    await this.show(call, notice);
+    return { status: notice };
+  }
+
+  private speakLast(call: Invocation, config: Settings): string {
+    const last = this.recorder.lastReply(call.scope.sessionId);
+    return last === undefined ? "No reply seen yet." : this.speakNow(config, last);
+  }
+}

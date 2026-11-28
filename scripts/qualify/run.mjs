@@ -26,6 +26,7 @@ import * as stats from "./stats.mjs";
 import * as streamRules from "./stream-rules.mjs";
 import * as transcriptGroup from "./transcript-group.mjs";
 import * as transcriptOrder from "./transcript-order.mjs";
+import * as voiceScenario from "./voice.mjs";
 import { failures, freeLoopbackProvider, spawnHelper, startRuntime } from "./lib.mjs";
 
 const SCENARIOS = {
@@ -65,6 +66,11 @@ const SCENARIOS = {
   plan: { run: plan.plan, scripts: plan.scripts },
   stats: { run: stats.stats, scripts: stats.scripts },
   "stream-rules": { run: streamRules.streamRules, scripts: streamRules.scripts },
+  voice: {
+    run: voiceScenario.voice,
+    scripts: voiceScenario.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
   "transcript-order": {
     run: transcriptOrder.transcriptOrder,
     scripts: transcriptOrder.scripts,

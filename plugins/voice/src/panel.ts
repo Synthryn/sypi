@@ -1,0 +1,144 @@
+import { randomUUID } from "node:crypto";
+import type { ContributionDelivery, ContributionDescriptor } from "sypi/sdk/contributions";
+import type { PluginHostScope } from "sypi/sdk/host";
+import type { VoiceInfo } from "./engine.ts";
+import type { Host } from "./host.ts";
+
+export const IDLE = "Use /voice to see the speech engine, or /speak to read something aloud.";
+
+export interface Node {
+  readonly kind: "text" | "button" | "group";
+  readonly nodeId: string;
+  readonly text?: string;
+  readonly label?: string;
+  readonly children?: readonly Node[];
+}
+const text = (nodeId: string, value: string): Node => ({ kind: "text", nodeId, text: value });
+const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
+const group = (nodeId: string, label: string, children: readonly Node[]): Node => ({
+  kind: "group",
+  nodeId,
+  label,
+  children,
+});
+const root = (children: readonly Node[]): Node => group("voice", "Reading aloud", children);
+
+export const viewDeclaration: ContributionDescriptor = {
+  kind: "view",
+  contributionId: "voice-view",
+  viewId: "voice",
+  placement: { surface: "session-panel", position: 0 },
+  requiredInteractions: ["group", "text"],
+  fallback: { kind: "text", text: IDLE },
+  root: root([text("status", IDLE)]) as never,
+  actionHandler: { id: "voice-action", inputContract: "json-v1", outputContract: "json-v1" },
+};
+
+/** What the panel shows. */
+export interface View {
+  readonly notice: string;
+  readonly speaking: boolean;
+  readonly queued: number;
+  /** The engine line, or the explanation of why there is none. */
+  readonly engine: string;
+  readonly ready: boolean;
+  readonly auto: string;
+  readonly spoken: string | undefined;
+  readonly error: string | undefined;
+  readonly lastReply: string | undefined;
+  readonly voices: readonly VoiceInfo[];
+  readonly maxVoices: number;
+}
+
+const preview = (value: string, max = 160): string =>
+  value.length > max ? `${value.slice(0, max).trimEnd()}…` : value;
+
+export function nodesOf(view: View): Node[] {
+  const voices = view.voices.slice(0, view.maxVoices);
+  return [
+    ...(view.notice === "" ? [] : [text("notice", view.notice)]),
+    text(
+      "status",
+      view.speaking
+        ? `● Speaking${view.queued > 0 ? `, ${view.queued} waiting` : ""}`
+        : view.ready
+          ? "○ Quiet"
+          : "⚠ No speech engine",
+    ),
+    ...(view.ready
+      ? [
+          button("stop", "Stop speaking"),
+          button("speak-last", "Read last reply"),
+          button("test", "Test the voice"),
+        ]
+      : []),
+    text("engine", view.engine),
+    text("auto", view.auto),
+    ...(view.error === undefined ? [] : [text("error", `⚠ ${view.error}`)]),
+    ...(view.spoken === undefined
+      ? []
+      : [group("spoken", "Last spoken", [text("spoken-text", preview(view.spoken, 600))])]),
+    ...(view.lastReply === undefined
+      ? []
+      : [group("reply", "Last reply seen", [text("reply-text", preview(view.lastReply, 600))])]),
+    ...(voices.length === 0
+      ? []
+      : [
+          group(
+            "voices",
+            `Voices (${view.voices.length})`,
+            voices.map((voice, at) => text(`voice-${at}`, `${voice.name} · ${voice.language}`)),
+          ),
+        ]),
+  ];
+}
+
+/** Publishes the voice panel of an operation; a later publish of the same operation updates it. */
+export class Panel {
+  private readonly revisions = new Map<string, string>();
+  constructor(
+    private readonly host: Host,
+    private readonly view: { registrationId: string; revision: string },
+  ) {}
+
+  async show(occurrenceId: string, scope: PluginHostScope, view: View) {
+    const children = nodesOf(view);
+    const key = JSON.stringify([scope.operationId, scope.runId]);
+    const delivery: ContributionDelivery = {
+      kind: "panel",
+      view: {
+        target: {
+          identity: {
+            runtimeId: scope.runtimeId,
+            historyId: scope.historyId,
+            sessionId: scope.sessionId,
+          },
+          operationId: scope.operationId,
+        },
+        execution: {
+          profileId: scope.profileId,
+          runId: scope.runId,
+          generation: scope.generation,
+          configRevision: scope.configRevision,
+        },
+        scope: {
+          pluginId: this.host.instance.package.id,
+          pluginGeneration: this.host.instance.generation,
+          viewId: "voice",
+          viewRevision: randomUUID(),
+        },
+        requiredInteractions: ["group", "text", ...(view.ready ? ["button" as const] : [])],
+        fallback: { kind: "text", text: view.engine },
+        root: root(children) as never,
+      },
+    };
+    const result = (await this.host.effect(occurrenceId, {
+      kind: "presentation.publish",
+      registrationId: this.view.registrationId,
+      expectedRevision: this.revisions.get(key) ?? this.view.revision,
+      delivery,
+    })) as { revision?: unknown } | null;
+    if (typeof result?.revision !== "string") throw new Error("Invalid presentation response");
+    this.revisions.set(key, result.revision);
+  }
+}

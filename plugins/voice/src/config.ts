@@ -1,0 +1,117 @@
+/** What the user sets under Plugins → Package settings for `voice`; every field is optional. */
+export type EngineKind = "say" | "espeak-ng" | "spd-say";
+export const ENGINE_KINDS: readonly EngineKind[] = ["say", "espeak-ng", "spd-say"];
+export type CodeBlocks = "summarize" | "skip" | "read";
+export type Interrupt = "replace" | "queue";
+
+export interface Settings {
+  /** Which speech program to use; `auto` takes the first one found for this platform. */
+  readonly engine: "auto" | EngineKind;
+  /** Absolute path of the speech program, for one outside the usual folders. Needs `engine` unless its name is known. */
+  readonly command: string | undefined;
+  /** The engine's own voice name (`say -v ?` or `espeak-ng --voices` list them); unset uses its default. */
+  readonly voice: string | undefined;
+  /** Speaking speed in words per minute. */
+  readonly rate: number;
+  /** Ask the model to finish each reply by calling voice.speak with a short spoken version. */
+  readonly autoReplies: boolean;
+  /** The instruction added to model requests while replies are spoken automatically. */
+  readonly replyInstruction: string;
+  /** Say `approvalPhrase` when a tool call is waiting for the user's approval. */
+  readonly autoApprovals: boolean;
+  readonly approvalPhrase: string;
+  /** Say `finishedPhrase` or `failedPhrase` when a run ends. */
+  readonly autoFinished: boolean;
+  readonly finishedPhrase: string;
+  readonly failedPhrase: string;
+  /** Most characters spoken in one go; the rest is cut at a sentence or word. */
+  readonly maxChars: number;
+  /** What a fenced code block becomes: a spoken summary, nothing, or its source read out. */
+  readonly codeBlocks: CodeBlocks;
+  /** Spoken for a code block under `summarize`; `{lines}` and `{language}` are filled in. */
+  readonly codePhrase: string;
+  /** Spoken in place of a bare web address. */
+  readonly linkPhrase: string;
+  /** Most voices listed in the /voice panel; 0 hides the list. */
+  readonly panelVoices: number;
+  /** A new utterance either cuts off the current one or waits for it. */
+  readonly interrupt: Interrupt;
+}
+
+export const DEFAULTS: Settings = {
+  engine: "auto",
+  command: undefined,
+  voice: undefined,
+  rate: 180,
+  autoReplies: false,
+  replyInstruction:
+    "Voice is on: when you have finished your final answer, call the voice.speak tool once with a short, plain spoken version of it (no code, no markdown, a few sentences).",
+  autoApprovals: false,
+  approvalPhrase: "SyPi needs your approval.",
+  autoFinished: false,
+  finishedPhrase: "SyPi is done.",
+  failedPhrase: "SyPi stopped with an error.",
+  maxChars: 2000,
+  codeBlocks: "summarize",
+  codePhrase: "Code block, {lines} lines of {language}.",
+  linkPhrase: "link",
+  panelVoices: 30,
+  interrupt: "replace",
+};
+
+const bad = (what: string): never => {
+  throw new Error(`Invalid voice settings: ${what}`);
+};
+const whole = (value: unknown, name: string, min: number, max: number): number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max
+    ? value
+    : bad(`${name} must be a whole number from ${min} to ${max}`);
+const flag = (value: unknown, name: string): boolean =>
+  typeof value === "boolean" ? value : bad(`${name} must be true or false`);
+const phrase = (value: unknown, name: string, max = 200): string =>
+  typeof value === "string" && value.trim() !== "" && value.length <= max && !value.includes("\0")
+    ? value
+    : bad(`${name} must be a short non-empty text`);
+const oneOf = <T extends string>(value: unknown, name: string, allowed: readonly T[]): T =>
+  allowed.includes(value as T) ? (value as T) : bad(`${name} is ${allowed.join(", ")}`);
+const label = (value: unknown, name: string): string =>
+  typeof value === "string" &&
+  value.length >= 1 &&
+  value.length <= 100 &&
+  !value.includes("\0") &&
+  !value.includes("\n")
+    ? value
+    : bad(`${name} is a name`);
+
+/** `null`/absent means all defaults; anything unknown or out of range is refused, never guessed. */
+export function settings(value: unknown): Settings {
+  if (value === null || value === undefined) return DEFAULTS;
+  if (typeof value !== "object" || Array.isArray(value)) return bad("expected an object");
+  const input = value as Record<string, unknown>;
+  for (const key of Object.keys(input)) if (!(key in DEFAULTS)) bad(`unknown setting "${key}"`);
+  const pick = <K extends keyof Settings>(key: K, read: (v: unknown) => Settings[K]) =>
+    input[key] === undefined ? DEFAULTS[key] : read(input[key]);
+  return {
+    engine: pick("engine", (v) => oneOf(v, "engine", ["auto", ...ENGINE_KINDS] as const)),
+    command: pick("command", (v) =>
+      typeof v === "string" && v.startsWith("/") && v.length <= 1024 && !v.includes("\0")
+        ? v
+        : bad("command must be an absolute path"),
+    ),
+    voice: pick("voice", (v) => label(v, "voice")),
+    rate: pick("rate", (v) => whole(v, "rate", 80, 500)),
+    autoReplies: pick("autoReplies", (v) => flag(v, "autoReplies")),
+    replyInstruction: pick("replyInstruction", (v) => phrase(v, "replyInstruction", 600)),
+    autoApprovals: pick("autoApprovals", (v) => flag(v, "autoApprovals")),
+    approvalPhrase: pick("approvalPhrase", (v) => phrase(v, "approvalPhrase")),
+    autoFinished: pick("autoFinished", (v) => flag(v, "autoFinished")),
+    finishedPhrase: pick("finishedPhrase", (v) => phrase(v, "finishedPhrase")),
+    failedPhrase: pick("failedPhrase", (v) => phrase(v, "failedPhrase")),
+    maxChars: pick("maxChars", (v) => whole(v, "maxChars", 100, 20_000)),
+    codeBlocks: pick("codeBlocks", (v) => oneOf(v, "codeBlocks", ["summarize", "skip", "read"])),
+    codePhrase: pick("codePhrase", (v) => phrase(v, "codePhrase")),
+    linkPhrase: pick("linkPhrase", (v) => phrase(v, "linkPhrase", 40)),
+    panelVoices: pick("panelVoices", (v) => whole(v, "panelVoices", 0, 100)),
+    interrupt: pick("interrupt", (v) => oneOf(v, "interrupt", ["replace", "queue"])),
+  };
+}
