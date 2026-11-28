@@ -97,7 +97,12 @@ it("raising a session lifts its limits only", async () => {
 });
 
 it("limits and the status line are in the display currency", async () => {
-  const box = make({ sessionLimit: 2, currencySymbol: "€", currencyRate: 0.5 });
+  // Settings arrive as host JSON, so a fractional rate is decimal text.
+  const box = make({
+    sessionLimit: 2,
+    currencySymbol: "€",
+    currencyRate: "0.5" as unknown as number,
+  });
   await box.usage({ costUsd: 2 });
   expect(statusText(box)).toBe("● session €1.00/€2.00 (50%)");
   const after = make({

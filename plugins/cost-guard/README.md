@@ -36,6 +36,8 @@ The runtime reports each finished call's token counts (input including cached in
 | `modelsShown`                                                    | Models listed per period in the panel (1-20)                                                 | 8              |
 | `retainDays`                                                     | Days of per-model history kept (31-400)                                                      | 62             |
 
+Host settings travel as JSON without fractions, so any fractional amount is written as decimal text: `currencyRate: "0.92"`, `sessionLimit: "2.50"`, `raiseAmount: "0.5"`, and price fields such as `input: "2.5"`. Whole numbers may stay numbers. At most nine decimals; a fraction written as a number (`0.92`) is refused with an explanatory error.
+
 `segmentFormat` defaults to `{glyph} {scope} {used}/{limit} ({percent}%)`; `segmentFormatNoLimit` (no limit set) to `{scope} {used}`.
 
 ## Limits

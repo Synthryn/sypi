@@ -125,6 +125,17 @@ when the failure happened before any effect (admission refused, execution refuse
 `effects: "none"`), `"unknown"` otherwise. Call `tracker.finish(occurrenceId)` once the
 invocation reply is sent so the set stays bounded.
 
+### Validating outgoing frames
+
+Host JSON carries safe integers only (no fractions: send text or integer units), bounded
+nesting and frames of at most the host's frame limit. `hostSender(write, limits?)` from
+`sypi/sdk/host` returns a `send(frame)` that checks every outgoing request, result, publish
+and state write against those rules and throws at the call site, naming the offending path
+(`$.params.effect.value.rate=0.92 is not a safe integer ...`), instead of the host shutting
+the plugin down on a refused frame. `checkHostFrame(frame, limits?)` is the same check
+returning the encoded line. Settings that mean a fraction (a currency rate, a price) are
+decimal text, e.g. `"0.92"`.
+
 ## Test-only language peers
 
 The Python and stdlib-only Rust peers in `tests/fixtures/protocol-peer/` are

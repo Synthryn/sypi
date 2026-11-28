@@ -141,11 +141,22 @@ const KNOWN = new Set([
 const fail = (why: string) => new Error(`Invalid cost-guard configuration: ${why}`);
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-const rate = (value: unknown, label: string): number => {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1e6)
-    throw fail(`${label} must be a price from 0 to 1000000`);
-  return value;
+/**
+ * Host JSON has no fractions, so a fractional amount is decimal text ("0.92"); whole numbers
+ * may stay numbers. Nine decimals at most, so the value is exact enough for a price.
+ */
+const amount = (value: unknown, label: string, min: number, max: number): number => {
+  const parsed =
+    typeof value === "string" && /^(0|[1-9][0-9]{0,15})(\.[0-9]{1,9})?$/u.test(value)
+      ? Number(value)
+      : typeof value === "number" && Number.isSafeInteger(value)
+        ? value
+        : Number.NaN;
+  if (!(parsed >= min && parsed <= max))
+    throw fail(`${label} must be decimal text such as "0.92" from ${min} to ${max}`);
+  return parsed;
 };
+const rate = (value: unknown, label: string) => amount(value, label, 0, 1e6);
 
 function price(value: unknown): Price {
   if (!isObject(value)) throw fail("each price must be an object");
@@ -173,9 +184,7 @@ export function configuration(value: unknown): Configuration {
   for (const [key, [min, max]] of Object.entries(NUMBERS)) {
     const given = value[key];
     if (given === undefined) continue;
-    if (typeof given !== "number" || !Number.isFinite(given) || given < min || given > max)
-      throw fail(`${key} must be a number from ${min} to ${max}`);
-    out[key] = given;
+    out[key] = amount(given, key, min, max);
   }
   for (const [key, [min, max]] of Object.entries(INTEGERS)) {
     const given = value[key];

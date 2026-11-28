@@ -63,3 +63,5 @@ export type {
 export { isChildWorkEffect } from "../../protocol/src/child-work-contract.ts";
 export type { PluginStateMigrationContext } from "../../protocol/src/schemas/plugin-manifest.ts";
 export { trackEffects } from "./effects.ts";
+export { checkHostFrame, hostSender } from "./send.ts";
+export { hostJsonFault } from "../../protocol/src/plugin-host-contract.ts";

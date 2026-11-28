@@ -1498,25 +1498,38 @@ function validate(value: unknown, context: PluginHostDecodeContext): PluginHostE
   }
   return value as unknown as PluginHostEnvelope;
 }
-/** Host JSON carries safe integers only; names the first other number so a plugin author sees why the frame was refused. */
-function fractionPath(value: unknown, path: string): string | undefined {
+/**
+ * Names the first value host JSON cannot carry (fraction, non-finite or unsafe number, undefined,
+ * function, nesting past `nesting`) with its path, so a plugin author sees why a frame is refused.
+ */
+export function hostJsonFault(
+  value: unknown,
+  path = "$",
+  nesting: number = PLUGIN_HOST_BOOTSTRAP_LIMITS.nesting,
+  depth = 0,
+): string | undefined {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return undefined;
   if (typeof value === "number")
-    return Number.isSafeInteger(value) ? undefined : `${path}=${value}`;
-  if (typeof value !== "object" || value === null) return undefined;
+    return Number.isSafeInteger(value)
+      ? undefined
+      : `${path}=${value} is not a safe integer (host JSON has no fractions; send text or integer units)`;
+  if (typeof value !== "object") return `${path} is ${typeof value}, which host JSON cannot carry`;
+  if (depth >= nesting) return `${path} is nested deeper than ${nesting} levels`;
   for (const [key, item] of Object.entries(value)) {
-    const found = fractionPath(item, Array.isArray(value) ? `${path}[${key}]` : `${path}.${key}`);
+    const found = hostJsonFault(
+      item,
+      Array.isArray(value) ? `${path}[${key}]` : `${path}.${key}`,
+      nesting,
+      depth + 1,
+    );
     if (found) return found;
   }
   return undefined;
 }
 function explainFraction(cause: unknown, parsed: unknown): unknown {
   if (!(cause instanceof TypeError) || cause.message !== "invalid plugin host frame") return cause;
-  const found = fractionPath(parsed, "$");
-  return found
-    ? new TypeError(
-        `invalid plugin host frame: ${found} is not a safe integer (host JSON has no fractions; send text or integer units)`,
-      )
-    : cause;
+  const found = hostJsonFault(parsed);
+  return found ? new TypeError(`invalid plugin host frame: ${found}`) : cause;
 }
 export function decodePluginHostFrame(
   frame: Uint8Array,
