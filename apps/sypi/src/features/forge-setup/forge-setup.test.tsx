@@ -6,7 +6,7 @@ import { composerFeature } from "../composer/index.ts";
 import type { Feature } from "../feature.ts";
 import { paletteFeature, PALETTE_OPEN } from "../palette/index.tsx";
 import { mountFeature } from "../testing.tsx";
-import { FORGE_SETUP_OPEN, forgeSetupFeature } from "./index.tsx";
+import { FORGE_SETUP_API_OPEN, FORGE_SETUP_OPEN, forgeSetupFeature } from "./index.tsx";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -29,6 +29,7 @@ const PLAIN: ExtensionDetails = {
 };
 
 const GIT_HOST: ExtensionDetails = { ...PLAIN, guidedSetup: "git-host" };
+const GIT_API: ExtensionDetails = { ...PLAIN, id: "any-git-api", guidedSetup: "git-host-api" };
 
 async function installed(details: ExtensionDetails | undefined = GIT_HOST) {
   const extensions = inMemoryExtensions({ "/p": details });
@@ -40,6 +41,7 @@ async function installed(details: ExtensionDetails | undefined = GIT_HOST) {
 async function mount(
   settings: Record<string, Record<string, unknown>> = {},
   extensions?: Awaited<ReturnType<typeof installed>>,
+  action: string = FORGE_SETUP_OPEN,
 ) {
   const destinations = inMemoryDestinations();
   const editor = inMemoryProfileEditor({
@@ -55,7 +57,7 @@ async function mount(
     },
   );
   unmount = () => m.view.unmount();
-  await m.actions.run(FORGE_SETUP_OPEN);
+  await m.actions.run(action);
   await m.settle();
   return { ...m, destinations, editor };
 }
@@ -190,5 +192,69 @@ describe("guided Git host setup", () => {
     const rows = m.view.frame().split("\n");
     const server = rows.findIndex((row) => row.includes("Server"));
     expect(rows[server + 1]).toContain("git.example.invalid");
+  });
+
+  describe("API recipe", () => {
+    const mountApi = async (settings: Record<string, Record<string, unknown>> = {}) =>
+      mount(settings, await installed(GIT_API), FORGE_SETUP_API_OPEN);
+
+    it("takes the typed address as the API root and also opens issues and reviews", async () => {
+      const m = await mountApi();
+      await fill(m, ["https://api.example.invalid/", "acme/app", "7", "s3cret"]);
+      await connect(m);
+      const rows = await listed(m);
+      expect(rows.map((row) => row.id)).toEqual([
+        "git-api-comment-7",
+        "git-api-issue-create",
+        "git-api-pr-create",
+        "git-api-read",
+        "git-api-review-7",
+      ]);
+      expect(rows.find((row) => row.id === "git-api-read")).toMatchObject({
+        method: "GET",
+        url: "https://api.example.invalid/",
+        urlPrefix: true,
+        credentialReference: "git-api",
+      });
+      expect(rows.find((row) => row.id === "git-api-review-7")).toMatchObject({
+        method: "POST",
+        url: "https://api.example.invalid/repos/acme/app/pulls/7/reviews",
+      });
+      const saved = m.editor.saved("main")?.packages[0];
+      expect(saved).toMatchObject({ packageId: "any-git-api" });
+      expect(JSON.parse(saved?.value ?? "null")).toMatchObject({
+        baseUrl: "https://api.example.invalid",
+      });
+      expect(await m.destinations.credentialStatus?.("git-api")).toEqual({
+        ok: true,
+        stored: true,
+      });
+    });
+
+    it("configures only a package that declares the API recipe", async () => {
+      const m = await mount({}, await installed(GIT_API), FORGE_SETUP_OPEN);
+      await fill(m, ["https://git.example.invalid"]);
+      await connect(m);
+      expect(m.view.frame()).toContain("Install and turn on a Git host package first");
+      expect(await listed(m)).toEqual([]);
+    });
+
+    it("the title, hint, reference and prefix are settings", async () => {
+      const m = await mountApi({
+        forgeSetup: {
+          apiTitle: "Hook up the API",
+          apiUrlPlaceholder: "Where is the API?",
+          apiCredentialReference: "api-token",
+          apiDestinationPrefix: "hub",
+        },
+      });
+      expect(m.view.frame()).toContain("Hook up the API");
+      expect(m.view.frame()).toContain("Where is the API?");
+      await fill(m, ["https://api.example.invalid", "", "", "tok"]);
+      await connect(m);
+      expect((await listed(m)).map((row) => [row.id, row.credentialReference])).toEqual([
+        ["hub-read", "api-token"],
+      ]);
+    });
   });
 });

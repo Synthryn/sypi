@@ -1,0 +1,134 @@
+import { isPluginHostId } from "sypi/sdk/host";
+
+export interface Destination {
+  readonly destinationId: string;
+  readonly destinationRevision: string;
+}
+export interface WriteDestination extends Destination {
+  /** The exact URL the user's POST destination was provisioned for. */
+  readonly url: string;
+}
+export type Auth = "auto" | "gh" | "token";
+export interface Configuration {
+  /** Which way requests leave: the user's `gh` login, a stored token over destinations, or whichever works. */
+  readonly auth: Auth;
+  /** Host `gh` talks to, e.g. github.com or an Enterprise server's name. */
+  readonly host: string;
+  /** Program that runs as the GitHub CLI. */
+  readonly ghCommand: string;
+  /** API root for the token way, e.g. https://api.github.com (no trailing slash). */
+  readonly baseUrl: string | undefined;
+  /** Default `owner/name` when a call names none and the workspace remote is not on this host. */
+  readonly repository: string | undefined;
+  /** Rows a list returns when the call names no `limit`. */
+  readonly pageSize: number;
+  /** Review comments the /pr panel lists. */
+  readonly panelComments: number;
+  readonly read: Destination | undefined;
+  readonly writes: readonly WriteDestination[];
+}
+
+export const SETUP =
+  "GitHub is not connected. Sign in with the GitHub CLI (`gh auth login`), or run the palette action " +
+  '"Connect a Git API" with the API address (https://api.github.com) and a token.';
+
+const bad = (what: string): never => {
+  throw new Error(`Invalid GitHub configuration: ${what}`);
+};
+const record = (value: unknown, what: string): Record<string, unknown> =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : bad(what);
+const only = (value: Record<string, unknown>, keys: readonly string[], what: string) => {
+  if (Object.keys(value).some((key) => !keys.includes(key))) bad(`unknown field in ${what}`);
+};
+function destination(value: unknown, what: string): Destination {
+  const entry = record(value, what);
+  only(entry, ["destinationId", "destinationRevision", "url"], what);
+  const { destinationId, destinationRevision } = entry;
+  if (!isPluginHostId(destinationId) || !isPluginHostId(destinationRevision))
+    bad(`${what} needs destinationId and destinationRevision`);
+  return { destinationId: String(destinationId), destinationRevision: String(destinationRevision) };
+}
+const range = (value: unknown, what: string, low: number, high: number, fallback: number) => {
+  if (value === undefined) return fallback;
+  if (!Number.isSafeInteger(value) || (value as number) < low || (value as number) > high)
+    bad(`${what} must be a whole number from ${low} to ${high}`);
+  return value as number;
+};
+
+export const REPOSITORY = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/u;
+const HOST = /^[A-Za-z0-9.-]{1,253}(:\d{1,5})?$/u;
+/** `api.github.com` -> `github.com`; an Enterprise `ghe.example/api/v3` -> `ghe.example`. */
+export const hostOf = (baseUrl: string): string => new URL(baseUrl).host.replace(/^api\./u, "");
+
+/** Defaults when the package has no settings: `gh` against github.com. */
+export function configuration(value: unknown): Configuration {
+  const input = value === null || value === undefined ? {} : record(value, "expected an object");
+  only(
+    input,
+    [
+      "auth",
+      "host",
+      "ghCommand",
+      "baseUrl",
+      "repository",
+      "pageSize",
+      "panelComments",
+      "read",
+      "writes",
+    ],
+    "settings",
+  );
+  const auth = input["auth"] ?? "auto";
+  if (auth !== "auto" && auth !== "gh" && auth !== "token") bad("auth must be auto, gh or token");
+  const raw = input["baseUrl"];
+  let baseUrl: string | undefined;
+  if (raw !== undefined) {
+    const text = typeof raw === "string" && raw.length <= 2048 ? raw : bad("baseUrl must be a URL");
+    const url = new URL(text);
+    if (
+      !["http:", "https:"].includes(url.protocol) ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash
+    )
+      bad("baseUrl must be an http(s) URL without credentials, query or fragment");
+    baseUrl = url.href.replace(/\/+$/u, "");
+  }
+  const named = input["host"];
+  if (named !== undefined && (typeof named !== "string" || !HOST.test(named)))
+    bad("host must be a host name such as github.com");
+  const ghCommand = input["ghCommand"] ?? "gh";
+  if (typeof ghCommand !== "string" || !/^\S{1,512}$/u.test(ghCommand))
+    return bad("ghCommand must be a program name or path without spaces");
+  const repository = input["repository"];
+  if (repository !== undefined && (typeof repository !== "string" || !REPOSITORY.test(repository)))
+    bad("repository must look like owner/name");
+  const writes = input["writes"] ?? [];
+  if (!Array.isArray(writes) || writes.length > 64) bad("writes must be a list");
+  if (auth === "token" && (baseUrl === undefined || input["read"] === undefined))
+    bad("auth token needs baseUrl and read");
+  return {
+    auth: auth as Auth,
+    host: (named as string | undefined) ?? (baseUrl === undefined ? "github.com" : hostOf(baseUrl)),
+    ghCommand,
+    baseUrl,
+    repository: repository as string | undefined,
+    pageSize: range(input["pageSize"], "pageSize", 1, 30, 10),
+    panelComments: range(input["panelComments"], "panelComments", 0, 20, 5),
+    read: input["read"] === undefined ? undefined : destination(input["read"], "read"),
+    writes: (writes as unknown[]).map((entry) => {
+      const target = record(entry, "write destination");
+      const written = target["url"];
+      if (
+        baseUrl === undefined ||
+        typeof written !== "string" ||
+        !written.startsWith(`${baseUrl}/`)
+      )
+        bad("write destinations need baseUrl and a url under it");
+      return { ...destination(target, "write destination"), url: String(written) };
+    }),
+  };
+}

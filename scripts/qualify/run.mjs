@@ -15,6 +15,7 @@ import * as evalKernel from "./eval-kernel.mjs";
 import * as failureCards from "./failure-cards.mjs";
 import * as fixtureSurfaces from "./fixture-surfaces.mjs";
 import * as forgejo from "./forgejo.mjs";
+import * as github from "./github.mjs";
 import * as init from "./init.mjs";
 import * as leftovers from "./leftovers.mjs";
 import * as notebook from "./notebook.mjs";
@@ -60,6 +61,7 @@ const SCENARIOS = {
   },
   "fixture-surfaces": { run: fixtureSurfaces.fixtureSurfaces, scripts: fixtureSurfaces.scripts },
   forgejo: { run: forgejo.forgejo, scripts: forgejo.scripts },
+  github: { run: github.github, scripts: github.scripts },
   init: { run: init.initScenario, scripts: init.scripts },
   review: { run: review.review, scripts: review.scripts },
   "security-scan": { run: securityScan.securityScan, scripts: securityScan.scripts },

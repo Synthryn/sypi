@@ -162,7 +162,7 @@ A manifest (`plugin-manifest.json`) is a closed object: an unknown key refuses i
 | `permissionMode`        | no       | `"inherit-profile"`: effects use the profile's own consent instead of a declared ceiling                                         |
 | `impact`                | yes      | Self-reported static prompt, conditional prompt, model calls, context bytes and tokens; review metadata only                     |
 | `hostValues`            | no       | Values the host hands the process at start: `userThemesDirectory`, `sshAgentSocket`, `packageSettings`, `dataDirectory`          |
-| `guidedSetup`           | no       | `"git-host"`: the client's guided Git host setup writes into this package                                                        |
+| `guidedSetup`           | no       | `"git-host"` or `"git-host-api"`: the client's guided setup for that recipe writes into this package                             |
 | `displayName`           | no       | How people read the package (at most 64 characters)                                                                              |
 | `toolTitles`            | no       | Tool contribution id to a human title (at most 64 characters)                                                                    |
 
@@ -208,10 +208,13 @@ inside the package; `packageSettings` is JSON of `<state>/<package id>.json` plu
 package's own files (`SYPI_PLUGIN_DATA_DIR`), created on start and never read or pruned by the host.
 A value grants nothing beyond the environment variable.
 
-A manifest may add `guidedSetup` (currently only `"git-host"`): the client's guided setup for that
-recipe writes its settings into whichever installed, enabled package declares it, so core names no
-package. For `git-host` the package reads settings `{baseUrl, repository?, read, writes}` over
-network destinations.
+A manifest may add `guidedSetup` (`"git-host"` or `"git-host-api"`): the client's guided setup for that
+recipe (palette actions "Connect a Git host" and "Connect a Git API") writes its settings into
+whichever installed, enabled package declares it, so core names no package. Both recipes give the
+package settings `{baseUrl, repository?, read, writes}` over network destinations and store the token
+under a credential reference. For `git-host` the API lives under `<baseUrl>/api/v1/`; for
+`git-host-api` the address the person types is the API root itself (`<baseUrl>/`), and the `POST`
+destinations also cover creating issues and posting pull request reviews.
 
 A manifest may add `displayName` (1 to 64 characters, no leading or trailing space), how people read
 the package: panel headers, the extension manager and tool cards name it instead of its id. It may

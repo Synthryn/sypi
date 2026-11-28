@@ -123,6 +123,8 @@ async function discloseWith(extra: Record<string, unknown>) {
 it("accepts a known guided setup and refuses an unknown one", async () => {
   const known = await discloseWith({ guidedSetup: "git-host" });
   expect(known.status === "disclosed" && known.manifests[0]?.guidedSetup).toBe("git-host");
+  const api = await discloseWith({ guidedSetup: "git-host-api" });
+  expect(api.status === "disclosed" && api.manifests[0]?.guidedSetup).toBe("git-host-api");
   expect(await discloseWith({ guidedSetup: "mail" })).toEqual({
     status: "rejected",
     reason: "invalid-metadata",

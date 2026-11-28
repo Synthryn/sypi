@@ -82,9 +82,12 @@ export type PluginHostValue = (typeof PLUGIN_HOST_VALUES)[number];
 /**
  * Guided setup recipes a package may declare it supports. The client's guided setup for a recipe
  * writes its settings into whichever installed package declares it; no package is named in core.
- * - git-host: settings `{baseUrl, repository?, read, writes}` over network destinations.
+ * - git-host: settings `{baseUrl, repository?, read, writes}` over network destinations; the API
+ *   lives under `<baseUrl>/api/v1/`.
+ * - git-host-api: the same settings, but `baseUrl` is the API root itself (the address the person
+ *   types), and the write destinations also cover creating issues and posting reviews.
  */
-export const PLUGIN_GUIDED_SETUPS = ["git-host"] as const;
+export const PLUGIN_GUIDED_SETUPS = ["git-host", "git-host-api"] as const;
 export type PluginGuidedSetup = (typeof PLUGIN_GUIDED_SETUPS)[number];
 
 export interface PluginManifest {

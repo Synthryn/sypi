@@ -1,0 +1,100 @@
+# GitHub (optional)
+
+`@sypi/github` is separately installed; core neither imports nor bundles it. It connects SyPi to
+GitHub or a GitHub Enterprise server: issues, pull requests (with checks and review comments),
+Actions runs and logs, code search and releases, with a pull request card in the session panel. It
+has no model calls, no static or conditional prompt text.
+
+## What it adds
+
+Read tools (no side effects; results are tables, key/value grids, a diff or command output, which
+the session draws as cards):
+
+| Tool                                          | Returns                                                           |
+| --------------------------------------------- | ----------------------------------------------------------------- |
+| `github.repo.view`                            | description, default branch, visibility, counts                   |
+| `github.pr.list` / `github.pr.view`           | pull requests; one with branches, size, check summary, files      |
+| `github.pr.files` / `github.pr.diff`          | changed files; the start of the unified diff (32 KB)              |
+| `github.pr.checks` / `github.pr.comments`     | check runs and statuses; line-level review comments               |
+| `github.issue.list` / `github.issue.view`     | issues (pull requests excluded, `query` searches); one + comments |
+| `github.run.list` / `github.run.view`         | Actions runs; one run with its jobs and how far steps got         |
+| `github.run.logs`                             | the end of a job log, optionally only lines containing `filter`   |
+| `github.search.code`                          | code search in the repository (or `allRepositories`)              |
+| `github.release.list` / `github.release.view` | releases; one with notes and assets (latest without a `tag`)      |
+
+Tools that take a pull request `number` default to **the open pull request of the branch the checkout
+is on** (read from `.git`, no git process).
+
+Write tools (`github.issue.create`, `github.issue.comment`, `github.pr.comment`, `github.pr.create`,
+`github.pr.review`) never send anything by themselves. They stage the request and show an **Approve**
+card in the session panel with the target and the exact text, then wait (up to the call's deadline)
+for the user. **Post** sends exactly that request and the tool result tells the model `posted` (with
+the HTTP status and the new object's URL); **Discard** and a timeout send nothing (`discarded`,
+`expired`); a refused or unconfirmed request is `failed`. `github.pr.review` takes a verdict
+(`COMMENT`, `APPROVE`, `REQUEST_CHANGES`), a summary and line comments on the new side of the diff.
+
+Slash commands: `/pr [owner/name] [number]` (the card of the current branch's pull request, or the
+named one; the open pull requests when the branch has none) and `/runs [owner/name] [run id]`. The
+card shows the title, a state chip (`● Open`, `◆ Merged`, `✕ Closed`, `◌ Draft`), author,
+`head → base`, size, mergeability, check results (`✓ ✗ … !`), the first review comments and the changed
+files. Plugin views offer text, groups and buttons only, so cards use those with Unicode status icons.
+
+The repository is `repository` (`owner/name`) in a call, else the package setting, else the
+workspace `origin` remote when it is on the configured host.
+
+## Two ways to reach GitHub
+
+1. **The GitHub CLI** (preferred when it is signed in). The package runs `gh api` itself with fixed
+   arguments (never a shell; a POST body goes in on stdin) and uses the login you already have
+   (`gh auth login`), so there is no token to store. Plugin processes get no inherited
+   environment, so `gh` is found on `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/snap/bin`
+   (override with `ghCommand`) and is started with your real `HOME`; a login kept only in a desktop
+   keyring or in `GH_TOKEN` (neither is visible to plugin processes) is not seen. `gh` talks to
+   GitHub directly: those requests do **not** go through SyPi's network destinations. Job logs need
+   this way.
+2. **A stored token** over network destinations. Run the palette action **Connect a Git API** and
+   give the API root (`https://api.github.com`, or `https://ghe.example.com/api/v3`), a repository,
+   the pull request or issue numbers you want to comment on or review, and a token. It creates one
+   consented `GET` destination for the API root and one exact-URL `POST` destination per write
+   endpoint, stores the token under a credential reference (the host adds `Authorization: token …`; the
+   package never sees or sends one), and writes the package settings. Nothing but the host you name is
+   reachable, and each network request is consented per destination.
+
+`auth` chooses: `auto` (default) uses `gh` when it is installed and signed in for the host, otherwise
+the token destinations; `gh` and `token` force one.
+
+## Settings
+
+Package settings (profile editor → **Plugins → Review package settings**; the guided setup writes
+`baseUrl`, `repository`, `read` and `writes` for you). Every key is optional:
+
+| Key             | Default      | Meaning                                                                               |
+| --------------- | ------------ | ------------------------------------------------------------------------------------- |
+| `auth`          | `auto`       | `auto`, `gh` or `token`                                                               |
+| `host`          | `github.com` | host `gh` talks to; derived from `baseUrl` (`api.` dropped) when that is set          |
+| `ghCommand`     | `gh`         | program run as the GitHub CLI (no spaces)                                             |
+| `repository`    | none         | default `owner/name` when a call names none                                           |
+| `pageSize`      | `10`         | rows a list returns without `limit` (1 to 30)                                         |
+| `panelComments` | `5`          | review comments the pull request card lists (0 to 20; 0 skips the request)            |
+| `baseUrl`       | none         | API root for the token way, no trailing slash                                         |
+| `read`          | none         | `{destinationId, destinationRevision}` of the `GET` destination (prefix `<baseUrl>/`) |
+| `writes`        | `[]`         | exact-URL `POST` destinations: `{destinationId, destinationRevision, url}`            |
+
+An unknown key is refused rather than ignored. A write whose URL has no destination is refused before
+any card is shown, naming the exact URL to add (for example `…/repos/acme/app/issues/7/comments`,
+`…/pulls`, `…/issues`, `…/pulls/7/reviews`).
+
+## Limits
+
+- Response bodies: the destination's `maxResponseBytes` (the guided setup sets 32768) or, for `gh`,
+  256 KB (2 MB for logs). A cut list keeps its complete entries and drops the one cut mid-way; the
+  result says `truncated: true`.
+- Job logs are served by a redirect that destinations refuse, so they work only through `gh`.
+- No cookies, no retries; a POST whose delivery is uncertain is reported as such and not repeated.
+- Code search needs a login (GitHub refuses it anonymously). Anonymous reads of public repositories
+  work through a token-less destination, with GitHub's low rate limit.
+
+Build as for the other packages: `pnpm install --force && rm -f pnpm-lock.yaml && pnpm run build && pnpm run pack`
+in this directory. Offline fixtures (hand-written from the documented API shapes) cover every call;
+`scripts/qualify/run.mjs github` drives the whole flow through the real runtime and client against a
+fake server. They do not establish compatibility with every GitHub Enterprise release.

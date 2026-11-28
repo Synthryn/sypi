@@ -3,6 +3,16 @@ import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("forgeSetup", "Destinations", "Git host setup", {
   title: ["Title", "Connect a Git host", "Heading of the guided setup."],
+  apiTitle: [
+    "API title",
+    "Connect a Git API",
+    "Heading of the guided setup for a host addressed by its API root.",
+  ],
+  apiUrlPlaceholder: [
+    "API address hint",
+    "API address, e.g. https://api.github.com",
+    "Hint in the server field of the API setup.",
+  ],
   intro: [
     "Introduction",
     "Creates the network destinations, the package settings and the token in one step. SyPi only talks to the host you name here.",
@@ -84,6 +94,23 @@ export const forgeSetupPrefix = textSetting({
   description: "Prefix of the ids of the destinations the setup creates.",
   ui: { tab: "Destinations", group: "Git host setup", label: "Destination prefix" },
 });
+export const forgeSetupApiReference = textSetting({
+  id: "forgeSetup.apiCredentialReference",
+  default: "git-api",
+  pattern: /^[a-zA-Z0-9._-]{1,128}$/u,
+  expect: "letters, digits, dot, dash and underscore",
+  description:
+    "Credential reference the API setup's destinations name and its token is stored under.",
+  ui: { tab: "Destinations", group: "Git host setup", label: "API credential reference" },
+});
+export const forgeSetupApiPrefix = textSetting({
+  id: "forgeSetup.apiDestinationPrefix",
+  default: "git-api",
+  pattern: /^[a-zA-Z0-9._-]{1,100}$/u,
+  expect: "letters, digits, dot, dash and underscore",
+  description: "Prefix of the ids of the destinations the API setup creates.",
+  ui: { tab: "Destinations", group: "Git host setup", label: "API destination prefix" },
+});
 export const forgeSetupResponseBytes = intSetting({
   id: "forgeSetup.maxResponseBytes",
   default: 32768,
@@ -97,12 +124,16 @@ export const FORGE_SETUP_SETTINGS = [
   ...labels.list,
   forgeSetupReference,
   forgeSetupPrefix,
+  forgeSetupApiReference,
+  forgeSetupApiPrefix,
   forgeSetupResponseBytes,
 ] as const;
 
 export type ForgeSetupConfig = ReturnType<typeof labels.read> & {
   readonly credentialReference: string;
   readonly destinationPrefix: string;
+  readonly apiCredentialReference: string;
+  readonly apiDestinationPrefix: string;
   readonly maxResponseBytes: number;
 };
 
@@ -113,6 +144,8 @@ export function forgeSetupConfig(
     ...labels.read(get),
     credentialReference: get(forgeSetupReference),
     destinationPrefix: get(forgeSetupPrefix),
+    apiCredentialReference: get(forgeSetupApiReference),
+    apiDestinationPrefix: get(forgeSetupApiPrefix),
     maxResponseBytes: get(forgeSetupResponseBytes),
   };
 }

@@ -35,7 +35,9 @@ function Form({ setup }: { readonly setup: ForgeSetup }): ReactElement {
         <Labeled label={labels.urlLabel}>
           <Field
             autoFocus
-            placeholder={labels.urlPlaceholder}
+            placeholder={
+              setup.recipe === "git-host" ? labels.urlPlaceholder : labels.apiUrlPlaceholder
+            }
             value={state.form.url}
             onChange={(url) => setup.patchForm({ url })}
           />
@@ -94,7 +96,7 @@ export function ForgeSetupSheet({ setup }: { readonly setup: ForgeSetup }): Reac
   return (
     <SheetPage
       label="Connect a Git host"
-      title={labels.title}
+      title={setup.recipe === "git-host" ? labels.title : labels.apiTitle}
       closeLabel={labels.closeLabel}
       onClose={setup.close}
     >
