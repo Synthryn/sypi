@@ -1,0 +1,1051 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Linear",
+  "toolTitles": {
+    "linear.team.list": "List teams",
+    "linear.state.list": "List states",
+    "linear.cycle.list": "List cycles",
+    "linear.project.list": "List projects",
+    "linear.issue.list": "List issues",
+    "linear.issue.search": "Search issues",
+    "linear.issue.view": "View issue",
+    "linear.issue.create": "Create issue",
+    "linear.issue.update": "Update issue",
+    "linear.issue.comment": "Comment on issue",
+    "linear.link": "Link issue"
+  },
+  "identity": {
+    "origin": "local:sypi-linear",
+    "id": "linear",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "linear",
+      "name": "linear",
+      "description": "Your open Linear issues by state; /linear link ENG-12 links one to this session, /linear unlink drops it"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "linear.team.list",
+      "description": "List the workspace's teams: key, name, description.",
+      "handler": {
+        "id": "linear.team.list",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "notes"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "linear.state.list",
+      "description": "List a team's workflow states in order (name, type: triage, backlog, unstarted, started, completed, canceled).",
+      "handler": {
+        "id": "linear.state.list",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "notes"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "linear.cycle.list",
+      "description": "List a team's cycles with dates and whether each is active.",
+      "handler": {
+        "id": "linear.cycle.list",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1
+          },
+          "view": {
+            "type": "string",
+            "enum": ["all", "current", "upcoming", "completed"]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "notes"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "linear.project.list",
+      "description": "List projects (of one team when team is given): name, state, target date.",
+      "handler": {
+        "id": "linear.project.list",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "notes"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "linear.issue.list",
+      "description": "List issues. Filters (all optional, applied together on Linear's side): team (key or name; default the configured team, else all), state (name or type), assignee (me, none, name or email), label (name), cycle (name, number or current), project (name), priority.",
+      "handler": {
+        "id": "linear.issue.list",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "assignee": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "cycle": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["none", "urgent", "high", "medium", "low"]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "notes"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "linear.issue.search",
+      "description": "Find issues by words (Linear's full-text search), optionally narrowed by the same filters as linear.issue.list.",
+      "handler": {
+        "id": "linear.issue.search",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "team": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "assignee": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "cycle": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["none", "urgent", "high", "medium", "low"]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "notes"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "linear.issue.view",
+      "description": "Show one issue (by identifier such as ENG-123) with its description, fields and newest comments.",
+      "handler": {
+        "id": "linear.issue.view",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^[A-Za-z0-9_]{1,16}-[1-9][0-9]{0,8}$"
+          }
+        },
+        "required": ["identifier"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "identifier": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "array",
+              "maxItems": 4,
+              "items": {
+                "type": "string",
+                "maxLength": 1000
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": [
+          "type",
+          "identifier",
+          "url",
+          "summary",
+          "text",
+          "meta",
+          "columns",
+          "rows",
+          "truncated",
+          "notes"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "linear.issue.create",
+      "description": "Propose a new issue. The call waits for the user to press Post or Discard on a preview card; nothing is sent otherwise.",
+      "handler": {
+        "id": "linear.issue.create",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 10000
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["none", "urgent", "high", "medium", "low"]
+          },
+          "assignee": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "labels": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 128,
+              "minLength": 1
+            }
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": ["title"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["posted", "discarded", "failed", "expired"]
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": ["status", "action", "target", "preview", "note"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "linear.issue.update",
+      "description": "Propose changes to an issue: title, description, state (by name or type), priority, assignee (me, name, email or none), labels (a full replacement list) or project. The call waits for the user to press Post or Discard; nothing is sent otherwise.",
+      "handler": {
+        "id": "linear.issue.update",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^[A-Za-z0-9_]{1,16}-[1-9][0-9]{0,8}$"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 10000
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["none", "urgent", "high", "medium", "low"]
+          },
+          "assignee": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "labels": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 128,
+              "minLength": 1
+            }
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": ["identifier"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["posted", "discarded", "failed", "expired"]
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": ["status", "action", "target", "preview", "note"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "linear.issue.comment",
+      "description": "Propose a comment on an issue. The call waits for the user to press Post or Discard; nothing is sent otherwise.",
+      "handler": {
+        "id": "linear.issue.comment",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^[A-Za-z0-9_]{1,16}-[1-9][0-9]{0,8}$"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 10000,
+            "minLength": 1
+          }
+        },
+        "required": ["identifier", "body"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["posted", "discarded", "failed", "expired"]
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": ["status", "action", "target", "preview", "note"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "linear.link",
+      "description": "Link an issue to this session (shown in the status line and noted to the model each turn), or unlink it. Nothing is changed in Linear.",
+      "handler": {
+        "id": "linear.link",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^[A-Za-z0-9_]{1,16}-[1-9][0-9]{0,8}$"
+          },
+          "unlink": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["linked", "unlinked", "failed"]
+          },
+          "identifier": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": ["status", "identifier", "summary", "note"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [
+    {
+      "event": "message.before_request",
+      "activation": "enabled"
+    },
+    {
+      "event": "model.before_request",
+      "activation": "enabled"
+    }
+  ],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel", "running-work"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "hostValues": ["dataDirectory"],
+  "requestedCapabilities": ["network.request", "presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [
+      {
+        "trigger": "An issue is linked to the session",
+        "measurement": "One instruction line on each model request: the issue's identifier, state and title (at most 400 characters)"
+      }
+    ],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  },
+  "guidedSetup": "http-api"
+}

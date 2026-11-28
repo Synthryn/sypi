@@ -22,6 +22,7 @@ import * as github from "./github.mjs";
 import * as httpClient from "./http-client.mjs";
 import * as init from "./init.mjs";
 import * as leftovers from "./leftovers.mjs";
+import * as linear from "./linear.mjs";
 import * as notebook from "./notebook.mjs";
 import * as outputStyles from "./output-styles.mjs";
 import * as plan from "./plan.mjs";
@@ -104,6 +105,7 @@ const SCENARIOS = {
   },
   plan: { run: plan.plan, scripts: plan.scripts },
   plane: { run: plane.plane, scripts: plane.scripts },
+  linear: { run: linear.linear, scripts: linear.scripts },
   stats: { run: stats.stats, scripts: stats.scripts },
   "stream-rules": { run: streamRules.streamRules, scripts: streamRules.scripts },
   "task-runner": {
