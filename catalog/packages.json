@@ -641,6 +641,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/b94b287bb9ee3ddebeca5f71f4b0a1132cbc57ec/plugins/api-mock",
       "manifestSha256": "sha256:684526db58166970110d2a609dff40179d0a232137d2d54d5b58157b0c13b213",
       "artifactSha256": "sha256:2909a65ad1f3bfc68cd4e246e5e5561727b417d34aaf03d11c72b1e52877a4fd"
+    },
+    {
+      "id": "secrets-scan",
+      "origin": "local:sypi-secrets-scan",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Scan files and git history for leaked credentials, always masked; allowlist and a settle guard, /secrets",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/aed852b34e452631feec7ab7207012d45d5c96df/plugins/secrets-scan",
+      "manifestSha256": "sha256:282bcf9748148bfb680c41769d0ebc1732ce4e7bb5f3ac8977aedc04e2be3165",
+      "artifactSha256": "sha256:a0889cf506f8095a6c607732804bf7da5687284331e0e802412c7936eb6fb672"
     }
   ]
 }
