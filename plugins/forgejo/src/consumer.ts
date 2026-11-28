@@ -1,289 +1,143 @@
-import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import type { ContributionDelivery, ContributionDescriptor } from "sypi/sdk/contributions";
 import type {
-  PluginHostEffectSpec,
   PluginHostInstance,
   PluginHostJson,
   PluginHostMethodMap,
   PluginHostScope,
 } from "sypi/sdk/host";
-import {
-  Forgejo,
-  ForgejoError,
-  type HttpRequest,
-  type HttpResponse,
-  type Repository,
-} from "./api.ts";
-import { clip, pullList, runList, type Node } from "./cards.ts";
-import {
-  SETUP,
-  configuration,
-  REPOSITORY,
-  type Configuration,
-  type Destination,
-} from "./config.ts";
-import { currentBranch, originRepository } from "./git.ts";
+import { Forgejo, ForgejoError, type Repository } from "./api.ts";
+import { repositoryOf, type Args, type ToolContext } from "./args.ts";
+import { approvalCard, type ListKind, type Waiting } from "./cards.ts";
+import { parseCommand, USAGE } from "./command.ts";
+import { REPOSITORY, SETUP, type Configuration } from "./config.ts";
+import { COMMAND } from "./declarations.ts";
+import { currentBranch, headCommit, originRepository } from "./git.ts";
+import { Host, missingWrite } from "./host.ts";
 import { record } from "./models.ts";
-import { readTool, repositoryOf } from "./tools.ts";
+import { clip, text, type Node } from "./nodes.ts";
+import { IDLE, type Publisher } from "./publish.ts";
+import { draw, listOf, openItem, openList, reload, summarize, type Screen } from "./screens.ts";
+import { chip, type Chip } from "./status.ts";
+import { readTool } from "./tools.ts";
+import { describeWrite, WRITES, type Staged } from "./writes.ts";
 
-export type Request = <M extends keyof PluginHostMethodMap>(
-  method: M,
-  params: PluginHostMethodMap[M]["params"],
-) => Promise<PluginHostMethodMap[M]["result"]>;
-
-const manifest: { tools: readonly ContributionDescriptor[] } = JSON.parse(
-  readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
-);
-const handler = (id: string) => ({ id, inputContract: "json-v1", outputContract: "json-v1" });
-export const actionHandler = handler("forgejo-action");
-const IDLE = "Use /pr [number] or /runs to see Forgejo pull requests and Actions runs.";
-const root = {
-  kind: "group" as const,
-  nodeId: "forgejo",
-  label: "Forgejo",
-  children: [{ kind: "text" as const, nodeId: "status", text: IDLE }],
-};
-
-export const declarations: readonly ContributionDescriptor[] = [
-  ...manifest.tools,
-  {
-    kind: "command",
-    contributionId: "pr",
-    name: "pr",
-    description: "Show a Forgejo pull request card: /pr [number]",
-    handler: handler("pr"),
-    placement: { surface: "command-palette", position: 0 },
-  },
-  {
-    kind: "command",
-    contributionId: "runs",
-    name: "runs",
-    description: "Show recent Forgejo Actions runs: /runs [run id]",
-    handler: handler("runs"),
-    placement: { surface: "command-palette", position: 1 },
-  },
-  {
-    kind: "view",
-    contributionId: "forgejo-view",
-    viewId: "forgejo",
-    placement: { surface: "session-panel", position: 0 },
-    requiredInteractions: ["group", "text"],
-    fallback: { kind: "text", text: IDLE },
-    root,
-    actionHandler,
-  },
-];
 /** Time kept back from a tool call's deadline to answer the model after the wait. */
 const APPROVAL_MARGIN_MS = 3000;
-const WRITES = ["forgejo.pr.comment", "forgejo.issue.comment", "forgejo.pr.create"];
+const NO_CLIENT_BUTTONS =
+  "Your client does not run package buttons for the message: turn on Plugins > Buttons that fill the message.";
 
-interface Pending {
-  readonly action: string;
-  readonly target: string;
-  readonly preview: string;
-  readonly url: string;
-  readonly payload: Record<string, unknown>;
-  readonly config: Configuration;
-  /** Settles the waiting tool call once the user chose. */
-  readonly decide: (outcome: WriteOutcome) => void;
-}
 export interface WriteOutcome {
   readonly status: "posted" | "discarded" | "failed" | "expired";
   readonly message: string;
 }
-interface Context {
-  /** Publishes one at a time: each needs the revision the previous one produced. */
-  queue: Promise<unknown>;
-  viewRevision: string;
-  status: string;
-  cards: Node[];
+interface Pending extends Waiting, Staged {
+  readonly config: Configuration;
+  /** Settles the waiting tool call once the user chose; a write staged by a button has none. */
+  readonly decide: ((outcome: WriteOutcome) => void) | undefined;
+}
+/** What one session's panel holds. */
+interface View {
+  repository: string | undefined;
+  screen: Screen | undefined;
+  notice: string;
   pending: Map<string, Pending>;
 }
-type Json = PluginHostJson;
-type Args = Readonly<Record<string, unknown>>;
+type Params = PluginHostMethodMap["plugin.view.action"]["params"];
 
-export class ForgejoConsumer {
-  private readonly contexts = new Map<string, Context>();
+const toolArguments = (input: PluginHostJson): Args => {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new ForgejoError("Invalid input");
+  return input as Args;
+};
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** A choice made in a segmented control, or the press of the button standing in for it. */
+function chosen(nodeId: string, value: Params["value"]) {
+  if (value.kind === "choice") return { group: nodeId, option: value.optionId };
+  const pressed = /^pick:([a-z]+):(.+)$/u.exec(nodeId);
+  return pressed?.[1] && pressed[2] ? { group: pressed[1], option: pressed[2] } : undefined;
+}
+
+export class Consumer {
+  private readonly views = new Map<string, View>();
   private serial = 0;
   constructor(
-    readonly instance: PluginHostInstance,
-    private readonly request: Request,
-    private readonly view: { registrationId: string; revision: string },
+    private readonly host: Host,
+    private readonly publisher: Publisher,
     private readonly environment: { workspace: string },
   ) {}
 
-  private key(scope: PluginHostScope) {
-    return JSON.stringify([scope.operationId, scope.runId]);
+  private get instance(): PluginHostInstance {
+    return this.host.instance;
   }
-  private context(scope: PluginHostScope): Context {
-    const key = this.key(scope);
-    let context = this.contexts.get(key);
-    if (!context) {
-      context = {
-        queue: Promise.resolve(),
-        viewRevision: this.view.revision,
-        status: "",
-        cards: [],
-        pending: new Map(),
-      };
-      this.contexts.set(key, context);
+  private view(scope: PluginHostScope): View {
+    let view = this.views.get(scope.sessionId);
+    if (!view) {
+      view = { repository: undefined, screen: undefined, notice: "", pending: new Map() };
+      this.views.set(scope.sessionId, view);
     }
-    return context;
+    return view;
   }
-
-  private async configure(occurrenceId: string, scope: PluginHostScope): Promise<Configuration> {
-    const captured = await this.request("host.configuration.read", {
-      instanceId: this.instance.instanceId,
-      occurrenceId,
-    });
-    if (captured.configRevision !== scope.configRevision)
-      throw new ForgejoError("Admitted configuration revision mismatch");
-    const config = configuration(captured.configuration);
-    if (!config) throw new ForgejoError(SETUP);
-    return config;
-  }
-
-  private async send(
-    occurrenceId: string,
-    destination: Destination,
-    request: HttpRequest,
-  ): Promise<HttpResponse> {
-    const effect: PluginHostEffectSpec = {
-      kind: "network.request",
-      destinationId: destination.destinationId,
-      destinationRevision: destination.destinationRevision,
-      method: request.method,
-      url: request.url,
-      headers: request.headers,
-      body: request.body,
-    };
-    const admitted = await this.request("host.effect.admit", {
-      instanceId: this.instance.instanceId,
-      occurrenceId,
-      remainingMs: 10000,
-      effect,
-    });
-    const result = await this.request("host.effect.execute", {
-      instanceId: this.instance.instanceId,
-      occurrenceId,
-      actionId: admitted.actionId,
-      actionRevision: admitted.actionRevision,
-      remainingMs: admitted.remainingMs,
-    });
-    if (result.status !== "completed")
-      throw new ForgejoError(
-        `Network ${result.status}${result.status === "failed" && request.method === "POST" ? "; the request may have been delivered, check Forgejo before retrying" : ""}`,
-        request.method === "POST" && (result.status === "failed" || result.status === "unknown")
-          ? "unknown"
-          : "none",
-      );
-    const value = record(result.value);
-    const status = value["statusCode"];
-    if (typeof status !== "number")
-      throw new ForgejoError(
-        "Invalid network response",
-        request.method === "POST" ? "unknown" : "none",
-      );
+  private context(occurrenceId: string, config: Configuration): ToolContext {
+    const { workspace } = this.environment;
     return {
-      status,
-      body: typeof value["body"] === "string" ? value["body"] : "",
-      truncated: value["truncated"] === true,
-      ...(typeof value["bodyWithheld"] === "string" ? { withheld: value["bodyWithheld"] } : {}),
+      api: new Forgejo(config.baseUrl, this.host.transport(occurrenceId, config)),
+      config,
+      fallback: config.repository ?? originRepository(workspace, config.baseUrl),
+      branch: currentBranch(workspace),
+      head: headCommit(workspace),
     };
   }
 
-  private api(occurrenceId: string, config: Configuration): Forgejo {
-    return new Forgejo(config.baseUrl, (request) => {
-      const destination =
-        request.method === "GET"
-          ? config.read
-          : config.writes.find((entry) => new URL(entry.url).href === request.url);
-      if (!destination)
-        throw new ForgejoError(
-          `No POST destination is configured for ${request.url}. Create a POST destination for exactly this URL and list it under "writes" in the package settings.`,
+  /** Draws the notice, every waiting approval and the current screen into the session panel. */
+  private async show(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    view: View,
+    config: Configuration | null,
+  ) {
+    let children: Node[] = [text("notice", view.notice || SETUP)];
+    if (config) {
+      const look = { config, drawn: this.publisher.drawn };
+      children = [
+        ...(view.notice === "" ? [] : [text("notice", clip(view.notice, 600))]),
+        ...(view.repository === undefined ? [] : [text("repo", view.repository)]),
+        ...[...view.pending.values()].map((entry) => approvalCard(entry, look)),
+        ...(view.screen ? draw(view.screen, look) : [text("idle", IDLE)]),
+      ];
+    }
+    const fallback = view.notice || (view.screen ? summarize(view.screen, view.repository) : IDLE);
+    await this.publisher.panel(occurrenceId, scope, children, fallback);
+  }
+
+  /** Reads the checks of HEAD and shows them as the status line segment; nothing to show hides it. */
+  async refreshStatus(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    config: Configuration | null,
+  ): Promise<string> {
+    let shown: Chip = { text: "", tone: "neutral" };
+    if (config && config.status !== "off") {
+      const { api, head, fallback } = this.context(occurrenceId, config);
+      if (head && fallback && REPOSITORY.test(fallback))
+        shown = chip(
+          config,
+          await api.checks(fallback as Repository, head).catch((error) => {
+            process.stderr.write(`forgejo status: ${clip(messageOf(error), 300)}\n`);
+            return null;
+          }),
         );
-      return this.send(occurrenceId, destination, request);
-    });
+    }
+    await this.publisher.status(occurrenceId, scope, shown.text, shown.tone);
+    return shown.text;
   }
 
-  private publish(occurrenceId: string, scope: PluginHostScope, context: Context): Promise<void> {
-    const run = context.queue.then(() => this.publishNow(occurrenceId, scope, context));
-    context.queue = run.catch(() => undefined);
-    return run;
-  }
-  private async publishNow(occurrenceId: string, scope: PluginHostScope, context: Context) {
-    const pending = [...context.pending.entries()];
-    const children: Node[] = [
-      ...(context.status === ""
-        ? []
-        : [{ kind: "text" as const, nodeId: "status", text: context.status }]),
-      ...context.cards,
-      ...pending.map(
-        ([id, entry]): Node => ({
-          kind: "group",
-          nodeId: `write-${id}`,
-          label: `Approve: ${clip(entry.action, 200)}`,
-          children: [
-            { kind: "text", nodeId: `write-${id}-target`, text: entry.target },
-            { kind: "text", nodeId: `write-${id}-preview`, text: entry.preview },
-            { kind: "button", nodeId: `approve-${id}`, label: "Post" },
-            { kind: "button", nodeId: `discard-${id}`, label: "Discard" },
-          ],
-        }),
-      ),
-    ];
-    const delivery: ContributionDelivery = {
-      kind: "panel",
-      view: {
-        target: {
-          identity: {
-            runtimeId: scope.runtimeId,
-            historyId: scope.historyId,
-            sessionId: scope.sessionId,
-          },
-          operationId: scope.operationId,
-        },
-        execution: {
-          profileId: scope.profileId,
-          runId: scope.runId,
-          generation: scope.generation,
-          configRevision: scope.configRevision,
-        },
-        scope: {
-          pluginId: this.instance.package.id,
-          pluginGeneration: this.instance.generation,
-          viewId: "forgejo",
-          viewRevision: randomUUID(),
-        },
-        requiredInteractions: pending.length > 0 ? ["group", "text", "button"] : ["group", "text"],
-        fallback: { kind: "text", text: context.status || IDLE },
-        root: { ...root, children },
-      },
-    };
-    const admitted = await this.request("host.effect.admit", {
-      instanceId: this.instance.instanceId,
-      occurrenceId,
-      remainingMs: 5000,
-      effect: {
-        kind: "presentation.publish",
-        registrationId: this.view.registrationId,
-        expectedRevision: context.viewRevision,
-        delivery,
-      },
-    });
-    const result = await this.request("host.effect.execute", {
-      instanceId: this.instance.instanceId,
-      occurrenceId,
-      actionId: admitted.actionId,
-      actionRevision: admitted.actionRevision,
-      remainingMs: admitted.remainingMs,
-    });
-    if (result.status !== "completed")
-      throw new ForgejoError(`presentation.publish: ${result.status}`);
-    const revision = record(result.value)["revision"];
-    if (typeof revision !== "string") throw new Error("Invalid presentation response");
-    context.viewRevision = revision;
+  /** `run.settled`: the agent may have pushed, so the status segment reads HEAD again. */
+  async observe(params: PluginHostMethodMap["plugin.observe"]["params"]) {
+    const { event } = params;
+    if (event.phase !== "run.settled" || event.context.kind !== "operation") return;
+    const scope = event.context.scope;
+    const config = await this.host.settings(params.occurrenceId, scope);
+    if (config?.statusOnSettle) await this.refreshStatus(params.occurrenceId, scope, config);
   }
 
   /** Runs a tool or a slash command; the host has already admitted this occurrence. */
@@ -293,72 +147,74 @@ export class ForgejoConsumer {
     handlerId: string,
     input: PluginHostJson,
     remainingMs = 60000,
-  ): Promise<Json> {
+  ): Promise<PluginHostJson> {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
-    if (handlerId === "pr" || handlerId === "runs")
-      return this.command(occurrenceId, scope, handlerId, input);
+    if (handlerId === COMMAND)
+      return this.command(occurrenceId, scope, record(record(input)["arguments"])["text"]);
     const args = toolArguments(input);
-    const config = await this.configure(occurrenceId, scope);
-    const api = this.api(occurrenceId, config);
-    const fallback =
-      config.repository ?? originRepository(this.environment.workspace, config.baseUrl);
+    const config = await this.host.required(occurrenceId, scope);
+    const ctx = this.context(occurrenceId, config);
     if (WRITES.includes(handlerId))
-      return this.stage(occurrenceId, scope, handlerId, args, api, config, fallback, remainingMs);
-    const result = await readTool(handlerId, args, api, fallback);
-    if (result.card) {
-      const context = this.context(scope);
-      context.cards = [result.card];
+      return this.stage(occurrenceId, scope, handlerId, args, ctx, remainingMs);
+    const result = await readTool(handlerId, args, ctx);
+    if (result.screen) {
+      const view = this.view(scope);
+      view.screen = result.screen;
+      view.repository = repositoryOf(args, ctx.fallback);
+      view.notice = "";
       // The panel card is a convenience; the tool result is what the model needs.
-      await this.publish(occurrenceId, scope, context).catch(() => undefined);
+      await this.show(occurrenceId, scope, view, config).catch(() => undefined);
     }
-    return result.output as Json;
+    return result.output as PluginHostJson;
   }
 
-  private async command(
-    occurrenceId: string,
-    scope: PluginHostScope,
-    name: "pr" | "runs",
-    input: PluginHostJson,
-  ): Promise<Json> {
-    const text = record(record(input)["arguments"])["text"];
-    if (text !== undefined && text !== null && (typeof text !== "string" || text.length > 256))
-      throw new Error(
-        `Use /${name === "pr" ? "pr [owner/name] [number]" : "runs [owner/name] [run id]"}`,
-      );
-    const context = this.context(scope);
-    context.cards = [];
-    try {
-      const config = await this.configure(occurrenceId, scope);
-      const api = this.api(occurrenceId, config);
-      const fallback =
-        config.repository ?? originRepository(this.environment.workspace, config.baseUrl);
-      const words = (typeof text === "string" ? text : "").split(/\s+/u).filter((word) => word);
-      const named = words.find((word) => REPOSITORY.test(word));
-      const id = words.map((word) => /^#?(\d+)$/u.exec(word)?.[1]).find((word) => word);
-      const repository = repositoryOf(named ? { repository: named } : {}, fallback);
-      const found = id ? { [name === "pr" ? "number" : "runId"]: Number(id) } : undefined;
-      const result = found
-        ? await readTool(
-            name === "pr" ? "forgejo.pr.view" : "forgejo.run.view",
-            { repository, ...found },
-            api,
-            fallback,
-          )
-        : undefined;
-      if (result?.card) context.cards = [result.card];
-      else if (name === "pr") {
-        const list = await api.pulls(repository, "open", { limit: 5, page: 1 });
-        context.cards = [pullList(list.items, list.truncated)];
-      } else {
-        const list = await api.runs(repository, undefined, { limit: 8, page: 1 });
-        context.cards = [runList(list.items, list.truncated)];
+  /** `/forge ...`: shows a list or an item in the panel and reads the status of HEAD. */
+  private async command(occurrenceId: string, scope: PluginHostScope, argument: unknown) {
+    if (
+      argument !== undefined &&
+      argument !== null &&
+      (typeof argument !== "string" || argument.length > 512)
+    )
+      throw new ForgejoError(USAGE);
+    const view = this.view(scope);
+    view.notice = "";
+    const config = await this.host.settings(occurrenceId, scope);
+    if (!config) view.notice = SETUP;
+    else {
+      try {
+        const ask = parseCommand(typeof argument === "string" ? argument : "", config);
+        if (!ask) throw new ForgejoError(USAGE);
+        const ctx = this.context(occurrenceId, config);
+        const repository = repositoryOf(
+          { repository: ask.repository ?? view.repository ?? ctx.fallback },
+          undefined,
+        );
+        const { show } = ask;
+        if (show.kind === "status") {
+          const status = await this.refreshStatus(occurrenceId, scope, config);
+          view.notice = status === "" ? "No checks are reported for HEAD." : status;
+        } else {
+          view.screen =
+            show.kind === "item"
+              ? await openItem(show.item, show.id, ctx, repository)
+              : await openList(show.tab, show.state, 1, ctx, repository);
+          view.repository = repository;
+          await this.refreshStatus(occurrenceId, scope, config);
+        }
+      } catch (error) {
+        view.notice = messageOf(error);
       }
-      context.status = repository;
-    } catch (error) {
-      context.status = error instanceof Error ? error.message : String(error);
     }
-    await this.publish(occurrenceId, scope, context);
-    return { status: context.status };
+    await this.show(occurrenceId, scope, view, config);
+    return { status: view.notice || view.repository || "" };
+  }
+
+  /** The staged request, once a POST destination covers it (the panel never shows what cannot be sent). */
+  private async describe(tool: string, args: Args, repository: Repository, ctx: ToolContext) {
+    const staged = await describeWrite(tool, args, repository, ctx);
+    if (!Host.writeDestination(ctx.config, staged.url))
+      throw new ForgejoError(missingWrite(staged.url));
+    return staged;
   }
 
   /** Writes only ever leave this process from `action`, after the user pressed Post. */
@@ -367,42 +223,31 @@ export class ForgejoConsumer {
     scope: PluginHostScope,
     tool: string,
     args: Args,
-    api: Forgejo,
-    config: Configuration,
-    fallback: string | undefined,
+    ctx: ToolContext,
     remainingMs: number,
-  ): Promise<Json> {
-    const repository = repositoryOf(args, fallback);
-    const staged = await this.describeWrite(tool, args, repository, api);
-    const url = new URL(staged.url).href;
-    if (!config.writes.some((entry) => new URL(entry.url).href === url))
-      throw new ForgejoError(
-        `No POST destination is configured for ${url}. Create a POST destination for exactly this URL and list it under "writes" in the package settings.`,
-      );
-    const context = this.context(scope);
+  ): Promise<PluginHostJson> {
+    const repository = repositoryOf(args, ctx.fallback);
+    const staged = await this.describe(tool, args, repository, ctx);
+    const view = this.view(scope);
     const id = `w${++this.serial}`;
     // The tool call waits for the user: the run is still active, so the host can consent to the
     // POST that Post triggers. Nothing is sent unless the user presses Post before the deadline.
-    const decided = new Promise<WriteOutcome>((resolve) => {
-      context.pending.set(id, { ...staged, url, config, decide: resolve });
-    });
-    await this.publish(occurrenceId, scope, context);
-    let timer: NodeJS.Timeout | undefined;
-    const expired = new Promise<WriteOutcome>((resolve) => {
-      timer = setTimeout(
-        () =>
-          resolve({
-            status: "expired",
-            message: "The user did not answer in time; nothing was sent.",
-          }),
-        Math.max(0, remainingMs - APPROVAL_MARGIN_MS),
-      );
-    });
-    const outcome = await Promise.race([decided, expired]);
+    const decided = Promise.withResolvers<WriteOutcome>();
+    view.pending.set(id, { ...staged, id, config: ctx.config, decide: decided.resolve });
+    await this.show(occurrenceId, scope, view, ctx.config);
+    const timer = setTimeout(
+      () =>
+        decided.resolve({
+          status: "expired",
+          message: "The user did not answer in time; nothing was sent.",
+        }),
+      Math.max(0, remainingMs - APPROVAL_MARGIN_MS),
+    );
+    const outcome = await decided.promise;
     clearTimeout(timer);
-    if (outcome.status === "expired" && context.pending.delete(id)) {
-      context.status = `Expired: ${staged.action}. Nothing was sent.`;
-      await this.publish(occurrenceId, scope, context).catch(() => undefined);
+    if (outcome.status === "expired" && view.pending.delete(id)) {
+      view.notice = `Expired: ${staged.action}. Nothing was sent.`;
+      await this.show(occurrenceId, scope, view, ctx.config).catch(() => undefined);
     }
     return {
       status: outcome.status,
@@ -414,77 +259,36 @@ export class ForgejoConsumer {
     };
   }
 
-  private async describeWrite(
-    tool: string,
-    args: Args,
-    repository: Repository,
-    api: Forgejo,
-  ): Promise<Omit<Pending, "config" | "decide">> {
-    if (tool === "forgejo.pr.create") {
-      const head =
-        typeof args["head"] === "string" ? args["head"] : currentBranch(this.environment.workspace);
-      if (!head)
-        throw new ForgejoError("No head branch: the workspace is not on a branch; pass head.");
-      const base =
-        typeof args["base"] === "string"
-          ? args["base"]
-          : (await api.repository(repository)).repo.defaultBranch;
-      if (!base) throw new ForgejoError("The default branch is unknown; pass base.");
-      if (typeof args["title"] !== "string" || args["title"] === "")
-        throw new ForgejoError("title is required");
-      const body = typeof args["body"] === "string" ? args["body"] : "";
-      return {
-        action: "Create pull request",
-        target: `${repository}: ${head} → ${base}`,
-        preview: `${args["title"]}${body ? `\n\n${body}` : ""}`,
-        url: api.apiUrl(repository, "/pulls"),
-        payload: { title: args["title"], head, base, body },
-      };
-    }
-    const number = args["number"];
-    if (!Number.isSafeInteger(number) || (number as number) < 1)
-      throw new ForgejoError("number must be a positive integer");
-    if (typeof args["body"] !== "string" || args["body"] === "")
-      throw new ForgejoError("body is required");
-    const kind = tool === "forgejo.pr.comment" ? "pull request" : "issue";
-    return {
-      action: `Comment on ${kind} #${number as number}`,
-      target: `${repository}#${number as number}`,
-      preview: args["body"],
-      // Forgejo posts pull request comments through the issue endpoint.
-      url: api.apiUrl(repository, `/issues/${number as number}/comments`),
-      payload: { body: args["body"] },
-    };
-  }
-
-  /** The approval: Post sends exactly the previewed request; Discard drops it. */
-  async action(params: PluginHostMethodMap["plugin.view.action"]["params"]): Promise<Json> {
-    const occurrenceId = params.occurrenceId;
-    if (!occurrenceId) throw new Error("Missing admitted occurrence");
-    const context = this.contexts.get(this.key(params.scope));
-    if (!context || params.scope.profileId !== this.instance.profileId)
-      throw new Error("Nothing to approve");
-    if (params.value.kind !== "press") throw new Error("Unsupported Forgejo action");
-    const match = /^(approve|discard)-(w\d+)$/u.exec(params.nodeId);
-    const pending = match?.[2] ? context.pending.get(match[2]) : undefined;
-    if (!match?.[2] || !pending) throw new Error("Unsupported Forgejo action");
-    context.pending.delete(match[2]);
+  /** The approval: Post sends exactly the previewed request; Discard drops it. Returns what settles a waiting tool call. */
+  private async decide(
+    occurrenceId: string,
+    view: View,
+    verb: string,
+    id: string,
+  ): Promise<() => void> {
+    const pending = view.pending.get(id);
+    if (!pending) throw new ForgejoError("That approval is no longer waiting.");
+    view.pending.delete(id);
     let outcome: WriteOutcome;
-    if (match[1] === "discard")
+    if (verb === "discard")
       outcome = { status: "discarded", message: "The user discarded it; nothing was sent." };
     else {
       try {
-        const api = this.api(occurrenceId, pending.config);
-        const done = await api.post(pending.url, pending.payload);
+        const ctx = this.context(occurrenceId, pending.config);
+        const done = await ctx.api.post(pending.url, pending.payload);
         outcome = {
           status: "posted",
           message: `HTTP ${done.status}${done.url ? ` ${done.url}` : ""}`,
         };
+        const target = pending.next.id || done.number;
+        const repository = repositoryOf({}, view.repository ?? ctx.fallback);
+        // The card is a convenience: a failed reload does not undo a delivered write.
+        if (target > 0)
+          view.screen = await openItem(pending.next.kind, target, ctx, repository).catch(
+            () => view.screen,
+          );
       } catch (error) {
-        outcome = {
-          status: "failed",
-          message: `Not confirmed: ${error instanceof Error ? error.message : String(error)}`,
-        };
+        outcome = { status: "failed", message: `Not confirmed: ${messageOf(error)}` };
       }
     }
     const label = {
@@ -492,19 +296,88 @@ export class ForgejoConsumer {
       discarded: "Discarded",
       failed: "Not confirmed",
       expired: "Expired",
-    }[outcome.status];
-    context.status = `${label}: ${pending.action} (${outcome.message})`;
-    try {
-      await this.publish(occurrenceId, params.scope, context);
-    } finally {
-      pending.decide(outcome);
-    }
-    return { status: context.status };
+    };
+    view.notice = `${label[outcome.status]}: ${pending.action} (${outcome.message})`;
+    return () => pending.decide?.(outcome);
   }
-}
 
-function toolArguments(input: PluginHostJson): Args {
-  if (!input || typeof input !== "object" || Array.isArray(input))
-    throw new ForgejoError("Invalid input");
-  return input as Args;
+  /** A press or a choice that moves within the panel: the screen to show next, or undefined when it is not one. */
+  private async navigate(
+    nodeId: string,
+    value: Params["value"],
+    view: View,
+    ctx: ToolContext,
+    repository: Repository,
+  ): Promise<Screen | undefined> {
+    const at = view.screen;
+    const choice = chosen(nodeId, value);
+    if (choice?.group === "tab")
+      return openList(choice.option as ListKind, "open", 1, ctx, repository);
+    if (choice?.group === "state") {
+      const kind = at ? listOf(at) : "pulls";
+      return openList(kind === "runs" ? "pulls" : kind, choice.option, 1, ctx, repository);
+    }
+    if (value.kind !== "press") return undefined;
+    if (nodeId === "refresh" && at) return reload(at, ctx, repository);
+    if (nodeId === "back" && at) return openList(listOf(at), "open", 1, ctx, repository);
+    if ((nodeId === "next" || nodeId === "prev") && at && "page" in at)
+      return openList(
+        at.kind,
+        at.state,
+        Math.max(1, at.page + (nodeId === "next" ? 1 : -1)),
+        ctx,
+        repository,
+      );
+    const open = /^open:(pull|issue|run):(\d+)$/u.exec(nodeId);
+    if (open?.[1] && open[2])
+      return openItem(open[1] as "pull" | "issue" | "run", Number(open[2]), ctx, repository);
+    const log = /^log:(\d+)$/u.exec(nodeId);
+    if (log?.[1] && at?.kind === "run")
+      return openItem("run", at.data.run.id, ctx, repository, Number(log[1]));
+    return undefined;
+  }
+
+  /** A press, a choice or an approval in the panel. */
+  async action(params: Params): Promise<PluginHostJson> {
+    const { occurrenceId, scope, nodeId, value } = params;
+    if (!occurrenceId) throw new Error("Missing admitted occurrence");
+    if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
+    const view = this.view(scope);
+    const config = await this.host.required(occurrenceId, scope);
+    const ctx = this.context(occurrenceId, config);
+    view.notice = "";
+    let settle: (() => void) | undefined;
+    try {
+      const repository = repositoryOf({}, view.repository ?? ctx.fallback);
+      const approval = /^(approve|discard)-(w\d+)$/u.exec(nodeId);
+      const staged = /^(merge|rerun):(\d+)$/u.exec(nodeId);
+      const moved = await this.navigate(nodeId, value, view, ctx, repository);
+      if (moved) {
+        view.screen = moved;
+        view.repository = repository;
+      } else if (approval?.[1] && approval[2] && value.kind === "press")
+        settle = await this.decide(occurrenceId, view, approval[1], approval[2]);
+      else if (staged?.[1] && staged[2] && value.kind === "press") {
+        const merge = staged[1] === "merge";
+        const entry = await this.describe(
+          merge ? "forgejo.pr.merge" : "forgejo.run.rerun",
+          merge ? { number: Number(staged[2]) } : { runId: Number(staged[2]) },
+          repository,
+          ctx,
+        );
+        const id = `w${++this.serial}`;
+        view.pending.set(id, { ...entry, id, config, decide: undefined });
+        view.notice = `Review ${entry.action} and press ${config.labels.post}.`;
+      } else if (nodeId.startsWith("client:")) view.notice = NO_CLIENT_BUTTONS;
+      else view.notice = "That action is no longer available.";
+    } catch (error) {
+      view.notice = messageOf(error);
+    }
+    try {
+      await this.show(occurrenceId, scope, view, config);
+    } finally {
+      settle?.();
+    }
+    return { status: view.notice.slice(0, 256) };
+  }
 }

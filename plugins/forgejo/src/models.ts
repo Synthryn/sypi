@@ -27,6 +27,7 @@ export interface Pull {
   url: string;
   comments: number | null;
   labels: string[];
+  updatedAt: string;
 }
 export interface PullDetail extends Pull {
   body: string;
@@ -55,12 +56,30 @@ export interface Issue {
   url: string;
   comments: number | null;
   labels: string[];
+  updatedAt: string;
 }
 export type Comment = {
   author: string;
   body: string;
   createdAt: string;
 };
+export type Review = {
+  id: number;
+  author: string;
+  state: string;
+  body: string;
+  comments: number;
+  submittedAt: string;
+};
+export type ReviewComment = {
+  id: number;
+  author: string;
+  path: string;
+  line: number | null;
+  body: string;
+  createdAt: string;
+};
+export type Label = { id: number; name: string };
 export type Run = {
   id: number;
   number: number | null;
@@ -106,6 +125,7 @@ export function pull(value: unknown): Pull {
     url: text(raw["html_url"]),
     comments: int(raw["comments"]),
     labels: names(raw["labels"]),
+    updatedAt: text(raw["updated_at"]),
   };
 }
 export function pullDetail(value: unknown): PullDetail {
@@ -154,7 +174,34 @@ export function issue(value: unknown): Issue {
     url: text(raw["html_url"]),
     comments: int(raw["comments"]),
     labels: names(raw["labels"]),
+    updatedAt: text(raw["updated_at"]),
   };
+}
+export function review(value: unknown): Review {
+  const raw = record(value);
+  return {
+    id: int(raw["id"]) ?? 0,
+    author: person(raw["user"]),
+    state: text(raw["state"]),
+    body: text(raw["body"]),
+    comments: int(raw["comments_count"]) ?? 0,
+    submittedAt: text(raw["submitted_at"]),
+  };
+}
+export function reviewComment(value: unknown): ReviewComment {
+  const raw = record(value);
+  return {
+    id: int(raw["id"]) ?? 0,
+    author: person(raw["user"]),
+    path: text(raw["path"]),
+    line: int(raw["position"]) ?? int(raw["line"]),
+    body: text(raw["body"]),
+    createdAt: text(raw["created_at"]),
+  };
+}
+export function label(value: unknown): Label {
+  const raw = record(value);
+  return { id: int(raw["id"]) ?? 0, name: text(raw["name"]) };
 }
 export function comment(value: unknown): Comment {
   const raw = record(value);

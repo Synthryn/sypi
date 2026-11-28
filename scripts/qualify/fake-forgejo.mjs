@@ -29,6 +29,9 @@ http
       if (req.method === "POST") {
         if (p.endsWith("/comments"))
           return send(res, 201, { ...f.commentObject(77, "me", JSON.parse(body).body) });
+        if (p.endsWith("/merge")) return send(res, 200, "", "text/plain");
+        if (p.endsWith("/rerun")) return send(res, 201, "", "text/plain");
+        if (p === "/issues") return send(res, 201, f.issueObject(12));
         return send(res, 201, f.pullRequest(9, { title: JSON.parse(body).title }));
       }
       if (p === "") return send(res, 200, f.repository());
@@ -37,17 +40,28 @@ http
           res,
           200,
           [
-            f.pullRequest(7),
+            f.pullRequest(7, { head: "feature/x" }),
             f.pullRequest(8, { title: "Draft: rework cache", draft: true, author: "carol" }),
             f.pullRequest(5, { state: "closed", merged: true, title: "Fix login redirect" }),
           ].filter((x) => url.searchParams.get("state") !== "open" || x.state === "open"),
         );
-      if (/^\/pulls\/\d+\.diff$/.test(p)) return send(res, 200, f.DIFF, "text/plain");
+      if (/^\/pulls\/\d+\.diff$/.test(p)) return send(res, 200, f.DIFF_TWO, "text/plain");
       if (/^\/pulls\/\d+\/files$/.test(p)) return send(res, 200, f.changedFiles);
+      if (/^\/pulls\/\d+\/reviews$/.test(p))
+        return send(res, 200, [
+          f.reviewObject(11, "bob", "REQUEST_CHANGES", "Please rename it.", 1),
+          f.reviewObject(12, "dave", "APPROVED", ""),
+        ]);
+      if (/^\/pulls\/\d+\/reviews\/11\/comments$/.test(p))
+        return send(res, 200, [
+          f.reviewComment(31, 11, "bob", "src/feature.ts", 12, "Rename this to featureFlag."),
+        ]);
       let m;
-      if ((m = p.match(/^\/pulls\/(\d+)$/))) return send(res, 200, f.pullRequest(Number(m[1])));
+      if ((m = p.match(/^\/pulls\/(\d+)$/)))
+        return send(res, 200, f.pullRequest(Number(m[1]), { head: "feature/x" }));
       if (p.startsWith("/commits/") && p.endsWith("/status"))
         return send(res, 200, f.combinedStatus);
+      if (p === "/labels") return send(res, 200, [f.labelObject(4, "bug")]);
       if (p === "/issues") return send(res, 200, [f.issueObject(9), f.issueObject(10, "closed")]);
       if ((m = p.match(/^\/issues\/(\d+)$/))) return send(res, 200, f.issueObject(Number(m[1])));
       if (/^\/issues\/\d+\/comments$/.test(p))

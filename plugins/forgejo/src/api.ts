@@ -6,10 +6,13 @@ import {
   issue,
   items,
   job,
+  label,
   pull,
   pullDetail,
   record,
   repo,
+  review,
+  reviewComment,
   run,
   type Check,
   type CheckState,
@@ -43,7 +46,7 @@ export class ForgejoError extends Error {
 const STATUS_HINT: Readonly<Record<number, string>> = {
   401: "Forgejo refused the request as unauthenticated; the destination needs a Forgejo token.",
   403: "Forgejo denied access; the token lacks the needed scope or the repository is private.",
-  404: "Not found, or not visible without a token.",
+  404: "Not found, not visible without a token, or this Forgejo version has no such endpoint.",
 };
 
 export interface Page {
@@ -56,15 +59,17 @@ export interface Listed<T> {
   readonly truncated: boolean;
 }
 export type Repository = `${string}/${string}`;
+type Query = Record<string, string | number | undefined>;
 
 export class Forgejo {
+  /** `baseUrl` is the API root, e.g. https://git.example.org/api/v1. */
   constructor(
     private readonly baseUrl: string,
     private readonly http: Transport,
   ) {}
 
-  private url(path: string, query: Record<string, string | number | undefined> = {}): string {
-    const url = new URL(`${this.baseUrl}/api/v1${path}`);
+  private url(path: string, query: Query = {}): string {
+    const url = new URL(`${this.baseUrl}${path}`);
     for (const [key, value] of Object.entries(query))
       if (value !== undefined) url.searchParams.set(key, String(value));
     return url.href;
@@ -75,7 +80,7 @@ export class Forgejo {
   }
   private async get(
     path: string,
-    query: Record<string, string | number | undefined>,
+    query: Query,
     accept: string,
     extra: Record<string, string> = {},
   ): Promise<{ body: string; truncated: boolean }> {
@@ -105,7 +110,7 @@ export class Forgejo {
   }
   private async json(
     path: string,
-    query: Record<string, string | number | undefined> = {},
+    query: Query = {},
   ): Promise<{ value: unknown; truncated: boolean }> {
     const { body, truncated } = await this.get(path, query, "application/json");
     let parsed;
@@ -119,7 +124,7 @@ export class Forgejo {
   }
   private async list<T>(
     path: string,
-    query: Record<string, string | number | undefined>,
+    query: Query,
     map: (value: unknown) => T,
   ): Promise<Listed<T>> {
     const { value, truncated } = await this.json(path, query);
@@ -144,7 +149,7 @@ export class Forgejo {
       changedFile,
     );
   }
-  /** Combined commit status; its `statuses` are the PR's checks. */
+  /** Combined commit status; its `statuses` are the checks of that commit. */
   async checks(repository: Repository, sha: string) {
     const { value, truncated } = await this.json(
       this.repoPath(repository, `/commits/${encodeURIComponent(sha)}/status`),
@@ -168,6 +173,20 @@ export class Forgejo {
     );
     return { diff: body, truncated };
   }
+  reviews(repository: Repository, number: number, { limit, page }: Page) {
+    return this.list(
+      this.repoPath(repository, `/pulls/${number}/reviews`),
+      { limit, page },
+      review,
+    );
+  }
+  reviewComments(repository: Repository, number: number, reviewId: number) {
+    return this.list(
+      this.repoPath(repository, `/pulls/${number}/reviews/${reviewId}/comments`),
+      {},
+      reviewComment,
+    );
+  }
   issues(repository: Repository, state: string, { limit, page }: Page, query?: string) {
     return this.list(
       this.repoPath(repository, "/issues"),
@@ -188,6 +207,9 @@ export class Forgejo {
       { limit, page },
       comment,
     );
+  }
+  labels(repository: Repository) {
+    return this.list(this.repoPath(repository, "/labels"), { limit: 50 }, label);
   }
   runs(repository: Repository, status: string | undefined, { limit, page }: Page) {
     return this.json(this.repoPath(repository, "/actions/runs"), { status, limit, page }).then(
@@ -232,7 +254,12 @@ export class Forgejo {
       true,
     );
     const created = record(safeJson(body));
-    return { status: response.status, url: text(created["html_url"]) };
+    const number = created["number"];
+    return {
+      status: response.status,
+      url: text(created["html_url"]),
+      number: Number.isSafeInteger(number) ? (number as number) : 0,
+    };
   }
   apiUrl(repository: Repository, rest: string): string {
     return this.url(this.repoPath(repository, rest));

@@ -228,3 +228,79 @@ index 1111111..2222222 100644
 `;
 
 export const LOG = "##[group]run tests\nFAIL src/feature.test.ts\n  expected 1 to equal 2\n";
+
+export const reviewObject = (
+  id: number,
+  login: string,
+  state: string,
+  body: string,
+  comments = 0,
+) => ({
+  id,
+  user: user(login),
+  team: null,
+  state,
+  body,
+  commit_id: SHA,
+  stale: false,
+  official: true,
+  dismissed: false,
+  comments_count: comments,
+  submitted_at: "2026-01-04T00:00:00Z",
+  updated_at: "2026-01-04T00:00:00Z",
+  html_url: `${BASE}/acme/app/pulls/7#issuecomment-${id}`,
+  pull_request_url: `${BASE}/acme/app/pulls/7`,
+});
+
+export const reviewComment = (
+  id: number,
+  reviewId: number,
+  login: string,
+  path: string,
+  line: number,
+  body: string,
+) => ({
+  id,
+  body,
+  user: user(login),
+  pull_request_review_id: reviewId,
+  resolver: null,
+  created_at: "2026-01-04T00:00:00Z",
+  updated_at: "2026-01-04T00:00:00Z",
+  path,
+  commit_id: SHA,
+  original_commit_id: SHA,
+  diff_hunk: "@@ -1,3 +1,2 @@",
+  position: line,
+  original_position: line,
+  html_url: `${BASE}/acme/app/pulls/7#issuecomment-${id}`,
+  pull_request_url: `${BASE}/acme/app/pulls/7`,
+});
+
+export const labelObject = (id: number, name: string) => ({
+  id,
+  name,
+  exclusive: false,
+  is_archived: false,
+  color: "00aabb",
+  description: "",
+  url: `${BASE}/api/v1/repos/acme/app/labels/${id}`,
+});
+
+/** Two files, so the card draws one diff node each. */
+export const DIFF_TWO = `diff --git a/README.md b/README.md
+index 1111111..2222222 100644
+--- a/README.md
++++ b/README.md
+@@ -1,3 +1,2 @@
+-old
++new
+diff --git a/src/feature.ts b/src/feature.ts
+new file mode 100644
+index 0000000..3333333
+--- /dev/null
++++ b/src/feature.ts
+@@ -0,0 +1,2 @@
++export const feature = 1;
++export const other = 2;
+`;

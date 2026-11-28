@@ -77,12 +77,14 @@ it("installs, reads over a consented GET destination, and posts a comment only a
       authorizations.push(req.headers["authorization"]);
       const answers: Record<string, [number, unknown]> = {
         [`GET ${API}/pulls/7`]: [200, pullRequest(7, { head: "feature/x" })],
-        [`GET ${API}/pulls/7/files?limit=6&page=1`]: [200, changedFiles],
+        [`GET ${API}/pulls/7/files?limit=30&page=1`]: [200, changedFiles],
+        [`GET ${API}/pulls/7/reviews?limit=10&page=1`]: [200, []],
         [`GET ${API}/commits/${pullRequest(7).head.sha}/status`]: [200, combinedStatus],
         [`POST ${API}/issues/9/comments`]: [
           201,
           { html_url: "http://forge.test/acme/app/issues/9#c5" },
         ],
+        [`POST ${API}/pulls/7/merge`]: [200, {}],
       };
       const [status, payload] = answers[`${req.method} ${req.url}`] ?? [
         404,
@@ -99,14 +101,22 @@ it("installs, reads over a consented GET destination, and posts a comment only a
   const base = `http://127.0.0.1:${address.port}`;
   const commentUrl = `${base}${API}/issues/9/comments`;
 
-  const settingsFor = (read: string, write: string) => [
+  const settingsFor = (read: string, write: string, directory: string) => [
     {
       origin: ORIGIN,
       packageId: "forgejo",
       value: {
-        baseUrl: base,
+        baseUrl: `${base}/api/v1`,
         read: { destinationId: "forgejo-read", destinationRevision: read },
-        writes: [{ destinationId: "forgejo-comment", destinationRevision: write, url: commentUrl }],
+        writes: [
+          { destinationId: "forgejo-comment", destinationRevision: write, url: commentUrl },
+          {
+            destinationId: "forgejo-repo",
+            destinationRevision: directory,
+            url: `${base}${API}/`,
+            urlPrefix: true,
+          },
+        ],
       },
     },
   ];
@@ -127,7 +137,11 @@ it("installs, reads over a consented GET destination, and posts a comment only a
             local: {
               hostSelections: {
                 loop: { kind: "core" },
-                tools: [selector("forgejo.pr.view"), selector("forgejo.issue.comment")],
+                tools: [
+                  selector("forgejo.pr.view"),
+                  selector("forgejo.issue.comment"),
+                  selector("forgejo.pr.merge"),
+                ],
               },
             },
           },
@@ -170,6 +184,7 @@ it("installs, reads over a consented GET destination, and posts a comment only a
               "Propose a comment on an issue",
               '{"repository":"acme/app","number":9,"body":"Fixed in #12"}',
             ],
+            ["Propose merging a pull request", '{"repository":"acme/app","number":7}'],
           ][turns - 1];
           if (!script) return sse([start, ...stop("end_turn")]);
           const tool = request.tools?.find((entry) =>
@@ -243,7 +258,7 @@ it("installs, reads over a consented GET destination, and posts a comment only a
       "network.request",
       "presentation.publish",
     ]);
-    expect(review.binding.manifest.tools).toHaveLength(12);
+    expect(review.binding.manifest.tools).toHaveLength(18);
     expect((await peer.approvePlugin(review.reviewId)).packages[0]).toMatchObject({
       state: "active",
     });
@@ -272,6 +287,18 @@ it("installs, reads over a consented GET destination, and posts a comment only a
         loopbackDevelopment: true,
       },
     });
+    // One directory destination covers the repository's other writes (here the merge).
+    const directorySet = await rpc("client.network.destinations.set", {
+      destination: {
+        id: "forgejo-repo",
+        credentialReference: "forgejo",
+        url: `${base}${API}/`,
+        urlPrefix: true,
+        method: "POST",
+        allowPrivateAddresses: true,
+        loopbackDevelopment: true,
+      },
+    });
     // The user stores the Forgejo token for the destinations; it stays inside the host.
     await createRemoteProfilePeer(active).setNetworkCredential?.("forgejo", TOKEN, "token");
 
@@ -284,7 +311,11 @@ it("installs, reads over a consented GET destination, and posts a comment only a
       throw new Error("profile settings API unavailable");
     await editor.setPluginSettings(
       snapshot.profile.id,
-      settingsFor(revisionOf(readSet, "forgejo-read"), revisionOf(writeSet, "forgejo-comment")),
+      settingsFor(
+        revisionOf(readSet, "forgejo-read"),
+        revisionOf(writeSet, "forgejo-comment"),
+        revisionOf(directorySet, "forgejo-repo"),
+      ),
       guard,
     );
     const updated = editor.getProfileEditorState(snapshot.profile.id)?.guard;
@@ -298,12 +329,12 @@ it("installs, reads over a consented GET destination, and posts a comment only a
     const registered = (await peer.contributionSnapshot("forgejo-panel")).snapshot.records.flatMap(
       (entry) => (entry.descriptor.kind === "command" ? [entry.descriptor.name] : []),
     );
-    expect(registered.toSorted((x, y) => x.localeCompare(y))).toEqual(["pr", "runs"]);
+    expect(registered).toEqual(["forge"]);
 
     // The /pr command sees the saved package settings and draws the card from three GETs.
     const current = await peer.contributionSnapshot("forgejo-panel");
     const record = current.snapshot.records.find(
-      (entry) => entry.descriptor.kind === "command" && entry.descriptor.name === "pr",
+      (entry) => entry.descriptor.kind === "command" && entry.descriptor.name === "forge",
     );
     if (!record) throw new Error("pr command missing");
     const before = calls.mock.results.length;
@@ -314,12 +345,22 @@ it("installs, reads over a consented GET destination, and posts a comment only a
         profileId: snapshot.profile.id,
         expectedConfigRevision: current.snapshot.configRevision,
         submissionId: `forgejo-${++serial}`,
-        arguments: { text: "acme/app 7" },
+        arguments: { text: "acme/app pr 7" },
       }),
     ).toMatchObject({ status: "admitted" });
     await calls.mock.results[before]?.value;
-    expect(await panel()).toContain("● Open  ·  alice  ·  feature/x → main");
-    expect(received.map((r) => r.method)).toEqual(["GET", "GET", "GET"]);
+    expect(await panel()).toContain("alice  ·  feature/x → main");
+    expect(
+      received.map((r) => r.url.replace(/\?.*/u, "")).toSorted((x, y) => x.localeCompare(y)),
+    ).toEqual(
+      [
+        `${API}/commits/${pullRequest(7).head.sha}/status`,
+        `${API}/pulls/7`,
+        `${API}/pulls/7.diff`,
+        `${API}/pulls/7/files`,
+        `${API}/pulls/7/reviews`,
+      ].toSorted((x, y) => x.localeCompare(y)),
+    );
 
     // The model reads a pull request, then proposes a comment: the tool stages it and the server
     // has seen no POST. Every network effect was put to the user first.
@@ -360,23 +401,35 @@ it("installs, reads over a consented GET destination, and posts a comment only a
     await vi.waitFor(async () => expect(await panel()).toContain("Approve: Comment on issue #9"), {
       timeout: 20000,
     });
-    expect(received.map((r) => r.method)).toEqual(Array(6).fill("GET"));
-    expect(consentOperations.filter((op) => op.includes('"network.request"'))).toHaveLength(6);
+    expect(received.every((r) => r.method === "GET")).toBe(true);
+    // Every request the plugin made was put to the user first.
+    expect(consentOperations.filter((op) => op.includes('"network.request"'))).toHaveLength(
+      received.length,
+    );
     const shown = await panel();
-    expect(shown).toContain("#7  Add feature 7");
-    expect(shown).toContain("● Open  ·  alice  ·  feature/x → main");
-    expect(shown).toContain("✗ ci / test (push)");
-    expect(shown).toContain("A  src/feature.ts  +38 −0");
+    expect(shown).toContain("#7 Add feature 7");
+    expect(shown).toContain("alice  ·  feature/x → main");
+    expect(shown).toContain("ci / test (push)");
+    expect(shown).toContain("src/feature.ts");
     expect(shown).toContain("Fixed in #12");
     expect(received.filter((r) => r.method === "POST")).toEqual([]);
 
     // Pressing Post is the user's approval: exactly the previewed comment is sent, once, and the
     // model's tool call then completes.
     await press("approve-w1");
+    // The model then proposes the merge: a second card, and still only the comment was sent.
+    await vi.waitFor(
+      async () => expect(await panel()).toContain("Approve: Merge pull request #7"),
+      {
+        timeout: 20000,
+      },
+    );
+    expect(received.filter((r) => r.method === "POST")).toHaveLength(1);
+    await press("approve-w2");
     await finished;
     await Promise.all(approvals);
     // The model's last request carries the outcome of its comment tool call.
-    expect(turns).toBe(3);
+    expect(turns).toBe(4);
     const results = (
       JSON.parse(lastRequest) as {
         messages: {
@@ -389,10 +442,20 @@ it("installs, reads over a consented GET destination, and posts a comment only a
     expect(outcome.value.note).toContain("HTTP 201");
     expect(received.filter((r) => r.method === "POST")).toEqual([
       { method: "POST", url: `${API}/issues/9/comments`, body: '{"body":"Fixed in #12"}' },
+      {
+        method: "POST",
+        url: `${API}/pulls/7/merge`,
+        body: `{"Do":"merge","delete_branch_after_merge":false,"head_commit_id":"${pullRequest(7).head.sha}"}`,
+      },
     ]);
-    expect(consentOperations.filter((op) => op.includes('"method":"POST"'))).toHaveLength(1);
+    expect(consentOperations.filter((op) => op.includes('"method":"POST"'))).toHaveLength(2);
+    const merged = JSON.parse(results.find((r) => r.tool_use_id === "call-3")?.content ?? "{}");
+    expect(merged.value).toMatchObject({
+      status: "posted",
+      target: "acme/app#7: feature/x → main",
+    });
     // The host attached the stored token to every request; the plugin never supplied one.
-    expect(authorizations).toEqual(Array(7).fill(`token ${TOKEN}`));
+    expect(new Set(authorizations)).toEqual(new Set([`token ${TOKEN}`]));
     expect(consentOperations.join("\n")).not.toContain(TOKEN);
     stopConsent();
     await consentConnection.close();

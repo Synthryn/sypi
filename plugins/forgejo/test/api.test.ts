@@ -25,7 +25,7 @@ const ok = (value: unknown): HttpResponse => ({
 /** A Forgejo that answers one canned response and records what was asked. */
 function serve(response: HttpResponse) {
   const seen: HttpRequest[] = [];
-  const api = new Forgejo(BASE, async (request) => {
+  const api = new Forgejo(`${BASE}/api/v1`, async (request) => {
     seen.push(request);
     return response;
   });
@@ -218,7 +218,7 @@ describe("failures and writes", () => {
       truncated: false,
     });
     await expect(missing.api.pull("acme/app", 1)).rejects.toThrow(
-      "HTTP 404: The target couldn't be found.: Not found, or not visible without a token.",
+      "HTTP 404: The target couldn't be found.: Not found, not visible without a token, or this Forgejo version has no such endpoint.",
     );
     const denied = serve({
       status: 401,
@@ -258,6 +258,7 @@ describe("failures and writes", () => {
     expect(await api.post(url, { body: "Looks good" })).toEqual({
       status: 201,
       url: `${BASE}/acme/app/issues/9#issuecomment-5`,
+      number: 0,
     });
     expect(seen[0]).toMatchObject({
       method: "POST",
@@ -271,7 +272,11 @@ describe("failures and writes", () => {
       truncated: false,
       withheld: "credential-bearing response withheld",
     });
-    expect(await withheld.api.post(url, { body: "x" })).toEqual({ status: 201, url: "" });
+    expect(await withheld.api.post(url, { body: "x" })).toEqual({
+      status: 201,
+      url: "",
+      number: 0,
+    });
     const withheldFailure = serve({ status: 403, body: "", truncated: false, withheld: "w" });
     await expect(withheldFailure.api.post(url, {})).rejects.toThrow(/HTTP 403: .*scope/u);
     const refused = serve({ status: 422, body: '{"message":"title is empty"}', truncated: false });
@@ -284,7 +289,10 @@ const failure = (promise: Promise<unknown>) =>
 
 describe("what a failure says about effects", () => {
   it("is none for a read and for a write the server refused, unknown only for a server error on a write", async () => {
-    const url = new Forgejo(BASE, async () => ok("")).apiUrl("acme/app", "/issues/9/comments");
+    const url = new Forgejo(`${BASE}/api/v1`, async () => ok("")).apiUrl(
+      "acme/app",
+      "/issues/9/comments",
+    );
     const missing = serve({ status: 404, body: "", truncated: false });
     expect(await failure(missing.api.pull("acme/app", 1))).toBe("none");
     const refused = serve({ status: 422, body: "{}", truncated: false });

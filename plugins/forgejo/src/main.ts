@@ -1,14 +1,24 @@
 import {
   hostSender,
   decodePluginHostFrame,
-  type PluginHostMethodMap,
+  trackEffects,
   type PluginHostMethod,
+  type PluginHostMethodMap,
   type PluginHostRequest,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
-import { ForgejoError } from "./api.ts";
-import { ForgejoConsumer, declarations, type Request } from "./consumer.ts";
+import { Consumer } from "./consumer.ts";
+import { declarations, PANEL, SETTLED, STATUS } from "./declarations.ts";
+import { Host, type Request } from "./host.ts";
+import { Publisher } from "./publish.ts";
 
+const FEATURES = [
+  "host.supervision.v1",
+  "host.effects.v1",
+  "host.contributions.v1",
+  "host.configuration.v1",
+  "host.observation.v1",
+] as const;
 const pending = new Map<
   string,
   {
@@ -24,30 +34,32 @@ const send = hostSender((line) => process.stdout.write(line));
 const request: Request = <M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
-) =>
-  new Promise<PluginHostMethodMap[M]["result"]>((resolve, reject) => {
-    const id = `p:forgejo-${++serial}`;
-    const timer = setTimeout(
-      () => {
-        pending.delete(id);
-        reject(new Error(`${method}: deadline`));
-      },
-      method === "host.effect.execute" ? 120000 : 10000,
-    );
-    pending.set(id, {
-      method,
-      resolve: (value) => resolve(value as PluginHostMethodMap[M]["result"]),
-      reject,
-      timer,
-    });
-    try {
-      send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
-    } catch (error) {
-      clearTimeout(timer);
+) => {
+  const id = `p:forgejo-${++serial}`;
+  const { promise, resolve, reject } = Promise.withResolvers<PluginHostMethodMap[M]["result"]>();
+  const timer = setTimeout(
+    () => {
       pending.delete(id);
-      reject(error);
-    }
+      reject(new Error(`${method}: deadline`));
+    },
+    method === "host.effect.execute" ? 120000 : 10000,
+  );
+  pending.set(id, {
+    method,
+    resolve: (value) => resolve(value as PluginHostMethodMap[M]["result"]),
+    reject,
+    timer,
   });
+  try {
+    send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+  } catch (error) {
+    clearTimeout(timer);
+    pending.delete(id);
+    reject(error as Error);
+  }
+  return promise;
+};
+const tracker = trackEffects(request);
 const diagnostic = (error: unknown) => {
   const message = String(error).slice(0, 1024);
   process.stderr.write(`${message}\n`);
@@ -58,64 +70,78 @@ const diagnostic = (error: unknown) => {
       params: { instanceId, severity: "error", code: "forgejo-failed", message },
     });
 };
-let consumer: ForgejoConsumer;
+let consumer: Consumer;
 let initialized: Promise<void>;
-const cancelled = new Set<string>();
+type Invocation = Extract<PluginHostRequest, { method: "plugin.invoke" | "plugin.view.action" }>;
+
+function answer(frame: Invocation, occurrenceId: string) {
+  if (frame.method === "plugin.view.action") return consumer.action(frame.params);
+  const p = frame.params;
+  return consumer.invoke(occurrenceId, p.scope, p.handler.id, p.input, p.remainingMs);
+}
 async function handle(frame: PluginHostRequest) {
   await initialized;
-  if (frame.method === "plugin.invoke" || frame.method === "plugin.view.action") {
+  if (frame.method === "plugin.observe") {
     const p = frame.params;
+    let result: { status: "observed" } | { status: "failed"; reason: string } = {
+      status: "observed",
+    };
     try {
-      if (!p.occurrenceId) throw new Error("Missing admitted occurrence");
-      if (cancelled.delete(p.invocationId)) throw new Error("Cancelled");
-      const output =
-        frame.method === "plugin.view.action"
-          ? await consumer.action(frame.params)
-          : await consumer.invoke(
-              p.occurrenceId,
-              p.scope,
-              frame.params.handler.id,
-              frame.params.input,
-              frame.params.remainingMs,
-            );
-      send({
-        jsonrpc: "2.0",
-        id: frame.id,
-        result: {
-          instanceId: p.instanceId,
-          invocationId: p.invocationId,
-          status: "completed",
-          output,
-        },
-      });
+      await consumer.observe(p);
     } catch (error) {
       diagnostic(error);
-      if (frame.method === "plugin.invoke")
-        send({
-          jsonrpc: "2.0",
-          id: frame.id,
-          result: {
-            instanceId: p.instanceId,
-            invocationId: p.invocationId,
-            status: "failed",
-            effects: error instanceof ForgejoError ? error.effects : "unknown",
-            reason: String(error).slice(0, 1024),
-          },
-        });
-      else
-        send({
-          jsonrpc: "2.0",
-          id: frame.id,
-          result: {
-            instanceId: p.instanceId,
-            invocationId: p.invocationId,
-            status: "failed",
-            output: null,
-          },
-        });
+      result = { status: "failed", reason: String(error).slice(0, 1024) };
     }
+    send({
+      jsonrpc: "2.0",
+      id: frame.id,
+      result: { instanceId: p.instanceId, observationId: p.observationId, ...result },
+    });
+    return;
+  }
+  if (frame.method !== "plugin.invoke" && frame.method !== "plugin.view.action") return;
+  const p = frame.params;
+  try {
+    if (!p.occurrenceId) throw new Error("Missing admitted occurrence");
+    if (cancelled.delete(p.invocationId)) throw new Error("Cancelled");
+    const output = await answer(frame, p.occurrenceId);
+    send({
+      jsonrpc: "2.0",
+      id: frame.id,
+      result: {
+        instanceId: p.instanceId,
+        invocationId: p.invocationId,
+        status: "completed",
+        output,
+      },
+    });
+  } catch (error) {
+    diagnostic(error);
+    send({
+      jsonrpc: "2.0",
+      id: frame.id,
+      result:
+        frame.method === "plugin.invoke"
+          ? {
+              instanceId: p.instanceId,
+              invocationId: p.invocationId,
+              status: "failed",
+              effects: tracker.effects(p.occurrenceId),
+              reason: String(error).slice(0, 1024),
+            }
+          : {
+              instanceId: p.instanceId,
+              invocationId: p.invocationId,
+              status: "failed",
+              output: null,
+            },
+    });
+  } finally {
+    tracker.finish(p.occurrenceId);
   }
 }
+const cancelled = new Set<string>();
+const stop = () => process.exit(0);
 let buffered: number[] = [];
 let contributionMode: ContributionMode | undefined;
 process.stdin.on("data", (bytes: Buffer) => {
@@ -132,12 +158,7 @@ process.stdin.on("data", (bytes: Buffer) => {
         direction: "host-to-plugin",
         responseMethod: waiter?.method,
         protocol: { major: 1, minor: 1 },
-        features: [
-          "host.supervision.v1",
-          "host.effects.v1",
-          "host.contributions.v1",
-          "host.configuration.v1",
-        ],
+        features: [...FEATURES],
         contributionMode,
       });
       if (!("method" in frame)) {
@@ -162,7 +183,7 @@ process.stdin.on("data", (bytes: Buffer) => {
           id: frame.id,
           result: { instanceId: frame.params.instanceId, status: "accepted" },
         });
-        process.exit(0);
+        stop();
       } else if (frame.method === "plugin.cancel") {
         const id = frame.params.invocationId;
         cancelled.add(id);
@@ -171,6 +192,18 @@ process.stdin.on("data", (bytes: Buffer) => {
           id: frame.id,
           result: { instanceId: frame.params.instanceId, invocationId: id, status: "accepted" },
         });
+      } else if (frame.method === "plugin.observe.cancel") {
+        send({
+          jsonrpc: "2.0",
+          id: frame.id,
+          result: {
+            instanceId: frame.params.instanceId,
+            observationId: frame.params.observationId,
+            status: "accepted",
+          },
+        });
+      } else if (frame.method === "host.events.closed") {
+        // The run.settled subscription is the only one; a closed one is not resubscribed.
       } else if ("id" in frame) {
         // Concurrent: a write tool waits for the user's Post, which arrives as a view action.
         void handle(frame).catch(diagnostic);
@@ -181,21 +214,20 @@ process.stdin.on("data", (bytes: Buffer) => {
     process.exit(2);
   }
 });
-process.stdin.on("end", () => process.exit(0));
+process.stdin.on("end", stop);
+process.on("SIGTERM", stop);
+process.on("SIGINT", stop);
 initialized = (async () => {
   const pkg = JSON.parse(process.env["SYPI_PLUGIN_PACKAGE"] ?? "null");
   const revision = process.env["SYPI_PLUGIN_REGISTRY_REVISION"];
   if (!pkg || !revision) throw new Error("Missing trusted bootstrap identity/registry revision");
+  const workspace = process.env["SYPI_PLUGIN_WORKSPACE"];
+  if (!workspace) throw new Error("Missing plugin workspace location");
   const handshake = await request("host.handshake", {
     protocols: [{ major: 1, minor: 1 }],
     applicationVersion: { major: 0, minor: 1, patch: 0 },
     package: pkg,
-    requiredFeatures: [
-      "host.supervision.v1",
-      "host.effects.v1",
-      "host.contributions.v1",
-      "host.configuration.v1",
-    ],
+    requiredFeatures: [...FEATURES],
     optionalFeatures: [],
     limits: { frameBytes: 65536, nesting: 16, identifierBytes: 256, collectionEntries: 128 },
   });
@@ -205,10 +237,14 @@ initialized = (async () => {
     instanceId,
     handshake: {
       protocols: [{ major: 1, minor: 1 }],
-      requiredFeatures: ["contribution.registry.v1", "contribution.portable.v1"],
+      requiredFeatures: [
+        "contribution.registry.v1",
+        "contribution.portable.v1",
+        "contribution.observers.v1",
+      ],
       optionalFeatures: [],
       requiredInteractions: ["text", "group", "button"],
-      optionalInteractions: [],
+      optionalInteractions: ["badges", "table", "code", "diff", "choice"],
       limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 32 },
     },
   });
@@ -220,11 +256,36 @@ initialized = (async () => {
     mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
   });
   if (described.status !== "described") throw new Error(described.reason);
-  const view = described.results.at(-1);
-  if (!view) throw new Error("Missing forgejo view registration");
-  const workspace = process.env["SYPI_PLUGIN_WORKSPACE"];
-  if (!workspace) throw new Error("Missing plugin workspace location");
-  consumer = new ForgejoConsumer(handshake.instance, request, view, { workspace });
+  const registration = (id: string) => {
+    const found = described.results[declarations.findIndex((item) => item.contributionId === id)];
+    if (!found) throw new Error(`Missing forgejo registration ${id}`);
+    return found;
+  };
+  const drawn = (kind: "badges" | "table" | "code" | "diff" | "choice") =>
+    contributionMode?.interactions.includes(kind) === true;
+  const host = new Host(handshake.instance, tracker.request);
+  consumer = new Consumer(
+    host,
+    new Publisher(
+      host,
+      { panel: registration(PANEL), status: registration(STATUS) },
+      {
+        badges: drawn("badges"),
+        table: drawn("table"),
+        code: drawn("code"),
+        diff: drawn("diff"),
+        choice: drawn("choice"),
+      },
+    ),
+    { workspace },
+  );
+  const settled = registration(SETTLED);
+  await request("host.events.subscribe", {
+    instanceId,
+    registrationId: settled.registrationId,
+    expectedRevision: settled.revision,
+    remainingMs: 30000,
+  });
 })();
 void initialized.catch((error) => {
   diagnostic(error);
