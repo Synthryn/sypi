@@ -281,6 +281,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/a5c845642d3632e12c01df095e38ff0dcd822a99/plugins/voice",
       "manifestSha256": "sha256:ddd8bdcabf156354f95d921f002ce7377c78c5d3ae0dc68009221b8463e0ee7d",
       "artifactSha256": "sha256:7a0b1ecc9c44413901e6a54b9d372357c3c08a2f4202efc5738cd500210212b1"
+    },
+    {
+      "id": "github",
+      "origin": "local:sypi-github",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "GitHub issues, pull requests (checks, review comments, diff), Actions runs, code search and releases; approval-gated writes; /pr and /runs",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/c880a722198c278b2fcc2bd8baedc760b1ef4684/plugins/github",
+      "manifestSha256": "sha256:fb58c406eb56034d82b5673d1ab15612b6b385b54dc0da14d798f1b0387737a9",
+      "artifactSha256": "sha256:b045be56057b439c8fb0d4bd42f64cfe8fae77ebddcef16dab1550edd6512f74"
     }
   ]
 }
