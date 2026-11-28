@@ -26,6 +26,7 @@ import * as fileExplorer from "./file-explorer.mjs";
 import * as forgejo from "./forgejo.mjs";
 import * as github from "./github.mjs";
 import * as httpClient from "./http-client.mjs";
+import * as envDoctor from "./env-doctor.mjs";
 import * as envFiles from "./env-files.mjs";
 import * as errorTracker from "./error-tracker.mjs";
 import * as i18n from "./i18n.mjs";
@@ -130,6 +131,7 @@ const SCENARIOS = {
   forgejo: { run: forgejo.forgejo, scripts: forgejo.scripts },
   github: { run: github.github, scripts: github.scripts },
   "http-client": { run: httpClient.httpClient, scripts: httpClient.scripts },
+  "env-doctor": { run: envDoctor.envDoctor, scripts: envDoctor.scripts },
   "env-files": { run: envFiles.envFiles, scripts: envFiles.scripts },
   "secrets-scan": {
     run: secretsScan.secretsScan,
