@@ -72,6 +72,7 @@ export const call = (
   box: ReturnType<typeof app>,
   tool: "bench.run" | "bench.compare",
   input: Record<string, unknown>,
-  signal = new AbortController().signal,
+  signal: AbortSignal = new AbortController().signal,
   remainingMs = 60000,
-) => box.bench.invoke("occurrence", scope, tool, input as never, remainingMs, signal);
+): ReturnType<Benchmarks["invoke"]> =>
+  box.bench.invoke("occurrence", scope, tool, input as never, remainingMs, signal);
