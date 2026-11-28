@@ -1,4 +1,5 @@
 import { BUILTIN_PATTERNS, compilePatterns, type SecretPattern } from "./patterns.ts";
+import { DEFAULT_SECRET_FILES, isSecretFile, maskSecretLines } from "./secret-files.ts";
 import { DEFAULT_MASK, redactStructured, type Mask } from "./structured.ts";
 
 /**
@@ -20,6 +21,8 @@ export interface RedactionOptions {
   readonly mask?: string;
   /** User-added regular expressions (`source` or `/source/flags`) beside the built-in registry. */
   readonly patterns?: readonly string[];
+  /** Globs of files whose every value is masked (`.env*` by default); see `file` and `patch`. */
+  readonly secretFiles?: readonly string[];
 }
 
 const PLACEHOLDER = /\[redacted:(\d+)\]/gu;
@@ -28,6 +31,7 @@ export class Redactor {
   #surfaces: Record<RedactionSurface, boolean> = { transcript: true, log: true, display: true };
   #mask = DEFAULT_MASK;
   #extra: readonly SecretPattern[] = [];
+  #secretFiles: readonly string[] = DEFAULT_SECRET_FILES;
   #invalid: readonly string[] = [];
 
   constructor(options: RedactionOptions = {}) {
@@ -38,6 +42,7 @@ export class Redactor {
   configure(options: RedactionOptions): void {
     this.#surfaces = { ...this.#surfaces, ...options.surfaces };
     if (options.mask !== undefined && options.mask !== "") this.#mask = options.mask;
+    if (options.secretFiles !== undefined) this.#secretFiles = options.secretFiles;
     if (options.patterns !== undefined) {
       const { patterns, invalid } = compilePatterns(options.patterns);
       this.#extra = patterns;
@@ -62,6 +67,25 @@ export class Redactor {
   /** `value` with every secret hidden, or `value` itself when `surface` is switched off. */
   text(surface: RedactionSurface, value: string): string {
     return this.#surfaces[surface] ? this.run(value, this.maskText) : value;
+  }
+
+  /**
+   * The text of the file at `path`: in a secret file every value is masked (keys stay), then the
+   * secret patterns run over what is left. Any other file is only pattern-masked.
+   */
+  file(surface: RedactionSurface, path: string, value: string): string {
+    return this.#fileText(surface, path, value, false);
+  }
+
+  /** The same for a unified diff of the file at `path`: markers and headers stay, context lines are masked too. */
+  patch(surface: RedactionSurface, path: string, value: string): string {
+    return this.#fileText(surface, path, value, true);
+  }
+
+  #fileText(surface: RedactionSurface, path: string, value: string, patch: boolean): string {
+    if (!this.#surfaces[surface]) return value;
+    const secret = isSecretFile(path, this.#secretFiles);
+    return this.run(secret ? maskSecretLines(value, this.#mask, patch) : value, this.maskText);
   }
 
   /** The same for every string inside a JSON-like value; keys, numbers and shape are kept. */

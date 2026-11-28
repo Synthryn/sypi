@@ -105,7 +105,7 @@ async function start() {
 
 const policy = (over: ControlObject = {}): ControlObject => ({
   resumeJitterSeconds: 15,
-  redaction: { transcript: true, log: true, patterns: [] },
+  redaction: { transcript: true, log: true, patterns: [], secretFiles: [] },
   ...over,
 });
 
@@ -119,7 +119,12 @@ it("accepts a well-formed policy and names the redaction patterns it had to refu
       "client.runtime.policy.set",
       policy({
         unstatedBackoffSeconds: [30, 120],
-        redaction: { transcript: true, log: true, patterns: ["(a+)+$", "tok_[a-z]{4}"] },
+        redaction: {
+          transcript: true,
+          log: true,
+          patterns: ["(a+)+$", "tok_[a-z]{4}"],
+          secretFiles: [],
+        },
       }),
     ),
   ).toMatchObject({ result: { invalidPatterns: ["(a+)+$"] } });
@@ -131,16 +136,19 @@ it.each([
   ["a negative jitter", { resumeJitterSeconds: -1 }],
   [
     "more than 32 patterns",
-    { redaction: { transcript: true, log: true, patterns: Array(33).fill("x") } },
+    { redaction: { transcript: true, log: true, patterns: Array(33).fill("x"), secretFiles: [] } },
   ],
-  ["a pattern that is not text", { redaction: { transcript: true, log: true, patterns: [1] } }],
+  [
+    "a pattern that is not text",
+    { redaction: { transcript: true, log: true, patterns: [1], secretFiles: [] } },
+  ],
   [
     "a redaction switch that is not a boolean",
-    { redaction: { transcript: "yes", log: true, patterns: [] } },
+    { redaction: { transcript: "yes", log: true, patterns: [], secretFiles: [] } },
   ],
   [
     "an unknown redaction key",
-    { redaction: { transcript: true, log: true, patterns: [], extra: 1 } },
+    { redaction: { transcript: true, log: true, patterns: [], secretFiles: [], extra: 1 } },
   ],
   ["a zero-second backoff step", { unstatedBackoffSeconds: [0] }],
   ["a backoff schedule that is too long", { unstatedBackoffSeconds: Array(17).fill(30) }],
@@ -159,14 +167,14 @@ it("the redaction it sets masks the user's own pattern in the transcript, and sw
   const run = await start();
   await run.call("client.runtime.policy.set", {
     ...policy(),
-    redaction: { transcript: true, log: true, patterns: ["classified-\\d+"] },
+    redaction: { transcript: true, log: true, patterns: ["classified-\\d+"], secretFiles: [] },
   });
   const masked = await run.say();
   expect(masked).not.toContain("classified-42");
   expect(masked).toContain("plan is ready");
   await run.call("client.runtime.policy.set", {
     ...policy(),
-    redaction: { transcript: false, log: true, patterns: ["classified-\\d+"] },
+    redaction: { transcript: false, log: true, patterns: ["classified-\\d+"], secretFiles: [] },
   });
   expect(await run.say()).toContain("classified-42");
 });

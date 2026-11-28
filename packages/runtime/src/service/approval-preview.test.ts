@@ -70,6 +70,19 @@ describe("the preview an approval carries", () => {
     expect(shown?.patch).toContain("--- greet.ts");
   });
 
+  it("masks a neighbouring plain value of a secret file, and only masks what shows", () => {
+    const text = "A=plainone\nB=plaintwo\nC=plainthree\n";
+    const target = {
+      path: ".env",
+      resourcePath: onDisk(text),
+      expectedRevision: sha(text),
+      replacement: "A=plainone\nB=changed\nC=plainthree\n",
+    };
+    const shown = approvalPreview({}, "edit", target, new Redactor({ mask: "<m>" }));
+    expect(shown?.patch.split("\n").slice(3)).toEqual([" A=<m>", "-B=<m>", "+B=<m>", " C=<m>"]);
+    expect(JSON.stringify(shown)).not.toMatch(/plain|changed/u);
+  });
+
   it("is absent when the file is no longer the revision the request was made against", () => {
     expect(preview(onDisk("a\n"), sha("other\n"), "b\n")).toBeUndefined();
   });

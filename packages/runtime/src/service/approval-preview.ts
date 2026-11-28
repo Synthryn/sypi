@@ -125,5 +125,5 @@ function compute(
   const preview = changePreview(target.path, before, target.replacement);
   return preview === undefined
     ? undefined
-    : { ...preview, patch: redactor.text("display", preview.patch) };
+    : { ...preview, patch: redactor.patch("display", target.path, preview.patch) };
 }

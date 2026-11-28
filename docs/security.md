@@ -26,6 +26,12 @@ Built-in shapes cover keys, tokens and passwords; `redaction.patterns` adds your
 expressions, whose matches are masked too. In an approval, the value of a secret-looking argument
 shows as `approvals.redactMask` (`[redacted]`).
 
+`redaction.secretFiles` lists globs of files whose every value is secret (default `.env*`, `*.env`;
+a glob without a slash matches the file name in any folder). In an approval's diff, in the tool
+cards and in the originals of such a file, each value is masked, including the unchanged lines
+around a change, while keys and comments stay visible. Only the display is masked; the file is
+written exactly as approved.
+
 ## Approvals
 
 When the agent asks to read or write a file, run a command or use a tool that needs consent, an

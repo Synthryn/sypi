@@ -1,7 +1,12 @@
 import type { ReactElement, ReactNode } from "react";
 import { CodeBlock } from "sytui";
 import type { ToolKind } from "../../config/domains/tools.ts";
-import { maskForDisplay, maskResultForDisplay } from "../../redaction.ts";
+import {
+  maskFileForDisplay,
+  maskForDisplay,
+  maskPatchForDisplay,
+  maskResultForDisplay,
+} from "../../redaction.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
@@ -192,7 +197,7 @@ export function Body(props: BodyProps): ReactElement | null {
       const path = str(args, "path", "file", "filePath", "file_path") || call.text;
       const first = readRange(args)?.first ?? 1;
       const bytes = byteRange(args);
-      const lines = linesOf(output);
+      const lines = linesOf(maskFileForDisplay(output, path, config));
       return (
         <div className="flex flex-col">
           {bytes !== undefined && (
@@ -203,8 +208,8 @@ export function Body(props: BodyProps): ReactElement | null {
       );
     }
     case "write": {
-      const content = mask(str(args, "content", "text")) || output;
       const path = str(args, "path", "file", "filePath", "file_path") || call.text;
+      const content = maskFileForDisplay(str(args, "content", "text"), path, config) || output;
       const mode = str(args, "mode");
       return (
         <div className="flex flex-col">
@@ -214,7 +219,12 @@ export function Body(props: BodyProps): ReactElement | null {
       );
     }
     case "edit": {
-      const lines = linesOf(mask(diffOf(call, output)));
+      const path = str(args, "path", "file", "filePath", "file_path") || call.text;
+      const raw = diffOf(call, output);
+      // A summary line instead of a diff has no markers to keep; it is masked as text.
+      const lines = linesOf(
+        /^[+@-]/mu.test(raw) ? maskPatchForDisplay(raw, path, config) : mask(raw),
+      );
       const { modalLines } = config.diff;
       const whole = lines.join("\n");
       // A change whose diff was not kept (an expired original) is its summary line, not an empty diff.

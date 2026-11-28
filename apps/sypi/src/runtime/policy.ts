@@ -12,6 +12,7 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
       transcript: redaction.transcript,
       log: redaction.log,
       patterns: redaction.patterns,
+      secretFiles: redaction.secretFiles,
     },
     editFormats: { profiles: edits.profileFormats, models: edits.modelFormats },
     childFallbacks: Object.fromEntries(

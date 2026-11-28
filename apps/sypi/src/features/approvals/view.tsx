@@ -13,7 +13,7 @@ import {
   withCount,
   type Approvals,
 } from "./model.ts";
-import { maskForDisplay } from "../../redaction.ts";
+import { maskForDisplay, maskPatchForDisplay } from "../../redaction.ts";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { Button, Chip, type ButtonKind } from "../ui.tsx";
 
@@ -53,7 +53,15 @@ export function ApprovalDock({
       : maskForDisplay(detail.arguments, config).split("\n");
   const shown = lines.slice(0, settings.maxArgumentLines);
   const hidden = lines.length - shown.length;
-  const patch = change === undefined ? [] : maskForDisplay(change.patch, config).split("\n");
+  const patch =
+    change === undefined
+      ? []
+      : maskPatchForDisplay(
+          change.patch,
+          // A plugin names the cell or action after the path (`path · cell 3`).
+          (change.patch.split("\n", 1)[0]?.replace(/^--- /u, "") ?? "").split(" · ")[0] ?? "",
+          config,
+        ).split("\n");
   // The first two lines name the file (the title row says it instead); the third opens the hunk and is not drawn.
   const file = patch[0]?.replace(/^--- /u, "") ?? "";
   const diffCut = patch.length - 3 > settings.diffLines;

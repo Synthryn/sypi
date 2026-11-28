@@ -7,7 +7,7 @@ import type { RuntimePolicy } from "./connect.ts";
 const POLICY: RuntimePolicy = {
   resumeJitterSeconds: 3,
   unstatedBackoffSeconds: [],
-  redaction: { transcript: true, log: true, patterns: [] },
+  redaction: { transcript: true, log: true, patterns: [], secretFiles: [] },
   editFormats: { profiles: {}, models: {} },
   childFallbacks: {},
   childParallel: 4,

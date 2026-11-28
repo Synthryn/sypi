@@ -12,6 +12,16 @@ export function maskForDisplay(text: string, config: SypiConfig): string {
   return redactorFor(config).text("display", text);
 }
 
+/** A file's text for display: in a secret-file glob every value is masked, whatever it looks like. */
+export function maskFileForDisplay(text: string, path: string, config: SypiConfig): string {
+  return redactorFor(config).file("display", path, text);
+}
+
+/** A diff of the file at `path` for display; neighbouring context lines are masked like the changed ones. */
+export function maskPatchForDisplay(patch: string, path: string, config: SypiConfig): string {
+  return redactorFor(config).patch("display", path, patch);
+}
+
 /**
  * A tool result with secrets masked. JSON is masked value by value and written back as JSON, so a
  * quote beside a masked value cannot break it; anything else is masked as text.
@@ -34,7 +44,12 @@ export function maskResultForDisplay(output: string, config: SypiConfig): string
 
 function redactorFor(config: SypiConfig): Redactor {
   const { redaction, approvals } = config;
-  const key = JSON.stringify([approvals.redactMask, redaction.display, redaction.patterns]);
+  const key = JSON.stringify([
+    approvals.redactMask,
+    redaction.display,
+    redaction.patterns,
+    redaction.secretFiles,
+  ]);
   if (cached?.key !== key) {
     cached = {
       key,
@@ -42,6 +57,7 @@ function redactorFor(config: SypiConfig): Redactor {
         mask: approvals.redactMask,
         surfaces: { display: redaction.display },
         patterns: redaction.patterns,
+        secretFiles: redaction.secretFiles,
       }),
     };
   }

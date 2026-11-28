@@ -1,3 +1,4 @@
+import { DEFAULT_SECRET_FILES } from "../../../../../packages/runtime/src/redaction/secret-files.ts";
 import {
   boolSetting,
   choiceSetting,
@@ -105,10 +106,12 @@ export const subscriptionFailed = text(
   "Failure prefix",
 );
 
-const strings = (value: unknown): { value: string[] } | { error: string } =>
-  Array.isArray(value) && value.length <= 32 && value.every((item) => typeof item === "string")
-    ? { value: [...(value as string[])] }
-    : { error: "must be a list of at most 32 regular expressions" };
+const list =
+  (what: string) =>
+  (value: unknown): { value: string[] } | { error: string } =>
+    Array.isArray(value) && value.length <= 32 && value.every((item) => typeof item === "string")
+      ? { value: [...(value as string[])] }
+      : { error: `must be a list of at most 32 ${what}` };
 
 const surface = (key: "transcript" | "log" | "display", description: string, label: string) =>
   boolSetting({
@@ -139,7 +142,15 @@ export const redactionPatterns = objectSetting<readonly string[]>({
   description:
     "Extra regular expressions whose matches are masked, beside the built-in key, token and password shapes.",
   ui: { tab: "Runtime", group: "Secret masking", label: "Extra patterns" },
-  parse: strings,
+  parse: list("regular expressions"),
+});
+export const redactionSecretFiles = objectSetting<readonly string[]>({
+  id: "redaction.secretFiles",
+  default: DEFAULT_SECRET_FILES,
+  description:
+    "Globs of files whose every value is masked in permission panels, diffs and tool cards (keys stay visible). A glob without a slash matches the file name in any folder.",
+  ui: { tab: "Runtime", group: "Secret masking", label: "Secret files" },
+  parse: list("file globs"),
 });
 
 export const SUBSCRIPTION_SETTINGS: readonly SettingDefinition[] = [
@@ -159,6 +170,7 @@ export const SUBSCRIPTION_SETTINGS: readonly SettingDefinition[] = [
   redactionLog,
   redactionDisplay,
   redactionPatterns,
+  redactionSecretFiles,
 ];
 
 export interface SubscriptionConfig {
@@ -181,6 +193,7 @@ export interface RedactionConfig {
   readonly log: boolean;
   readonly display: boolean;
   readonly patterns: readonly string[];
+  readonly secretFiles: readonly string[];
 }
 
 type Get = <T>(definition: SettingDefinition<T>) => T;
@@ -208,5 +221,6 @@ export function redactionConfig(get: Get): RedactionConfig {
     log: get(redactionLog),
     display: get(redactionDisplay),
     patterns: get(redactionPatterns),
+    secretFiles: get(redactionSecretFiles),
   };
 }

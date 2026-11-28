@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
-import { maskForDisplay, maskResultForDisplay } from "../../redaction.ts";
+import { maskForDisplay, maskPatchForDisplay, maskResultForDisplay } from "../../redaction.ts";
 import { useStore } from "../../state/store.ts";
 import { Chip } from "../plugin-views/grid.tsx";
 import { fill } from "../session-commands/model.ts";
@@ -90,7 +90,7 @@ function Result({ stored }: { readonly stored: Stored }): ReactElement {
           <span className="text-success">{`+${change.added}`}</span>
           <span className="text-danger">{`-${change.removed}`}</span>
         </div>
-        <DiffBody diff={maskForDisplay(change.diff, config)} />
+        <DiffBody diff={maskPatchForDisplay(change.diff, fileOf(stored), config)} />
       </div>
     );
   }

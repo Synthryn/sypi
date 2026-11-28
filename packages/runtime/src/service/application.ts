@@ -7489,12 +7489,15 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid plugin tool deadlines");
           if (
             !isRecord(rules) ||
-            !exactKeys(rules, ["transcript", "log", "patterns"]) ||
+            !exactKeys(rules, ["transcript", "log", "patterns", "secretFiles"]) ||
             typeof rules["transcript"] !== "boolean" ||
             typeof rules["log"] !== "boolean" ||
             !Array.isArray(rules["patterns"]) ||
             rules["patterns"].length > 32 ||
             !rules["patterns"].every((pattern) => typeof pattern === "string") ||
+            !Array.isArray(rules["secretFiles"]) ||
+            rules["secretFiles"].length > 32 ||
+            !rules["secretFiles"].every((glob) => typeof glob === "string") ||
             typeof seconds !== "number" ||
             !Number.isInteger(seconds) ||
             seconds < 0 ||
@@ -7527,6 +7530,7 @@ export async function startPrivateRuntimeApplication(
           redactor.configure({
             surfaces: { transcript: rules["transcript"], log: rules["log"] },
             patterns: rules["patterns"] as string[],
+            secretFiles: rules["secretFiles"] as string[],
           });
           return response(call, { invalidPatterns: redactor.invalidPatterns });
         }
