@@ -164,7 +164,7 @@ export const layoutRecord = (
   packageId: string,
   contributionId: string,
   components: readonly string[],
-  slot: "left" | "right" = "left",
+  slot: "left" | "right" | "top" = "left",
   position = 0,
 ): ContributionRecord =>
   record(packageId, contributionId, {

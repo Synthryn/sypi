@@ -14,6 +14,7 @@ import type { Feature } from "./features/feature.ts";
 import { goalFeature } from "./features/goal/index.tsx";
 import { grantsFeature } from "./features/grants/index.tsx";
 import { findBarFeature } from "./features/find-bar/index.tsx";
+import { homeFeature } from "./features/home/index.tsx";
 import { instructionsFeature } from "./features/instructions/index.tsx";
 import { libraryFeature } from "./features/library/index.tsx";
 import { createSessionTabsFeature } from "./features/session-tabs/index.tsx";
@@ -136,6 +137,7 @@ export function lateFeatures(deps: {
     promptHistoryFeature({ control }),
     usageFeature({ control }),
     statsFeature({ control, storage: fileStorage(join(home, "stats-ledger.json")) }),
+    homeFeature({ control, home }),
     originalsFeature({ control }),
     instructionsFeature({ control }),
     splitFeature({ control }),

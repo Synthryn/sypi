@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import type { Feature } from "../feature.ts";
+import { WelcomeCard, type HomeProps } from "./empty.tsx";
 import { assistantMessage, thinkingBlock, userMessage } from "./message.tsx";
 import { createHistoryPaging } from "./paging.ts";
 import { JUMP_ACTION, Transcript, type TailControl } from "./transcript.tsx";
@@ -46,6 +47,7 @@ export function createTranscriptFeature(
       slots.declare("transcript", () =>
         createElement(Transcript, { client, app, actions, control, paging }),
       );
+      slots.declare("home", ((props: HomeProps) => createElement(WelcomeCard, props)) as never);
       slots.declare("message.user", userMessage(client, turns.store) as never);
       slots.declare("message.assistant", assistantMessage(client, turns.store) as never);
       slots.declare("message.thinking", thinkingBlock(client) as never);

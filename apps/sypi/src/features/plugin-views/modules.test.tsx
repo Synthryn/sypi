@@ -91,6 +91,27 @@ describe("plugin sidebar modules", () => {
     expect(m.view.frame()).toContain("ALPHA BODY");
   });
 
+  it("draws a layout placed at the top as a home dashboard card, in no sidebar", async () => {
+    const fake = fakeViews();
+    fake.set({
+      records: [
+        layoutRecord("gamma", "panel", ["body"], "top"),
+        componentRecord("gamma", "body", "GAMMA BODY"),
+      ],
+    });
+    const m = await mountFeature(pluginViewsFeature({ views: fake.views }), [
+      "sidebar.left",
+      "sidebar.right",
+      "home.card.plugins",
+    ]);
+    unmount = () => m.view.unmount();
+    await m.settle();
+    expect(m.slots.resolve("home.card.plugins")).toHaveLength(1);
+    expect(m.slots.resolve("sidebar.left")).toHaveLength(0);
+    expect(m.slots.resolve("sidebar.right")).toHaveLength(0);
+    expect(m.view.frame()).toContain("GAMMA BODY");
+  });
+
   it("the setting moves, hides and unfolds modules", async () => {
     const fake = fakeViews();
     fake.set({ records: [...first, ...second] });

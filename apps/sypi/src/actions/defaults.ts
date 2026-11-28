@@ -198,6 +198,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
       keys: [keys.contextMenu, keys.contextMenuAlt],
     },
     { id: "pins.open", title: "Pinned messages", slash: ["pins"] },
+    { id: "home.focus", title: "Focus the home dashboard", keys: ["alt+h"], slash: ["home"] },
     ...tabActionMeta(),
   ];
 }

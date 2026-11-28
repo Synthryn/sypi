@@ -24,6 +24,7 @@ export const FIXED_SLOTS = [
   "split",
   "toasts",
   "empty.tip",
+  "home",
   "search",
   "stop",
   "session.dock",
@@ -38,6 +39,7 @@ export const FAMILIES = [
   "onboarding.step.",
   "pane.",
   "statusline.segment.",
+  "home.card.",
 ] as const;
 
 /** Slots a pack can never remove or move away: finding, approving, stopping and escaping must stay reachable. */

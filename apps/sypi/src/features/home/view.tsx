@@ -1,0 +1,181 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type MutableRefObject,
+  type ReactElement,
+} from "react";
+import { useFocusManagerRef, useRenderContext, type DirectHandle } from "sytui";
+import type { ActionRegistry } from "../../actions/registry.ts";
+import { GemMark } from "../../shell/gem-mark.tsx";
+import { Slot, useSlots } from "../../slots/slot.tsx";
+import type { AppStore } from "../../state/app-state.ts";
+import type { ClientStore } from "../../state/client-store.ts";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { KeyHints } from "../key-hints.tsx";
+import { ModelButton, Suggestions } from "../transcript/empty.tsx";
+import { actionLabel, fillActions } from "../tour/model.ts";
+import { Button, Card } from "../ui.tsx";
+import { ActionsCard, SessionsCard, Sub, UsageCard, WorkspaceCard } from "./cards.tsx";
+import type { HomeData } from "./data.ts";
+
+export interface HomeViewProps {
+  readonly data: HomeData;
+  readonly client: ClientStore;
+  readonly app: AppStore;
+  readonly actions: ActionRegistry;
+  readonly now: () => number;
+  /** The view hands the action that moves the focus onto its cards to the feature. */
+  readonly focus: MutableRefObject<(() => boolean) | undefined>;
+}
+
+function TipCard({ data, actions }: Pick<HomeViewProps, "data" | "actions">): ReactElement | null {
+  const { config } = useEnvironment();
+  const { tips } = config.tour;
+  const ui = config.emptyState.home;
+  const [at, setAt] = useState(() => data.nextTip(tips.length));
+  if (tips.length === 0) return null;
+  const tip = tips[at % tips.length] ?? "";
+  return (
+    <Card spaced heading={ui.text.tipsTitle}>
+      <Sub>{fillActions(tip, (id) => actionLabel(config, actions, id))}</Sub>
+      {ui.text.nextTip !== "" && (
+        <div className="flex flex-row">
+          <Button kind="ghost" onClick={() => setAt((n) => n + 1)}>
+            {ui.text.nextTip}
+          </Button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** Cards that installed packages and slot packs add to the dashboard. */
+function PluginCards(): ReactElement {
+  const slots = useSlots();
+  useSyncExternalStore(
+    (listener) => slots.subscribe(listener),
+    () => slots.generation("home"),
+  );
+  return (
+    <>
+      {slots.contributedUnder("home.card.").map((id) => (
+        <Slot key={id} id={id} />
+      ))}
+    </>
+  );
+}
+
+/** Sessions and the tip read down the left; the rest down the right. */
+const side = <T extends { readonly at: number }>(list: readonly T[], left: boolean): T[] =>
+  list.filter(({ at }) => (at <= 1 || at === 5) === left);
+
+/**
+ * The home dashboard of an empty conversation: a heading with the model and starting points, then
+ * cards for recent and pinned sessions, quick actions, the workspace, today's usage and a tip.
+ * Each card is its own setting; below `stackBelow` columns they stack. Data is read after the
+ * first paint and fills in as it arrives.
+ */
+export function HomeView(props: HomeViewProps): ReactElement {
+  const { data, client, app, actions, now, focus } = props;
+  const { config, theme } = useEnvironment();
+  const text = config.emptyState;
+  const ui = text.home;
+  const { pad, padCard, gap } = theme.spacing[config.density];
+  const { columns } = useRenderContext().viewport;
+  const state = useStore(data.state, (s) => s);
+  const directory = useStore(app, (s) => s.runtime?.workspace);
+  const root = useRef<DirectHandle>(null);
+  const everything = useFocusManagerRef(root);
+  const left = useRef<DirectHandle>(null);
+  const right = useRef<DirectHandle>(null);
+  const leftCards = useFocusManagerRef(left);
+  const [opened] = useState(() => now());
+  useEffect(() => {
+    data.refresh(directory);
+  }, [data, directory]);
+  useEffect(() => {
+    // Sessions first: they are what the dashboard is for.
+    focus.current = () => (leftCards.focusFirst() ?? everything.focusFirst()) !== null;
+    return () => {
+      focus.current = undefined;
+    };
+  }, [focus, everything, leftCards]);
+  const open = (id: string): void => void actions.run("session.resume", id);
+  const pinned = (state.sessions ?? []).filter((row) => row.pinned);
+  const recent = (state.sessions ?? [])
+    .filter((row) => !ui.show.pinned || !row.pinned)
+    .slice(0, ui.sessionCount);
+  const buttons = ui.quickActions.flatMap(([id, label]) => {
+    const spec = actions.get(id);
+    return spec === undefined
+      ? []
+      : [{ id, label: label === "" ? spec.title : label, run: () => void actions.run(id) }];
+  });
+  const sessionCard = (heading: string, rows: typeof recent) => (
+    <SessionsCard
+      heading={heading}
+      rows={state.sessions === undefined ? undefined : rows}
+      words={ui.text}
+      parts={ui.metaParts}
+      now={opened}
+      open={open}
+    />
+  );
+  const shown = [
+    ui.show.sessions && sessionCard(ui.text.sessionsTitle, recent),
+    ui.show.pinned && pinned.length > 0 && sessionCard(ui.text.pinnedTitle, pinned),
+    ui.show.actions && buttons.length > 0 && (
+      <ActionsCard heading={ui.text.actionsTitle} buttons={buttons} />
+    ),
+    ui.show.workspace && directory !== undefined && (
+      <WorkspaceCard
+        heading={ui.text.workspaceTitle}
+        directory={directory}
+        info={state.workspace}
+        words={ui.text}
+      />
+    ),
+    ui.show.usage && <UsageCard heading={ui.text.usageTitle} usage={state.usage} words={ui.text} />,
+    ui.show.tips && <TipCard data={data} actions={actions} />,
+  ].flatMap((card, at) => (card === false ? [] : [{ at, card }]));
+  const stacked = columns < ui.stackBelow;
+  const column = (list: typeof shown, ref: typeof left) => (
+    <div ref={ref} className={`flex flex-col flex-1 min-w-0 ${gap}`}>
+      {list.map(({ at, card }) => (
+        <div key={at} className="flex flex-col">
+          {card}
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <div ref={root} className={`flex flex-1 flex-col items-center overflow-y-auto ${pad}`}>
+      <div className={`flex flex-col w-[${ui.width}ch] max-w-full ${padCard} ${gap}`}>
+        <div className={`flex flex-row flex-wrap items-center ${gap}`}>
+          <GemMark />
+          <div className="flex flex-col flex-1 min-w-0">
+            <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+              {text.title}
+            </span>
+            <Sub>{ui.text.subtitle}</Sub>
+          </div>
+          <ModelButton app={app} actions={actions} />
+        </div>
+        <Suggestions client={client} actions={actions} align="justify-start" />
+        {stacked ? (
+          column(shown, left)
+        ) : (
+          <div className={`flex flex-row ${gap}`}>
+            {column(side(shown, true), left)}
+            {column(side(shown, false), right)}
+          </div>
+        )}
+        {ui.show.pluginCards && <PluginCards />}
+        <KeyHints hints={text.hints} align="justify-start" />
+      </div>
+    </div>
+  );
+}

@@ -1,3 +1,4 @@
+import { homeConfig, HOME_SETTINGS, type HomeConfig } from "./home.ts";
 import { intSetting, textSetting, type SettingDefinition } from "../registry.ts";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Empty state", label });
@@ -61,6 +62,7 @@ export const EMPTY_STATE_SETTINGS = [
   emptyStateChooseModel,
   emptyStateHints,
   emptyStateWidth,
+  ...HOME_SETTINGS,
 ] as const;
 
 export interface EmptyStateConfig {
@@ -70,6 +72,7 @@ export interface EmptyStateConfig {
   readonly chooseModel: string;
   readonly hints: string;
   readonly width: number;
+  readonly home: HomeConfig;
 }
 
 export function emptyStateConfig(
@@ -85,5 +88,6 @@ export function emptyStateConfig(
     chooseModel: get(emptyStateChooseModel),
     hints: get(emptyStateHints),
     width: get(emptyStateWidth),
+    home: homeConfig(get),
   };
 }

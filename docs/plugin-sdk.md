@@ -624,6 +624,9 @@ Save to publish the SyPi-owned `appearance.hostLayout` field. For example:
 ```
 
 Use `top`, `bottom`, `left`, `right`, or `main-replacement` (one replacement).
+The client draws `left` and `right` as sidebar modules and `top` as a card on the
+home dashboard of an empty conversation (the dashboard and its plugin cards are
+settings under Interface > Home dashboard).
 `contents` order is display order; `collapsed:true` hides that slot. `[]` selects
 the default layout. Selection never enables a package or grants permission.
 Both presentations render the same reviewed portable component tree through

@@ -1,7 +1,10 @@
 import type { ContributionRecord } from "../../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import type { PluginSlotSelection } from "../../../../../packages/protocol/src/plugin-customization-contract.ts";
 
-export type SidebarSide = "left" | "right";
+/** Where a module is drawn: a sidebar, or `home`, the cards of the home dashboard. */
+export type SidebarSide = "left" | "right" | "home";
+
+const RANK: Readonly<Record<SidebarSide, number>> = { left: 0, right: 1, home: 2 };
 
 export interface ModulePreference {
   readonly key: string;
@@ -64,7 +67,7 @@ export function selectModules(
       };
     })
     .toSorted((a, b) => {
-      const side = Number(a.preference.side === "right") - Number(b.preference.side === "right");
+      const side = RANK[a.preference.side] - RANK[b.preference.side];
       if (side !== 0) return side;
       const position = a.preference.position - b.preference.position;
       if (position !== 0) return position;
@@ -81,7 +84,8 @@ export function parsePreferences(json: string): readonly ModulePreference[] | un
     const read = value.flatMap((entry: unknown): ModulePreference[] => {
       if (entry === null || typeof entry !== "object") return [];
       const { key, visible, side, position, expanded } = entry as Record<string, unknown>;
-      if (typeof key !== "string" || (side !== "left" && side !== "right")) return [];
+      if (typeof key !== "string" || (side !== "left" && side !== "right" && side !== "home"))
+        return [];
       return [
         {
           key,
@@ -103,11 +107,11 @@ export function preferencesFromLayout(
   layout: readonly PluginSlotSelection[],
 ): readonly ModulePreference[] {
   return layout.flatMap(({ slot, contents }) =>
-    slot === "left" || slot === "right"
+    slot === "left" || slot === "right" || slot === "top"
       ? contents.map((item, position) => ({
           key: moduleKey(item.origin, item.packageId, item.contributionId),
           visible: true,
-          side: slot,
+          side: slot === "top" ? "home" : slot,
           position,
           expanded: item.expanded !== false,
         }))
@@ -139,7 +143,8 @@ export function catalogueOf(
       {
         key: moduleKey(record.key.origin, record.key.packageId, record.key.contributionId),
         title: `${record.key.packageId}/${record.key.contributionId}`,
-        defaultSide: slot === "left" || slot === "right" ? slot : defaults.side,
+        defaultSide:
+          slot === "top" ? "home" : slot === "left" || slot === "right" ? slot : defaults.side,
         defaultPosition: position,
         defaultExpanded: defaults.expanded,
         available: whole,

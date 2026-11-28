@@ -101,6 +101,7 @@ const ORDINARY: readonly string[] = [
   "features/composer/harness.tsx:init", // git subcommand
   "features/composer/harness.tsx:review", // a fake command name
   "features/composer/sources.ts:git", // the git binary
+  "features/home/workspace.ts:git", // the git binary
   "features/goal/index.tsx:goal", // the client feature's own id and slash name
   "features/memory/index.ts:memory", // the client feature's own id
   "features/notifications/channels.ts:init", // fetch RequestInit

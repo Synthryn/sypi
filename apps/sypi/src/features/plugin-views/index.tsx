@@ -17,7 +17,7 @@ import {
   type SidebarSide,
 } from "./sidebar.ts";
 
-const SIDES: readonly SidebarSide[] = ["left", "right"];
+const SIDES: readonly SidebarSide[] = ["left", "right", "home"];
 
 function componentsOf(records: readonly ContributionRecord[], layout: ContributionRecord) {
   if (layout.descriptor.kind !== "layout") return [];
@@ -38,7 +38,7 @@ function componentsOf(records: readonly ContributionRecord[], layout: Contributi
 /**
  * What installed packages publish, drawn natively: their forms, choices and notices inside a frame
  * the host owns (slot `plugin.views`), their layouts as sidebar modules with a fold of their own
- * (slots `sidebar.left` and `sidebar.right`) and their commands as slash commands. Folds are the
+ * (slots `sidebar.left` and `sidebar.right`; layouts placed `top` are home dashboard cards) and their commands as slash commands. Folds are the
  * person's and outlive the package being turned off and on.
  */
 export function pluginViewsFeature(deps: {
@@ -50,7 +50,7 @@ export function pluginViewsFeature(deps: {
     install({ slots, actions, config, client }) {
       const { views } = deps;
       const model = createPluginViews(views, () => config.get().pluginViews, deps.dataRoot);
-      const modules = createStore<ModulesState>({ left: [], right: [] });
+      const modules = createStore<ModulesState>({ left: [], right: [], home: [] });
       /** Folds the person chose, by module key: independent of each other and of registration. */
       const folds = new Map<string, boolean>();
       const shown = new Map<SidebarSide, Registration>();
@@ -68,7 +68,7 @@ export function pluginViewsFeature(deps: {
           preferences,
           catalogueOf(records, { side: ui.defaultSide, expanded: ui.defaultExpanded }),
         ).filter(({ effectiveVisible }) => effectiveVisible);
-        const next: Record<SidebarSide, ModuleView[]> = { left: [], right: [] };
+        const next: Record<SidebarSide, ModuleView[]> = { left: [], right: [], home: [] };
         for (const { definition, preference } of selected) {
           const layout = records.find(
             (record) =>
@@ -94,7 +94,7 @@ export function pluginViewsFeature(deps: {
             shown.delete(side);
           } else if (drawn?.active !== true) {
             const result = slots.register({
-              slot: `sidebar.${side}`,
+              slot: side === "home" ? "home.card.plugins" : `sidebar.${side}`,
               owner: "plugin-views",
               op: { kind: "add" },
               render: (() =>
