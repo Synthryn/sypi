@@ -129,6 +129,7 @@ nothing, and each tool or command asks for its own consent. Evidence per package
 | `security-scan`   | `security.scan` and `/security`: an offline scan for secrets (masked), risky code patterns and, from an advisory file you supply, vulnerable pinned dependencies                                                           |
 | `debugger`        | `debug.*` tools and `/debug`: breakpoints, stepping, stack, variables and evaluate through the Debug Adapter Protocol (built-in Node adapter, `debugpy` for Python); launch and evaluate ask on every call                 |
 | `stream-rules`    | `/rules`: declarative rules over replies and tool calls that `remind` the model, `hold` a call until you answer or `stop` the turn; a stop reads `Stopped by Stream rules: <message>`                                      |
+| `checkpoints`     | `/rewind`, `/undo`, `/redo`: the bytes of every file the agent edits or writes are kept per turn (no git needed); restore a turn or single files, a file you changed since is never overwritten without your word          |
 
 Several older packages grew with these. `plan` adds **plan mode**: `/plan` holds every edit, write,
 command and non-read-only package or MCP tool until you approve a plan the agent submits (`/plan
@@ -146,7 +147,8 @@ for authenticated ones, a token under **Plugin tokens**; their READMEs give the 
 [skills-registry](../plugins/skills-registry/README.md), [eval-kernel](../plugins/eval-kernel/README.md),
 [security-scan](../plugins/security-scan/README.md), [debugger](../plugins/debugger/README.md),
 [stream-rules](../plugins/stream-rules/README.md), [plan](../plugins/plan/README.md),
-[memory](../plugins/memory/README.md), [code-intelligence](../plugins/code-intelligence/README.md).
+[memory](../plugins/memory/README.md), [code-intelligence](../plugins/code-intelligence/README.md),
+[checkpoints](../plugins/checkpoints/README.md).
 
 ## Browser package
 

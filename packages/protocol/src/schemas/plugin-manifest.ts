@@ -68,11 +68,14 @@ export interface PluginManifestChildRole {
  * - sshAgentSocket: the runtime's SSH agent socket (SYPI_PLUGIN_SSH_AUTH_SOCK), only an offer.
  * - packageSettings: the package's own settings file `<state>/<package id>.json` merged with the
  *   workspace id, as JSON (SYPI_PLUGIN_SETTINGS).
+ * - dataDirectory: a private folder `<state>/data/<package id>` the package keeps its own files in
+ *   (SYPI_PLUGIN_DATA_DIR); the host never reads or prunes it.
  */
 export const PLUGIN_HOST_VALUES = [
   "userThemesDirectory",
   "sshAgentSocket",
   "packageSettings",
+  "dataDirectory",
 ] as const;
 export type PluginHostValue = (typeof PLUGIN_HOST_VALUES)[number];
 

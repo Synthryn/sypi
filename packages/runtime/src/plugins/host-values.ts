@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PluginHostValue } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { offeredSshAgent } from "./ssh-agent.ts";
@@ -21,6 +21,12 @@ function packageSettings({ stateDirectory, packageId, workspaceId }: HostValueCo
   return { SYPI_PLUGIN_SETTINGS: JSON.stringify({ ...settings, workspace: workspaceId }) };
 }
 
+function dataDirectory({ stateDirectory, packageId }: HostValueContext) {
+  const directory = join(stateDirectory, "data", packageId);
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  return { SYPI_PLUGIN_DATA_DIR: directory };
+}
+
 const providers: Record<PluginHostValue, (context: HostValueContext) => Record<string, string>> = {
   userThemesDirectory: ({ stateDirectory }) => {
     const themes = userThemesDirectory(stateDirectory);
@@ -28,6 +34,7 @@ const providers: Record<PluginHostValue, (context: HostValueContext) => Record<s
   },
   sshAgentSocket: ({ processEnv }) => offeredSshAgent(processEnv),
   packageSettings,
+  dataDirectory,
 };
 
 /** The environment a package receives for the host values its manifest declares, and nothing else. */

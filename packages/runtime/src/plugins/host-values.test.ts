@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -32,6 +32,9 @@ it("provides exactly the declared values, whatever the package", () => {
   expect(hostValueEnvironment(["sshAgentSocket"], given)).toEqual({
     SYPI_PLUGIN_SSH_AUTH_SOCK: "/tmp/agent.sock",
   });
+  const data = hostValueEnvironment(["dataDirectory"], given)["SYPI_PLUGIN_DATA_DIR"] ?? "";
+  expect(data).toBe(join(given.stateDirectory, "data", "any-package"));
+  expect(statSync(data).isDirectory()).toBe(true);
   const settings = hostValueEnvironment(["packageSettings"], given);
   expect(JSON.parse(settings["SYPI_PLUGIN_SETTINGS"] ?? "null")).toEqual({
     depth: 3,

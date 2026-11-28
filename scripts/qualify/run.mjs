@@ -5,6 +5,7 @@
 // `pnpm run build && pnpm run pack`).
 import { mkdirSync } from "node:fs";
 import * as astSearch from "./ast-search.mjs";
+import * as checkpointsScenario from "./checkpoints.mjs";
 import * as codeIntel from "./code-intel.mjs";
 import * as debuggerScenario from "./debugger.mjs";
 import * as editCard from "./edit-card.mjs";
@@ -29,6 +30,11 @@ import { failures, freeLoopbackProvider, spawnHelper, startRuntime } from "./lib
 
 const SCENARIOS = {
   "ast-search": { run: astSearch.astSearch, scripts: astSearch.scripts },
+  checkpoints: {
+    run: checkpointsScenario.checkpoints,
+    scripts: checkpointsScenario.scripts,
+    runtimeArgs: ["--allow-files", ".", "--allow-file-writes", "."],
+  },
   "code-intel": { run: codeIntel.codeIntel, scripts: codeIntel.scripts },
   debugger: { run: debuggerScenario.debuggerScenario, scripts: debuggerScenario.scripts },
   "failure-cards": {

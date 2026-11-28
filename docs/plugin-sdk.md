@@ -161,7 +161,7 @@ A manifest (`plugin-manifest.json`) is a closed object: an unknown key refuses i
 | `requestedCapabilities` | yes      | The exact permissions the package asks for, unique; empty with `permissionMode: "inherit-profile"`                               |
 | `permissionMode`        | no       | `"inherit-profile"`: effects use the profile's own consent instead of a declared ceiling                                         |
 | `impact`                | yes      | Self-reported static prompt, conditional prompt, model calls, context bytes and tokens; review metadata only                     |
-| `hostValues`            | no       | Values the host hands the process at start: `userThemesDirectory`, `sshAgentSocket`, `packageSettings`                           |
+| `hostValues`            | no       | Values the host hands the process at start: `userThemesDirectory`, `sshAgentSocket`, `packageSettings`, `dataDirectory`          |
 | `guidedSetup`           | no       | `"git-host"`: the client's guided Git host setup writes into this package                                                        |
 | `displayName`           | no       | How people read the package (at most 64 characters)                                                                              |
 | `toolTitles`            | no       | Tool contribution id to a human title (at most 64 characters)                                                                    |
@@ -204,7 +204,9 @@ lists what the package will receive. `userThemesDirectory` is the user's themes 
 (`SYPI_PLUGIN_THEMES_DIR`, only when one is recorded); `sshAgentSocket` is the runtime's SSH agent
 socket (`SYPI_PLUGIN_SSH_AUTH_SOCK`), an offer the package may use only after the user opts in
 inside the package; `packageSettings` is JSON of `<state>/<package id>.json` plus the workspace id
-(`SYPI_PLUGIN_SETTINGS`). A value grants nothing beyond the environment variable.
+(`SYPI_PLUGIN_SETTINGS`); `dataDirectory` is a private folder `<state>/data/<package id>` for the
+package's own files (`SYPI_PLUGIN_DATA_DIR`), created on start and never read or pruned by the host.
+A value grants nothing beyond the environment variable.
 
 A manifest may add `guidedSetup` (currently only `"git-host"`): the client's guided setup for that
 recipe writes its settings into whichever installed, enabled package declares it, so core names no

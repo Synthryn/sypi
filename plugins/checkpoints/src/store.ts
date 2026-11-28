@@ -1,0 +1,149 @@
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+
+/** One file the agent changed in a turn. Blob ids are SHA-256 of the bytes; `null` means "no such file". */
+export interface FileChange {
+  readonly path: string;
+  /** The bytes before the agent's first change; undefined when they were not kept (see `skipped`). */
+  before: string | null | undefined;
+  /** The bytes after its last change; undefined until the change has settled. */
+  after: string | null | undefined;
+  /** Set between the hook that saw the change and the next request, when `after` is read. */
+  pending?: string;
+  skipped?: "too-large" | "unreadable";
+  /** Permission bits of the file before the change, put back when it is restored. */
+  mode?: number;
+  /** Set once the change was reverted: what the file held then (kept so it can be redone). */
+  undone?: { from: string | null | undefined; seq: number };
+}
+export interface Turn {
+  readonly id: string;
+  readonly n: number;
+  readonly at: number;
+  readonly label: string;
+  files: FileChange[];
+}
+export interface Index {
+  seq: number;
+  counter: number;
+  turns: Turn[];
+}
+
+export const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+const SAFE = /[^A-Za-z0-9._-]/gu;
+const isIndex = (value: unknown): value is Index =>
+  typeof value === "object" &&
+  value !== null &&
+  Array.isArray((value as Index).turns) &&
+  typeof (value as Index).seq === "number" &&
+  typeof (value as Index).counter === "number";
+
+/** Per-workspace files in the package's private data folder: one index per session and shared blobs by hash. */
+export class Store {
+  private readonly cache = new Map<string, Index>();
+  constructor(readonly directory: string) {
+    mkdirSync(join(directory, "blobs"), { recursive: true, mode: 0o700 });
+  }
+
+  private file(sessionId: string) {
+    return join(this.directory, `${sessionId.replace(SAFE, "_").slice(0, 120)}.json`);
+  }
+
+  load(sessionId: string): Index {
+    let index = this.cache.get(sessionId);
+    if (!index) {
+      try {
+        const parsed: unknown = JSON.parse(readFileSync(this.file(sessionId), "utf8"));
+        index = isIndex(parsed) ? parsed : { seq: 0, counter: 0, turns: [] };
+      } catch {
+        index = { seq: 0, counter: 0, turns: [] };
+      }
+      this.cache.set(sessionId, index);
+    }
+    return index;
+  }
+
+  save(sessionId: string) {
+    const index = this.load(sessionId);
+    const file = this.file(sessionId);
+    writeFileSync(`${file}.tmp`, JSON.stringify(index), { mode: 0o600 });
+    renameSync(`${file}.tmp`, file);
+  }
+
+  put(bytes: Uint8Array): string {
+    const id = sha(bytes);
+    const file = join(this.directory, "blobs", id);
+    if (!existsSync(file)) {
+      writeFileSync(`${file}.tmp`, bytes, { mode: 0o600 });
+      renameSync(`${file}.tmp`, file);
+    }
+    return id;
+  }
+
+  has(id: string | null | undefined): boolean {
+    return typeof id === "string" && existsSync(join(this.directory, "blobs", id));
+  }
+
+  /** The bytes of a blob, undefined when it was never kept or is gone. */
+  get(id: string): Buffer | undefined {
+    try {
+      return readFileSync(join(this.directory, "blobs", id));
+    } catch {
+      return undefined;
+    }
+  }
+
+  private static ids(index: Index): Set<string> {
+    const ids = new Set<string>();
+    for (const turn of index.turns)
+      for (const file of turn.files)
+        for (const id of [file.before, file.after, file.undone?.from])
+          if (typeof id === "string") ids.add(id);
+    return ids;
+  }
+
+  /** Bytes of the distinct snapshots one session still holds. */
+  bytes(sessionId: string): number {
+    let total = 0;
+    for (const id of Store.ids(this.load(sessionId)))
+      try {
+        total += statSync(join(this.directory, "blobs", id)).size;
+      } catch {
+        // A blob that is gone holds nothing.
+      }
+    return total;
+  }
+
+  /** Drops idle sessions older than `maxAgeMs`, then every blob no remaining session names. */
+  sweep(maxAgeMs: number, now = Date.now()) {
+    const keep = new Set<string>();
+    for (const name of readdirSync(this.directory)) {
+      if (!name.endsWith(".json")) continue;
+      const file = join(this.directory, name);
+      if (now - statSync(file).mtimeMs > maxAgeMs) {
+        rmSync(file, { force: true });
+        continue;
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(readFileSync(file, "utf8"));
+      } catch {
+        continue;
+      }
+      if (isIndex(parsed)) for (const id of Store.ids(parsed)) keep.add(id);
+    }
+    for (const id of readdirSync(join(this.directory, "blobs")))
+      if (!keep.has(id)) rmSync(join(this.directory, "blobs", id), { force: true });
+    this.cache.clear();
+  }
+}

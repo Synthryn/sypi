@@ -97,6 +97,11 @@ const labels = labelSettings("extensions", "Extensions", "Extension manager", {
     "Its settings file and workspace",
     "Shown for a package that receives its own settings file and the workspace id.",
   ],
+  hostValueDataDirectory: [
+    "Data folder text",
+    "A private folder for its own files",
+    "Shown for a package that receives a private folder to keep its own files in.",
+  ],
   programLabel: [
     "Program warning",
     "Runs {command} with full access to your account",

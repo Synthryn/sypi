@@ -43,6 +43,7 @@ const hostValueLabels = (labels: ExtensionsConfig): Record<PluginHostValue, stri
   userThemesDirectory: labels.hostValueUserThemesDirectory,
   sshAgentSocket: labels.hostValueSshAgentSocket,
   packageSettings: labels.hostValuePackageSettings,
+  dataDirectory: labels.hostValueDataDirectory,
 });
 
 function Listed({

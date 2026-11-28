@@ -1,0 +1,29 @@
+# Checkpoints (checkpoints)
+
+Keeps the bytes of every file the agent is about to edit or write, grouped per turn, so you can look at what a turn changed and put it back. Nothing leaves the machine; snapshots live in the package's private data folder, not in your workspace, and need no git.
+
+- **`/rewind`** opens a panel: turns newest first, each with its files, a diff per file, and buttons to **Restore this turn**, **Restore this file**, **Redo** what was restored, and **Rewind to before this turn** (that turn and every later one, newest first).
+- **`/undo`** reverts the files the agent changed in its last turn that is not already reverted. **`/redo`** brings back the turn reverted last.
+- **Never a silent overwrite.** Each file is compared with what the agent left. If you (or a command, or another tool) changed it since, nothing is written: the panel names the files and offers **Overwrite anyway** or **Keep my files**. A file you overwrote this way is itself kept, so a redo brings your version back.
+- **Inside a git repository** the panel also points at `git diff` and `git restore -- <path>` (setting `gitHint`); checkpoints are independent of git and cover changes since the agent started editing.
+
+A turn is one agent run. The snapshot is taken in the request hook just before the edit or write, and the result is read at the next model request, which is what a later restore expects to find.
+
+## Package settings
+
+| Setting           | Meaning                                                                                        | Default  |
+| ----------------- | ---------------------------------------------------------------------------------------------- | -------- |
+| `enabled`         | Take checkpoints at all                                                                        | true     |
+| `maxTurns`        | Turns kept per session (1-500); the oldest go first                                            | 50       |
+| `maxAgeDays`      | Days a turn (and an idle session's record) is kept (1-365)                                     | 14       |
+| `maxFileBytes`    | A larger file is listed but not snapshotted, so it cannot be restored (1 KiB - 64 MiB)         | 1048576  |
+| `maxTotalBytes`   | Snapshot bytes kept per session (1 MiB - 2 GiB); the oldest turns go first, the newest is kept | 67108864 |
+| `rememberPrompts` | Label a turn with the first words of its prompt (stored on disk)                               | true     |
+| `diffLines`       | Diff lines drawn per file in the panel (10-400); shrinks further if the panel would not fit    | 60       |
+| `turnsShown`      | Turns listed in the panel (1-20)                                                               | 8        |
+| `filesShown`      | Files listed per turn (1-24)                                                                   | 12       |
+| `gitHint`         | Suggest git commands inside a repository                                                       | true     |
+
+## Limits
+
+Only the agent's own edit and write calls are checkpointed. Files changed by a command it runs (a formatter, a build, `rm`) are not tracked: use git for those. Symlinks and anything that is not a regular file are not snapshotted, and a restore never writes through a folder that links out of the workspace. Snapshots are kept per workspace and session; a new session starts with an empty list.

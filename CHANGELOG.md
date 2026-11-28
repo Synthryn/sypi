@@ -38,6 +38,17 @@ Optional, separately installed and listed in the catalog (see [extensions](docs/
 - `stream-rules`: declarative rules that watch the model's replies and tool calls and `remind` the model, `hold` a
   call until you answered, or `stop` the turn; `/rules` shows each rule and how often it fired. The stop reads
   `Stopped by Stream rules: <message>`.
+- `checkpoints`: the bytes of every file the agent is about to edit or write are kept per turn in the package's own
+  data folder (no git needed). `/rewind` lists turns with their files and diffs and restores a turn, a file, or
+  everything from a turn on; `/undo` and `/redo` move the last turn back and forth. A file you changed since the
+  agent left it is never overwritten silently: the panel names it and waits for "Overwrite anyway". Retention (turns,
+  days, bytes per file and per session) and the panel's size are settings.
+
+### Packages can ask for a private data folder
+
+- `hostValues` gains `dataDirectory`: the host creates `<state>/data/<package id>` and hands its path to the package
+  as `SYPI_PLUGIN_DATA_DIR`. Install review lists it ("A private folder for its own files"); the host never reads or
+  prunes it.
 
 ### Plan mode, ranked memory and structural code search
 
