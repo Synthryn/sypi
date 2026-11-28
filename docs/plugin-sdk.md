@@ -299,7 +299,7 @@ A `toast` intent's text is either plain words or a JSON object `{text, title?, t
 actionId?, argument?, buttons?}` (`buttons`: up to three `{label, actionId, argument?}` that run a
 client action when pressed). `clientToastNodeId(toast)` from `sypi/sdk/host` builds the node id and
 refuses what the client would. The client marks the toast with the package that asked for it, and
-the notification center (`/notifications`) keeps it, buttons included, after it has gone; do-not-disturb
+the notification center (`/inbox`) keeps it, buttons included, after it has gone; do-not-disturb
 holds the toast back but not the history.
 
 Portable publications retain a read-only text rendering in session history, including

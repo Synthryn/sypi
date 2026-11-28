@@ -30,7 +30,7 @@ function Panel({
 /**
  * The notification center: every toast and every run, approval or error notice is kept in a
  * bounded history, counted unread in the status line (segment `notifications`) and listed by day
- * in a panel (`/notifications`, its key) with filters, search and the actions the toast carried.
+ * in a panel (`/inbox`, its key) with filters, search and the actions the toast carried.
  * Do-not-disturb (`/dnd`, or the daily schedule) holds toasts back but never the history.
  */
 export const notificationCenter: Feature = {
@@ -100,7 +100,7 @@ export const notificationCenter: Feature = {
       actions.provide({
         id: CENTER_OPEN,
         title: "Notification center",
-        slash: ["notifications"],
+        slash: ["inbox"],
         keys: [config.get().center.key],
         owner: "core",
         run: () => {

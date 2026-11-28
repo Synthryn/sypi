@@ -8,7 +8,7 @@ export const centerEnabled = boolSetting({
   id: "center.enabled",
   default: true,
   description:
-    "Keep every toast and notification in a history you can open with /notifications; off keeps nothing and hides the unread badge.",
+    "Keep every toast and notification in a history you can open with /inbox; off keeps nothing and hides the unread badge.",
   ui: ui("Notification center"),
 });
 export const centerLimit = intSetting({
