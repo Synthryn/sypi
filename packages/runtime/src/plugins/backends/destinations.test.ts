@@ -51,8 +51,8 @@ it("user destination edits revoke old revisions and retain private ownership", (
         "invalid destination URL or policy",
       );
     }
-    // GET is supported for read-only fetch destinations; other methods are refused.
-    expect(() => store.setFromUser({ ...input, method: "PUT" as "POST" })).toThrow(
+    // GET, POST, PUT, PATCH and DELETE are supported; any other method is refused.
+    expect(() => store.setFromUser({ ...input, method: "HEAD" as "POST" })).toThrow(
       "invalid destination",
     );
     // A prefix names a folder: a file URL is refused, whatever the method.
