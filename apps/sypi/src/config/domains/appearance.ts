@@ -1,3 +1,4 @@
+import { ICON_KEYS } from "../../theme/icons/table.ts";
 import {
   boolSetting,
   intSetting,
@@ -102,7 +103,39 @@ export const appearanceAsciiFallback = textSetting({
   ui: ui("ASCII fallback"),
 });
 
+const icons = (label: string) => ({ tab: "Appearance", group: "Icons", label });
+
+export const appearanceIcons = textSetting({
+  id: "appearance.icons",
+  default: "unicode",
+  pattern: /^[a-z0-9][a-z0-9-]*$/u,
+  expect: "an icon pack id (unicode, nerd-font, ascii, emoji, minimal or one a package adds)",
+  description:
+    "The icon pack every glyph is drawn from: unicode, nerd-font (needs a patched font), ascii, emoji, minimal, or a pack added to the themes folder. A glyph a pack lacks is drawn in unicode.",
+  ui: icons("Icon pack"),
+});
+
+export const appearanceIconOverrides = objectSetting<Record<string, string>>({
+  id: "appearance.iconOverrides",
+  default: {},
+  description:
+    "One glyph over the icon pack, by name: a theme icon (success), a setting path (todos.glyphs.done, tools.icons.bash) or a file glyph (file, folder, fileCode).",
+  ui: icons("Icon overrides"),
+  parse(value) {
+    if (!isRecord(value)) return { error: "must be a table" };
+    const map: Record<string, string> = {};
+    for (const [key, glyph] of Object.entries(value)) {
+      if (!ICON_KEYS.includes(key)) return { error: `"${key}" is not a known icon` };
+      if (typeof glyph !== "string") return { error: `"${key}" must be text` };
+      map[key] = glyph;
+    }
+    return { value: map };
+  },
+});
+
 export const APPEARANCE_SETTINGS = [
+  appearanceIcons,
+  appearanceIconOverrides,
   appearanceAscii,
   appearanceHighContrast,
   appearanceContrastRatio,
@@ -116,6 +149,8 @@ export interface AppearanceConfig {
   readonly contrastRatio: number;
   readonly asciiMap: Readonly<Record<string, string>>;
   readonly asciiFallback: string;
+  readonly icons: string;
+  readonly iconOverrides: Readonly<Record<string, string>>;
 }
 
 export function appearanceConfig(
@@ -127,5 +162,7 @@ export function appearanceConfig(
     contrastRatio: get(appearanceContrastRatio),
     asciiMap: get(appearanceAsciiMap),
     asciiFallback: get(appearanceAsciiFallback),
+    icons: get(appearanceIcons),
+    iconOverrides: get(appearanceIconOverrides),
   };
 }

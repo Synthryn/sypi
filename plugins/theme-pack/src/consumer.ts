@@ -8,6 +8,7 @@ import type {
 } from "sypi/sdk/host";
 import type { ContributionDelivery, ContributionDescriptor } from "sypi/sdk/contributions";
 import { installThemes, planInstall, type InstallPlan } from "./install.ts";
+import { ICON_PACKS } from "./icon-packs.ts";
 import { THEMES } from "./themes.ts";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
@@ -59,7 +60,7 @@ interface Context {
   pending?: { folder: string; plan: InstallPlan; elsewhere: boolean } | undefined;
 }
 
-/** One line per theme: what the install will do with it. */
+/** One line per file: what the install will do with it. */
 export function describePlan(plan: InstallPlan): string {
   const state = (id: string) =>
     plan.kept.includes(id)
@@ -67,17 +68,20 @@ export function describePlan(plan: InstallPlan): string {
       : plan.present.includes(id)
         ? "already installed"
         : "will be added";
-  return (["dark", "light"] as const)
-    .map((scheme) => {
-      const group = THEMES.filter((theme) => theme.scheme === scheme);
-      const lines = group.map(
-        (theme) => `${theme.name} (${theme.id}, ${theme.scheme}): ${state(theme.id)}`,
-      );
-      return [`${scheme === "dark" ? "Dark" : "Light"} themes (${group.length})`, ...lines].join(
-        "\n",
-      );
-    })
-    .join("\n\n");
+  const themes = (["dark", "light"] as const).map((scheme) => {
+    const group = THEMES.filter((theme) => theme.scheme === scheme);
+    const lines = group.map(
+      (theme) => `${theme.name} (${theme.id}, ${theme.scheme}): ${state(theme.id)}`,
+    );
+    return [`${scheme === "dark" ? "Dark" : "Light"} themes (${group.length})`, ...lines].join(
+      "\n",
+    );
+  });
+  const packs = [
+    `Icon packs (${ICON_PACKS.length})`,
+    ...ICON_PACKS.map((pack) => `${pack.name} (${pack.id}): ${state(`icons/${pack.id}`)}`),
+  ].join("\n");
+  return [...themes, packs].join("\n\n");
 }
 
 export class ThemesConsumer {
@@ -187,8 +191,8 @@ export class ThemesConsumer {
       context.preview = describePlan(plan);
       context.status =
         plan.install.length > 0
-          ? `Ready to add ${plan.install.length} theme file(s) to ${folder}. Nothing is written until you choose Install themes; SyPi then lists them in Settings > Appearance at once.${elsewhere ? ` SyPi's themes folder was not provided, so set Settings > Appearance > User themes folder to ${folder}.` : ""}`
-          : `Nothing to install in ${folder}: every pack theme is already there or kept.`;
+          ? `Ready to add ${plan.install.length} file(s) (themes and icon packs) to ${folder}. Nothing is written until you choose Install themes; SyPi then lists them in Settings > Appearance at once.${elsewhere ? ` SyPi's themes folder was not provided, so set Settings > Appearance > User themes folder to ${folder}.` : ""}`
+          : `Nothing to install in ${folder}: every pack file is already there or kept.`;
     } catch (error) {
       context.status = error instanceof Error ? error.message : String(error);
     }
@@ -204,7 +208,7 @@ export class ThemesConsumer {
       try {
         // Plan again: a file added since the preview is kept, not replaced.
         const written = installThemes(pending.folder, planInstall(pending.folder));
-        context.status = `Installed ${written} theme(s) in ${pending.folder}; choose one in Settings > Appearance, no restart needed.${pending.elsewhere ? ` Set Settings > Appearance > User themes folder to ${pending.folder} first.` : ""}`;
+        context.status = `Installed ${written} file(s) in ${pending.folder}; choose a theme or an icon pack (Appearance > Icons) in Settings, no restart needed.${pending.elsewhere ? ` Set Settings > Appearance > User themes folder to ${pending.folder} first.` : ""}`;
         context.preview = "";
         context.pending = undefined;
       } catch (error) {

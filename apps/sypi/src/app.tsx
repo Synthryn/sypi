@@ -12,6 +12,7 @@ import { useStore, type Store } from "./state/store.ts";
 import { EnvironmentProvider } from "./theme/context.tsx";
 import { themeVariables } from "./theme/css.ts";
 import { applyAppearance } from "./theme/appearance.ts";
+import { applyIconPack } from "./theme/icons/apply.ts";
 import { applyOverrides, type ThemeCatalog } from "./theme/registry.ts";
 import type { LiveCatalog } from "./theme/live.ts";
 
@@ -65,8 +66,9 @@ export function App({
   if (base === undefined) throw new Error("no usable theme");
   const shown = useMemo(() => {
     const themed = applyOverrides(base, { ...config.theme.overrides });
-    return applyAppearance(themed, config);
-  }, [base, config]);
+    const iconed = applyIconPack(themed, config, catalog.iconPacks);
+    return applyAppearance(iconed.theme, iconed.config);
+  }, [base, config, catalog]);
   const { theme } = shown;
   const environment = useMemo(
     () => ({ theme, config: shown.config, actions, graphics }),

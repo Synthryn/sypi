@@ -112,6 +112,26 @@ prompt = ">"
 `layout.density` (`comfortable` or `compact`) picks which spacing set applies. The theme editor on
 the settings page previews a theme before you keep it.
 
+## Icon packs
+
+`appearance.icons` picks the pack every glyph is drawn from: `unicode` (default), `nerd-font`
+(needs a patched font), `ascii`, `emoji`, `minimal`, or a pack a package adds as
+`<themes folder>/icons/<id>.json` (`{ "id", "name", "icons": { ... } }`; the optional theme pack
+ships three). A pack covers theme icons (`success`), glyph settings by path (`todos.glyphs.done`,
+`jobs.glyphs.running`, `tools.icons.bash`, `center.iconRun`...) and file glyphs for `@` mentions
+(`file`, `folder`, `skill`, `fileCode`, `fileImage`...). A glyph the pack lacks is drawn in unicode;
+a glyph you set in its own setting is kept; `appearance.iconOverrides` sets single glyphs by name
+over any pack.
+
+```toml
+[appearance]
+icons = "nerd-font"
+
+[appearance.iconOverrides]
+"todos.glyphs.done" = "ok"
+folder = "/"
+```
+
 ## Accessibility modes
 
 | Setting                    | Effect                                                                             |

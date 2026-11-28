@@ -24,6 +24,9 @@ export function CompletionList({
             first + offset === selected ? "bg-selected" : ""
           }`}
         >
+          {config.icons[item.icon] !== undefined && config.icons[item.icon] !== "" && (
+            <span className="text-accent">{config.icons[item.icon]}</span>
+          )}
           <span className="font-bold">{item.label}</span>
           {item.aliases.length > 0 ? (
             <span className="text-subtle">{item.aliases.join(" ")}</span>

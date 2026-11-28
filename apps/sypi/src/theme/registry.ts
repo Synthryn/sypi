@@ -1,4 +1,5 @@
 import { auditContrast, resolveTheme } from "./derive.ts";
+import type { IconPack } from "./icons/table.ts";
 import type { Theme, ThemeSpec } from "./tokens.ts";
 
 export interface ThemeCatalog {
@@ -6,6 +7,8 @@ export interface ThemeCatalog {
   readonly themes: readonly Theme[];
   /** Refused or suspect themes; the catalog still works without them. */
   readonly problems: readonly string[];
+  /** Icon packs from the user folder (the client's own are built in). */
+  readonly iconPacks: readonly IconPack[];
   get(id: string): Theme | undefined;
 }
 
@@ -20,6 +23,7 @@ export function buildCatalog(
   builtin: readonly ThemeSpec[],
   user: readonly ThemeSpec[] = [],
   loadProblems: readonly string[] = [],
+  iconPacks: readonly IconPack[] = [],
 ): ThemeCatalog {
   const specs = new Map<string, ThemeSpec>();
   for (const spec of [...builtin, ...user]) specs.set(spec.id, spec);
@@ -41,6 +45,7 @@ export function buildCatalog(
   let themes: readonly Theme[] | undefined;
   let problems: readonly string[] | undefined;
   return {
+    iconPacks,
     get themes() {
       themes ??= [...specs.keys()].flatMap((id) => outcome(id).theme ?? []);
       return themes;

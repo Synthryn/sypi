@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { SypiConfig } from "../config/schema.ts";
 import type { Store } from "../state/store.ts";
 import { buildCatalog, type ThemeCatalog } from "./registry.ts";
+import { loadIconPacks } from "./icons/load.ts";
 import { loadUserThemes } from "./spec.ts";
 import { BUILTIN_THEMES } from "./themes/builtin.ts";
 import type { ThemeSpec } from "./tokens.ts";
@@ -17,8 +18,15 @@ export interface ThemeWatch {
   stop(): void;
 }
 
-/** Name, size, modification time and inode of every `*.json`: an added, removed or rewritten theme changes it. */
+/** The icon packs sit in this folder inside the themes folder. */
+export const ICON_PACKS_FOLDER = "icons";
+
+/** Name, size, modification time and inode of every `*.json` in the folder and its icon packs: an added, removed or rewritten file changes it. */
 function folderStamp(directory: string): string {
+  return `${jsonStamp(directory)}#${jsonStamp(join(directory, ICON_PACKS_FOLDER))}`;
+}
+
+function jsonStamp(directory: string): string {
   let names: string[];
   try {
     names = readdirSync(directory)
@@ -61,7 +69,14 @@ export function watchThemes(options: {
       stamp = folderStamp(directory);
       const user = await loadUserThemes(directory); // reports a bad file; it cannot throw
       if (stopped) return;
-      current = buildCatalog(options.builtin, user.specs, user.problems);
+      const icons = await loadIconPacks(join(directory, ICON_PACKS_FOLDER));
+      if (stopped) return;
+      current = buildCatalog(
+        options.builtin,
+        user.specs,
+        [...user.problems, ...icons.problems],
+        icons.packs,
+      );
       for (const listener of listeners) listener();
     } finally {
       loading = false;
@@ -77,6 +92,9 @@ export function watchThemes(options: {
     },
     get problems() {
       return current.problems;
+    },
+    get iconPacks() {
+      return current.iconPacks;
     },
     get: (id) => current.get(id),
     subscribe(listener) {

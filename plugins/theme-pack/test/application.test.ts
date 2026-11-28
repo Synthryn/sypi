@@ -27,6 +27,9 @@ import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/s
 import { replayEventProjection } from "../../../packages/protocol/src/event-contract.ts";
 import { openPrivateProfileStore } from "../../../packages/runtime/src/profiles/private-store.ts";
 import { loadUserThemes } from "../../../apps/sypi/src/theme/spec.ts";
+import { loadIconPacks } from "../../../apps/sypi/src/theme/icons/load.ts";
+import { ICON_PACKS } from "../src/icon-packs.ts";
+import { ITEMS } from "../src/install.ts";
 import { THEMES } from "../src/themes.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
 
@@ -185,7 +188,9 @@ it("installs through the plugin manager, previews, and only after approval write
 
     // The folder the client recorded (not one derivable from the state layout); previewed first.
     const preview = await command();
-    expect(preview).toContain(`Ready to add ${THEMES.length} theme file(s) to ${themes}`);
+    expect(preview).toContain(
+      `Ready to add ${ITEMS.length} file(s) (themes and icon packs) to ${themes}`,
+    );
     expect(preview).toContain("Tokyo Night (tokyo-night, dark): will be added");
     expect(preview.indexOf("Dark themes")).toBeLessThan(preview.indexOf("Tokyo Night"));
     expect(preview.indexOf("Tokyo Night")).toBeLessThan(preview.indexOf("Light themes"));
@@ -198,12 +203,19 @@ it("installs through the plugin manager, previews, and only after approval write
 
     // Approval installs files the client's own theme loader accepts.
     await command();
-    expect(await press("install")).toContain(`Installed ${THEMES.length} theme(s)`);
+    expect(await press("install")).toContain(`Installed ${ITEMS.length} file(s)`);
     const loaded = await loadUserThemes(themes);
     expect(loaded.problems).toEqual([]);
     expect(loaded.specs.map((spec) => spec.id).toSorted()).toEqual(
       THEMES.map((t) => t.id).toSorted(),
     );
+    // The icon packs go to <themes>/icons, where the client reads them as packs, not themes.
+    const packs = await loadIconPacks(join(themes, "icons"));
+    expect(packs.problems).toEqual([]);
+    expect(packs.packs.map((pack) => pack.id).toSorted()).toEqual(
+      ICON_PACKS.map((pack) => pack.id).toSorted(),
+    );
+    expect(preview).toContain("Icon packs (3)");
 
     // Installed themes are recognised; a user's own file is never replaced.
     writeFileSync(join(themes, "nord.json"), '{"mine":true}');
@@ -215,9 +227,7 @@ it("installs through the plugin manager, previews, and only after approval write
 
     // An explicit folder wins and must be absolute.
     expect(await command("relative/dir")).toContain("Cannot tell where your themes folder is");
-    expect(await command(join(root, "other"))).toContain(
-      `Ready to add ${THEMES.length} theme file(s)`,
-    );
+    expect(await command(join(root, "other"))).toContain(`Ready to add ${ITEMS.length} file(s)`);
   } finally {
     calls.mockRestore();
     await detach?.();

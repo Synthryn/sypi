@@ -17,15 +17,24 @@ In SyPi's trusted plugin manager review and approve the absolute path to `sypi-t
 
 ## Themes
 
-Thirty-nine light and dark themes, listed grouped by scheme in the `/themes` preview.
+Sixty-three light and dark themes (thirty-nine recreated palettes plus twenty-four original ones), listed grouped by scheme in the `/themes` preview.
 
 - **Dark:** GitHub Dark, Dimmed and High Contrast; Nord; Catppuccin Mocha, Macchiato and Frappé; Tokyo Night and Storm; Gruvbox Dark; Rosé Pine and Moon; Dracula; Solarized Dark; One Dark; Kanagawa Wave and Dragon; Everforest Dark; Ayu Dark and Mirage; Monokai; Nightfox and Carbonfox; Material Oceanic and Palenight; High Contrast Dark.
 - **Light:** GitHub Light; Catppuccin Latte; Tokyo Night Day; Gruvbox Light; Rosé Pine Dawn; Solarized Light; One Light; Kanagawa Lotus; Everforest Light; Ayu Light; Dawnfox; Material Lighter; High Contrast Light.
+- **Original, dark:** Midnight Ink, Obsidian, Ember, Forest Night, Abyss, Plum Dusk, Slate Storm, Copper, Aurora, Graphite, Cherry Noir.
+- **Original, light:** Paper, Daylight, Sand Dune, Mint Cream, Lavender Mist, Rose Quartz, Sky Glass, Cloud Grey, Citrus.
+- **High contrast, second pair:** High Contrast Midnight (dark) and High Contrast Cream (light).
+- **Colour-blind safe pair:** Colour-blind Safe Dark and Light state their own semantic colours: success is blue and danger is orange (Okabe-Ito hues), never green against red.
+
   Each is a standalone user-theme file (`<id>.json`: id, name, scheme and authored colour roles; derived roles such as the semantic colours come from SyPi's own theme resolver) and passes the same WCAG AA checks as the built-in themes: body, secondary and semantic text on every surface, accent label, approval buttons and diff rows.
+
+## Icon packs
+
+Three extra icon packs install into `<themes folder>/icons/<id>.json`, next to the themes: **Outline** (open shapes), **Heavy** (solid marks) and **Tags** (bracketed letters for tools and files, no symbol font needed). Choose one with **Settings > Appearance > Icons > Icon pack** (`appearance.icons`, e.g. `outline`); SyPi watches the folder, so no restart. A pack file is `{ "id", "name", "icons": { "<icon>": "<glyph>" } }` where `<icon>` is a theme icon (`success`), a setting path (`todos.glyphs.done`, `tools.icons.bash`) or a file glyph (`file`, `folder`, `fileCode`...). A glyph a pack leaves out is drawn in unicode; a glyph you set yourself, or override in `appearance.iconOverrides`, is never replaced by a pack.
 
 ## Attribution
 
-The palettes are recreated from each project's published colour values (the authored roles are mapped onto SyPi's design tokens, and some secondary-text and accent shades are nudged to reach WCAG AA, so they are close to, not identical with, the originals). Catppuccin, Tokyo Night, Gruvbox, Nord, Rosé Pine, Dracula, Solarized, One (Atom), Kanagawa, Everforest, Ayu, GitHub Primer, Nightfox and Material Theme palettes are published under the MIT licence by their respective authors; Monokai is the long-published editor palette; the high-contrast themes are original. No theme code is bundled, only colour values.
+The palettes are recreated from each project's published colour values (the authored roles are mapped onto SyPi's design tokens, and some secondary-text and accent shades are nudged to reach WCAG AA, so they are close to, not identical with, the originals). Catppuccin, Tokyo Night, Gruvbox, Nord, Rosé Pine, Dracula, Solarized, One (Atom), Kanagawa, Everforest, Ayu, GitHub Primer, Nightfox and Material Theme palettes are published under the MIT licence by their respective authors; Monokai is the long-published editor palette; the high-contrast themes are original. The original themes and icon packs are by SyPi. No theme code is bundled, only colour values.
 
 ## Use
 

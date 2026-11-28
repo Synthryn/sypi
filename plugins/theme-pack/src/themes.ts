@@ -1,40 +1,10 @@
-/** The pack's themes in the user-theme file format (one `<id>.json` each); `extends` is unused so each file stands alone. */
-export interface PackTheme {
-  readonly id: string;
-  readonly name: string;
-  readonly scheme: "dark" | "light";
-  readonly colors: Readonly<Record<string, string>>;
-}
+import { theme, type PackTheme } from "./palette.ts";
+import { MORE_THEMES } from "./themes-more.ts";
 
-/** The eight authored roles in order; `mist` (a faint veil) follows the scheme, the rest of SyPi's roles are derived. */
-type Palette = readonly [
-  canvas: string,
-  surface: string,
-  raised: string,
-  ink: string,
-  subtle: string,
-  border: string,
-  accent: string,
-  focus: string,
-];
-
-function theme(
-  id: string,
-  name: string,
-  scheme: PackTheme["scheme"],
-  [canvas, surface, raised, ink, subtle, border, accent, focus]: Palette,
-): PackTheme {
-  const mist = scheme === "dark" ? "#ffffff0d" : `${ink}0d`;
-  return {
-    id,
-    name,
-    scheme,
-    colors: { canvas, surface, raised, ink, subtle, border, accent, focus, mist },
-  };
-}
+export type { PackTheme };
 
 /** Palettes recreated from each project's published colour values; see README for attribution. */
-export const THEMES: readonly PackTheme[] = [
+const CLASSIC_THEMES: readonly PackTheme[] = [
   theme("github-dark", "GitHub Dark", "dark", [
     "#0d1117",
     "#161b22",
@@ -426,3 +396,5 @@ export const THEMES: readonly PackTheme[] = [
     "#0000ee",
   ]),
 ];
+
+export const THEMES: readonly PackTheme[] = [...CLASSIC_THEMES, ...MORE_THEMES];

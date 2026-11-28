@@ -1,0 +1,179 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { testConfig } from "../../testing/settings.ts";
+import { watchThemes } from "../live.ts";
+import { buildCatalog } from "../registry.ts";
+import { BUILTIN_THEMES } from "../themes/builtin.ts";
+import { applyIconPack } from "./apply.ts";
+import { loadIconPacks, parseIconPack } from "./load.ts";
+import { BUILTIN_ICON_PACKS } from "./packs.ts";
+import { fileIconKey, ICON_KEYS, UNICODE_ICONS } from "./table.ts";
+
+const theme = buildCatalog(BUILTIN_THEMES).themes[0];
+if (theme === undefined) throw new Error("no theme");
+
+const drawn = (settings: Record<string, Record<string, unknown>>, packs = BUILTIN_ICON_PACKS) =>
+  applyIconPack(theme, testConfig(settings), packs);
+
+describe("icon pack table", () => {
+  it("states the value every glyph setting has by default, so a pack never overrides a chosen glyph by mistake", () => {
+    const config = testConfig();
+    for (const key of ICON_KEYS) {
+      if (key in theme.icons) continue;
+      if (!key.includes(".")) continue;
+      const value = key.split(".").reduce<unknown>((node, part) => (node as never)?.[part], config);
+      expect(value, key).toBe(UNICODE_ICONS[key]);
+    }
+    for (const [key, glyph] of Object.entries(theme.icons)) expect(glyph).toBe(UNICODE_ICONS[key]);
+  });
+
+  it("only lets built-in packs set known glyphs", () => {
+    for (const pack of BUILTIN_ICON_PACKS) {
+      for (const key of Object.keys(pack.icons))
+        expect(ICON_KEYS, `${pack.id} ${key}`).toContain(key);
+    }
+    expect(BUILTIN_ICON_PACKS.map((pack) => pack.id)).toEqual([
+      "unicode",
+      "nerd-font",
+      "ascii",
+      "emoji",
+      "minimal",
+    ]);
+  });
+
+  it("ascii pack draws only ASCII", () => {
+    const ascii = BUILTIN_ICON_PACKS.find((pack) => pack.id === "ascii");
+    for (const glyph of Object.values(ascii?.icons ?? {})) expect(glyph).toMatch(/^\p{ASCII}*$/u);
+  });
+
+  it("classes paths by extension", () => {
+    expect(fileIconKey("src/")).toBe("folder");
+    expect(fileIconKey("a/b.TS")).toBe("fileCode");
+    expect(fileIconKey("logo.png")).toBe("fileImage");
+    expect(fileIconKey("Makefile")).toBe("file");
+  });
+});
+
+describe("applying a pack", () => {
+  it("unicode changes nothing", () => {
+    const base = testConfig();
+    expect(applyIconPack(theme, base, BUILTIN_ICON_PACKS)).toEqual({ theme, config: base });
+  });
+
+  it("each pack draws its own theme, status, todo and tool glyphs", () => {
+    const seen = new Set<string>();
+    for (const id of ["nerd-font", "ascii", "emoji", "minimal"]) {
+      const out = drawn({ appearance: { icons: id } });
+      seen.add(
+        `${out.theme.icons.success}${out.config.todos.glyphs.done}${out.config.jobs.glyphs.running}`,
+      );
+    }
+    expect(seen.size).toBe(4);
+    const nerd = drawn({ appearance: { icons: "nerd-font" } });
+    expect(nerd.config.tools.icons.bash).not.toBe("");
+    expect(nerd.config.icons["folder"]).toBe("\uf07b");
+  });
+
+  it("a glyph the pack lacks stays unicode", () => {
+    const minimal = drawn({ appearance: { icons: "minimal" } });
+    expect(minimal.theme.icons.gem).toBe(UNICODE_ICONS["gem"]);
+    expect(minimal.config.goal.bar.filled).toBe(UNICODE_ICONS["goal.bar.filled"]);
+  });
+
+  it("an unknown pack id falls back to unicode", () => {
+    const out = drawn({ appearance: { icons: "no-such-pack" } });
+    expect(out.theme.icons.success).toBe(UNICODE_ICONS["success"]);
+  });
+
+  it("keeps a glyph the user chose in its own setting, and an override beats everything", () => {
+    const out = drawn({
+      appearance: { icons: "emoji", iconOverrides: { "jobs.glyphs.done": "OK", file: "F" } },
+      todos: { glyphDone: "DONE" },
+    });
+    expect(out.config.todos.glyphs.done).toBe("DONE");
+    expect(out.config.jobs.glyphs.done).toBe("OK");
+    expect(out.config.icons["file"]).toBe("F");
+    expect(out.config.todos.glyphs.pending).toBe("\u2b1c");
+  });
+
+  it("a theme's own icon is kept unless overridden", () => {
+    const themed = { ...theme, icons: { ...theme.icons, success: "S" } };
+    const out = applyIconPack(
+      themed,
+      testConfig({ appearance: { icons: "emoji" } }),
+      BUILTIN_ICON_PACKS,
+    );
+    expect(out.theme.icons.success).toBe("S");
+    expect(out.theme.icons.danger).toBe("\u274c");
+  });
+
+  it("draws a pack that a package added", () => {
+    const pack = { id: "dots", name: "Dots", icons: { success: "o", "todos.glyphs.done": "O" } };
+    const out = drawn({ appearance: { icons: "dots" } }, [pack]);
+    expect(out.theme.icons.success).toBe("o");
+    expect(out.config.todos.glyphs.done).toBe("O");
+  });
+});
+
+describe("icon settings", () => {
+  it("refuse an override of an unknown icon", () => {
+    expect(() => testConfig({ appearance: { iconOverrides: { nope: "x" } } })).toThrow(
+      /not a known icon/u,
+    );
+  });
+});
+
+describe("icon pack files", () => {
+  it("parse valid packs and name what is wrong with the rest", () => {
+    expect(parseIconPack({ id: "a-b", name: "A", icons: { success: "!" } })).toHaveProperty("pack");
+    const bad = parseIconPack({ id: "A B", name: "", icons: { nope: 1, success: 2 } });
+    expect("problems" in bad && bad.problems).toHaveLength(4);
+  });
+
+  it("load from a folder, reporting the bad file and keeping the good one", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "sypi-icons-"));
+    try {
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(
+        join(folder, "a.json"),
+        JSON.stringify({ id: "a", name: "A", icons: { info: "?" } }),
+      );
+      writeFileSync(join(folder, "b.json"), "{");
+      const loaded = await loadIconPacks(folder);
+      expect(loaded.packs.map((pack) => pack.id)).toEqual(["a"]);
+      expect(loaded.problems).toHaveLength(1);
+      expect((await loadIconPacks(join(folder, "missing"))).packs).toEqual([]);
+    } finally {
+      rmSync(folder, { recursive: true });
+    }
+  });
+});
+
+describe("icon pack folder", () => {
+  it("is followed live: a pack file dropped into <themes>/icons shows up without a restart", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "sypi-icons-live-"));
+    const initial = buildCatalog(BUILTIN_THEMES);
+    const watch = watchThemes({
+      builtin: BUILTIN_THEMES,
+      directory: () => folder,
+      initial,
+      pollMs: 20,
+    });
+    try {
+      expect(watch.catalog.iconPacks).toEqual([]);
+      const changed = new Promise<void>((resolve) => watch.catalog.subscribe(resolve));
+      mkdirSync(join(folder, "icons"));
+      writeFileSync(
+        join(folder, "icons", "dots.json"),
+        JSON.stringify({ id: "dots", name: "Dots", icons: { info: "?" } }),
+      );
+      await changed;
+      expect(watch.catalog.iconPacks.map((pack) => pack.id)).toEqual(["dots"]);
+    } finally {
+      watch.stop();
+      rmSync(folder, { recursive: true });
+    }
+  });
+});

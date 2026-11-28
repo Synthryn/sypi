@@ -1,5 +1,6 @@
 import type { ActionMeta } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
+import { fileIconKey } from "../../theme/icons/table.ts";
 import { completions, matchRank } from "./model.ts";
 import type { SkillInfo } from "./sources.ts";
 
@@ -26,6 +27,8 @@ export interface Candidate {
   readonly exact: boolean;
   /** A folder: accepting keeps the popover open to browse inside it. */
   readonly folder: boolean;
+  /** The `config.icons` key of the glyph drawn before the label; empty for none. */
+  readonly icon: string;
 }
 
 /** The word under completion at the end of `draft`, or `undefined` when no enabled provider owns it. */
@@ -86,6 +89,7 @@ export function slashCandidates(
       replacement: `${prefix}${item.name} `,
       exact: item.name === query,
       folder: false,
+      icon: "",
     }));
 }
 
@@ -135,6 +139,7 @@ export function pathCandidates(
       replacement: `${prefix}${shown}${folder ? "" : " "}`,
       exact: path === query,
       folder,
+      icon: fileIconKey(path),
     };
   });
 }
@@ -162,5 +167,6 @@ export function skillCandidates(
       replacement: `${prefix}${skill.name} `,
       exact: skill.name === query,
       folder: false,
+      icon: "skill",
     }));
 }

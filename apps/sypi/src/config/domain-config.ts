@@ -82,6 +82,7 @@ import { planModeConfig, type PlanModeConfig } from "./domains/plan-mode.ts";
 import { toastsConfig, type ToastsConfig } from "./domains/toasts.ts";
 import { studioConfig, type StudioConfig } from "./domains/studio.ts";
 import { tourConfig, type TourConfig } from "./domains/tour.ts";
+import { UNICODE_ICONS } from "../theme/icons/table.ts";
 import { zenConfig, type ZenConfig } from "./domains/zen.ts";
 import { splitConfig, type SplitConfig } from "./domains/split.ts";
 
@@ -90,6 +91,8 @@ export interface DomainConfig {
   readonly statusline: StatuslineConfig;
   readonly header: HeaderConfig;
   readonly appearance: AppearanceConfig;
+  /** Glyphs without a setting of their own (file types), as the icon pack draws them. */
+  readonly icons: Readonly<Record<string, string>>;
   readonly editors: EditorsConfig;
   readonly intent: IntentConfig;
   readonly turns: TurnsConfig;
@@ -177,6 +180,7 @@ export function domainConfigFrom(
     statusline: statuslineConfig(get),
     header: headerConfig(get),
     appearance: appearanceConfig(get),
+    icons: UNICODE_ICONS,
     editors: editorsConfig(get),
     intent: intentConfig(get),
     turns: turnsConfig(get),

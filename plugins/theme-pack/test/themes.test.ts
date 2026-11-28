@@ -9,7 +9,7 @@ import { buildCatalog } from "../../../apps/sypi/src/theme/registry.ts";
 import { loadUserThemes } from "../../../apps/sypi/src/theme/spec.ts";
 import { BUILTIN_THEMES } from "../../../apps/sypi/src/theme/themes/builtin.ts";
 import { THEMES } from "../src/themes.ts";
-import { defaultThemesFolder, installThemes, planInstall } from "../src/install.ts";
+import { defaultThemesFolder, installThemes, ITEMS, planInstall } from "../src/install.ts";
 
 const AA = 4.5;
 const role = (token: string) =>
@@ -22,11 +22,46 @@ function load() {
   return { folder, loaded: loadUserThemes(folder) };
 }
 
+function hueOf(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255) as [
+    number,
+    number,
+    number,
+  ];
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+
 describe("theme pack", () => {
-  it("has unique ids and at least ten light and twenty dark themes", () => {
+  it("has unique ids and at least twenty light and thirty dark themes", () => {
     expect(new Set(THEMES.map((t) => t.id)).size).toBe(THEMES.length);
-    expect(THEMES.filter((t) => t.scheme === "light").length).toBeGreaterThanOrEqual(10);
-    expect(THEMES.filter((t) => t.scheme === "dark").length).toBeGreaterThanOrEqual(20);
+    expect(THEMES.filter((t) => t.scheme === "light").length).toBeGreaterThanOrEqual(20);
+    expect(THEMES.filter((t) => t.scheme === "dark").length).toBeGreaterThanOrEqual(30);
+  });
+
+  it("ships two high-contrast pairs and a colour-blind-safe pair of both schemes", () => {
+    for (const id of [
+      "high-contrast-dark",
+      "high-contrast-light",
+      "high-contrast-midnight",
+      "high-contrast-cream",
+      "colorblind-safe-dark",
+      "colorblind-safe-light",
+    ]) {
+      expect(THEMES.map((t) => t.id)).toContain(id);
+    }
+  });
+
+  it("keeps success and danger of the colour-blind-safe themes apart in hue family: blue against orange, never green against red", () => {
+    for (const id of ["colorblind-safe-dark", "colorblind-safe-light"]) {
+      const colors = THEMES.find((t) => t.id === id)?.colors ?? {};
+      expect(hueOf(colors["success"] ?? "#000000")).toBeGreaterThan(190);
+      expect(hueOf(colors["success"] ?? "#000000")).toBeLessThan(260);
+      expect(hueOf(colors["danger"] ?? "#000000")).toBeGreaterThan(10);
+      expect(hueOf(colors["danger"] ?? "#000000")).toBeLessThan(40);
+    }
   });
 
   it("ships at least thirty themes, a good share in each scheme, that load through the user-theme mechanism", async () => {
@@ -83,10 +118,11 @@ describe("theme pack", () => {
     expect(plan.kept).toEqual(["nord"]);
     installThemes(folder, plan);
     expect(readFileSync(join(folder, "nord.json"), "utf8")).toBe('{"mine":true}');
-    expect(readdirSync(folder)).toHaveLength(THEMES.length);
+    expect(readdirSync(folder)).toHaveLength(THEMES.length + 1);
+    expect(readdirSync(join(folder, "icons"))).toHaveLength(ITEMS.length - THEMES.length);
     const again = planInstall(folder);
     expect(again.install).toEqual([]);
-    expect(again.present).toHaveLength(THEMES.length - 1);
+    expect(again.present).toHaveLength(ITEMS.length - 1);
     const user = await loadUserThemes(folder);
     expect(user.specs.map((s) => s.id)).toContain("tokyo-night");
     rmSync(folder, { recursive: true });
