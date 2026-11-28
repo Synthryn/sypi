@@ -34,28 +34,31 @@ http
   .createServer((req, res) => {
     let raw = "";
     req.on("data", (part) => (raw += part));
-    req.on("end", async () => {
-      const body = JSON.parse(raw || "{}");
-      const auth = req.headers.authorization;
-      const introspecting = /__schema|__type/u.test(body.query ?? "");
-      log(
-        req.method,
-        req.url,
-        `auth=${auth === undefined ? "-" : auth.slice(0, 11)}...`,
-        introspecting ? "introspection" : body.query.replaceAll(/\s+/gu, " "),
-        JSON.stringify(body.variables ?? {}),
-      );
-      const result = await graphql({
-        schema,
-        source: body.query,
-        rootValue: root,
-        variableValues: body.variables,
-        operationName: body.operationName ?? null,
-      });
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify(result));
-    });
+    req.on("end", () => void answer(raw, req, res));
   })
   .listen(Number(process.env.QUALIFY_GQL_PORT), "127.0.0.1", () =>
     console.error("fake graphql up"),
   );
+
+/** One request: log it, run it against the fixture schema, answer with the result. */
+async function answer(raw, req, res) {
+  const body = JSON.parse(raw || "{}");
+  const auth = req.headers.authorization;
+  const introspecting = /__schema|__type/u.test(body.query ?? "");
+  log(
+    req.method,
+    req.url,
+    `auth=${auth === undefined ? "-" : auth.slice(0, 11)}...`,
+    introspecting ? "introspection" : body.query.replaceAll(/\s+/gu, " "),
+    JSON.stringify(body.variables ?? {}),
+  );
+  const result = await graphql({
+    schema,
+    source: body.query,
+    rootValue: root,
+    variableValues: body.variables,
+    operationName: body.operationName ?? null,
+  });
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify(result));
+}
