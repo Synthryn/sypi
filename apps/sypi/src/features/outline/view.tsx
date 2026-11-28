@@ -1,0 +1,82 @@
+import type { ReactElement } from "react";
+import { CommandPalette } from "sytui";
+import type { ClientStore } from "../../state/client-store.ts";
+import { useStore, type Store } from "../../state/store.ts";
+import { Prose } from "../../text/prose.tsx";
+import { useEnvironment } from "../../theme/context.tsx";
+import { fill } from "../session-commands/model.ts";
+import { Card } from "../ui.tsx";
+import { sameTurns, selectTurns, toolsText, type Turn } from "./model.ts";
+
+interface PickerProps {
+  readonly client: ClientStore;
+  readonly open: Store<boolean>;
+  readonly reveal: (turn: Turn) => void;
+}
+
+function Picker({ client, open, reveal }: PickerProps): ReactElement {
+  const { config } = useEnvironment();
+  const turns = useStore(client, (state) => selectTurns(state, config.outline), sameTurns);
+  const ui = config.outline;
+  const items = turns.map((turn, index) => ({
+    id: turn.id,
+    label: `${index + 1}. ${turn.title}`,
+    description: toolsText(turn, ui),
+    keywords: turn.title,
+  }));
+  return (
+    <CommandPalette
+      isOpen
+      onOpenChange={(next) => open.set(next)}
+      title={ui.title}
+      placeholder={turns.length === 0 ? ui.empty : ui.placeholder}
+      sources={[{ id: "outline", title: ui.title, items }]}
+      onAction={(item) => {
+        const turn = turns.find((entry) => entry.id === item.id);
+        if (turn !== undefined) reveal(turn);
+      }}
+    />
+  );
+}
+
+/** `/outline`: search the turns of the conversation and jump to one. Costs nothing while closed. */
+export function OutlinePicker(props: PickerProps): ReactElement | null {
+  return useStore(props.open, (value) => value) ? <Picker {...props} /> : null;
+}
+
+/** The turns as a sidebar column; pressing one scrolls the transcript to it. */
+export function OutlineList({
+  client,
+  reveal,
+}: {
+  readonly client: ClientStore;
+  readonly reveal: (turn: Turn) => void;
+}): ReactElement | null {
+  const { theme, config } = useEnvironment();
+  const turns = useStore(client, (state) => selectTurns(state, config.outline), sameTurns);
+  const ui = config.outline;
+  if (turns.length < ui.minTurns) return null;
+  // Every entry is an accessible control, so the list is bounded however long the session is.
+  const skipped = Math.max(0, turns.length - ui.sidebarMax);
+  return (
+    <div className={`flex flex-col px-1 ${theme.typography.chrome}`}>
+      <Card>
+        <Prose text={ui.title} className={`${theme.typography.strong} text-ink`} />
+        {skipped > 0 && (
+          <Prose text={fill(ui.earlierLabel, { n: skipped })} className="text-subtle" />
+        )}
+        {turns.slice(skipped).map((turn, at) => {
+          const index = skipped + at;
+          return (
+            <div key={turn.id} className="flex flex-col">
+              <button className="text-left" onClick={() => reveal(turn)}>
+                <Prose text={`${index + 1}. ${turn.title}`} className="text-ink" />
+              </button>
+              {turn.tools > 0 && <Prose text={toolsText(turn, ui)} className="text-subtle pl-2" />}
+            </div>
+          );
+        })}
+      </Card>
+    </div>
+  );
+}

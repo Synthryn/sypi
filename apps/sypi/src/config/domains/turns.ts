@@ -1,0 +1,100 @@
+import { boolSetting, choiceSetting, textSetting, type SettingDefinition } from "../registry.ts";
+
+const ui = (label: string) => ({ tab: "Appearance", group: "Turn headers", label });
+const text = (key: string, value: string, label: string, description: string) =>
+  textSetting({
+    id: `turns.${key}`,
+    default: value,
+    empty: true,
+    description,
+    ui: { tab: "Text", group: "Turn headers", label },
+  });
+
+const timestamps = choiceSetting({
+  id: "turns.timestamps",
+  default: "absolute",
+  options: ["off", "relative", "absolute"] as const,
+  description:
+    "When a message was sent, in its header: the clock time, how long ago (refreshed whenever the screen redraws), or nothing.",
+  ui: ui("Timestamps"),
+});
+const clock = choiceSetting({
+  id: "turns.clock",
+  default: "24h",
+  options: ["24h", "12h"] as const,
+  description: "Clock used for absolute timestamps.",
+  ui: ui("Clock"),
+});
+const model = boolSetting({
+  id: "turns.model",
+  default: true,
+  description: "Show the model that answered in the reply's header.",
+  ui: ui("Model chip"),
+});
+const duration = boolSetting({
+  id: "turns.duration",
+  default: true,
+  description: "Show how long the reply took in its header (counting while it streams).",
+  ui: ui("Reply duration"),
+});
+const tokens = boolSetting({
+  id: "turns.tokens",
+  default: true,
+  description: "Show the tokens the provider reported for the reply, once its receipt is read.",
+  ui: ui("Token count"),
+});
+const separator = text(
+  "separator",
+  "  \u00b7  ",
+  "Separator",
+  "Between the parts of a turn header.",
+);
+const justNow = text("justNow", "just now", "Just now", "Relative time under a minute.");
+const minutesAgo = text("minutesAgo", "{n}m ago", "Minutes ago", "Relative time; {n} minutes.");
+const hoursAgo = text("hoursAgo", "{n}h ago", "Hours ago", "Relative time; {n} hours.");
+const daysAgo = text("daysAgo", "{n}d ago", "Days ago", "Relative time; {n} days.");
+const tokensLabel = text("tokensLabel", "{n} tokens", "Token count", "Token count; {n} tokens.");
+
+export const TURNS_SETTINGS = [
+  timestamps,
+  clock,
+  model,
+  duration,
+  tokens,
+  separator,
+  justNow,
+  minutesAgo,
+  hoursAgo,
+  daysAgo,
+  tokensLabel,
+] as const;
+
+export interface TurnsConfig {
+  readonly timestamps: "off" | "relative" | "absolute";
+  readonly clock: "24h" | "12h";
+  readonly model: boolean;
+  readonly duration: boolean;
+  readonly tokens: boolean;
+  readonly separator: string;
+  readonly justNow: string;
+  readonly minutesAgo: string;
+  readonly hoursAgo: string;
+  readonly daysAgo: string;
+  readonly tokensLabel: string;
+}
+
+export function turnsConfig(get: <T>(definition: SettingDefinition<T>) => T): TurnsConfig {
+  return {
+    timestamps: get(timestamps),
+    clock: get(clock),
+    model: get(model),
+    duration: get(duration),
+    tokens: get(tokens),
+    separator: get(separator),
+    justNow: get(justNow),
+    minutesAgo: get(minutesAgo),
+    hoursAgo: get(hoursAgo),
+    daysAgo: get(daysAgo),
+    tokensLabel: get(tokensLabel),
+  };
+}

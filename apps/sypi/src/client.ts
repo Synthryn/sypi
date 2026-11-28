@@ -257,7 +257,7 @@ async function main(): Promise<void> {
       ...FEATURES.map((feature) => {
         if (feature.id === "composer") return composer;
         if (feature.id === "transcript") {
-          return createTranscriptFeature({ history: () => control.history });
+          return createTranscriptFeature({ runtime: () => control });
         }
         if (feature.id === "palette") {
           return createPaletteFeature({ profiles: () => profileStore.list() });

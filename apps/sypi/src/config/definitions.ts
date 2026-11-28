@@ -25,6 +25,9 @@ import {
 import { APPROVALS_SETTINGS } from "./domains/approvals.ts";
 import { ASK_SETTINGS } from "./domains/ask.ts";
 import { INTENT_SETTINGS } from "./domains/intent.ts";
+import { OUTLINE_SETTINGS } from "./domains/outline.ts";
+import { PROGRESS_SETTINGS } from "./domains/progress.ts";
+import { TURNS_SETTINGS } from "./domains/turns.ts";
 import { JOBS_SETTINGS } from "./domains/jobs.ts";
 import { SESSION_SETTINGS } from "./domains/session.ts";
 import { SUBAGENTS_SETTINGS } from "./domains/subagents.ts";
@@ -254,6 +257,9 @@ export const SETTINGS = createRegistry([
   ...STATUSLINE_SETTINGS,
   ...HEADER_SETTINGS,
   ...INTENT_SETTINGS,
+  ...TURNS_SETTINGS,
+  ...OUTLINE_SETTINGS,
+  ...PROGRESS_SETTINGS,
   ...TODOS_SETTINGS,
   ...GOAL_SETTINGS,
   ...TOOLS_SETTINGS,

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { configWith, mountFeature } from "../testing.tsx";
 import { intent } from "./index.tsx";
 import { formatElapsed } from "./model.ts";
@@ -134,5 +134,58 @@ describe("intent line", () => {
     config.set(configWith({ intent: { hiddenTools: "" } }));
     await settle();
     expect(view.frame()).toContain("mcp-tool 0.0s");
+  });
+
+  it.each([
+    ["gem", "\u25c7"],
+    ["line", "-"],
+    ["pulse", "\u00b7"],
+    ["dots", "\u280b"],
+  ])("the %s spinner style draws its own frames", async (style, glyph) => {
+    const { view, emit, settle } = await mount({ intent: { spinnerStyle: style } });
+    emit({ type: "run.started", sessionId: "s1", seq: 1, runId: "r1" });
+    await settle();
+    expect(view.frame()).toContain(`${glyph} working`);
+  });
+
+  it("the spinner steps while a run is active, and holds one frame with reduced motion", async () => {
+    const { view, emit, config, settle } = await mount({
+      intent: { spinnerStyle: "gem", spinnerMs: 40 },
+    });
+    emit({ type: "run.started", sessionId: "s1", seq: 1, runId: "r1" });
+    await settle();
+    const first = view.frame();
+    await vi.waitFor(async () => {
+      await settle();
+      expect(view.frame()).not.toBe(first);
+    });
+    config.set(
+      configWith({
+        intent: { spinnerStyle: "gem", spinnerMs: 40 },
+        progress: { reduceMotion: true },
+      }),
+    );
+    await settle();
+    const held = view.frame();
+    await new Promise((done) => setTimeout(done, 200));
+    await settle();
+    expect(view.frame()).toBe(held);
+  });
+
+  it("keeps a running tool's time counting between the runtime's reports", async () => {
+    const { view, emit, config, settle } = await mount({ progress: { tickMs: 50 } });
+    emit(
+      { type: "run.started", sessionId: "s1", seq: 1, runId: "r1" },
+      { type: "tool.started", sessionId: "s1", seq: 2, callId: "c1", tool: "bash", startedAt: 1 },
+    );
+    await settle();
+    expect(view.frame()).toContain("bash 0.0s");
+    await vi.waitFor(async () => {
+      await settle();
+      expect(view.frame()).not.toContain("bash 0.0s");
+    });
+    config.set(configWith({ progress: { smoothElapsed: false } }));
+    await settle();
+    expect(view.frame()).toContain("bash 0.0s");
   });
 });

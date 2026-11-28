@@ -139,6 +139,8 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
       title: "Jump to live tail",
       keys: ["ctrl+end"],
     },
+    { id: "transcript.previousTurn", title: "Previous turn", keys: ["ctrl+pageup"] },
+    { id: "transcript.nextTurn", title: "Next turn", keys: ["ctrl+pagedown"] },
     { id: "pane.escape", title: "Leave pane focus", keys: ["ctrl+\\"], keyScope: "pane" },
     { id: "panes.lazygit.open", title: "Open lazygit", keys: [keys.lazygit] },
     { id: "panes.nvim.open", title: "Open Neovim", keys: [keys.nvim] },

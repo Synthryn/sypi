@@ -8,12 +8,16 @@ import {
   selectSessionUi,
   selectToolCall,
 } from "../../state/selectors.ts";
-import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useTicker } from "../ticker.ts";
 import { CopyCodeBlocks } from "./code-copy.tsx";
 import { PackageRequestLine, isPackageReply, packageRequest } from "./package-request.tsx";
 import { joinBlocks } from "./failure.ts";
 import { FailedCard } from "./failed-card.tsx";
+import { Shimmer } from "./shimmer.tsx";
+import { TurnHeader } from "./turn-header.tsx";
+import type { TurnMetas } from "./turn-meta.ts";
+import { createStore, useStore, type Store } from "../../state/store.ts";
 
 /** What the message slots receive: the entity to draw. */
 export interface MessageProps {
@@ -63,9 +67,12 @@ function Frame({
   role,
   wide = false,
   failed = false,
+  turn,
   children,
 }: {
   role: "user" | "assistant";
+  /** The message the header speaks for, and whether its reply is still streaming. */
+  turn?: { readonly metas: Store<TurnMetas>; readonly id: string; readonly live: boolean };
   /** A failed turn: the bubble takes the danger tint. */
   failed?: boolean;
   /** Fills the bubble's maximum width: tool cards need the room a text reply does not. */
@@ -75,6 +82,10 @@ function Frame({
   const { theme, config } = useEnvironment();
   const t = config.transcript;
   const { padCard, gap } = theme.spacing[config.density];
+  const { reduceMotion, livePulse, pulseMs } = config.progress;
+  const live = turn?.live === true && livePulse !== "off" && !reduceMotion;
+  const beat = useTicker(live, pulseMs);
+  const label = `${theme.typography.chrome} ${theme.typography.strong} text-subtle`;
   const marker = (
     <span className={role === "user" ? "text-ink" : "text-accent"}>{theme.icons[role]}</span>
   );
@@ -82,9 +93,14 @@ function Frame({
   const heading = t.roleLabels && (
     <div className={`flex flex-row ${gap}`}>
       {marker}
-      <span className={`${theme.typography.chrome} ${theme.typography.strong} text-subtle`}>
-        {name}
-      </span>
+      {live && livePulse === "shimmer" ? (
+        <Shimmer text={name} frame={beat} className={label} />
+      ) : (
+        <span className={label}>{name}</span>
+      )}
+      {turn !== undefined && (
+        <TurnHeader metas={turn.metas} id={turn.id} role={role} live={turn.live} />
+      )}
     </div>
   );
   if (t.style === "compact") {
@@ -104,7 +120,11 @@ function Frame({
     );
   }
   const bubble = `flex flex-col ${wide ? "w-full " : ""}${BUBBLE_WIDTH[t.bubbleWidth]} ${theme.radius.card} ${padCard.replace(/^p-/u, "px-")} ${PADDING_Y[t.bubblePaddingY] ?? ""} ${
-    failed ? "bg-danger-soft" : role === "user" ? "bg-raised" : "bg-surface"
+    failed
+      ? "bg-danger-soft"
+      : role === "user" || (live && livePulse === "pulse" && beat % 2 === 1)
+        ? "bg-raised"
+        : "bg-surface"
   }`;
   return (
     <div className={`flex flex-row ${role === "user" ? "justify-end" : "justify-start"}`}>
@@ -201,7 +221,12 @@ function Block({
   );
 }
 
-export function userMessage(client: ClientStore): (props: MessageProps) => ReactElement {
+const NO_METAS: Store<TurnMetas> = createStore<TurnMetas>({});
+
+export function userMessage(
+  client: ClientStore,
+  metas: Store<TurnMetas> = NO_METAS,
+): (props: MessageProps) => ReactElement {
   return function UserMessage({ messageId }) {
     const message = useStore(client, (s) => selectMessage(s, messageId));
     const text = useStore(client, (s) => joinBlocks(s, messageId));
@@ -210,14 +235,17 @@ export function userMessage(client: ClientStore): (props: MessageProps) => React
     if (request !== undefined)
       return <PackageRequestLine client={client} messageId={messageId} request={request} />;
     return (
-      <Frame role="user">
+      <Frame role="user" turn={{ metas, id: messageId, live: false }}>
         <p className="break-words text-ink">{text}</p>
       </Frame>
     );
   };
 }
 
-export function assistantMessage(client: ClientStore): (props: MessageProps) => ReactElement {
+export function assistantMessage(
+  client: ClientStore,
+  metas: Store<TurnMetas> = NO_METAS,
+): (props: MessageProps) => ReactElement {
   return function AssistantMessage({ messageId, followers = [] }) {
     const { theme, config } = useEnvironment();
     const ids = [messageId, ...followers];
@@ -225,8 +253,9 @@ export function assistantMessage(client: ClientStore): (props: MessageProps) => 
       ids.some((id) => (selectMessage(s, id)?.toolCallIds.length ?? 0) > 0),
     );
     const failed = useStore(client, (s) => selectMessage(s, messageId)?.failure !== undefined);
+    const live = useStore(client, (state) => isStreaming(state, ids.at(-1) ?? messageId));
     return (
-      <Frame role="assistant" wide={hasTools} failed={failed}>
+      <Frame role="assistant" wide={hasTools} failed={failed} turn={{ metas, id: messageId, live }}>
         {failed ? (
           <>
             <FailedCard client={client} messageId={messageId} />

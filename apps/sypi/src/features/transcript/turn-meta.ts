@@ -1,0 +1,167 @@
+import type { Receipt } from "../../runtime/saved-requests.ts";
+import type { AppStore } from "../../state/app-state.ts";
+import type { ClientState, ClientStore } from "../../state/client-store.ts";
+import { createStore, type Store } from "../../state/store.ts";
+
+/** What the client saw happen to one message: when, under which model, how long the reply took. */
+export interface TurnMeta {
+  readonly at: number;
+  /** The model in use when an assistant reply began. */
+  readonly model?: string;
+  /** Start of the turn this reply answers (the request's time), for the reply's duration. */
+  readonly startedAt?: number;
+  readonly endedAt?: number;
+  /** Tokens the provider reported for the reply; absent until its receipt is read. */
+  readonly tokens?: number;
+}
+
+export type TurnMetas = Readonly<Record<string, TurnMeta>>;
+
+/** A batch of this many new messages or fewer is somebody typing or a reply streaming, not a history load. */
+const LIVE_BATCH = 4;
+
+const sum = (values: readonly (number | null)[]): number | undefined =>
+  values.every((value) => value !== null)
+    ? values.reduce<number>((a, b) => a + (b ?? 0), 0)
+    : undefined;
+
+/** Tokens of one reply: per call the provider's total, else its input and output counts. */
+export function tokensOf(receipt: Receipt): number | undefined {
+  let total: number | undefined;
+  for (const call of receipt.calls) {
+    if (call.reviewer !== undefined) continue;
+    const count = (field: string): number | null =>
+      call.counts.find((entry) => entry.field === field)?.value ?? null;
+    const one =
+      count("totalTokens") ??
+      sum([count("inputTokens"), count("outputTokens")]) ??
+      sum([count("promptTokens"), count("completionTokens") ?? count("candidateTokens")]);
+    if (one !== null && one !== undefined) total = (total ?? 0) + one;
+  }
+  return total;
+}
+
+/** The first assistant message after the session's newest user message: the reply's leader. */
+function newestLeader(state: ClientState, sessionId: string): string | undefined {
+  const ids = state.entities.sessions[sessionId]?.messageIds ?? [];
+  const user = ids.findLastIndex((id) => state.entities.messages[id]?.role === "user");
+  return ids.slice(user + 1).find((id) => state.entities.messages[id]?.role === "assistant");
+}
+
+export interface TurnMetaSource {
+  readonly store: Store<TurnMetas>;
+  dispose(): void;
+}
+
+/**
+ * Notes the time and model of messages as they happen. Saved history, messages that were already
+ * there when a session was first seen and messages that arrive in one large batch have no known
+ * time; it stays unknown rather than being guessed. The exception is a run in flight: what it
+ * brings is live, so it is timed from when it was first seen.
+ */
+export function createTurnMeta(deps: {
+  readonly client: ClientStore;
+  readonly app: AppStore;
+  readonly receipt: () => ((submissionId: string) => Promise<Receipt>) | undefined;
+  readonly now?: () => number;
+}): TurnMetaSource {
+  const { client, app } = deps;
+  const now = deps.now ?? Date.now;
+  const store = createStore<TurnMetas>({});
+  const known = new Map<string, Set<string>>();
+  const runs = new Map<string, string>();
+  const unchanged = new Map<
+    string,
+    { ids: readonly string[]; runIds: readonly string[]; runs: ClientState["entities"]["runs"] }
+  >();
+  const patch = (id: string, next: Partial<TurnMeta>): void =>
+    store.set((all) => (all[id] === undefined ? all : { ...all, [id]: { ...all[id], ...next } }));
+
+  const stamp = (state: ClientState, all: readonly string[], fresh: readonly string[]): void => {
+    const added: Record<string, TurnMeta> = {};
+    const at = now();
+    for (const id of fresh) {
+      const role = state.entities.messages[id]?.role;
+      if (role === "user") added[id] = { at };
+      else if (role === "assistant") {
+        // The request this reply answers: the newest user message before it that has a time.
+        const asked = all
+          .slice(0, all.indexOf(id))
+          .findLast(
+            (earlier) =>
+              (added[earlier] ?? store.get()[earlier]) !== undefined &&
+              state.entities.messages[earlier]?.role === "user",
+          );
+        const model = app.get().runtime?.model;
+        added[id] = {
+          at,
+          ...(model === undefined ? {} : { model }),
+          startedAt:
+            (asked === undefined ? undefined : (added[asked] ?? store.get()[asked])?.at) ?? at,
+        };
+      }
+    }
+    if (Object.keys(added).length > 0) store.set((current) => ({ ...current, ...added }));
+  };
+
+  const finish = (state: ClientState, sessionId: string, runId: string): void => {
+    const leader = newestLeader(state, sessionId);
+    const meta = leader === undefined ? undefined : store.get()[leader];
+    if (leader === undefined || meta === undefined || meta.endedAt !== undefined) return;
+    patch(leader, { endedAt: now() });
+    const read = deps.receipt();
+    if (read === undefined) return;
+    void read(runId)
+      .then((receipt) => tokensOf(receipt))
+      .then((tokens) => tokens === undefined || patch(leader, { tokens }))
+      .catch(() => undefined); // no receipt, no token count: the rest of the header stands
+  };
+
+  const sync = (): void => {
+    const state = client.get();
+    for (const session of Object.values(state.entities.sessions)) {
+      // Streaming text changes the store on every delta; only new messages or runs matter here.
+      const last = unchanged.get(session.id);
+      if (
+        last?.ids === session.messageIds &&
+        last.runIds === session.runIds &&
+        last.runs === state.entities.runs
+      ) {
+        continue;
+      }
+      unchanged.set(session.id, {
+        ids: session.messageIds,
+        runIds: session.runIds,
+        runs: state.entities.runs,
+      });
+      const seen = known.get(session.id);
+      const saved = new Set(session.historyIds);
+      const added = session.messageIds.filter((id) => !saved.has(id) && !seen?.has(id));
+      // A run that began since we last looked is live work.
+      const running = session.runIds.some(
+        (id) => !runs.has(id) && state.entities.runs[id]?.status === "running",
+      );
+      const small = added.length <= LIVE_BATCH;
+      // A large batch is a history load; of it only the turn in flight (from its request on) is live.
+      const turn = added.slice(
+        Math.max(
+          0,
+          added.findLastIndex((id) => state.entities.messages[id]?.role === "user"),
+        ),
+      );
+      const fresh = small && seen !== undefined ? added : running ? turn : [];
+      stamp(state, session.messageIds, fresh);
+      known.set(session.id, new Set(session.messageIds));
+      for (const runId of session.runIds) {
+        const status = state.entities.runs[runId]?.status;
+        const before = runs.get(runId);
+        if (status === undefined) continue;
+        runs.set(runId, status);
+        if (before === "running" && status !== "running") finish(state, session.id, runId);
+      }
+    }
+  };
+  sync();
+  const stop = client.subscribe(sync);
+  return { store, dispose: stop };
+}

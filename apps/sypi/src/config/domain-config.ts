@@ -5,6 +5,9 @@ import { emptyStateConfig, type EmptyStateConfig } from "./domains/empty-state.t
 import { approvalsConfig, type ApprovalsConfig } from "./domains/approvals.ts";
 import { askConfig, type AskConfig } from "./domains/ask.ts";
 import { intentConfig, type IntentConfig } from "./domains/intent.ts";
+import { outlineConfig, type OutlineConfig } from "./domains/outline.ts";
+import { progressConfig, type ProgressConfig } from "./domains/progress.ts";
+import { turnsConfig, type TurnsConfig } from "./domains/turns.ts";
 import { jobsConfig, type JobsConfig } from "./domains/jobs.ts";
 import { sessionConfig, type SessionConfig } from "./domains/session.ts";
 import { subagentsConfig, type SubagentsConfig } from "./domains/subagents.ts";
@@ -79,6 +82,9 @@ export interface DomainConfig {
   readonly appearance: AppearanceConfig;
   readonly editors: EditorsConfig;
   readonly intent: IntentConfig;
+  readonly turns: TurnsConfig;
+  readonly outline: OutlineConfig;
+  readonly progress: ProgressConfig;
   readonly todos: TodosConfig;
   readonly goal: GoalConfig;
   readonly tools: ToolsConfig;
@@ -153,6 +159,9 @@ export function domainConfigFrom(
     appearance: appearanceConfig(get),
     editors: editorsConfig(get),
     intent: intentConfig(get),
+    turns: turnsConfig(get),
+    outline: outlineConfig(get),
+    progress: progressConfig(get),
     todos: todosConfig(get),
     goal: goalConfig(get),
     tools: toolsConfig(get),

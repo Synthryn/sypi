@@ -1,4 +1,10 @@
-import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
 import { graphemes } from "../../text/graphemes.ts";
 
 const text = (key: string, value: string, description: string, label: string) =>
@@ -22,6 +28,21 @@ export const intentSpinner = text(
   "Spinner frames, one character each; empty draws no spinner.",
   "Spinner frames",
 );
+/** The frames of each preset style; `frames` draws the characters of "Spinner frames". */
+const SPINNER_STYLES = {
+  dots: "\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f",
+  line: "-\\|/",
+  pulse: "\u00b7\u2022\u25cf\u2022",
+  gem: "\u25c7\u25c8\u25c6\u25c8",
+} as const;
+export const intentSpinnerStyle = choiceSetting({
+  id: "intent.spinnerStyle",
+  default: "frames",
+  options: ["frames", "dots", "line", "pulse", "gem"] as const,
+  description:
+    "The spinner's look: a ready-made style, or frames to draw the characters of Spinner frames.",
+  ui: { tab: "Appearance", group: "Activity line", label: "Spinner style" },
+});
 export const intentSpinnerMs = intSetting({
   id: "intent.spinnerMs",
   default: 80,
@@ -55,6 +76,7 @@ export const intentHiddenTools = text(
 export const INTENT_SETTINGS = [
   intentEnabled,
   intentSpinner,
+  intentSpinnerStyle,
   intentSpinnerMs,
   intentWorking,
   intentSeparator,
@@ -66,6 +88,7 @@ export const INTENT_SETTINGS = [
 export interface IntentConfig {
   readonly enabled: boolean;
   readonly spinner: readonly string[];
+  readonly spinnerStyle: string;
   readonly spinnerMs: number;
   readonly working: string;
   readonly separator: string;
@@ -75,9 +98,11 @@ export interface IntentConfig {
 }
 
 export function intentConfig(get: <T>(definition: SettingDefinition<T>) => T): IntentConfig {
+  const style = get(intentSpinnerStyle);
   return {
     enabled: get(intentEnabled),
-    spinner: graphemes(get(intentSpinner)),
+    spinner: graphemes(style === "frames" ? get(intentSpinner) : SPINNER_STYLES[style]),
+    spinnerStyle: style,
     spinnerMs: get(intentSpinnerMs),
     working: get(intentWorking),
     separator: get(intentSeparator),

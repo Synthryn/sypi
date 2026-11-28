@@ -19,6 +19,8 @@ export interface TailControl {
   jump: () => void;
   /** Scrolls the message `id` to the top of the feed; does nothing while it is not in the list. */
   reveal: (id: string) => void;
+  /** Scrolls to the previous (-1) or next (1) turn's request; past the last one it follows the live end. */
+  turn: (direction: -1 | 1) => void;
 }
 
 function Feed({
@@ -60,11 +62,22 @@ function Feed({
       const at = groupsRef.current.findIndex((group) => group.includes(id));
       if (at >= 0) handle.current?.scrollToIndex(at, "start");
     };
+    control.turn = (direction) => {
+      const current = first.current;
+      const starts = groupsRef.current.flatMap((group, at) =>
+        client.get().entities.messages[group[0] ?? ""]?.role === "user" ? [at] : [],
+      );
+      const target =
+        direction < 0 ? starts.findLast((at) => at < current) : starts.find((at) => at > current);
+      if (target !== undefined) handle.current?.scrollToIndex(target, "start");
+      else if (direction > 0) handle.current?.jumpToTail();
+    };
     const index = idsRef.current.indexOf(savedAnchor.current?.messageId ?? "");
     if (index >= 0) handle.current?.scrollToIndex(index, "start");
     return () => {
       control.jump = () => undefined;
       control.reveal = () => undefined;
+      control.turn = () => undefined;
     };
   }, [control]);
 

@@ -37,6 +37,7 @@ Type `/` at the start of a prompt for the command list. Typing narrows it (fuzzy
 | `/instructions`            | `instructions.preview` | Preview the instructions of the next request                                                                  |
 | `/prompts`                 | `prompts.open`         | Insert one of your prompt templates                                                                           |
 | `/older`                   | `transcript.older`     | Load older saved messages                                                                                     |
+| `/outline`                 | `outline.open`         | Search the turns of the conversation and jump to one                                                          |
 | `/continue-queue`          | `queue.continue`       | Resume the paused queue of this session                                                                       |
 | `/quit-settings`           | `quit.settings`        | What quitting does with work still running                                                                    |
 | `/resume-subscription`     | `subscription.resume`  | Resume a paused subscription now                                                                              |
@@ -80,6 +81,7 @@ palette entries:
 | `approval.allowOnce`, `approval.allowSession`, `approval.allowAlways`, `approval.deny`                  | Answer an approval                                                                |
 | `run.stopContinue`                                                                                      | Stop and continue the queue                                                       |
 | `transcript.jumpTail`                                                                                   | Jump to live tail                                                                 |
+| `transcript.previousTurn`, `transcript.nextTurn`                                                        | Scroll to the previous or next request (Ctrl+PageUp / Ctrl+PageDown)              |
 
 The palette searches commands, sessions, settings, profiles and messages. Start the query with a
 scope word to search one group (`@commands`, `@sessions`, `@settings`, `@profiles`,

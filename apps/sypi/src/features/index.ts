@@ -1,6 +1,7 @@
 import { changes } from "./changes/index.tsx";
 import { composerFeature } from "./composer/index.ts";
 import type { Feature, FeatureContext } from "./feature.ts";
+import { outline } from "./outline/index.tsx";
 import { notificationsFeature } from "./notifications/index.tsx";
 import { paletteFeature } from "./palette/index.tsx";
 import { panesFeature } from "./panes/index.tsx";
@@ -17,6 +18,7 @@ import { zenFeature } from "../shell/zen.ts";
 /** Built-in features, installed in order. Each lives in `features/<id>/`. */
 export const FEATURES: readonly Feature[] = [
   transcriptFeature,
+  outline,
   statusline,
   intent,
   todos,

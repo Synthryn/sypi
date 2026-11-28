@@ -95,3 +95,12 @@ on demand; End (in the feed) or `transcript.jumpTail` (Ctrl+End, from anywhere) 
 the feed following new output. The session library (`/sessions`) opens stored sessions and searches
 the saved messages of all of them. Frame-time budgets for these paths run with
 `pnpm --filter sypi-app run test:perf`.
+
+Each message header can show when it was sent (`turns.timestamps`: clock, relative or off), the model
+that answered, how long the reply took (counting live while it streams) and the tokens its receipt
+reports (`turns.*`). Only messages the client saw happen get a time; saved history has none. `/outline`
+(`outline.*`) searches the turns (first line of each request, tool count) and scrolls to one, the same
+list can sit in the right sidebar (`outline.sidebar`), and Ctrl+PageUp / Ctrl+PageDown step between
+turns. The activity line's spinner has styles (`intent.spinnerStyle`: dots, line, pulse, gem); the
+streaming reply shimmers or pulses (`progress.livePulse`); `progress.reduceMotion` holds all of it
+still. Animations run only while something is running: an idle screen has no timer.

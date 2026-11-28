@@ -1,0 +1,151 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Receipt } from "../../runtime/saved-requests.ts";
+import type { UiEvent } from "../../state/events.ts";
+import { configWith, mountFeature } from "../testing.tsx";
+import { createTranscriptFeature } from "./index.ts";
+import { tokensOf } from "./turn-meta.ts";
+
+const S = "s1";
+let seq = 0;
+const turn = (n: number, text = `question ${n}`): UiEvent[] => [
+  { sessionId: S, seq: ++seq, type: "message.started", messageId: `u${n}`, role: "user" },
+  { sessionId: S, seq: ++seq, type: "block.delta", messageId: `u${n}`, blockId: `ub${n}`, text },
+  { sessionId: S, seq: ++seq, type: "message.started", messageId: `a${n}`, role: "assistant" },
+  {
+    sessionId: S,
+    seq: ++seq,
+    type: "block.delta",
+    messageId: `a${n}`,
+    blockId: `ab${n}`,
+    text: `answer ${n}`,
+  },
+];
+
+const receipt = (counts: Record<string, number>): Receipt => ({
+  status: "available",
+  calls: [
+    {
+      effectId: "e1",
+      provider: "p",
+      request: 1,
+      outcome: null,
+      status: "available",
+      sequence: null,
+      costUsd: null,
+      finishedAt: null,
+      counts: Object.entries(counts).map(([field, value]) => ({ field, value })),
+      reviewer: undefined,
+    },
+  ],
+});
+
+let mounted: Awaited<ReturnType<typeof mountFeature>> | undefined;
+async function mount(
+  settings: Record<string, Record<string, unknown>> = {},
+  counts?: Record<string, number>,
+) {
+  const saved = {
+    page: async () => ({ requests: [], cursor: undefined }),
+    receipt: async () => receipt(counts ?? {}),
+  };
+  const feature = createTranscriptFeature({
+    runtime: () => ({
+      history: undefined,
+      savedRequests: counts === undefined ? undefined : saved,
+    }),
+  });
+  mounted = await mountFeature(feature, ["transcript"], { settings, columns: 100, rows: 24 });
+  mounted.app.set((state) => ({
+    ...state,
+    runtime: { profile: "p", workspace: "/w", model: "gpt-test" },
+  }));
+  mounted.client.switchSession(S);
+  // The session opens empty, as it does for a conversation about to start.
+  mounted.emit({ sessionId: S, seq: ++seq, type: "session.opened", title: "t" });
+  return mounted;
+}
+
+beforeEach(() => {
+  seq = 0;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 10, 28, 9, 5, 0));
+});
+afterEach(async () => {
+  vi.useRealTimers();
+  await mounted?.view.unmount();
+  mounted = undefined;
+});
+
+describe("turn headers", () => {
+  it("shows the clock time and the model beside the names, and settings change them", async () => {
+    const { view, emit, config, settle } = await mount();
+    emit(...turn(1));
+    await settle();
+    expect(view.frame()).toMatch(/You\s+·\s+09:05/u);
+    expect(view.frame()).toMatch(/09:05\s+·\s+gpt-test/u);
+    config.set(configWith({ turns: { clock: "12h", model: false } }));
+    await settle();
+    expect(view.frame()).toContain("9:05 am");
+    expect(view.frame()).not.toContain("gpt-test");
+    config.set(configWith({ turns: { timestamps: "off" } }));
+    await settle();
+    expect(view.frame()).not.toContain("09:05");
+  });
+
+  it("times a turn that was already running when the session was first seen, but not its saved history", async () => {
+    mounted = await mountFeature(createTranscriptFeature(), ["transcript"], {
+      columns: 100,
+      rows: 24,
+    });
+    mounted.client.switchSession(S);
+    mounted.emit(
+      { sessionId: S, seq: ++seq, type: "session.opened", title: "t" },
+      { sessionId: S, seq: ++seq, type: "run.started", runId: "r1" },
+      ...turn(1),
+    );
+    mounted.client.setHistory(S, [{ id: "old", role: "user", text: "saved question" }]);
+    await mounted.settle();
+    const frame = mounted.view.frame();
+    expect(frame).toContain("09:05");
+    expect(frame.match(/09:05/gu)).toHaveLength(2);
+  });
+
+  it("counts how long ago in relative mode", async () => {
+    const { view, emit, settle } = await mount({ turns: { timestamps: "relative" } });
+    emit(...turn(1));
+    await settle();
+    expect(view.frame()).toContain("just now");
+    vi.setSystemTime(new Date(2026, 10, 28, 9, 12, 0));
+    await settle();
+    expect(view.frame()).toContain("7m ago");
+  });
+
+  it("does not guess the time of saved history that arrives in one batch", async () => {
+    const { view, emit, settle } = await mount();
+    emit(...[1, 2, 3, 4, 5].flatMap((n) => turn(n)));
+    await settle();
+    expect(view.frame()).toContain("question 5");
+    expect(view.frame()).not.toContain("09:05");
+  });
+
+  it("shows how long a reply took and the tokens its receipt reports once the run ends", async () => {
+    const { view, emit, client, settle } = await mount({}, { totalTokens: 1234 });
+    emit({ sessionId: S, seq: ++seq, type: "run.started", runId: "r1" }, ...turn(1));
+    await settle();
+    vi.setSystemTime(new Date(2026, 10, 28, 9, 5, 3, 200));
+    emit({ sessionId: S, seq: ++seq, type: "run.finished", runId: "r1", status: "done" });
+    await vi.waitFor(() => expect(client.get().entities.runs["r1"]?.status).toBe("done"));
+    await settle();
+    await vi.waitFor(async () => {
+      await settle();
+      expect(view.frame()).toContain("1.2k tokens");
+    });
+    expect(view.frame()).toContain("3.2s");
+  });
+
+  it("adds a reply's counts from the fields the provider reports", () => {
+    expect(tokensOf(receipt({ inputTokens: 10, outputTokens: 5 }))).toBe(15);
+    expect(tokensOf(receipt({ totalTokens: 40, inputTokens: 10 }))).toBe(40);
+    expect(tokensOf(receipt({ cachedInputTokens: 3 }))).toBeUndefined();
+  });
+});
