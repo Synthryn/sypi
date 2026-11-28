@@ -159,7 +159,7 @@ describe("find bar", () => {
     await mount({}, (n) => (n === 5 ? "Kiwi and kiwifruit" : `reply ${n}`));
     const t = await search("kiwi");
     expect(t.view.frame()).toContain("2 of 2");
-    await t.view.user.keyboard(alt("w"));
+    await t.view.user.keyboard(alt("d"));
     await t.settle();
     expect(t.view.frame()).toContain("1 of 1");
     await t.view.user.keyboard(alt("c"));
