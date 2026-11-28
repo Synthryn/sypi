@@ -6,6 +6,7 @@ import { DEFERRED } from "./features/deferred.ts";
 import { createContextMenuFeature } from "./features/context-menu/index.tsx";
 import { createPaletteFeature } from "./features/palette/index.tsx";
 import { changesReviewFeature } from "./features/changes-review/index.tsx";
+import { sessionReplay } from "./features/session-replay/index.tsx";
 import { destinationsFeature } from "./features/destinations/index.tsx";
 import { forgeSetupFeature } from "./features/forge-setup/index.tsx";
 import { httpSetupFeature } from "./features/http-setup/index.tsx";
@@ -79,6 +80,7 @@ export function lateFeatures(deps: {
     todoBoardFeature({ control }),
     pluginNoticesFeature({ control }),
     changesReviewFeature({ control }),
+    sessionReplay,
     settingsFeature({ settings, catalog }),
     themeStudioFeature({ catalog }),
     profilesFeature({ settings, home, admin: session.admin }),

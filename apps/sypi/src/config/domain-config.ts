@@ -43,6 +43,7 @@ import { originalsConfig, type OriginalsConfig } from "./domains/originals.ts";
 import { instructionsConfig, type InstructionsConfig } from "./domains/instructions.ts";
 import { changesConfig, type ChangesConfig } from "./domains/changes.ts";
 import { changesReviewConfig, type ChangesReviewConfig } from "./domains/changes-review.ts";
+import { replayConfig, type ReplayConfig } from "./domains/replay.ts";
 import { copyConfig, type CopyConfig } from "./domains/copy.ts";
 import { forkConfig, type ForkConfig } from "./domains/fork.ts";
 import { messageActionsConfig, type MessageActionsConfig } from "./domains/message-actions.ts";
@@ -163,6 +164,7 @@ export interface DomainConfig {
   readonly instructions: InstructionsConfig;
   readonly changes: ChangesConfig;
   readonly changesReview: ChangesReviewConfig;
+  readonly replay: ReplayConfig;
   readonly copy: CopyConfig;
   readonly fork: ForkConfig;
   readonly messageActions: MessageActionsConfig;
@@ -253,6 +255,7 @@ export function domainConfigFrom(
     instructions: instructionsConfig(get),
     changes: changesConfig(get),
     changesReview: changesReviewConfig(get),
+    replay: replayConfig(get),
     copy: copyConfig(get),
     fork: forkConfig(get),
     messageActions: messageActionsConfig(get),

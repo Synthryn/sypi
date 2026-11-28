@@ -114,6 +114,12 @@ that answered, how long the reply took (counting live while it streams) and the 
 reports (`turns.*`). Only messages the client saw happen get a time; saved history has none. `/outline`
 (`outline.*`) searches the turns (first line of each request, tool count) and scrolls to one, the same
 list can sit in the right sidebar (`outline.sidebar`), and Ctrl+PageUp / Ctrl+PageDown step between
-turns. The activity line's spinner has styles (`intent.spinnerStyle`: dots, line, pulse, gem); the
+turns. `/timeline` (`replay.*`) opens a read-only page over the open session (or `/timeline <session id>` for
+another session the client holds, such as one the library opened): every message, tool call with its measured
+duration, approval, file change and failure as a scrubbable list with a strip over it, the selected step's detail
+beside the list (the tool card's own body, the diff of an edit), per-kind filters, statistics (time per tool kind,
+files touched) and Enter to close and scroll the conversation to the step. Which kinds start shown, the layout
+(`auto`, `side`, `stacked`), the strip and bar glyphs, colours and every key are settings; only the rows on screen
+are drawn, so a 10,000-step session steps as fast as a short one. The activity line's spinner has styles (`intent.spinnerStyle`: dots, line, pulse, gem); the
 streaming reply shimmers or pulses (`progress.livePulse`); `progress.reduceMotion` holds all of it
 still. Animations run only while something is running: an idle screen has no timer.
