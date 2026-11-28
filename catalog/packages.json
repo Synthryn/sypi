@@ -781,6 +781,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/b484d534f64bc97293aedefcc9f4c01ff11838fe/plugins/local-models",
       "manifestSha256": "sha256:d6008869491216c482670b9a3dcb252a53df4a1f8a4e73d8515baa7fa06d37ce",
       "artifactSha256": "sha256:270f2f7154339c4e77eea47bbe865b8b16af1c217da0a06ce80c50765104e486"
+    },
+    {
+      "id": "scratchpad",
+      "origin": "local:sypi-scratchpad",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Per-workspace Markdown notes in a docked panel with quick capture; the agent can read and write them, /pad",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ff8adbfaf93b9002dfdbd654fff48294848056c6/plugins/scratchpad",
+      "manifestSha256": "sha256:75b002a05c924b02dc75a16ee08ed239795d317de1ada0108b4cb68c35d2fb39",
+      "artifactSha256": "sha256:3ccffd01047aae8d1d384dbdc2583949fd8bc64fa230fb8f5d03bc3f74bc6eb4"
     }
   ]
 }
