@@ -561,6 +561,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/4cfb2ffd25c2621cfb499cc53cf40a9514d59874/plugins/profiler",
       "manifestSha256": "sha256:5421efc7cc564f88da5c6929fd89a90f1fd9e7bab2f18c732df9d22749d5d906",
       "artifactSha256": "sha256:278170e403585d348bc6ad3ab504595b52976bf2f881feda705af6981091f050"
+    },
+    {
+      "id": "revert",
+      "origin": "local:sypi-revert",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Provides hunk-revert for the Review changes page: undo one change through an approved write",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/63c4d179d3069a694367f6f4e4c016d2198a169c/plugins/revert",
+      "manifestSha256": "sha256:ad4f1decc7be2785c7ab41108e811e09d3effff270b77fea569484da8aca9146",
+      "artifactSha256": "sha256:f68cf2dc8cb3df00cf36e045aedb84dfacf8bdbd80d770baa6fa9d21cc6c7b6e"
     }
   ]
 }

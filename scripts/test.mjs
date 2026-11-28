@@ -122,6 +122,7 @@ function configFor(pathFromRoot) {
       "plugins/subagents/test/",
       "plugins/code-intelligence/test/",
       "plugins/reducer/test/",
+      "plugins/revert/test/",
       "plugins/profiler/test/",
       "plugins/coverage/test/",
       "plugins/cloud/test/",
