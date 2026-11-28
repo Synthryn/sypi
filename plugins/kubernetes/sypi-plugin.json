@@ -1,0 +1,1363 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Kubernetes",
+  "toolTitles": {
+    "k8s.contexts": "List contexts",
+    "k8s.namespaces": "List namespaces",
+    "k8s.get": "Get resources",
+    "k8s.describe": "Describe",
+    "k8s.logs": "Read logs",
+    "k8s.top": "CPU and memory",
+    "k8s.rollout": "Rollout",
+    "k8s.scale": "Scale",
+    "k8s.delete_pod": "Delete pod",
+    "k8s.diff": "Diff a manifest",
+    "k8s.apply": "Apply a manifest"
+  },
+  "identity": {
+    "origin": "local:sypi-kubernetes",
+    "id": "kubernetes",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "k8s",
+      "name": "k8s",
+      "description": "Kubernetes: the current context and namespace, resources as a table, describe, and a manifest diff. /k8s [pods|deployments|services|events|nodes|namespaces] or /k8s diff <manifest>"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "k8s.contexts",
+      "description": "List the kubeconfig's contexts with their cluster and default namespace, mark the current one and those the settings protect (protected contexts refuse changes unless a call says allowProtected).",
+      "handler": {
+        "id": "k8s.contexts",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16100
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "meta", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "k8s.namespaces",
+      "description": "List the namespaces of a context with their status and age.",
+      "handler": {
+        "id": "k8s.namespaces",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "context": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "description": "Kubernetes context to use (default: the settings' pinned context, else kubectl's current context)"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Rows to return (default: the rows setting)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16100
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "meta", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "k8s.get",
+      "description": "List pods, deployments, services, events (newest first), nodes or namespaces as a table: pods show ready containers, status, restarts, age and node; deployments ready/up-to-date/available; services type, IPs and ports; events type, reason, object and message. Optional name, label selector, namespace or allNamespaces.",
+      "handler": {
+        "id": "k8s.get",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["pods", "deployments", "services", "events", "nodes", "namespaces"],
+            "description": "What to list"
+          },
+          "context": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "description": "Kubernetes context to use (default: the settings' pinned context, else kubectl's current context)"
+          },
+          "namespace": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "description": "Namespace (default: the settings' pinned namespace, else the context's default)"
+          },
+          "allNamespaces": {
+            "type": "boolean",
+            "description": "List across every namespace instead of one"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "description": "One object by name"
+          },
+          "selector": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "description": "Label selector such as app=web,tier!=db"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Rows to return (default: the rows setting)"
+          }
+        },
+        "required": ["kind"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16100
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "meta", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "k8s.describe",
+      "description": "Describe one object or every object of a kind (kubectl describe): spec, status, conditions and recent events. Use it to see why a pod is not starting.",
+      "handler": {
+        "id": "k8s.describe",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "description": "Resource kind such as pods, deployments, services, nodes, ingress"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "description": "Object name (omit for every object of the kind)"
+          },
+          "context": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "description": "Kubernetes context to use (default: the settings' pinned context, else kubectl's current context)"
+          },
+          "namespace": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "description": "Namespace (default: the settings' pinned namespace, else the context's default)"
+          }
+        },
+        "required": ["kind"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16100
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "meta", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "k8s.logs",
+      "description": "Read a pod's logs: the last lines (tail), optionally from the previous container instance (after a crash) or since a duration. Output is capped; the end is kept.",
+      "handler": {
+        "id": "k8s.logs",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pod": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "description": "Pod name"
+          },
+          "container": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "description": "Container (default: the pod's only or default one)"
+          },
+          "previous": {
+            "type": "boolean",
+            "description": "Logs of the previous, crashed container instance"
+          },
+          "since": {
+            "type": "string",
+            "maxLength": 8,
+            "minLength": 1,
+            "description": "Only logs newer than this, such as 30s, 15m or 2h"
+          },
+          "tail": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5000,
+            "description": "Lines from the end (default: the logLines setting)"
+          },
+          "context": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "description": "Kubernetes context to use (default: the settings' pinned context, else kubectl's current context)"
+          },
+          "namespace": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "description": "Namespace (default: the settings' pinned namespace, else the context's default)"
+          }
+        },
+        "required": ["pod"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16100
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "meta", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "k8s.top",
+      "description": "Current CPU and memory of pods or nodes (kubectl top; needs metrics-server in the cluster).",
+      "handler": {
+        "id": "k8s.top",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "maxLength": 8,
+            "enum": ["pods", "nodes"],
+            "description": "pods (default) or nodes"
+          },
+          "context": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "description": "Kubernetes context to use (default: the settings' pinned context, else kubectl's current context)"
+          },
+          "namespace": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "description": "Namespace (default: the settings' pinned namespace, else the context's default)"
+          },
+          "allNamespaces": {
+            "type": "boolean",
+            "description": "Pods of every namespace"
+          },
+          "selector": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "description": "Label selector"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Rows to return"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16100
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "meta", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "k8s.rollout",
+      "description": "Restart, check or undo a rollout of a deployment, statefulset or daemonset. status waits up to the rolloutSeconds setting and changes nothing; restart and undo change the cluster and ask the user every time. A protected context refuses restart and undo unless allowProtected is true.",
+      "handler": {
+        "id": "k8s.rollout",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "maxLength": 8,
+            "enum": ["restart", "status", "undo"],
+            "description": "What to do"
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["deployment", "statefulset", "daemonset"],
+            "description": "Default deployment"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "description": "Workload name"
+          },
+          "toRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000,
+            "description": "undo only: the revision to return to (default: the previous one)"
+          },
+          "context": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "description": "Kubernetes context to use (default: the settings' pinned context, else kubectl's current context)"
+          },
+          "namespace": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "description": "Namespace (default: the settings' pinned namespace, else the context's default)"
+          },
+          "allowProtected": {
+            "type": "boolean",
+            "description": "Set true only when the user explicitly wants this change on a protected context (one matching protectedContexts); otherwise the call is refused"
+          }
+        },
+        "required": ["action", "name"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16100
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "meta", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "k8s.scale",
+      "description": "Set the replica count of a deployment, statefulset or replicaset. Asks the user every time; refused above the maxReplicas setting, and on a protected context unless allowProtected is true.",
+      "handler": {
+        "id": "k8s.scale",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["deployment", "statefulset", "replicaset"],
+            "description": "Default deployment"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "description": "Workload name"
+          },
+          "replicas": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "The desired number of replicas"
+          },
+          "context": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "description": "Kubernetes context to use (default: the settings' pinned context, else kubectl's current context)"
+          },
+          "namespace": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "description": "Namespace (default: the settings' pinned namespace, else the context's default)"
+          },
+          "allowProtected": {
+            "type": "boolean",
+            "description": "Set true only when the user explicitly wants this change on a protected context (one matching protectedContexts); otherwise the call is refused"
+          }
+        },
+        "required": ["name", "replicas"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16100
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "meta", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "k8s.delete_pod",
+      "description": "Delete one pod; its controller starts a replacement (a bare pod is gone for good). Asks the user every time; refused on a protected context unless allowProtected is true.",
+      "handler": {
+        "id": "k8s.delete_pod",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "description": "Pod name"
+          },
+          "context": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "description": "Kubernetes context to use (default: the settings' pinned context, else kubectl's current context)"
+          },
+          "namespace": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "description": "Namespace (default: the settings' pinned namespace, else the context's default)"
+          },
+          "allowProtected": {
+            "type": "boolean",
+            "description": "Set true only when the user explicitly wants this change on a protected context (one matching protectedContexts); otherwise the call is refused"
+          }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16100
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "meta", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "k8s.diff",
+      "description": "Show what applying a manifest file from the workspace would change, computed by the cluster (a server-side dry run: nothing is changed). Returns the diff and a digest; k8s.apply needs that digest, so review the diff first.",
+      "handler": {
+        "id": "k8s.diff",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "description": "Manifest path (.yaml, .yml or .json) inside the workspace"
+          },
+          "context": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "description": "Kubernetes context to use (default: the settings' pinned context, else kubectl's current context)"
+          },
+          "namespace": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "description": "Namespace (default: the settings' pinned namespace, else the context's default)"
+          }
+        },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16100
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "meta", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "k8s.apply",
+      "description": "Apply a workspace manifest after k8s.diff showed its changes: pass the digest k8s.diff returned (it ties the apply to the exact file and target that were reviewed; a changed file is refused). Asks the user every time; refused on a protected context unless allowProtected is true.",
+      "handler": {
+        "id": "k8s.apply",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "description": "Manifest path inside the workspace"
+          },
+          "digest": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "description": "The digest from k8s.diff",
+            "pattern": "^[0-9a-f]{32}$"
+          },
+          "context": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 1,
+            "description": "Kubernetes context to use (default: the settings' pinned context, else kubectl's current context)"
+          },
+          "namespace": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 1,
+            "description": "Namespace (default: the settings' pinned namespace, else the context's default)"
+          },
+          "allowProtected": {
+            "type": "boolean",
+            "description": "Set true only when the user explicitly wants this change on a protected context (one matching protectedContexts); otherwise the call is refused"
+          }
+        },
+        "required": ["path", "digest"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16100
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "meta", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [
+    {
+      "event": "message.committed",
+      "activation": "on-demand"
+    }
+  ],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel", "running-work"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "requestedCapabilities": ["presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}
