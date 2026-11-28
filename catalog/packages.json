@@ -701,6 +701,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/51ad3ac14fdcc739977529e3c1d7dfa5c854d2e0/plugins/env-doctor",
       "manifestSha256": "sha256:1b86d82a1078bd65f4accb89b35ef660205728d7a211eaa03fc84d815af4ba42",
       "artifactSha256": "sha256:445d1ba12144d9044add8d1b2be720816bd2fd797eab9edf4fc3479ebb8cba31"
+    },
+    {
+      "id": "port-manager",
+      "origin": "local:sypi-port-manager",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "List listening ports with their processes; open, copy or free them after approval, /ports",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/04f7b1be3ca4ca4b5921ce64543d10c0d89792f8/plugins/port-manager",
+      "manifestSha256": "sha256:91aa33b3aacbc1490c03a7fd420bd41ee25eeee1168e13ee45ccb91f6b1127d4",
+      "artifactSha256": "sha256:191fb35dfdd1182916b471411f99b3b30a8e2fc1ced3d7a35ef31d32ac086978"
     }
   ]
 }
