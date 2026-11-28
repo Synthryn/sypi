@@ -1,0 +1,268 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Translations",
+  "toolTitles": {
+    "i18n.check": "Check translations",
+    "i18n.sync": "Add missing translations"
+  },
+  "identity": {
+    "origin": "local:sypi-i18n",
+    "id": "i18n",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "i18n",
+      "name": "i18n",
+      "description": "How complete each locale is against the source locale: a bar per locale and a table of missing, extra, mismatched, unused and undefined keys. /i18n [filter], or /i18n sync <locale> [copy|empty|translate] to add the missing keys (you approve each file's diff)."
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "i18n.check",
+      "description": "Check the workspace's translations (json, yaml, .po, .properties; i18next, next-intl, vue-i18n, Rails and gettext layouts) against the source locale: with kind summary, each locale's completeness; with missing, extra, placeholders (a {name} or %s that differs), unused (source keys no code uses) or undefined (keys the code uses that the source lacks), the keys. locale names the locale for missing, extra and placeholders.",
+      "handler": {
+        "id": "i18n.check",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "locale": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["summary", "missing", "extra", "placeholders", "unused", "undefined"]
+          },
+          "filter": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["type", "summary", "count", "columns", "rows", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "i18n.sync",
+      "description": "Add the keys a locale lacks, copied from the source locale (mode copy), empty (empty), or translated by a child translator (translate; placeholders are verified and a bad translation stays a copy). The files are written through the host: the person approves each file's diff. apply false only proposes. keys picks keys; limit caps how many; run again for the rest.",
+      "handler": {
+        "id": "i18n.sync",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "locale": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["copy", "empty", "translate"]
+          },
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "apply": {
+            "type": "boolean"
+          }
+        },
+        "required": ["locale"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "array",
+              "maxItems": 4,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "written": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          }
+        },
+        "required": ["type", "summary", "count", "columns", "rows", "truncated", "written"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    }
+  ],
+  "loops": [],
+  "childRoles": [
+    {
+      "roleId": "translator",
+      "label": "Translator",
+      "instructions": "You translate user-interface strings. Keep every placeholder ({name}, {{name}}, %s, %d, %{name}) and any markup exactly as written, and keep the meaning, tone and brevity of the original. Reply with only the JSON object you were asked for.",
+      "tools": [],
+      "contributionIds": ["i18n.sync"]
+    }
+  ],
+  "providers": [],
+  "hooks": [
+    {
+      "event": "run.settled",
+      "activation": "on-demand"
+    }
+  ],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel", "running-work"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "requestedCapabilities": [
+    "child.delegate",
+    "child.roles",
+    "child.start",
+    "child.await",
+    "child.status",
+    "child.cancel",
+    "presentation.publish",
+    "workspace.open",
+    "workspace.write"
+  ],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "unknown"
+    },
+    "contextBytes": {
+      "status": "unknown"
+    },
+    "tokens": {
+      "status": "unknown"
+    }
+  }
+}

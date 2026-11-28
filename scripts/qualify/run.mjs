@@ -23,6 +23,7 @@ import * as fileExplorer from "./file-explorer.mjs";
 import * as forgejo from "./forgejo.mjs";
 import * as github from "./github.mjs";
 import * as httpClient from "./http-client.mjs";
+import * as i18n from "./i18n.mjs";
 import * as init from "./init.mjs";
 import * as kubernetes from "./kubernetes.mjs";
 import * as leftovers from "./leftovers.mjs";
@@ -100,6 +101,7 @@ const SCENARIOS = {
   forgejo: { run: forgejo.forgejo, scripts: forgejo.scripts },
   github: { run: github.github, scripts: github.scripts },
   "http-client": { run: httpClient.httpClient, scripts: httpClient.scripts },
+  i18n: { run: i18n.i18n, scripts: i18n.scripts },
   init: { run: init.initScenario, scripts: init.scripts },
   research: { run: researchScenario.research, scripts: researchScenario.scripts },
   kubernetes: { run: kubernetes.kubernetes, scripts: kubernetes.scripts },
