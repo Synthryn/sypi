@@ -10,13 +10,21 @@ export interface Regions {
   readonly todosInSidebar: boolean;
 }
 
-/** Which regions the composition shows at this terminal size. */
-export function regionsFor(layout: SypiConfig["layout"], columns: number, rows: number): Regions {
+/**
+ * Which regions the composition shows at this terminal size. Zen mode takes the header and both
+ * sidebars away whatever the size, and keeps the todo stack above the composer if it keeps one.
+ */
+export function regionsFor(
+  layout: SypiConfig["layout"],
+  columns: number,
+  rows: number,
+  zen = false,
+): Regions {
   const full = layout.composition === "full";
-  const right = full && columns >= layout.rightSidebarMinColumns;
+  const right = full && !zen && columns >= layout.rightSidebarMinColumns;
   return {
-    header: full,
-    left: full && columns >= layout.leftSidebarMinColumns,
+    header: full && !zen,
+    left: full && !zen && columns >= layout.leftSidebarMinColumns,
     right,
     dock: rows >= layout.condenseRows,
     todosInSidebar: right && layout.todosInSidebar,

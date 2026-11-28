@@ -1,0 +1,160 @@
+import type { ReactElement } from "react";
+import { afterEach, describe, expect, it } from "vitest";
+import type { SlotRegistry } from "../../slots/registry.ts";
+import type { JobEntity } from "../../state/entities.ts";
+import { useCopy } from "../tool-cards/copy.ts";
+import { mountFeature } from "../testing.tsx";
+import { showToast } from "./hub.ts";
+import { parseToast, toastsFeature } from "./index.tsx";
+
+type Mounted = Awaited<ReturnType<typeof mountFeature>>;
+let mounted: Mounted | undefined;
+
+async function mountWith(
+  probe: ((slots: SlotRegistry) => void) | undefined,
+  settings: Record<string, Record<string, unknown>> = {},
+) {
+  mounted = await mountFeature(toastsFeature, ["probe", "toasts"], {
+    settings,
+    columns: 100,
+    rows: 20,
+    ...(probe === undefined ? {} : { before: ({ slots }) => probe(slots) }),
+  });
+  return mounted;
+}
+const mount = (settings: Record<string, Record<string, unknown>> = {}) =>
+  mountWith(undefined, settings);
+
+function CopyButton(): ReactElement {
+  const copy = useCopy();
+  return <button onClick={() => copy("text")}>copy-me</button>;
+}
+const copyProbe = (slots: SlotRegistry): void => slots.declare("probe", () => <CopyButton />);
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const job = (status: JobEntity["status"], exitCode: number | null) => ({
+  id: "job-1",
+  callId: "c1",
+  label: "pnpm test",
+  status,
+  startedAt: 1,
+  endedAt: status === "running" ? null : 2,
+  exitCode,
+  signal: null,
+  outputBytes: 0,
+  tail: "",
+});
+
+afterEach(async () => {
+  await mounted?.view.unmount();
+  mounted = undefined;
+});
+
+/** Zero-based [row, column] of the first line containing `text`. */
+function where(frame: string, text: string): [number, number] {
+  const rows = frame.split("\n");
+  const row = rows.findIndex((line) => line.includes(text));
+  return [row, row < 0 ? -1 : (rows[row]?.indexOf(text) ?? -1)];
+}
+
+describe("toasts", () => {
+  it("stacks notifications top right by default and stops showing them when turned off", async () => {
+    const t = await mount();
+    showToast(t.app, { tone: "success", text: "first toast" });
+    showToast(t.app, { tone: "info", text: "second toast" });
+    await t.settle();
+    const [row, column] = where(t.view.frame(), "second toast");
+    expect(row).toBeLessThan(6);
+    expect(column).toBeGreaterThan(50);
+    // The newest is on top.
+    expect(row).toBeLessThan(where(t.view.frame(), "first toast")[0]);
+    t.config.set((c) => ({ ...c, toasts: { ...c.toasts, enabled: false } }));
+    showToast(t.app, { text: "never shown" });
+    await t.settle();
+    expect(t.view.frame()).not.toContain("never shown");
+  });
+
+  it("moves to the corner the placement setting names", async () => {
+    const t = await mount({ toasts: { placement: "bottom start" } });
+    showToast(t.app, { text: "low toast" });
+    await t.settle();
+    const [row, column] = where(t.view.frame(), "low toast");
+    expect(row).toBeGreaterThan(12);
+    expect(column).toBeLessThan(10);
+  });
+
+  it("keeps at most `max` toasts, dropping the oldest", async () => {
+    const t = await mount({ toasts: { max: 2 } });
+    for (const text of ["one-toast", "two-toast", "three-toast"]) showToast(t.app, { text });
+    await t.settle();
+    const frame = t.view.frame();
+    expect(frame).not.toContain("one-toast");
+    expect(frame).toContain("two-toast");
+    expect(frame).toContain("three-toast");
+  });
+
+  it("goes away after the duration, but a failure stays until dismissed", async () => {
+    const t = await mount({ toasts: { durationMs: 40 } });
+    showToast(t.app, { text: "brief toast" });
+    showToast(t.app, { tone: "danger", text: "failed toast" });
+    await t.settle();
+    expect(t.view.frame()).toContain("brief toast");
+    await wait(120);
+    await t.settle();
+    expect(t.view.frame()).not.toContain("brief toast");
+    expect(t.view.frame()).toContain("failed toast");
+    t.config.set((c) => ({ ...c, toasts: { ...c.toasts, stickyErrors: false } }));
+    showToast(t.app, { tone: "danger", text: "second failure" });
+    await wait(120);
+    await t.settle();
+    expect(t.view.frame()).not.toContain("second failure");
+  });
+
+  it("runs its action when clicked, then closes", async () => {
+    const t = await mount();
+    const ran: (string | undefined)[] = [];
+    t.actions.register({ id: "jobs.open", title: "x", run: (argument) => void ran.push(argument) });
+    showToast(t.app, { text: "open it", actionId: "jobs.open", argument: "job-7" });
+    await t.settle();
+    await t.view.user.press(t.view.getByText(/open it/u));
+    expect(ran).toEqual(["job-7"]);
+    await t.settle();
+    expect(t.view.frame()).not.toContain("open it");
+  });
+
+  it("says so when text was copied, in the settings' words, and not when the text is empty", async () => {
+    const t = await mountWith(copyProbe, { toasts: { copied: "Got it" } });
+    await t.view.user.press(t.view.getByText("copy-me"));
+    expect(t.view.frame()).toContain("Got it");
+    await t.view.unmount();
+    const quiet = await mountWith(copyProbe, { toasts: { copied: "" } });
+    await quiet.view.user.press(quiet.view.getByText("copy-me"));
+    expect(quiet.view.frame()).not.toContain("Got it");
+  });
+
+  it("announces a background job that ends, and not a cancelled one", async () => {
+    const t = await mount();
+    let seq = 0;
+    t.emit({ type: "session.opened", sessionId: "s", seq: ++seq, title: "Work" });
+    t.emit({ type: "job.updated", sessionId: "s", seq: ++seq, job: job("running", null) });
+    await t.settle();
+    expect(t.view.frame()).not.toContain("pnpm test");
+    t.emit({ type: "job.updated", sessionId: "s", seq: ++seq, job: job("exited", 2) });
+    await t.settle();
+    expect(t.view.frame()).toContain("Job failed: pnpm test");
+    t.emit({ type: "job.updated", sessionId: "s", seq: ++seq, job: job("cancelled", null) });
+    await t.settle();
+    expect(t.view.frame()).not.toContain("Job finished");
+  });
+
+  it("reads a request from a package button's JSON", () => {
+    expect(parseToast("plain words")).toEqual({ text: "plain words" });
+    expect(parseToast('{"text":"hi","tone":"warning","durationMs":0}')).toEqual({
+      text: "hi",
+      tone: "warning",
+      durationMs: 0,
+    });
+    expect(parseToast('{"tone":"warning"}')).toBeUndefined();
+    expect(parseToast("{not json")).toBeUndefined();
+  });
+});

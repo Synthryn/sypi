@@ -68,6 +68,9 @@ import { harConfig, type HarConfig } from "./domains/har.ts";
 import { onboardingConfig, type OnboardingConfig } from "./domains/onboarding.ts";
 import { profilesConfig, type ProfilesConfig } from "./domains/profiles.ts";
 import { planModeConfig, type PlanModeConfig } from "./domains/plan-mode.ts";
+import { toastsConfig, type ToastsConfig } from "./domains/toasts.ts";
+import { zenConfig, type ZenConfig } from "./domains/zen.ts";
+import { splitConfig, type SplitConfig } from "./domains/split.ts";
 
 /** Each feature domain's view of the applied settings (`config/domains/<area>.ts`). */
 export interface DomainConfig {
@@ -133,6 +136,9 @@ export interface DomainConfig {
   readonly copy: CopyConfig;
   readonly fork: ForkConfig;
   readonly planMode: PlanModeConfig;
+  readonly toasts: ToastsConfig;
+  readonly zen: ZenConfig;
+  readonly split: SplitConfig;
 }
 
 /** Reads every feature domain from `get`, the applied value of a setting; `home` places default folders. */
@@ -203,5 +209,8 @@ export function domainConfigFrom(
     copy: copyConfig(get),
     fork: forkConfig(get),
     planMode: planModeConfig(get),
+    toasts: toastsConfig(get),
+    zen: zenConfig(get),
+    split: splitConfig(get),
   };
 }

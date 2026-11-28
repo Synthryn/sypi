@@ -9,7 +9,11 @@ import {
   keyNvim,
   keyPaneFullscreen,
   keyQuit,
+  keySplit,
+  keySplitNarrower,
+  keySplitWider,
   keyThemeNext,
+  keyZen,
 } from "./domains/keys.ts";
 import { PANES_SETTINGS } from "./domains/panes.ts";
 import {
@@ -60,6 +64,9 @@ import { MODELS_SETTINGS } from "./domains/models.ts";
 import { SEARCH_SETTINGS } from "./domains/search.ts";
 import { SETTINGS_UI_SETTINGS } from "./domains/settings-ui.ts";
 import { TOOLS_SETTINGS } from "./domains/tools.ts";
+import { TOASTS_SETTINGS } from "./domains/toasts.ts";
+import { ZEN_SETTINGS } from "./domains/zen.ts";
+import { SPLIT_SETTINGS } from "./domains/split.ts";
 import { DIFF_SETTINGS } from "./domains/diff.ts";
 import { IMAGES_SETTINGS } from "./domains/images.ts";
 import { EDITS_SETTINGS } from "./domains/edits.ts";
@@ -258,6 +265,10 @@ export const SETTINGS = createRegistry([
   keyLazygit,
   keyNvim,
   keyPaneFullscreen,
+  keyZen,
+  keySplit,
+  keySplitWider,
+  keySplitNarrower,
   ...MEMORY_SETTINGS,
   ...EXTENSIONS_SETTINGS,
   ...MCP_SETTINGS,
@@ -310,6 +321,9 @@ export const SETTINGS = createRegistry([
   ...RECEIPTS_SETTINGS,
   ...ORIGINALS_SETTINGS,
   ...INSTRUCTIONS_SETTINGS,
+  ...TOASTS_SETTINGS,
+  ...ZEN_SETTINGS,
+  ...SPLIT_SETTINGS,
   ...Object.values(composer),
   transcriptAssistantLabel,
   transcriptBubblePaddingY,

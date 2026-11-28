@@ -7,13 +7,14 @@ const PREFIX = "client:";
 /** The editor pane action; it takes the path as its argument. */
 const EDIT_ACTION = "panes.nvim.open";
 const FOCUS_ACTION = "composer.focus";
+const TOAST_ACTION = "toast.show";
 
-export type Intent = { readonly verb: "insert" | "copy" | "edit"; readonly text: string };
+export type Intent = { readonly verb: "insert" | "copy" | "edit" | "toast"; readonly text: string };
 
 /**
  * A package button whose id reads `client:<verb>:<text>` asks for something only the client can do,
- * and only of this fixed kind: put text in the unsent message (`insert`), copy it (`copy`) or open
- * a file in the editor pane (`edit`). It never reaches the package and never sends anything.
+ * and only of this fixed kind: put text in the unsent message (`insert`), copy it (`copy`), open
+ * a file in the editor pane (`edit`) or show it as a toast (`toast`). It never reaches the package and never sends anything.
  */
 export function parseIntent(nodeId: string): Intent | undefined {
   if (!nodeId.startsWith(PREFIX)) return undefined;
@@ -21,7 +22,11 @@ export function parseIntent(nodeId: string): Intent | undefined {
   const colon = rest.indexOf(":");
   const verb = rest.slice(0, colon);
   const text = rest.slice(colon + 1);
-  if (colon < 0 || text === "" || (verb !== "insert" && verb !== "copy" && verb !== "edit"))
+  if (
+    colon < 0 ||
+    text === "" ||
+    (verb !== "insert" && verb !== "copy" && verb !== "edit" && verb !== "toast")
+  )
     return undefined;
   return { verb, text };
 }
@@ -40,6 +45,10 @@ export async function runIntent(
   if (intent.verb === "copy") {
     copy(intent.text);
     return labels.copiedText;
+  }
+  if (intent.verb === "toast") {
+    const result = await actions.run(TOAST_ACTION, intent.text);
+    return result.ok ? "" : result.reason;
   }
   if (intent.verb === "edit") {
     if (actions.get(EDIT_ACTION) === undefined) return labels.intentRefusedText;

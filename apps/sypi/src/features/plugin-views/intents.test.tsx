@@ -23,6 +23,7 @@ const ROOT: PublicClientNode = {
     { kind: "button", nodeId: "client:insert:@src/a.ts", label: "Attach a" },
     { kind: "button", nodeId: "client:copy:src/a.ts", label: "Copy a" },
     { kind: "button", nodeId: "client:edit:src/a.ts", label: "Edit a" },
+    { kind: "button", nodeId: "client:toast:Build ready", label: "Tell me" },
     { kind: "button", nodeId: "plain", label: "Plain" },
   ],
 };
@@ -33,6 +34,7 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}) {
   const release = holdBack(fake);
   const opened: (string | undefined)[] = [];
   const focused: string[] = [];
+  const toasts: (string | undefined)[] = [];
   const m = await mountFeature(pluginViewsFeature({ views: fake.views }), ["plugin.views"], {
     settings,
     columns: 90,
@@ -41,6 +43,11 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}) {
         id: "composer.focus",
         title: "Focus the composer",
         run: () => void focused.push("composer"),
+      });
+      actions.register({
+        id: "toast.show",
+        title: "Show a toast",
+        run: (argument) => void toasts.push(argument),
       });
       actions.register({
         id: "panes.nvim.open",
@@ -52,7 +59,7 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}) {
   release(m);
   unmount = () => m.view.unmount();
   await m.settle();
-  return { m, fake, opened, focused };
+  return { m, fake, opened, focused, toasts };
 }
 /** What the helpers use of a mounted feature. */
 interface Screen {
@@ -89,6 +96,13 @@ describe("package buttons that ask the client", () => {
     expect(fake.actions).toEqual([]);
   });
 
+  it("show a toast of the text they carry", async () => {
+    const { m, fake, toasts } = await mount();
+    await press(m, /^Tell me$/u);
+    expect(toasts).toEqual(["Build ready"]);
+    expect(fake.actions).toEqual([]);
+  });
+
   it("go to the package as ordinary buttons when the setting is off", async () => {
     const { m, fake } = await mount({ pluginViews: { intents: false } });
     await press(m, /^Attach a$/u);
@@ -99,6 +113,7 @@ describe("package buttons that ask the client", () => {
   it("read only the fixed verbs", () => {
     expect(parseIntent("client:insert:@a b")).toEqual({ verb: "insert", text: "@a b" });
     expect(parseIntent("client:copy:x:y")).toEqual({ verb: "copy", text: "x:y" });
+    expect(parseIntent("client:toast:Done")).toEqual({ verb: "toast", text: "Done" });
     expect(parseIntent("client:send:hello")).toBeUndefined();
     expect(parseIntent("client:copy:")).toBeUndefined();
     expect(parseIntent("client:copy")).toBeUndefined();

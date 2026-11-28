@@ -25,6 +25,7 @@ import { pluginViewsFeature } from "./features/plugin-views/index.tsx";
 import { planModeFeature } from "./features/plan-mode/index.ts";
 import { profilesFeature } from "./features/profiles/index.tsx";
 import { settingsFeature } from "./features/settings/index.tsx";
+import { splitFeature } from "./features/split/index.tsx";
 import { skillsFeature } from "./features/skills/index.tsx";
 import { skillRoots } from "./features/composer/shell.ts";
 import { fileStorage } from "./features/stats/file-storage.ts";
@@ -120,5 +121,6 @@ export function lateFeatures(deps: {
     statsFeature({ control, storage: fileStorage(join(home, "stats-ledger.json")) }),
     originalsFeature({ control }),
     instructionsFeature({ control }),
+    splitFeature({ control }),
   ];
 }

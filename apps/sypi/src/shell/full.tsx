@@ -86,14 +86,20 @@ function Capped({
 
 /**
  * Both compositions share one tree so a slot's own state survives switching live: Minimal leaves
- * out the header and sidebars (and the todo stack), Full draws everything the width allows.
+ * out the header and sidebars (and the todo stack), Full draws everything the width allows. Zen
+ * mode takes the chrome away and holds the conversation and composer to a readable width.
  */
 export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const { theme, config } = useEnvironment();
   const { columns, rows } = useRenderContext().viewport;
   const { layout } = config;
-  const show = regionsFor(layout, columns, rows);
-  const todos = layout.composition === "full" && show.dock && !show.todosInSidebar;
+  const zen = useStore(app, (state) => state.zen === true);
+  const show = regionsFor(layout, columns, rows, zen);
+  const todos =
+    layout.composition === "full" &&
+    show.dock &&
+    !show.todosInSidebar &&
+    (!zen || config.zen.todos);
   // A full screen pane covers the conversation, which stays mounted (hidden) so its state survives.
   const covered = useStore(app, (state) => state.paneFullscreen === true);
   const beside = config.panes.placement === "right";
@@ -104,40 +110,48 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
       (show.left && leftDrawn ? layout.leftSidebarWidth : 0) +
       (show.right && rightDrawn ? layout.rightSidebarWidth : 0),
   };
+  const split = { ...panes, visible: !zen && !covered };
   return (
     <div className={`flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}>
       {show.header && <Slot id="header" />}
       <div className={`flex flex-row flex-1 min-h-0 ${covered && !beside ? "hidden" : ""}`}>
         {show.left && !covered && <Sidebar id="sidebar.left" width={layout.leftSidebarWidth} />}
-        <div className={`flex flex-col flex-1 min-w-0 ${covered ? "hidden" : ""}`}>
-          <div className={transcriptClass(layout.minTranscriptRows)}>
-            <Slot id="transcript" />
-          </div>
-          {todos && (
-            <Capped min={1} max={layout.todoMaxRows}>
-              <Slot id="todos" />
+        <div className={`flex flex-col flex-1 min-w-0 items-center ${covered ? "hidden" : ""}`}>
+          <div
+            className="flex flex-col flex-1 min-h-0 w-full"
+            style={zen ? { maxWidth: `${config.zen.width}ch` } : {}}
+          >
+            <div className={transcriptClass(layout.minTranscriptRows)}>
+              <Slot id="transcript" />
+            </div>
+            {todos && (
+              <Capped min={1} max={layout.todoMaxRows}>
+                <Slot id="todos" />
+              </Capped>
+            )}
+            {show.dock && (!zen || config.zen.todos) && <Slot id="intent" />}
+            <Slot id="stop" />
+            <Slot id="session.dock" />
+            <Capped min={1} max={panelRows(config.pluginViews, rows)}>
+              <Slot id="plugin.views" />
             </Capped>
-          )}
-          {show.dock && <Slot id="intent" />}
-          <Slot id="stop" />
-          <Slot id="session.dock" />
-          <Capped min={1} max={panelRows(config.pluginViews, rows)}>
-            <Slot id="plugin.views" />
-          </Capped>
-          <Capped min={config.ask.minRows} max={config.ask.maxRows} scroll={false}>
-            <Slot id="ask" />
-          </Capped>
-          <Capped min={layout.dockMinRows} max={layout.dockMaxRows} scroll={false}>
-            <Slot id="approval" />
-          </Capped>
-          <Slot id="composer" />
+            <Capped min={config.ask.minRows} max={config.ask.maxRows} scroll={false}>
+              <Slot id="ask" />
+            </Capped>
+            <Capped min={layout.dockMinRows} max={layout.dockMaxRows} scroll={false}>
+              <Slot id="approval" />
+            </Capped>
+            <Slot id="composer" />
+          </div>
         </div>
+        <Slot id="split" props={split} />
         {beside && <Slot id="panes" props={panes} />}
         {show.right && !covered && <Sidebar id="sidebar.right" width={layout.rightSidebarWidth} />}
       </div>
       {!beside && <Slot id="panes" props={panes} />}
-      <Slot id="statusline" />
+      {(!zen || config.zen.statusline) && <Slot id="statusline" />}
       <Slot id="palette" />
+      <Slot id="toasts" />
     </div>
   );
 }

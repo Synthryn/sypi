@@ -36,3 +36,27 @@ export const keyAgentsStop = key(
   "Stop subagent",
 );
 export const keyQuit = key("quit", "ctrl+q", "Quit the client.", "Quit");
+export const keyZen = key(
+  "zen",
+  "alt+z",
+  "Zen mode: hide the chrome and centre the conversation.",
+  "Zen mode",
+);
+export const keySplit = key(
+  "split",
+  "alt+s",
+  "Show or hide a second session beside the conversation.",
+  "Split view",
+);
+export const keySplitWider = key(
+  "splitWider",
+  "alt+.",
+  "Give the split view's second pane more room.",
+  "Split view: wider",
+);
+export const keySplitNarrower = key(
+  "splitNarrower",
+  "alt+,",
+  "Give the split view's second pane less room.",
+  "Split view: narrower",
+);

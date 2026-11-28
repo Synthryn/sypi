@@ -11,6 +11,8 @@ import { todos } from "./todos/index.tsx";
 import { toolCards } from "./tool-cards/index.tsx";
 
 import { transcriptFeature } from "./transcript/index.ts";
+import { toastsFeature } from "./toasts/index.tsx";
+import { zenFeature } from "../shell/zen.ts";
 
 /** Built-in features, installed in order. Each lives in `features/<id>/`. */
 export const FEATURES: readonly Feature[] = [
@@ -25,6 +27,8 @@ export const FEATURES: readonly Feature[] = [
   notificationsFeature,
   promptsFeature,
   panesFeature,
+  toastsFeature,
+  zenFeature,
 ];
 
 /** Installs every built-in feature; the result uninstalls them in reverse order. */

@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { keySplit, keySplitNarrower, keySplitWider, keyZen } from "./domains/keys.ts";
 import {
   compactHeaderColumns,
   composition,
@@ -140,6 +141,10 @@ export interface SypiConfig extends DomainConfig {
     readonly paneFullscreen: string;
     readonly agents: string;
     readonly agentsStop: string;
+    readonly zen: string;
+    readonly split: string;
+    readonly splitWider: string;
+    readonly splitNarrower: string;
   };
   readonly composer: {
     readonly autoFocus: boolean;
@@ -270,6 +275,10 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       paneFullscreen: get(keyPaneFullscreen),
       agents: get(keyAgents),
       agentsStop: get(keyAgentsStop),
+      zen: get(keyZen),
+      split: get(keySplit),
+      splitWider: get(keySplitWider),
+      splitNarrower: get(keySplitNarrower),
     },
     ...domainConfigFrom(get, home),
     composer: {

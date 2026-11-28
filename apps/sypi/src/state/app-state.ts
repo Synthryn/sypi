@@ -32,6 +32,8 @@ export interface AppState {
   readonly signedIn?: string;
   /** A pane fills the conversation area; kept by the panes feature, read by the shell. */
   readonly paneFullscreen?: boolean;
+  /** Zen mode: no header, sidebars or status line, the conversation centred; kept by the zen feature, read by the shell. */
+  readonly zen?: boolean;
   /** The plan package's plan mode, kept by the plan-mode feature. */
   readonly planMode?: PlanPhase | undefined;
 }
