@@ -88,14 +88,18 @@ Install `sypi-forgejo-0.1.0.tgz` (see [managed installation](../../docs/plugin-i
 then run the palette action **Connect a Git API** and type the instance's API address
 (`https://git.example.org/api/v1`; the instance address alone works too), the repository, the pull
 request numbers you want to comment on and an access token. The guided setup creates the network
-destinations, writes the package settings and stores the token for them. By hand, the settings look
+destinations (including, unless you turn it off in the form, one `POST` directory destination for the
+repository's API prefix, which the form discloses), writes the package settings and stores the token for them. By hand, the settings look
 like this:
 
 ```json
 {
   "baseUrl": "https://git.example.org/api/v1",
   "repository": "acme/app",
-  "read": { "destinationId": "forgejo-read", "destinationRevision": "<revision>" },
+  "read": {
+    "destinationId": "forgejo-read",
+    "destinationRevision": "<revision>"
+  },
   "writes": [
     {
       "destinationId": "forgejo-repo",
@@ -109,9 +113,10 @@ like this:
 
 - **Read**: method `GET`, URL prefix `<baseUrl>/` with `urlPrefix: true`.
 - **Write**: method `POST`. The guided setup makes one destination per exact endpoint (pull requests,
-  issues, and comments per listed number). Merging, re-running and commenting on a number you did not
-  list need more: create one `POST` destination at `<baseUrl>/repos/<owner>/<name>/` with a URL prefix
-  and list it with `"urlPrefix": true` in `writes`. A write no destination covers is refused before
+  issues, and comments per listed number) and, when you give a repository, one at
+  `<baseUrl>/repos/<owner>/<name>/` with a URL prefix, listed with `"urlPrefix": true` in `writes`,
+  which covers merging, re-running and commenting on a number you did not list. Turn the form's
+  directory toggle off (or the `forgeSetup.directoryWrites` setting) to keep only the exact endpoints. A write no destination covers is refused before
   any card is shown, and the message names the URL. Each write also needs destination consent from
   the host in addition to the Post button.
 

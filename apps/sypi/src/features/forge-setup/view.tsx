@@ -3,10 +3,10 @@ import { TextArea } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, Card, Field, Row } from "../extensions/kit.tsx";
+import { Btn, Card, Field, fill, Row } from "../extensions/kit.tsx";
 import { SheetPage } from "../sheet-page.tsx";
 import { editMasked } from "../mcp/model.ts";
-import type { ForgeSetup } from "./model.ts";
+import { directoryUrl, type ForgeSetup } from "./model.ts";
 
 function Labeled({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
@@ -74,7 +74,22 @@ function Form({ setup }: { readonly setup: ForgeSetup }): ReactElement {
           </div>
         </Labeled>
         <span className="text-subtle break-words">{labels.tokenRisk}</span>
+        {state.offersDirectory &&
+          state.form.directory &&
+          directoryUrl(state.form) !== undefined && (
+            <span className="text-warning break-words">
+              {fill(labels.directoryNotice, {
+                url: directoryUrl(state.form) ?? "",
+              })}
+            </span>
+          )}
         <Row>
+          {state.offersDirectory && (
+            <Btn
+              label={state.form.directory ? labels.directoryOn : labels.directoryOff}
+              onClick={() => setup.patchForm({ directory: !state.form.directory })}
+            />
+          )}
           <Btn
             accent
             disabled={state.busy}

@@ -56,7 +56,7 @@ workspace `origin` remote when it is on the configured host.
    give the API root (`https://api.github.com`, or `https://ghe.example.com/api/v3`), a repository,
    the pull request or issue numbers you want to comment on or review, and a token. It creates one
    consented `GET` destination for the API root and one exact-URL `POST` destination per write
-   endpoint, stores the token under a credential reference (the host adds `Authorization: token …`; the
+   endpoint (this package takes exact URLs only, so the setup adds no directory destination), stores the token under a credential reference (the host adds `Authorization: token …`; the
    package never sees or sends one), and writes the package settings. Nothing but the host you name is
    reachable, and each network request is consented per destination.
 

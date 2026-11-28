@@ -88,6 +88,8 @@ export type PluginHostValue = (typeof PLUGIN_HOST_VALUES)[number];
  *   lives under `<baseUrl>/api/v1/`.
  * - git-host-api: the same settings, but `baseUrl` is the API root itself (the address the person
  *   types), and the write destinations also cover creating issues and posting reviews.
+ * - git-host-api-directory: `git-host-api`, and the package accepts a `writes` entry with
+ *   `urlPrefix: true`, so the setup may add one POST destination for the repository's API directory.
  * - http-api: settings `{destinations}`, a list of `{destinationId, destinationRevision, method, url}`
  *   at a folder prefix, one per method (GET, POST, PUT, PATCH, DELETE); the person's API token, when
  *   there is one, is stored as a credential on those destinations. Running the setup again for
@@ -99,6 +101,7 @@ export type PluginHostValue = (typeof PLUGIN_HOST_VALUES)[number];
 export const PLUGIN_GUIDED_SETUPS = [
   "git-host",
   "git-host-api",
+  "git-host-api-directory",
   "http-api",
   "work-tracker",
 ] as const;

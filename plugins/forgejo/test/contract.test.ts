@@ -77,7 +77,7 @@ describe("the manifest", () => {
   });
 
   it("offers the guided API setup, the /forge command, a link menu and the settle observer", () => {
-    expect(manifest.guidedSetup).toBe("git-host-api");
+    expect(manifest.guidedSetup).toBe("git-host-api-directory");
     expect(manifest.commands.map((command) => command.name)).toEqual(["forge"]);
     expect(manifest.menus).toEqual([
       { id: "forge-link", target: "link", label: "Show in Forgejo panel", command: "forge" },

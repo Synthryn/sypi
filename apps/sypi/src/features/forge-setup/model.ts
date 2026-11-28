@@ -10,6 +10,8 @@ export interface ForgeForm {
   readonly url: string;
   readonly repository: string;
   readonly numbers: string;
+  /** Also create the directory destination for the repository's other writes (when the package takes it). */
+  readonly directory: boolean;
   /** The token as typed (the view draws a mask). */
   readonly token: string;
 }
@@ -17,6 +19,8 @@ export interface ForgeForm {
 export interface ForgeSetupState {
   readonly open: boolean;
   readonly busy: boolean;
+  /** The installed package for this recipe takes a directory write destination. */
+  readonly offersDirectory: boolean;
   readonly form: ForgeForm;
   readonly notice: string | undefined;
   readonly error: string | undefined;
@@ -32,10 +36,17 @@ export interface ForgeSetup {
   readonly connect: () => Promise<void>;
 }
 
-const EMPTY: ForgeForm = { url: "", repository: "", numbers: "", token: "" };
+const EMPTY: ForgeForm = {
+  url: "",
+  repository: "",
+  numbers: "",
+  directory: false,
+  token: "",
+};
 const START: ForgeSetupState = {
   open: false,
   busy: false,
+  offersDirectory: false,
   form: EMPTY,
   notice: undefined,
   error: undefined,
@@ -43,6 +54,20 @@ const START: ForgeSetupState = {
 const REPOSITORY = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/u;
 const PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$)/u;
 const LOOPBACK_HOST = /^(localhost|127\.|\[?::1\]?$)/u;
+
+/** The package declares recipes by name; the directory variant is the API recipe plus a prefix write. */
+const DIRECTORY = "git-host-api-directory";
+const declares = (recipe: PluginGuidedSetup, declared: PluginGuidedSetup | undefined): boolean =>
+  declared === recipe || (recipe === "git-host-api" && declared === DIRECTORY);
+
+/** The repository's write directory under a typed server address, when both are usable. */
+export function directoryUrl(form: ForgeForm): string | undefined {
+  const server = form.url.trim().replace(/\/+$/u, "");
+  const repository = form.repository.trim();
+  return URL.canParse(server) && REPOSITORY.test(repository)
+    ? `${server}/repos/${repository}/`
+    : undefined;
+}
 
 class Refused extends Error {}
 
@@ -62,16 +87,27 @@ export function createForgeSetup(
   const state = createStore<ForgeSetupState>(START);
   const patch = (next: Partial<ForgeSetupState>): void => state.set((s) => ({ ...s, ...next }));
 
+  async function offers(): Promise<void> {
+    const listed = await deps.extensions.list();
+    const item = listed.ok
+      ? listed.installed.find((i) => i.enabled && declares(recipe, i.guidedSetup))
+      : undefined;
+    patch({ offersDirectory: item?.guidedSetup === DIRECTORY });
+  }
+
   async function run(): Promise<string> {
     const c = config();
     const own =
       recipe === "git-host"
         ? { reference: c.credentialReference, prefix: c.destinationPrefix }
-        : { reference: c.apiCredentialReference, prefix: c.apiDestinationPrefix };
+        : {
+            reference: c.apiCredentialReference,
+            prefix: c.apiDestinationPrefix,
+          };
     const offered = await deps.extensions.list();
     if (!offered.ok) throw new Refused(offered.reason);
     const target = offered.installed.find(
-      (item) => item.enabled && item.guidedSetup === recipe && item.origin !== undefined,
+      (item) => item.enabled && declares(recipe, item.guidedSetup) && item.origin !== undefined,
     );
     if (target?.origin === undefined) throw new Refused(c.noPackage);
     const { form } = state.get();
@@ -116,10 +152,18 @@ export function createForgeSetup(
       repository === ""
         ? []
         : [
-            { id: `${own.prefix}-pr-create`, url: `${api}repos/${repository}/pulls` },
+            {
+              id: `${own.prefix}-pr-create`,
+              url: `${api}repos/${repository}/pulls`,
+            },
             ...(recipe === "git-host"
               ? []
-              : [{ id: `${own.prefix}-issue-create`, url: `${api}repos/${repository}/issues` }]),
+              : [
+                  {
+                    id: `${own.prefix}-issue-create`,
+                    url: `${api}repos/${repository}/issues`,
+                  },
+                ]),
             ...numbers.flatMap((n) => [
               {
                 id: `${own.prefix}-comment-${n}`,
@@ -141,7 +185,18 @@ export function createForgeSetup(
       ...local,
       credentialReference,
     }));
-    const drafts = [read, ...writes];
+    const directory =
+      target.guidedSetup === DIRECTORY && form.directory && repository !== ""
+        ? ({
+            id: `${own.prefix}-repo`,
+            url: `${api}repos/${repository}/`,
+            method: "POST",
+            urlPrefix: true,
+            ...local,
+            credentialReference,
+          } satisfies DestinationDraft)
+        : undefined;
+    const drafts = [read, ...writes, ...(directory === undefined ? [] : [directory])];
     let revisions = new Map<string, string>();
     for (const draft of drafts) {
       const listing = await deps.destinations.save(draft);
@@ -160,10 +215,11 @@ export function createForgeSetup(
         destinationId: read.id,
         destinationRevision: revisionOf(read.id),
       },
-      writes: writes.map((d) => ({
+      writes: [...writes, ...(directory === undefined ? [] : [directory])].map((d) => ({
         destinationId: d.id,
         destinationRevision: revisionOf(d.id),
         url: d.url,
+        ...(d.urlPrefix === true ? { urlPrefix: true } : {}),
       })),
     };
     const profiles = await deps.editor.list();
@@ -196,7 +252,10 @@ export function createForgeSetup(
   return {
     recipe,
     state,
-    open: () => patch({ open: true }),
+    open: () => {
+      patch({ open: true, form: { ...state.get().form, directory: config().directoryWrites } });
+      void offers();
+    },
     close: () => patch({ open: false, error: undefined }),
     patchForm: (change) => patch({ form: { ...state.get().form, ...change } }),
     async connect() {
@@ -204,7 +263,11 @@ export function createForgeSetup(
       patch({ busy: true, error: undefined, notice: undefined });
       try {
         const notice = await run();
-        patch({ busy: false, notice, form: { ...state.get().form, token: "" } });
+        patch({
+          busy: false,
+          notice,
+          form: { ...state.get().form, token: "" },
+        });
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         patch({ busy: false, error: fill(config().failed, { reason }) });

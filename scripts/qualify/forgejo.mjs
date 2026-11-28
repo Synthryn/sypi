@@ -109,48 +109,7 @@ export async function forgejo({ run, out, model, log }) {
       ],
       settle: 2.5,
     });
-    // The recipe's destinations cover the comment on 9; merging needs one directory destination for the
-    // repository's other writes, added the way a user does it under Network destinations.
-    const { peer, profileId, rpc } = client;
-    const set = await rpc("client.network.destinations.set", {
-      destination: {
-        id: "forgejo-repo",
-        credentialReference: "git-api",
-        url: `http://127.0.0.1:${port}/api/v1/repos/acme/app/`,
-        urlPrefix: true,
-        method: "POST",
-        allowPrivateAddresses: true,
-        loopbackDevelopment: true,
-      },
-    });
-    const revision = set.destinations.find((entry) => entry.id === "forgejo-repo").revision;
-    await peer.openProfileEditor(profileId);
-    const current = (await peer.getPluginSettings(profileId)).find(
-      (entry) => entry.packageId === "forgejo",
-    );
-    await peer.setPluginSettings(
-      profileId,
-      [
-        {
-          origin: current.origin,
-          packageId: "forgejo",
-          value: {
-            ...current.value,
-            writes: [
-              ...current.value.writes,
-              {
-                destinationId: "forgejo-repo",
-                destinationRevision: revision,
-                url: `http://127.0.0.1:${port}/api/v1/repos/acme/app/`,
-                urlPrefix: true,
-              },
-            ],
-          },
-        },
-      ],
-      peer.getProfileEditorState(profileId)?.guard,
-    );
-    await peer.saveProfileEditor(profileId, peer.getProfileEditorState(profileId)?.guard);
+    // The recipe also created the repository's directory destination (merge, rerun, any comment).
     await sleep(1500);
     // Checkpoint 2: /forge lists the pull requests and reads HEAD's checks for the status line.
     await pluginCommand(client, "forge");

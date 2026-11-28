@@ -1,4 +1,4 @@
-import { intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("forgeSetup", "Destinations", "Git host setup", {
@@ -42,6 +42,21 @@ const labels = labelSettings("forgeSetup", "Destinations", "Git host setup", {
     "Access token (optional for public repositories)",
     "Hint in the token field.",
   ],
+  directoryOn: [
+    "Directory writes on text",
+    "Repository writes: allowed (press to turn off)",
+    "Toggle caption while the directory destination will be created.",
+  ],
+  directoryOff: [
+    "Directory writes off text",
+    "Repository writes: only the listed endpoints (press to allow all)",
+    "Toggle caption while only exact-endpoint destinations will be created.",
+  ],
+  directoryNotice: [
+    "Directory writes notice",
+    "Also allows POST, with your token, to anything under {url} (merge, re-run, any comment). Each still needs your approval.",
+    "Shown under the toggle; {url} is the repository's API directory.",
+  ],
   tokenRisk: [
     "Token notice",
     "With a token, answers from the server are handed to the plugin, private data included.",
@@ -84,7 +99,11 @@ export const forgeSetupReference = textSetting({
   pattern: /^[a-zA-Z0-9._-]{1,128}$/u,
   expect: "letters, digits, dot, dash and underscore",
   description: "Credential reference the setup's destinations name and the token is stored under.",
-  ui: { tab: "Destinations", group: "Git host setup", label: "Credential reference" },
+  ui: {
+    tab: "Destinations",
+    group: "Git host setup",
+    label: "Credential reference",
+  },
 });
 export const forgeSetupPrefix = textSetting({
   id: "forgeSetup.destinationPrefix",
@@ -92,7 +111,11 @@ export const forgeSetupPrefix = textSetting({
   pattern: /^[a-zA-Z0-9._-]{1,100}$/u,
   expect: "letters, digits, dot, dash and underscore",
   description: "Prefix of the ids of the destinations the setup creates.",
-  ui: { tab: "Destinations", group: "Git host setup", label: "Destination prefix" },
+  ui: {
+    tab: "Destinations",
+    group: "Git host setup",
+    label: "Destination prefix",
+  },
 });
 export const forgeSetupApiReference = textSetting({
   id: "forgeSetup.apiCredentialReference",
@@ -101,7 +124,11 @@ export const forgeSetupApiReference = textSetting({
   expect: "letters, digits, dot, dash and underscore",
   description:
     "Credential reference the API setup's destinations name and its token is stored under.",
-  ui: { tab: "Destinations", group: "Git host setup", label: "API credential reference" },
+  ui: {
+    tab: "Destinations",
+    group: "Git host setup",
+    label: "API credential reference",
+  },
 });
 export const forgeSetupApiPrefix = textSetting({
   id: "forgeSetup.apiDestinationPrefix",
@@ -109,7 +136,22 @@ export const forgeSetupApiPrefix = textSetting({
   pattern: /^[a-zA-Z0-9._-]{1,100}$/u,
   expect: "letters, digits, dot, dash and underscore",
   description: "Prefix of the ids of the destinations the API setup creates.",
-  ui: { tab: "Destinations", group: "Git host setup", label: "API destination prefix" },
+  ui: {
+    tab: "Destinations",
+    group: "Git host setup",
+    label: "API destination prefix",
+  },
+});
+export const forgeSetupDirectoryWrites = boolSetting({
+  id: "forgeSetup.directoryWrites",
+  default: true,
+  description:
+    "Whether the API setup starts with the repository's directory write destination turned on (offered only when the package takes it).",
+  ui: {
+    tab: "Destinations",
+    group: "Git host setup",
+    label: "Directory writes by default",
+  },
 });
 export const forgeSetupResponseBytes = intSetting({
   id: "forgeSetup.maxResponseBytes",
@@ -126,6 +168,7 @@ export const FORGE_SETUP_SETTINGS = [
   forgeSetupPrefix,
   forgeSetupApiReference,
   forgeSetupApiPrefix,
+  forgeSetupDirectoryWrites,
   forgeSetupResponseBytes,
 ] as const;
 
@@ -134,6 +177,7 @@ export type ForgeSetupConfig = ReturnType<typeof labels.read> & {
   readonly destinationPrefix: string;
   readonly apiCredentialReference: string;
   readonly apiDestinationPrefix: string;
+  readonly directoryWrites: boolean;
   readonly maxResponseBytes: number;
 };
 
@@ -146,6 +190,7 @@ export function forgeSetupConfig(
     destinationPrefix: get(forgeSetupPrefix),
     apiCredentialReference: get(forgeSetupApiReference),
     apiDestinationPrefix: get(forgeSetupApiPrefix),
+    directoryWrites: get(forgeSetupDirectoryWrites),
     maxResponseBytes: get(forgeSetupResponseBytes),
   };
 }

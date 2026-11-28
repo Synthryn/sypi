@@ -158,32 +158,32 @@ Missing `rustc` fails the cell; Rust is not required by default tests or CI.
 A manifest (`plugin-manifest.json`) is a closed object: an unknown key refuses it as
 `invalid-metadata`. Every field, with where it is explained:
 
-| Field                   | Required | Meaning                                                                                                                          |
-| ----------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `manifestVersion`       | yes      | Always `1`                                                                                                                       |
-| `identity`              | yes      | `origin`, `id`, `version`, `digest`; the digest is the reviewed identity                                                         |
-| `hostProtocol`          | yes      | Supported host protocol range, such as `1.x`                                                                                     |
-| `platforms`             | yes      | Non-empty list such as `darwin-arm64`, `linux-x64`                                                                               |
-| `dependencies`          | yes      | Identities of other packages (at most 1024; the official packages declare none)                                                  |
-| `entry`                 | yes      | `{kind: "declarative"}` or `{kind: "process", command, args}`                                                                    |
-| `runtimes`              | yes      | `{kind, range, managed}` per runtime the process needs                                                                           |
-| `commands`              | yes      | Slash commands: `{id, name, description}`                                                                                        |
-| `tools`                 | yes      | Complete tool descriptors, with `consent.readOnly` and `everyCall` ([Model-facing tools](#model-facing-tools))                   |
-| `loops`, `providers`    | no       | Complete loop and provider descriptors                                                                                           |
-| `childRoles`            | no       | Suggested default child roles                                                                                                    |
-| `hooks`                 | yes      | `{event, activation}` per hook the package registers ([Request and tool transforms](#request-and-tool-transforms))               |
-| `ui`                    | yes      | `portable`, `surfaces`, optional `richRenderers` (`table`, portable only) and `layouts`                                          |
-| `state`                 | yes      | `schema`, `concurrentGenerationWrites`, optional `migrateFrom` and `migration` ([migrations](#developer-owned-state-migrations)) |
-| `requestedCapabilities` | yes      | The exact permissions the package asks for, unique; empty with `permissionMode: "inherit-profile"`                               |
-| `permissionMode`        | no       | `"inherit-profile"`: effects use the profile's own consent instead of a declared ceiling                                         |
-| `impact`                | yes      | Self-reported static prompt, conditional prompt, model calls, context bytes and tokens; review metadata only                     |
-| `hostValues`            | no       | Values the host hands the process at start: `userThemesDirectory`, `sshAgentSocket`, `packageSettings`, `dataDirectory`          |
-| `secretSettings`        | no       | Secrets the person enters in Settings: `{id, label, keyed}` (at most 16; [Host APIs](#host-apis-jobs-secrets-and-files))         |
-| `guidedSetup`           | no       | `"git-host"`, `"git-host-api"` or `"work-tracker"`: the client's guided setup for that recipe writes into this package           |
-| `displayName`           | no       | How people read the package (at most 64 characters)                                                                              |
-| `toolTitles`            | no       | Tool contribution id to a human title (at most 64 characters)                                                                    |
-| `menus`                 | no       | Context menu items: `{id, target, label, command}` ([Reviewed contributions](#reviewed-contributions))                           |
-| `provides`              | no       | Roles the package fills: `{role, command}`; see below                                                                            |
+| Field                   | Required | Meaning                                                                                                                                            |
+| ----------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `manifestVersion`       | yes      | Always `1`                                                                                                                                         |
+| `identity`              | yes      | `origin`, `id`, `version`, `digest`; the digest is the reviewed identity                                                                           |
+| `hostProtocol`          | yes      | Supported host protocol range, such as `1.x`                                                                                                       |
+| `platforms`             | yes      | Non-empty list such as `darwin-arm64`, `linux-x64`                                                                                                 |
+| `dependencies`          | yes      | Identities of other packages (at most 1024; the official packages declare none)                                                                    |
+| `entry`                 | yes      | `{kind: "declarative"}` or `{kind: "process", command, args}`                                                                                      |
+| `runtimes`              | yes      | `{kind, range, managed}` per runtime the process needs                                                                                             |
+| `commands`              | yes      | Slash commands: `{id, name, description}`                                                                                                          |
+| `tools`                 | yes      | Complete tool descriptors, with `consent.readOnly` and `everyCall` ([Model-facing tools](#model-facing-tools))                                     |
+| `loops`, `providers`    | no       | Complete loop and provider descriptors                                                                                                             |
+| `childRoles`            | no       | Suggested default child roles                                                                                                                      |
+| `hooks`                 | yes      | `{event, activation}` per hook the package registers ([Request and tool transforms](#request-and-tool-transforms))                                 |
+| `ui`                    | yes      | `portable`, `surfaces`, optional `richRenderers` (`table`, portable only) and `layouts`                                                            |
+| `state`                 | yes      | `schema`, `concurrentGenerationWrites`, optional `migrateFrom` and `migration` ([migrations](#developer-owned-state-migrations))                   |
+| `requestedCapabilities` | yes      | The exact permissions the package asks for, unique; empty with `permissionMode: "inherit-profile"`                                                 |
+| `permissionMode`        | no       | `"inherit-profile"`: effects use the profile's own consent instead of a declared ceiling                                                           |
+| `impact`                | yes      | Self-reported static prompt, conditional prompt, model calls, context bytes and tokens; review metadata only                                       |
+| `hostValues`            | no       | Values the host hands the process at start: `userThemesDirectory`, `sshAgentSocket`, `packageSettings`, `dataDirectory`                            |
+| `secretSettings`        | no       | Secrets the person enters in Settings: `{id, label, keyed}` (at most 16; [Host APIs](#host-apis-jobs-secrets-and-files))                           |
+| `guidedSetup`           | no       | `"git-host"`, `"git-host-api"`, `"git-host-api-directory"` or `"work-tracker"`: the client's guided setup for that recipe writes into this package |
+| `displayName`           | no       | How people read the package (at most 64 characters)                                                                                                |
+| `toolTitles`            | no       | Tool contribution id to a human title (at most 64 characters)                                                                                      |
+| `menus`                 | no       | Context menu items: `{id, target, label, command}` ([Reviewed contributions](#reviewed-contributions))                                             |
+| `provides`              | no       | Roles the package fills: `{role, command}`; see below                                                                                              |
 
 `loops`, `providers`, `childRoles`, `hostValues`, `guidedSetup`, `displayName` and `toolTitles`
 are described under [Reviewed contributions](#reviewed-contributions).
@@ -233,7 +233,9 @@ whichever installed, enabled package declares it, so core names no package. Both
 package settings `{baseUrl, repository?, read, writes}` over network destinations and store the token
 under a credential reference. For `git-host` the API lives under `<baseUrl>/api/v1/`; for
 `git-host-api` the address the person types is the API root itself (`<baseUrl>/`), and the `POST`
-destinations also cover creating issues and posting pull request reviews.
+destinations also cover creating issues and posting pull request reviews. A package whose settings
+also accept a `writes` entry with `urlPrefix: true` declares `"git-host-api-directory"` instead: the
+same recipe, plus an offered (and disclosed) `POST` destination for the repository's API directory.
 A manifest may add `guidedSetup` (`"git-host"`, `"http-api"` or `"work-tracker"`): the client's guided setup for
 that recipe writes its settings into whichever installed, enabled package declares it, so core names
 no package. For `git-host` the package reads settings `{baseUrl, repository?, read, writes}` over

@@ -29,7 +29,11 @@ const PLAIN: ExtensionDetails = {
 };
 
 const GIT_HOST: ExtensionDetails = { ...PLAIN, guidedSetup: "git-host" };
-const GIT_API: ExtensionDetails = { ...PLAIN, id: "any-git-api", guidedSetup: "git-host-api" };
+const GIT_API: ExtensionDetails = {
+  ...PLAIN,
+  id: "any-git-api",
+  guidedSetup: "git-host-api",
+};
 
 async function installed(details: ExtensionDetails | undefined = GIT_HOST) {
   const extensions = inMemoryExtensions({ "/p": details });
@@ -49,11 +53,16 @@ async function mount(
     active: "main",
   });
   const m = await mountFeature(
-    forgeSetupFeature({ destinations, editor, extensions: extensions ?? (await installed()) }),
+    forgeSetupFeature({
+      destinations,
+      editor,
+      extensions: extensions ?? (await installed()),
+    }),
     ["palette"],
     {
       settings,
       columns: 110,
+      rows: 32,
     },
   );
   unmount = () => m.view.unmount();
@@ -113,7 +122,10 @@ describe("guided Git host setup", () => {
       url: "http://127.0.0.1:3100/api/v1/repos/acme/app/issues/9/comments",
     });
     const saved = m.editor.saved("main")?.packages[0];
-    expect(saved).toMatchObject({ origin: "local:any-git-host", packageId: "any-git-host" });
+    expect(saved).toMatchObject({
+      origin: "local:any-git-host",
+      packageId: "any-git-host",
+    });
     const settings = JSON.parse(saved?.value ?? "null") as {
       read: { destinationRevision: string };
       writes: { destinationId: string; destinationRevision: string }[];
@@ -124,7 +136,10 @@ describe("guided Git host setup", () => {
       "forgejo-comment-7",
       "forgejo-comment-9",
     ]);
-    expect(await m.destinations.credentialStatus?.("forgejo")).toEqual({ ok: true, stored: true });
+    expect(await m.destinations.credentialStatus?.("forgejo")).toEqual({
+      ok: true,
+      stored: true,
+    });
     expect(m.view.frame()).toContain("Connected http://127.0.0.1:3100");
     expect(m.view.frame()).not.toContain("s3cret");
   });
@@ -171,7 +186,11 @@ describe("guided Git host setup", () => {
       profiles: [{ id: "main", name: "Main", body: { packages: [] } }],
       active: "main",
     });
-    const forge = forgeSetupFeature({ destinations, editor, extensions: await installed() });
+    const forge = forgeSetupFeature({
+      destinations,
+      editor,
+      extensions: await installed(),
+    });
     const together: Feature = {
       id: "forge-palette-composer",
       install: (context) => {
@@ -179,7 +198,10 @@ describe("guided Git host setup", () => {
         return () => undo.forEach((step) => step());
       },
     };
-    const m = await mountFeature(together, ["palette", "composer"], { columns: 110 });
+    const m = await mountFeature(together, ["palette", "composer"], {
+      columns: 110,
+      rows: 32,
+    });
     unmount = () => m.view.unmount();
     await m.actions.run(PALETTE_OPEN);
     await m.settle();
@@ -228,6 +250,68 @@ describe("guided Git host setup", () => {
       expect(await m.destinations.credentialStatus?.("git-api")).toEqual({
         ok: true,
         stored: true,
+      });
+    });
+
+    describe("directory write destination", () => {
+      const DIRECTORY: ExtensionDetails = {
+        ...GIT_API,
+        guidedSetup: "git-host-api-directory",
+      };
+      const mountDirectory = async (settings: Record<string, Record<string, unknown>> = {}) =>
+        mount(settings, await installed(DIRECTORY), FORGE_SETUP_API_OPEN);
+      const form = ["https://api.example.invalid", "acme/app", "7", "tok"];
+
+      it("is disclosed, created with a URL prefix and listed in the settings", async () => {
+        const m = await mountDirectory();
+        await fill(m, form);
+        expect(m.view.frame()).toContain(
+          "anything under https://api.example.invalid/repos/acme/app/",
+        );
+        await connect(m);
+        const repo = (await listed(m)).find((row) => row.id === "git-api-repo");
+        expect(repo).toMatchObject({
+          method: "POST",
+          url: "https://api.example.invalid/repos/acme/app/",
+          urlPrefix: true,
+          credentialReference: "git-api",
+        });
+        const saved = JSON.parse(m.editor.saved("main")?.packages[0]?.value ?? "null") as {
+          writes: { destinationId: string; urlPrefix?: boolean }[];
+        };
+        expect(saved.writes.find((w) => w.destinationId === "git-api-repo")?.urlPrefix).toBe(true);
+      });
+
+      it("is skipped when the toggle is turned off", async () => {
+        const m = await mountDirectory();
+        await m.view.user.press(
+          m.view.getByRole("button", { name: /Repository writes: allowed/u }),
+        );
+        await m.settle();
+        await fill(m, form);
+        await connect(m);
+        expect((await listed(m)).map((row) => row.id)).not.toContain("git-api-repo");
+      });
+
+      it("starts off when the setting says so, and the wording is a setting", async () => {
+        const m = await mountDirectory({
+          forgeSetup: {
+            directoryWrites: false,
+            directoryOff: "Exact endpoints only",
+          },
+        });
+        expect(m.view.frame()).toContain("Exact endpoints only");
+        await fill(m, form);
+        await connect(m);
+        expect((await listed(m)).map((row) => row.id)).not.toContain("git-api-repo");
+      });
+
+      it("is never offered for a package that does not declare it", async () => {
+        const m = await mountApi();
+        expect(m.view.frame()).not.toContain("Repository writes");
+        await fill(m, form);
+        await connect(m);
+        expect((await listed(m)).map((row) => row.id)).not.toContain("git-api-repo");
       });
     });
 

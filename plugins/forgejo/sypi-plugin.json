@@ -2080,7 +2080,7 @@
     "concurrentGenerationWrites": true
   },
   "requestedCapabilities": ["network.request", "presentation.publish"],
-  "guidedSetup": "git-host-api",
+  "guidedSetup": "git-host-api-directory",
   "menus": [
     {
       "id": "forge-link",
