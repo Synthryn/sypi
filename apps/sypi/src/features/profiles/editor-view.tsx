@@ -84,7 +84,7 @@ function RowLine({
     >
       <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
       <span
-        className="text-subtle shrink-0"
+        className="text-subtle shrink-0 truncate"
         style={{ width: `${Math.min(text.labelWidth, Math.floor(columns / 3))}rem` }}
       >
         {row.label}

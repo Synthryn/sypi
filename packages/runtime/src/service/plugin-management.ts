@@ -414,7 +414,12 @@ export class PrivatePluginManagement {
   ): Promise<PluginInstallReview> {
     if (!artifactPath.endsWith(".tgz") || !/^sha256:[a-f0-9]{64}$/u.test(sha256))
       throw new Error("local .tgz and sha256 digest required");
-    if (this.reviews.size >= 32) throw new Error("too many pending plugin reviews");
+    if (this.reviews.size >= 32) {
+      // Browsing a long catalog leaves many reviews open: the person's oldest one gives way.
+      const oldest = [...this.reviews].find(([, review]) => review.user === user)?.[0];
+      if (oldest === undefined) throw new Error("too many pending plugin reviews");
+      this.reviews.delete(oldest);
+    }
     // Archive code is needed for explicit review, not empty runtime readiness.
     const [{ t }, { ARCHIVE_LIMITS, stageLocalArtifact }] = await Promise.all([
       import("tar"),
