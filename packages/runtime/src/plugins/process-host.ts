@@ -105,6 +105,9 @@ function deferred<T>(): Deferred<T> {
 }
 
 /** A live transport around the shared lifecycle model, not an OS sandbox. */
+const BUSY_TICK_MS = 50;
+const QUIET_TICK_MS = 1000;
+
 export class ProcessPluginHost {
   private readonly model: PluginHostStateModel;
   private readonly session: OwnedSession;
@@ -135,7 +138,9 @@ export class ProcessPluginHost {
   private contributionMode: ContributionMode | undefined;
   private readonly callbacks = new Map<string, Deferred<PluginHostSuccess["result"]>>();
   private readonly leases = new Map<string, GenerationLease>();
-  private timer: ReturnType<typeof setInterval>;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private timerDelay = QUIET_TICK_MS;
+  private ended = false;
   private lastTraffic = Math.floor(performance.now());
   private stopping: Promise<OwnedCommandResult> | undefined;
   private failed = false;
@@ -243,7 +248,8 @@ export class ProcessPluginHost {
     });
     void this.session.exited.then(() => this.fail(new Error("plugin exited")));
     void this.completed.then((result) => {
-      clearInterval(this.timer);
+      this.ended = true;
+      clearTimeout(this.timer);
       this.settle();
       if (result.cleanup.status === "complete" || result.cleanup.status === "not_started") {
         if (!this.failed) this.fail(new Error("plugin exited"));
@@ -251,31 +257,49 @@ export class ProcessPluginHost {
       }
       return result;
     });
-    this.timer = setInterval(() => {
-      try {
-        const now = Math.floor(performance.now());
-        for (const [invocation, occurrence] of this.occurrences) {
-          if (now < occurrence.deadline) continue;
-          this.closeOccurrence(invocation);
-        }
-        const before = this.model.phase;
-        this.model.tick(now);
-        if (
-          (this.model.phase === "cleanup-incomplete" ||
-            (before !== "draining" && this.model.phase === "draining") ||
-            [...this.waiters.keys()].some((id) => this.model.outcome(id) === "unknown")) &&
-          !this.failed
-        )
-          this.fail(new Error("plugin deadline expired"));
-        else if (this.model.phase === "active" && now - this.lastTraffic >= 30000) {
-          this.send(this.model.ping(randomUUID(), now));
-          this.lastTraffic = now;
-        }
-        this.settle();
-      } catch (error) {
-        this.fail(error);
+    this.arm(BUSY_TICK_MS);
+  }
+  /** Deadlines are checked every `BUSY_TICK_MS` while work is in flight and every `QUIET_TICK_MS` otherwise, so an idle host costs one wakeup a second. */
+  private arm(delay: number): void {
+    if (this.ended) return;
+    clearTimeout(this.timer);
+    this.timerDelay = delay;
+    this.timer = setTimeout(() => {
+      this.tick();
+      this.arm(this.busy() ? BUSY_TICK_MS : QUIET_TICK_MS);
+    }, delay);
+  }
+  private busy(): boolean {
+    return this.occurrences.size > 0 || this.waiters.size > 0 || this.model.hasLiveDeadlines;
+  }
+  /** New work: the next deadline check must not wait out a quiet interval. */
+  private wake(): void {
+    if (this.timerDelay !== BUSY_TICK_MS) this.arm(BUSY_TICK_MS);
+  }
+  private tick(): void {
+    try {
+      const now = Math.floor(performance.now());
+      for (const [invocation, occurrence] of this.occurrences) {
+        if (now < occurrence.deadline) continue;
+        this.closeOccurrence(invocation);
       }
-    }, 50);
+      const before = this.model.phase;
+      this.model.tick(now);
+      if (
+        (this.model.phase === "cleanup-incomplete" ||
+          (before !== "draining" && this.model.phase === "draining") ||
+          [...this.waiters.keys()].some((id) => this.model.outcome(id) === "unknown")) &&
+        !this.failed
+      )
+        this.fail(new Error("plugin deadline expired"));
+      else if (this.model.phase === "active" && now - this.lastTraffic >= 30000) {
+        this.send(this.model.ping(randomUUID(), now));
+        this.lastTraffic = now;
+      }
+      this.settle();
+    } catch (error) {
+      this.fail(error);
+    }
   }
   /** Tells the package that the person stopped the job it registered as stoppable. */
   notifyJobStop(jobId: string): void {
@@ -287,6 +311,7 @@ export class ProcessPluginHost {
     });
   }
   private send(request: PluginHostRequest): void {
+    this.wake();
     const outgoing = this.model.markSent(request.id, Math.floor(performance.now()));
     this.correlations.set(outgoing.id, outgoing.method);
     this.write(outgoing);
@@ -621,6 +646,7 @@ export class ProcessPluginHost {
     subscriptionId?: string,
   ): void {
     const lease = this.input.generations?.acquire(this.input.instance.generation, "resource", key);
+    this.wake();
     this.occurrences.set(key, {
       id,
       deadline,

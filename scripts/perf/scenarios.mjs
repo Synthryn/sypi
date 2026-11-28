@@ -75,7 +75,9 @@ export async function idle() {
     await pty.waitFor((text) => text.includes(COMPOSER), { timeoutMs: 30000 });
     await sleep(2500);
     const times = await echoes(pty, 60, 40);
-    await sleep(1500);
+    // V8 runs an idle memory pass in each process about 8 s after its last full collection (typing
+    // causes some): ~0.1 s of CPU, once. That is a one-off, not idle load, so the window opens after it.
+    await sleep(12000);
     const window = 10000;
     const before = sample(pty.pid, dirs.state);
     await sleep(window);

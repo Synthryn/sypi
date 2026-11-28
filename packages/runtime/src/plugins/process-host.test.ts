@@ -249,6 +249,26 @@ it("not-started failure releases shared admission", async () => {
   });
 }, 5000);
 
+it("a settled host stops polling at the busy rate and a new call is checked promptly again", async () => {
+  await peers(async (start) => {
+    const host = await start("echo");
+    await host.invoke("settle", scope, handler, "one");
+    const delays: unknown[] = [];
+    const spy = vi.spyOn(globalThis, "setTimeout");
+    try {
+      await new Promise((done) => setTimeout(done, 1300));
+      expect(spy.mock.calls.filter(([, ms]) => ms === 50)).toHaveLength(0);
+      delays.push(...spy.mock.calls.map(([, ms]) => ms));
+      expect(delays).toContain(1000);
+      spy.mockClear();
+      await host.invoke("again", scope, handler, "two");
+      expect(spy.mock.calls.some(([, ms]) => ms === 50)).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+}, 8000);
+
 it("draining preserves pending work across ticks and explicit failure cancels", async () => {
   await peers(async (start) => {
     const host = await start("delayed");

@@ -1,15 +1,25 @@
 import { useEffect, useState } from "react";
+import { onFrame } from "../state/frame.ts";
+import { createStore, useStore } from "../state/store.ts";
 
 /**
  * A counter that advances every `ms` while `active`, and holds still (no timer at all) otherwise,
- * so an idle screen costs nothing. Redraws only the component that calls it.
+ * so an idle screen costs nothing. Steps land on the shared frame (`onFrame`), so animations and
+ * streamed text draw together and never exceed the frame rate. Redraws only the calling component.
  */
 export function useTicker(active: boolean, ms: number): number {
-  const [count, setCount] = useState(0);
+  const [count] = useState(() => createStore(0));
   useEffect(() => {
     if (!active) return undefined;
-    const timer = setInterval(() => setCount((current) => current + 1), ms);
-    return () => clearInterval(timer);
-  }, [active, ms]);
-  return count;
+    const step = (): void => count.set((current) => current + 1);
+    let cancel: (() => void) | undefined;
+    const timer = setInterval(() => {
+      cancel = onFrame(step);
+    }, ms);
+    return () => {
+      clearInterval(timer);
+      cancel?.();
+    };
+  }, [active, ms, count]);
+  return useStore(count, (value) => value);
 }

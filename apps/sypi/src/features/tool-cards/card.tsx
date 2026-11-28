@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import type { ToolKind } from "../../config/domains/tools.ts";
 import { maskForDisplay } from "../../redaction.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -8,6 +8,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { hasPicture } from "../images/results.tsx";
 import { formatElapsed } from "../intent/model.ts";
 import { useContextTarget } from "../context-menu/target.ts";
+import { useTicker } from "../ticker.ts";
 import { OriginalButton } from "../originals/card-button.tsx";
 import { Body } from "./body.tsx";
 import { waitSummary } from "./call-model.ts";
@@ -32,12 +33,7 @@ export interface ToolCardProps {
 
 /** Cycles through `tools.spinnerFrames` while `active`. */
 function useSpinner(active: boolean, frames: string, ms: number): string {
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    if (!active) return undefined;
-    const timer = setInterval(() => setTick((n) => n + 1), ms);
-    return () => clearInterval(timer);
-  }, [active, ms]);
+  const tick = useTicker(active, ms);
   const glyphs = Array.from(new Intl.Segmenter().segment(frames), (part) => part.segment);
   return glyphs[tick % Math.max(1, glyphs.length)] ?? "";
 }

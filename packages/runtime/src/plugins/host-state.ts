@@ -382,6 +382,14 @@ export class PluginHostStateModel {
   get phase(): PluginHostPhase {
     return this.retired ? "stopped" : this.ledger.phase(this.instance.instanceId);
   }
+  /** Whether a deadline can expire within seconds: anything but a settled, active host with nothing in flight. */
+  get hasLiveDeadlines(): boolean {
+    return (
+      this.phase !== "active" ||
+      this.pending.size > 0 ||
+      [...this.invocations.values()].some((item) => item.terminal === "pending")
+    );
+  }
   private clock(now: number): void {
     if (!timestamp(now) || now < this.now) refuse("nonmonotonic model clock");
     this.now = now;

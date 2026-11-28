@@ -1,5 +1,6 @@
 import { EMPTY_ENTITIES, type Entities } from "./entities.ts";
 import { applyEvents, type UiEvent } from "./events.ts";
+import { onFrame } from "./frame.ts";
 import { withHistory, type HistoryMessage } from "./history.ts";
 import { createStore, type Store } from "./store.ts";
 
@@ -46,7 +47,7 @@ export interface ClientState {
 }
 
 export interface ClientStoreOptions {
-  /** Milliseconds between flushes of queued events; one frame at 60 Hz by default. */
+  /** Milliseconds between flushes of queued events; the shared frame (`onFrame`) by default. */
   readonly frameMs?: number;
   /** Replaces the timer, e.g. to flush on the renderer's own frame signal. Returns a canceller. */
   readonly schedule?: (flush: () => void) => () => void;
@@ -87,7 +88,8 @@ export function createClientStore(options: ClientStoreOptions = {}): ClientStore
   const schedule =
     options.schedule ??
     ((flush) => {
-      const timer = setTimeout(flush, options.frameMs ?? 16);
+      if (options.frameMs === undefined) return onFrame(flush);
+      const timer = setTimeout(flush, options.frameMs);
       return () => clearTimeout(timer);
     });
   let queue: UiEvent[] = [];
