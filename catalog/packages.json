@@ -721,6 +721,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/7c0e835674b317a62b05dee9034bac2547895650/plugins/log-tail",
       "manifestSha256": "sha256:1916d77ab54c89169134703de1bb51046b669930908e5f28ac1fd31f8cda0284",
       "artifactSha256": "sha256:5a40fac686be54a8e2e5f7178f9138ed58ced6f1b5fa73b165bb8770baf4b996"
+    },
+    {
+      "id": "bundle-size",
+      "origin": "local:sypi-bundle-size",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Bundle sizes from bundler stats or dist folders: treemap, largest and duplicated modules, budgets, /bundle",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/047d00cc21d0977c069c01fcd4979852baa26314/plugins/bundle-size",
+      "manifestSha256": "sha256:0007cbb9e48a6b8cf9cc7e889930c4faa7c29ed342154591ab11cacd966086ae",
+      "artifactSha256": "sha256:53a980c34b19a640d87f3bcf2c040f7a8abc828630df001707d9da5b11f5bd5e"
     }
   ]
 }
