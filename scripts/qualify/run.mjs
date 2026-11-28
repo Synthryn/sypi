@@ -26,6 +26,7 @@ import * as github from "./github.mjs";
 import * as httpClient from "./http-client.mjs";
 import * as i18n from "./i18n.mjs";
 import * as init from "./init.mjs";
+import * as cloud from "./cloud.mjs";
 import * as kubernetes from "./kubernetes.mjs";
 import * as experiments from "./experiments.mjs";
 import * as leftovers from "./leftovers.mjs";
@@ -111,6 +112,7 @@ const SCENARIOS = {
   i18n: { run: i18n.i18n, scripts: i18n.scripts },
   init: { run: init.initScenario, scripts: init.scripts },
   research: { run: researchScenario.research, scripts: researchScenario.scripts },
+  cloud: { run: cloud.cloud, scripts: cloud.scripts },
   kubernetes: { run: kubernetes.kubernetes, scripts: kubernetes.scripts },
   "release-notes": { run: releaseNotes.releaseNotes, scripts: releaseNotes.scripts },
   review: { run: review.review, scripts: review.scripts },

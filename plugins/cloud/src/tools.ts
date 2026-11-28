@@ -1,0 +1,293 @@
+import {
+  argumentsOf,
+  MAX_ROWS,
+  required,
+  tableCard,
+  text,
+  textCard,
+  whole,
+  flag,
+  type Args,
+  type Card,
+} from "./card.ts";
+import { locate, run, type Wanted } from "./cli.ts";
+import { isAllowed, isRead, parse } from "./command.ts";
+import {
+  ACCOUNT,
+  CloudError,
+  PROVIDERS,
+  REGION,
+  SINCE,
+  type Configuration,
+  type Provider,
+} from "./config.ts";
+import type { Identities, Target } from "./identity.ts";
+import { KINDS, LOGS, SHAPES, type Kind } from "./shapes.ts";
+
+export interface Call {
+  readonly config: Configuration;
+  readonly signal: AbortSignal | undefined;
+  readonly identities: Identities;
+}
+
+const TARGET_KEYS = ["provider", "account", "region"];
+const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.:@/-]{0,255}$/u;
+
+/** The providers whose clients are installed. */
+export const detected = (config: Configuration): Provider[] =>
+  PROVIDERS.filter((provider) => locate(config, provider) !== undefined);
+
+/** The provider a call names, else the setting's, else the first client found. */
+export function providerOf(config: Configuration, given: unknown): Provider {
+  if (given !== undefined) {
+    if (typeof given !== "string" || !(PROVIDERS as readonly string[]).includes(given))
+      throw new CloudError(`provider is one of ${PROVIDERS.join(", ")}`);
+    return given as Provider;
+  }
+  const found = config.provider === "auto" ? detected(config)[0] : config.provider;
+  if (found === undefined)
+    throw new CloudError(
+      `No cloud client found: install ${PROVIDERS.join(", ")} (any of them) or set its path in the package settings.`,
+    );
+  return found;
+}
+
+const wanted = (args: Args): Wanted => ({
+  account: text(args, "account", ACCOUNT, "a profile, project or subscription name"),
+  region: text(args, "region", REGION, "a region such as eu-west-1"),
+});
+
+const NOUN = { aws: "profile", gcloud: "project", az: "subscription" } as const;
+/** Where a result came from: the provider, the account as the client names it, the region. */
+export const via = (target: Target) => [
+  { key: "provider", value: target.where.provider },
+  {
+    key: NOUN[target.where.provider],
+    value: target.identity.production
+      ? `${target.identity.label} (production)`
+      : target.identity.label,
+  },
+  ...(target.identity.region === "" ? [] : [{ key: "region", value: target.identity.region }]),
+];
+
+async function lookup(call: Call, args: Args, provider: Provider) {
+  return call.identities.target(call.config, provider, wanted(args), call.signal);
+}
+
+/** cloud.whoami: who each client acts as, signed in or not. */
+export async function whoami(call: Call, input: unknown): Promise<Card> {
+  const args = argumentsOf(input, TARGET_KEYS);
+  const explicit =
+    args["provider"] === undefined ? undefined : providerOf(call.config, args["provider"]);
+  if (explicit === undefined && (args["account"] !== undefined || args["region"] !== undefined))
+    throw new CloudError("Name the provider to use account or region.");
+  const { config } = call;
+  const rows = await Promise.all(
+    (explicit ? [explicit] : PROVIDERS).map(async (provider): Promise<string[]> => {
+      if (locate(config, provider) === undefined)
+        return [provider, "not installed", "", "", "", ""];
+      try {
+        const target = await lookup(call, args, provider);
+        let { identity } = target;
+        if (provider === "aws") {
+          const ran = await run(
+            config,
+            target.where,
+            ["sts", "get-caller-identity", "--output", "json"],
+            {
+              signal: call.signal,
+            },
+          );
+          const who = JSON.parse(ran.stdout || "{}") as { Account?: string; Arn?: string };
+          identity = call.identities.remember(config, target.where, {
+            ...identity,
+            account: who.Account ?? "",
+            user: who.Arn ?? "",
+          });
+        }
+        return [
+          provider,
+          identity.label,
+          identity.account,
+          identity.user,
+          identity.region,
+          identity.production ? "production" : "",
+        ];
+      } catch (error) {
+        return [
+          provider,
+          "not signed in",
+          "",
+          error instanceof Error ? error.message : String(error),
+          "",
+          "",
+        ];
+      }
+    }),
+  );
+  return tableCard(
+    "whoami",
+    "client",
+    { columns: ["Provider", "Account", "Id", "Signed in as", "Region", "Guard"], rows },
+    config,
+    MAX_ROWS,
+    [
+      { key: "production pattern", value: config.productionPattern || "none" },
+      { key: "changes", value: `${config.allowCommands.length} command patterns allowed` },
+    ],
+  );
+}
+
+const kindOf = (args: Args): Kind => {
+  const kind = args["kind"];
+  if (typeof kind !== "string" || !(KINDS as readonly string[]).includes(kind))
+    throw new CloudError(`kind is one of ${KINDS.join(", ")}`);
+  return kind as Kind;
+};
+
+/** The items of a kind as the client reports them, and where they came from. */
+export async function items(call: Call, provider: Provider, kind: Kind, args: Args) {
+  const target = await lookup(call, args, provider);
+  const shape = SHAPES[provider][kind];
+  const ran = await run(call.config, target.where, shape.args, { signal: call.signal });
+  return { target, shape, found: shape.items(JSON.parse(ran.stdout || "null")) };
+}
+
+/** cloud.list */
+export async function list(call: Call, input: unknown): Promise<Card> {
+  const args = argumentsOf(input, [...TARGET_KEYS, "kind", "limit"]);
+  const provider = providerOf(call.config, args["provider"]);
+  const kind = kindOf(args);
+  const { target, shape, found } = await items(call, provider, kind, args);
+  return tableCard(
+    kind,
+    kind.replace(/s$/u, ""),
+    { columns: [...shape.columns], rows: found.map(shape.row) },
+    call.config,
+    whole(args, "limit", 1, MAX_ROWS) ?? call.config.rows,
+    via(target),
+  );
+}
+
+/** cloud.describe */
+export async function describe(call: Call, input: unknown): Promise<Card> {
+  const args = argumentsOf(input, [...TARGET_KEYS, "kind", "name"]);
+  const provider = providerOf(call.config, args["provider"]);
+  const kind = kindOf(args);
+  const name = required(args, "name", NAME, "a resource name or id");
+  const { target, shape, found } = await items(call, provider, kind, args);
+  const item = found.find((entry) => shape.names(entry).includes(name));
+  if (item === undefined)
+    throw new CloudError(
+      `No ${kind.replace(/s$/u, "")} named ${name} (${found.length} listed; try cloud.list).`,
+    );
+  return textCard(
+    "describe",
+    `${kind.replace(/s$/u, "")} ${name}`,
+    JSON.stringify(item, null, 2),
+    call.config,
+    via(target),
+  );
+}
+
+/** cloud.logs */
+export async function logs(call: Call, input: unknown): Promise<Card> {
+  const args = argumentsOf(input, [...TARGET_KEYS, "service", "since", "tail"]);
+  const { config } = call;
+  const provider = providerOf(config, args["provider"]);
+  const service = required(args, "service", NAME, "a function or service name");
+  if (provider === "gcloud" && !/^[A-Za-z0-9_-]{1,63}$/u.test(service))
+    throw new CloudError(
+      "service must be a function or Cloud Run service name (letters, digits, - and _).",
+    );
+  const since = text(args, "since", SINCE, "a duration such as 30m, 2h or 1d") ?? config.logSince;
+  const tail = whole(args, "tail", 1, 2000) ?? config.logLines;
+  let shape;
+  let target: Target;
+  if (provider === "az") {
+    const found = await items(call, provider, "functions", args);
+    target = found.target;
+    const id = found.found.find((entry) => found.shape.names(entry).includes(service))?.["id"];
+    if (typeof id !== "string")
+      throw new CloudError(`No function app named ${service} (try cloud.list).`);
+    shape = LOGS.az(id, since, tail);
+  } else {
+    target = await lookup(call, args, provider);
+    shape = provider === "aws" ? LOGS.aws(service, since) : LOGS.gcloud(service, since, tail);
+  }
+  const ran = await run(config, target.where, shape.args, { signal: call.signal });
+  const lines = shape.lines(ran.stdout).slice(-tail);
+  return textCard(
+    "logs",
+    `${lines.length} log line${lines.length === 1 ? "" : "s"} from ${service} (last ${since})`,
+    lines.join("\n"),
+    config,
+    via(target),
+    true,
+  );
+}
+
+const output = (
+  type: string,
+  summary: string,
+  stdout: string,
+  stderr: string,
+  call: Call,
+  target: Target,
+  line: string,
+) =>
+  textCard(type, summary, stdout.trim() || stderr.trim(), call.config, [
+    { key: "command", value: line },
+    ...via(target),
+  ]);
+
+/** cloud.query: any command that only reads, never one that changes. */
+export async function query(call: Call, input: unknown): Promise<Card> {
+  const args = argumentsOf(input, ["command", "account", "region"]);
+  const command = parse(args["command"]);
+  if (!isRead(call.config, command))
+    throw new CloudError(
+      `${command.line} is not on the read-only list (or is blocked because it is paid or returns secrets): nothing ran. A change goes through cloud.run, which only runs commands the settings allow and asks every time.`,
+    );
+  const target = await lookup(call, args, command.provider);
+  const ran = await run(call.config, target.where, command.args, { signal: call.signal });
+  return output("query", `ran ${command.line}`, ran.stdout, ran.stderr, call, target, command.line);
+}
+
+/** cloud.run: a command that may change things, only when the settings allow it, and the person approves this call. */
+export async function change(call: Call, input: unknown): Promise<Card> {
+  const args = argumentsOf(input, ["command", "account", "region", "allowProduction"]);
+  const { config } = call;
+  const command = parse(args["command"]);
+  if (!isAllowed(config, command)) {
+    const hint = `${command.provider} ${command.lead.slice(0, 2).join(" ")}`;
+    throw new CloudError(
+      isRead(config, command)
+        ? `${command.line} only reads: use cloud.query.`
+        : `${command.line} may change things and the allowCommands setting does not list it: nothing ran. The user can add a pattern such as "${hint}" to allowCommands.`,
+    );
+  }
+  const target = await lookup(call, args, command.provider);
+  const policy = config.productionMutations;
+  const flagged = flag(args, "allowProduction");
+  if (target.identity.production && policy !== "allow") {
+    if (policy === "never")
+      throw new CloudError(
+        `${target.identity.label} is a production account (it matches productionPattern) and productionMutations is "never": nothing ran.`,
+      );
+    if (!flagged)
+      throw new CloudError(
+        `${target.identity.label} is a production account (it matches productionPattern): nothing ran. If the user really wants this change there, repeat the call with allowProduction: true.`,
+      );
+  }
+  const ran = await run(config, target.where, command.args, { signal: call.signal, writes: true });
+  return output(
+    "change",
+    `ran ${command.line}`,
+    ran.stdout,
+    ran.stderr,
+    call,
+    target,
+    command.line,
+  );
+}

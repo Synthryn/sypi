@@ -1,0 +1,774 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Cloud",
+  "toolTitles": {
+    "cloud.whoami": "Who am I",
+    "cloud.list": "List resources",
+    "cloud.describe": "Describe",
+    "cloud.logs": "Read logs",
+    "cloud.query": "Read-only command",
+    "cloud.run": "Run a command"
+  },
+  "identity": {
+    "origin": "local:sypi-cloud",
+    "id": "cloud",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "cloud",
+      "name": "cloud",
+      "description": "Cloud accounts (AWS, Google Cloud, Azure): who the clients act as, resources as a table, describe one, recent logs. /cloud [aws|gcloud|az] [instances|functions|buckets|databases]"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "cloud.whoami",
+      "description": "Show who the installed cloud clients (aws, gcloud, az) act as: profile, project or subscription, account id, signed-in user, region, and which are production accounts. Without provider it reports every client, installed or not.",
+      "handler": {
+        "id": "cloud.whoami",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 8,
+            "enum": ["aws", "gcloud", "az"],
+            "description": "Which client (default: the provider setting, else the first one installed)"
+          },
+          "account": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "description": "AWS profile, GCP project or Azure subscription (default: the settings' pin, else the client's own; a call may not name one other than the pin)"
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 41,
+            "minLength": 1,
+            "description": "Region (default: the settings' pin, else the client's own; not for Azure)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16100
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "meta", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "cloud.list",
+      "description": "List compute instances, functions, buckets or databases of the account as a table (read only). AWS: EC2, Lambda, S3, RDS; Google Cloud: Compute Engine, Cloud Functions, Cloud Storage, Cloud SQL; Azure: VMs, Function Apps, storage accounts, SQL servers.",
+      "handler": {
+        "id": "cloud.list",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 8,
+            "enum": ["aws", "gcloud", "az"],
+            "description": "Which client (default: the provider setting, else the first one installed)"
+          },
+          "account": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "description": "AWS profile, GCP project or Azure subscription (default: the settings' pin, else the client's own; a call may not name one other than the pin)"
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 41,
+            "minLength": 1,
+            "description": "Region (default: the settings' pin, else the client's own; not for Azure)"
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["instances", "functions", "buckets", "databases"],
+            "description": "instances (VMs), functions, buckets (storage) or databases"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Rows to return (default: the rows setting)"
+          }
+        },
+        "required": ["kind"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16100
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "meta", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "cloud.describe",
+      "description": "Show every field the client reports for one instance (name or id), function, bucket or database.",
+      "handler": {
+        "id": "cloud.describe",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 8,
+            "enum": ["aws", "gcloud", "az"],
+            "description": "Which client (default: the provider setting, else the first one installed)"
+          },
+          "account": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "description": "AWS profile, GCP project or Azure subscription (default: the settings' pin, else the client's own; a call may not name one other than the pin)"
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 41,
+            "minLength": 1,
+            "description": "Region (default: the settings' pin, else the client's own; not for Azure)"
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["instances", "functions", "buckets", "databases"],
+            "description": "instances (VMs), functions, buckets (storage) or databases"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "description": "Name or id"
+          }
+        },
+        "required": ["kind", "name"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16100
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "meta", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "cloud.logs",
+      "description": "Read the recent logs of a function or service: AWS CloudWatch group (a Lambda name, or a /log/group path), Google Cloud Logging for a function or Cloud Run service, Azure activity log of a function app. The newest lines are kept.",
+      "handler": {
+        "id": "cloud.logs",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 8,
+            "enum": ["aws", "gcloud", "az"],
+            "description": "Which client (default: the provider setting, else the first one installed)"
+          },
+          "account": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "description": "AWS profile, GCP project or Azure subscription (default: the settings' pin, else the client's own; a call may not name one other than the pin)"
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 41,
+            "minLength": 1,
+            "description": "Region (default: the settings' pin, else the client's own; not for Azure)"
+          },
+          "service": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "description": "Function or service name"
+          },
+          "since": {
+            "type": "string",
+            "maxLength": 5,
+            "minLength": 1,
+            "description": "Only newer than this: 30m, 2h or 1d (default: the logSince setting)"
+          },
+          "tail": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2000,
+            "description": "Lines from the end (default: the logLines setting)"
+          }
+        },
+        "required": ["service"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16100
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "meta", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "cloud.query",
+      "description": "Run one command that only reads, such as aws sts get-caller-identity or gcloud compute zones list. Commands that change anything, cost money (Cost Explorer) or return secrets are refused; the exact command is echoed in the result.",
+      "handler": {
+        "id": "cloud.query",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "One command starting with the client name, such as: aws ec2 describe-instances --output json. No shell: no pipes, redirects or substitutions; quote values with spaces. Name the service first; do not pass --profile/--region/--project/--subscription (use account and region)."
+          },
+          "account": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "description": "AWS profile, GCP project or Azure subscription (default: the settings' pin, else the client's own; a call may not name one other than the pin)"
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 41,
+            "minLength": 1,
+            "description": "Region (default: the settings' pin, else the client's own; not for Azure)"
+          }
+        },
+        "required": ["command"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16100
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "meta", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "cloud.run",
+      "description": "Run one command that may CHANGE cloud resources. It runs only when the package settings' allowCommands list has a pattern matching it (else it is refused and nothing runs), and the person approves this exact call every time. On a production account (productionPattern) also set allowProduction: true, only when the user explicitly asked for it there.",
+      "handler": {
+        "id": "cloud.run",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "One command starting with the client name, such as: aws ec2 describe-instances --output json. No shell: no pipes, redirects or substitutions; quote values with spaces. Name the service first; do not pass --profile/--region/--project/--subscription (use account and region)."
+          },
+          "account": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "description": "AWS profile, GCP project or Azure subscription (default: the settings' pin, else the client's own; a call may not name one other than the pin)"
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 41,
+            "minLength": 1,
+            "description": "Region (default: the settings' pin, else the client's own; not for Azure)"
+          },
+          "allowProduction": {
+            "type": "boolean",
+            "description": "Set true only when the user explicitly wants this change on a production account; otherwise the call is refused"
+          }
+        },
+        "required": ["command"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16100
+          }
+        },
+        "required": ["type", "summary", "count", "truncated", "columns", "rows", "meta", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [
+    {
+      "event": "message.committed",
+      "activation": "on-demand"
+    },
+    {
+      "event": "model.before_request",
+      "activation": "enabled"
+    }
+  ],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel", "running-work"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "requestedCapabilities": ["presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}
