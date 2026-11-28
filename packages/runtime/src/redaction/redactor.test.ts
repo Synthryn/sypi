@@ -79,6 +79,7 @@ describe("Redactor", () => {
       "send a bearer token in the header",
     );
     expect(redactor.text("log", "password: hunter2")).toBe("password: [redacted]");
+    expect(redactor.text("log", "GITHUB_TOKEN=hunter2abc")).toBe("GITHUB_TOKEN=[redacted]");
     expect(redactor.text("log", "apiKey=short")).toBe("apiKey=[redacted]");
   });
 

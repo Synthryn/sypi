@@ -27,8 +27,9 @@ expressions, whose matches are masked too. In an approval, the value of a secret
 shows as `approvals.redactMask` (`[redacted]`).
 
 Key names are judged two ways. `password`, `secret`, `apiKey`, `credential` and `authorization`
-(also as a suffix, like `db_password`) are strict: whatever follows is masked. `token` (also
-`access_token`, `GITHUB_TOKEN`) and `Bearer <value>` are value-aware: only a value that looks like
+(also as a suffix, like `db_password`) are strict: whatever follows is masked, and so is a compound
+token name such as `access_token` or `GITHUB_TOKEN`. A bare `token` key and `Bearer <value>` are
+value-aware: only a value that looks like
 a credential is masked, meaning a known key prefix, a JWT, a long hex string, or an unbroken run of
 12 or more characters mixing letters and digits. Ordinary text such as a regex token, the field
 `token: literal` or the phrase "bearer token" is kept; for `Bearer`, the word stays and the value

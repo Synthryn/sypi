@@ -79,8 +79,12 @@ export function redactStructured(
       hide(match, key + separator),
     );
   }
+  // A compound name (`GITHUB_TOKEN`, `access_token`) names a credential whatever its value; only a
+  // bare `token` key is judged by the value's shape, since plugins use it for ordinary words.
   value = value.replace(TOKEN_ASSIGNED, (match, key: string, separator: string) =>
-    looksSecret(match.slice(key.length + separator.length)) ? hide(match, key + separator) : match,
+    /[_-]/u.test(key) || looksSecret(match.slice(key.length + separator.length))
+      ? hide(match, key + separator)
+      : match,
   );
   value = value.replace(FLAG, (match, prefix: string) => hide(match, prefix));
   value = value.replace(BEARER, (match) => {
