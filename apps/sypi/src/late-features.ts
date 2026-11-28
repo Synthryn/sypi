@@ -15,6 +15,7 @@ import { goalFeature } from "./features/goal/index.tsx";
 import { grantsFeature } from "./features/grants/index.tsx";
 import { instructionsFeature } from "./features/instructions/index.tsx";
 import { libraryFeature } from "./features/library/index.tsx";
+import { createSessionTabsFeature } from "./features/session-tabs/index.tsx";
 import { forkFeature } from "./features/fork/index.tsx";
 import { promptHistoryFeature } from "./features/prompt-history/index.tsx";
 import { mcpFeature } from "./features/mcp/index.tsx";
@@ -129,6 +130,7 @@ export function lateFeatures(deps: {
       ? []
       : [leftoversFeature({ source: session.leftovers }).feature]),
     libraryFeature({ control }),
+    createSessionTabsFeature({ home }),
     forkFeature({ control }),
     promptHistoryFeature({ control }),
     usageFeature({ control }),

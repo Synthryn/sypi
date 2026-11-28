@@ -9,6 +9,7 @@ the set of defaults, so there is nothing the client draws that cannot be changed
 
 | Slot id                                                        | Surface                                                                                               |
 | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `tabs`                                                         | Session tab strip above the header (open sessions, spinner, attention dots)                           |
 | `header`                                                       | Title bar with the brand gem                                                                          |
 | `transcript`                                                   | The conversation feed                                                                                 |
 | `message.user`, `message.assistant`, `message.thinking`        | One message of each kind                                                                              |

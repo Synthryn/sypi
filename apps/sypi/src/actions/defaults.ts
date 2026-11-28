@@ -2,6 +2,7 @@ import { defaultConfig, type SypiConfig } from "../config/schema.ts";
 import type { AppStore } from "../state/app-state.ts";
 import type { ThemeCatalog } from "../theme/registry.ts";
 import { buildCatalog, type ActionCatalog, type ActionOverrides } from "./catalog.ts";
+import { tabActionMeta, TAB_PARITY } from "../features/session-tabs/actions.ts";
 import type { ActionMeta, ActionRegistry, ActionResult } from "./registry.ts";
 
 export interface ActionDeps {
@@ -30,6 +31,7 @@ export const PARITY_EXCEPTIONS: Readonly<Record<string, string>> = {
   "approval.scrollDown": "pointer route is the mouse wheel over the approval panel",
   "approval.pageUp": "pointer route is the mouse wheel over the approval panel",
   "approval.pageDown": "pointer route is the mouse wheel over the approval panel",
+  ...TAB_PARITY,
   "pane.escape": "only meaningful while a pane has focus; pointer focus moves by click",
 };
 
@@ -195,6 +197,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
       keys: [keys.contextMenu, keys.contextMenuAlt],
     },
     { id: "pins.open", title: "Pinned messages", slash: ["pins"] },
+    ...tabActionMeta(),
   ];
 }
 

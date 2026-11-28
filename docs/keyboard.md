@@ -32,6 +32,10 @@ its own meaning for the key.
 | Alt+V                               | Open Neovim on the latest file touched (`keys.nvim`)                                    |
 | Alt+F                               | Pane full screen on or off (`keys.paneFullscreen`)                                      |
 | Alt+A                               | Open a subagent's live view (`keys.agents`)                                             |
+| Ctrl+Tab, Ctrl+Shift+Tab            | Next, previous session tab (`sessionTabs.*` settings)                                   |
+| Alt+1 to Alt+9                      | Go to the session tab in that position                                                  |
+| Alt+W                               | Close the session tab (the session stays in the library)                                |
+| Alt+Shift+Left, Alt+Shift+Right     | Move the session tab left, right                                                        |
 | Ctrl+\                              | Leave pane focus, back to the composer                                                  |
 | Shift+F10, Menu                     | Context menu of the focused or hovered item (`keys.contextMenu`, `keys.contextMenuAlt`) |
 

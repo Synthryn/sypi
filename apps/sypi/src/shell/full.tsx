@@ -131,6 +131,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const split = { ...panes, visible: !zen && !covered };
   return (
     <div className={`flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}>
+      {!zen && <Slot id="tabs" />}
       {show.header && <Slot id="header" />}
       <div className={`flex flex-row flex-1 min-h-0 ${covered && !beside ? "hidden" : ""}`}>
         {show.left && !covered && (
