@@ -3,8 +3,9 @@ import type {
   PluginApproval,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
+import { changePreview } from "../../../../packages/runtime/src/service/approval-preview.ts";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
-import type { ApprovalDetail } from "../state/entities.ts";
+import type { ApprovalDetail, ApprovalDiff } from "../state/entities.ts";
 import { failure, type ApprovalChoice, type ControlResult } from "./control.ts";
 
 type Peer = ReturnType<typeof createRemoteProfilePeer>;
@@ -41,9 +42,37 @@ function operationLines(operation: string): string[] {
   return [...Object.entries(args), ...fields].map(([key, value]) => `${key}: ${show(value)}`);
 }
 
+/** Arguments that say which text a change is about, not what it changes. */
+const CHANGE_FIELDS = ["path", "oldText", "newText", "expectedRevision"];
+
+/**
+ * The change a tool call states as `oldText` and/or `newText` (the text before and after), as the diff
+ * the dock draws. The other short arguments (which cell, which action) follow the path in its header.
+ */
+function changeOf(approval: PluginApproval): ApprovalDiff | undefined {
+  const effect = parseEffect(approval.operation);
+  const args = isRecord(effect) && isRecord(effect["arguments"]) ? effect["arguments"] : {};
+  const { oldText, newText, path } = args;
+  if (oldText !== undefined && typeof oldText !== "string") return undefined;
+  if (newText !== undefined && typeof newText !== "string") return undefined;
+  if (oldText === undefined && newText === undefined) return undefined;
+  const where = Object.entries(args)
+    .filter(
+      ([key, value]) =>
+        !CHANGE_FIELDS.includes(key) &&
+        (typeof value === "number" || (typeof value === "string" && value.length <= 60)),
+    )
+    .map(([key, value]) => `${key} ${String(value)}`);
+  const label = [typeof path === "string" ? path : approval.selector.targetId, ...where].join(
+    " · ",
+  );
+  return changePreview(label, oldText ?? "", newText ?? "");
+}
+
 /** What a package's request asks for, in the words the approval dock shows. */
 export function describePluginApproval(approval: PluginApproval): ApprovalDetail {
   const { selector } = approval;
+  const diff = changeOf(approval);
   return {
     tool: `${selector.packageId}: ${selector.targetId}`,
     arguments: operationLines(approval.operation).join("\n"),
@@ -51,6 +80,7 @@ export function describePluginApproval(approval: PluginApproval): ApprovalDetail
       ? `${selector.capability} for ${selector.packageId}: every call asks`
       : `${selector.capability} for ${selector.packageId}`,
     ...(everyCall(approval) ? { everyCall: true as const } : { session: true as const }),
+    ...(diff === undefined ? {} : { diff }),
   };
 }
 

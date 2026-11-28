@@ -141,7 +141,7 @@ function resultOf(output: string): ReactElement | undefined {
 function alongsidePicture(output: string): ReactElement | undefined {
   const value = parseJsonResult(output);
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
-  if (!["columns", "rows", "text"].some((key) => key in value)) return undefined;
+  if (!["columns", "rows", "text", "cells"].some((key) => key in value)) return undefined;
   const rest = Object.fromEntries(Object.entries(value).filter(([key]) => key !== "paths"));
   return <StructuredResult value={rest} />;
 }

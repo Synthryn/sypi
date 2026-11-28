@@ -1,0 +1,438 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Notebooks",
+  "toolTitles": {
+    "notebook.read": "Read notebook",
+    "notebook.edit": "Edit notebook cell",
+    "notebook.run": "Prepare notebook cell to run"
+  },
+  "identity": {
+    "origin": "local:sypi-notebook",
+    "id": "notebook",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "notebook.read",
+      "description": "Read a Jupyter notebook (.ipynb) in the workspace as cells: each has its index, id, type (code, markdown or raw), source and a summary of its outputs (text, results, errors; pictures are saved under .sypi/notebook in the workspace and listed in paths, shown inline). Bounded: at most 50 cells per call (start and limit page through longer notebooks), long sources and outputs are cut, and the summary says where to continue. Returns the notebook's revision, which notebook.edit needs. Read-only.",
+      "handler": {
+        "id": "notebook.read",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "description": "Workspace-relative path of the .ipynb file"
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000,
+            "description": "Index of the first cell to return (default 0)"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "description": "Cells to return; capped by the package settings"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "description": "Return the cell with this id instead of a range (start is then not allowed)"
+          }
+        },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "refused": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "revision": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "nbformat": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 1200
+          },
+          "cells": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100000
+                },
+                "id": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "kind": {
+                  "type": "string",
+                  "maxLength": 16
+                },
+                "language": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "executionCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000000
+                },
+                "source": {
+                  "type": "string",
+                  "maxLength": 40000
+                },
+                "sourceTruncated": {
+                  "type": "boolean"
+                },
+                "outputs": {
+                  "type": "array",
+                  "maxItems": 12,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "maxLength": 16
+                      },
+                      "text": {
+                        "type": "string",
+                        "maxLength": 20000
+                      }
+                    },
+                    "required": ["kind", "text"],
+                    "additionalProperties": false
+                  }
+                },
+                "images": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10000
+                }
+              },
+              "required": [
+                "index",
+                "kind",
+                "language",
+                "source",
+                "sourceTruncated",
+                "outputs",
+                "images"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "paths": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          }
+        },
+        "required": ["type", "ok", "refused", "summary"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "notebook.edit",
+      "description": "Change one cell of a Jupyter notebook (.ipynb): replace its source, insert a new cell or delete a cell, by index or id. Pass expectedRevision from notebook.read, and for replace and delete the cell's current source as oldText; the user approves each edit and sees it as a diff. Everything else in the file (metadata, other cells and their outputs, formatting) is kept; a replaced code cell loses its outputs and run count unless the package settings say otherwise. Refused when the file changed since the revision or oldText is not the cell's source. Needs the user's approval on every call.",
+      "handler": {
+        "id": "notebook.edit",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "description": "Workspace-relative path of the .ipynb file"
+          },
+          "action": {
+            "type": "string",
+            "enum": ["replace", "insert", "delete"],
+            "description": "What to do with a cell"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000,
+            "description": "The cell to replace or delete; for insert, the position the new cell takes (the cell count appends)"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "description": "The cell to replace or delete by id; for insert, the cell the new one follows"
+          },
+          "cellType": {
+            "type": "string",
+            "enum": ["code", "markdown", "raw"],
+            "description": "Type of the new or replaced cell (default: code for insert, the cell's own for replace)"
+          },
+          "oldText": {
+            "type": "string",
+            "maxLength": 40000,
+            "description": "replace and delete: the cell's current source exactly as read (refused when it differs; the approval shows it as a diff against newText)"
+          },
+          "newText": {
+            "type": "string",
+            "maxLength": 40000,
+            "description": "insert and replace: the cell's new source"
+          },
+          "expectedRevision": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "description": "The revision the last read returned; refused when the file changed since"
+          }
+        },
+        "required": ["path", "action", "expectedRevision"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "refused": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "revision": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 1200
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 52000
+          }
+        },
+        "required": ["type", "ok", "refused", "summary"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "notebook.run",
+      "description": "Get one code cell of a Jupyter notebook ready to run: returns its language and code, to be run with eval.run from the code kernels package (this package does not run code itself; the result says what to do when that package is not installed). The kernel's output is not written back into the notebook file. Read-only.",
+      "handler": {
+        "id": "notebook.run",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "description": "Workspace-relative path of the .ipynb file"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1
+          }
+        },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "refused": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "delegate": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 40000
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 1200
+          }
+        },
+        "required": ["type", "ok", "refused", "summary"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": false,
+    "surfaces": [],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "requestedCapabilities": [],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "unknown"
+    },
+    "tokens": {
+      "status": "unknown"
+    }
+  }
+}

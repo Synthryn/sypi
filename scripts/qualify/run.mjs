@@ -14,6 +14,7 @@ import * as fixtureSurfaces from "./fixture-surfaces.mjs";
 import * as forgejo from "./forgejo.mjs";
 import * as init from "./init.mjs";
 import * as leftovers from "./leftovers.mjs";
+import * as notebook from "./notebook.mjs";
 import * as plan from "./plan.mjs";
 import * as pluginPanels from "./plugin-panels.mjs";
 import * as readerFormats from "./reader-formats.mjs";
@@ -46,6 +47,7 @@ const SCENARIOS = {
   },
   "eval-kernel": { run: evalKernel.evalKernel, scripts: evalKernel.scripts },
   "reader-formats": { run: readerFormats.readerFormats, scripts: readerFormats.scripts },
+  notebook: { run: notebook.notebook, scripts: notebook.scripts },
   leftovers: { run: leftovers.leftovers, scripts: leftovers.scripts },
   "plugin-panels": { run: pluginPanels.pluginPanels, scripts: pluginPanels.scripts },
   plan: { run: plan.plan, scripts: plan.scripts },

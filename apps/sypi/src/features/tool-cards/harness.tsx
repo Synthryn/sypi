@@ -33,8 +33,13 @@ export async function mount(
   tools: readonly Tool[],
   settings: Record<string, Record<string, unknown>> = {},
   graphics = false,
+  rows?: number,
 ) {
-  const m = await mountFeature(toolCards, ["stop"], { settings, graphics });
+  const m = await mountFeature(toolCards, ["stop"], {
+    settings,
+    graphics,
+    ...(rows === undefined ? {} : { rows }),
+  });
   mounted = m;
   m.client.switchSession("s1");
   let seq = 0;

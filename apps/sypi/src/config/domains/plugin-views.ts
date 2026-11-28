@@ -61,6 +61,31 @@ const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
     "truncated",
     "Chip on a result card whose package cut the content short.",
   ],
+  cellIn: [
+    "Cell input label",
+    "In [{n}]",
+    "Label over a notebook cell's source; {n} is its run count (a space when it never ran).",
+  ],
+  cellOut: [
+    "Cell output label",
+    "Out [{n}]",
+    "Label over what a notebook cell printed; {n} is its run count (a space when it never ran).",
+  ],
+  cellNumber: [
+    "Cell position",
+    "#{n}",
+    "Shown beside a notebook cell's label; {n} is its position in the notebook, from 0.",
+  ],
+  cellCount: [
+    "Cell count chip",
+    "{n} cells",
+    "Chip on a notebook result; {n} is how many cells the notebook has.",
+  ],
+  cellPictures: [
+    "Cell pictures line",
+    "{n} picture(s) below",
+    "Line under a cell's outputs when they hold pictures; {n} is how many.",
+  ],
   emptyResult: ["Empty result text", "No details", "Shown for a result with nothing to list."],
   historyShow: [
     "Earlier panel line",

@@ -2,6 +2,8 @@ import { useState, type ReactElement } from "react";
 import { CodeBlock } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Chip, Grid } from "../plugin-views/grid.tsx";
+import { NotebookCard } from "./cells.tsx";
+import { notebookOf } from "./cells-model.ts";
 import { CommandResult } from "./command-result.tsx";
 import { DiffBody, isPatch } from "./diff-body.tsx";
 import { Limited } from "./limited.tsx";
@@ -229,6 +231,8 @@ export function StructuredResult({ value }: { readonly value: unknown }): ReactE
   if (command !== undefined) return <CommandResult result={command} />;
   const search = searchOf(value);
   if (search !== undefined) return <SearchCard search={search} />;
+  const notebook = notebookOf(value);
+  if (notebook !== undefined) return <NotebookCard notebook={notebook} />;
   const reading = readingOf(value);
   if (reading !== undefined) return <ReadingCard reading={reading} />;
   const table = tableOfObjects(value);

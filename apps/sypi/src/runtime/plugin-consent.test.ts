@@ -3,7 +3,12 @@ import type { PluginApproval } from "../../../../packages/client/src/remote-prof
 import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { createPluginConsent } from "./plugin-consent.ts";
 
-const approval = (id: string, toolId = "delegate-tool", everyCall = false): PluginApproval =>
+const approval = (
+  id: string,
+  toolId = "delegate-tool",
+  everyCall = false,
+  args: object = { role: "scout", task: "Find the greeting" },
+): PluginApproval =>
   ({
     approvalId: id,
     binding: `binding-${id}`,
@@ -15,7 +20,7 @@ const approval = (id: string, toolId = "delegate-tool", everyCall = false): Plug
       toolId,
       revision: "r1",
       description: "Spawn and await one role child",
-      arguments: { role: "scout", task: "Find the greeting" },
+      arguments: args,
       ...(everyCall ? { everyCall: true } : {}),
     }),
     execution: { profileId: "p", runId: "r", generation: "g", configRevision: "c" },
@@ -70,6 +75,37 @@ function setup() {
 }
 
 describe("package consent requests", () => {
+  it("shows a tool call's oldText and newText as the diff of the change, named by path and place", () => {
+    const { consent, ask } = setup();
+    ask(
+      approval("c1", "notebook.edit", true, {
+        path: "a.ipynb",
+        action: "replace",
+        index: 2,
+        oldText: "x = 1\nprint(x)",
+        newText: "x = 2\nprint(x)",
+        expectedRevision: "sha256:abc",
+      }),
+    );
+    const change = consent.waiting()["c1"]?.diff;
+    expect(change).toMatchObject({ added: 1, removed: 1, truncated: false });
+    const lines = change?.patch.split("\n") ?? [];
+    expect(lines[0]).toBe("--- a.ipynb · action replace · index 2");
+    expect(lines.slice(3)).toEqual(["-x = 1", "+x = 2", " print(x)"]);
+    ask(
+      approval("c2", "notebook.edit", true, { path: "a.ipynb", action: "insert", newText: "new" }),
+    );
+    expect(consent.waiting()["c2"]?.diff?.patch.split("\n").slice(3)).toEqual(["+new"]);
+  });
+
+  it("shows no diff when the arguments state no change", () => {
+    const { consent, ask } = setup();
+    ask(approval("c1"));
+    ask(approval("c2", "t", true, { oldText: "same", newText: "same" }));
+    expect(consent.waiting()["c1"]?.diff).toBeUndefined();
+    expect(consent.waiting()["c2"]?.diff).toBeUndefined();
+  });
+
   it("holds a request and describes the tool, its description and its arguments", () => {
     const { consent, ask, changes } = setup();
     ask(approval("a1"));
