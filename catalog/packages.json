@@ -771,6 +771,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/c09a13c0010ae4e509eaa11f45188c3fb52fbf39/plugins/a11y-audit",
       "manifestSha256": "sha256:64332297f3ead1c65f76713fbaced3e1cd5b0c45249d3ac39114d1e3c423c2d2",
       "artifactSha256": "sha256:d6ea4ef8685002a6a6a68e6b2aa31f2b34e95923c35574379de1dcf25c6987c1"
+    },
+    {
+      "id": "local-models",
+      "origin": "local:sypi-local-models",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Local model servers: installed and loaded models, approved pull/remove, a status segment, /models-local",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/7757461a9d3bcc16de9ea1a55040c93c02187e77/plugins/local-models",
+      "manifestSha256": "sha256:d6008869491216c482670b9a3dcb252a53df4a1f8a4e73d8515baa7fa06d37ce",
+      "artifactSha256": "sha256:270f2f7154339c4e77eea47bbe865b8b16af1c217da0a06ce80c50765104e486"
     }
   ]
 }
