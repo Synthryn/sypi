@@ -611,6 +611,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/b59d80ed33d61e1951d35ea1a662e3306beb2917/plugins/openapi",
       "manifestSha256": "sha256:1ad311ba01f048fe8f7479b81cca33e08ee61062e902c727acb262ec44fca84c",
       "artifactSha256": "sha256:5e0b01cbe9204e2949da523cc8946aadebf3f171281c564fe2b50d4fa86386fc"
+    },
+    {
+      "id": "error-tracker",
+      "origin": "local:sypi-error-tracker",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Error tracker issues (Sentry-style REST API): stack frames mapped to your files, approved resolve/assign, /errors",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/12815b44f7b812d5802298cc9c541936b7cf50cd/plugins/error-tracker",
+      "manifestSha256": "sha256:c6e37e7f86cef7530fa17001d4a556df925109d8ec26dee7c31fdbf88afa4244",
+      "artifactSha256": "sha256:b1fdf997ae688dcc6624f103191a5ca0cb5b603519da940ecbe5d8fd88dce03e"
     }
   ]
 }
