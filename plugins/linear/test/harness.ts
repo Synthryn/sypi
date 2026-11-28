@@ -186,7 +186,7 @@ export function createHarness(options: HarnessOptions = {}) {
       variables: body.variables,
     };
     if (effect["method"] !== "POST")
-      throw new Error(`Linear is only ever POSTed: ${effect["method"]}`);
+      throw new Error(`Linear is only ever POSTed: ${String(effect["method"])}`);
     sent.push(request);
     const route = routes.find((entry) => body.query.includes(entry.match));
     const reply: Reply = !route

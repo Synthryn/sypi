@@ -199,7 +199,7 @@ export async function readTool(
       const all = (await api.teams()).slice(0, integer(args, "limit", 20));
       return table(
         "linear.teams",
-        `${plural(all.length, "team")}`,
+        plural(all.length, "team"),
         ["Key", "Name", "Description"],
         all.map((t) => [t.key, t.name, dash(t.description)]),
         false,

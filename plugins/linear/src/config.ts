@@ -158,7 +158,7 @@ export function configuration(value: unknown): Configuration | null {
   if (endpoint !== undefined) {
     if (typeof endpoint !== "string" || !URL.canParse(endpoint) || !/^https?:\/\//iu.test(endpoint))
       bad("endpoint must be an http(s) URL");
-    const url = new URL(String(endpoint));
+    const url = new URL(endpoint as string);
     if (url.username || url.password || url.search || url.hash)
       bad("endpoint must have no credentials, query or fragment");
     out["endpoint"] = url.href;
@@ -167,7 +167,7 @@ export function configuration(value: unknown): Configuration | null {
   if (team !== undefined) {
     if (typeof team !== "string" || !/^[A-Za-z0-9_-]{0,32}$/u.test(team))
       bad("team must be a team key such as ENG");
-    out["team"] = String(team).toUpperCase();
+    out["team"] = (team as string).toUpperCase();
   }
   const segment = input["segmentFormat"];
   if (segment !== undefined) {

@@ -59,7 +59,7 @@ describe("linking an issue to the session", () => {
     const h = start();
     await h.command("link ENG-2");
     expect(h.links.get("s")).toMatchObject({ identifier: "ENG-2", state: "Todo" });
-    expect(Object.keys(JSON.parse(readFileSync(`${h.dataFile()}`, "utf8")))).toEqual(["s"]);
+    expect(Object.keys(JSON.parse(readFileSync(h.dataFile(), "utf8")))).toEqual(["s"]);
     await h.command("unlink");
     expect(h.links.get("s")).toBeUndefined();
   });
