@@ -80,9 +80,22 @@ many times taller than wide a cell is. `images.enabled` off always shows the pla
 
 `environment.copyOnSelect` is `auto`, `on` or `off`. When a mouse selection ends it is copied to
 the clipboard with OSC 52, wrapped for tmux and SSH where needed. `auto` leaves the copy to hosts
-that do it themselves (tmux, rex, herdr). Changing it remounts the client. Messages also carry copy
-buttons for each fenced code block and each hunk of an edit (`copy.code`, `copy.hunk`; empty leaves
-them out), and search results can copy (`search.copyLabel`).
+that do it themselves (tmux, rex, herdr). Changing it remounts the client. Each hunk of an edit
+carries a copy button (`copy.hunk`; empty leaves them out), and search results can copy
+(`search.copyLabel`).
+
+Each fenced code block in a reply has a header row with its language (`copy.showLanguage`) and,
+while the pointer is over the block or it has focus, a toolbar (`copy.toolbar`: `hover`, `focus`,
+`always` or `off`; `copy.toolbarItems` picks and orders the buttons, `copy.toolbarAlign` the side,
+`copy.toolbarReserveRow` keeps the row free while hidden). Copy copies exactly the block. Run
+appears on shell blocks (`copy.shellLanguages`): `copy.runMode` `insert` puts the command behind
+the shell prefix in an empty prompt, `run` starts it at once as your own shell command, under the
+same approvals as any command. Apply appears on a block that names its file (fence info such as
+`path=src/a.ts` or `ts:src/a.ts`, or a line just above such as ``Update `src/a.ts`:``) and puts an
+instruction (`copy.applyPrompt`) in the prompt for you to send; the assistant's edit then goes
+through the normal approval. Save and Open use the context menu's save sheet and editor pane. Each
+button label is a setting (`copy.code`, `copy.codeRun`, `copy.codeApply`, `copy.codeSave`,
+`copy.codeOpen`; empty leaves the button out).
 
 ## Long sessions
 

@@ -2,19 +2,59 @@ export interface CodeBlock {
   /** Lowercased first word of the info string; empty when absent. */
   readonly language: string;
   readonly code: string;
+  /** The workspace file the block says it is for (fence info or the line above it); absent when it names none. */
+  readonly path?: string | undefined;
 }
 
-const OPENING = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/u;
+/** A block with where its fences sit, so a text can be cut around it. */
+interface Located extends CodeBlock {
+  /** Line index of the opening and of the closing fence. */
+  readonly open: number;
+  readonly close: number;
+}
+
+/** What a text is made of, in order: prose to draw as markdown, and closed fenced blocks. */
+export type Segment =
+  | { readonly kind: "prose"; readonly text: string }
+  | { readonly kind: "code"; readonly block: CodeBlock; readonly index: number };
+
+const OPENING = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)([^`]*)$/u;
+const INFO_PATH = /(?:^|\s)(?:path|file|filename|title)=(?:"([^"]+)"|'([^']+)'|(\S+))/u;
+const LINE_PATH =
+  /(?:^|[\s*_])`([^`\s]+\.[A-Za-z0-9]+)`[*_]*\s*:?\s*$|^[*_#\s]*(?:(?:file|path)\s*:\s*)?[*_`]*([\w@~./-]+\.[A-Za-z0-9]+)[*_`]*\s*:?\s*$/iu;
 
 const closes = (line: string, marker: string): boolean => {
   const trimmed = line.trim();
   return trimmed.length >= marker.length && trimmed === (marker[0] ?? "`").repeat(trimmed.length);
 };
 
-/** The closed fenced blocks of a markdown text, in order; an unclosed fence (still streaming) is prose. */
-export function codeBlocks(source: string): readonly CodeBlock[] {
+/** A relative path inside the workspace, or nothing: absolute, parent and address-like names are no hint. */
+function relativePath(candidate: string | undefined): string | undefined {
+  if (candidate === undefined) return undefined;
+  const path = candidate.replace(/^\.\//u, "");
+  if (path === "" || /^([/~]|[A-Za-z]:|[a-z]+:\/\/)/u.test(path)) return undefined;
+  return path.split(/[\\/]/u).includes("..") ? undefined : path;
+}
+
+/** The file a fence names: `path=`/`file=`/`title=` in its info, `lang:path`, or the line just above it. */
+function pathHint(
+  lines: readonly string[],
+  at: number,
+  word: string,
+  rest: string,
+): string | undefined {
+  const info = INFO_PATH.exec(rest);
+  const fromInfo = info?.[1] ?? info?.[2] ?? info?.[3];
+  const colon = word.indexOf(":");
+  const fromWord = colon > 0 ? word.slice(colon + 1) : undefined;
+  const above = [lines[at - 1], lines[at - 2]].find((line) => line?.trim() !== "");
+  const named = above === undefined ? undefined : LINE_PATH.exec(above.trim());
+  return relativePath(fromInfo ?? fromWord ?? named?.[1] ?? named?.[2]);
+}
+
+function scan(source: string): readonly Located[] {
   const lines = source.split("\n");
-  const blocks: CodeBlock[] = [];
+  const blocks: Located[] = [];
   for (let cursor = 0; cursor < lines.length; cursor++) {
     const opening = OPENING.exec(lines[cursor] ?? "");
     const marker = opening?.[1];
@@ -22,11 +62,48 @@ export function codeBlocks(source: string): readonly CodeBlock[] {
     let end = cursor + 1;
     while (end < lines.length && !closes(lines[end] ?? "", marker)) end++;
     if (end >= lines.length) continue;
+    const word = opening?.[2] ?? "";
     blocks.push({
-      language: (opening?.[2] ?? "").toLowerCase(),
+      language: (word.split(":")[0] ?? "").toLowerCase(),
       code: lines.slice(cursor + 1, end).join("\n"),
+      path: pathHint(lines, cursor, word, opening?.[3] ?? ""),
+      open: cursor,
+      close: end,
     });
     cursor = end;
   }
   return blocks;
+}
+
+/** The closed fenced blocks of a markdown text, in order; an unclosed fence (still streaming) is prose. */
+export function codeBlocks(source: string): readonly CodeBlock[] {
+  return scan(source).map(({ language, code, path }) => ({ language, code, path }));
+}
+
+/** The text cut into prose and closed fenced blocks; an unclosed fence stays in the prose after the last block. */
+export function segments(source: string): readonly Segment[] {
+  const lines = source.split("\n");
+  const out: Segment[] = [];
+  let from = 0;
+  const prose = (to: number): void => {
+    const text = lines
+      .slice(from, to)
+      .join("\n")
+      .replace(/^\n+|\n+$/gu, "");
+    if (text.trim() !== "") out.push({ kind: "prose", text });
+  };
+  for (const [index, { open, close, language, code, path }] of scan(source).entries()) {
+    prose(open);
+    out.push({ kind: "code", block: { language, code, path }, index: index + 1 });
+    from = close + 1;
+  }
+  prose(lines.length);
+  return out;
+}
+
+/** A shell block's command: a leading `$ ` prompt on every line is not part of it. */
+export function commandOf(code: string): string {
+  const lines = code.split("\n").filter((line) => line.trim() !== "");
+  const prompted = lines.length > 0 && lines.every((line) => /^\s*\$ /u.test(line));
+  return (prompted ? code.replace(/^(\s*)\$ /gmu, "$1") : code).trim();
 }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { codeBlocks } from "./code-blocks.ts";
+import { codeBlocks, commandOf, segments } from "./code-blocks.ts";
+
+const paths = (source: string) => codeBlocks(source).map((block) => block.path);
 
 describe("codeBlocks", () => {
   it("returns exactly the fenced text of each closed block, in order", () => {
@@ -15,5 +17,44 @@ describe("codeBlocks", () => {
     expect(codeBlocks("````md\n```\ninner\n```\n````")).toEqual([
       { language: "md", code: "```\ninner\n```" },
     ]);
+  });
+
+  it("takes the file a block names from its fence info, a lang:path word or the line above", () => {
+    expect(paths("```ts path=src/a.ts\nx\n```")).toEqual(["src/a.ts"]);
+    expect(paths('```ts title="src/my file.ts"\nx\n```')).toEqual(["src/my file.ts"]);
+    expect(paths("```ts:./src/c.ts\nx\n```")).toEqual(["src/c.ts"]);
+    expect(codeBlocks("```ts:src/c.ts\nx\n```")[0]?.language).toBe("ts");
+    expect(paths("Update `src/d.ts`:\n```ts\nx\n```")).toEqual(["src/d.ts"]);
+    expect(paths("**src/e.ts**\n\n```ts\nx\n```")).toEqual(["src/e.ts"]);
+    expect(paths("File: src/f.ts\n```ts\nx\n```")).toEqual(["src/f.ts"]);
+  });
+
+  it("ignores names that are not files of the workspace", () => {
+    expect(paths("```ts path=/etc/passwd\nx\n```")).toEqual([undefined]);
+    expect(paths("```ts path=../up.ts\nx\n```")).toEqual([undefined]);
+    expect(paths("Run it for the best result.\n```ts\nx\n```")).toEqual([undefined]);
+    expect(paths("See `https://x.dev/a.html`:\n```ts\nx\n```")).toEqual([undefined]);
+  });
+});
+
+describe("segments", () => {
+  it("cuts a text into prose and closed blocks, leaving a streaming fence in the prose", () => {
+    const parts = segments("intro\n```a\none\n```\nmid\n```b\ntwo\n```\n\n```c\nstill open");
+    expect(parts.map((part) => (part.kind === "code" ? part.block.code : part.text))).toEqual([
+      "intro",
+      "one",
+      "mid",
+      "two",
+      "```c\nstill open",
+    ]);
+    expect(parts.flatMap((part) => (part.kind === "code" ? [part.index] : []))).toEqual([1, 2]);
+  });
+});
+
+describe("commandOf", () => {
+  it("drops a leading prompt only when every line has one", () => {
+    expect(commandOf("$ a\n$ b")).toBe("a\nb");
+    expect(commandOf("$ a\nb")).toBe("$ a\nb");
+    expect(commandOf("\n  ls -la\n")).toBe("ls -la");
   });
 });

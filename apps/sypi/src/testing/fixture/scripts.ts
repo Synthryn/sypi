@@ -325,8 +325,21 @@ const history: FixtureScript = {
   },
 };
 
+/** A reply with a block that names its file and a shell block: what the code block toolbar offers. */
+const code: FixtureScript = {
+  async run(turn) {
+    turn.begin("How do I add the greeting and check it?");
+    await turn.say(
+      "assistant-1",
+      "assistant",
+      "Add the greeting to `src/app.ts`:\n\n```ts\nexport const greeting = 'hello';\n```\n\nThen run the checks from the project root:\n\n```sh\n$ pnpm test\n$ pnpm lint\n```",
+    );
+  },
+};
+
 export const FIXTURE_SCRIPTS = {
   answer,
+  code,
   markdown,
   thinking,
   tools,

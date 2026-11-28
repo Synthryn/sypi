@@ -76,6 +76,7 @@ export async function mountMenu(
         "session.send",
         "session.fork",
         "composer.focus",
+        "composer.shell",
         "panes.nvim.open",
         "toast.show",
         "originals.open",

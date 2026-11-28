@@ -159,6 +159,16 @@ const TEXT = textTable("contextMenu", UI, {
     "Copy code item",
     "Copies one code block; {n} counts from 1 and {language} is the fence's language.",
   ],
+  codeRun: [
+    "Run {language} block {n}",
+    "Run code item",
+    "Runs a shell code block as your own shell command, or puts it in the prompt (copy.runMode). Only shell blocks have it. Empty hides it.",
+  ],
+  codeApply: [
+    "Apply {language} block {n} to its file",
+    "Apply code item",
+    "Puts an instruction to apply the block to the file it names in the prompt. Only blocks that name a file have it. Empty hides it.",
+  ],
   codeSave: [
     "Save {language} block {n} to file…",
     "Save code item",

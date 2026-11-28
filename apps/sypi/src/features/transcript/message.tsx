@@ -10,7 +10,7 @@ import {
 } from "../../state/selectors.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useTicker } from "../ticker.ts";
-import { CopyCodeBlocks } from "./code-copy.tsx";
+import { MessageMarkdown } from "./code-toolbar.tsx";
 import { PackageRequestLine, isPackageReply, packageRequest } from "./package-request.tsx";
 import { joinBlocks } from "./failure.ts";
 import { FailedCard } from "./failed-card.tsx";
@@ -159,21 +159,11 @@ function TextBlock({
   blockId: string;
   streaming: boolean;
 }): ReactElement | null {
-  const { config } = useEnvironment();
   const block = useStore(client, (s) => selectBlock(s, blockId));
   const found = useFound(blockId, block?.text);
   if (block === undefined) return null;
   if (found !== undefined) return <MarkedText text={block.text} found={found} />;
-  return (
-    <div className="flex flex-col">
-      <Markdown
-        source={block.text}
-        streaming={streaming}
-        codeBlock={{ lineNumbers: config.transcript.codeLineNumbers }}
-      />
-      <CopyCodeBlocks text={block.text} />
-    </div>
-  );
+  return <MessageMarkdown client={client} text={block.text} streaming={streaming} />;
 }
 
 /** `tool.card.<kind>`: the kind is the tool name restricted to what a slot id allows. */

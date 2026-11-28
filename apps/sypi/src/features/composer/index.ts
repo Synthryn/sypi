@@ -37,6 +37,24 @@ export const createComposerFeature = (
     };
     fallback(COMPOSER_SEND, "Send message");
     fallback(RUN_STOP, "Stop current task");
+    // Code blocks run a shell block through the same path as a typed `!` line.
+    undo.push(
+      context.actions.provide({
+        id: "composer.shell",
+        title: "Run a shell command",
+        palette: false,
+        run(command) {
+          if (context.client.get().activeSessionId === undefined) {
+            return { ok: false, reason: "open a session to run a shell command" };
+          }
+          if (command === undefined || command.trim() === "") {
+            return { ok: false, reason: "there is no command to run" };
+          }
+          const { shellAddToContext } = context.config.get().composer;
+          return sources.shell(command, { addToContext: shellAddToContext });
+        },
+      }),
+    );
     context.slots.declare("composer", () =>
       createElement(Composer, { context, memory, sources, intake, hars }),
     );

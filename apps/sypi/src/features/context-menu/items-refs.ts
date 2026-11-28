@@ -6,6 +6,7 @@ import { selectToolCall } from "../../state/selectors.ts";
 import { fill } from "../session-commands/model.ts";
 import { codeBlocks } from "../transcript/code-blocks.ts";
 import { appendInline, mention } from "./draft.ts";
+import { codeEntries, codeLabel } from "./items-code.ts";
 import { openLink, scratchFile } from "./open.ts";
 import type { MessageTarget } from "./items-message.ts";
 import { toolFacts, type ToolTarget } from "./items-tool.ts";
@@ -16,8 +17,9 @@ import { extensionFor, linksIn, messageMarkdown, pathsIn, proseOf } from "./text
 export interface CodeTarget {
   readonly code: string;
   readonly language: string;
-  /** From 1, in the message. */
   readonly index: number;
+  /** The workspace file the block names (fence info or the line above it). */
+  readonly path?: string | undefined;
 }
 /** A file of the workspace a message or card names. */
 export interface PathTarget {
@@ -39,10 +41,6 @@ export interface RefDeps {
 }
 
 const EDITOR = "panes.nvim.open";
-
-/** `{language}` and `{n}` of a code item; a block without a language leaves no double space. */
-const codeLabel = (template: string, target: CodeTarget): string =>
-  fill(template, { language: target.language, n: target.index }).replace(/\s+/gu, " ").trim();
 
 /** What every target of one kind brings along: a card its message and file, a message its code, links and files. */
 export function deriveRefs(deps: RefDeps): readonly {
@@ -84,7 +82,12 @@ export function deriveRefs(deps: RefDeps): readonly {
             (block, at) =>
               ({
                 kind: "code",
-                payload: { ...block, index: at + 1 },
+                payload: {
+                  language: block.language,
+                  code: block.code,
+                  path: block.path,
+                  index: at + 1,
+                },
               }) satisfies TargetRef<CodeTarget>,
           );
         const links = linksIn(prose, ui.maxLinks).map(
@@ -106,6 +109,7 @@ export function deriveRefs(deps: RefDeps): readonly {
 export function refEntries(deps: RefDeps): readonly MenuEntry[] {
   const { client, actions } = deps;
   const code: MenuEntry<CodeTarget>[] = [
+    ...codeEntries({ client, actions }),
     {
       id: "code.copy",
       target: "code",
@@ -116,14 +120,14 @@ export function refEntries(deps: RefDeps): readonly MenuEntry[] {
     {
       id: "code.save",
       target: "code",
-      order: 1,
+      order: 3,
       label: (target, { config }) => codeLabel(config.contextMenu.codeSave, target.payload),
       run: (target) => deps.save(target.payload),
     },
     {
       id: "code.open",
       target: "code",
-      order: 2,
+      order: 4,
       label: (target, { config }) => codeLabel(config.contextMenu.codeOpen, target.payload),
       when: () => actions.get(EDITOR) !== undefined,
       async run(target) {

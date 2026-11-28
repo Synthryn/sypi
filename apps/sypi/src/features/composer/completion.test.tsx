@@ -112,6 +112,25 @@ describe("composer prefix completion", () => {
     }
   });
 
+  it("the composer.shell action runs a command as typed `!` lines do, and refuses without a session or command", async () => {
+    const fake = fakeSources(async () => listed);
+    const mounted = await mount(
+      { composer: { shellAddToContext: false } },
+      { sources: fake.sources },
+    );
+    try {
+      expect(await mounted.actions.run("composer.shell", "ls")).toMatchObject({ ok: false });
+      mounted.client.push({ type: "session.opened", sessionId: "s1", seq: 1, title: "S" });
+      mounted.client.flush();
+      mounted.client.switchSession("s1");
+      expect(await mounted.actions.run("composer.shell", "  ")).toMatchObject({ ok: false });
+      expect(await mounted.actions.run("composer.shell", "ls -a")).toEqual({ ok: true });
+      expect(fake.commands).toEqual([{ command: "ls -a", addToContext: false }]);
+    } finally {
+      await mounted.view.unmount();
+    }
+  });
+
   it("turning a prefix off stops its popover, and the shell line is sent as text", async () => {
     const fake = fakeSources(async () => listed);
     const mounted = await mount(
