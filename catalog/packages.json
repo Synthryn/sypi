@@ -751,6 +751,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d15a59cd43ff4a0f8789b73141faa20fb094199e/plugins/graphql",
       "manifestSha256": "sha256:b7992d307235e09805b6d7b4361b626ecc0b3dbe36d24ee8b934d0b94b30f2df",
       "artifactSha256": "sha256:cc33c32c97fed9db35419516434868a160a93ccee10addce40bc78290768a4b1"
+    },
+    {
+      "id": "db-migrations",
+      "origin": "local:sypi-db-migrations",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Database migrations for 13 tools: status, SQL preview, approved apply/rollback/create with a production guard, /migrate",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/fc4ddee3a6f0fecd511c58acb3bcc42414b48a30/plugins/db-migrations",
+      "manifestSha256": "sha256:28da20fe382f9dca486a8246e4aeaa713dc18b531dbbed117f394e303ceb318c",
+      "artifactSha256": "sha256:1546d34e9a00c67b9616e9750ebfa48cd7a34310941ebed70753842b86d9113f"
     }
   ]
 }
