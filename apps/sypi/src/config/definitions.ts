@@ -77,6 +77,7 @@ import { SEARCH_SETTINGS } from "./domains/search.ts";
 import { SETTINGS_UI_SETTINGS } from "./domains/settings-ui.ts";
 import { TOOLS_SETTINGS } from "./domains/tools.ts";
 import { TOASTS_SETTINGS } from "./domains/toasts.ts";
+import { STUDIO_SETTINGS } from "./domains/studio.ts";
 import { TOUR_SETTINGS } from "./domains/tour.ts";
 import { ZEN_SETTINGS } from "./domains/zen.ts";
 import { SPLIT_SETTINGS } from "./domains/split.ts";
@@ -351,6 +352,7 @@ export const SETTINGS = createRegistry([
   ...ORIGINALS_SETTINGS,
   ...INSTRUCTIONS_SETTINGS,
   ...TOASTS_SETTINGS,
+  ...STUDIO_SETTINGS,
   ...TOUR_SETTINGS,
   ...ZEN_SETTINGS,
   ...SPLIT_SETTINGS,

@@ -31,6 +31,7 @@ Type `/` at the start of a prompt for the command list. Typing narrows it (fuzzy
 | `/help`                    | `help.open`            | Help                                                                                                          |
 | `/stop`                    | `run.stop`             | Stop the current task (Esc)                                                                                   |
 | `/theme <id>`              | `theme.set`            | Switch theme                                                                                                  |
+| `/theme studio`, `/studio` | `theme.studio`         | The theme studio: edit design tokens with a live preview and save a user theme                                |
 | `/usage`                   | `usage.open`           | Token, cost and context-window use of the session                                                             |
 | `/receipts`                | `usage.receipts.open`  | Saved requests and their receipts                                                                             |
 | `/stats`                   | `stats.open`           | Tokens, cost, models, tools and activity by day (a page with a chart and tables)                              |

@@ -34,6 +34,7 @@ import { skillsFeature } from "./features/skills/index.tsx";
 import { skillRoots } from "./features/composer/shell.ts";
 import { fileStorage } from "./features/stats/file-storage.ts";
 import { statsFeature } from "./features/stats/index.tsx";
+import { themeStudioFeature } from "./features/themes/index.tsx";
 import { tourFeature } from "./features/tour/index.tsx";
 import { usageFeature } from "./features/usage/index.tsx";
 import type { RuntimeSession } from "./runtime/connect.ts";
@@ -64,6 +65,7 @@ export function lateFeatures(deps: {
     pluginNoticesFeature({ control }),
     changesReviewFeature({ control }),
     settingsFeature({ settings, catalog }),
+    themeStudioFeature({ catalog }),
     profilesFeature({ settings, home, admin: session.admin }),
     grantsFeature({ source: session.admin.grants }),
     destinationsFeature({ source: session.admin.destinations }),

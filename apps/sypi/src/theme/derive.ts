@@ -27,7 +27,8 @@ const SEMANTIC_HUES = {
   info: "#58a6ff",
 } as const;
 
-const INK = { dark: "#ededed", light: "#1d1b18" } as const;
+/** The body text colour a theme gets when it states none. */
+export const INK = { dark: "#ededed", light: "#1d1b18" } as const;
 
 /** The tint of a selected row: as much of the accent as still leaves every text colour readable on it. */
 function selectedTint(accent: string, ground: string, texts: readonly string[]): string {
@@ -135,27 +136,37 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
   };
 }
 
-/** Every text pair that falls below AA, as readable lines; empty when the theme is sound. */
-export function auditContrast(theme: Theme): string[] {
+/** A text role on the ground it is drawn on, with the contrast between them. */
+export interface ContrastPair {
+  readonly text: ColorRole;
+  readonly ground: ColorRole;
+  readonly ratio: number;
+}
+
+/** Every text pair a theme is audited on, with its contrast ratio. */
+export function contrastPairs(theme: Theme): ContrastPair[] {
   const { colors } = theme;
-  const flat = (role: ColorRole, ground = colors.canvas): string => flatten(colors[role], ground);
-  const grounds = ["canvas", "surface", "raised"] as const;
-  const pairs: [string, string, string][] = [];
+  const flat = (role: ColorRole): string => flatten(colors[role], colors.canvas);
+  const pairs: [ColorRole, ColorRole][] = [];
   for (const text of ["ink", "subtle", "success", "warning", "danger", "info"] as const) {
-    for (const ground of grounds) {
-      pairs.push([`${text} on ${ground}`, flat(text), flat(ground)]);
-    }
+    for (const ground of ["canvas", "surface", "raised"] as const) pairs.push([text, ground]);
   }
-  pairs.push(["onAccent on accent", flat("onAccent"), flat("accent")]);
-  for (const text of ["ink", "subtle"] as const) {
-    pairs.push([`${text} on selected`, flat(text), flat("selected")]);
-  }
+  pairs.push(["onAccent", "accent"]);
+  for (const text of ["ink", "subtle"] as const) pairs.push([text, "selected"]);
   for (const soft of ["successSoft", "warningSoft", "dangerSoft", "infoSoft"] as const) {
-    pairs.push([`ink on ${soft}`, flat("ink"), flat(soft)]);
+    pairs.push(["ink", soft]);
   }
   return pairs
-    .filter(([, fg, bg]) => isHexColor(fg) && contrast(fg, bg) < MINIMUM_TEXT_CONTRAST)
+    .filter(([text, ground]) => isHexColor(flat(text)) && isHexColor(flat(ground)))
+    .map(([text, ground]) => ({ text, ground, ratio: contrast(flat(text), flat(ground)) }));
+}
+
+/** Every text pair that falls below AA, as readable lines; empty when the theme is sound. */
+export function auditContrast(theme: Theme): string[] {
+  return contrastPairs(theme)
+    .filter(({ ratio }) => ratio < MINIMUM_TEXT_CONTRAST)
     .map(
-      ([label, fg, bg]) => `${label}: ${contrast(fg, bg).toFixed(2)} < ${MINIMUM_TEXT_CONTRAST}`,
+      ({ text, ground, ratio }) =>
+        `${text} on ${ground}: ${ratio.toFixed(2)} < ${MINIMUM_TEXT_CONTRAST}`,
     );
 }

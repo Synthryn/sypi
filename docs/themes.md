@@ -63,6 +63,39 @@ role is never altered. Text roles are audited against WCAG AA (4.5:1); a theme t
 still loaded and the finding is reported at start (`theme <id>: ...`) on stderr. A file that
 cannot be parsed is skipped and reported the same way; the other themes keep working.
 
+## Theme studio
+
+`/theme studio` (also `/studio`, the palette entry **Theme studio**, and the button on Settings >
+Appearance) edits the design tokens of the current theme with a live preview: a sample
+conversation, a tool card, a diff, highlighted code, buttons and the whole palette drawn in the
+colours being edited.
+
+- **Tokens** are grouped as Surface, Text, Accent, Status, Syntax and Diff. Syntax and Diff list
+  the roles code highlighting and changed rows are drawn with, so their entries edit the same
+  tokens (`accent` paints keywords, `focus` strings, `danger` numbers, `subtle` comments;
+  `successSoft` and `dangerSoft` tint added and removed rows). Each row says whether the token is
+  derived from the others or set by the theme (`•`) and flags a token in a pair below AA (`!`).
+- **Colours** are typed as `#rrggbb` (or `#rrggbbaa`; applies as you type) or the `#rgb` shorthand
+  (applies on Enter), or nudged: Page Up / Page Down lighten and darken by `studio.nudge`
+  percent, Ctrl+Left / Ctrl+Right turn the hue by `studio.hueStep` degrees. Ctrl+R returns a token
+  to what its base gives; a token left alone keeps following the others.
+- **Contrast** of the selected token against every text pair it sits in is listed with its ratio;
+  the header counts the pairs below AA (the same audit as the start-up check above).
+- **From accent** derives backgrounds, text, borders and focus from the accent colour; **Scheme**
+  flips between a dark and a light palette and derives again.
+- **Save** (Ctrl+S) writes `<themes folder>/<id>.json` with `extends` set to the theme you began
+  from and only the tokens you set. The live catalog reloads the file and the app switches to the
+  saved theme without a restart; reopening the studio on a saved theme edits it in place. A
+  built-in id, or the id of another saved theme, is refused. **Delete** removes the saved file
+  (press twice).
+- **Export** writes a self-contained theme file (all colour roles, no `extends`) to the path in the
+  File field (default `<home>/theme-exports/<id>.json`, `studio.exportDirectory`); **Import** loads
+  such a file into the editor, and Save keeps it.
+- With `studio.applyLive` on, the whole app is drawn in the colours as they change; closing the
+  studio without saving puts them back. Off (the default) shows edits in the preview only.
+
+Every label, the sample content, the sizes and the stacking width are `studio.*` settings.
+
 ## Overrides without a file
 
 `theme.overrides` lays tokens over the active theme from any settings layer, with the same fields
