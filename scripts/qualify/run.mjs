@@ -51,6 +51,7 @@ import * as releaseNotes from "./release-notes.mjs";
 import * as researchScenario from "./research.mjs";
 import * as review from "./review.mjs";
 import * as screenshotScenario from "./screenshot.mjs";
+import * as secretsScan from "./secrets-scan.mjs";
 import * as securityScan from "./security-scan.mjs";
 import * as shellHooks from "./shell-hooks.mjs";
 import * as snippetsScenario from "./snippets.mjs";
@@ -125,6 +126,12 @@ const SCENARIOS = {
   github: { run: github.github, scripts: github.scripts },
   "http-client": { run: httpClient.httpClient, scripts: httpClient.scripts },
   "env-files": { run: envFiles.envFiles, scripts: envFiles.scripts },
+  "secrets-scan": {
+    run: secretsScan.secretsScan,
+    scripts: secretsScan.scripts,
+    runtimeArgs: ["--allow-files", ".", "--allow-file-writes", "."],
+    modelEnv: { QUALIFY_SYSTEM_MARK: "leaked credentials" },
+  },
   "error-tracker": { run: errorTracker.errorTracker, scripts: errorTracker.scripts },
   i18n: { run: i18n.i18n, scripts: i18n.scripts },
   init: { run: init.initScenario, scripts: init.scripts },

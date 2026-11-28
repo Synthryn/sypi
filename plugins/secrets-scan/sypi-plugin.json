@@ -1,0 +1,163 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Secrets scan",
+  "toolTitles": {
+    "secrets.scan": "Scan for leaked secrets"
+  },
+  "identity": {
+    "origin": "local:sypi-secrets-scan",
+    "id": "secrets-scan",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "secrets",
+      "name": "secrets",
+      "description": "Look for leaked credentials (cloud keys, tokens, private keys, connection strings, random-looking secrets) in the workspace, respecting .gitignore, and optionally in recent git history. Values are always masked. /secrets [filter], /secrets history or /secrets tree. Pick a finding to open it in the editor or to mark it a false positive (you approve the write to .sypi/secrets-allow.json)."
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "secrets.scan",
+      "description": "Scan the workspace (files git would track, never ignored ones) for leaked credentials: provider-style keys and tokens, private keys, passwords in connection strings and secret-named keys with random-looking values. Read-only. No secret is ever returned, not even in part: each row has the severity, the rule, the file, the line, the commit (for history) and a masked value that holds only the kind and length. Findings in .sypi/secrets-allow.json are left out and counted. source tree (default from settings) or history (also the added lines of the last commits, a setting); file narrows by path; severity sets the lowest level.",
+      "handler": {
+        "id": "secrets.scan",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": ["tree", "history"],
+            "description": "What to scan: the working tree, or the tree and recent git history"
+          },
+          "file": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "Only files whose path contains this text"
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["low", "medium", "high"],
+            "description": "Lowest severity to report"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["type", "summary", "count", "columns", "rows", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [
+    {
+      "event": "run.before_settle",
+      "activation": "enabled"
+    }
+  ],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "requestedCapabilities": ["presentation.publish", "workspace.open", "workspace.write"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [
+      {
+        "trigger": "guardOnSettle is on and a file the agent changed holds what looks like a secret",
+        "measurement": "One instruction block of at most guardMaxFindings masked places (default 5), once per finding per session"
+      }
+    ],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}
