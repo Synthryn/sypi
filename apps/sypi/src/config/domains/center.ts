@@ -50,9 +50,8 @@ export const centerWidth = intSetting({
 export const centerKey = textSetting({
   id: "center.key",
   default: "alt+n",
-  description: "Opens the notification center. Takes effect after a restart.",
+  description: "Opens the notification center.",
   ui: { tab: "Keys", group: "Global", label: "Notification center" },
-  hot: false,
 });
 export const centerDndStart = boolSetting({
   id: "center.dndOnStart",
@@ -188,7 +187,6 @@ export type CenterConfig = TextValues<typeof TEXT> & {
   readonly readOnClose: boolean;
   readonly rows: number;
   readonly width: number;
-  readonly key: string;
   readonly dndOnStart: boolean;
   readonly schedule: { readonly enabled: boolean; readonly from: string; readonly to: string };
 };
@@ -202,7 +200,6 @@ export function centerConfig(get: <T>(definition: SettingDefinition<T>) => T): C
     readOnClose: get(centerReadOnClose),
     rows: get(centerRows),
     width: get(centerWidth),
-    key: get(centerKey),
     dndOnStart: get(centerDndStart),
     schedule: {
       enabled: get(centerScheduleOn),

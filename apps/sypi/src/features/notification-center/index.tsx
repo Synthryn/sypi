@@ -101,7 +101,6 @@ export const notificationCenter: Feature = {
         id: CENTER_OPEN,
         title: "Notification center",
         slash: ["inbox"],
-        keys: [config.get().center.key],
         owner: "core",
         run: () => {
           const words = config.get().center;

@@ -125,6 +125,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "focus.next", title: "Focus next region", keys: ["f6"] },
     { id: "focus.previous", title: "Focus previous region", keys: ["shift+f6"] },
     { id: "session.new", title: "New session", keys: ["ctrl+n"], slash: ["new"] },
+    { id: "center.open", title: "Notification center", keys: [keys.center], slash: ["inbox"] },
     { id: "session.switch", title: "Switch session", keys: ["ctrl+o"], slash: ["sessions"] },
     { id: "settings.open", title: "Settings", keys: ["ctrl+,"], slash: ["settings"] },
     { id: "tool.expandLast", title: "Expand last tool card", keys: ["ctrl+e"] },

@@ -56,4 +56,9 @@ describe("keymap and command overrides from settings", () => {
     expect(settings.set(actionsCommands, { "session.new": { rename: 3 } }).ok).toBe(false);
     expect(chords(configFrom(settings, "/nonexistent-sypi-home"), "run.stop")).toEqual(["escape"]);
   });
+
+  it("the notification center key is compiled into the keymap and follows its setting", () => {
+    expect(chords(testConfig(), "center.open")).toEqual(["alt+n"]);
+    expect(chords(testConfig({ center: { key: "alt+i" } }), "center.open")).toEqual(["alt+i"]);
+  });
 });
