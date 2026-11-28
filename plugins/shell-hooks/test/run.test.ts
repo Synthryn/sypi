@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import { bounded, environment, runCommand, verdictOf } from "../src/run.ts";
+
+const node = (script: string, timeoutMs = 5000, stdin = "") =>
+  runCommand({
+    argv: [process.execPath, "-e", script],
+    cwd: process.cwd(),
+    stdin,
+    timeoutMs,
+    env: environment({ SYPI_HOOK_ID: "t" }),
+  });
+
+describe("runCommand", () => {
+  it("feeds stdin, reads stdout and the exit code, and gives the command a clean environment", async () => {
+    process.env["SYPI_TEST_SECRET"] = "leak";
+    const result = await node(
+      "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{console.log(s.length, process.env.SYPI_TEST_SECRET, process.env.SYPI_HOOK_ID);process.exit(3)})",
+      5000,
+      "12345",
+    );
+    expect(result).toMatchObject({ exit: 3, stdout: "5 undefined t\n", timedOut: false });
+  });
+
+  it("kills a command that runs past its timeout, children included", async () => {
+    const started = Date.now();
+    const result = await node(
+      "require('node:child_process').spawn('sleep',['30'],{stdio:'inherit'});setInterval(()=>{},1000)",
+      300,
+    );
+    expect(result).toMatchObject({ exit: null, timedOut: true });
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it("reports a program that does not exist", async () => {
+    const result = await runCommand({
+      argv: ["/nonexistent/hook"],
+      cwd: process.cwd(),
+      stdin: "",
+      timeoutMs: 1000,
+      env: environment({}),
+    });
+    expect(result.exit).toBeNull();
+    expect(result.error).toContain("ENOENT");
+  });
+
+  it("stops reading a command that writes without end", async () => {
+    const result = await node("process.stdout.write('x'.repeat(1<<20));", 5000);
+    expect(result.stdout.length).toBe(64 * 1024);
+  });
+});
+
+describe("output", () => {
+  it("is redacted and cut on a character boundary", () => {
+    expect(bounded("token sk-abcdefghijklmnopqrstuvwx here", 100)).not.toContain("sk-abcdef");
+    const cut = bounded("é".repeat(20), 9);
+    expect(cut).toBe("éééé…");
+  });
+
+  it("verdicts: exit 2 refuses, JSON decides, plain text is context", () => {
+    const base = { stderr: "", ms: 1, timedOut: false };
+    expect(verdictOf({ ...base, exit: 2, stdout: "", stderr: "why" }, 100)).toEqual({
+      allow: false,
+      text: "why",
+    });
+    expect(
+      verdictOf({ ...base, exit: 0, stdout: '{"decision":"block","reason":"r"}' }, 100),
+    ).toEqual({ allow: false, text: "r" });
+    expect(
+      verdictOf({ ...base, exit: 0, stdout: '{"decision":"allow","context":"c"}' }, 100),
+    ).toEqual({ allow: true, text: "c" });
+    expect(verdictOf({ ...base, exit: 0, stdout: "{not json" }, 100)).toEqual({
+      allow: true,
+      text: "{not json",
+    });
+    expect(verdictOf({ ...base, exit: 1, stdout: "a", stderr: "b" }, 100)).toEqual({
+      allow: true,
+      text: "a\nb",
+    });
+  });
+});

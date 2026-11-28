@@ -1,0 +1,49 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Shell hooks",
+  "toolTitles": {},
+  "identity": {
+    "origin": "local:sypi-shell-hooks",
+    "id": "shell-hooks",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": { "kind": "process", "command": "node", "args": ["dist/main.js"] },
+  "runtimes": [{ "kind": "node", "range": "^22.23.2", "managed": false }],
+  "commands": [
+    {
+      "id": "hooks",
+      "name": "hooks",
+      "description": "Shell hooks you configured that run on agent events: /hooks lists them with the grant each needs and how its last run ended, /hooks reset clears the records"
+    }
+  ],
+  "tools": [],
+  "loops": [],
+  "providers": [],
+  "hooks": [
+    { "event": "message.before_request", "activation": "enabled" },
+    { "event": "model.before_request", "activation": "enabled" },
+    { "event": "tool.before_effect", "activation": "enabled" },
+    { "event": "tool.completed", "activation": "enabled" },
+    { "event": "tool.failed", "activation": "enabled" },
+    { "event": "run.settled", "activation": "enabled" }
+  ],
+  "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },
+  "state": { "schema": 0, "concurrentGenerationWrites": false },
+  "requestedCapabilities": ["presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [
+      {
+        "trigger": "A hook with feedback produced output after a tool call, on a prompt or at the end of a turn",
+        "measurement": "One instruction block of the hooks' redacted output, at most maxContextBytes (default 4000) per request"
+      }
+    ],
+    "modelCalls": { "beforeInvocation": "none", "afterInvocation": "none" },
+    "contextBytes": { "status": "unknown" },
+    "tokens": { "status": "unknown" }
+  }
+}

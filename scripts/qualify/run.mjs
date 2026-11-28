@@ -19,6 +19,7 @@ import * as plan from "./plan.mjs";
 import * as pluginPanels from "./plugin-panels.mjs";
 import * as readerFormats from "./reader-formats.mjs";
 import * as securityScan from "./security-scan.mjs";
+import * as shellHooks from "./shell-hooks.mjs";
 import * as sshHosts from "./ssh-hosts.mjs";
 import * as stats from "./stats.mjs";
 import * as streamRules from "./stream-rules.mjs";
@@ -39,6 +40,11 @@ const SCENARIOS = {
   forgejo: { run: forgejo.forgejo, scripts: forgejo.scripts },
   init: { run: init.initScenario, scripts: init.scripts },
   "security-scan": { run: securityScan.securityScan, scripts: securityScan.scripts },
+  "shell-hooks": {
+    run: shellHooks.shellHooks,
+    scripts: shellHooks.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
   "ssh-hosts": { run: sshHosts.sshHosts, scripts: sshHosts.scripts },
   "edit-card": {
     run: editCard.editCard,

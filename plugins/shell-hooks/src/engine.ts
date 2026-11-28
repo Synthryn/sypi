@@ -1,0 +1,391 @@
+import type { PluginObserverInput, PluginTransformInput } from "sypi/sdk/hooks";
+import type { PluginHostScope } from "sypi/sdk/host";
+import { callOf, matches, type Call } from "./call.ts";
+import { granted, type Hook, type Settings } from "./config.ts";
+import {
+  bounded,
+  environment,
+  runCommand,
+  verdictOf,
+  type Invocation,
+  type Outcome,
+  type Verdict,
+} from "./run.ts";
+
+export type Reply =
+  | { readonly status: "unchanged" }
+  | { readonly status: "refused"; readonly reason: "policy"; readonly message: string }
+  | { readonly status: "replaced"; readonly value: { readonly instructions: readonly string[] } };
+
+const UNCHANGED: Reply = { status: "unchanged" };
+
+/** How a hook's last run ended; `issues` is a non-zero exit of a hook that reports rather than gates. */
+export type Status = "ok" | "denied" | "issues" | "failed" | "timeout" | "skipped";
+export interface RunInfo {
+  readonly status: Status;
+  readonly at: number;
+  readonly ms: number;
+  /** Exit code, why it was skipped, or why it failed; never the command's output. */
+  readonly note: string;
+  readonly runs: number;
+}
+
+/**
+ * What the panel shows for a session. Request hooks run without effect authority, so it lives in
+ * this process: it is there while the plugin runs, and gone when the plugin restarts.
+ */
+export interface SessionState {
+  last: Record<string, RunInfo>;
+}
+
+export interface Deps {
+  /** The admitted profile's settings; throws when they are invalid. */
+  settings(occurrenceId: string, scope: PluginHostScope): Promise<Settings>;
+  publish(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    config: Settings | undefined,
+    state: SessionState,
+    status: string,
+  ): Promise<void>;
+  readonly workspace: string | undefined;
+  readonly run?: (call: Invocation) => Promise<Outcome>;
+}
+
+/** Calls the runtime reports as completed once they ran; reads and searches leave no such record. */
+const JOURNALED = new Set(["command", "edit", "write", "mcp-tool"]);
+const MEMO = 256;
+/** Results by key for the most recent keys: a hook that is run again for the same call or prompt answers the same. */
+class Memo<V> {
+  private readonly values = new Map<string, V>();
+  get(key: string, make: () => V): V {
+    let value = this.values.get(key);
+    if (value === undefined) {
+      value = make();
+      this.values.set(key, value);
+      if (this.values.size > MEMO) this.values.delete(this.values.keys().next().value as string);
+    }
+    return value;
+  }
+}
+
+interface Live {
+  readonly state: SessionState;
+  /** Calls that an after-call hook will look at, by call id. */
+  readonly calls: Map<string, Call>;
+  /** After-call runs the next request waits for, by call id. */
+  readonly waiting: Map<string, { readonly done: Promise<void>; readonly release: () => void }>;
+  pending: string[];
+  readonly decisions: Memo<Promise<Reply>>;
+  readonly prompts: Memo<Promise<Reply>>;
+  /** What each request was given, so a repeated run of its hook gives the same. */
+  readonly delivered: Map<string, string[]>;
+}
+
+const cut = (text: string, limit: number) =>
+  Buffer.from(text, "utf8").subarray(0, limit).toString("utf8");
+
+export class Engine {
+  private readonly cache = new Map<string, { revision: string; config: Settings }>();
+  private readonly sessions = new Map<string, Live>();
+  private readonly run: (call: Invocation) => Promise<Outcome>;
+  constructor(private readonly deps: Deps) {
+    this.run = deps.run ?? runCommand;
+  }
+
+  private live(sessionId: string): Live {
+    let live = this.sessions.get(sessionId);
+    if (!live) {
+      live = {
+        state: { last: {} },
+        calls: new Map(),
+        waiting: new Map(),
+        pending: [],
+        decisions: new Memo(),
+        prompts: new Memo(),
+        delivered: new Map(),
+      };
+      this.sessions.set(sessionId, live);
+    }
+    return live;
+  }
+
+  /** The session's settings, read once per configuration revision. */
+  async config(occurrenceId: string, scope: PluginHostScope): Promise<Settings> {
+    const known = this.cache.get(scope.sessionId);
+    if (known?.revision === scope.configRevision) return known.config;
+    const config = await this.deps.settings(occurrenceId, scope);
+    this.cache.set(scope.sessionId, { revision: scope.configRevision, config });
+    return config;
+  }
+
+  private note(live: Live, id: string, status: Status, ms: number, note: string) {
+    const before = live.state.last[id];
+    live.state.last[id] = {
+      status,
+      at: Date.now(),
+      ms,
+      note,
+      runs: (before?.runs ?? 0) + (status === "skipped" ? 0 : 1),
+    };
+  }
+
+  /** Whether the hook acts on `call` now; an ungranted match is recorded so the panel can say so. */
+  private due(live: Live, hook: Hook, call: Call): boolean {
+    if (!hook.enabled || !matches(hook.matcher, call)) return false;
+    if (granted(hook)) return true;
+    this.note(live, hook.id, "skipped", 0, "not granted");
+    return false;
+  }
+
+  /** Runs one hook; `failed` is a crash, timeout or an exit code that is neither success nor refusal. */
+  private async execute(
+    live: Live,
+    config: Settings,
+    hook: Hook,
+    scope: PluginHostScope,
+    body: Record<string, unknown>,
+    call?: Call,
+    signal?: AbortSignal,
+  ): Promise<Verdict & { failed: string | undefined }> {
+    const cwd = this.deps.workspace ?? process.cwd();
+    const path = call?.path;
+    if (hook.command.some((part) => part.includes("{path}")) && path === undefined) {
+      this.note(live, hook.id, "skipped", 0, "the call has no file");
+      return { allow: true, text: "", failed: undefined };
+    }
+    const argv = hook.command.map((part) => part.replaceAll("{path}", path ?? ""));
+    const outcome = await this.run({
+      argv,
+      cwd,
+      timeoutMs: hook.timeoutMs,
+      ...(signal ? { signal } : {}),
+      env: environment({
+        SYPI_HOOK_EVENT: hook.event,
+        SYPI_HOOK_ID: hook.id,
+        SYPI_WORKSPACE: cwd,
+      }),
+      stdin: JSON.stringify({
+        event: hook.event,
+        hook: hook.id,
+        session: scope.sessionId,
+        cwd,
+        ...body,
+      }),
+    });
+    const verdict = verdictOf(outcome, config.maxOutputBytes);
+    const failed = outcome.timedOut
+      ? `timed out after ${hook.timeoutMs / 1000} s`
+      : outcome.error !== undefined
+        ? bounded(outcome.error, 120)
+        : outcome.exit === 0 || outcome.exit === 2
+          ? undefined
+          : `exit ${outcome.exit}`;
+    const status: Status = outcome.timedOut
+      ? "timeout"
+      : !verdict.allow
+        ? "denied"
+        : failed === undefined
+          ? "ok"
+          : // A checker that exits non-zero after a call has done its job; before one it is broken.
+            outcome.error === undefined && outcome.exit !== null && hook.event !== "pre-tool"
+            ? "issues"
+            : "failed";
+    this.note(live, hook.id, status, outcome.ms, failed ?? `exit ${outcome.exit}`);
+    return { ...verdict, failed };
+  }
+
+  /** The request hooks never fail a request: anything unexpected leaves it unchanged. */
+  async handle(occurrenceId: string, input: PluginTransformInput): Promise<Reply> {
+    try {
+      const config = await this.config(occurrenceId, input.scope);
+      if (!config.enabled || config.hooks.length === 0) return UNCHANGED;
+      const live = this.live(input.scope.sessionId);
+      if (input.phase === "tool.before_effect") return await this.tool(config, input, live);
+      if (input.phase === "message.before_request") return await this.prompt(config, input, live);
+      return await this.context(config, input, live);
+    } catch {
+      return UNCHANGED;
+    }
+  }
+
+  private tool(
+    config: Settings,
+    input: Extract<PluginTransformInput, { phase: "tool.before_effect" }>,
+    live: Live,
+  ): Promise<Reply> {
+    const { callId } = input.tool;
+    return live.decisions.get(callId, async () => {
+      const call = callOf(input.tool, this.deps.workspace);
+      const body = { tool: call };
+      for (const hook of config.hooks) {
+        if (hook.event !== "pre-tool" || !this.due(live, hook, call)) continue;
+        const result = await this.execute(live, config, hook, input.scope, body, call);
+        const why = !result.allow
+          ? `Hook "${hook.id}" refused this call${result.text ? `: ${result.text}` : "."}`
+          : result.failed !== undefined && hook.failure === "deny"
+            ? `Hook "${hook.id}" failed (${result.failed}), so the call is refused.`
+            : undefined;
+        if (why !== undefined) {
+          // The refusal card is for the user; the model learns why on its next request.
+          live.pending.push(`${why} (${call.name}${call.path ? ` ${call.path}` : ""})`);
+          return refuse(why);
+        }
+      }
+      const after = config.hooks.some(
+        (hook) => hook.event === "post-tool" && this.due(live, hook, call),
+      );
+      if (after && JOURNALED.has(call.kind)) this.expect(live, callId, call);
+      return UNCHANGED;
+    });
+  }
+
+  /** Remembers a call an after-call hook will look at, and makes the next request wait for it. */
+  private expect(live: Live, callId: string, call: Call) {
+    live.calls.set(callId, call);
+    if (live.calls.size > MEMO) live.calls.delete(live.calls.keys().next().value as string);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    live.waiting.set(callId, { done: promise, release: resolve });
+    // A call another plugin refused never completes: do not hold the next request for it for good.
+    setTimeout(resolve, 30000).unref();
+    void promise.then(() => live.waiting.delete(callId));
+  }
+
+  private prompt(
+    config: Settings,
+    input: Extract<PluginTransformInput, { phase: "message.before_request" }>,
+    live: Live,
+  ): Promise<Reply> {
+    const message = input.messages.findLast((entry) => entry.role === "user");
+    if (!message) return Promise.resolve(UNCHANGED);
+    return live.prompts.get(message.id, async () => {
+      const text = bounded(message.text, 8000);
+      for (const hook of config.hooks) {
+        if (hook.event !== "prompt" || !hook.enabled) continue;
+        if (!granted(hook)) {
+          this.note(live, hook.id, "skipped", 0, "not granted");
+          continue;
+        }
+        const result = await this.execute(live, config, hook, input.scope, { prompt: text });
+        if (!result.allow)
+          return refuse(
+            `Hook "${hook.id}" blocked this message${result.text ? `: ${result.text}` : "."}`,
+          );
+        if (result.failed !== undefined && hook.failure === "deny")
+          return refuse(`Hook "${hook.id}" failed (${result.failed}), so the message is not sent.`);
+        if (hook.feedback && result.text)
+          live.pending.push(`Hook "${hook.id}" on the user's message:\n${result.text}`);
+      }
+      return UNCHANGED;
+    });
+  }
+
+  /** Adds what the hooks produced; a repeated run of the same request's hook adds the same again, and anything since. */
+  private async context(
+    config: Settings,
+    input: Extract<PluginTransformInput, { phase: "model.before_request" }>,
+    live: Live,
+  ): Promise<Reply> {
+    if (live.waiting.size > 0 && config.settleMs > 0)
+      await Promise.race([
+        Promise.all([...live.waiting.values()].map((wait) => wait.done)),
+        new Promise((resolve) => setTimeout(resolve, config.settleMs).unref()),
+      ]);
+    const id = input.scope.operationId;
+    const given = [...(live.delivered.get(id) ?? []), ...new Set(live.pending)];
+    live.pending = [];
+    live.delivered.set(id, given);
+    if (live.delivered.size > 32)
+      live.delivered.delete(live.delivered.keys().next().value as string);
+    if (given.length === 0 || input.instructions.length >= 128) return UNCHANGED;
+    const text = cut(given.join("\n\n"), config.maxContextBytes);
+    return { status: "replaced", value: { instructions: [...input.instructions, text] } };
+  }
+
+  /** Observed events: after a tool call completed, and when a turn settled. */
+  async observe(occurrenceId: string, event: PluginObserverInput, signal?: AbortSignal) {
+    if (event.context.kind !== "operation") return;
+    const { scope } = event.context;
+    const config = await this.config(occurrenceId, scope);
+    const live = this.live(scope.sessionId);
+    const callId = event.relatedId;
+    if (event.phase === "tool.completed" || event.phase === "tool.failed") {
+      const call = callId === null ? undefined : live.calls.get(callId);
+      if (callId === null || !call) return;
+      live.calls.delete(callId);
+      try {
+        if (event.phase === "tool.completed" && config.enabled)
+          for (const hook of config.hooks) {
+            if (hook.event !== "post-tool" || !this.due(live, hook, call)) continue;
+            const result = await this.execute(
+              live,
+              config,
+              hook,
+              scope,
+              { tool: call, outcome: "completed" },
+              call,
+              signal,
+            );
+            if (hook.feedback && result.text)
+              live.pending.push(
+                `Hook "${hook.id}" ran after ${call.name}${call.path ? ` ${call.path}` : ""}:\n${result.text}`,
+              );
+          }
+      } finally {
+        live.waiting.get(callId)?.release();
+      }
+    } else if (event.phase === "run.settled" && config.enabled) {
+      for (const hook of config.hooks) {
+        if (hook.event !== "turn-end" || !hook.enabled) continue;
+        if (!granted(hook)) {
+          this.note(live, hook.id, "skipped", 0, "not granted");
+          continue;
+        }
+        const result = await this.execute(
+          live,
+          config,
+          hook,
+          scope,
+          { outcome: event.outcome },
+          undefined,
+          signal,
+        );
+        if (hook.feedback && result.text)
+          live.pending.push(
+            `Hook "${hook.id}" ran when the last turn ${event.outcome}:\n${result.text}`,
+          );
+      }
+    }
+  }
+
+  /** `/hooks`: what is set, whether each hook is granted, and how its last run ended. */
+  async command(occurrenceId: string, scope: PluginHostScope, said: string) {
+    const word = said.trim().toLowerCase();
+    const { state } = this.live(scope.sessionId);
+    let config: Settings | undefined;
+    let status: string;
+    try {
+      config = await this.config(occurrenceId, scope);
+      if (word === "reset") {
+        state.last = {};
+        status = "○ Cleared the last-run records";
+      } else if (word === "" || word === "status") {
+        const ready = config.hooks.filter((hook) => hook.enabled && granted(hook)).length;
+        const waiting = config.hooks.filter((hook) => hook.enabled && !granted(hook)).length;
+        status = `${config.enabled ? "● Hooks on" : "○ Hooks off"} · ${ready} ready · ${waiting} waiting for a grant`;
+      } else
+        status =
+          "Use /hooks to see the hooks and their last runs, or /hooks reset to clear the records.";
+    } catch (error) {
+      status = `✗ ${error instanceof Error ? error.message : String(error)}`;
+    }
+    await this.deps.publish(occurrenceId, scope, config, state, status);
+    return { text: status };
+  }
+}
+
+const refuse = (message: string): Reply => ({
+  status: "refused",
+  reason: "policy",
+  message: Array.from(message).slice(0, 400).join(""),
+});

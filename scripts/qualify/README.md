@@ -24,6 +24,7 @@ runtime and client without a screen, and without fighting timing:
 | `ast-search` | `code.ast-search` over a two-file TypeScript sample (`$LOG.info($$$ARGS)`); the match card grouped by file with snippets at their line numbers. |
 | `security-scan` | `security.scan` over a small project with a leaked token, risky calls and a package.json pin; the findings card (severity order, masked snippets, fixes) and the `/security` panel. |
 | `code-intel` | `code.diagnostics`, `code.references`, `code.symbols`, `code.rename` over a small TypeScript project; severity-chip table, matches at their lines, symbol tree, rename diff. |
+| `shell-hooks` | Four granted hooks (prompt, pre-tool guard, post-tool check, turn-end marker) around a model edit and a refused edit of a protected file; the `/hooks` panel with last runs and the hook still waiting for a grant. |
 
 Prerequisites: `pnpm run build` at the root; in the plugin `pnpm run build && pnpm run pack`; Node 22;
 `unset NO_COLOR CI FORCE_COLOR` is done for the children. Built-in local providers listen on fixed
