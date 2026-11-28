@@ -231,6 +231,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/c5c9f6ff8ee36a81f2d7625b48ef4edd41e0a05b/plugins/checkpoints",
       "manifestSha256": "sha256:84f79ecb1e208009e33ad593e47087410b744b23318b78cb7038a90059ffbac5",
       "artifactSha256": "sha256:73d8acc74d3c42adb36dede2fb727d7d897c9f47fbd95d18285f4fc5bb214048"
+    },
+    {
+      "id": "shell-hooks",
+      "origin": "local:sypi-shell-hooks",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Run granted shell commands on agent events: before and after tool calls, on prompts and at turn end",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/49c9bb5e1f1e0612e93d4825285dc6cabd4b0fac/plugins/shell-hooks",
+      "manifestSha256": "sha256:0305630999e7fb5fc99691cbc714799f4b536e6ae003645c574b95bf8f7f3ce8",
+      "artifactSha256": "sha256:7f87f0f00c23b677dc20694b4804a579183784a383e8d3ed42ccdcfe1f478c98"
     }
   ]
 }
