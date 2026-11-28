@@ -5,13 +5,13 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/store.ts";
 import { replaceDraft } from "../context-menu/draft.ts";
 import { PANES_NVIM } from "../panes/model.ts";
+import { providerOf } from "../plugin-views/roles.ts";
 import { commandActionId } from "../plugin-views/commands.ts";
 import { fill } from "../session-commands/model.ts";
 import { selectReview, type ReviewFile, type ReviewHunk } from "./model.ts";
 
-/** The package and command that write a revert once the person approves it. */
-export const REVERT_PACKAGE = "revert";
-export const REVERT_COMMAND = "revert-hunk";
+/** The role whose provider writes a revert once the person approves it. */
+export const REVERT_ROLE = "hunk-revert";
 
 export type Decision =
   | { readonly kind: "kept" }
@@ -155,8 +155,10 @@ export function createReview(deps: {
     async revert() {
       const at = guarded(ui().allowRevert, ui().revertLabel);
       if (at === undefined) return;
-      const id = commandActionId(REVERT_PACKAGE, REVERT_COMMAND);
-      if (actions.get(id) === undefined) return patch({ notice: ui().revertUnavailable });
+      const provider = providerOf(REVERT_ROLE);
+      const id = provider && commandActionId(provider.package, provider.command);
+      if (id === undefined || actions.get(id) === undefined)
+        return patch({ notice: ui().revertUnavailable });
       if (at.hunk.oldUnknown) return patch({ notice: ui().revertWholeFile });
       if (at.hunk.after === "") return patch({ notice: ui().revertNoPlace });
       decide(at.hunk.id, { kind: "revert-sent" });

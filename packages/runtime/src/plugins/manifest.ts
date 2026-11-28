@@ -13,6 +13,7 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 import {
   PLUGIN_GUIDED_SETUPS,
+  PLUGIN_ROLES,
   PLUGIN_MENU_TARGETS,
   PLUGIN_HOST_VALUES,
   type PluginGuidedSetup,
@@ -21,6 +22,8 @@ import {
   type PluginManifestChildRole,
   type PluginManifestContributionDeclaration,
   type PluginManifestIdentity,
+  type PluginManifestProvision,
+  type PluginRole,
   type PluginManifestMenu,
   type PluginMenuTarget,
   type PluginSecretSetting,
@@ -446,6 +449,7 @@ function parseManifest(value: ControlValue): PluginManifest {
       "childRoles",
       "hostValues",
       "guidedSetup",
+      "provides",
       "secretSettings",
       "displayName",
       "toolTitles",
@@ -550,6 +554,12 @@ function parseManifest(value: ControlValue): PluginManifest {
 
   const menus = parseMenus(fields["menus"], new Set(commands.map((command) => command.name)));
   if (menus === undefined) reject("invalid-metadata");
+
+  const provides = parseProvides(
+    fields["provides"],
+    new Set(commands.map((command) => command.name)),
+  );
+  if (provides === undefined) reject("invalid-metadata");
 
   const guidedSetup = fields["guidedSetup"];
   if (guidedSetup !== undefined && !PLUGIN_GUIDED_SETUPS.some((known) => known === guidedSetup))
@@ -682,6 +692,7 @@ function parseManifest(value: ControlValue): PluginManifest {
     ...(displayName === undefined ? {} : { displayName }),
     ...(Object.hasOwn(fields, "toolTitles") ? { toolTitles } : {}),
     ...(Object.hasOwn(fields, "menus") ? { menus } : {}),
+    ...(Object.hasOwn(fields, "provides") ? { provides } : {}),
     ...(permissionMode === "inherit-profile" ? { permissionMode } : {}),
     impact: {
       staticPrompt,
@@ -746,6 +757,30 @@ function parseMenus(
       command,
       ...(typeof prefill === "string" ? { prefill } : {}),
     });
+  }
+  return parsed;
+}
+
+/** Up to 16 roles, each filled once, by one of the package's own command names. */
+function parseProvides(
+  value: unknown,
+  commandNames: ReadonlySet<string>,
+): readonly PluginManifestProvision[] | undefined {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 16) return undefined;
+  const parsed: PluginManifestProvision[] = [];
+  for (const item of value) {
+    const fields = object(item);
+    if (!fields || !exactKeys(fields, ["role", "command"])) return undefined;
+    const { role, command } = fields;
+    if (
+      !PLUGIN_ROLES.some((known) => known === role) ||
+      typeof command !== "string" ||
+      !commandNames.has(command) ||
+      parsed.some((known) => known.role === role)
+    )
+      return undefined;
+    parsed.push({ role: role as PluginRole, command });
   }
   return parsed;
 }

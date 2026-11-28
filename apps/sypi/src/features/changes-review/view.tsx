@@ -36,6 +36,8 @@ export function ReviewView({
         ? "split"
         : "unified"
       : ui.layout;
+  // The changes' own width: the page less the file list and the padding around the changes.
+  const compact = columns - listWidth - 2 < ui.compactActionsBelow;
 
   const body = useRef<DirectHandle>(null);
   const card = useRef<DirectHandle>(null);
@@ -143,6 +145,7 @@ export function ReviewView({
                     decision={decision}
                     selected={selected}
                     layout={layout}
+                    compact={compact}
                     anchor={selected ? card : undefined}
                     run={(action) => {
                       review.select(at.file.path, index);

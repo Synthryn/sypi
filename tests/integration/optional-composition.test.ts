@@ -88,6 +88,59 @@ it(
   },
 );
 
+// "<path under apps/sypi/src>:<id>" entries the scan below accepts.
+// Ordinary words and the client's own ids: the literal is not a package reference.
+const ORDINARY: readonly string[] = [
+  "client.ts:subagents", // fixture scenario name
+  "runtime/launch-args.ts:subagents", // fixture scenario name
+  "runtime/fixture-scenario.ts:subagents", // fixture scenario name and the scenario's own package install, which is the point of the scenario
+  "state/app-state.ts:review", // a plan phase
+  "config/domains/forge-setup.ts:forgejo", // a default setting value (the person's own host kind)
+  "config/domains/models.ts:browser", // an OAuth flow label
+  "features/composer/harness.tsx:git", // test harness running the git binary
+  "features/composer/harness.tsx:init", // git subcommand
+  "features/composer/harness.tsx:review", // a fake command name
+  "features/composer/sources.ts:git", // the git binary
+  "features/goal/index.tsx:goal", // the client feature's own id and slash name
+  "features/memory/index.ts:memory", // the client feature's own id
+  "features/notifications/channels.ts:init", // fetch RequestInit
+  "features/notifications/index.tsx:notifications", // the client feature's own id
+  "features/plan-mode/index.ts:plan", // the client feature's own id
+  "features/plan-mode/model.ts:review", // a plan phase
+  "features/profiles/editor-model.ts:export", // a preview kind
+  "features/profiles/editor-state.ts:export", // a preview kind
+  "features/profiles/transfer-view.tsx:export", // a preview kind
+  "features/subagents/index.ts:subagents", // the client feature's own id
+  "features/todos/model.ts:init", // a todo operation
+  "testing/plugin-runtime.ts:goal", // fake runtime for tests
+  "testing/plugin-runtime.ts:memory", // fake runtime for tests
+];
+// KNOWN couplings still to be turned into manifest-declared roles (like `provides`); do not add to it.
+const KNOWN_COUPLINGS: readonly string[] = [
+  "runtime/plugins.ts:goal", // goal control invokes the package by id
+  "runtime/plugins.ts:memory", // memory control invokes the package by id
+  "features/plan-mode/model.ts:plan", // plan view read by package id
+];
+const LITERAL_ALLOWLIST: ReadonlySet<string> = new Set([...ORDINARY, ...KNOWN_COUPLINGS]);
+
+it("the client names no official package id as a string literal", () => {
+  const root = resolve("apps", "sypi", "src");
+  const hits: string[] = [];
+  for (const path of sourceFiles(root)) {
+    // Comments may name anything; only code is a coupling.
+    const code = readFileSync(path, "utf8")
+      .split("\n")
+      .filter((line) => !/^\s*(?:\/\/|\/\*|\*)/u.test(line))
+      .join("\n");
+    for (const { id } of catalog) {
+      const key = `${path.slice(root.length + 1)}:${id}`;
+      if (new RegExp(`(["'\`])${id}\\1`, "u").test(code) && !LITERAL_ALLOWLIST.has(key))
+        hits.push(key);
+    }
+  }
+  expect(hits).toEqual([]);
+});
+
 it(
   "one selected capability remains independently removable",
   { timeout: 30_000 },

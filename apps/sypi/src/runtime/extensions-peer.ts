@@ -91,6 +91,9 @@ function detailsOf(manifest: PluginManifest, description: string): ExtensionDeta
     ...(manifest.menus === undefined || manifest.menus.length === 0
       ? {}
       : { menus: manifest.menus }),
+    ...(manifest.provides === undefined || manifest.provides.length === 0
+      ? {}
+      : { provides: manifest.provides }),
     tools: manifest.tools.map((tool) => {
       const title = manifest.toolTitles?.[tool.contributionId];
       return {

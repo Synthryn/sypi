@@ -105,6 +105,21 @@ export const PLUGIN_GUIDED_SETUPS = [
 export type PluginGuidedSetup = (typeof PLUGIN_GUIDED_SETUPS)[number];
 
 /**
+ * Roles a package may fill for the client, so core names no package.
+ * - hunk-revert: the command undoes one change in a file; its argument is JSON
+ *   `{path, now, was}` (the text the file holds now and should hold). The Review changes page
+ *   runs it, through the same consent as typing the command.
+ */
+export const PLUGIN_ROLES = ["hunk-revert"] as const;
+export type PluginRole = (typeof PLUGIN_ROLES)[number];
+
+/** A role the package fills with one of its own commands (by name). */
+export interface PluginManifestProvision {
+  readonly role: PluginRole;
+  readonly command: string;
+}
+
+/**
  * A secret the package asks the person to enter (a database password, an API token). The host keeps
  * it in its credential store, never shows it back, and hands it to the package only when it asks at
  * call time (`secret.read`, which needs the `secret.read` capability); the package's results and
@@ -166,6 +181,8 @@ export interface PluginManifest {
   readonly hostValues?: readonly PluginHostValue[];
   /** The guided setup recipe the package supports, when it does. */
   readonly guidedSetup?: PluginGuidedSetup;
+  /** Roles the package fills with its own commands; absent means none. */
+  readonly provides?: readonly PluginManifestProvision[];
   /** Secrets the package asks the person to enter in Settings; absent means none. */
   readonly secretSettings?: readonly PluginSecretSetting[];
   /** How the package is named where people read it (a panel header, a tool card); absent means its id. */

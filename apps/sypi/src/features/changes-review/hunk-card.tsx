@@ -1,10 +1,10 @@
-import type { ReactElement, Ref } from "react";
+import { useContext, type ReactElement, type Ref } from "react";
 import type { DirectHandle } from "sytui";
 import type { ChangesReviewConfig } from "../../config/domains/changes-review.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { fill } from "../session-commands/model.ts";
-import { Button, Chip } from "../ui.tsx";
+import { Button, Chip, Refocus } from "../ui.tsx";
 import type { ReviewHunk } from "./model.ts";
 import type { Decision } from "./review.ts";
 
@@ -32,6 +32,7 @@ export function HunkCard({
   decision,
   selected,
   layout,
+  compact,
   anchor,
   run,
 }: {
@@ -41,27 +42,32 @@ export function HunkCard({
   readonly decision: Decision | undefined;
   readonly selected: boolean;
   readonly layout: "unified" | "split";
+  /** Too narrow for the action words: the buttons show their keys so they stay on one line. */
+  readonly compact: boolean;
   /** Set on the selected card so the page can scroll it into view. */
   readonly anchor: Ref<DirectHandle> | undefined;
   readonly run: (action: HunkAction) => void;
 }): ReactElement {
+  const refocus = useContext(Refocus);
   const { config, theme } = useEnvironment();
   const ui = config.changesReview;
   const { gap } = theme.spacing[config.density];
-  const buttons: readonly (readonly [boolean, HunkAction, string])[] = [
-    [ui.allowKeep, "keep", decision?.kind === "kept" ? ui.unkeepLabel : ui.keepLabel],
-    [ui.allowRevert, "revert", ui.revertLabel],
-    [ui.allowCopy, "copy", ui.copyLabel],
-    [ui.allowOpen, "open", ui.openLabel],
-    [ui.allowRework, "rework", ui.reworkLabel],
+  const buttons: readonly (readonly [boolean, HunkAction, string, string])[] = [
+    [ui.allowKeep, "keep", decision?.kind === "kept" ? ui.unkeepLabel : ui.keepLabel, ui.keyKeep],
+    [ui.allowRevert, "revert", ui.revertLabel, ui.keyRevert],
+    [ui.allowCopy, "copy", ui.copyLabel, ui.keyCopy],
+    [ui.allowOpen, "open", ui.openLabel, ui.keyOpen],
+    [ui.allowRework, "rework", ui.reworkLabel, ui.keyRework],
   ];
   return (
     <div
       {...(anchor === undefined ? {} : { ref: anchor })}
       className={`flex flex-col w-full border bg-surface ${theme.radius.card} ${selected ? "border-accent" : "border-border"}`}
     >
-      <div className={`flex flex-row items-center px-2 ${gap}`}>
-        <span className={`shrink-0 ${theme.typography.strong} text-ink`}>
+      <div className={`flex flex-row items-center px-2 ${gap} ${compact ? "" : "flex-wrap"}`}>
+        <span
+          className={`${compact ? "min-w-0 truncate" : "shrink-0"} ${theme.typography.strong} text-ink`}
+        >
           {fill(ui.hunkHeading, {
             n: at + 1,
             total,
@@ -69,22 +75,41 @@ export function HunkCard({
             removed: hunk.removed,
           })}
         </span>
-        <StatusChip ui={ui} decision={decision} />
-        <div className="flex flex-row flex-wrap flex-1 justify-end">
+        {!compact && <StatusChip ui={ui} decision={decision} />}
+        <div className="flex flex-row flex-nowrap shrink-0 flex-1 justify-end">
           {buttons
             .filter(([on, , label]) => on && label !== "")
-            .map(([, action, label]) => (
-              <Button
-                key={action}
-                kind={action === "keep" && selected ? "soft" : "ghost"}
-                tab={false}
-                onClick={() => run(action)}
-              >
-                {label}
-              </Button>
-            ))}
+            .map(([, action, label, key]) =>
+              compact && key !== "" ? (
+                <button
+                  key={action}
+                  tabIndex={-1}
+                  className={`px-1 shrink-0 ${theme.radius.control} ${action === "keep" && selected ? "bg-selected text-accent font-semibold" : "text-subtle"}`}
+                  onClick={() => {
+                    run(action);
+                    refocus();
+                  }}
+                >
+                  {fill(ui.compactActionLabel, { key })}
+                </button>
+              ) : (
+                <Button
+                  key={action}
+                  kind={action === "keep" && selected ? "soft" : "ghost"}
+                  tab={false}
+                  onClick={() => run(action)}
+                >
+                  {label}
+                </Button>
+              ),
+            )}
         </div>
       </div>
+      {compact && decision !== undefined && (
+        <div className={`flex flex-row flex-wrap px-2 ${gap}`}>
+          <StatusChip ui={ui} decision={decision} />
+        </div>
+      )}
       <DiffBody
         diff={[hunk.header, ...hunk.lines].join("\n")}
         bare

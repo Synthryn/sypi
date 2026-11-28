@@ -167,8 +167,8 @@ describe("revert", () => {
     await m.keys("n");
     await m.keys("r");
     m.fakes.failures[0]?.({
-      package: "revert",
-      command: "revert-hunk",
+      package: "undoer",
+      command: "undo-hunk",
       reason: "src/app.ts: the file changed since the edit. Nothing was written.",
     });
     await m.keys("p");
@@ -183,14 +183,14 @@ describe("revert", () => {
     await m.keys("r");
     await m.keys("j");
     await m.keys("r");
-    m.fakes.done[0]?.({ package: "revert", command: "revert-hunk" });
+    m.fakes.done[0]?.({ package: "undoer", command: "undo-hunk" });
     await m.settle();
     expect(m.flat()).toContain("Change 1 of 2 Reverted");
     expect(m.flat()).toContain("Change 2 of 2 Revert requested");
-    m.fakes.done[0]?.({ package: "other", command: "revert-hunk" });
+    m.fakes.done[0]?.({ package: "other", command: "undo-hunk" });
     await m.settle();
     expect(m.flat()).toContain("Change 2 of 2 Revert requested");
-    m.fakes.done[0]?.({ package: "revert", command: "revert-hunk" });
+    m.fakes.done[0]?.({ package: "undoer", command: "undo-hunk" });
     await m.settle();
     expect(m.flat()).toContain("Change 2 of 2 Reverted");
   });
@@ -198,16 +198,16 @@ describe("revert", () => {
   it("ignores the failure of another package's command", async () => {
     const m = await mount();
     await m.keys("r");
-    m.fakes.failures[0]?.({ package: "other", command: "revert-hunk", reason: "boom" });
+    m.fakes.failures[0]?.({ package: "other", command: "undo-hunk", reason: "boom" });
     await m.settle();
     expect(m.flat()).not.toContain("Revert refused");
   });
 
-  it("says what is missing when no package offers the revert command", async () => {
+  it("says what is missing, without naming a package, when no package fills the revert role", async () => {
     const m = await mount({}, { withRevert: false });
     await m.keys("r");
     expect(m.fakes.reverts).toEqual([]);
-    expect(m.flat()).toContain("Reverting needs the revert package");
+    expect(m.flat()).toContain("Reverting needs an extension that undoes changes");
     expect(m.flat()).not.toContain("Revert requested");
   });
 
@@ -273,6 +273,28 @@ describe("settings", () => {
       mounted = await mountReview(EDITS, { settings: { changesReview: { layout } }, columns });
       await mounted.open();
       expect(sideBySide(mounted.view.frame())).toBe(expected);
+      await mounted.unmount();
+      mounted = undefined;
+    }
+  });
+
+  it("keeps the action buttons on one line, as keys, when the changes are narrow, and by setting", async () => {
+    for (const [columns, setting, words] of [
+      [140, 80, true],
+      [70, 80, false],
+      [140, 200, false],
+    ] as const) {
+      mounted = await mountReview(EDITS, {
+        settings: { changesReview: { compactActionsBelow: setting } },
+        columns,
+      });
+      await mounted.open();
+      const row = mounted.view
+        .frame()
+        .split("\n")
+        .find((line) => line.includes("Change 1 of 2"));
+      expect(row?.includes("Revert")).toBe(words);
+      expect(row?.replaceAll(/\s+/gu, " ").includes("y r c o a") ?? false).toBe(!words);
       await mounted.unmount();
       mounted = undefined;
     }

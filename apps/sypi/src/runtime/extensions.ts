@@ -1,5 +1,6 @@
 import type {
   PluginGuidedSetup,
+  PluginManifestProvision,
   PluginHostValue,
   PluginManifestMenu,
   PluginSecretSetting,
@@ -44,6 +45,8 @@ export interface ExtensionDetails {
   readonly displayName?: string;
   /** Context menu items the package adds. */
   readonly menus?: readonly PluginManifestMenu[];
+  /** Roles the package fills with its own commands. */
+  readonly provides?: readonly PluginManifestProvision[];
   readonly tools: readonly {
     readonly name: string;
     readonly description: string;

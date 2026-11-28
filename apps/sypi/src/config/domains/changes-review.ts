@@ -68,9 +68,9 @@ const REVIEW_TEXT = textTable("changesReview", UI, {
     "Shown after a change was put into the prompt.",
   ],
   revertUnavailable: [
-    "Reverting needs the revert package; install it from Extensions.",
+    "Reverting needs an extension that undoes changes; install one from Extensions.",
     "Revert unavailable notice",
-    "Shown when no package offers the revert command.",
+    "Shown when no installed extension fills the revert role.",
   ],
   revertNoPlace: [
     "This change has no surrounding text to find it by; it cannot be reverted safely.",
@@ -115,6 +115,11 @@ const REVIEW_TEXT = textTable("changesReview", UI, {
   keyCopy: ["c", "Copy key", "Copies the selected change."],
   keyOpen: ["o", "Open key", "Opens the selected change's file in the editor."],
   keyRework: ["a", "Rework key", "Puts the selected change into the prompt to be reworked."],
+  compactActionLabel: [
+    "{key}",
+    "Compact action label",
+    "What an action button shows when the changes are too narrow for words; {key} is the action's key.",
+  ],
 });
 
 const enabled = boolSetting({
@@ -173,6 +178,15 @@ const openAtLine = boolSetting({
   description: "Open the editor at the first line of the change instead of the top of the file.",
   ui: { ...UI, label: "Open at the change" },
 });
+const compactActionsBelow = intSetting({
+  id: "changesReview.compactActionsBelow",
+  default: 80,
+  min: 0,
+  max: 400,
+  description:
+    "Width in columns of the changes below which the action buttons show their key instead of words, so they stay on one line. 0 never.",
+  ui: { ...UI, label: "Compact actions below" },
+});
 const allow = (id: string, label: string, description: string) =>
   boolSetting({ id: `changesReview.${id}`, default: true, description, ui: { ...UI, label } });
 const allowKeep = allow("allowKeep", "Keep action", "Offer keeping a change.");
@@ -195,6 +209,7 @@ export const CHANGES_REVIEW_SETTINGS = [
   fileListWidth,
   foldKept,
   openAtLine,
+  compactActionsBelow,
   allowKeep,
   allowRevert,
   allowCopy,
@@ -211,6 +226,7 @@ export type ChangesReviewConfig = TextValues<typeof REVIEW_TEXT> & {
   readonly fileListWidth: number;
   readonly foldKept: boolean;
   readonly openAtLine: boolean;
+  readonly compactActionsBelow: number;
   readonly allowKeep: boolean;
   readonly allowRevert: boolean;
   readonly allowCopy: boolean;
@@ -231,6 +247,7 @@ export function changesReviewConfig(
     fileListWidth: get(fileListWidth),
     foldKept: get(foldKept),
     openAtLine: get(openAtLine),
+    compactActionsBelow: get(compactActionsBelow),
     allowKeep: get(allowKeep),
     allowRevert: get(allowRevert),
     allowCopy: get(allowCopy),

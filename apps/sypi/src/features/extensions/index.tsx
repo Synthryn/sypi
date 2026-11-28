@@ -5,6 +5,7 @@ import type { PluginViews } from "../../runtime/plugin-views.ts";
 import type { Feature } from "../feature.ts";
 import { createContributions } from "./contributions.ts";
 import { setPluginMenus } from "../context-menu/plugin-items.ts";
+import { setPluginProviders } from "../plugin-views/roles.ts";
 import { setPluginNames } from "../tool-cards/plugin-names.ts";
 import { createExtensions } from "./model.ts";
 import { createPluginProfile } from "./profile.ts";
@@ -50,6 +51,7 @@ export function extensionsFeature(deps: {
         contributions.sync(installed);
         setPluginNames(installed);
         setPluginMenus(installed);
+        setPluginProviders(installed);
       });
       const section = slots.register({
         slot: "settings.section.extensions",
@@ -78,6 +80,7 @@ export function extensionsFeature(deps: {
         stop();
         setPluginNames([]);
         setPluginMenus([]);
+        setPluginProviders([]);
         contributions.dispose();
         extensions.close();
         extensions.dispose();

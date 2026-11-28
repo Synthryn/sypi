@@ -183,6 +183,7 @@ A manifest (`plugin-manifest.json`) is a closed object: an unknown key refuses i
 | `displayName`           | no       | How people read the package (at most 64 characters)                                                                              |
 | `toolTitles`            | no       | Tool contribution id to a human title (at most 64 characters)                                                                    |
 | `menus`                 | no       | Context menu items: `{id, target, label, command}` ([Reviewed contributions](#reviewed-contributions))                           |
+| `provides`              | no       | Roles the package fills: `{role, command}`; `hunk-revert` is run by the Review changes page                                      |
 
 `loops`, `providers`, `childRoles`, `hostValues`, `guidedSetup`, `displayName` and `toolTitles`
 are described under [Reviewed contributions](#reviewed-contributions).
@@ -263,6 +264,15 @@ puts `/<command> <prefill> <text>` in the message being written for the person t
 (refused with a notice while the message already has text). It adds no authority:
 an unknown target, command, key or a repeated id refuses the manifest. See
 [context menus](context-menus.md#items-from-packages).
+
+A manifest may add `provides` (at most 16): `{role, command}` entries saying the package fills a client
+role with one of its own `commands`, so core names no package. A role is filled once per manifest; an
+unknown role, a command the manifest does not declare, a repeated role or an extra key refuses it. With
+several installed, enabled packages filling a role the first by package id is used. `hunk-revert`:
+the Review changes page runs the command with the JSON argument `{path, now, was}` (the file's text
+now and the text it should hold) through the same consent as typing the command, and the command
+reports success or failure as any command does. Without a provider the page says so and points to
+Extensions.
 
 A panel button whose node id reads `client:<verb>:<text>` asks the client for something only it can do
 (client setting _Plugins > Buttons that fill the message_) and never reaches the package: `insert`

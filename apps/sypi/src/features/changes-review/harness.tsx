@@ -3,6 +3,7 @@ import type { PluginDone, PluginFailure } from "../../runtime/plugin-outcomes.ts
 import { selectDraft } from "../../state/selectors.ts";
 import { commandActionId } from "../plugin-views/commands.ts";
 import { PANES_NVIM } from "../panes/model.ts";
+import { setPluginProviders } from "../plugin-views/roles.ts";
 import { mountFeature } from "../testing.tsx";
 import { copySink } from "../tool-cards/copy.ts";
 import { CHANGES_REVIEW_OPEN, changesReviewFeature } from "./index.tsx";
@@ -78,12 +79,16 @@ export async function mountReview(
       before: ({ slots, actions }) => {
         slots.declare("transcript", () => <span>TRANSCRIPT</span>);
         slots.declare("composer", () => <span>COMPOSER</span>);
-        if (options.withRevert !== false)
+        if (options.withRevert !== false) {
+          setPluginProviders([
+            { id: "undoer", provides: [{ role: "hunk-revert", command: "undo-hunk" }] },
+          ]);
           actions.register({
-            id: commandActionId("revert", "revert-hunk"),
+            id: commandActionId("undoer", "undo-hunk"),
             title: "revert",
             run: (argument) => void fakes.reverts.push(argument ?? ""),
           });
+        } else setPluginProviders([]);
         actions.register({
           id: PANES_NVIM,
           title: "nvim",
@@ -115,6 +120,7 @@ export async function mountReview(
   const draft = (): string => selectDraft(m.client.get(), "s1");
   const unmount = async (): Promise<void> => {
     copySink.current = undefined;
+    setPluginProviders([]);
     await m.view.unmount();
   };
   return { ...m, fakes, keys, open, flat, draft, unmount };

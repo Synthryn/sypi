@@ -1,7 +1,8 @@
 import type { RuntimeControl } from "../../runtime/control.ts";
 import type { Feature } from "../feature.ts";
 import { bindPage } from "../page.ts";
-import { createReview, REVERT_COMMAND, REVERT_PACKAGE } from "./review.ts";
+import { REVERT_ROLE, createReview } from "./review.ts";
+import { providerOf } from "../plugin-views/roles.ts";
 import { ReviewView } from "./view.tsx";
 
 export const CHANGES_REVIEW_OPEN = "changes.review";
@@ -9,8 +10,8 @@ export const CHANGES_REVIEW_OPEN = "changes.review";
 /**
  * The Review changes page: every file the session's edits changed with a diff per change, and per
  * change keep, revert, copy, open in the editor and ask the agent to rework it. `argument` names
- * the file to start on. Reverting goes through the revert package, so the file write asks for
- * approval like any other.
+ * the file to start on. Reverting runs the command of whichever installed package fills the
+ * `hunk-revert` role, so the file write asks for approval like any other.
  */
 export function changesReviewFeature(deps: {
   readonly control: Pick<RuntimeControl, "onPluginFailure" | "onPluginDone">;
@@ -35,11 +36,14 @@ export function changesReviewFeature(deps: {
         },
       });
       const stopFailures = deps.control.onPluginFailure?.((failure) => {
-        if (failure.package === REVERT_PACKAGE && failure.command === REVERT_COMMAND)
+        const provider = providerOf(REVERT_ROLE);
+        if (failure.package === provider?.package && failure.command === provider.command)
           review.revertFailed(failure.reason);
       });
       const stopDone = deps.control.onPluginDone?.((done) => {
-        if (done.package === REVERT_PACKAGE && done.command === REVERT_COMMAND) review.revertDone();
+        const provider = providerOf(REVERT_ROLE);
+        if (done.package === provider?.package && done.command === provider.command)
+          review.revertDone();
       });
       const stopConfig = config.subscribe(() => {
         if (!config.get().changesReview.enabled) review.close();
