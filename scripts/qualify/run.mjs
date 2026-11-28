@@ -32,6 +32,7 @@ import * as plan from "./plan.mjs";
 import * as plane from "./plane.mjs";
 import * as pluginPanels from "./plugin-panels.mjs";
 import * as readerFormats from "./reader-formats.mjs";
+import * as releaseNotes from "./release-notes.mjs";
 import * as researchScenario from "./research.mjs";
 import * as review from "./review.mjs";
 import * as securityScan from "./security-scan.mjs";
@@ -93,6 +94,7 @@ const SCENARIOS = {
   init: { run: init.initScenario, scripts: init.scripts },
   research: { run: researchScenario.research, scripts: researchScenario.scripts },
   kubernetes: { run: kubernetes.kubernetes, scripts: kubernetes.scripts },
+  "release-notes": { run: releaseNotes.releaseNotes, scripts: releaseNotes.scripts },
   review: { run: review.review, scripts: review.scripts },
   "security-scan": { run: securityScan.securityScan, scripts: securityScan.scripts },
   "shell-hooks": {

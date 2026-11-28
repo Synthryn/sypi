@@ -1,0 +1,4 @@
+/dist/
+/node_modules/
+/plugin-manifest.json
+/*.tgz
