@@ -292,7 +292,7 @@ async function fixture(extensionLoop = false) {
           entry.descriptor.name === name,
       );
       if (!record) throw new Error(`Missing installed command ${name}`);
-      reviewing = name === "review";
+      reviewing = name === "plan-review";
       readNext = reviewing;
       const before = requests.length,
         invoked = invokes.mock.results.length;
@@ -655,7 +655,7 @@ it("installed official workflows disclose measured active and inactive marginal 
       if (id === "plan") {
         commands["plan"] = await f.command("plan", "Measured plan");
         commands["checklist"] = await f.command("plan", "checklist Measured checklist");
-        commands["review"] = await f.command("review", "review.txt");
+        commands["review"] = await f.command("plan-review", "review.txt");
       }
       if (id === "subagents")
         commands["delegate"] = await f.command("delegate", "review Measured task");

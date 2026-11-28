@@ -233,7 +233,7 @@ it(
       for (const id of selection) await plugins.approvePlugin((await review(id)).reviewId);
       expect((await installedIds()).toSorted()).toEqual(selection);
       expect(await commandNames()).toEqual(
-        expect.arrayContaining(["delegate", "goal", "plan", "review"]),
+        expect.arrayContaining(["delegate", "goal", "plan", "plan-review"]),
       );
 
       // The profile instance limit itself is proven in plugin-management.test.ts.
@@ -250,7 +250,7 @@ it(
       expect(rest.packages.every(({ state }) => state === "active")).toBe(true);
       // Only the removed family's commands disappear; unrelated families keep working.
       expect(await commandNames()).toEqual(
-        commandsBefore.filter((name) => name !== "plan" && name !== "review"),
+        commandsBefore.filter((name) => name !== "plan" && name !== "plan-review"),
       );
       // Removal leaves capacity for another package to install.
       await plugins.approvePlugin((await review("reducer")).reviewId);

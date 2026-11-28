@@ -11,11 +11,7 @@ const AUTHORIZATION = new RegExp(
   "giu",
 );
 const ASSIGNED = new RegExp(
-  String.raw`\b((?:[a-z][a-z0-9]*[_-])*(?:api[_-]?key|password|passwd|secret|credential|credentials))\b(["']?\s*[:=]\s*)${VALUE}`,
-  "giu",
-);
-const TOKEN_ASSIGNED = new RegExp(
-  String.raw`\b((?:[a-z][a-z0-9]*[_-])*token)\b(["']?\s*[:=]\s*)${VALUE}`,
+  String.raw`\b((?:[a-z][a-z0-9]*[_-])*(?:api[_-]?key|password|passwd|secret|credential|credentials|token))\b(["']?\s*[:=]\s*)${VALUE}`,
   "giu",
 );
 const FLAG = new RegExp(
@@ -79,13 +75,6 @@ export function redactStructured(
       hide(match, key + separator),
     );
   }
-  // A compound name (`GITHUB_TOKEN`, `access_token`) names a credential whatever its value; only a
-  // bare `token` key is judged by the value's shape, since plugins use it for ordinary words.
-  value = value.replace(TOKEN_ASSIGNED, (match, key: string, separator: string) =>
-    /[_-]/u.test(key) || looksSecret(match.slice(key.length + separator.length))
-      ? hide(match, key + separator)
-      : match,
-  );
   value = value.replace(FLAG, (match, prefix: string) => hide(match, prefix));
   value = value.replace(BEARER, (match) => {
     const prefix = /^Bearer\s+/iu.exec(match)?.[0] ?? "";

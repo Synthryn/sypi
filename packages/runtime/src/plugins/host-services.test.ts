@@ -251,7 +251,7 @@ describe("workspace files", () => {
     expect(readFileSync(join(workspace, "src/a.ts"), "utf8")).toBe("one\ntwo\nthree\n");
   });
 
-  it("refuses paths outside the workspace, through a linked folder, and in a folder that does not exist", async () => {
+  it("refuses paths outside the workspace, through a linked folder, and under a file", async () => {
     const { workspace, outside } = rig();
     mkdirSync(join(outside, "elsewhere"));
     symlinkSync(join(outside, "elsewhere"), join(workspace, "link"));
@@ -260,7 +260,7 @@ describe("workspace files", () => {
       "../escape.txt",
       join(outside, "abs.txt"),
       "link/file.txt",
-      "nope/file.txt",
+      "src/a.ts/file.txt",
     ])
       expect(await run(backend, write(path, "x", null))).toMatchObject({
         status: "failed",

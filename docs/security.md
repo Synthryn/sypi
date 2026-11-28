@@ -26,14 +26,12 @@ Built-in shapes cover keys, tokens and passwords; `redaction.patterns` adds your
 expressions, whose matches are masked too. In an approval, the value of a secret-looking argument
 shows as `approvals.redactMask` (`[redacted]`).
 
-Key names are judged two ways. `password`, `secret`, `apiKey`, `credential` and `authorization`
-(also as a suffix, like `db_password`) are strict: whatever follows is masked, and so is a compound
-token name such as `access_token` or `GITHUB_TOKEN`. A bare `token` key and `Bearer <value>` are
-value-aware: only a value that looks like
-a credential is masked, meaning a known key prefix, a JWT, a long hex string, or an unbroken run of
-12 or more characters mixing letters and digits. Ordinary text such as a regex token, the field
-`token: literal` or the phrase "bearer token" is kept; for `Bearer`, the word stays and the value
-is masked. `.env` files and `--token` style flags stay strict.
+Secret-named keys (`password`, `secret`, `apiKey`, `credential`, `token`, `authorization`, also as
+a suffix like `db_password` or `GITHUB_TOKEN`) are strict: whatever follows is masked. `Bearer
+<value>` is value-aware: a value that looks like a credential (a known key prefix, a JWT, a long hex
+string, or an unbroken run of 12 or more characters mixing letters and digits) is masked and the
+word stays, while prose such as "send a bearer token in the header" is kept. `.env` files and
+`--token` style flags stay strict.
 
 `redaction.secretFiles` lists globs of files whose every value is secret (default `.env*`, `*.env`;
 a glob without a slash matches the file name in any folder). In an approval's diff, in the tool

@@ -63,7 +63,7 @@ describe("Redactor", () => {
     expect(redactor.invalidPatterns).toEqual(["(", "a*"]);
   });
 
-  it("masks credential-looking values under token keys and keeps ordinary token text", () => {
+  it("masks values under token keys and Bearer credentials but keeps bearer prose", () => {
     const redactor = new Redactor();
     const jwt = `eyJ${"a".repeat(10)}.${"b".repeat(10)}.${"c".repeat(10)}`;
     for (const secret of [SLACK, jwt, "Zx9Kq2Lm4Pw8Rt6Vb3Nc7", `ghp_${"A1b2".repeat(6)}`]) {
@@ -71,10 +71,6 @@ describe("Redactor", () => {
       expect(redactor.text("log", `access_token=${secret}`)).toBe("access_token=[redacted]");
       expect(redactor.text("log", `Bearer ${secret}`)).toBe("Bearer [redacted]");
     }
-    expect(redactor.text("log", `{"token": "\\d+", "kind": "word"}`)).toBe(
-      `{"token": "\\d+", "kind": "word"}`,
-    );
-    expect(redactor.text("log", "token: literal")).toBe("token: literal");
     expect(redactor.text("log", "send a bearer token in the header")).toBe(
       "send a bearer token in the header",
     );
