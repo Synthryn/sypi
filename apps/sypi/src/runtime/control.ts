@@ -2,7 +2,7 @@ import type { ForkControl } from "./fork-control.ts";
 import type { InstructionPreviewControl } from "./instructions.ts";
 import type { JobOutputResult } from "./job-control.ts";
 import type { OriginalsControl } from "./originals.ts";
-import type { PluginFailure } from "./plugin-outcomes.ts";
+import type { PluginDone, PluginFailure } from "./plugin-outcomes.ts";
 import type { SavedRequestsControl } from "./saved-requests.ts";
 import type { StatsSource } from "./stats-source.ts";
 
@@ -108,6 +108,8 @@ export interface RuntimeControl {
   onPluginOpenFile?: (listener: (request: PluginOpenFile) => void) => () => void;
   /** Called when a plugin command the runtime admitted failed or was refused; returns the unsubscribe. */
   onPluginFailure?: (listener: (failure: PluginFailure) => void) => () => void;
+  /** Called when a plugin command the runtime admitted did its work; returns the unsubscribe. */
+  onPluginDone?: (listener: (done: PluginDone) => void) => () => void;
   /** Older saved messages of the active session; absent when the runtime keeps none. */
   history?: HistoryControl | undefined;
   /** Token and cost totals of the active session's requests; `undefined` with no session open. */

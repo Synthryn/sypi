@@ -38,16 +38,21 @@ const BARE_CLASSES = {
 export function DiffBody({
   diff,
   bare = false,
+  mode,
+  context,
 }: {
   readonly diff: string;
   readonly bare?: boolean;
+  /** Overrides the tool cards' layout and context settings, for a page with settings of its own. */
+  readonly mode?: "unified" | "split";
+  readonly context?: number;
 }): ReactElement {
   const { config } = useEnvironment();
   return (
     <DiffView
       patch={asPatch(diff)}
-      mode={config.tools.diffMode}
-      context={config.tools.diffContext}
+      mode={mode ?? config.tools.diffMode}
+      context={context ?? config.tools.diffContext}
       classes={bare ? BARE_CLASSES : DIFF_CLASSES}
     />
   );

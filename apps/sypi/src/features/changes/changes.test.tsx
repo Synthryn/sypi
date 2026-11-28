@@ -104,4 +104,22 @@ describe("files changed", () => {
     await m.settle();
     expect(m.view.frame().trim()).toBe("");
   });
+
+  it("opens the review page from the heading or from a file, when one is offered", async () => {
+    const m = await mount();
+    const opened: (string | undefined)[] = [];
+    m.actions.register({
+      id: "changes.review",
+      title: "review",
+      run: (argument) => void opened.push(argument),
+    });
+    m.emit(
+      ...edit("c1", { path: "src/a.ts", oldText: "x", newText: "y" }),
+      ...edit("c2", { path: "b.ts", oldText: "x", newText: "y" }),
+    );
+    await m.settle();
+    await m.view.user.press(m.view.getByText("b.ts +1 -1"));
+    await m.view.user.press(m.view.getByText("Changes 2"));
+    expect(opened).toEqual(["b.ts", undefined]);
+  });
 });

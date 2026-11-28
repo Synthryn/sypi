@@ -6,8 +6,17 @@ import { fill } from "../session-commands/model.ts";
 import { Card } from "../ui.tsx";
 import { sameChanges, selectChanges, totalsOf } from "./model.ts";
 
-/** The sidebar module: every changed file with its added and removed lines, under a totals heading. */
-export function ChangesList({ client }: { readonly client: ClientStore }): ReactElement | null {
+/**
+ * The sidebar module: every changed file with its added and removed lines, under a totals heading.
+ * Pressing the heading or a file opens the review page (on that file) when one is offered.
+ */
+export function ChangesList({
+  client,
+  review,
+}: {
+  readonly client: ClientStore;
+  readonly review: ((path?: string) => void) | undefined;
+}): ReactElement | null {
   const { config, theme } = useEnvironment();
   const changes = useStore(client, selectChanges, sameChanges);
   if (changes.length === 0) return null;
@@ -15,11 +24,21 @@ export function ChangesList({ client }: { readonly client: ClientStore }): React
   const shown = changes.slice(0, config.changes.maxRows);
   return (
     <div className={`flex flex-col px-1 ${theme.typography.chrome}`}>
-      <Card heading={fill(text.title, totalsOf(changes))}>
+      <Card>
+        <button
+          className={`text-left ${theme.typography.strong} text-ink`}
+          onClick={() => review?.()}
+        >
+          {fill(text.title, totalsOf(changes))}
+        </button>
         {shown.map((change) => (
-          <span key={change.path} className="text-subtle truncate">
+          <button
+            key={change.path}
+            className="text-left text-subtle truncate"
+            onClick={() => review?.(change.path)}
+          >
             {fill(text.row, { ...change })}
-          </span>
+          </button>
         ))}
         {shown.length < changes.length && (
           <span className="text-subtle">

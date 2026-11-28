@@ -27,6 +27,7 @@ import * as httpClient from "./http-client.mjs";
 import * as i18n from "./i18n.mjs";
 import * as init from "./init.mjs";
 import * as cloud from "./cloud.mjs";
+import * as revertScenario from "./revert.mjs";
 import * as kubernetes from "./kubernetes.mjs";
 import * as experiments from "./experiments.mjs";
 import * as leftovers from "./leftovers.mjs";
@@ -112,6 +113,11 @@ const SCENARIOS = {
   "http-client": { run: httpClient.httpClient, scripts: httpClient.scripts },
   i18n: { run: i18n.i18n, scripts: i18n.scripts },
   init: { run: init.initScenario, scripts: init.scripts },
+  revert: {
+    run: revertScenario.revertScenario,
+    scripts: revertScenario.scripts,
+    runtimeArgs: ["--allow-files", ".", "--allow-file-writes", "."],
+  },
   research: { run: researchScenario.research, scripts: researchScenario.scripts },
   cloud: { run: cloud.cloud, scripts: cloud.scripts },
   kubernetes: { run: kubernetes.kubernetes, scripts: kubernetes.scripts },

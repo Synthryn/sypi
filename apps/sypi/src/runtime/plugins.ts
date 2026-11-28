@@ -15,8 +15,10 @@ import {
   parsePendingReflection,
   textOf,
 } from "./memory-panel.ts";
-import { createOutcomeTracker, type PluginFailure } from "./plugin-outcomes.ts";
+import { createOutcomeTracker, type PluginDone, type PluginFailure } from "./plugin-outcomes.ts";
 import { bindingOf, type PluginViews } from "./plugin-views.ts";
+
+export { outcomeControls } from "./plugin-outcomes.ts";
 
 /** The part of the plugin client the surface needs; the real client and a test double both fit. */
 export type PluginPort = Pick<
@@ -71,6 +73,8 @@ export interface PluginSurface {
   follow(identity: PublicIdentity): Promise<void>;
   /** Called for every admitted command that then failed or was refused. Returns the unsubscribe. */
   readonly onFailure: (listener: (failure: PluginFailure) => void) => () => void;
+  /** Called for every admitted command that then did its work. Returns the unsubscribe. */
+  readonly onDone: (listener: (done: PluginDone) => void) => () => void;
   close(): Promise<void>;
 }
 
@@ -382,6 +386,7 @@ export async function openPluginSurface(
       await settle(to);
     },
     onFailure: outcomes.onFailure,
+    onDone: outcomes.onDone,
     async close() {
       closed = true;
       clearTimeout(retryTimer);

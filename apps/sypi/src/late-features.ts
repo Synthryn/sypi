@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { Settings } from "./config/settings.ts";
 import type { SypiConfig } from "./config/schema.ts";
+import { changesReviewFeature } from "./features/changes-review/index.tsx";
 import { destinationsFeature } from "./features/destinations/index.tsx";
 import { forgeSetupFeature } from "./features/forge-setup/index.tsx";
 import { httpSetupFeature } from "./features/http-setup/index.tsx";
@@ -61,6 +62,7 @@ export function lateFeatures(deps: {
   return [
     goalFeature({ control }),
     pluginNoticesFeature({ control }),
+    changesReviewFeature({ control }),
     settingsFeature({ settings, catalog }),
     profilesFeature({ settings, home, admin: session.admin }),
     grantsFeature({ source: session.admin.grants }),

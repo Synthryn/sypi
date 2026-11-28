@@ -25,7 +25,7 @@ import { peerLeftovers } from "./leftovers.ts";
 import { createSubscriptionSource, loadPauses } from "./subscription.ts";
 import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { createPluginClient } from "../../../../packages/client/src/plugin-client.ts";
-import { openPluginSurface } from "./plugins.ts";
+import { openPluginSurface, outcomeControls } from "./plugins.ts";
 import { unavailableMemory } from "./memory.ts";
 import { profilePeers } from "./session-peers.ts";
 import type { ExtensionsOptions } from "./extensions-peer.ts";
@@ -286,7 +286,7 @@ export async function connectRuntime(
       library: libraryControl(peer, switching.resume, () => session.snapshot?.projection.identity),
       newSession: switching.newSession,
       fork: switching.fork,
-      ...(plugins === undefined ? {} : { onPluginFailure: plugins.onFailure }),
+      ...(plugins === undefined ? {} : outcomeControls(plugins)),
       ...(plugins?.goal === undefined ? {} : { goal: plugins.goal }),
       ...readbackControls(peer, () => session.snapshot),
       onContextChanged(listener) {

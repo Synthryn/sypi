@@ -1,6 +1,7 @@
 import type { Registration } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
+import { CHANGES_REVIEW_OPEN } from "../changes-review/index.tsx";
 import { fill } from "../session-commands/model.ts";
 import { sameChanges, selectChanges, totalsOf, type FileChange } from "./model.ts";
 import { ChangesList } from "./view.tsx";
@@ -11,7 +12,11 @@ import { ChangesList } from "./view.tsx";
  */
 export const changes: Feature = {
   id: "changes",
-  install({ slots, client, config }) {
+  install({ slots, client, config, actions }) {
+    const review = (path?: string): void => {
+      if (actions.get(CHANGES_REVIEW_OPEN) !== undefined)
+        void actions.run(CHANGES_REVIEW_OPEN, path);
+    };
     let latest: readonly FileChange[] = selectChanges(client.get());
     // A fresh function per change: the status line draws again only when its slots change.
     const segment = (): SegmentRender => {
@@ -41,7 +46,7 @@ export const changes: Feature = {
           slot: "sidebar.right",
           owner: "changes",
           op: { kind: "add" },
-          render: () => <ChangesList client={client} />,
+          render: () => <ChangesList client={client} review={review} />,
         });
         offered = result.ok ? result.registration : undefined;
       } else if (!want) {

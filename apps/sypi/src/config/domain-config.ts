@@ -39,6 +39,7 @@ import { receiptsConfig, type ReceiptsConfig } from "./domains/receipts.ts";
 import { originalsConfig, type OriginalsConfig } from "./domains/originals.ts";
 import { instructionsConfig, type InstructionsConfig } from "./domains/instructions.ts";
 import { changesConfig, type ChangesConfig } from "./domains/changes.ts";
+import { changesReviewConfig, type ChangesReviewConfig } from "./domains/changes-review.ts";
 import { copyConfig, type CopyConfig } from "./domains/copy.ts";
 import { forkConfig, type ForkConfig } from "./domains/fork.ts";
 import { promptHistoryConfig, type PromptHistoryConfig } from "./domains/prompt-history.ts";
@@ -148,6 +149,7 @@ export interface DomainConfig {
   readonly originals: OriginalsConfig;
   readonly instructions: InstructionsConfig;
   readonly changes: ChangesConfig;
+  readonly changesReview: ChangesReviewConfig;
   readonly copy: CopyConfig;
   readonly fork: ForkConfig;
   readonly promptHistory: PromptHistoryConfig;
@@ -230,6 +232,7 @@ export function domainConfigFrom(
     originals: originalsConfig(get),
     instructions: instructionsConfig(get),
     changes: changesConfig(get),
+    changesReview: changesReviewConfig(get),
     copy: copyConfig(get),
     fork: forkConfig(get),
     promptHistory: promptHistoryConfig(get),
