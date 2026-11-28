@@ -26,6 +26,7 @@ runtime and client without a screen, and without fighting timing:
 | `checkpoints` | Two scripted turns (an edit and a created file), `/rewind` with diffs, a restore held by a file the user changed ("Overwrite anyway"), `/undo` and `/redo`. Needs `--allow-file-writes .` (set in `run.mjs`). |
 | `auto-format` | The model edits a file untidily; the project's oxfmt (found from `.oxfmtrc.json`) tidies it and the next request carries the diff; `format.run` card on an untidy file; the `/format` panel. |
 | `code-intel` | `code.diagnostics`, `code.references`, `code.symbols`, `code.rename` over a small TypeScript project; severity-chip table, matches at their lines, symbol tree, rename diff. |
+| `review` | `/review` over an uncommitted diff in a small git project; findings grouped by severity with a patch as a diff, Open, Apply (the file is rewritten), Dismiss. |
 | `shell-hooks` | Four granted hooks (prompt, pre-tool guard, post-tool check, turn-end marker) around a model edit and a refused edit of a protected file; the `/hooks` panel with last runs and the hook still waiting for a grant. |
 
 Prerequisites: `pnpm run build` at the root; in the plugin `pnpm run build && pnpm run pack`; Node 22;
