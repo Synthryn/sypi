@@ -26,6 +26,7 @@ import * as httpClient from "./http-client.mjs";
 import * as i18n from "./i18n.mjs";
 import * as init from "./init.mjs";
 import * as kubernetes from "./kubernetes.mjs";
+import * as experiments from "./experiments.mjs";
 import * as leftovers from "./leftovers.mjs";
 import * as linear from "./linear.mjs";
 import * as logsSearch from "./logs-search.mjs";
@@ -139,6 +140,12 @@ const SCENARIOS = {
   linear: { run: linear.linear, scripts: linear.scripts },
   stats: { run: stats.stats, scripts: stats.scripts },
   "stream-rules": { run: streamRules.streamRules, scripts: streamRules.scripts },
+  experiments: {
+    run: experiments.experiments,
+    scripts: experiments.scripts,
+    runtimeArgs: ["--allow-files", ".", "--allow-file-writes", "."],
+    modelEnv: { QUALIFY_SYSTEM_MARK: "Experiment loop active" },
+  },
   "task-runner": {
     run: taskRunner.taskRunner,
     scripts: taskRunner.scripts,
