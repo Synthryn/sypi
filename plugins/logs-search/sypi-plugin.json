@@ -1,0 +1,470 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Logs search",
+  "toolTitles": {
+    "logs.search": "Search logs",
+    "logs.tail": "Tail logs",
+    "logs.sources": "Log sources"
+  },
+  "identity": {
+    "origin": "local:sypi-logs-search",
+    "id": "logs-search",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "logs",
+      "name": "logs",
+      "description": "Look for errors in the configured log sources: repeated errors grouped with counts, context lines, and a button that asks the agent about one. /logs [source] [text to find]"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "logs.search",
+      "description": "Search the configured log sources (workspace log files, macOS unified log, journald units, docker or podman containers) for errors or text. Repeated messages are folded by their normalized text with a count and first and last seen; every row has its matching line and context lines. Read-only; secrets in lines are hidden.",
+      "handler": {
+        "id": "logs.search",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "description": "A configured source name (see logs.sources), or all. Default: the first source."
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Text to find (any case). Without query or regex a search shows warnings and worse."
+          },
+          "regex": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "A regular expression to find instead of query (any case)"
+          },
+          "level": {
+            "type": "string",
+            "maxLength": 8,
+            "enum": ["any", "debug", "info", "warn", "error", "fatal"],
+            "description": "The lowest level to show (default: any level when searching for text, else the level setting)"
+          },
+          "since": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Only entries newer than this: 30m, 2h, 1d or a date"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Rows to return (default: the limit setting)"
+          },
+          "group": {
+            "type": "boolean",
+            "description": "Fold repeated messages into one row with a count (default: the groupRepeats setting)"
+          },
+          "context": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10,
+            "description": "Lines shown around each match (default: the contextLines setting)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "refused", "following"]
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "scanned": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "matches": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "groups": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "source",
+          "status",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "scanned",
+          "matches",
+          "groups",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "logs.tail",
+      "description": "Follow a log source as a job in the host's Jobs tray: new lines that match the optional query, regex and level arrive as they are written. The call returns the first lines and the job id; stop it in the tray.",
+      "handler": {
+        "id": "logs.tail",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "description": "A configured source name (see logs.sources), or all. Default: the first source."
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Text to find (any case). Without query or regex a search shows warnings and worse."
+          },
+          "regex": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "A regular expression to find instead of query (any case)"
+          },
+          "level": {
+            "type": "string",
+            "maxLength": 8,
+            "enum": ["any", "debug", "info", "warn", "error", "fatal"],
+            "description": "The lowest level to show (default: any level when searching for text, else the level setting)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "refused", "following"]
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "scanned": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "matches": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "groups": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "source",
+          "status",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "scanned",
+          "matches",
+          "groups",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "logs.sources",
+      "description": "List the configured log sources with their kind, target and how many files a file source finds.",
+      "handler": {
+        "id": "logs.sources",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "refused", "following"]
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "scanned": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "matches": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "groups": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "source",
+          "status",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "scanned",
+          "matches",
+          "groups",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "requestedCapabilities": ["job.register", "presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

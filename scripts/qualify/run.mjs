@@ -27,6 +27,7 @@ import * as init from "./init.mjs";
 import * as kubernetes from "./kubernetes.mjs";
 import * as leftovers from "./leftovers.mjs";
 import * as linear from "./linear.mjs";
+import * as logsSearch from "./logs-search.mjs";
 import * as notebook from "./notebook.mjs";
 import * as outputStyles from "./output-styles.mjs";
 import * as plan from "./plan.mjs";
@@ -72,6 +73,11 @@ const SCENARIOS = {
     runtimeArgs: ["--allow-files", "."],
   },
   database: { run: database.database, scripts: database.scripts },
+  "logs-search": {
+    run: logsSearch.logsSearch,
+    scripts: logsSearch.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
   "dep-updates": { run: depUpdates.depUpdates, scripts: depUpdates.scripts },
   debugger: { run: debuggerScenario.debuggerScenario, scripts: debuggerScenario.scripts },
   diagrams: {
