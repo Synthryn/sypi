@@ -5,6 +5,7 @@ import {
   textSetting,
   type SettingDefinition,
 } from "../registry.ts";
+import { TODO_BOARD_SETTINGS } from "./todo-board.ts";
 
 export const TODO_COLORS = [
   "ink",
@@ -128,6 +129,7 @@ export const TODOS_SETTINGS = [
   todosCardDone,
   todosCardDrop,
   todosCardAppend,
+  ...TODO_BOARD_SETTINGS,
 ] as const;
 
 export type TodoColor = (typeof TODO_COLORS)[number];

@@ -9,6 +9,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { COLLAPSED, fill, flipDrawer, phaseCollapsed, phaseDone, phaseKey } from "./model.ts";
 import { Prose } from "../../text/prose.tsx";
 import { Card } from "../ui.tsx";
+import { BOARD_OPEN } from "./board/model.ts";
 
 const Plain = ({ children }: { readonly children: ReactNode }): ReactElement => <>{children}</>;
 
@@ -47,7 +48,7 @@ export function TodoList({
   readonly client: ClientStore;
   readonly placement: TodoPlacement;
 }): ReactElement | null {
-  const { theme, config } = useEnvironment();
+  const { theme, config, actions } = useEnvironment();
   const { columns } = useRenderContext().viewport;
   const phases = useStore(client, selectPhases);
   const drawers = useStore(client, (state) =>
@@ -56,7 +57,7 @@ export function TodoList({
       : selectSessionUi(state, state.activeSessionId).drawers,
   );
   const collapsed = COLLAPSED in drawers;
-  const { todos } = config;
+  const { todos, todoBoard } = config;
   const total = countTodos(phases);
   if (!todos.enabled || total === 0) return null;
   const items = phases.flatMap((phase) => phase.items);
@@ -95,9 +96,19 @@ export function TodoList({
       className={`flex flex-col ${placement === "sidebar" ? "px-1" : "px-2"} ${theme.typography.chrome}`}
     >
       <Frame>
-        <button className="text-left" onClick={() => flipDrawer(client, COLLAPSED)}>
-          <Prose text={heading} className={`${theme.typography.strong} text-ink`} />
-        </button>
+        <div className="flex flex-row gap-2">
+          <button
+            className="text-left flex-1 min-w-0"
+            onClick={() => flipDrawer(client, COLLAPSED)}
+          >
+            <Prose text={heading} className={`${theme.typography.strong} text-ink`} />
+          </button>
+          {todoBoard.enabled && (
+            <button className="text-accent shrink-0" onClick={() => void actions.run(BOARD_OPEN)}>
+              {todoBoard.openLabel}
+            </button>
+          )}
+        </div>
         {collapsed
           ? null
           : phases.map((phase) => {

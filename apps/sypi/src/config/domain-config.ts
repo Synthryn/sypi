@@ -50,6 +50,7 @@ import { promptHistoryConfig, type PromptHistoryConfig } from "./domains/prompt-
 import { contextMenuConfig, type ContextMenuConfig } from "./domains/context-menu.ts";
 import { headerConfig, type HeaderConfig } from "./domains/header.ts";
 import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts";
+import { todoBoardConfig, type TodoBoardConfig } from "./domains/todo-board.ts";
 import { todosConfig, type TodosConfig } from "./domains/todos.ts";
 import { goalConfig, type GoalConfig } from "./domains/goal.ts";
 import {
@@ -103,6 +104,7 @@ export interface DomainConfig {
   readonly progress: ProgressConfig;
   readonly sessionTabs: SessionTabsConfig;
   readonly todos: TodosConfig;
+  readonly todoBoard: TodoBoardConfig;
   readonly goal: GoalConfig;
   readonly tools: ToolsConfig;
   readonly diff: DiffConfig;
@@ -193,6 +195,7 @@ export function domainConfigFrom(
     progress: progressConfig(get),
     sessionTabs: sessionTabsConfig(get),
     todos: todosConfig(get),
+    todoBoard: todoBoardConfig(get),
     goal: goalConfig(get),
     tools: toolsConfig(get),
     diff: diffConfig(get),

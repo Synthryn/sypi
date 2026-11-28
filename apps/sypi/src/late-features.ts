@@ -1,3 +1,4 @@
+import { todoBoardFeature } from "./features/todos/board/index.tsx";
 import { join } from "node:path";
 import type { Settings } from "./config/settings.ts";
 import type { SypiConfig } from "./config/schema.ts";
@@ -75,6 +76,7 @@ export function lateFeatures(deps: {
       return feature;
     }),
     goalFeature({ control }),
+    todoBoardFeature({ control }),
     pluginNoticesFeature({ control }),
     changesReviewFeature({ control }),
     settingsFeature({ settings, catalog }),

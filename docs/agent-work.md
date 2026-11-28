@@ -34,6 +34,15 @@ The core `todo` tool keeps a phased list per session. It shows in the sidebar an
 transcript when it changes (`todos.*`). Alt+T collapses the list and Alt+Shift+T the current phase.
 `todos.collapseDonePhases` folds finished phases to their heading.
 
+`/board` (or the Board button on the list) shows the plan as kanban columns: To do, In progress,
+Done and Skipped. A card shows the task, how many tasks of its phase are done and how long it has been
+running (to the minute, as this client saw it). Arrows or h/j/k/l move, `c` folds the done column,
+`n` types a note for the focused card and `s` asks the agent to skip it. A note or a skip is sent to
+the agent as an ordinary prompt, queued behind a running turn; the board never edits the agent's list.
+Below `todoBoard.minColumns` columns the board is one stacked list. Settings (`todoBoard.*`): `enabled`,
+`showDropped`, `collapseDone`, `showElapsed`, `density` (`compact` or `comfortable`), `minColumns`, and
+the column and button words.
+
 ## Questions from the agent
 
 The core `ask` tool lets the model stop and ask you something it cannot decide: a single choice, a

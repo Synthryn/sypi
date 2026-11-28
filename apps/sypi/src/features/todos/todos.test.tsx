@@ -84,4 +84,14 @@ describe("todo list", () => {
     await settle();
     expect(view.frame().trim()).toBe("");
   });
+
+  it("offers a Board button that follows the board setting", async () => {
+    const { view, emit, config, settle } = await mount();
+    emit({ type: "todo.updated", sessionId: "s1", seq: 1, phases: plan });
+    await settle();
+    expect(view.frame()).toContain("Board");
+    config.set(configWith({ todoBoard: { enabled: false } }));
+    await settle();
+    expect(view.frame()).not.toContain("Board");
+  });
 });
