@@ -321,6 +321,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/5a01efdd2686148d5e0126692dedf7bb0cb24fb2/plugins/diagrams",
       "manifestSha256": "sha256:09bfc4c03bfcb012d0e90d9efc0cd5abc91e9ef0daa99e6de207dc09444cdd76",
       "artifactSha256": "sha256:d3da7067d71d8a5cd1994a277b99c7ab1e16faae7b7d5eedb2d2a5c5a715c150"
+    },
+    {
+      "id": "plane",
+      "origin": "local:sypi-plane",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Plane work items: list, search, view, approved create/update/comment, /plane panel and a session link",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/c7121add8f4d2b7c44239c829ced7fcec3eeba52/plugins/plane",
+      "manifestSha256": "sha256:d80db3a660b1600e2252c7425629aa3d537fd8aea8b980afb929f20f75ff4e4a",
+      "artifactSha256": "sha256:7b913b858a3e09644d82f7a91e28c9874bf35e92fb484b62de715c8d18e3a417"
     }
   ]
 }
