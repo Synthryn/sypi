@@ -3,6 +3,7 @@ import { changes } from "./changes/index.tsx";
 import { composerFeature } from "./composer/index.ts";
 import { contextMenuFeature } from "./context-menu/index.tsx";
 import type { Feature, FeatureContext } from "./feature.ts";
+import { messageActionsFeature } from "./message-actions/index.tsx";
 import { outline } from "./outline/index.tsx";
 import { notificationsFeature } from "./notifications/index.tsx";
 import { paletteFeature } from "./palette/index.tsx";
@@ -28,6 +29,7 @@ export const FEATURES: readonly Feature[] = [
   composerFeature,
   toolCards,
   contextMenuFeature,
+  messageActionsFeature,
   paletteFeature,
   cheatsheetFeature,
   notificationsFeature,

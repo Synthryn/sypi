@@ -48,3 +48,16 @@ command (`pluginViews.commands` and `pluginViews.hiddenCommands` apply). Its id 
 is `plugin.<package id>.<item id>`; `contextMenu.pluginItems` turns all of them off. An item with a
 `prefill` does not run the command: it puts `/<command> <prefill> <text>` in an empty message for the
 person to finish (`contextMenu.prefillBusy` is the notice when the message already has text).
+
+## The message action bar
+
+Under each message a small bar offers the menu's own message items (copy, copy as Markdown,
+retry from here, fork from here, quote, pin), so a button does exactly what its menu item does.
+The transcript draws it in slot `message.actions`. `messageActions.show` picks `hover` (pointer
+over the message, or focus in it), `focus` (the message takes Tab focus; only then) or `always`;
+`messageActions.items` lists the item ids and their order (a package's message item can be added by
+id); `align`, `reserveRow`, `enabled` and the button words are settings too. The bar is left off a
+reply that is still streaming and off the earlier pieces of a long turn.
+
+Fork copies the history up to the message into a new session, listed in the library under the
+original, which is left as it was; `/tree` lists the session family to jump between forks.

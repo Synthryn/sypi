@@ -15,6 +15,7 @@ export interface ContextTargetProps {
   readonly tabIndex?: number;
   readonly onPointerDown?: (event: DirectPointerEvent) => void;
   readonly onHoverStart?: (event: DirectStateEvent) => void;
+  readonly onHoverEnd?: (event: DirectStateEvent) => void;
   readonly onFocusWithin?: (event: DirectStateEvent) => void;
   readonly onBlurWithin?: (event: DirectStateEvent) => void;
 }

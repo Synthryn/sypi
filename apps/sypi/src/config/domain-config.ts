@@ -42,6 +42,7 @@ import { changesConfig, type ChangesConfig } from "./domains/changes.ts";
 import { changesReviewConfig, type ChangesReviewConfig } from "./domains/changes-review.ts";
 import { copyConfig, type CopyConfig } from "./domains/copy.ts";
 import { forkConfig, type ForkConfig } from "./domains/fork.ts";
+import { messageActionsConfig, type MessageActionsConfig } from "./domains/message-actions.ts";
 import { promptHistoryConfig, type PromptHistoryConfig } from "./domains/prompt-history.ts";
 import { contextMenuConfig, type ContextMenuConfig } from "./domains/context-menu.ts";
 import { headerConfig, type HeaderConfig } from "./domains/header.ts";
@@ -152,6 +153,7 @@ export interface DomainConfig {
   readonly changesReview: ChangesReviewConfig;
   readonly copy: CopyConfig;
   readonly fork: ForkConfig;
+  readonly messageActions: MessageActionsConfig;
   readonly promptHistory: PromptHistoryConfig;
   readonly contextMenu: ContextMenuConfig;
   readonly planMode: PlanModeConfig;
@@ -235,6 +237,7 @@ export function domainConfigFrom(
     changesReview: changesReviewConfig(get),
     copy: copyConfig(get),
     fork: forkConfig(get),
+    messageActions: messageActionsConfig(get),
     promptHistory: promptHistoryConfig(get),
     contextMenu: contextMenuConfig(get),
     planMode: planModeConfig(get),

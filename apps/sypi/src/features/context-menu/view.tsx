@@ -1,11 +1,10 @@
 import type { ReactElement } from "react";
 import { Header, Menu, MenuItem, MenuSection, Popover } from "sytui";
 import type { ClientStore } from "../../state/client-store.ts";
-import { postNotice } from "../../state/notice.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
-import { fill } from "../session-commands/model.ts";
+import { runItem } from "./run.ts";
 import type { ContextMenus } from "./controller.ts";
 import type { ResolvedItem } from "./registry.ts";
 
@@ -45,19 +44,7 @@ export function ContextMenuView({
     const item = items.find((candidate) => candidate.key === key);
     close();
     if (item === undefined) return;
-    const fail = (reason: unknown): void =>
-      postNotice(
-        client,
-        fill(ui.failed, {
-          item: item.label,
-          reason: reason instanceof Error ? reason.message : String(reason),
-        }),
-      );
-    try {
-      void Promise.resolve(item.run()).catch(fail);
-    } catch (error) {
-      fail(error);
-    }
+    void runItem(client, config, item);
   };
   const rect = open.trigger.getRect();
   const { gap } = theme.spacing[config.density];

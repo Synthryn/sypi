@@ -19,6 +19,7 @@ import type { Group } from "./groups.ts";
 import { TurnHeader } from "./turn-header.tsx";
 import type { TurnMetas } from "./turn-meta.ts";
 import { createStore, useStore, type Store } from "../../state/store.ts";
+import { useBarState } from "./bar-state.ts";
 import { useContextTarget } from "../context-menu/target.ts";
 
 /** What the message slots receive: the entity to draw. */
@@ -343,26 +344,37 @@ export const MessageItem = memo(function MessageItem({
   const { config } = useEnvironment();
   const role = useStore(client, (s) => selectMessage(s, messageId)?.role);
   const hidden = useStore(client, (s) => isPackageReply(s, messageId));
+  const live = useStore(client, (s) => isStreaming(s, group?.at(-1) ?? messageId));
   const target = useContextTarget("message", { ids: group ?? [messageId] });
-  if (hidden) return <></>;
   const slot =
     role === "user" ? "message.user" : role === "assistant" ? "message.assistant" : undefined;
+  const { barShown, visible, props } = useBarState(
+    config.messageActions,
+    slot !== undefined && group?.continues !== true && !live,
+    target,
+  );
+  if (hidden) return <></>;
   return (
     <div
-      {...(slot === undefined ? {} : target)}
+      {...(slot === undefined ? {} : props)}
       className={`${group?.continues === true ? "" : (SPACING_CLASS[config.transcript.spacing] ?? "")} ${GUTTER_CLASS[config.transcript.gutter] ?? ""}`}
     >
       {slot === undefined ? (
         <SystemText client={client} messageId={messageId} />
       ) : (
-        <Slot
-          id={slot}
-          props={{
-            messageId,
-            followers: group?.slice(1) ?? [],
-            continued: group?.continued === true,
-          }}
-        />
+        <>
+          <Slot
+            id={slot}
+            props={{
+              messageId,
+              followers: group?.slice(1) ?? [],
+              continued: group?.continued === true,
+            }}
+          />
+          {barShown && (
+            <Slot id="message.actions" props={{ ids: group ?? [messageId], visible, role }} />
+          )}
+        </>
       )}
     </div>
   );

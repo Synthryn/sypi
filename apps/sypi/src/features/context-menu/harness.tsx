@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { copySink } from "../tool-cards/copy.ts";
 import type { Feature } from "../feature.ts";
+import { messageActionsFeature } from "../message-actions/index.tsx";
 import { mountFeature } from "../testing.tsx";
 import { toolCards } from "../tool-cards/index.tsx";
 import { transcriptFeature } from "../transcript/index.ts";
@@ -24,6 +25,7 @@ const everything: Feature = {
       transcriptFeature,
       toolCards,
       createContextMenuFeature(pinStorage === undefined ? {} : { pins: pinStorage }),
+      messageActionsFeature,
     ].map((feature) => feature.install(context));
     uninstall = () => {
       for (const step of undo.toReversed()) step();

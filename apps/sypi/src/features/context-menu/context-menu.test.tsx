@@ -156,7 +156,10 @@ describe("the settings", () => {
     expect(result).toEqual({ ok: false, reason: "Context menus are turned off in the settings" });
     expect(m.view.queryByRole("menu")).toBeNull();
     m.config.set(configWith({}));
+    m.say("assistant-1", "assistant", "elsewhere");
     await m.settle();
+    // The pointer leaves the message and comes back, as it would after the setting is changed.
+    await m.view.user.hover(m.view.getByText("elsewhere"));
     await m.view.user.hover(m.view.getByText("question"));
     expect(await m.actions.run("contextmenu.open")).toEqual({ ok: true });
   });
