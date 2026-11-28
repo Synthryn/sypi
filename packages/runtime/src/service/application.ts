@@ -105,6 +105,7 @@ import { configureRunTools, inFlightKey, RunTools, runToolsFor } from "../agent/
 import type { AskAnswer } from "../tools/ask.ts";
 import { Redactor } from "../redaction/redactor.ts";
 import { approvalPreview, type ApprovalPreview } from "./approval-preview.ts";
+import { ApprovalReviews } from "./approval-review.ts";
 import { TodoStore, todoSessionKey } from "../tools/todo.ts";
 import { createPluginRuntime } from "../plugins/runtime.ts";
 import type { PluginHostServices, PluginSessionIdentity } from "../plugins/host-services.ts";
@@ -348,6 +349,7 @@ import {
   retainedFileEditOriginal,
   type ManagedFileApprovalRequest,
   type ManagedFileOwnerPort,
+  type ManagedFileSelected,
   type ManagedFileUserPolicy,
   type ManagedFileWriteApprovalRequest,
 } from "../tools/managed-files.ts";
@@ -696,6 +698,7 @@ interface RuntimeApprovalRequest {
 interface ManagedFileApprovalDecision {
   readonly approvalId: string;
   readonly approvalBinding: string;
+  readonly selected?: ManagedFileSelected;
 }
 
 export type PrivateRuntimeApprovalOperation = "read" | "edit" | "create" | "replace";
@@ -3881,6 +3884,7 @@ export async function startPrivateRuntimeApplication(
     return receipt;
   }
   const pendingApprovals = new Map<string, PendingApproval>();
+  const approvalReviews = new ApprovalReviews();
   const pendingCommandApprovals = new Map<string, PendingCommandApproval>();
   const commandConsentActions = new Map<string, CommandAction>();
   /** Commands the user allowed for the rest of the open session: exact action only, memory only. */
@@ -4248,9 +4252,16 @@ export async function startPrivateRuntimeApplication(
         settle: (decision) => {
           pendingApprovals.delete(approvalId);
           signal?.removeEventListener("abort", abort);
+          const kept = approvalReviews.take(approvalId);
           resolveApproval(
             decision === "approved"
-              ? { approvalId, approvalBinding: projected.approvalBinding }
+              ? {
+                  approvalId,
+                  approvalBinding: projected.approvalBinding,
+                  ...(kept === undefined
+                    ? {}
+                    : { selected: { replacement: kept.replacement, review: kept.review } }),
+                }
               : undefined,
           );
         },
@@ -4928,7 +4939,12 @@ export async function startPrivateRuntimeApplication(
       },
       requestEdit: async (request) => {
         const approval = await requestApproval(request, "edit");
-        return approval ? { approvalId: approval.approvalId } : undefined;
+        return approval
+          ? {
+              approvalId: approval.approvalId,
+              ...(approval.selected === undefined ? {} : { selected: approval.selected }),
+            }
+          : undefined;
       },
       requestWrite: (request) => requestApproval(request, request.operation),
       isRevoked: (grantId) => revokedFileGrantIds.has(grantId),
@@ -5958,6 +5974,7 @@ export async function startPrivateRuntimeApplication(
       "client.session.admission.metadata.get",
       "client.session.contributors.get",
       "client.approval.decide",
+      "client.approval.review",
       "client.command.approval.decide",
       "client.command.approval.session",
       "client.command.approval.mode.set",
@@ -6165,16 +6182,56 @@ export async function startPrivateRuntimeApplication(
         }
       });
     }
+    if (call.method === "client.approval.review") {
+      return serializeQueue(async () => {
+        const params = objectParams(call.params, ["approval", "selection"]);
+        const target = params && encodeApprovalBinding(params["approval"]);
+        const pending = target && pendingApprovals.get(target.approvalId);
+        const entry = target && approvalRecords.get(target.approvalId);
+        if (
+          !params ||
+          !target ||
+          !pending ||
+          !entry ||
+          entry.receipt !== undefined ||
+          JSON.stringify(entry.target) !== JSON.stringify(controlValue(target))
+        )
+          return rpcError(call, -32602, "that approval is not waiting");
+        const outcome = approvalReviews.select({
+          approvalId: target.approvalId,
+          target: pending.request.target,
+          replacementDigest: target.replacementDigest,
+          masked: target.preview?.masked ?? [],
+          selection: params["selection"],
+        });
+        return outcome.status === "kept"
+          ? response(call, { digest: outcome.digest, review: outcome.review })
+          : rpcError(call, -32602, outcome.reason);
+      });
+    }
     if (Object.hasOwn(GRANT_ROUTES, call.method)) {
       if (principal !== "user") return rpcError(call, -32001, "user principal required");
       return serializeQueue(async () => {
         try {
+          let routed = call.params;
+          if (call.method === "client.approval.decide" && isRecord(call.params)) {
+            // The digest of a hunk selection travels with the decision and is not a grant field.
+            const { selectionDigest, ...rest } = call.params;
+            const named = call.params["approval"];
+            const id = isRecord(named) ? named["approvalId"] : undefined;
+            if (
+              typeof id !== "string" ||
+              !approvalReviews.admit(id, call.params["decision"], selectionDigest)
+            )
+              return rpcError(call, -32007, "approval decision conflicts or could not commit");
+            routed = rest as typeof routed;
+          }
           if (
             call.method === "client.approval.decide" ||
             call.method === "client.command.approval.decide"
           ) {
             const command = call.method === "client.command.approval.decide";
-            const params = objectParams(call.params, [command ? "target" : "approval", "decision"]);
+            const params = objectParams(routed, [command ? "target" : "approval", "decision"]);
             const target =
               params &&
               (command
@@ -6196,7 +6253,7 @@ export async function startPrivateRuntimeApplication(
               });
             }
           }
-          return response(call, await grantRoutes(call.method, call.params));
+          return response(call, await grantRoutes(call.method, routed));
         } catch {
           return rpcError(
             call,

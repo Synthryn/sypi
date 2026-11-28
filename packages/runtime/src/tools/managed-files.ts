@@ -98,9 +98,18 @@ export type ManagedFileWriteApprovalRequest =
       readonly expectedRevision: string;
     });
 
+/** The part of a change the person kept after reviewing it hunk by hunk. */
+export interface ManagedFileSelected {
+  /** The whole file text to write instead of the model's replacement. */
+  readonly replacement: string;
+  /** What was applied and rejected, in words for the model. */
+  readonly review: string;
+}
+
 export interface ManagedFileWriteApproval {
   readonly approvalId: string;
   readonly approvalBinding: string;
+  readonly selected?: ManagedFileSelected;
 }
 
 export interface ManagedFileResourceIdentity {
@@ -116,7 +125,7 @@ export interface ManagedFileOwnerPort {
   ): Promise<{ readonly approvalId: string } | undefined>;
   requestEdit(
     request: ManagedFileApprovalRequest,
-  ): Promise<{ readonly approvalId: string } | undefined>;
+  ): Promise<{ readonly approvalId: string; readonly selected?: ManagedFileSelected } | undefined>;
   requestWrite?(
     request: ManagedFileWriteApprovalRequest,
   ): Promise<ManagedFileWriteApproval | undefined>;
@@ -232,13 +241,19 @@ type ManagedFileResult =
           readonly diagnostic: Extract<FileReadResult, { encoding: "binary" }>["diagnostic"];
         }
     ))
-  | { readonly status: "completed"; readonly operation: "edit"; readonly revision: string }
+  | {
+      readonly status: "completed";
+      readonly operation: "edit";
+      readonly revision: string;
+      readonly review?: string;
+    }
   | { readonly status: "rejected"; readonly reason: string }
   | {
       readonly status: "completed";
       readonly operation: "write";
       readonly mode: "create" | "replace";
       readonly revision: string;
+      readonly review?: string;
     }
   | {
       readonly status: "denied";
@@ -1597,7 +1612,10 @@ export async function createManagedFileTools(input: {
             );
           } else {
             if (!snapshot) throw new TypeError("replacement target snapshot is unavailable");
-            written = await replace(resource.path, snapshot, content.bytes, active, () =>
+            // A hunk-by-hunk review wrote its own text; it is checked like the model's.
+            const final =
+              approval.selected === undefined ? content : checkText(approval.selected.replacement);
+            written = await replace(resource.path, snapshot, final.bytes, active, () =>
               hasCurrentAuthority(grant.id, approvalId),
             );
           }
@@ -1612,6 +1630,9 @@ export async function createManagedFileTools(input: {
             operation: "write",
             mode,
             revision: written.revision,
+            ...(mode === "replace" && approval.selected !== undefined
+              ? { review: approval.selected.review }
+              : {}),
           } as const;
         } catch (error) {
           if (error instanceof ExistingManagedFileError) {
@@ -2464,7 +2485,9 @@ export async function createManagedFileTools(input: {
             expectedRevision,
             replacement: replacement.text,
           });
-          let approval: { readonly approvalId: string } | undefined;
+          let approval:
+            | { readonly approvalId: string; readonly selected?: ManagedFileSelected }
+            | undefined;
           try {
             approval = await approve(
               grant.id,
@@ -2529,12 +2552,17 @@ export async function createManagedFileTools(input: {
               );
             }
             const active = async () => !(await revoked(grant.id, approval.approvalId));
-            const replaced = await replace(resource.path, latest, replacement.bytes, active, () =>
+            // A hunk-by-hunk review wrote its own text; it is checked like the model's.
+            const final =
+              approval.selected === undefined
+                ? replacement
+                : checkText(approval.selected.replacement);
+            const replaced = await replace(resource.path, latest, final.bytes, active, () =>
               hasCurrentAuthority(grant.id, approval.approvalId),
             );
             if (options.originalStore && intent.effect) {
               const oldLines = latest.bytes.toString("utf8").split("\n");
-              const newLines = replacement.text.split("\n");
+              const newLines = final.text.split("\n");
               let prefix = 0;
               while (
                 prefix < oldLines.length &&
@@ -2558,7 +2586,7 @@ export async function createManagedFileTools(input: {
               const safeOldLines = redactStructured(latest.bytes.toString("utf8"), {
                 preserveLines: true,
               }).value.split("\n");
-              const safeNewLines = redactStructured(replacement.text, {
+              const safeNewLines = redactStructured(final.text, {
                 preserveLines: true,
               }).value.split("\n");
               const diff = [
@@ -2591,7 +2619,12 @@ export async function createManagedFileTools(input: {
             if (replaced.revokedAfterCommit || !(await active())) {
               return { status: "reconcile", reason: "prior-effect" };
             }
-            return { status: "completed", operation: "edit", revision: replaced.revision } as const;
+            return {
+              status: "completed",
+              operation: "edit",
+              revision: replaced.revision,
+              ...(approval.selected === undefined ? {} : { review: approval.selected.review }),
+            } as const;
           } catch (error) {
             if (error instanceof StaleManagedFileError) {
               return (

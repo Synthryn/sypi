@@ -125,3 +125,50 @@ describe("answering a command approval", () => {
     ]);
   });
 });
+
+describe("answering a file approval with a change-by-change selection", () => {
+  const file = { approvalId: "f1", path: "a.ts" };
+  function fileSetup(reviewed: { digest: string; review: string } | Error) {
+    const calls: unknown[][] = [];
+    const peer = {
+      reviewApproval: async (...args: unknown[]) => {
+        calls.push(["review", ...args]);
+        if (reviewed instanceof Error) throw reviewed;
+        return reviewed;
+      },
+      decideApproval: async (...args: unknown[]) => void calls.push(["decide", ...args]),
+    };
+    const deps = {
+      peer,
+      read: async () => [{ pendingApproval: file }, undefined],
+      resync: async () => undefined,
+    } as unknown as ApprovalDeps;
+    return { deps, calls };
+  }
+  const selection = { accepted: [0, 2], edits: [{ hunk: 2, text: "mine" }] };
+
+  it("keeps the selection first and allows once with the digest the runtime named", async () => {
+    const { deps, calls } = fileSetup({ digest: "sha256:abc", review: "applied 2 of 3" });
+    expect(await answerApproval(deps, "f1", "once", undefined, selection)).toEqual({ ok: true });
+    expect(calls).toEqual([
+      ["review", file, selection],
+      ["decide", file, "allow-once", undefined, "sha256:abc"],
+    ]);
+  });
+
+  it("decides nothing when the runtime refuses the selection", async () => {
+    const { deps, calls } = fileSetup(new Error("the hunk selection does not match this change"));
+    expect(await answerApproval(deps, "f1", "once", undefined, selection)).toMatchObject({
+      ok: false,
+    });
+    expect(calls.map(([name]) => name)).toEqual(["review"]);
+  });
+
+  it("will not carry a selection into a lasting grant", async () => {
+    const { deps, calls } = fileSetup({ digest: "d", review: "r" });
+    expect(await answerApproval(deps, "f1", "always", undefined, selection)).toMatchObject({
+      ok: false,
+    });
+    expect(calls).toEqual([]);
+  });
+});

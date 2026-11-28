@@ -273,10 +273,10 @@ export async function connectRuntime(
           return failure(error);
         }
       },
-      approve: (approvalId, choice, pattern) =>
+      approve: (approvalId, choice, pattern, review) =>
         consent.owns(approvalId)
           ? consent.answer(approvalId, choice)
-          : answerApproval({ peer, read, resync }, approvalId, choice, pattern),
+          : answerApproval({ peer, read, resync }, approvalId, choice, pattern, review),
       ...agentControls(call, request),
       async context(): Promise<ContextView | undefined> {
         const profileId = session.snapshot?.profile.id;

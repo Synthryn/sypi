@@ -1,79 +1,69 @@
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import type { Redactor } from "../redaction/redactor.ts";
+import { patchOf, splitHunks, type HunkSet } from "./approval-hunks.ts";
 
-/** What a file write would change, as one unified-diff hunk, shown with an approval request. */
+/** What a file write would change, as unified-diff hunks, shown with an approval request. */
 export interface ApprovalPreview {
-  /** `---`/`+++`/`@@` header lines, then the hunk; secrets masked, cut at the bounds below. */
+  /** `---`/`+++` header lines, then one `@@` block per hunk; secrets masked, cut at the bounds below. */
   readonly patch: string;
   /** The lines the change adds and removes, counted before any cut. */
   readonly added: number;
   readonly removed: number;
-  /** The hunk was cut at the line or size bound; the counts still describe the whole change. */
+  /** The patch was cut at the line or size bound; the counts still describe the whole change. */
   readonly truncated: boolean;
+  /** Hunks (zero-based) whose drawn lines hide a secret; they can be kept or dropped but not rewritten. */
+  readonly masked?: readonly number[];
 }
 
-/** Unchanged lines supplied around the change. */
-const CONTEXT = 3;
 /** Largest file read to work out a change, and the most hunk lines and characters kept. */
 export const PREVIEW_MAX_FILE_BYTES = 1024 * 1024;
 export const PREVIEW_MAX_LINES = 2000;
 export const PREVIEW_MAX_CHARS = 200_000;
 
-const linesOf = (text: string): string[] => {
-  const lines = text.split("\n");
-  if (lines.at(-1) === "") lines.pop();
-  return lines;
-};
-
-/** One hunk from `before` to `after` with the equal ends trimmed; `undefined` when they are equal. */
+/** The hunks from `before` to `after` as one patch; `undefined` when they are equal. */
 export function changePreview(
   path: string,
   before: string,
   after: string,
 ): ApprovalPreview | undefined {
-  const old = linesOf(before);
-  const next = linesOf(after);
-  let head = 0;
-  while (head < old.length && head < next.length && old[head] === next[head]) head++;
-  let oldEnd = old.length;
-  let newEnd = next.length;
-  while (oldEnd > head && newEnd > head && old[oldEnd - 1] === next[newEnd - 1]) {
-    oldEnd--;
-    newEnd--;
-  }
-  if (oldEnd === head && newEnd === head) return undefined;
-  const start = Math.max(0, head - CONTEXT);
-  const tail = Math.min(CONTEXT, old.length - oldEnd);
-  const body = [
-    ...old.slice(start, head).map((line) => ` ${line}`),
-    ...old.slice(head, oldEnd).map((line) => `-${line}`),
-    ...next.slice(head, newEnd).map((line) => `+${line}`),
-    ...old.slice(oldEnd, oldEnd + tail).map((line) => ` ${line}`),
-  ];
+  const set = splitHunks(before, after);
+  if (set === undefined) return undefined;
+  const [file, plus, ...body] = patchOf(path, set).split("\n");
   const kept: string[] = [];
   let chars = 0;
+  let rows = 0;
+  let cut = false;
   for (const line of body) {
-    if (kept.length >= PREVIEW_MAX_LINES || chars + line.length > PREVIEW_MAX_CHARS) break;
+    // A hunk header is free; the bounds count the lines a person reads.
+    const header = line.startsWith("@@ ");
+    if (!header && (rows >= PREVIEW_MAX_LINES || chars + line.length > PREVIEW_MAX_CHARS)) {
+      cut = true;
+      break;
+    }
     kept.push(line);
-    chars += line.length + 1;
+    if (!header) {
+      rows++;
+      chars += line.length + 1;
+    }
   }
-  const oldCount = oldEnd - start + tail;
-  const newCount = newEnd - start + tail;
+  const kinds = set.hunks.flatMap((hunk) => hunk.lines.map((row) => row.kind));
   return {
-    patch: [
-      `--- ${path}`,
-      `+++ ${path}`,
-      `@@ -${start + 1},${oldCount} +${start + 1},${newCount} @@`,
-      ...kept,
-    ].join("\n"),
-    added: newEnd - head,
-    removed: oldEnd - head,
-    truncated: kept.length < body.length,
+    patch: [file, plus, ...kept].join("\n"),
+    added: kinds.filter((kind) => kind === "+").length,
+    removed: kinds.filter((kind) => kind === "-").length,
+    truncated: cut,
   };
 }
 
 const memo = new WeakMap<object, ApprovalPreview | null>();
+
+interface PreviewTarget {
+  readonly path: string;
+  readonly resourcePath: string;
+  readonly expectedRevision?: string | null;
+  readonly replacement: string;
+}
 
 /**
  * The change an approved write would make: the file as it is now against the replacement, worked
@@ -84,12 +74,7 @@ const memo = new WeakMap<object, ApprovalPreview | null>();
 export function approvalPreview(
   key: object,
   operation: string | undefined,
-  target: {
-    readonly path: string;
-    readonly resourcePath: string;
-    readonly expectedRevision?: string | null;
-    readonly replacement: string;
-  },
+  target: PreviewTarget,
   redactor: Redactor,
 ): ApprovalPreview | undefined {
   const known = memo.get(key);
@@ -100,16 +85,8 @@ export function approvalPreview(
   return made;
 }
 
-function compute(
-  target: {
-    readonly path: string;
-    readonly resourcePath: string;
-    readonly expectedRevision?: string | null;
-    readonly replacement: string;
-  },
-  redactor: Redactor,
-): ApprovalPreview | undefined {
-  let before = "";
+/** The file's text as the request saw it; `undefined` when it cannot be read, is too large or has moved on. */
+function readBefore(target: PreviewTarget): string | undefined {
   try {
     if (statSync(target.resourcePath).size > PREVIEW_MAX_FILE_BYTES) return undefined;
     const bytes = readFileSync(target.resourcePath);
@@ -118,12 +95,45 @@ function compute(
     const revision = target.expectedRevision;
     if (typeof revision === "string" && revision.startsWith("sha256:") && revision !== digest)
       return undefined;
-    before = bytes.toString("utf8");
+    return bytes.toString("utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return undefined;
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? "" : undefined;
   }
+}
+
+/**
+ * The hunks a person may review one by one: present only for a change the preview shows whole,
+ * with more than one hunk. Hunk `n` here is hunk `n` of the preview's patch.
+ */
+export function reviewableHunks(target: PreviewTarget): HunkSet | undefined {
+  const before = readBefore(target);
+  if (before === undefined) return undefined;
+  const set = splitHunks(before, target.replacement);
+  if (set === undefined || set.hunks.length < 2) return undefined;
   const preview = changePreview(target.path, before, target.replacement);
-  return preview === undefined
-    ? undefined
-    : { ...preview, patch: redactor.patch("display", target.path, preview.patch) };
+  return preview === undefined || preview.truncated ? undefined : set;
+}
+
+/** Hunks whose lines differ between the raw patch and its masked copy. */
+function maskedHunks(raw: string, shown: string): number[] {
+  const rawRows = raw.split("\n");
+  const shownRows = shown.split("\n");
+  const out: number[] = [];
+  let hunk = -1;
+  rawRows.forEach((row, index) => {
+    if (row.startsWith("@@ ")) hunk++;
+    if (hunk >= 0 && shownRows[index] !== row && out.at(-1) !== hunk) out.push(hunk);
+  });
+  // Rows moved or merged by the masking: no hunk can be shown faithfully.
+  return rawRows.length === shownRows.length ? out : Array.from({ length: hunk + 1 }, (_, i) => i);
+}
+
+function compute(target: PreviewTarget, redactor: Redactor): ApprovalPreview | undefined {
+  const before = readBefore(target);
+  if (before === undefined) return undefined;
+  const preview = changePreview(target.path, before, target.replacement);
+  if (preview === undefined) return undefined;
+  const patch = redactor.patch("display", target.path, preview.patch);
+  const masked = maskedHunks(preview.patch, patch);
+  return { ...preview, patch, ...(masked.length === 0 ? {} : { masked }) };
 }

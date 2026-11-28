@@ -48,6 +48,18 @@ Approvals (while a request waits above the composer):
 | Ctrl+G | Always allow           |
 | Ctrl+X | Deny                   |
 
+An edit with several separate changes opens a change-by-change review (`approvals.reviewEnabled`)
+that takes the keys while it is open; every key is a setting (`approvals.reviewKey*`):
+
+| Key            | Does                                                             |
+| -------------- | ---------------------------------------------------------------- |
+| J, K, Down, Up | Move between changes                                             |
+| Space          | Keep or drop the change under the cursor                         |
+| A, R           | Keep all, drop all                                               |
+| E              | Rewrite the new text of a kept change (Esc stops, Ctrl+U undoes) |
+| Enter          | Apply the kept changes (Alt+O does the same)                     |
+| Esc            | Back to the whole diff and the usual answers                     |
+
 The composer also recalls sent prompts with Up and Down (`composer.historySize`).
 The settings page, the session library and other overlays list their own keys in a hint line; the
 ones that are settings (`settingsUi.key*`, `library.key*`) can be changed like any setting.

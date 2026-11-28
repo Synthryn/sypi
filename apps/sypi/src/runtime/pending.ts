@@ -44,7 +44,8 @@ export function pendingSession(workspace: string, ready: Promise<RuntimeSession>
         later((real) => real.control.send(text, attachments, images)),
       shell: (command, addToContext) => later((real) => real.control.shell(command, addToContext)),
       stop: () => later((real) => real.control.stop()),
-      approve: (id, choice, pattern) => later((real) => real.control.approve(id, choice, pattern)),
+      approve: (id, choice, pattern, review) =>
+        later((real) => real.control.approve(id, choice, pattern, review)),
     },
     subscription: createSubscriptionSource(),
     subagents: createSubagentSource(),

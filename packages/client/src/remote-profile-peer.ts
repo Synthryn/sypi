@@ -885,10 +885,22 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     decision: GrantDecision,
     choice?: DisplayedGrantChoice,
   ): Promise<void>;
+  /**
+   * Keeps some hunks of the waiting edit (and the text a person typed for some); the digest it
+   * returns must travel with the allow-once decision, which then writes exactly that selection.
+   */
+  reviewApproval(
+    approval: PrivateRuntimeApproval,
+    selection: {
+      readonly accepted: readonly number[];
+      readonly edits: readonly { readonly hunk: number; readonly text: string }[];
+    },
+  ): Promise<{ readonly digest: string; readonly review: string }>;
   decideApproval(
     approval: PrivateRuntimeApproval,
     decision: GrantDecision,
     choice?: DisplayedGrantChoice,
+    selectionDigest?: string,
   ): Promise<void>;
   decideCommandApproval(
     target: PrivateRuntimeCommandApprovalTarget,
@@ -4499,7 +4511,17 @@ export function createRemoteProfilePeer(
         choice,
       );
     },
-    async decideApproval(approval, decision, choice): Promise<void> {
+    async reviewApproval(approval, selection) {
+      const reply = await call("client.approval.review", { approval, selection });
+      if (
+        !record(reply) ||
+        typeof reply["digest"] !== "string" ||
+        typeof reply["review"] !== "string"
+      )
+        throw new Error("invalid approval review");
+      return { digest: reply["digest"], review: reply["review"] };
+    },
+    async decideApproval(approval, decision, choice, selectionDigest): Promise<void> {
       if (
         typeof decision !== "string" ||
         !["deny", "allow-once", "always-workspace", "always-all"].includes(decision)
@@ -4529,6 +4551,7 @@ export function createRemoteProfilePeer(
           revision: choice.displayed.revision,
           expectedEpoch: choice.displayed.epoch,
           highRiskConfirmed: choice.highRiskConfirmed,
+          ...(selectionDigest === undefined ? {} : { selectionDigest }),
         }),
         decision,
         choice,

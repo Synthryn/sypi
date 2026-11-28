@@ -12,6 +12,7 @@ import type { RuntimeStatus } from "../state/app-state.ts";
 import {
   failure,
   type ApprovalChoice,
+  type ApprovalReview,
   type ControlResult,
   type RuntimeControl,
 } from "./control.ts";
@@ -200,6 +201,7 @@ export async function answerApproval(
   approvalId: string,
   choice: ApprovalChoice,
   pattern?: string,
+  review?: ApprovalReview,
 ): Promise<ControlResult> {
   try {
     // Always against a fresh read: only the approval that is pending right now can be answered.
@@ -253,7 +255,13 @@ export async function answerApproval(
     if (choice === "session") {
       return { ok: false, reason: "a session grant is only available for commands" };
     }
-    if (choice !== "always") {
+    if (review !== undefined) {
+      if (choice !== "once")
+        return { ok: false, reason: "a reviewed selection can only be allowed once" };
+      // The runtime keeps the selection and writes it only for the decision that names its digest.
+      const kept = await peer.reviewApproval(target, review);
+      await peer.decideApproval(target, "allow-once", undefined, kept.digest);
+    } else if (choice !== "always") {
       await peer.decideApproval(target, choice === "once" ? "allow-once" : "deny");
     } else {
       const displayed = await peer.getApprovalOffers(target);

@@ -106,6 +106,21 @@ reviewers and project configuration cannot choose a principal or mint an offer.
   or selector. Deny/once may send only the exact operation and decision; they
   never grant reusable authority. The client peer fetches and validates the offer
   for those choices too.
+- A file edit or replacing write whose change has several separate hunks can be answered
+  change by change. The approval's `preview.patch` carries one `@@` block per hunk, in
+  order; `preview.masked` lists hunks that hide a secret. `client.approval.review
+{approval, selection}` (`selection = {accepted: [hunk], edits: [{hunk, text}]}`, hunks
+  zero-based, edits only on accepted hunks) returns `{digest, review}`: the runtime
+  recomputes the hunks from the file at the approved revision, rejects a selection that does
+  not fit (stray or repeated hunks, nothing kept, a rewrite of a masked hunk), keeps the
+  resulting text in memory and names it by a digest over the replacement digest and the
+  selection. Only an `allow-once` decision that carries that digest as `selectionDigest`
+  applies it; any other digest, or the digest on another decision, is refused, and a decision
+  with no digest drops the kept selection and applies the whole replacement as shown. The
+  kept text is checked like the model's own and written under the same revision check; the
+  model's tool result gains `review`, which says which hunks were applied, rejected and
+  rewritten. `RemoteProfilePeer.reviewApproval` and `decideApproval(..., selectionDigest)` carry
+  this; the client settings are `approvals.review*`.
 - Command offers default to exact argv/cwd/environment binding. For normalized
   relative path arguments, separately displayed per-position sibling-path patterns
   retain fixed arity and all other literals. Shell/eval payloads stay opaque.

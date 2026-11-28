@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import { defaultCatalog } from "../../actions/defaults.ts";
 import type { ApprovalChoice } from "../../runtime/control.ts";
@@ -16,6 +16,8 @@ import {
 import { maskForDisplay, maskPatchForDisplay } from "../../redaction.ts";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { Button, Chip, type ButtonKind } from "../ui.tsx";
+import { planReview } from "./review.ts";
+import { ReviewButtons, ReviewKeys, ReviewList } from "./review-view.tsx";
 
 /** The panel above the composer: the oldest waiting approval, what it asks for, and the answers. */
 export function ApprovalDock({
@@ -33,8 +35,24 @@ export function ApprovalDock({
   const [expandedId, setExpandedId] = useState<string | undefined>(undefined);
   // The approval whose diff is shown in full.
   const [diffOpenId, setDiffOpenId] = useState<string | undefined>(undefined);
+  // The approval whose change-by-change review the person left for the whole diff.
+  const [wholeId, setWholeId] = useState<string | undefined>(undefined);
   const settings = config.approvals;
+  const plan = useMemo(() => planReview(current?.detail, config), [current?.detail, config]);
+  const reviewing = plan !== undefined && current !== undefined && wholeId !== current.id;
+  const { review } = approvals;
+  useEffect(() => {
+    if (reviewing && current !== undefined && plan !== undefined)
+      review.open(
+        current.id,
+        plan.hunks.map((hunk) => hunk.newText),
+        settings.reviewDefault === "all",
+      );
+    else review.close();
+  }, [reviewing, current?.id, plan, review, settings.reviewDefault]);
   if (!settings.enabled || current === undefined) return null;
+  // Leaving the review shows the whole diff and the usual answers for this approval.
+  const leave = (): void => setWholeId(current.id);
 
   const { gap } = theme.spacing[config.density];
   const chords = new Map(defaultCatalog(config).actions.map((action) => [action.id, action.keys]));
@@ -82,7 +100,9 @@ export function ApprovalDock({
     always: "secondary",
     deny: "danger",
   };
-  const patterns = (detail?.patterns ?? []).filter((pattern) => pattern.mode !== "exact");
+  const patterns = reviewing
+    ? []
+    : (detail?.patterns ?? []).filter((pattern) => pattern.mode !== "exact");
   // The box wraps long lines; its rows are estimated from the width the window gives it.
   const wrapWidth = Math.max(10, columns - 8);
   const rowsNeeded = shown.reduce(
@@ -137,21 +157,27 @@ export function ApprovalDock({
               ))}
             </div>
           )}
-          {change !== undefined && (
-            <div className="flex flex-col shrink-0">
-              <div className="flex flex-col bg-canvas">
-                <DiffBody diff={diffShown.slice(2).join("\n")} bare />
+          {reviewing && plan !== undefined ? (
+            <ReviewList hunks={plan.hunks} masked={plan.masked} approvals={approvals} />
+          ) : (
+            change !== undefined && (
+              <div className="flex flex-col shrink-0">
+                <div className="flex flex-col bg-canvas">
+                  <DiffBody diff={diffShown.slice(2).join("\n")} bare />
+                </div>
+                {change.truncated && <span className="text-subtle">{settings.diffCut}</span>}
+                {diffCut && (
+                  <button
+                    className={`self-start text-accent ${theme.typography.chrome}`}
+                    onClick={() =>
+                      setDiffOpenId(diffOpenId === current.id ? undefined : current.id)
+                    }
+                  >
+                    {diffOpenId === current.id ? settings.collapse : settings.expand}
+                  </button>
+                )}
               </div>
-              {change.truncated && <span className="text-subtle">{settings.diffCut}</span>}
-              {diffCut && (
-                <button
-                  className={`self-start text-accent ${theme.typography.chrome}`}
-                  onClick={() => setDiffOpenId(diffOpenId === current.id ? undefined : current.id)}
-                >
-                  {diffOpenId === current.id ? settings.collapse : settings.expand}
-                </button>
-              )}
-            </div>
+            )
           )}
           {cut && (
             <button
@@ -169,24 +195,46 @@ export function ApprovalDock({
             <span className="text-danger">{`${settings.failed}: ${failure}`}</span>
           )}
         </div>
-        <div
-          className={`flex flex-row flex-wrap items-center shrink-0 ${change === undefined ? "pt-1" : ""} ${gap}`}
-        >
-          {choices.map(([choice]) => {
-            const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
-            return (
-              <Button
-                key={choice}
-                kind={kinds[choice]}
-                onClick={() => void approvals.decide(current.id, choice)}
-              >
-                {settings.showKeys && chord !== undefined
-                  ? `${label[choice]} (${chord})`
-                  : label[choice]}
+        {reviewing && plan !== undefined ? (
+          <>
+            <ReviewKeys
+              approvalId={current.id}
+              masked={plan.masked}
+              approvals={approvals}
+              onLeave={leave}
+            />
+            <ReviewButtons
+              approvalId={current.id}
+              total={plan.hunks.length}
+              approvals={approvals}
+              onLeave={leave}
+            />
+          </>
+        ) : (
+          <div
+            className={`flex flex-row flex-wrap items-center shrink-0 ${change === undefined ? "pt-1" : ""} ${gap}`}
+          >
+            {choices.map(([choice]) => {
+              const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
+              return (
+                <Button
+                  key={choice}
+                  kind={kinds[choice]}
+                  onClick={() => void approvals.decide(current.id, choice)}
+                >
+                  {settings.showKeys && chord !== undefined
+                    ? `${label[choice]} (${chord})`
+                    : label[choice]}
+                </Button>
+              );
+            })}
+            {plan !== undefined && (
+              <Button kind="ghost" onClick={() => setWholeId(undefined)}>
+                {settings.reviewByChange}
               </Button>
-            );
-          })}
-        </div>
+            )}
+          </div>
+        )}
         {patterns.map((pattern) => (
           <div key={pattern.id} className={`flex flex-row items-start shrink-0 pt-1 ${gap}`}>
             <Button onClick={() => void approvals.decide(current.id, "always", pattern.id)}>

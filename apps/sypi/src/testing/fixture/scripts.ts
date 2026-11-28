@@ -1,5 +1,6 @@
 import { samplePng } from "./png.ts";
 import type { FixtureEntry, FixtureScript, FixtureTurn } from "./runtime.ts";
+import { hunks } from "./hunks.ts";
 import { plugins } from "./plugins.ts";
 import { web } from "./web.ts";
 
@@ -341,6 +342,7 @@ export const FIXTURE_SCRIPTS = {
   jobs,
   web,
   plugins,
+  hunks,
 } as const satisfies Record<string, FixtureScript>;
 
 export type FixtureScriptName = keyof typeof FIXTURE_SCRIPTS;

@@ -2,7 +2,12 @@ import type { ReactElement } from "react";
 import { ThemeProvider } from "sytui";
 import { render } from "sytui/testing";
 import { createActionRegistry } from "../../actions/registry.ts";
-import type { ApprovalChoice, ControlResult, RuntimeControl } from "../../runtime/control.ts";
+import type {
+  ApprovalChoice,
+  ApprovalReview,
+  ControlResult,
+  RuntimeControl,
+} from "../../runtime/control.ts";
 import { createSlotRegistry } from "../../slots/registry.ts";
 import { Slot, SlotsProvider } from "../../slots/slot.tsx";
 import { createAppStore } from "../../state/app-state.ts";
@@ -33,8 +38,16 @@ class FakeControl implements RuntimeControl {
     return Promise.resolve({ ok: true });
   }
   readonly patterns: (string | undefined)[] = [];
-  approve(approvalId: string, choice: ApprovalChoice, pattern?: string): Promise<ControlResult> {
+  /** The change-by-change selection each answer carried, in answer order; `undefined` for none. */
+  readonly reviews: (ApprovalReview | undefined)[] = [];
+  approve(
+    approvalId: string,
+    choice: ApprovalChoice,
+    pattern?: string,
+    review?: ApprovalReview,
+  ): Promise<ControlResult> {
     this.answers.push([approvalId, choice]);
+    this.reviews.push(review);
     if (pattern !== undefined) this.patterns.push(pattern);
     return Promise.resolve(this.result);
   }
@@ -55,7 +68,7 @@ export const COMMAND: ApprovalDetail = {
 
 const catalog = buildCatalog(BUILTIN_THEMES);
 
-export async function mount(settings: Record<string, Record<string, unknown>> = {}) {
+export async function mount(settings: Record<string, Record<string, unknown>> = {}, rows = 16) {
   const config = createStore(testConfig(settings));
   const client = createClientStore({ schedule: () => () => undefined });
   const control = new FakeControl();
@@ -88,7 +101,7 @@ export async function mount(settings: Record<string, Record<string, unknown>> = 
   }
   const view = await render(<Harness />, {
     columns: 80,
-    rows: 16,
+    rows,
     tailwind: { theme: tailwindThemeCss(theme) },
   });
   let seq = 0;

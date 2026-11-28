@@ -54,6 +54,8 @@ export interface ApprovalDiff {
   readonly removed: number;
   /** The runtime cut the patch at its bound; the counts still describe the whole change. */
   readonly truncated: boolean;
+  /** Changes (zero-based) that hide a secret: they can be kept or dropped but not rewritten. */
+  readonly masked?: readonly number[];
 }
 
 /** What the runtime says it is being asked to allow; absent until the runtime reports it. */

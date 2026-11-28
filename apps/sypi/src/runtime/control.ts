@@ -18,6 +18,16 @@ export type SessionSwitch =
 /** `session`: this exact command again, without asking, until the session ends; commands only. */
 export type ApprovalChoice = "once" | "session" | "always" | "deny";
 
+/**
+ * The changes (hunks, zero-based, in the order the diff draws them) of a file edit the person kept,
+ * and the new text they typed for some. With `once`, the runtime writes exactly this selection and
+ * tells the model; it refuses a selection that does not fit the edit.
+ */
+export interface ApprovalReview {
+  readonly accepted: readonly number[];
+  readonly edits: readonly { readonly hunk: number; readonly text: string }[];
+}
+
 /** A workspace file a prompt mentions: its path and, when only part is meant, 1-based inclusive lines. */
 export interface FileRef {
   readonly path: string;
@@ -62,7 +72,12 @@ export interface RuntimeControl {
    * With `always`, `pattern` names one of the offered patterns (`ApprovalDetail.patterns`); without
    * it the exact request is granted.
    */
-  approve(approvalId: string, choice: ApprovalChoice, pattern?: string): Promise<ControlResult>;
+  approve(
+    approvalId: string,
+    choice: ApprovalChoice,
+    pattern?: string,
+    review?: ApprovalReview,
+  ): Promise<ControlResult>;
   /**
    * Answer the question `askId` the model asked, with the options ticked and any words, or `null` to
    * skip it. Refuses, answering nothing, when the question is no longer waiting.

@@ -1,4 +1,9 @@
 import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  APPROVAL_REVIEW_SETTINGS,
+  approvalReviewConfig,
+  type ApprovalReviewConfig,
+} from "./approval-review.ts";
 
 const text = (key: string, value: string, description: string, label: string, empty = true) =>
   textSetting({
@@ -202,9 +207,10 @@ export const APPROVALS_SETTINGS = [
   approvalsWaiting,
   approvalsDiffCut,
   approvalsCreatesFolder,
+  ...APPROVAL_REVIEW_SETTINGS,
 ] as const;
 
-export interface ApprovalsConfig {
+export interface ApprovalsConfig extends ApprovalReviewConfig {
   readonly enabled: boolean;
   readonly unattendedMinutes: number;
   readonly showArguments: boolean;
@@ -236,6 +242,7 @@ export interface ApprovalsConfig {
 
 export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T): ApprovalsConfig {
   return {
+    ...approvalReviewConfig(get),
     enabled: get(approvalsEnabled),
     unattendedMinutes: get(approvalsUnattendedMinutes),
     showArguments: get(approvalsShowArguments),

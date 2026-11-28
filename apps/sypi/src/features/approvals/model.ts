@@ -3,6 +3,7 @@ import type { ActionHandler } from "../../actions/defaults.ts";
 import type { ApprovalChoice, RuntimeControl } from "../../runtime/control.ts";
 import type { ApprovalEntity } from "../../state/entities.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
+import { createReview, type Review } from "./review.ts";
 import { createStore, type Store } from "../../state/store.ts";
 
 export const APPROVAL_ACTIONS = {
@@ -53,6 +54,8 @@ export interface ApprovalUi {
 
 export interface Approvals {
   readonly ui: Store<ApprovalUi>;
+  /** The change-by-change review of the waiting edit; an allow-once then carries only the changes kept. */
+  readonly review: Review;
   /** Answer `approvalId`; refused when it is no longer pending, so a stale click cannot hit another approval. */
   decide(approvalId: string, choice: ApprovalChoice, pattern?: string): ReturnType<ActionHandler>;
   /** One action per answer: each answers the approval the dock shows now. */
@@ -69,6 +72,7 @@ export function createApprovals(deps: {
 }): Approvals {
   const { client, control } = deps;
   const ui = createStore<ApprovalUi>({ sending: undefined, failure: undefined });
+  const review = createReview();
 
   async function decide(approvalId: string, choice: ApprovalChoice, pattern?: string) {
     const approval = client.get().entities.approvals[approvalId];
@@ -77,8 +81,21 @@ export function createApprovals(deps: {
     }
     if (ui.get().sending !== undefined)
       return { ok: false, reason: "an answer is being sent" } as const;
+    const selection = choice === "deny" ? undefined : review.selection(approvalId);
+    const refusal =
+      selection === undefined
+        ? undefined
+        : choice !== "once"
+          ? "finish the change-by-change review, or review as a whole, to allow this for longer"
+          : selection.accepted.length === 0
+            ? "keep at least one change, or deny"
+            : undefined;
+    if (refusal !== undefined) {
+      ui.set({ sending: undefined, failure: { approvalId, reason: refusal } });
+      return { ok: false, reason: refusal } as const;
+    }
     ui.set({ sending: approvalId, failure: undefined });
-    const result = await control.approve(approvalId, choice, pattern);
+    const result = await control.approve(approvalId, choice, pattern, selection);
     ui.set({
       sending: undefined,
       failure: result.ok ? undefined : { approvalId, reason: result.reason },
@@ -108,6 +125,7 @@ export function createApprovals(deps: {
 
   return {
     ui,
+    review,
     decide,
     scrollBox,
     scrollBy,
