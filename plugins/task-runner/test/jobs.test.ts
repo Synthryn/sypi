@@ -74,10 +74,10 @@ describe("environment", () => {
   it("does not hand on the runtime's variables", async () => {
     process.env["SYPI_TASK_RUNNER_TEST_SECRET"] = "hunter2";
     try {
-      const { jobs, job } = run({}, ["env"]);
+      // Count instead of printing the environment: a long PATH would push lines out of the kept tail.
+      const { jobs, job } = run({}, ["sh", "-c", "env | grep -c '^PATH='; env | grep -c hunter2"]);
       await jobs.wait(job.id, 3000);
-      expect(textOf(job.stdout)).toContain("PATH=");
-      expect(textOf(job.stdout)).not.toContain("hunter2");
+      expect(textOf(job.stdout)).toBe("1\n0\n");
     } finally {
       delete process.env["SYPI_TASK_RUNNER_TEST_SECRET"];
     }
