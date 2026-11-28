@@ -134,6 +134,8 @@ export async function hooksApp(options: Options) {
     stateDirectory,
     workspaceDirectory: repo.root,
     commandPolicy: { grants: [] },
+    // Reads are what the post-tool hook tests drive; edits and writes stay ungranted.
+    grants: [{ id: "hooks-read", directory: ".", operations: ["read"] }],
     provider,
   });
   connection = await connectPrivateLocalService({
@@ -164,6 +166,14 @@ export async function hooksApp(options: Options) {
   // Commands the scripted model runs are approved once, as the user would.
   const detachCommands = active.onFrame((frame) => {
     const notice = parseRpcEnvelope(frame);
+    // A file read waits for the user too; the scripted user allows it once.
+    if (notice.kind === "notification" && notice.method === "runtime.approval.pending") {
+      void profilePeer.decideApproval(
+        notice.params as unknown as Parameters<typeof profilePeer.decideApproval>[0],
+        "allow-once",
+      );
+      return;
+    }
     if (notice.kind !== "notification" || notice.method !== "runtime.command.approval.pending")
       return;
     const request = privateRuntimeCommandApproval(notice.params);
@@ -219,6 +229,17 @@ export async function hooksApp(options: Options) {
     });
     return terminal;
   }
+  /** The transcript rows a client would draw now. */
+  async function transcript() {
+    const opened = await rpc("client.runtime.open");
+    return opened["transcript"] as readonly {
+      kind: string;
+      status: string;
+      title: string;
+      content: string;
+      tool?: string;
+    }[];
+  }
   const snapshot = async () => JSON.stringify((await peer.contributionSnapshot(PANEL)).snapshot);
   /** Runs `/hooks <text>` and resolves with the panel as it stands afterwards. */
   async function command(text: string) {
@@ -250,6 +271,7 @@ export async function hooksApp(options: Options) {
     submit,
     command,
     snapshot,
+    transcript,
     async close() {
       calls.mockRestore();
       detachApproval?.();

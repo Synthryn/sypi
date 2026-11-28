@@ -146,3 +146,37 @@ it("portable history is bounded, session-scoped and rejects executable or foreig
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it("a continuation marker keeps its title through save and load, and unknown titles are dropped", () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-marker-"));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  try {
+    const store = openSessionViewStore({ stateDirectory, workspaceDirectory });
+    const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+    const base = { profileId: "profile", submissionId: "turn", replaced: 0 };
+    store.saveMarker(identity, { ...base, id: "compaction-1", summary: "summary", replaced: 4 });
+    store.saveMarker(identity, {
+      ...base,
+      id: "continued-1",
+      summary: "continued by Hooks: tests failed",
+      title: "continuation",
+    });
+    expect(store.loadMarkers(identity)).toEqual([
+      { ...base, id: "compaction-1", summary: "summary", replaced: 4 },
+      {
+        ...base,
+        id: "continued-1",
+        summary: "continued by Hooks: tests failed",
+        title: "continuation",
+      },
+    ]);
+    expect(() =>
+      store.saveMarker(identity, { ...base, id: "x", summary: "s", title: "other" as never }),
+    ).toThrow(TypeError);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

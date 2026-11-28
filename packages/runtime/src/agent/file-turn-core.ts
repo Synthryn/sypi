@@ -976,6 +976,7 @@ async function runFileToolBatch(
         }
       } catch (error) {
         if (!(error instanceof RequestTransformRefusal)) throw error;
+        if (error.by) activity?.refuse(call.callId, error.by.packageId, error.by.message);
         // Nothing started, so the no-effect refusal keeps provider history paired.
         toolResults.push(
           Object.freeze({

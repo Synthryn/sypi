@@ -1,88 +1,13 @@
 import { expect, it } from "vitest";
 import { executeFileToolBatch } from "../agent/file-turn-core.ts";
-import type { ClientSubmitResult } from "../sessions/client-submit.ts";
-import type { PluginCommandDispatcher } from "./dispatch.ts";
 import {
-  bindRequestTransforms,
   RequestTransformRefusal,
   takeRequestRefusal,
   transformRequestInstructions,
   transformRequestMessages,
 } from "./request-transforms.ts";
 import { MAX_HOOK_ARGUMENT_CHARS } from "../../../protocol/src/plugin-hooks-contract.ts";
-
-type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
-type Handler = (input: Record<string, unknown>) => unknown;
-
-function fixture(
-  hooks: readonly { id: string; phase: string; handle: Handler; displayName?: string }[],
-  role?: object,
-) {
-  const reads: unknown[] = [];
-  const invoked: string[] = [];
-  const admitted = {
-    execution: { runId: "run", profileId: "profile", configRevision: "config", generation: "g" },
-    admission: {
-      scope: {
-        identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
-        clientId: "client",
-        submissionId: "submission",
-      },
-      profile: { profile: { profileId: "profile" } },
-      receipt: role
-        ? { queue: { enqueue: { references: {}, child: { snapshot: { role } } } } }
-        : {},
-    },
-    customization: {
-      bindings: hooks.map(({ id }) => ({
-        registrationId: id,
-        revision: `${id}-r`,
-        key: { origin: "origin", packageId: id },
-      })),
-    },
-    tools: {
-      read: async (input: unknown) => {
-        reads.push(input);
-        return { status: "completed", operation: "read", text: "ok", revision: "sha256:x" };
-      },
-    },
-  } as unknown as Admitted;
-  const dispatcher = {
-    generations: {
-      current: () => ({
-        graph: {
-          packages: hooks.map(({ id, displayName }) => ({
-            review: {
-              manifest: {
-                identity: { origin: "origin", id },
-                ...(displayName === undefined ? {} : { displayName }),
-              },
-            },
-          })),
-        },
-      }),
-    },
-    customizationDescriptor: (_run: string, reference: { registrationId: string }) => {
-      const hook = hooks.find(({ id }) => id === reference.registrationId);
-      return hook && { kind: "transforming-hook", phase: hook.phase };
-    },
-    invokeCustomization: async (
-      reference: { registrationId: string },
-      input: Record<string, unknown>,
-      _owner: unknown,
-      _run: string,
-      phase: string,
-    ) => {
-      expect(phase).toBe("transform");
-      invoked.push(reference.registrationId);
-      const hook = hooks.find(({ id }) => id === reference.registrationId);
-      if (!hook) throw new Error("unknown hook");
-      return { status: "completed", output: hook.handle(input) };
-    },
-  } as unknown as PluginCommandDispatcher;
-  bindRequestTransforms(admitted, dispatcher);
-  return { admitted, reads, invoked };
-}
+import { fixture } from "./request-transforms.fixture.ts";
 
 const append = (suffix: string) => (input: Record<string, unknown>) => ({
   status: "replaced",

@@ -521,3 +521,13 @@ it("rich tables require a portable tree and reject malformed or oversized data",
   ])
     expect(isContributionDescriptor({ ...descriptor, rich }, mode)).toBe(false);
 });
+
+it("only a message.committed observer may ask for the committed text, and only with true", () => {
+  const observer = { kind: "observer", contributionId: "o", phase: "message.committed", handler };
+  expect(isContributionDescriptor(observer, mode)).toBe(true);
+  expect(isContributionDescriptor({ ...observer, includeText: true }, mode)).toBe(true);
+  expect(isContributionDescriptor({ ...observer, includeText: false }, mode)).toBe(false);
+  expect(
+    isContributionDescriptor({ ...observer, phase: "run.settled", includeText: true }, mode),
+  ).toBe(false);
+});

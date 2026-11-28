@@ -362,12 +362,14 @@ import type {
   PluginConsentTarget,
 } from "../plugins/dispatch.ts";
 import type { PluginEventPublisher, CommittedPluginEvent } from "../plugins/hooks.ts";
+import { committedMessage } from "../plugins/committed-text.ts";
 import type { GenerationLease } from "../plugins/generations.ts";
 import type { EffectCapability, EffectBackendContext } from "../plugins/effects.ts";
 import type {
   PluginObserverPhase,
   PluginObserverInput,
   PluginModelUsage,
+  PluginCommittedMessage,
 } from "../../../protocol/src/plugin-hooks-contract.ts";
 import type {
   ContributionReference,
@@ -1714,7 +1716,7 @@ function transcript(
   ].slice(-MAX_HISTORY_ENTRIES);
 }
 
-/** Compaction markers read just before the message of the request that compacted; unplaced ones end the list. */
+/** Markers read just before the message of the request that compacted (or the reply a continuation led to); unplaced ones end the list. */
 function withCompactionMarkers(
   conversation: PrivateRuntimeSnapshot["transcript"],
   markers: readonly SavedMarker[],
@@ -1725,11 +1727,13 @@ function withCompactionMarkers(
       id: marker.id,
       kind: "system",
       status: "completed",
-      title: "compaction",
+      title: marker.title ?? "compaction",
       content: marker.summary.slice(0, MAX_HISTORY_TEXT),
       replaced: marker.replaced,
     };
-    const at = [`user-${marker.submissionId}`, `assistant-${marker.submissionId}`]
+    // A continuation reads before the reply that closes the turn; a compaction before its prompt.
+    const places = [`user-${marker.submissionId}`, `assistant-${marker.submissionId}`];
+    const at = (marker.title === "continuation" ? places.toReversed() : places)
       .map((id) => result.findIndex((item) => item.id === id))
       .find((index) => index >= 0);
     result.splice(at ?? result.length, 0, entry);
@@ -2206,6 +2210,20 @@ export async function startPrivateRuntimeApplication(
     ...(options.toolHeartbeatMs === undefined ? {} : { heartbeatMs: options.toolHeartbeatMs }),
   });
   configureRunTools(journal, runTools);
+  runTools.onContinued = ({ scope, profileId, ordinal, source, reason }) => {
+    try {
+      views.saveMarker(scope.identity, {
+        id: `continued-${scope.submissionId}-${ordinal}`,
+        profileId,
+        submissionId: scope.submissionId,
+        replaced: 0,
+        summary: `continued by ${source}: ${reason}`,
+        title: "continuation",
+      });
+    } catch {
+      // The marker is a transcript convenience; failing to save it never changes the turn.
+    }
+  };
   runTools.asks.attached = () => controllingUsers.size > 0;
   const assistantText = new Map<string, string>();
   const userText = new Map<string, string>();
@@ -2304,6 +2322,16 @@ export async function startPrivateRuntimeApplication(
             }),
       });
     }
+    // A call a hook refused ran nothing, so it has no journal record: the card says who stopped it.
+    for (const refused of runToolsFor(journal)?.refusedCalls(scope.submissionId) ?? [])
+      results.push({
+        id: `tool-${scope.submissionId}-refused-${refused.callId}`,
+        kind: "tool",
+        status: "failed",
+        tool: "plugin",
+        title: `${refused.packageId} · Refused: ${refused.what}`,
+        content: refused.message,
+      });
     return results;
   }
   /** A submission's rows between its prompt and closing reply: round text and tool calls in the order they happened. */
@@ -3351,6 +3379,7 @@ export async function startPrivateRuntimeApplication(
     relatedId: string | null = null,
     revision = admitted.admission.sequence,
     usage?: PluginModelUsage,
+    message?: PluginCommittedMessage,
   ): void {
     if (!pluginLifecycleActive || !options.pluginRoute?.events.hasConsumers) return;
     const { scope } = admitted.admission;
@@ -3377,6 +3406,7 @@ export async function startPrivateRuntimeApplication(
           },
         },
         ...(usage ? { usage } : {}),
+        ...(message ? { message } : {}),
       },
     };
     options.pluginRoute.events.commit(value);
@@ -3463,6 +3493,15 @@ export async function startPrivateRuntimeApplication(
                 "completed",
                 record.recordId,
                 record.sequence,
+                undefined,
+                (record.kind === "user-message" || record.kind === "assistant-message") &&
+                  options.pluginRoute?.events.wantsCommittedText()
+                  ? committedMessage(
+                      record.kind === "user-message" ? "user" : "assistant",
+                      record.content,
+                      (text) => redactor.text("transcript", text),
+                    )
+                  : undefined,
               );
             }
           }
@@ -5375,14 +5414,25 @@ export async function startPrivateRuntimeApplication(
       ...(commandExecutor === undefined ? {} : { commandExecutor }),
       signal: activeTurn.controller.signal,
     };
-    const releaseActivity = runToolsFor(journal)?.bind(admitted.admission.scope, (event) => {
-      // A child's stated intent is what the client's agent tray shows for it while it runs.
-      if (event.kind === "run.intent" && admitted.admission.receipt.queue?.enqueue.child) {
-        childIntents.set(current.identity.sessionId, event.text);
-        publishQueue();
-      }
-      return appendEvent(current, event, sendFrame);
-    });
+    const releaseActivity = runToolsFor(journal)?.bind(
+      admitted.admission.scope,
+      (event) => {
+        // A child's stated intent is what the client's agent tray shows for it while it runs.
+        if (event.kind === "run.intent" && admitted.admission.receipt.queue?.enqueue.child) {
+          childIntents.set(current.identity.sessionId, event.text);
+          publishQueue();
+        }
+        return appendEvent(current, event, sendFrame);
+      },
+      // Reads and searches are not journaled; plugins still hear that they completed.
+      ({ callId, outcome: done }) =>
+        pluginEvent(
+          admitted,
+          done === "completed" ? "tool.completed" : "tool.failed",
+          done,
+          callId,
+        ),
+    );
     const editFormat = resolveEditFormat({
       model: selection.selection.model,
       profileId: admitted.execution.profileId,

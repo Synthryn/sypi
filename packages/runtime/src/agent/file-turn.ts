@@ -37,6 +37,7 @@ import {
   ProviderRequestContextError,
   validateProviderRequestCapacity,
 } from "../context/request-context.ts";
+import { continueBeforeSettle } from "./settle.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { Journal, JournalScope, OpenJournal } from "../storage/journal.ts";
 import {
@@ -830,6 +831,12 @@ async function executeTurn(
       throw error;
     }
     if (response.toolCalls.length === 0) {
+      if (
+        !bounded &&
+        roundNumber < maxModelRequests &&
+        (await continueBeforeSettle({ admitted, journal, requestId, signal }))
+      )
+        continue;
       await completeConversationSubmission(journal, admitted);
       return result("completed", {
         text: response.text,

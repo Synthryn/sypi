@@ -2302,7 +2302,8 @@ function appendConversationRecord(
       return mapConversationRecord(duplicate);
     }
     if (submission.completed !== 0) conflict("completed conversation submissions are immutable");
-    if (write.kind === "user-message") {
+    // A plugin may keep a turn going with further user messages after its first reply.
+    if (write.kind === "user-message" && !write.recordId.startsWith("continuation-")) {
       const existingUser = database
         .prepare(
           `SELECT 1 AS present FROM conversation_records_v1
@@ -2671,7 +2672,7 @@ export function captureConversationCut(
           AND user.client_id = record.client_id
           AND user.submission_id = record.submission_id
           AND user.profile_id = record.profile_id
-          AND user.kind = 'user-message'
+          AND user.kind = 'user-message' AND user.record_id NOT LIKE 'continuation-%'
          WHERE record.runtime_id = ? AND record.history_id = ? AND record.session_id = ? AND
            (length(record.sequence) < length(?) OR
             (length(record.sequence) = length(?) AND record.sequence <= ?))

@@ -91,6 +91,11 @@ const labels = labelSettings("profileEditor", "Profiles", "Profile editor", {
     "Requests per subagent (0 = no limit)",
     "Label of how many model requests one subagent turn may make.",
   ],
+  rowContinuations: [
+    "Continuations row",
+    "Plugin continuations per turn (0 = never)",
+    "Label of how many times a plugin may keep one turn going when it is about to finish.",
+  ],
   rowGrants: ["Grants row", "Permissions", "Label of the row that opens the profile's grants."],
   rowGrantsValue: ["Grants value", "review effective grants", "Text of the grants row."],
   rowTransfer: ["Transfer row", "Portable copy", "Label of the row for export and import."],

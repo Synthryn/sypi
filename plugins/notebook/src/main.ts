@@ -64,10 +64,18 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
     const captured = await request("host.configuration.read", {
       instanceId,
       occurrenceId: p.occurrenceId,
+      // Whether the code kernels package is installed decides what notebook.run tells the model.
+      includeInstalledTools: true,
     });
     if (captured.configRevision !== p.scope.configRevision)
       throw new Error("Admitted configuration revision mismatch");
-    const output = runTool(workspace, p.handler.id, p.input, configuration(captured.configuration));
+    const output = runTool(
+      workspace,
+      p.handler.id,
+      p.input,
+      configuration(captured.configuration),
+      captured.installedTools,
+    );
     if (cancelled.delete(p.invocationId)) throw new Error("Cancelled");
     send({
       jsonrpc: "2.0",

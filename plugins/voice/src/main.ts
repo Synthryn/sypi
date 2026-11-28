@@ -33,7 +33,7 @@ const hook = (id: string, phase: PluginTransformInput["phase"]): ContributionDes
   handler: { id, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
 });
 const HOOKS = ["observe-messages", "nudge"];
-const OBSERVED = ["approval.waiting", "run.settled"] as const;
+const OBSERVED = ["approval.waiting", "run.settled", "message.committed"] as const;
 const declarations: readonly ContributionDescriptor[] = [
   manifest.tools[0] as ContributionDescriptor,
   ...manifest.commands.map(
@@ -59,6 +59,8 @@ const declarations: readonly ContributionDescriptor[] = [
         inputContract: "observer-v1",
         outputContract: "observed-v1",
       },
+      // The committed reply is what /speak reads, so this one asks for the text.
+      ...(phase === "message.committed" ? { includeText: true as const } : {}),
     }),
   ),
 ];

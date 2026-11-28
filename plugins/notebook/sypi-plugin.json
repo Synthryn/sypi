@@ -324,7 +324,7 @@
     {
       "kind": "tool",
       "contributionId": "notebook.run",
-      "description": "Get one code cell of a Jupyter notebook ready to run: returns its language and code, to be run with eval.run from the code kernels package (this package does not run code itself; the result says what to do when that package is not installed). The kernel's output is not written back into the notebook file. Read-only.",
+      "description": "Get one code cell of a Jupyter notebook ready to run: returns its language and code, to be run with eval.run from the code kernels package (this package does not run code itself; the result says whether that package is installed and what to do when it is not). The kernel's output is not written back into the notebook file. Read-only.",
       "handler": {
         "id": "notebook.run",
         "inputContract": "json-v1",
@@ -384,6 +384,10 @@
           "delegate": {
             "type": "string",
             "maxLength": 32
+          },
+          "kernel": {
+            "type": "string",
+            "maxLength": 16
           },
           "language": {
             "type": "string",

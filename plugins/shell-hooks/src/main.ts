@@ -7,7 +7,11 @@ import {
   type PluginHostMethodMap,
   type PluginHostRequest,
 } from "sypi/sdk/host";
-import type { PluginObserverPhase, PluginTransformInput } from "sypi/sdk/hooks";
+import type {
+  PluginControllerInput,
+  PluginObserverPhase,
+  PluginTransformInput,
+} from "sypi/sdk/hooks";
 import type { ContributionDescriptor, ContributionMode } from "sypi/sdk/contributions";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 import { Engine } from "./engine.ts";
@@ -28,6 +32,7 @@ const hook = (id: string, phase: PluginTransformInput["phase"]): ContributionDes
   handler: { id, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
 });
 const HOOKS = ["prompt-hooks", "context-hooks", "tool-hooks"];
+const SETTLE = "settle-hooks";
 const observer = (phase: PluginObserverPhase): ContributionDescriptor => ({
   kind: "observer",
   contributionId: `observe-${phase}`,
@@ -47,6 +52,12 @@ const declarations: readonly ContributionDescriptor[] = [
   hook("prompt-hooks", "message.before_request"),
   hook("context-hooks", "model.before_request"),
   hook("tool-hooks", "tool.before_effect"),
+  {
+    kind: "controller",
+    contributionId: SETTLE,
+    phase: "run.before_settle",
+    handler: { id: SETTLE, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
+  },
   observer("tool.completed"),
   observer("tool.failed"),
   observer("run.settled"),
@@ -100,7 +111,9 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
     const said = (p.input as { arguments?: { text?: unknown } } | null)?.arguments?.text;
     const output = HOOKS.includes(p.handler.id)
       ? await engine.handle(p.occurrenceId, p.input as unknown as PluginTransformInput)
-      : await engine.command(p.occurrenceId, p.scope, typeof said === "string" ? said : "");
+      : p.handler.id === SETTLE
+        ? await engine.settle(p.occurrenceId, p.input as unknown as PluginControllerInput)
+        : await engine.command(p.occurrenceId, p.scope, typeof said === "string" ? said : "");
     reply({ status: "completed", output });
   } catch (error) {
     reply({
@@ -252,7 +265,7 @@ const initialized = (async () => {
       panel.show(occurrenceId, scope, config, state, status),
     workspace: process.env["SYPI_PLUGIN_WORKSPACE"],
   });
-  for (const registration of described.results.slice(5))
+  for (const registration of described.results.slice(6))
     await request("host.events.subscribe", {
       instanceId: instance.instanceId,
       registrationId: registration.registrationId,

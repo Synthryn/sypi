@@ -41,7 +41,12 @@ function manifestDeclares(
     descriptor.kind === "transforming-hook" ||
     descriptor.kind === "controller"
   )
-    return manifest.hooks.some((hook) => hook.event === descriptor.phase);
+    return manifest.hooks.some(
+      (hook) =>
+        hook.event === descriptor.phase &&
+        // Text is given only to a package whose reviewed manifest declares it wants it.
+        (!("includeText" in descriptor) || hook.includeText === true),
+    );
   if (descriptor.kind === "view")
     return (
       manifest.ui.portable &&

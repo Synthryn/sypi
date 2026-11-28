@@ -9,6 +9,8 @@ type Json = { [key: string]: PluginHostJson };
 export const TOOLS = ["notebook.read", "notebook.edit", "notebook.run"] as const;
 /** Languages the code-kernel package runs. */
 const RUNNABLE = ["python", "javascript"];
+/** The tool of the code-kernel package that runs a cell. */
+const KERNEL_TOOL = "eval.run";
 const MAX_CODE = 40000;
 
 const clip = (value: string, limit: number) =>
@@ -58,7 +60,31 @@ function read(workspace: string, value: unknown, config: Configuration): Json {
   );
 }
 
-function run(workspace: string, value: unknown, config: Configuration): Json {
+/** What the result says about running the cell, by whether the host lists the kernel tool as installed. */
+function kernelNote(installed: readonly string[] | undefined): { kernel?: string; next: string } {
+  if (installed === undefined)
+    return {
+      next:
+        `Run it by calling ${KERNEL_TOOL} (the code kernels package) with this language and code. ` +
+        `If there is no ${KERNEL_TOOL} tool, that package is not installed; tell the user to install it. `,
+    };
+  return installed.includes(KERNEL_TOOL)
+    ? {
+        kernel: "available",
+        next: `The code kernels package is installed: call ${KERNEL_TOOL} with this language and code. `,
+      }
+    : {
+        kernel: "missing",
+        next: `The code kernels package (${KERNEL_TOOL}) is not installed, so nothing here can run this cell: tell the user to install it instead of trying another way. `,
+      };
+}
+
+function run(
+  workspace: string,
+  value: unknown,
+  config: Configuration,
+  installed?: readonly string[],
+): Json {
   const input = object(value, ["path", "index", "id"]);
   const index = input["index"];
   if (index !== undefined && (typeof index !== "number" || !Number.isInteger(index) || index < 0))
@@ -76,6 +102,7 @@ function run(workspace: string, value: unknown, config: Configuration): Json {
     );
   if (code.trim() === "") throw new Refusal(`Cell ${at} is empty`);
   if (code.length > MAX_CODE) throw new Refusal(`Cell ${at} is over ${MAX_CODE} characters`);
+  const { kernel, next } = kernelNote(installed);
   const magics = code.split("\n").some((line) => /^\s*[%!]/u.test(line));
   return {
     type: "notebook-run",
@@ -84,13 +111,13 @@ function run(workspace: string, value: unknown, config: Configuration): Json {
     path: nb.path,
     index: at,
     ...(typeof cell["id"] === "string" ? { id: cell["id"] } : {}),
-    delegate: "eval.run",
+    delegate: KERNEL_TOOL,
+    ...(kernel === undefined ? {} : { kernel }),
     language: nb.language,
     code,
     summary: clip(
       `Cell ${at} of ${nb.path} was not run: this package only reads and edits notebooks. ` +
-        `Run it by calling eval.run (the code kernels package) with this language and code. ` +
-        `If there is no eval.run tool, that package is not installed; tell the user to install it. ` +
+        next +
         `Variables stay between cells in its kernel, and its output is not written back to the file.` +
         (magics
           ? " The cell uses % or ! lines, which the kernel does not understand; remove or translate them first."
@@ -106,11 +133,12 @@ export function runTool(
   tool: string,
   input: PluginHostJson,
   config: Configuration,
+  installedTools?: readonly string[],
 ): Json {
   try {
     if (tool === "notebook.read") return read(workspace, input, config);
     if (tool === "notebook.edit") return editNotebook(workspace, checkedEdit(input), config);
-    if (tool === "notebook.run") return run(workspace, input, config);
+    if (tool === "notebook.run") return run(workspace, input, config, installedTools);
     throw new Error(`Unknown tool ${tool}`);
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;

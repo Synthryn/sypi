@@ -1,4 +1,9 @@
-import type { PluginObserverInput, PluginTransformInput } from "sypi/sdk/hooks";
+import type {
+  PluginControllerInput,
+  PluginControllerOutput,
+  PluginObserverInput,
+  PluginTransformInput,
+} from "sypi/sdk/hooks";
 import type { PluginHostScope } from "sypi/sdk/host";
 import { callOf, matches, type Call } from "./call.ts";
 import { granted, type Hook, type Settings } from "./config.ts";
@@ -52,8 +57,6 @@ export interface Deps {
   readonly run?: (call: Invocation) => Promise<Outcome>;
 }
 
-/** Calls the runtime reports as completed once they ran; reads and searches leave no such record. */
-const JOURNALED = new Set(["command", "edit", "write", "mcp-tool"]);
 const MEMO = 256;
 /** Results by key for the most recent keys: a hook that is run again for the same call or prompt answers the same. */
 class Memo<V> {
@@ -80,6 +83,8 @@ interface Live {
   readonly prompts: Memo<Promise<Reply>>;
   /** What each request was given, so a repeated run of its hook gives the same. */
   readonly delivered: Map<string, string[]>;
+  /** Runs whose turn-end hooks ran when the turn was about to settle, so settling does not run them twice. */
+  readonly handled: Set<string>;
 }
 
 const cut = (text: string, limit: number) =>
@@ -104,6 +109,7 @@ export class Engine {
         decisions: new Memo(),
         prompts: new Memo(),
         delivered: new Map(),
+        handled: new Set(),
       };
       this.sessions.set(sessionId, live);
     }
@@ -235,7 +241,7 @@ export class Engine {
       const after = config.hooks.some(
         (hook) => hook.event === "post-tool" && this.due(live, hook, call),
       );
-      if (after && JOURNALED.has(call.kind)) this.expect(live, callId, call);
+      if (after) this.expect(live, callId, call);
       return UNCHANGED;
     });
   }
@@ -335,6 +341,8 @@ export class Engine {
         live.waiting.get(callId)?.release();
       }
     } else if (event.phase === "run.settled" && config.enabled) {
+      // The settle controller already ran them for a turn that finished normally.
+      if (live.handled.delete(scope.runId) && event.outcome === "completed") return;
       for (const hook of config.hooks) {
         if (hook.event !== "turn-end" || !hook.enabled) continue;
         if (!granted(hook)) {
@@ -355,6 +363,53 @@ export class Engine {
             `Hook "${hook.id}" ran when the last turn ${event.outcome}:\n${result.text}`,
           );
       }
+    }
+  }
+
+  /**
+   * The turn is about to settle. Turn-end hooks run now; one set to `failure: "deny"` that fails
+   * keeps the agent working, with its output as the instruction. The runtime bounds how many times
+   * a turn may be kept going, so a hook that never passes cannot hold it open.
+   */
+  async settle(
+    occurrenceId: string,
+    input: PluginControllerInput,
+  ): Promise<PluginControllerOutput> {
+    const settled: PluginControllerOutput = { decision: "settle" };
+    try {
+      const config = await this.config(occurrenceId, input.scope);
+      if (!config.enabled) return settled;
+      const live = this.live(input.scope.sessionId);
+      live.handled.add(input.scope.runId);
+      for (const hook of config.hooks) {
+        if (hook.event !== "turn-end" || !hook.enabled) continue;
+        if (!granted(hook)) {
+          this.note(live, hook.id, "skipped", 0, "not granted");
+          continue;
+        }
+        const result = await this.execute(live, config, hook, input.scope, {
+          outcome: "completed",
+          continuation: input.depth,
+        });
+        if (hook.failure === "deny" && (!result.allow || result.failed !== undefined)) {
+          const why = result.failed ?? "it refused to let the turn end";
+          return {
+            decision: "continue",
+            reason: `Hook "${hook.id}" failed (${why})`,
+            instruction: cut(
+              `Hook "${hook.id}" failed when you were about to finish (${why}).${
+                hook.feedback && result.text ? `\n${result.text}` : ""
+              }\nFix what it reports, then finish.`,
+              config.maxContextBytes,
+            ),
+          };
+        }
+        if (hook.feedback && result.text)
+          live.pending.push(`Hook "${hook.id}" ran when the last turn completed:\n${result.text}`);
+      }
+      return settled;
+    } catch {
+      return settled;
     }
   }
 

@@ -32,7 +32,10 @@ export interface Hook {
   readonly command: readonly string[];
   readonly timeoutMs: number;
   readonly enabled: boolean;
-  /** Before a tool call or a prompt: what a hook that failed does (crash, timeout, odd exit code). */
+  /**
+   * What a hook that failed does (crash, timeout, odd exit code): before a tool call or a prompt,
+   * deny it; at the end of a turn, keep the agent working instead of letting it finish.
+   */
   readonly failure: "allow" | "deny";
   /** Whether the output goes to the model on its next request. */
   readonly feedback: boolean;
@@ -103,9 +106,6 @@ const strings = (value: unknown, what: string, max: number): readonly string[] =
   return list as string[];
 };
 
-/** Tool kinds the runtime does not report as completed, so an after-call hook could never run. */
-const UNOBSERVED = ["read", "search", "workspace-search", "skill-resource"];
-
 const HOOK_KEYS = [
   "id",
   "event",
@@ -135,17 +135,18 @@ function hook(value: unknown): Hook {
     bad(`hook "${name}": a matcher is for pre-tool and post-tool hooks`);
   const command = strings(input["command"], `hook "${name}" command`, 32);
   if (command.length === 0) bad(`hook "${name}": command is the program and its arguments`);
-  if (kind === "post-tool" && matcher.some((one) => UNOBSERVED.includes(one)))
-    bad(
-      `hook "${name}": calls of that kind leave no record to run after; use pre-tool, or match the file`,
-    );
   if (!tool && command.some((part) => part.includes("{path}")))
     bad(`hook "${name}": {path} is for pre-tool and post-tool hooks`);
   const failure: unknown = input["failure"] ?? "allow";
   if (failure !== "allow" && failure !== "deny") bad(`hook "${name}": failure is allow or deny`);
-  if (failure === "deny" && !(tool || kind === "prompt"))
-    bad(`hook "${name}": failure deny is for hooks that run before something happens`);
-  const feedback = flag(input["feedback"], kind !== "turn-end" && kind !== "pre-tool", "feedback");
+  if (failure === "deny" && kind === "post-tool")
+    bad(`hook "${name}": failure deny is for hooks that run before something happens, or turn-end`);
+  // A turn-end hook that keeps the agent working has to tell it why.
+  const feedback = flag(
+    input["feedback"],
+    kind === "turn-end" ? failure === "deny" : kind !== "pre-tool",
+    "feedback",
+  );
   if (feedback && kind === "pre-tool")
     bad(`hook "${name}": a pre-tool hook answers allow or deny; it has no feedback`);
   const grant = input["grant"];

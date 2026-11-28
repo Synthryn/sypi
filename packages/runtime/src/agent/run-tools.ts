@@ -16,6 +16,23 @@ import { JobManager, type JobLimits } from "../commands/jobs.ts";
 
 export type ActivitySink = (event: ActivityEvent) => void;
 
+/**
+ * A call that ran without leaving a journal record: the journal reports every other call as
+ * completed or failed, so plugins would never learn of these.
+ */
+export interface UnjournaledCompletion {
+  readonly callId: string;
+  readonly kind: string;
+  readonly outcome: "completed" | "failed";
+}
+export type CompletionSink = (completion: UnjournaledCompletion) => void;
+const UNJOURNALED_KINDS: ReadonlySet<string> = new Set([
+  "read",
+  "search",
+  "workspace-search",
+  "skill-resource",
+]);
+
 export const DEFAULT_TOOL_HEARTBEAT_MS = 2_000;
 const MAX_INTENT_CHARS = 200;
 
@@ -35,6 +52,28 @@ export interface InFlightCall {
   readonly arguments?: Readonly<Record<string, unknown>>;
 }
 
+/** A plugin asked the agent to carry on instead of settling the turn. */
+export interface ContinuedTurn {
+  readonly scope: JournalScope;
+  readonly profileId: string;
+  /** 1 for the first time the turn was kept going. */
+  readonly ordinal: number;
+  readonly source: string;
+  readonly reason: string;
+}
+
+/** A tool call a plugin hook kept from running: the transcript shows it as a card with the hook's words. */
+export interface RefusedCall {
+  readonly callId: string;
+  /** The package that refused it. */
+  readonly packageId: string;
+  /** What the call was, in words ("Edit README.md"). */
+  readonly what: string;
+  readonly message: string;
+}
+const MAX_REFUSED_SUBMISSIONS = 64;
+const MAX_REFUSED_PER_SUBMISSION = 32;
+
 /** Key of `RunTools.inFlight`: the submission and the call within it. */
 export const inFlightKey = (submissionId: string, callId: string): string =>
   JSON.stringify([submissionId, callId]);
@@ -51,9 +90,14 @@ export class RunTools {
   readonly asks = new AskBroker();
   /** Commands the model started in the background; they belong to one session each. */
   readonly jobs: JobManager;
+  /** Set by the service: a plugin kept a turn going; it shows in the transcript as a marker. */
+  onContinued: ((continuation: ContinuedTurn) => void) | undefined;
   readonly #sinks = new Map<string, ActivitySink>();
+  readonly #completions = new Map<string, CompletionSink>();
   /** Calls announced but not settled, so the transcript can name a tool call that has no outcome yet. */
   readonly inFlight = new Map<string, InFlightCall>();
+  /** Refused calls by submission; they have no journal record, so the transcript reads them from here. */
+  readonly #refused = new Map<string, RefusedCall[]>();
 
   constructor(options: RunToolsOptions) {
     this.todos = options.todos;
@@ -66,12 +110,30 @@ export class RunTools {
   }
 
   /** Routes the activity of one submission to a client stream until the returned release runs. */
-  bind(scope: JournalScope, sink: ActivitySink): () => void {
+  bind(scope: JournalScope, sink: ActivitySink, completions?: CompletionSink): () => void {
     const key = JSON.stringify([scope.clientId, scope.submissionId]);
     this.#sinks.set(key, sink);
+    if (completions) this.#completions.set(key, completions);
     return () => {
       if (this.#sinks.get(key) === sink) this.#sinks.delete(key);
+      if (completions && this.#completions.get(key) === completions) this.#completions.delete(key);
     };
+  }
+
+  noteRefusal(submissionId: string, call: RefusedCall): void {
+    const known = this.#refused.get(submissionId) ?? [];
+    this.#refused.delete(submissionId);
+    this.#refused.set(submissionId, [...known, call].slice(-MAX_REFUSED_PER_SUBMISSION));
+    if (this.#refused.size > MAX_REFUSED_SUBMISSIONS)
+      this.#refused.delete(this.#refused.keys().next().value as string);
+  }
+
+  refusedCalls(submissionId: string): readonly RefusedCall[] {
+    return this.#refused.get(submissionId) ?? [];
+  }
+
+  completionsFor(scope: JournalScope): CompletionSink | undefined {
+    return this.#completions.get(JSON.stringify([scope.clientId, scope.submissionId]));
   }
 
   sinkFor(scope: JournalScope): ActivitySink | undefined {
@@ -207,8 +269,12 @@ export class BatchActivity {
   readonly #running = new Map<string, RunningTool>();
   readonly #tools = new Map<string, string>();
   readonly #inFlight: Map<string, InFlightCall>;
+  readonly #runTools: RunTools;
+  /** What each call was, as the activity announced it. */
+  readonly #intents = new Map<string, string>();
 
   constructor(tools: RunTools, scope: JournalScope, sink: ActivitySink) {
+    this.#runTools = tools;
     this.#sink = sink;
     this.#scope = scope;
     this.#heartbeatMs = tools.heartbeatMs;
@@ -230,6 +296,7 @@ export class BatchActivity {
   intent(callId: string, call: IntentSubject, given: string | undefined): void {
     this.#tools.set(callId, call.kind);
     const plugin = call.binding?.plugin?.key;
+    this.#intents.set(callId, given ?? derivedIntent(call));
     this.#inFlight.set(inFlightKey(this.#scope.submissionId, callId), {
       kind: call.kind,
       ...(plugin === undefined ? {} : { plugin, arguments: call.arguments ?? {} }),
@@ -239,6 +306,18 @@ export class BatchActivity {
       ...this.#ids(callId),
       text: this.#redactor.text("transcript", given ?? derivedIntent(call)),
       source: given === undefined ? "derived" : "model",
+    });
+  }
+
+  /** Records why a hook kept a call from running; masked like every other thing a card shows. */
+  refuse(callId: string, packageId: string, message: string): void {
+    const call = this.#inFlight.get(inFlightKey(this.#scope.submissionId, callId));
+    const mask = (value: string) => this.#redactor.text("transcript", value);
+    this.#runTools.noteRefusal(this.#scope.submissionId, {
+      callId,
+      packageId,
+      what: mask(this.#intents.get(callId) ?? `Run ${call?.kind ?? "tool"}`),
+      message: mask(message),
     });
   }
 
@@ -271,12 +350,17 @@ export class BatchActivity {
     clearInterval(running.timer);
     this.#running.delete(callId);
     this.#inFlight.delete(inFlightKey(this.#scope.submissionId, callId));
+    const outcome = outcomeOf(result);
     this.#sink({
       kind: "tool.finished",
       ...this.#ids(callId),
       elapsedMs: Date.now() - running.startedAt,
-      outcome: outcomeOf(result),
+      outcome,
     });
+    const kind = this.#tools.get(callId) ?? "";
+    // A refused or stopped call never ran, so it has no completion to report.
+    if (UNJOURNALED_KINDS.has(kind) && (outcome === "completed" || outcome === "failed"))
+      this.#runTools.completionsFor(this.#scope)?.({ callId, kind, outcome });
   }
 
   /** Stops heartbeats for calls that never settled (the batch threw or reconciles). */

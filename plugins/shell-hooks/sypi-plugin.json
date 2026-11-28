@@ -27,6 +27,7 @@
     { "event": "message.before_request", "activation": "enabled" },
     { "event": "model.before_request", "activation": "enabled" },
     { "event": "tool.before_effect", "activation": "enabled" },
+    { "event": "run.before_settle", "activation": "enabled" },
     { "event": "tool.completed", "activation": "enabled" },
     { "event": "tool.failed", "activation": "enabled" },
     { "event": "run.settled", "activation": "enabled" }

@@ -36,6 +36,7 @@ import {
   ProviderRequestContextError,
   validateProviderRequestCapacity,
 } from "../context/request-context.ts";
+import { continueBeforeSettle } from "./settle.ts";
 import {
   assertFileTurnIdentitySecretFree,
   selectedToolDefinition,
@@ -657,6 +658,11 @@ async function executeFileLoop(
       throw error;
     }
     if (response.toolCalls.length === 0) {
+      if (
+        roundNumber < input.maxModelRequests &&
+        (await continueBeforeSettle({ admitted, journal, requestId, signal: input.signal }))
+      )
+        continue;
       await completeConversationSubmission(journal, admitted);
       return result("completed", {
         text: response.text,

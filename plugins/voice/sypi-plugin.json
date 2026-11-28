@@ -132,6 +132,11 @@
     {
       "event": "run.settled",
       "activation": "on-demand"
+    },
+    {
+      "event": "message.committed",
+      "activation": "on-demand",
+      "includeText": true
     }
   ],
   "ui": {

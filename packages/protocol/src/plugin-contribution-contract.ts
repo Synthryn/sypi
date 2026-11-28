@@ -181,6 +181,8 @@ export type ContributionDescriptor = NamedContribution &
         readonly kind: "observer";
         readonly phase: PluginObserverPhase;
         readonly handler: PluginHostHandler;
+        /** `message.committed` only: the observer asks to be given the committed text. */
+        readonly includeText?: true;
       }
     | {
         readonly kind: "transforming-hook";
@@ -819,7 +821,11 @@ export function isContributionDescriptor(
       );
     case "observer":
       return (
-        exact("phase", "handler") &&
+        (Object.hasOwn(value, "includeText")
+          ? exact("phase", "handler", "includeText") &&
+            value["includeText"] === true &&
+            value["phase"] === "message.committed"
+          : exact("phase", "handler")) &&
         isPluginObserverPhase(value["phase"]) &&
         isPluginHostHandler(value["handler"])
       );

@@ -131,7 +131,12 @@ export function inMemoryProfileEditor(options: {
       const budgets = [next.maxModelRequestsPerTurn, next.maxModelRequestsPerChild];
       if (
         !(next.warningThreshold > 0 && next.warningThreshold <= 100) ||
-        !budgets.every((n) => Number.isInteger(n) && n >= 0 && n <= 10_000)
+        !budgets.every((n) => Number.isInteger(n) && n >= 0 && n <= 10_000) ||
+        !(
+          Number.isInteger(next.maxContinuationsPerTurn) &&
+          next.maxContinuationsPerTurn >= 0 &&
+          next.maxContinuationsPerTurn <= 32
+        )
       )
         return Promise.resolve({ ok: false, reason: "invalid Context settings" });
       return change(id, { context: next }, "context");

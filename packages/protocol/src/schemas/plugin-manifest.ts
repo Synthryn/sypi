@@ -44,6 +44,8 @@ export interface PluginManifestCommand {
 export interface PluginManifestHook {
   readonly event: string;
   readonly activation: string;
+  /** `message.committed` only: the package is given the committed message text. */
+  readonly includeText?: true;
 }
 
 /**

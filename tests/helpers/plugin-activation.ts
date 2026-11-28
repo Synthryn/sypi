@@ -44,7 +44,15 @@ export async function activatePluginFixture(
     loops: descriptors.filter((item) => item.kind === "loop"),
     providers: descriptors.filter((item) => item.kind === "provider"),
     hooks: descriptors.flatMap((item) =>
-      "phase" in item ? [{ event: item.phase, activation: "on-demand" }] : [],
+      "phase" in item
+        ? [
+            {
+              event: item.phase,
+              activation: "on-demand",
+              ...("includeText" in item ? { includeText: true as const } : {}),
+            },
+          ]
+        : [],
     ),
     ui: {
       portable: true,

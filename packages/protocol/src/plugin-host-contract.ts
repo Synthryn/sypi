@@ -234,10 +234,15 @@ export interface PluginHostObserveParams
 }
 export interface PluginHostMethodMap {
   "host.configuration.read": {
-    params: PluginHostOccurrenceReference;
+    params: PluginHostOccurrenceReference & {
+      /** Also give the names of the tools installed packages offer, so a package can tell what is there. */
+      readonly includeInstalledTools?: true;
+    };
     result: PluginHostOccurrenceReference & {
       readonly configRevision: PluginHostRevision;
       readonly configuration: PluginHostJson;
+      /** Present exactly when asked for: tool names of the active packages in this profile, not core tools. */
+      readonly installedTools?: readonly string[];
     };
   };
   "host.effect.admit": {
@@ -821,7 +826,8 @@ function contributionHandshake(value: unknown): boolean {
 function routeParams(context: PluginHostDecodeContext): Record<string, Guard> {
   const mode = context.contributionMode;
   return {
-    "host.configuration.read": (value) => shape(value, occurrence),
+    "host.configuration.read": (value) =>
+      shape(value, occurrence, { includeInstalledTools: (item) => item === true }),
     "host.effect.admit": (value) =>
       shape(value, {
         ...occurrence,
@@ -915,11 +921,14 @@ function routeResults(context: PluginHostDecodeContext): Record<string, Guard> {
   const mode = context.contributionMode;
   return {
     "host.configuration.read": (value) =>
-      shape(value, {
-        ...occurrence,
-        configRevision: isPluginHostRevision,
-        configuration: hostJson,
-      }),
+      shape(
+        value,
+        { ...occurrence, configRevision: isPluginHostRevision, configuration: hostJson },
+        {
+          installedTools: (item) =>
+            Array.isArray(item) && item.length <= 256 && item.every((name) => text(name, 128, 1)),
+        },
+      ),
     "host.effect.admit": (value) =>
       shape(value, {
         ...actionReference,

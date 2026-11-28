@@ -231,6 +231,11 @@ export interface PluginModelUsage {
   readonly costUsd: number | null;
   readonly finishedAtMs: number | null;
 }
+/** The text of one committed message, redacted and bounded; given only to observers that asked for it. */
+export interface PluginCommittedMessage {
+  readonly role: "user" | "assistant";
+  readonly text: string;
+}
 export interface PluginObserverInput {
   readonly phase: PluginObserverPhase;
   readonly context: PluginObserverContext;
@@ -241,6 +246,8 @@ export interface PluginObserverInput {
   readonly subject: PluginObserverSubject;
   /** Present exactly on `model.usage`. */
   readonly usage?: PluginModelUsage;
+  /** On `message.committed` only, and only for an observer that declared `includeText`. */
+  readonly message?: PluginCommittedMessage;
 }
 export type PluginTransformInput =
   | {
@@ -275,7 +282,12 @@ export type PluginHookInput = PluginObserverInput | PluginTransformInput | Plugi
 export type PluginObserverOutput = { readonly status: "observed" };
 export type PluginControllerOutput =
   | { readonly decision: "settle" }
-  | { readonly decision: "continue"; readonly instruction: string };
+  | {
+      readonly decision: "continue";
+      readonly instruction: string;
+      /** Why, in the plugin's words: the transcript marker says "continued by <plugin>: <reason>". */
+      readonly reason?: string;
+    };
 export type PluginTransformOutput =
   | { readonly status: "unchanged" }
   | {
@@ -565,11 +577,29 @@ function modelUsage(value: unknown): value is PluginModelUsage {
         value["costUsd"] >= 0))
   );
 }
+function committedMessage(value: unknown): value is PluginCommittedMessage {
+  return (
+    object(value) &&
+    keys(value, ["role", "text"]) &&
+    (value["role"] === "user" || value["role"] === "assistant") &&
+    text(value["text"])
+  );
+}
 function observer(value: unknown): value is PluginObserverInput {
   const base = ["phase", "context", "eventId", "revision", "outcome", "relatedId", "subject"];
+  const withMessage = object(value) && Object.hasOwn(value, "message");
   if (
     !object(value) ||
-    !keys(value, value["phase"] === "model.usage" ? [...base, "usage"] : base) ||
+    !keys(
+      value,
+      value["phase"] === "model.usage"
+        ? [...base, "usage"]
+        : withMessage
+          ? [...base, "message"]
+          : base,
+    ) ||
+    (withMessage &&
+      (value["phase"] !== "message.committed" || !committedMessage(value["message"]))) ||
     (value["phase"] === "model.usage" && !modelUsage(value["usage"])) ||
     !isPluginObserverPhase(value["phase"]) ||
     !context(value["context"]) ||
@@ -665,8 +695,10 @@ export function isPluginControllerOutput(value: unknown): value is PluginControl
       object(value) &&
       ((value["decision"] === "settle" && keys(value, ["decision"])) ||
         (value["decision"] === "continue" &&
-          keys(value, ["decision", "instruction"]) &&
-          text(value["instruction"])))
+          (Object.hasOwn(value, "reason")
+            ? keys(value, ["decision", "instruction", "reason"]) && text(value["reason"], true)
+            : keys(value, ["decision", "instruction"])) &&
+          text(value["instruction"], true)))
     );
   } catch {
     return false;

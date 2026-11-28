@@ -261,10 +261,20 @@ function commandArray(value: unknown): PluginManifest["commands"] | undefined {
 
 function parseHook(value: unknown): PluginManifest["hooks"][number] | undefined {
   const fields = object(value);
-  if (!fields || !exactKeys(fields, ["event", "activation"])) return undefined;
+  const withText = fields !== undefined && Object.hasOwn(fields, "includeText");
+  if (
+    !fields ||
+    !exactKeys(fields, withText ? ["event", "activation", "includeText"] : ["event", "activation"])
+  )
+    return undefined;
   const event = text(fields["event"]);
   const activation = text(fields["activation"]);
-  return event === undefined || activation === undefined ? undefined : { event, activation };
+  if (event === undefined || activation === undefined) return undefined;
+  if (!withText) return { event, activation };
+  // Only a message.committed hook may ask for the text.
+  return fields["includeText"] === true && event === "message.committed"
+    ? { event, activation, includeText: true }
+    : undefined;
 }
 
 function hookArray(value: unknown): PluginManifest["hooks"] | undefined {

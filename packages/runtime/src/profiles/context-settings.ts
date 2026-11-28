@@ -13,6 +13,8 @@ export interface ContextSettings {
   readonly maxModelRequestsPerTurn: number;
   /** The same limit for one child (subagent) turn. */
   readonly maxModelRequestsPerChild: number;
+  /** Times a plugin may keep one turn going when it is about to settle; 0 never lets one. */
+  readonly maxContinuationsPerTurn: number;
 }
 export const DEFAULT_CONTEXT_SETTINGS = Object.freeze({
   compaction: "ask",
@@ -22,6 +24,7 @@ export const DEFAULT_CONTEXT_SETTINGS = Object.freeze({
   summaryPrompt: DEFAULT_SUMMARY_PROMPT,
   maxModelRequestsPerTurn: 100,
   maxModelRequestsPerChild: 30,
+  maxContinuationsPerTurn: 3,
 } as const satisfies ContextSettings);
 export const CONTEXT_SCHEMA: FieldSchema = {
   kind: "object",
@@ -33,8 +36,11 @@ export const CONTEXT_SCHEMA: FieldSchema = {
     summaryPrompt: { kind: "string" },
     maxModelRequestsPerTurn: { kind: "number" },
     maxModelRequestsPerChild: { kind: "number" },
+    maxContinuationsPerTurn: { kind: "number" },
   },
 };
+const isContinuationBudget = (value: unknown): boolean =>
+  Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= 32;
 const isRequestBudget = (value: unknown): boolean =>
   Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= 10_000;
 
@@ -58,7 +64,8 @@ export function contextSettings(values: ControlObject): ContextSettings {
     settings.summaryPrompt.trim().length === 0 ||
     Buffer.byteLength(settings.summaryPrompt) > 16_384 ||
     !isRequestBudget(settings.maxModelRequestsPerTurn) ||
-    !isRequestBudget(settings.maxModelRequestsPerChild)
+    !isRequestBudget(settings.maxModelRequestsPerChild) ||
+    !isContinuationBudget(settings.maxContinuationsPerTurn)
   )
     throw new TypeError("invalid Context settings");
   return Object.freeze(settings as ContextSettings);

@@ -46,3 +46,14 @@ it("bounds each row's text", () => {
   const [row] = interleaveRounds("s", [], [said("2", "x".repeat(50))], 10, false);
   expect(row).toMatchObject({ content: "x".repeat(10) });
 });
+
+it("keeps the earlier reply of a turn a plugin kept going, and drops only the closing one", () => {
+  const rows = interleaveRounds(
+    "s",
+    [],
+    [said("2", "All done."), said("4", "Fixed the failing test."), said("6", "Now it is done.")],
+    100,
+    true,
+  );
+  expect(ids(rows)).toEqual(["segment-s-2", "segment-s-4"]);
+});

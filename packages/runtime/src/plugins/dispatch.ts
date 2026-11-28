@@ -283,7 +283,9 @@ export class PluginCommandDispatcher {
       : this.contributionsForRun(profileId, parentRunId ?? runId);
     const selected = available.filter(
       (record) =>
-        ["loop", "provider", "tool", "transforming-hook"].includes(record.descriptor.kind) &&
+        ["loop", "provider", "tool", "transforming-hook", "controller"].includes(
+          record.descriptor.kind,
+        ) &&
         references.some(
           (reference) =>
             reference.registrationId === record.registrationId &&
@@ -458,6 +460,12 @@ export class PluginCommandDispatcher {
           ),
       )
       .map((record) => ({ ...record, state: "eligible" as const }));
+  }
+  /** Contribution ids of the tools the active packages offer to this profile. */
+  toolNames(profileId: string): readonly string[] {
+    return this.discover(profileId).flatMap((record) =>
+      record.descriptor.kind === "tool" ? [record.descriptor.contributionId] : [],
+    );
   }
   bind(binding: BoundHost): void {
     if (this.hosts.has(binding.instance.instanceId)) throw new Error("plugin host already bound");
@@ -665,9 +673,10 @@ export class PluginCommandDispatcher {
     input: PluginHostJson,
     owner: CommandOwner,
     runId: string,
-    phase: "loop" | "prepare" | "complete" | "result" | "transform",
+    phase: "loop" | "prepare" | "complete" | "result" | "transform" | "settle",
     signal?: AbortSignal,
     turn?: RuntimeTurnService,
+    remainingMs?: number,
   ): Promise<PluginInvocationResult> {
     const retainedSignal = this.retainedSettlements.get(runId)?.controller.signal;
     if (retainedSignal)
@@ -698,7 +707,9 @@ export class PluginCommandDispatcher {
           : phase === "transform"
             ? record.descriptor.kind !== "transforming-hook" ||
               record.descriptor.phase === "tool.after_result"
-            : record.descriptor.kind !== "provider")
+            : phase === "settle"
+              ? record.descriptor.kind !== "controller"
+              : record.descriptor.kind !== "provider")
     )
       throw new EffectRefusal("revision-conflict");
     const binding =
@@ -718,7 +729,9 @@ export class PluginCommandDispatcher {
     if (!binding) throw new EffectRefusal("not-authorized");
     const descriptor = record.descriptor;
     const handler =
-      descriptor.kind === "loop" || descriptor.kind === "transforming-hook"
+      descriptor.kind === "loop" ||
+      descriptor.kind === "transforming-hook" ||
+      descriptor.kind === "controller"
         ? descriptor.handler
         : descriptor.kind === "provider"
           ? descriptor[phase === "prepare" ? "prepare" : "complete"]
@@ -745,7 +758,7 @@ export class PluginCommandDispatcher {
     });
     const releaseTurn = turn ? this.turns.bind(operationId, turn) : undefined;
     if (phase === "loop") this.loopOperations.add(operationId);
-    if (phase === "loop" || phase === "result" || phase === "transform") {
+    if (phase === "loop" || phase === "result" || phase === "transform" || phase === "settle") {
       let settle!: () => void;
       const done = new Promise<void>((resolve) => {
         settle = resolve;
@@ -760,7 +773,7 @@ export class PluginCommandDispatcher {
     signal?.addEventListener("abort", abort, { once: true });
     try {
       if (signal?.aborted) return { status: "cancelled" };
-      return await binding.host.invoke(invocationId, scope, handler, input);
+      return await binding.host.invoke(invocationId, scope, handler, input, remainingMs);
     } finally {
       signal?.removeEventListener("abort", abort);
       releaseTurn?.();
@@ -1253,6 +1266,7 @@ export async function createPluginEffectLedger(input: {
   readonly turns?: PluginTurnBackend;
   readonly children?: PluginChildBackend;
   readonly generations?: PluginGenerationRegistry;
+  readonly installedTools?: (profileId: string) => readonly string[];
 }): Promise<PluginEffectLedger> {
   // Node's HTTP module initializes its web stack; no network backend is needed in core startup.
   const { NetworkRequestBackend } = await import("./backends/network.ts");
@@ -1262,7 +1276,7 @@ export async function createPluginEffectLedger(input: {
     undefined,
     input.generations,
   );
-  return new PluginEffectLedger(
+  const ledger = new PluginEffectLedger(
     input.authority,
     {
       "state.read": state,
@@ -1299,4 +1313,6 @@ export async function createPluginEffectLedger(input: {
     () => performance.now(),
     input.mode,
   );
+  ledger.installedTools = input.installedTools;
+  return ledger;
 }

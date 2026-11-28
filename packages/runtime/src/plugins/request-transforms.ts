@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import {
   capturePluginHookOutput,
   isPluginHookInput,
+  type PluginControllerInput,
   type PluginHookTool,
   type PluginRunScope,
   type PluginTextMessage,
@@ -27,7 +29,11 @@ export const REQUEST_TRANSFORM_DEADLINE_MS = 5_000;
 export class RequestTransformRefusal extends Error {
   readonly phase: Phase;
   readonly reason: "refused" | "failed";
-  constructor(phase: Phase, reason: "refused" | "failed") {
+  /** A refused tool call: who stopped it and what they said (bounded, not yet redacted). */
+  readonly by:
+    | { readonly packageId: string; readonly source: string; readonly message: string }
+    | undefined;
+  constructor(phase: Phase, reason: "refused" | "failed", by?: RequestTransformRefusal["by"]) {
     super(
       reason === "refused"
         ? `A plugin ${phase} transform refused this operation.`
@@ -35,17 +41,28 @@ export class RequestTransformRefusal extends Error {
     );
     this.phase = phase;
     this.reason = reason;
+    this.by = by;
   }
 }
 
 interface BoundTransform {
   /** The package's display name: what the user is told stopped the request. */
   readonly source: string;
-  readonly run: (input: PluginTransformInput, signal?: AbortSignal) => Promise<unknown>;
+  readonly packageId: string;
+  readonly run: (
+    input: PluginTransformInput | PluginControllerInput,
+    signal?: AbortSignal,
+  ) => Promise<unknown>;
 }
 const transforms = new WeakMap<Admitted, Record<Phase, BoundTransform[]>>();
+/** The `run.before_settle` controllers of a root run, in the admission's captured order. */
+const settlers = new WeakMap<Admitted, BoundTransform[]>();
+/** A turn-end hook may run commands; the plugin is given this long to answer. */
+export const SETTLE_DEADLINE_MS = 30_000;
 const refusals = new WeakMap<Admitted, string>();
 const MAX_REFUSAL_REASON = 200;
+/** A refused tool call shows its refusal on a card, which has room for more than the request notice. */
+const MAX_CARD_MESSAGE = 400;
 
 /**
  * What a request hook said when it kept a request from going out, attributed to its package and
@@ -69,16 +86,19 @@ export function bindRequestTransforms(
     "tool.before_effect": [],
   };
   // Bindings are already in the admission's captured execution order.
+  const controllers: Binding[] = [];
   for (const binding of admitted.customization?.bindings ?? []) {
     const descriptor = dispatcher.customizationDescriptor(runId, {
       registrationId: binding.registrationId,
       expectedRevision: binding.revision,
     });
+    if (descriptor?.kind === "controller") controllers.push(binding);
     if (descriptor?.kind !== "transforming-hook" || descriptor.phase === "tool.after_result")
       continue;
     selected[descriptor.phase].push(binding);
   }
-  if (Object.values(selected).every((list) => list.length === 0)) return;
+  if (Object.values(selected).every((list) => list.length === 0) && controllers.length === 0)
+    return;
   const graph = (() => {
     try {
       return dispatcher.generations.current().graph;
@@ -96,7 +116,8 @@ export function bindRequestTransforms(
     admittedConfig: admitted.admission.profile as unknown as PluginHostJson,
     permissionCeiling: [],
   };
-  const invoke = (binding: Binding): BoundTransform => ({
+  const invoke = (binding: Binding, settle: boolean): BoundTransform => ({
+    packageId: binding.key.packageId,
     source:
       packages.find(
         ({ review: { manifest } }) =>
@@ -104,23 +125,37 @@ export function bindRequestTransforms(
           manifest.identity.id === binding.key.packageId,
       )?.review.manifest.displayName ?? binding.key.packageId,
     run: async (input, signal) => {
-      const deadline = AbortSignal.timeout(REQUEST_TRANSFORM_DEADLINE_MS);
+      const deadline = AbortSignal.timeout(
+        settle ? SETTLE_DEADLINE_MS : REQUEST_TRANSFORM_DEADLINE_MS,
+      );
       const outcome = await dispatcher.invokeCustomization(
         { registrationId: binding.registrationId, expectedRevision: binding.revision },
         input as unknown as PluginHostJson,
         owner,
         runId,
-        "transform",
+        settle ? "settle" : "transform",
         signal ? AbortSignal.any([signal, deadline]) : deadline,
+        undefined,
+        settle ? SETTLE_DEADLINE_MS : undefined,
       );
       if (outcome.status !== "completed") throw new Error("transform did not complete");
       return outcome.output;
     },
   });
+  // A child run never settles on a plugin's say-so: only the user's own turn can be kept going.
+  if (runScopeOf(admitted).kind === "root" && controllers.length > 0)
+    settlers.set(
+      admitted,
+      controllers.map((binding) => invoke(binding, true)),
+    );
   transforms.set(admitted, {
-    "message.before_request": selected["message.before_request"].map(invoke),
-    "model.before_request": selected["model.before_request"].map(invoke),
-    "tool.before_effect": selected["tool.before_effect"].map(invoke),
+    "message.before_request": selected["message.before_request"].map((binding) =>
+      invoke(binding, false),
+    ),
+    "model.before_request": selected["model.before_request"].map((binding) =>
+      invoke(binding, false),
+    ),
+    "tool.before_effect": selected["tool.before_effect"].map((binding) => invoke(binding, false)),
   });
 }
 
@@ -166,7 +201,17 @@ async function apply<T>(
           admitted,
           `Stopped by ${transform.source}: its hook failed, so nothing was sent.`,
         );
-      return new RequestTransformRefusal(phase, "failed");
+      return new RequestTransformRefusal(
+        phase,
+        "failed",
+        phase === "tool.before_effect"
+          ? {
+              packageId: transform.packageId,
+              source: transform.source,
+              message: "its hook failed, so the call was not run.",
+            }
+          : undefined,
+      );
     };
     // A stopped turn starts no further hooks; the dispatcher cancels the one in flight.
     if (signal?.aborted) throw new RequestTransformRefusal(phase, "failed");
@@ -182,16 +227,25 @@ async function apply<T>(
     if (!output || typeof output !== "object" || !("status" in output)) throw failed();
     if (output.status === "unchanged") continue;
     if (output.status === "refused") {
-      if (phase !== "tool.before_effect") {
-        const said =
-          "message" in output && typeof output.message === "string" ? output.message : "";
-        const reason = said.replace(/\s+/gu, " ").trim().slice(0, MAX_REFUSAL_REASON);
+      const said = ("message" in output && typeof output.message === "string" ? output.message : "")
+        .replace(/\s+/gu, " ")
+        .trim();
+      if (phase !== "tool.before_effect")
         refusals.set(
           admitted,
-          `Stopped by ${transform.source}: ${reason === "" ? "it refused this request." : reason}`,
+          `Stopped by ${transform.source}: ${said === "" ? "it refused this request." : said.slice(0, MAX_REFUSAL_REASON)}`,
         );
-      }
-      throw new RequestTransformRefusal(phase, "refused");
+      throw new RequestTransformRefusal(
+        phase,
+        "refused",
+        phase === "tool.before_effect"
+          ? {
+              packageId: transform.packageId,
+              source: transform.source,
+              message: said.slice(0, MAX_CARD_MESSAGE) || "it refused this call.",
+            }
+          : undefined,
+      );
     }
     if (output.status !== "replaced" || !("value" in output)) throw failed();
     current = read(output.value as Record<string, unknown>);
@@ -275,4 +329,66 @@ export function transformToolCall(
 
 export function hasRequestTransforms(admitted: Admitted, phase: Phase): boolean {
   return (transforms.get(admitted)?.[phase].length ?? 0) > 0;
+}
+
+export function hasSettleControllers(admitted: Admitted): boolean {
+  return (settlers.get(admitted)?.length ?? 0) > 0;
+}
+
+/** A plugin's request that the agent carry on instead of settling. */
+export interface SettleContinuation {
+  readonly instruction: string;
+  /** Why, in the plugin's words, for the transcript marker. */
+  readonly reason: string;
+  /** The package's display name. */
+  readonly source: string;
+}
+
+/**
+ * Asks each `run.before_settle` controller, in order, whether the turn may settle; the first that
+ * wants more work wins. A controller that fails, times out or answers badly lets the turn settle:
+ * a broken plugin never keeps a turn open.
+ */
+export async function consultSettleControllers(
+  admitted: Admitted,
+  requestId: string,
+  continuations: number,
+  signal?: AbortSignal,
+): Promise<SettleContinuation | undefined> {
+  for (const [ordinal, controller] of (settlers.get(admitted) ?? []).entries()) {
+    if (signal?.aborted) return undefined;
+    const continuationId = randomUUID();
+    const request: PluginControllerInput = {
+      phase: "run.before_settle",
+      scope: scopeOf(admitted, continuationId),
+      cause: { kind: "provider-complete", requestId },
+      continuationId,
+      depth: Math.min(continuations, 8),
+      ordinal: Math.min(ordinal, 32),
+    };
+    if (!isPluginHookInput(request)) return undefined;
+    let output: unknown;
+    try {
+      output = capturePluginHookOutput(request, await controller.run(request, signal));
+    } catch {
+      continue;
+    }
+    if (
+      output !== null &&
+      typeof output === "object" &&
+      "decision" in output &&
+      output.decision === "continue" &&
+      "instruction" in output &&
+      typeof output.instruction === "string"
+    ) {
+      const said = "reason" in output && typeof output.reason === "string" ? output.reason : "";
+      const reason = (said || output.instruction).replace(/\s+/gu, " ").trim();
+      return {
+        instruction: output.instruction,
+        reason: reason.slice(0, MAX_REFUSAL_REASON),
+        source: controller.source,
+      };
+    }
+  }
+  return undefined;
 }

@@ -28,11 +28,12 @@ marks, HTML comments and tags disappear. A fenced code block becomes a spoken su
 
 ### Which reply
 
-The plugin sees conversation text through the request hooks, so a reply reaches it when the next model
-request starts. During a multi-step turn it sees the earlier steps; the newest reply of a finished turn
-arrives when you send your next message. For the newest reply either turn on **voice replies** (the model
-ends its answer by calling `voice.speak` with a short spoken version, a few sentences, no code) or ask the
-model to read it aloud. `/speak <text>` always works.
+The plugin is given each reply as the runtime commits it (its manifest declares `includeText` on the
+`message.committed` hook, so the redacted, bounded text reaches only this package), so `/speak` reads the
+newest reply, including one just finished. The request hooks also hand it the earlier history when the next
+request starts. For a shorter spoken version either turn on **voice replies** (the model ends its answer by
+calling `voice.speak` with a short spoken version, a few sentences, no code) or ask the model to read it
+aloud. `/speak <text>` always works. Replies are cut at 8000 bytes before the plugin sees them.
 
 Request hooks have no access to saved state, so a session switch made with `/voice replies on` reaches them
 through the plugin's memory: after a restart of the plugin it is picked up again by the next `/voice`

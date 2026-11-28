@@ -169,6 +169,8 @@ it("installs through review, reads under consent, edits only after approval and 
     expect(await ok("notebook.run", { path: "nb.ipynb", index: 1 })).toMatchObject({
       delegate: "eval.run",
       language: "python",
+      // The host lists the tools of the active packages; the code kernels package is not among them.
+      kernel: "missing",
     });
     expect(await ok("notebook.read", { path: "../outside.ipynb" })).toMatchObject({
       refused: true,

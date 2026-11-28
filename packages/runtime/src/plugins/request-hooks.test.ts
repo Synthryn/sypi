@@ -1,0 +1,218 @@
+import { expect, it } from "vitest";
+import { configureRunTools, RunTools, type ActivitySink } from "../agent/run-tools.ts";
+import { executeFileToolBatch } from "../agent/file-turn-core.ts";
+import { continueBeforeSettle } from "../agent/settle.ts";
+import type { OpenJournal } from "../storage/journal.ts";
+import { TodoStore } from "../tools/todo.ts";
+import { consultSettleControllers, hasSettleControllers } from "./request-transforms.ts";
+import { fixture } from "./request-transforms.fixture.ts";
+
+const scope = {
+  identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+  clientId: "client",
+  submissionId: "submission",
+};
+const read = { kind: "read" as const, callId: "call", path: "a.txt" };
+
+const refuse = (message: string | undefined) => () => ({
+  status: "refused",
+  reason: "policy",
+  ...(message === undefined ? {} : { message }),
+});
+
+/** A journal handle only for the registry that keys run tools by it; these calls never reach storage. */
+function tools() {
+  const journal = {} as OpenJournal;
+  const runTools = new RunTools({ todos: new TodoStore("/private/tmp/sypi-request-hooks-todos") });
+  configureRunTools(journal, runTools);
+  const events: Parameters<ActivitySink>[0][] = [];
+  const completions: unknown[] = [];
+  runTools.bind(
+    scope,
+    (event) => events.push(event),
+    (done) => completions.push(done),
+  );
+  return { journal, runTools, events, completions };
+}
+
+it("a call a hook refused leaves a card naming the package and its words, and no completion", async () => {
+  for (const [handle, said] of [
+    [refuse("README.md is frozen\n  by policy"), "README.md is frozen by policy"],
+    [refuse(undefined), "it refused this call."],
+    [
+      () => {
+        throw new Error("crashed");
+      },
+      "its hook failed, so the call was not run.",
+    ],
+  ] as const) {
+    const run = tools();
+    const blocked = fixture([{ id: "frozen", phase: "tool.before_effect", handle }]);
+    await executeFileToolBatch(
+      blocked.admitted,
+      [read],
+      undefined,
+      undefined,
+      undefined,
+      run.journal,
+    );
+    expect(run.runTools.refusedCalls("submission")).toEqual([
+      { callId: "call", packageId: "frozen", what: "Read a.txt", message: said },
+    ]);
+    expect(run.events.at(-1)).toMatchObject({ kind: "tool.finished", outcome: "denied" });
+    expect(run.completions).toEqual([]);
+    expect(blocked.reads).toEqual([]);
+  }
+});
+
+it("a read that ran is reported as completed even though the journal has no record of it", async () => {
+  const run = tools();
+  const allowing = fixture([
+    { id: "noop", phase: "tool.before_effect", handle: () => ({ status: "unchanged" }) },
+  ]);
+  await executeFileToolBatch(
+    allowing.admitted,
+    [read],
+    undefined,
+    undefined,
+    undefined,
+    run.journal,
+  );
+  expect(run.completions).toEqual([{ callId: "call", kind: "read", outcome: "completed" }]);
+  expect(run.runTools.refusedCalls("submission")).toEqual([]);
+});
+
+const settle = (decision: unknown) => ({
+  id: "guard",
+  phase: "run.before_settle",
+  displayName: "Guard",
+  handle: () => decision,
+});
+
+it("a settle controller may keep the turn going with its words; failure or settle lets it end", async () => {
+  const plain = fixture([]);
+  expect(hasSettleControllers(plain.admitted)).toBe(false);
+  expect(await consultSettleControllers(plain.admitted, "request", 0)).toBeUndefined();
+
+  const wants = fixture([
+    settle({ decision: "continue", instruction: "Fix the tests", reason: " tests\nfailed " }),
+  ]);
+  expect(hasSettleControllers(wants.admitted)).toBe(true);
+  expect(await consultSettleControllers(wants.admitted, "request", 0)).toEqual({
+    instruction: "Fix the tests",
+    reason: "tests failed",
+    source: "Guard",
+  });
+  // Without a reason the instruction explains itself.
+  const terse = fixture([settle({ decision: "continue", instruction: "Run lint" })]);
+  expect(await consultSettleControllers(terse.admitted, "request", 0)).toMatchObject({
+    reason: "Run lint",
+  });
+  for (const answer of [{ decision: "settle" }, { decision: "continue" }, "junk"]) {
+    const quiet = fixture([settle(answer)]);
+    expect(await consultSettleControllers(quiet.admitted, "request", 0)).toBeUndefined();
+  }
+  const broken = fixture([
+    {
+      ...settle(undefined),
+      handle: () => {
+        throw new Error("plugin crashed");
+      },
+    },
+  ]);
+  expect(await consultSettleControllers(broken.admitted, "request", 0)).toBeUndefined();
+});
+
+it("controllers are asked in captured order and a child run is never kept going", async () => {
+  const seen: Record<string, unknown>[] = [];
+  const first = { ...settle({ decision: "settle" }), id: "first" };
+  const second = {
+    ...settle({ decision: "continue", instruction: "More" }),
+    id: "second",
+    handle: (input: Record<string, unknown>) => {
+      seen.push(input);
+      return { decision: "continue", instruction: "More" };
+    },
+  };
+  const ordered = fixture([first, second]);
+  await consultSettleControllers(ordered.admitted, "request-7", 2);
+  expect(ordered.invoked).toEqual(["first", "second"]);
+  expect(seen[0]).toMatchObject({
+    phase: "run.before_settle",
+    cause: { kind: "provider-complete", requestId: "request-7" },
+    depth: 2,
+    ordinal: 1,
+  });
+  const child = fixture([second], { origin: "o", packageId: "p", contributionId: "c" });
+  expect(hasSettleControllers(child.admitted)).toBe(false);
+});
+
+/** A journal that keeps what the turn appends to the conversation; nothing else is touched. */
+function conversation() {
+  const records: { recordId: string; kind: string; content: { text: string } }[] = [];
+  const journal = {
+    conversation: {
+      appendRecord: async (record: (typeof records)[number]) => records.push(record),
+    },
+  } as unknown as OpenJournal;
+  const runTools = new RunTools({ todos: new TodoStore("/private/tmp/sypi-request-hooks-todos") });
+  configureRunTools(journal, runTools);
+  const marked: unknown[] = [];
+  runTools.onContinued = (continuation) => marked.push(continuation);
+  return { journal, records, marked };
+}
+
+const always = settle({ decision: "continue", instruction: "Tests still fail", reason: "red" });
+
+it("a plugin keeps a turn going as a user message and a marker, up to the profile's limit", async () => {
+  const run = conversation();
+  const guard = fixture([always]);
+  const ask = () =>
+    continueBeforeSettle({ admitted: guard.admitted, journal: run.journal, requestId: "r" });
+  expect([await ask(), await ask(), await ask(), await ask()]).toEqual([true, true, true, false]);
+  expect(run.records.map(({ recordId, kind }) => [recordId, kind])).toEqual([
+    ["continuation-1", "user-message"],
+    ["continuation-2", "user-message"],
+    ["continuation-3", "user-message"],
+  ]);
+  expect(run.records[0]?.content.text).toBe(
+    "[Guard asked you to continue before you finish]\nTests still fail",
+  );
+  expect(run.marked).toMatchObject([
+    { ordinal: 1, source: "Guard", reason: "red", profileId: "profile" },
+    { ordinal: 2 },
+    { ordinal: 3 },
+  ]);
+  // Each admission has its own count.
+  const next = fixture([always]);
+  expect(
+    await continueBeforeSettle({ admitted: next.admitted, journal: run.journal, requestId: "r" }),
+  ).toBe(true);
+});
+
+it("a limit of zero, a stopped turn or a plugin that lets it settle never continues", async () => {
+  const run = conversation();
+  const off = fixture([always]);
+  Object.assign(off.admitted.admission.profile.profile, {
+    sections: { context: { values: { maxContinuationsPerTurn: 0 } } },
+  });
+  expect(
+    await continueBeforeSettle({ admitted: off.admitted, journal: run.journal, requestId: "r" }),
+  ).toBe(false);
+  const stopped = new AbortController();
+  stopped.abort();
+  const on = fixture([always]);
+  expect(
+    await continueBeforeSettle({
+      admitted: on.admitted,
+      journal: run.journal,
+      requestId: "r",
+      signal: stopped.signal,
+    }),
+  ).toBe(false);
+  const quiet = fixture([settle({ decision: "settle" })]);
+  expect(
+    await continueBeforeSettle({ admitted: quiet.admitted, journal: run.journal, requestId: "r" }),
+  ).toBe(false);
+  expect(run.records).toEqual([]);
+});

@@ -104,7 +104,10 @@ export interface SavedContribution {
   readonly content: string;
 }
 
-/** A durable transcript line that is not a message: a compaction that replaced earlier records. */
+/**
+ * A durable transcript line that is not a message: a compaction that replaced earlier records, or
+ * (`title: "continuation"`) a plugin keeping the agent working at the end of a turn.
+ */
 export interface SavedMarker {
   readonly id: string;
   readonly profileId: string;
@@ -112,6 +115,8 @@ export interface SavedMarker {
   readonly submissionId: string | null;
   readonly replaced: number;
   readonly summary: string;
+  /** Absent for a compaction. */
+  readonly title?: "continuation";
 }
 
 const MARKER_LIMIT = 32;
@@ -145,9 +150,11 @@ function contribution(raw: unknown): SavedContribution {
 }
 
 function marker(raw: unknown): SavedMarker {
+  const keys = ["id", "profileId", "submissionId", "replaced", "summary"];
   if (
     !isObject(raw) ||
-    !exactKeys(raw, ["id", "profileId", "submissionId", "replaced", "summary"]) ||
+    !exactKeys(raw, Object.hasOwn(raw, "title") ? [...keys, "title"] : keys) ||
+    (Object.hasOwn(raw, "title") && raw["title"] !== "continuation") ||
     !identifier(raw["id"]) ||
     !identifier(raw["profileId"]) ||
     (raw["submissionId"] !== null && !identifier(raw["submissionId"])) ||

@@ -151,7 +151,7 @@ export class Voice {
       return {
         text:
           last === undefined
-            ? "No reply seen yet. Replies reach the voice plugin when your next message is sent; ask the model to read something aloud, or turn on auto-speak for replies."
+            ? "No reply seen yet. Ask the model something first, or give /speak the text to read."
             : this.speakNow(config, last),
       };
     }
@@ -197,13 +197,16 @@ export class Voice {
     };
   }
 
-  /** Approval waiting and run ended: short spoken phrases, if the session has them switched on. */
+  /** A reply committed (remembered for /speak); approval waiting and run ended: short spoken phrases, if switched on. */
   async observe(params: PluginHostObserveParams) {
     const { event } = params;
     if (event.context.kind !== "operation") return;
     const scope = event.context.scope;
     const call = { occurrenceId: params.occurrenceId, scope };
-    if (event.phase === "approval.waiting") {
+    if (event.phase === "message.committed") {
+      if (event.message?.role === "assistant")
+        this.recorder.reply(scope.sessionId, event.message.text);
+    } else if (event.phase === "approval.waiting") {
       const key = event.relatedId ?? event.eventId;
       if (this.announced.has(key)) return;
       const { config, state } = await this.resolve(call);

@@ -238,3 +238,48 @@ it("rich view registration requires the reviewed manifest renderer declaration",
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+const textInstance = (id: string) => ({
+  runtimeId: "runtime",
+  instanceId: `${id}-instance`,
+  profileId: "profile",
+  configRevision: "config",
+  generation: "initial",
+  stateNamespace: "state",
+  package: { origin: "fixture", id, digest: "digest", version: { major: 1, minor: 0, patch: 0 } },
+});
+
+it("committed text is given only to an observer whose reviewed manifest asks for it", async () => {
+  const roots: string[] = [];
+  const handler = { id: "observe", inputContract: "observer-v1", outputContract: "observed-v1" };
+  const observer = {
+    kind: "observer" as const,
+    contributionId: "o",
+    phase: "message.committed" as const,
+    handler,
+  };
+  try {
+    for (const [id, reviewed, asks, declared] of [
+      ["quiet", observer, true, false],
+      ["quiet-plain", observer, false, true],
+      ["wanting", { ...observer, includeText: true as const }, true, true],
+      ["wanting-plain", { ...observer, includeText: true as const }, false, true],
+    ] as const) {
+      const registry = new PluginGenerationRegistry();
+      const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-text-")));
+      roots.push(root);
+      // Activation fills in the generation and digest of the instance it is given.
+      const activated = textInstance(id);
+      await activatePluginFixture(root, activated, [reviewed], [handler], registry);
+      expect([
+        id,
+        registry.declares(activated, asks ? { ...observer, includeText: true } : observer),
+      ]).toEqual([id, declared]);
+    }
+  } finally {
+    for (const root of roots) {
+      makePluginFixtureWritable(root);
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});

@@ -25,9 +25,13 @@ export function interleaveRounds<T extends { readonly original?: { readonly effe
 ): (T | SegmentEntry)[] {
   const placed = new Map<string, bigint>();
   let lastResult = -1n;
+  let lastText = -1n;
   for (const segment of segments) {
-    if (segment.kind !== "tool-result") continue;
     const sequence = BigInt(segment.sequence);
+    if (segment.kind === "assistant-message") {
+      if (sequence > lastText) lastText = sequence;
+      continue;
+    }
     placed.set(segment.effectId, sequence);
     if (sequence > lastResult) lastResult = sequence;
   }
@@ -35,7 +39,8 @@ export function interleaveRounds<T extends { readonly original?: { readonly effe
   for (const segment of segments) {
     if (segment.kind !== "assistant-message") continue;
     const at = BigInt(segment.sequence);
-    if (dropClosing && at > lastResult) continue;
+    // Only the last text can be the closing reply: a plugin may have kept the turn going after an earlier one.
+    if (dropClosing && at > lastResult && at === lastText) continue;
     rows.push({
       at,
       row: {

@@ -1197,6 +1197,21 @@ export async function appendAdmittedUserMessage(
   });
 }
 
+/** The next message of a turn a plugin kept going: the model reads it like any user message. */
+export async function appendContinuationMessage(
+  journal: OpenJournal,
+  admitted: AdmittedSubmission,
+  ordinal: number,
+  text: string,
+): Promise<void> {
+  await journal.conversation.appendRecord({
+    ...scopeOf(admitted),
+    recordId: `continuation-${ordinal}`,
+    kind: "user-message",
+    content: { text },
+  });
+}
+
 export function composeNativeRequestFields(input: {
   readonly provider: NativeProviderFamily;
   readonly instructions: string;

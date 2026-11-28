@@ -293,6 +293,27 @@ describe("notebook.run", () => {
     expect(result["summary"]).toContain("eval.run");
   });
 
+  it("says whether the code kernels package is installed when the host lists its tools", () => {
+    write(workspace, "k.ipynb");
+    const withTools = (installed: string[]) =>
+      runTool(
+        workspace,
+        "notebook.run",
+        { path: "k.ipynb", id: "plot" },
+        configuration(null),
+        installed,
+      ) as Result;
+    const present = withTools(["notebook.read", "eval.run"]);
+    expect(present).toMatchObject({ ok: true, kernel: "available", delegate: "eval.run" });
+    expect(present["summary"]).toContain("is installed: call eval.run");
+    expect(present["summary"]).not.toContain("not installed");
+    const absent = withTools(["notebook.read"]);
+    expect(absent).toMatchObject({ ok: true, kernel: "missing", code: "plt.plot([1, 2])" });
+    expect(absent["summary"]).toContain("is not installed");
+    // A host that does not list tools leaves the answer open, as before.
+    expect(call("notebook.run", { path: "k.ipynb", id: "plot" })).not.toHaveProperty("kernel");
+  });
+
   it("explains when a cell cannot run: markdown, an unsupported kernel, magics", () => {
     write(workspace, "v.ipynb");
     expect(call("notebook.run", { path: "v.ipynb", index: 0 })["summary"]).toContain(

@@ -92,7 +92,11 @@ export function resolvePluginCustomization(
     available,
   );
   for (const record of available
-    .filter((item) => item.state === "eligible" && item.descriptor.kind === "transforming-hook")
+    .filter(
+      (item) =>
+        item.state === "eligible" &&
+        (item.descriptor.kind === "transforming-hook" || item.descriptor.kind === "controller"),
+    )
     .toSorted(
       (a, b) =>
         pluginExecutionRank(order, a.key.origin, a.key.packageId) -

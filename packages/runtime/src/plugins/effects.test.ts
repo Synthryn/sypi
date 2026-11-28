@@ -1195,3 +1195,33 @@ it.each([
     }
   },
 );
+
+it("a package reads the installed tool names of its profile only when it asks", () => {
+  const asked: string[] = [];
+  const ledger = new PluginEffectLedger(
+    { current: () => ({ epoch: 0, allowed: true }) },
+    {},
+    () => 0,
+  );
+  ledger.installedTools = (profileId) => {
+    asked.push(profileId);
+    return ["eval.run", "notebook.read"];
+  };
+  const occurrenceId = ledger.issue(input);
+  const plain = ledger.readConfiguration({ instanceId: "instance", occurrenceId });
+  expect(Object.keys(plain).toSorted()).toEqual([
+    "configRevision",
+    "configuration",
+    "instanceId",
+    "occurrenceId",
+  ]);
+  expect(asked).toEqual([]);
+  expect(
+    ledger.readConfiguration({ instanceId: "instance", occurrenceId, includeInstalledTools: true }),
+  ).toMatchObject({ installedTools: ["eval.run", "notebook.read"] });
+  expect(asked).toEqual(["original"]);
+  ledger.installedTools = undefined;
+  expect(
+    ledger.readConfiguration({ instanceId: "instance", occurrenceId, includeInstalledTools: true }),
+  ).toMatchObject({ installedTools: [] });
+});

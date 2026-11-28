@@ -149,6 +149,8 @@ export type EffectSettlementSink = (
 /** Connection-owned, bounded, non-replayable authority; never exported through the SDK. */
 export class PluginEffectLedger {
   private readonly occurrences = new Map<string, Occurrence>();
+  /** The tool names of the active packages in a profile; set by the runtime that owns the registry. */
+  installedTools: ((profileId: string) => readonly string[]) | undefined;
   private readonly authority: EffectAuthority;
   private readonly backends: Partial<Record<PluginHostEffectSpec["kind"], EffectBackend>>;
   private readonly now: () => number;
@@ -199,7 +201,8 @@ export class PluginEffectLedger {
     if (input.deadline <= this.now()) throw new EffectRefusal("deadline-exceeded");
     if (input.purpose === "initialization") throw new EffectRefusal("not-authorized");
     return {
-      ...params,
+      instanceId: params.instanceId,
+      occurrenceId: params.occurrenceId,
       configRevision: input.configRevision ?? input.instance.configRevision,
       configuration: admittedPackageConfiguration(
         input.admittedConfig,
@@ -207,6 +210,9 @@ export class PluginEffectLedger {
         input.instance.package.origin,
         input.instance.package.id,
       ),
+      ...(params.includeInstalledTools
+        ? { installedTools: this.installedTools?.(input.instance.profileId) ?? [] }
+        : {}),
     };
   }
   private allowed(

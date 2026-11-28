@@ -80,6 +80,13 @@ export class PluginEventPublisher {
   get hasConsumers(): boolean {
     return this.subscriptions.size > 0 || this.transitions.size > 0;
   }
+  /** Whether any observer asked for committed message text; without one, no event carries any. */
+  wantsCommittedText(): boolean {
+    return [...this.subscriptions.values()].some(
+      ({ record: { descriptor } }) =>
+        descriptor.kind === "observer" && descriptor.includeText === true,
+    );
+  }
   listen(listener: (value: CommittedPluginEvent) => void): () => void {
     this.transitions.add(listener);
     return () => this.transitions.delete(listener);
@@ -289,6 +296,12 @@ export class PluginEventPublisher {
     const descriptor = record.descriptor;
     if (descriptor.kind !== "observer" && descriptor.kind !== "session-event") return;
     const observationId = randomUUID();
+    // The committed text goes only to an observer that declared it wants it.
+    const { message, ...plain } = next.value.event;
+    const event =
+      message === undefined || ("includeText" in descriptor && descriptor.includeText)
+        ? next.value.event
+        : plain;
     subscription.active = observationId;
     subscription.sequence++;
     try {
@@ -302,7 +315,7 @@ export class PluginEventPublisher {
           handler: descriptor.handler,
           remainingMs: 30000,
           origin: next.value.origin,
-          event: next.value.event,
+          event,
         },
         next.value.admittedConfig,
       );

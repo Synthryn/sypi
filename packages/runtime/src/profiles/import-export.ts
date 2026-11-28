@@ -173,6 +173,7 @@ export function parsePortableCoreProfile(
       summaryPrompt: "use nonempty text of at most 16 KiB",
       maxModelRequestsPerTurn: "use a whole number from 0 (unbounded) to 10000",
       maxModelRequestsPerChild: "use a whole number from 0 (unbounded) to 10000",
+      maxContinuationsPerTurn: "use a whole number from 0 (never) to 32",
     };
     for (const [field, value] of Object.entries(raw)) {
       try {

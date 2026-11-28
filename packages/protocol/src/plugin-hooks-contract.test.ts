@@ -394,3 +394,53 @@ it("a model usage event carries exactly one bounded usage record", () => {
   expect(isPluginObserverInput({ ...event, usage: { ...usage, costUsd: Number.NaN } })).toBe(false);
   expect(isPluginObserverInput({ ...event, usage: { ...usage, extra: 1 } })).toBe(false);
 });
+
+it("a committed message carries its role and bounded text, on message.committed only", () => {
+  const event = {
+    phase: "message.committed",
+    context: { kind: "operation", scope },
+    eventId: "event",
+    revision: "3",
+    outcome: "completed",
+    relatedId: "record",
+    subject: { kind: "none" },
+  };
+  const message = { role: "assistant", text: "All done." };
+  expect(isPluginObserverInput(event)).toBe(true);
+  expect(isPluginObserverInput({ ...event, message })).toBe(true);
+  expect(isPluginObserverInput({ ...event, message: { ...message, role: "system" } })).toBe(false);
+  expect(isPluginObserverInput({ ...event, message: { ...message, extra: 1 } })).toBe(false);
+  expect(isPluginObserverInput({ ...event, message: { ...message, text: "é".repeat(4097) } })).toBe(
+    false,
+  );
+  expect(isPluginObserverInput({ ...event, phase: "message.admitted", message })).toBe(false);
+});
+
+it("a controller may continue with an instruction and a reason, never an empty instruction", () => {
+  const input = {
+    phase: "run.before_settle",
+    scope,
+    cause: { kind: "provider-complete", requestId: "request" },
+    continuationId: "continuation",
+    depth: 0,
+    ordinal: 0,
+  };
+  expect(isPluginHookOutput(input, { decision: "settle" })).toBe(true);
+  expect(isPluginHookOutput(input, { decision: "continue", instruction: "Fix the tests" })).toBe(
+    true,
+  );
+  expect(
+    isPluginHookOutput(input, {
+      decision: "continue",
+      instruction: "Fix the tests",
+      reason: "tests failed",
+    }),
+  ).toBe(true);
+  expect(isPluginHookOutput(input, { decision: "continue", instruction: "" })).toBe(false);
+  expect(isPluginHookOutput(input, { decision: "continue", instruction: "x", reason: "" })).toBe(
+    false,
+  );
+  expect(
+    isPluginHookOutput(input, { decision: "continue", instruction: "x", reason: "r", extra: 1 }),
+  ).toBe(false);
+});

@@ -251,6 +251,7 @@ export function createPluginRuntime(input: {
       generations,
       turns: dispatcher.turns,
       children: dispatcher.children,
+      installedTools: (profileId) => dispatcher.toolNames(profileId),
       presentation,
       destinations,
       credentials:

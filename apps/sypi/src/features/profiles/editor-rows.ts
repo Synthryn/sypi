@@ -46,6 +46,7 @@ const NUMERIC_CONTEXT = new Set([
   "warningThreshold",
   "maxModelRequestsPerTurn",
   "maxModelRequestsPerChild",
+  "maxContinuationsPerTurn",
 ]);
 
 /** One context setting from the text typed for it: the thresholds and budgets are numbers, the rest is text. */
@@ -189,6 +190,7 @@ export function rowsOf(
       contextRow("summaryPrompt", labels.rowSummary, "text", false),
       contextRow("maxModelRequestsPerTurn", labels.rowTurnBudget, "text", false),
       contextRow("maxModelRequestsPerChild", labels.rowChildBudget, "text", false),
+      contextRow("maxContinuationsPerTurn", labels.rowContinuations, "text", false),
     ],
     grants: () => [
       { id: "grants", kind: "grants", label: labels.rowGrants, value: labels.rowGrantsValue },
