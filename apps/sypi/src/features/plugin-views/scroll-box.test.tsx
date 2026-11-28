@@ -27,7 +27,7 @@ async function mountLong(rows: number, settings: Record<string, Record<string, u
   const slots = createSlotRegistry();
   const pressed: string[] = [];
   slots.declare("transcript", () => <span>TRANSCRIPT</span>);
-  slots.declare("composer", () => <span>composer</span>);
+  slots.declare("composer", () => <textarea />);
   slots.declare("plugin.views", () => (
     <ScrollBox>
       <ViewButton
@@ -70,17 +70,35 @@ async function mountLong(rows: number, settings: Record<string, Record<string, u
 const visible = (frame: string, text: string): boolean => frame.includes(text);
 
 describe("a long plugin panel", () => {
-  it("uses the window's height by default and Tab brings the bottom button into view", async () => {
+  it("uses the window's height by default and the first Tab enters at the top", async () => {
     const m = await mountLong(40);
     const rowsShown = (m.view.frame().match(/panel-row-\d+/gu) ?? []).length;
     expect(rowsShown).toBeGreaterThan(20);
     expect(visible(m.view.frame(), "Last action")).toBe(false);
+    await m.view.user.press(m.view.getByRole("textbox"));
     await m.view.user.keyboard("{Tab}");
+    await m.settle();
+    // The first control is the one reached first, and the panel stays at its top.
+    expect(visible(m.view.frame(), "panel-row-0")).toBe(true);
+    expect(visible(m.view.frame(), "Last action")).toBe(false);
+    await m.view.user.keyboard("{Enter}");
+    expect(m.pressed).toEqual(["first"]);
+    await m.view.unmount();
+  });
+
+  it("Tab walks down to the bottom button and brings it into view; Shift+Tab walks back up", async () => {
+    const m = await mountLong(40);
+    await m.view.user.press(m.view.getByRole("textbox"));
+    await m.view.user.keyboard("{Tab}{Tab}");
     await m.settle();
     expect(visible(m.view.frame(), "Last action")).toBe(true);
     expect(visible(m.view.frame(), "panel-row-0")).toBe(false);
     await m.view.user.keyboard("{Enter}");
-    expect(m.pressed).toEqual(["last"]);
+    await m.view.user.keyboard("{Shift>}{Tab}{/Shift}");
+    await m.settle();
+    expect(visible(m.view.frame(), "panel-row-0")).toBe(true);
+    await m.view.user.keyboard("{Enter}");
+    expect(m.pressed).toEqual(["last", "first"]);
     await m.view.unmount();
   });
 

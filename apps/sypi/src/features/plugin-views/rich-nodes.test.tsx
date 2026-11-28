@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
+import { samplePng } from "../../testing/fixture/png.ts";
 import { mountFeature } from "../testing.tsx";
 import { pluginViewsFeature } from "./index.tsx";
 import { pictureWithin } from "./rich-nodes.tsx";
@@ -14,13 +15,15 @@ afterEach(async () => {
   unmount = undefined;
 });
 
-async function mountRoot(root: PublicClientNode, settings = {}) {
+async function mountRoot(root: PublicClientNode, settings = {}, graphics = false) {
   const fake = fakeViews();
   fake.set({ deliveries: [delivery({ root })] });
   const release = holdBack(fake);
   const m = await mountFeature(pluginViewsFeature({ views: fake.views }), ["plugin.views"], {
     settings,
     columns: 90,
+    rows: 40,
+    graphics,
   });
   release(m);
   unmount = () => m.view.unmount();
@@ -142,6 +145,56 @@ const roots = () => {
   symlinkSync(join(base, "secret.png"), join(inside, "link.png"));
   return { base, inside };
 };
+
+/** A 4:1 picture inside the workspace, drawn in a panel; the row its caption lands on grows with the picture. */
+async function captionRow(settings: Record<string, Record<string, unknown>>): Promise<number> {
+  const folder = mkdtempSync(join(process.cwd(), ".panel-image-"));
+  try {
+    writeFileSync(join(folder, "wide.png"), samplePng(400, 100));
+    const m = await mountRoot(
+      group({ kind: "image", nodeId: "i", path: join(folder, "wide.png"), alt: "graph" }),
+      settings,
+      true,
+    );
+    // The picture is read from disk and then shrunk to the measured panel: wait until its caption stops moving.
+    let last = -1;
+    for (let stable = 0, attempt = 0; attempt < 40; attempt++) {
+      await m.settle();
+      const at = rowsOf(m.view.frame()).findIndex((line) => line.includes("wide.png"));
+      stable = at >= 0 && at === last ? stable + 1 : 0;
+      if (stable >= 3) return at;
+      last = at;
+      await new Promise((done) => setTimeout(done, 25));
+    }
+    throw new Error("the picture never appeared");
+  } finally {
+    await unmount?.();
+    unmount = undefined;
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+describe("a picture in a panel", () => {
+  it("fills the panel, not the transcript's picture width, and its own setting narrows it", async () => {
+    const filled = await captionRow({});
+    // A narrow transcript image limit does not shrink the panel's picture.
+    expect(await captionRow({ images: { maxColumns: 10 } })).toBe(filled);
+    // The panel's own limit does; 0 means the whole panel.
+    expect(await captionRow({ pluginViews: { imageMaxColumns: 20 } })).toBeLessThan(filled);
+    expect(await captionRow({ pluginViews: { imageMaxColumns: 0 } })).toBe(filled);
+  });
+
+  it("stays within the renderer's pixel limit at the cell size setting", async () => {
+    // 90 columns of 64-pixel cells would be 5760 pixels: the box is held to 4096 / 64 = 64 columns.
+    const held = await captionRow({ pluginViews: { imageCellPixels: 64 } });
+    expect(held).toBeLessThan(await captionRow({ pluginViews: { imageCellPixels: 8 } }));
+  });
+
+  it("is a wider box than the transcript's 48 columns on a wide window", async () => {
+    const capped = await captionRow({ pluginViews: { imageMaxColumns: 48 } });
+    expect(await captionRow({})).toBeGreaterThan(capped);
+  });
+});
 
 describe("which pictures a package may show", () => {
   it("takes a relative or an absolute path inside a root", async () => {

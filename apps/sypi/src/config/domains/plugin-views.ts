@@ -289,6 +289,24 @@ export const pluginViewsDockSide = choiceSetting({
   description: "Sidebar the docked package panels use.",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Docked panel side" },
 });
+export const pluginViewsImageMaxColumns = intSetting({
+  id: "pluginViews.imageMaxColumns",
+  default: 0,
+  min: 0,
+  max: 400,
+  description:
+    "Widest a picture in a plugin panel is drawn (cells); 0 fills the panel width. Independent of the transcript image width.",
+  ui: { tab: "Plugins", group: "Plugin surfaces", label: "Panel image max width" },
+});
+export const pluginViewsImageCellPixels = intSetting({
+  id: "pluginViews.imageCellPixels",
+  default: 32,
+  min: 8,
+  max: 64,
+  description:
+    "Widest a terminal cell is in pixels. A panel picture is never drawn larger than the renderer's 4096-pixel limit allows at this cell size; lower it on a terminal with small cells to draw wider.",
+  ui: { tab: "Plugins", group: "Plugin surfaces", label: "Panel image cell size (px)" },
+});
 
 export const PLUGIN_VIEWS_SETTINGS = [
   ...labels.list,
@@ -312,6 +330,8 @@ export const PLUGIN_VIEWS_SETTINGS = [
   pluginViewsProgressPercent,
   pluginViewsMaxRows,
   pluginViewsMaxShare,
+  pluginViewsImageMaxColumns,
+  pluginViewsImageCellPixels,
 ] as const;
 
 export type PluginViewsConfig = ReturnType<typeof labels.read> &
@@ -335,6 +355,8 @@ export type PluginViewsConfig = ReturnType<typeof labels.read> &
     readonly progressPercent: boolean;
     readonly maxRows: number;
     readonly maxShare: number;
+    readonly imageMaxColumns: number;
+    readonly imageCellPixels: number;
   };
 
 export function pluginViewsConfig(
@@ -362,5 +384,7 @@ export function pluginViewsConfig(
     progressPercent: get(pluginViewsProgressPercent),
     maxRows: get(pluginViewsMaxRows),
     maxShare: get(pluginViewsMaxShare),
+    imageMaxColumns: get(pluginViewsImageMaxColumns),
+    imageCellPixels: get(pluginViewsImageCellPixels),
   };
 }

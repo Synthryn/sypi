@@ -1,11 +1,12 @@
 import { realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 import { createContext, useContext, useEffect, useState, type ReactElement } from "react";
-import { CodeBlock } from "sytui";
+import { CodeBlock, useRenderContext } from "sytui";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import { fill } from "../extensions/kit.tsx";
 import { FileImage } from "../images/results.tsx";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
+import { panelRows } from "../../shell/shell-classes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Chip, Line } from "./grid.tsx";
 
@@ -87,8 +88,12 @@ function CodeNode({ node }: { readonly node: Of<"code"> }): ReactElement {
   );
 }
 
+/** The renderer draws a picture into at most this many pixels on a side. */
+const RENDER_PIXELS = 4096;
+
 function ImageNode({ node }: { readonly node: Of<"image"> }): ReactElement {
   const { config } = useEnvironment();
+  const { rows } = useRenderContext().viewport;
   const roots = useContext(ImageRoots);
   const [found, setFound] = useState<string | undefined | null>(null);
   useEffect(() => {
@@ -109,7 +114,17 @@ function ImageNode({ node }: { readonly node: Of<"image"> }): ReactElement {
         {fill(config.pluginViews.imageOutside, { path: node.path, alt: node.alt })}
       </span>
     );
-  return <FileImage path={found} />;
+  const views = config.pluginViews;
+  // The picture fills the panel (ImageView shrinks to the measured width), within the renderer's pixel limit.
+  const columns = Math.floor(RENDER_PIXELS / views.imageCellPixels);
+  const tall = Math.floor(columns / config.images.cellRatio);
+  return (
+    <FileImage
+      path={found}
+      columns={views.imageMaxColumns > 0 ? Math.min(views.imageMaxColumns, columns) : columns}
+      rows={Math.min(panelRows(views, rows), tall)}
+    />
+  );
 }
 
 function ProgressNode({ node }: { readonly node: Of<"progress"> }): ReactElement {

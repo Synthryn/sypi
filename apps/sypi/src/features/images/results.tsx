@@ -31,7 +31,15 @@ type Loaded =
  * The picture a `read` call names, read from disk by the client. A relative path is taken from the
  * client's working directory.
  */
-export function FileImage({ path }: { readonly path: string }): ReactElement {
+export function FileImage({
+  path,
+  columns,
+  rows,
+}: {
+  readonly path: string;
+  readonly columns?: number;
+  readonly rows?: number;
+}): ReactElement {
   const { config } = useEnvironment();
   const t = config.images;
   const [loaded, setLoaded] = useState<Loaded>({ state: "pending" });
@@ -61,7 +69,15 @@ export function FileImage({ path }: { readonly path: string }): ReactElement {
       current = false;
     };
   }, [absolute, path, t.notFound, t.unsupported]);
-  if (loaded.state === "ready") return <ImageView image={loaded.image} path={absolute} />;
+  if (loaded.state === "ready")
+    return (
+      <ImageView
+        image={loaded.image}
+        path={absolute}
+        {...(columns === undefined ? {} : { columns })}
+        {...(rows === undefined ? {} : { rows })}
+      />
+    );
   return <span className="text-subtle">{loaded.state === "pending" ? "" : loaded.reason}</span>;
 }
 
