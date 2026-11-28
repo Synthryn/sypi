@@ -1,0 +1,5 @@
+ 4242 dev   Fri Nov 27 09:15:02 2026 node /work/app/server.js --port 3000
+  612 systemd+ Mon Nov 23 08:00:11 2026 /lib/systemd/systemd-resolved
+  700 avahi Mon Nov 23 08:00:12 2026 avahi-daemon: running [host.local]
+  801 root  Mon Nov 23 08:00:15 2026 nginx: master process /usr/sbin/nginx
+  802 www-data Mon Nov 23 08:00:15 2026 nginx: worker process

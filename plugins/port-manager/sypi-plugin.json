@@ -1,0 +1,264 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Port manager",
+  "toolTitles": {
+    "ports.list": "List listening ports",
+    "ports.free": "Free a port"
+  },
+  "identity": {
+    "origin": "local:sypi-port-manager",
+    "id": "port-manager",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "ports",
+      "name": "ports",
+      "description": "The ports that listen on this machine (TCP and UDP) with process, pid, command, user and start time; the ones started from this workspace are marked. Filter them, open a port in the browser, copy its URL, or stop its process (asks first). /ports [filter]"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "ports.list",
+      "description": "List the TCP and UDP ports that listen on this machine as a table: port, protocol, address, pid, process, user, start time, whether the process was started from this workspace, and its command line. filter keeps rows containing every word (port, process, user, command); workspaceOnly keeps the workspace's own. Other users' processes may show no pid or command. Read-only. If refused is true nothing ran; summary says why.",
+      "handler": {
+        "id": "ports.list",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "protocol": {
+            "type": "string",
+            "maxLength": 3,
+            "enum": ["tcp", "udp"]
+          },
+          "workspaceOnly": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "refused"]
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "status",
+          "source",
+          "columns",
+          "rows",
+          "truncated",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "ports.free",
+      "description": "Stop whatever listens on a port so it can be used again: SIGTERM, waiting killGraceSeconds, and SIGKILL after that only when the package setting escalateToKill is on or force is true (force sends SIGKILL at once). Ends a running process: each call asks first and offers no saved grant. Refuses a port nobody listens on, a process whose owner is not visible, and the session's own processes. The result lists each pid with the signal and what became of it, and says whether the port is free now. If refused is true nothing was stopped; summary says why.",
+      "handler": {
+        "id": "ports.free",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "protocol": {
+            "type": "string",
+            "maxLength": 3,
+            "enum": ["tcp", "udp"]
+          },
+          "force": {
+            "type": "boolean"
+          }
+        },
+        "required": ["port"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "refused"]
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "status",
+          "source",
+          "columns",
+          "rows",
+          "truncated",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "requestedCapabilities": ["presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

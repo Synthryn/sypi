@@ -50,6 +50,7 @@ import * as gitGraph from "./git-graph.mjs";
 import * as profilerScenario from "./profiler.mjs";
 import * as benchmarksScenario from "./benchmarks.mjs";
 import * as webPreviewScenario from "./web-preview.mjs";
+import * as portManager from "./port-manager.mjs";
 import * as readerFormats from "./reader-formats.mjs";
 import * as releaseNotes from "./release-notes.mjs";
 import * as researchScenario from "./research.mjs";
@@ -117,6 +118,7 @@ const SCENARIOS = {
   },
   "docs-lookup": { run: docsLookup.docsLookup, scripts: docsLookup.scripts },
   "docs-preview": { run: docsPreview.docsPreview, scripts: docsPreview.scripts },
+  "port-manager": { run: portManager.portManager, scripts: portManager.scripts },
   "failure-cards": {
     run: failureCards.failureCards,
     scripts: failureCards.scripts,
