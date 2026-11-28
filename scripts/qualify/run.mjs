@@ -43,6 +43,7 @@ import * as outputStyles from "./output-styles.mjs";
 import * as plan from "./plan.mjs";
 import * as plane from "./plane.mjs";
 import * as pluginPanels from "./plugin-panels.mjs";
+import * as depGraph from "./dep-graph.mjs";
 import * as gitGraph from "./git-graph.mjs";
 import * as profilerScenario from "./profiler.mjs";
 import * as benchmarksScenario from "./benchmarks.mjs";
@@ -192,6 +193,11 @@ const SCENARIOS = {
     modelEnv: { QUALIFY_SYSTEM_MARK: "Experiment loop active" },
   },
   terraform: { run: terraform.terraform, scripts: terraform.scripts },
+  "dep-graph": {
+    run: depGraph.depGraph,
+    scripts: depGraph.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
   "git-graph": {
     run: gitGraph.gitGraph,
     scripts: gitGraph.scripts,
