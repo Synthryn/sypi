@@ -282,7 +282,8 @@ export type PublicClientNode = PublicNode;
 export type PublicClientInteraction = Infer<typeof interaction>;
 /** A picture path is a plain file path: no control characters and no `..` step. */
 function isPanelImagePath(path: string): boolean {
-  return ![...path].some((char) => char.charCodeAt(0) < 32) && !path.split(/[\\/]/u).includes("..");
+  // oxlint-disable-next-line no-control-regex -- refusing control characters is the point
+  return !/[\u0000-\u001f]/u.test(path) && !path.split(/[\\/]/u).includes("..");
 }
 const node: Schema<PublicNode> = (value) => {
   const ids = new Set<string>();

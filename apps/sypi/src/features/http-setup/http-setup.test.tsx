@@ -101,7 +101,11 @@ describe("guided HTTP API setup", () => {
     await fill(m, ["https://api.example.invalid/v1", "shop", "s3cret"]);
     await press(m, /Connect$/u);
     const rows = await listed(m);
-    expect(rows.map((row) => [row.id, row.method, row.url, row.urlPrefix]).toSorted()).toEqual(
+    expect(
+      rows
+        .map((row) => [row.id, row.method, row.url, row.urlPrefix])
+        .toSorted((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    ).toEqual(
       ["DELETE", "GET", "PATCH", "POST", "PUT"].map((method) => [
         `http-shop-${method.toLowerCase()}`,
         method,

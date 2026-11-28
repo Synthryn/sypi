@@ -126,7 +126,7 @@ export function createHttpSetup(
     );
     const existing = parsedSettings(current?.value);
     const kept = (Array.isArray(existing["destinations"]) ? existing["destinations"] : []).filter(
-      (entry: Listed) => !String(entry.destinationId).startsWith(`${prefix}-`),
+      (entry: Listed) => !entry.destinationId.startsWith(`${prefix}-`),
     );
     const added = drafts.map((d) => {
       const revision = revisions.get(d.id);

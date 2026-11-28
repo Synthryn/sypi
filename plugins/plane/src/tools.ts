@@ -221,7 +221,7 @@ async function listItems(api: Plane, config: Configuration, args: Args): Promise
 }
 function filterWords(args: Args): string {
   const used = ["state", "assignee", "label", "cycle", "module", "priority"].flatMap((key) =>
-    typeof args[key] === "string" && args[key] !== "" ? [`${key}=${String(args[key])}`] : [],
+    typeof args[key] === "string" && args[key] !== "" ? [`${key}=${args[key]}`] : [],
   );
   return used.length === 0 ? "" : ` (${used.join(", ")})`;
 }

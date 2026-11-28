@@ -38,7 +38,7 @@ http
       log(
         req.method,
         url.pathname + url.search,
-        "key=" + (key === "-" ? "-" : key.slice(0, 10) + "..."),
+        `key=${key === "-" ? "-" : `${String(key).slice(0, 10)}...`}`,
         "authorization=" + (req.headers.authorization === undefined ? "-" : "present"),
         body,
       );

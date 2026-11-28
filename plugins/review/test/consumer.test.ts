@@ -150,8 +150,8 @@ describe("/review", () => {
           ...FINDINGS[0],
           line: n,
           title: `t${n}`,
-          old: `${n === 1 ? "one = 1" : "two = 2"}`,
-          new: `${n === 1 ? "one = 10" : "two = 20"}`,
+          old: n === 1 ? "one = 1" : "two = 2",
+          new: n === 1 ? "one = 10" : "two = 20",
         })),
       ),
     });
