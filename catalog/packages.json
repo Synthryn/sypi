@@ -251,6 +251,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/535569d81351d0162bb56d750a7e3db9558534c3/plugins/auto-format",
       "manifestSha256": "sha256:fa9b2b0f58491d6cde31c97a040f63eda2d3c7bb301544c3800f9b0dfa9ba827",
       "artifactSha256": "sha256:a559b3ef5e97f7fde8c99612fd3aa70dcfb04e93d1262833a11203349ce2a9b2"
+    },
+    {
+      "id": "init",
+      "origin": "local:sypi-init",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Draft the project instructions file from the workspace; nothing is saved until you approve the diff",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9ce73f661eaf915873d15a42a3ae2ac1bb9aef9d/plugins/init",
+      "manifestSha256": "sha256:d97f287f3f6fd054cb0c18f2348e8ab9a17afcd619e38b98bebfeabe4d3a65bb",
+      "artifactSha256": "sha256:abde05fcd404b7a141872e66026dc49d39db0d4fe96675c378abb195f1690dfd"
     }
   ]
 }
