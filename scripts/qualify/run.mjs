@@ -12,6 +12,7 @@ import * as costGuardScenario from "./cost-guard.mjs";
 import * as containers from "./containers.mjs";
 import * as database from "./database.mjs";
 import * as debuggerScenario from "./debugger.mjs";
+import * as depUpdates from "./dep-updates.mjs";
 import * as diagramsScenario from "./diagrams.mjs";
 import * as docsLookup from "./docs-lookup.mjs";
 import * as editCard from "./edit-card.mjs";
@@ -71,6 +72,7 @@ const SCENARIOS = {
     runtimeArgs: ["--allow-files", "."],
   },
   database: { run: database.database, scripts: database.scripts },
+  "dep-updates": { run: depUpdates.depUpdates, scripts: depUpdates.scripts },
   debugger: { run: debuggerScenario.debuggerScenario, scripts: debuggerScenario.scripts },
   diagrams: {
     run: diagramsScenario.diagrams,

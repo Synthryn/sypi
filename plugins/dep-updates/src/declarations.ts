@@ -1,0 +1,39 @@
+import type { ContributionDescriptor } from "sypi/sdk/contributions";
+import manifest from "../sypi-plugin.json" with { type: "json" };
+
+export const VIEW = "deps";
+export const IDLE = "Use /deps to see which dependencies are outdated.";
+export const ACTION = { id: "deps-action", inputContract: "json-v1", outputContract: "json-v1" };
+export const COMMAND = "deps";
+export const root = {
+  kind: "group" as const,
+  nodeId: "deps",
+  label: "Dependency updates",
+  children: [
+    { kind: "text" as const, nodeId: "status", text: IDLE },
+    { kind: "button" as const, nodeId: "refresh", label: "Rescan" },
+  ],
+};
+
+/** The view is last: the consumer finds its registration by position. */
+export const declarations: readonly ContributionDescriptor[] = [
+  ...(manifest.tools as unknown as readonly ContributionDescriptor[]),
+  {
+    kind: "command",
+    contributionId: COMMAND,
+    name: COMMAND,
+    description: manifest.commands[0]?.description ?? "Outdated dependencies",
+    handler: { id: COMMAND, inputContract: "json-v1", outputContract: "json-v1" },
+    placement: { surface: "command-palette", position: 0 },
+  },
+  {
+    kind: "view",
+    contributionId: "deps-view",
+    viewId: VIEW,
+    placement: { surface: "session-panel", position: 0 },
+    requiredInteractions: ["group", "text", "button"],
+    fallback: { kind: "text", text: IDLE },
+    root,
+    actionHandler: ACTION,
+  },
+];

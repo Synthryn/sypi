@@ -1,0 +1,270 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Dependency updates",
+  "toolTitles": {
+    "deps.outdated": "List outdated dependencies",
+    "deps.upgrade": "Upgrade a dependency"
+  },
+  "identity": {
+    "origin": "local:sypi-dep-updates",
+    "id": "dep-updates",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "deps",
+      "name": "deps",
+      "description": "Outdated dependencies per ecosystem with patch/minor/major chips, changelog links and security advisories: filter, ask the agent to upgrade, or /deps upgrade <package> [latest|wanted|version]. /deps [filter]"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "deps.outdated",
+      "description": "List the outdated dependencies of the workspace per ecosystem (package.json via npm/pnpm/yarn, Cargo via cargo outdated or crates.io, Python via pip, Go modules), using the tools installed here. Each row has the package id (ecosystem:name, the id to give deps.upgrade), current, wanted (what the manifest range allows) and latest version, the jump (patch, minor or major), a security advisory when the audit reports one and a changelog or release page. ecosystem, filter (name), jump (the smallest jump), security (only packages with advisories) and limit narrow it; refresh scans again instead of reusing a result of the last minutes. notes say which tools were missing or failed.",
+      "handler": {
+        "id": "deps.outdated",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ecosystem": {
+            "type": "string",
+            "maxLength": 32,
+            "enum": ["node", "cargo", "python", "go"]
+          },
+          "filter": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "jump": {
+            "type": "string",
+            "maxLength": 32,
+            "enum": ["patch", "minor", "major"]
+          },
+          "security": {
+            "type": "boolean"
+          },
+          "refresh": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 7,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 7,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["type", "summary", "count", "columns", "rows", "notes", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "deps.upgrade",
+      "description": "Upgrade one outdated package with its package manager (npm/pnpm/yarn install, cargo update or add, pip install, go get): package is an id from deps.outdated or a name only one ecosystem has; to is latest, wanted (what the manifest range allows) or an exact version, by default the configured target. The command changes the manifest and lockfile and may run install scripts, so each call needs the person approval. It waits up to the configured time and then keeps running as a background job (Jobs tray). Returns the exit code and the output; refused is true when nothing ran and text says why.",
+      "handler": {
+        "id": "deps.upgrade",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "package": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "to": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": ["package"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "package": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "status": {
+            "type": "string",
+            "enum": ["running", "exited", "stopped", "timed_out", "failed", "refused"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "signal": {
+            "type": ["string", "null"],
+            "maxLength": 32
+          },
+          "output": {
+            "type": "string",
+            "maxLength": 24000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "timedOut": {
+            "type": "boolean"
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "refused": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 6000
+          }
+        },
+        "required": [
+          "job",
+          "package",
+          "command",
+          "status",
+          "exitCode",
+          "signal",
+          "output",
+          "truncated",
+          "timedOut",
+          "durationMs",
+          "refused",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "requestedCapabilities": [
+    "child.delegate",
+    "job.register",
+    "presentation.publish",
+    "network.request"
+  ],
+  "guidedSetup": "http-api",
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}
