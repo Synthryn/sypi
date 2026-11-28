@@ -421,6 +421,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/4a860f4805f85f4c8a7fbca190693ffac5eb8927/plugins/linear",
       "manifestSha256": "sha256:d0e35279f3064fe839b3993d6262c5a31ea86422aa8937b2d2f540df39498ddd",
       "artifactSha256": "sha256:6c8f5c63d92d4d2df7bc0841278a2b6264887a096a091d0225856145f4ea99f6"
+    },
+    {
+      "id": "docs-lookup",
+      "origin": "local:sypi-docs-lookup",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Library docs for the installed version, local files first then consented registries; resolve, search and read tools and /docs",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/25653b8c48ee0eeb7701dee6de5da30d6631b39e/plugins/docs-lookup",
+      "manifestSha256": "sha256:fe44100dac148a4588e2a17b87331dfe36effaa6cab6783a69a63bbbecdff10f",
+      "artifactSha256": "sha256:4d48b4fd0ca61b251bab995fc676db8353c1751329a910fa348eb7dc1f488d9b"
     }
   ]
 }
