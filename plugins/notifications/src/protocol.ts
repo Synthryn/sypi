@@ -503,7 +503,9 @@ export function negotiateNotificationClient(
       protocol: { major: 1, minor: 2 },
       features: selected,
       interactions: server.interactions.filter((item: ContributionInteraction) =>
-        [...offer.requiredInteractions, ...offer.optionalInteractions].includes(item),
+        (
+          [...offer.requiredInteractions, ...offer.optionalInteractions] as readonly string[]
+        ).includes(item),
       ),
       limits,
     };
