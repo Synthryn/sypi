@@ -361,6 +361,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/42a31dd37ce12cf0acb27dad6e7f1481b756d729/plugins/http-client",
       "manifestSha256": "sha256:883552672d526f42922cc6cbe720b2227bb636f5676a9da1d5f859422d67c85f",
       "artifactSha256": "sha256:8d472dfe6a478bcee01a77f6d5fe666bef934b6bf765a36fd516e1c3ba827e65"
+    },
+    {
+      "id": "database",
+      "origin": "local:sypi-database",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Look at, query and (with approval) change SQLite, Postgres and MySQL databases; /db panel",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/12765618a456a17d177e9f780814c223a41c97c0/plugins/database",
+      "manifestSha256": "sha256:d5d39289e19f5387305308bf6b4f725e9239550a838552c0ae324db8986767d9",
+      "artifactSha256": "sha256:cf021d2668060a371da413c6251023d625a8c1084c28bc0875eb9dc4ebcd4500"
     }
   ]
 }
