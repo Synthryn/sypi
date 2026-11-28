@@ -92,10 +92,10 @@ function PaneFeed({
   readonly viewId: string;
 }): ReactElement {
   const { config } = useEnvironment();
-  const merge = config.transcript.groupReplies;
+  const { groupReplies: merge, groupChunk } = config.transcript;
   const [grouper] = useState(createGrouper);
   const groups = useStore(client, (state) =>
-    grouper(state, viewId, selectMessageIds(state, viewId), merge),
+    grouper(state, viewId, selectMessageIds(state, viewId), merge, groupChunk),
   );
   if (groups.length === 0) {
     return <span className="px-2 py-1 text-subtle">{config.split.empty}</span>;

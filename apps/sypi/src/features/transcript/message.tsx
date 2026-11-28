@@ -15,6 +15,7 @@ import { PackageRequestLine, isPackageReply, packageRequest } from "./package-re
 import { joinBlocks } from "./failure.ts";
 import { FailedCard } from "./failed-card.tsx";
 import { Shimmer } from "./shimmer.tsx";
+import type { Group } from "./groups.ts";
 import { TurnHeader } from "./turn-header.tsx";
 import type { TurnMetas } from "./turn-meta.ts";
 import { createStore, useStore, type Store } from "../../state/store.ts";
@@ -25,6 +26,8 @@ export interface MessageProps {
   readonly messageId: string;
   /** Messages that continue this one in the same bubble. */
   readonly followers?: readonly string[];
+  /** A later piece of a long turn: no header, drawn as part of the turn above. */
+  readonly continued?: boolean;
 }
 export interface ThinkingProps {
   readonly blockId: string;
@@ -51,7 +54,7 @@ interface MessageItemProps {
   readonly client: ClientStore;
   readonly messageId: string;
   /** The messages drawn in this bubble, leader first; absent or one entry for a message alone. */
-  readonly group?: readonly string[] | undefined;
+  readonly group?: Group | undefined;
 }
 
 /** True while this message is the newest of its session and a run of that session is still going. */
@@ -68,6 +71,7 @@ function Frame({
   role,
   wide = false,
   failed = false,
+  continued = false,
   turn,
   children,
 }: {
@@ -76,6 +80,8 @@ function Frame({
   turn?: { readonly metas: Store<TurnMetas>; readonly id: string; readonly live: boolean };
   /** A failed turn: the bubble takes the danger tint. */
   failed?: boolean;
+  /** A later piece of a long turn: the label row is left out. */
+  continued?: boolean;
   /** Fills the bubble's maximum width: tool cards need the room a text reply does not. */
   wide?: boolean;
   children: ReactNode;
@@ -88,10 +94,14 @@ function Frame({
   const beat = useTicker(live, pulseMs);
   const label = `${theme.typography.chrome} ${theme.typography.strong} text-subtle`;
   const marker = (
-    <span className={role === "user" ? "text-ink" : "text-accent"}>{theme.icons[role]}</span>
+    <span
+      className={`${role === "user" ? "text-ink" : "text-accent"}${continued ? " invisible" : ""}`}
+    >
+      {theme.icons[role]}
+    </span>
   );
   const name = role === "user" ? t.userLabel : t.assistantLabel;
-  const heading = t.roleLabels && (
+  const heading = t.roleLabels && !continued && (
     <div className={`flex flex-row ${gap}`}>
       {marker}
       {live && livePulse === "shimmer" ? (
@@ -248,7 +258,7 @@ export function assistantMessage(
   client: ClientStore,
   metas: Store<TurnMetas> = NO_METAS,
 ): (props: MessageProps) => ReactElement {
-  return function AssistantMessage({ messageId, followers = [] }) {
+  return function AssistantMessage({ messageId, followers = [], continued = false }) {
     const { theme, config } = useEnvironment();
     const ids = [messageId, ...followers];
     const hasTools = useStore(client, (s) =>
@@ -257,7 +267,13 @@ export function assistantMessage(
     const failed = useStore(client, (s) => selectMessage(s, messageId)?.failure !== undefined);
     const live = useStore(client, (state) => isStreaming(state, ids.at(-1) ?? messageId));
     return (
-      <Frame role="assistant" wide={hasTools} failed={failed} turn={{ metas, id: messageId, live }}>
+      <Frame
+        role="assistant"
+        wide={hasTools}
+        failed={failed}
+        continued={continued}
+        turn={{ metas, id: messageId, live }}
+      >
         {failed ? (
           <>
             <FailedCard client={client} messageId={messageId} />
@@ -334,12 +350,19 @@ export const MessageItem = memo(function MessageItem({
   return (
     <div
       {...(slot === undefined ? {} : (target as object))}
-      className={`${SPACING_CLASS[config.transcript.spacing] ?? ""} ${GUTTER_CLASS[config.transcript.gutter] ?? ""}`}
+      className={`${group?.continues === true ? "" : (SPACING_CLASS[config.transcript.spacing] ?? "")} ${GUTTER_CLASS[config.transcript.gutter] ?? ""}`}
     >
       {slot === undefined ? (
         <SystemText client={client} messageId={messageId} />
       ) : (
-        <Slot id={slot} props={{ messageId, followers: group?.slice(1) ?? [] }} />
+        <Slot
+          id={slot}
+          props={{
+            messageId,
+            followers: group?.slice(1) ?? [],
+            continued: group?.continued === true,
+          }}
+        />
       )}
     </div>
   );

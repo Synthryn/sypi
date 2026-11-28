@@ -3,23 +3,30 @@ import { selectMessage, shallowEqualArray } from "../../state/selectors.ts";
 import { isPackageReply } from "./package-request.tsx";
 
 /** Message ids drawn as one chat-app bubble: the first is the leader, the rest follow it. */
-export type Group = readonly string[];
+export interface Group extends ReadonlyArray<string> {
+  /** A later piece of a long turn: drawn without its own header, as part of the turn above. */
+  readonly continued?: boolean;
+  /** The next group is a further piece of this turn: no gap is left below it. */
+  readonly continues?: boolean;
+}
 
 /**
  * Consecutive assistant messages (text, thinking, tool calls) are one reply to the same request,
  * so they share a bubble and one label. A failed turn, a system line, a message that answers a
- * package request quietly and any user message end the group.
+ * package request quietly and any user message end the group. A turn longer than `chunk`
+ * messages is cut into pieces of that size so the feed lays out only the pieces in view.
  */
 function groupsOf(
   state: ClientState,
   sessionId: string,
   ids: readonly string[],
   merge: boolean,
+  chunk: number,
 ): Group[] {
   // Saved history arrives a message per page row; it is read as it was stored, never regrouped.
   const saved = new Set(state.entities.sessions[sessionId]?.historyIds);
-  const groups: string[][] = [];
-  let open: string[] | undefined;
+  const groups: (string[] & { continued?: boolean; continues?: boolean })[] = [];
+  let open: (typeof groups)[number] | undefined;
   let previous: string | undefined;
   for (const id of ids) {
     const message = selectMessage(state, id);
@@ -29,8 +36,12 @@ function groupsOf(
       message?.role === "assistant" &&
       message.failure === undefined &&
       !(selectMessage(state, previous ?? "")?.role === "user" && isPackageReply(state, id));
-    if (joins && open !== undefined) open.push(id);
-    else {
+    if (joins && open !== undefined && open.length < chunk) open.push(id);
+    else if (joins && open !== undefined) {
+      open.continues = true;
+      open = Object.assign([id], { continued: true });
+      groups.push(open);
+    } else {
       open = joins ? [id] : undefined;
       groups.push(open ?? [id]);
     }
@@ -39,9 +50,11 @@ function groupsOf(
   return groups;
 }
 
+const sameGroup = (a: Group, b: Group): boolean =>
+  a.continued === b.continued && a.continues === b.continues && shallowEqualArray(a, b);
+
 const sameGroups = (a: readonly Group[], b: readonly Group[]): boolean =>
-  a === b ||
-  (a.length === b.length && a.every((group, at) => shallowEqualArray(group, b[at] ?? [])));
+  a === b || (a.length === b.length && a.every((group, at) => sameGroup(group, b[at] ?? [])));
 
 /** A selector over the session's groups; recomputed only when its messages change, never per streamed delta. */
 export function createGrouper(): (
@@ -49,19 +62,28 @@ export function createGrouper(): (
   sessionId: string | undefined,
   ids: readonly string[],
   merge: boolean,
+  chunk: number,
 ) => readonly Group[] {
-  let seen: { ids: readonly string[]; messages: unknown; merge: boolean } | undefined;
+  let seen:
+    | { ids: readonly string[]; messages: unknown; merge: boolean; chunk: number }
+    | undefined;
   let held: readonly Group[] = [];
-  return (state, sessionId, ids, merge) => {
+  return (state, sessionId, ids, merge, chunk) => {
     const messages = state.entities.messages;
-    if (seen?.ids === ids && seen.messages === messages && seen.merge === merge) return held;
-    seen = { ids, messages, merge };
-    const next = groupsOf(state, sessionId ?? "", ids, merge);
+    if (
+      seen?.ids === ids &&
+      seen.messages === messages &&
+      seen.merge === merge &&
+      seen.chunk === chunk
+    )
+      return held;
+    seen = { ids, messages, merge, chunk };
+    const next = groupsOf(state, sessionId ?? "", ids, merge, chunk);
     // Unchanged groups keep their identity so their rows are not drawn again.
     const kept = new Map(held.map((group) => [group[0], group] as const));
     const stable = next.map((group) => {
       const old = kept.get(group[0]);
-      return old !== undefined && shallowEqualArray(old, group) ? old : group;
+      return old !== undefined && sameGroup(old, group) ? old : group;
     });
     held = sameGroups(held, stable) ? held : stable;
     return held;

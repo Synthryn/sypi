@@ -75,3 +75,48 @@ it("a 10,000-message session mounts and scrolls within frame budget", async () =
   expect(mountMs).toBeLessThan(5000);
   expect(mean).toBeLessThan(100);
 });
+
+it("a single assistant turn of 10,000 messages mounts within budget and follows its tail", async () => {
+  const started = performance.now();
+  const t = await mountFeature(transcriptFeature, ["transcript"], { columns: 100 });
+  mounted = t;
+  t.client.switchSession("s1");
+  const events: UiEvent[] = [
+    { sessionId: "s1", seq: ++seq, type: "message.started", messageId: "ask", role: "user" },
+    {
+      sessionId: "s1",
+      seq: ++seq,
+      type: "block.delta",
+      messageId: "ask",
+      blockId: "ask-b",
+      text: "go",
+    },
+  ];
+  for (let i = 0; i < 10_000; i++) {
+    events.push(
+      {
+        sessionId: "s1",
+        seq: ++seq,
+        type: "message.started",
+        messageId: `r${i}`,
+        role: "assistant",
+      },
+      {
+        sessionId: "s1",
+        seq: ++seq,
+        type: "block.delta",
+        messageId: `r${i}`,
+        blockId: `r${i}-b`,
+        text: `step number ${i}`,
+      },
+    );
+  }
+  t.client.push(...events);
+  t.client.flush();
+  await t.settle();
+  const mountMs = performance.now() - started;
+  // oxlint-disable-next-line no-console -- the measured frame time is the deliverable
+  console.log(`transcript one 10k-message turn: mount+first frame ${mountMs.toFixed(0)} ms`);
+  expect(t.view.frame()).toContain("step number 9999");
+  expect(mountMs).toBeLessThan(5000);
+});

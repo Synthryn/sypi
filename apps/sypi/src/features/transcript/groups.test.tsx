@@ -68,3 +68,32 @@ describe("a turn's messages", () => {
     expect(labels(m.view.frame())).toBeGreaterThan(2);
   });
 });
+
+describe("a long turn", () => {
+  const LONG = [
+    row("u1", { kind: "user", content: "run it" }),
+    ...Array.from({ length: 12 }, (_, i) => row(`a${i}`, { content: `step ${i}` })),
+  ];
+  async function showLong(settings = {}) {
+    const m = await mountFeature(transcriptFeature, ["transcript"], { settings, columns: 100 });
+    mounted = m;
+    m.client.switchSession("s1");
+    createRuntimeAdapter(m.client).ingest(view(LONG));
+    m.client.flush();
+    await m.settle();
+    return m;
+  }
+
+  it("is cut into pieces under one label, and the piece size is a setting", async () => {
+    const m = await showLong({ transcript: { groupChunk: 5 } });
+    const frame = m.view.frame();
+    expect(frame).toContain("step 11");
+    expect(frame).toContain("step 10");
+    // The visible piece (steps 10-11) continues the turn: no label of its own.
+    expect(labels(frame)).toBe(0);
+    m.config.set(configWith({ transcript: { groupChunk: 1000 } }));
+    await m.settle();
+    await m.view.user.scroll(m.view.getByText("step 11"), -50);
+    expect(labels(m.view.frame())).toBe(1);
+  });
+});

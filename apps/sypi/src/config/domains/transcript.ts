@@ -62,6 +62,16 @@ export const transcriptGroupReplies = boolSetting({
   ui: ui("Group a turn's messages"),
 });
 
+export const transcriptGroupChunk = intSetting({
+  id: "transcript.groupChunk",
+  default: 50,
+  min: 2,
+  max: 1000,
+  description:
+    "Most messages drawn in one piece of a long assistant turn; a longer turn continues in further pieces under the same label so only the visible ones are laid out.",
+  ui: ui("Turn piece size (messages)"),
+});
+
 export const transcriptUserLabel = textSetting({
   id: "transcript.userLabel",
   default: "You",

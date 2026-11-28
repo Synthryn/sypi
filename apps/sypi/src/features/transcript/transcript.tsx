@@ -146,7 +146,7 @@ export function Transcript({
   paging?: HistoryPaging;
 }): ReactElement {
   const sessionId = useStore(client, (s) => s.activeSessionId);
-  const merge = useEnvironment().config.transcript.groupReplies;
+  const { groupReplies: merge, groupChunk } = useEnvironment().config.transcript;
   const [grouper] = useState(createGrouper);
   const groups = useStore(client, (s) =>
     grouper(
@@ -154,6 +154,7 @@ export function Transcript({
       sessionId,
       sessionId === undefined ? NO_MESSAGES : selectMessageIds(s, sessionId),
       merge,
+      groupChunk,
     ),
   );
   if (sessionId === undefined || groups.length === 0) {
