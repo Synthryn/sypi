@@ -6,15 +6,21 @@ import { selectDraft } from "../../state/selectors.ts";
 const PREFIX = "client:";
 /** The editor pane action; it takes the path as its argument. */
 const EDIT_ACTION = "panes.nvim.open";
+/** The image attach action; it takes the picture's absolute path as its argument. */
+const ATTACH_ACTION = "images.attach";
 const FOCUS_ACTION = "composer.focus";
 const TOAST_ACTION = "toast.show";
 
-export type Intent = { readonly verb: "insert" | "copy" | "edit" | "toast"; readonly text: string };
+export type Intent = {
+  readonly verb: "insert" | "copy" | "edit" | "toast" | "attach";
+  readonly text: string;
+};
 
 /**
  * A package button whose id reads `client:<verb>:<text>` asks for something only the client can do,
  * and only of this fixed kind: put text in the unsent message (`insert`), copy it (`copy`), open
- * a file in the editor pane (`edit`) or show it as a toast (`toast`). It never reaches the package and never sends anything.
+ * a file in the editor pane (`edit`), show it as a toast (`toast`) or attach the picture at an
+ * absolute path to the unsent message (`attach`). It never reaches the package and never sends anything.
  */
 export function parseIntent(nodeId: string): Intent | undefined {
   if (!nodeId.startsWith(PREFIX)) return undefined;
@@ -25,7 +31,11 @@ export function parseIntent(nodeId: string): Intent | undefined {
   if (
     colon < 0 ||
     text === "" ||
-    (verb !== "insert" && verb !== "copy" && verb !== "edit" && verb !== "toast")
+    (verb !== "insert" &&
+      verb !== "copy" &&
+      verb !== "edit" &&
+      verb !== "toast" &&
+      verb !== "attach")
   )
     return undefined;
   return { verb, text };
@@ -54,6 +64,11 @@ export async function runIntent(
     if (actions.get(EDIT_ACTION) === undefined) return labels.intentRefusedText;
     const result = await actions.run(EDIT_ACTION, intent.text);
     return result.ok ? labels.openedText : result.reason;
+  }
+  if (intent.verb === "attach") {
+    if (actions.get(ATTACH_ACTION) === undefined) return labels.intentRefusedText;
+    const result = await actions.run(ATTACH_ACTION, intent.text);
+    return result.ok ? labels.attachedText : result.reason;
   }
   const sessionId = client.get().activeSessionId;
   if (sessionId === undefined) return labels.intentRefusedText;

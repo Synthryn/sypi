@@ -31,6 +31,8 @@ it("defaults give a tool a minute, a call that waits for the user ten, and a lon
   expect(toolCallMs(DEFAULT_TOOL_DEADLINES, "research", "research.report")).toBeGreaterThan(
     900_000,
   );
+  // A capture that waits for the person to choose a region gets the user-wait window.
+  expect(toolCallMs(DEFAULT_TOOL_DEADLINES, "screenshot", "screenshot.capture")).toBe(600_000);
   expect(consentWaitMs(DEFAULT_TOOL_DEADLINES)).toBe(600_000);
 });
 

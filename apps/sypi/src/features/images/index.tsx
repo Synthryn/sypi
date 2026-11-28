@@ -1,5 +1,5 @@
 import type { Feature } from "../feature.ts";
-import type { ImageIntake } from "./intake.ts";
+import { fill, type ImageIntake } from "./intake.ts";
 import { AttachmentTray } from "./tray.tsx";
 
 export { modelVision, splitImageMentions, withImages, type ModelVision } from "./control.ts";
@@ -11,8 +11,25 @@ export { createImageIntake, localImageSource, type ImageIntake } from "./intake.
  */
 export const imagesFeature = (intake: ImageIntake): Feature => ({
   id: "images",
-  install({ slots, client }) {
+  install({ slots, client, actions, config }) {
     slots.declare("composer.attachments", () => <AttachmentTray client={client} intake={intake} />);
-    return () => undefined;
+    const undo = actions.provide({
+      id: "images.attach",
+      title: "Attach a picture",
+      palette: false,
+      async run(path) {
+        const sessionId = client.get().activeSessionId;
+        if (sessionId === undefined || path === undefined || path === "")
+          return { ok: false, reason: "No session to attach to" };
+        const { maxPerPrompt, tooMany } = config.get().images;
+        if ((intake.drafts.get()[sessionId]?.length ?? 0) >= maxPerPrompt)
+          return { ok: false, reason: fill(tooMany, { count: maxPerPrompt }) };
+        const loaded = await intake.load(path, "");
+        if (!loaded.ok) return { ok: false, reason: loaded.reason };
+        intake.add(sessionId, loaded.image);
+        return { ok: true };
+      },
+    });
+    return undo;
   },
 });

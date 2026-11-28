@@ -1,0 +1,140 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Screenshot",
+  "toolTitles": {
+    "screenshot.capture": "Capture screen"
+  },
+  "identity": {
+    "origin": "local:sypi-screenshot",
+    "id": "screenshot",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "shot",
+      "name": "shot",
+      "description": "Capture the screen, a window or a region with this machine's own capture tool and attach it to the message: /shot [region|window|screen] [delay seconds]"
+    },
+    {
+      "id": "shot-region",
+      "name": "shot-region",
+      "description": "Capture a region you drag out and attach it to the message"
+    },
+    {
+      "id": "shot-window",
+      "name": "shot-window",
+      "description": "Capture a window you pick and attach it to the message"
+    },
+    {
+      "id": "shot-screen",
+      "name": "shot-screen",
+      "description": "Capture the whole screen and attach it to the message"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "screenshot.capture",
+      "description": "Capture the screen of the machine SyPi runs on (over SSH that is the remote host) as a picture file, using the machine's own capture tool. mode screen takes everything, window and region let the person pick; they may cancel, and then nothing is saved. This shows the person's screen, so every call asks for approval. You cannot see the picture: it is shown to the person with an Attach button, and it reaches you only when they attach it to a message. If no capture tool exists the result says so (status refused).",
+      "handler": {
+        "id": "screenshot.capture",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "maxLength": 8,
+            "enum": ["region", "window", "screen"]
+          },
+          "delaySeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 30
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["captured", "cancelled", "refused"]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 800
+          },
+          "paths": {
+            "type": "array",
+            "maxItems": 1,
+            "items": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          }
+        },
+        "required": ["status", "text", "paths"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "hostValues": ["dataDirectory"],
+  "requestedCapabilities": ["presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

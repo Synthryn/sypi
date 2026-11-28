@@ -35,6 +35,7 @@ import * as readerFormats from "./reader-formats.mjs";
 import * as releaseNotes from "./release-notes.mjs";
 import * as researchScenario from "./research.mjs";
 import * as review from "./review.mjs";
+import * as screenshotScenario from "./screenshot.mjs";
 import * as securityScan from "./security-scan.mjs";
 import * as shellHooks from "./shell-hooks.mjs";
 import * as snippetsScenario from "./snippets.mjs";
@@ -148,6 +149,7 @@ const SCENARIOS = {
     scripts: voiceScenario.scripts,
     runtimeArgs: ["--allow-files", "."],
   },
+  screenshot: { run: screenshotScenario.screenshot, scripts: screenshotScenario.scripts },
   "transcript-order": {
     run: transcriptOrder.transcriptOrder,
     scripts: transcriptOrder.scripts,

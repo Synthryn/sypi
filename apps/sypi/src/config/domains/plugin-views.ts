@@ -71,6 +71,11 @@ const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
     "Opened in the editor",
     "Shown after a package button opened a file in the editor pane.",
   ],
+  attachedText: [
+    "Attached text",
+    "Attached to your message",
+    "Shown after a package button attached a picture to the message you are writing.",
+  ],
   intentRefusedText: [
     "Client request refused text",
     "That request is not available here",

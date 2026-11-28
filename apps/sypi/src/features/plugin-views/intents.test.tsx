@@ -114,6 +114,10 @@ describe("package buttons that ask the client", () => {
     expect(parseIntent("client:insert:@a b")).toEqual({ verb: "insert", text: "@a b" });
     expect(parseIntent("client:copy:x:y")).toEqual({ verb: "copy", text: "x:y" });
     expect(parseIntent("client:toast:Done")).toEqual({ verb: "toast", text: "Done" });
+    expect(parseIntent("client:attach:/data/shot.png")).toEqual({
+      verb: "attach",
+      text: "/data/shot.png",
+    });
     expect(parseIntent("client:send:hello")).toBeUndefined();
     expect(parseIntent("client:copy:")).toBeUndefined();
     expect(parseIntent("client:copy")).toBeUndefined();
