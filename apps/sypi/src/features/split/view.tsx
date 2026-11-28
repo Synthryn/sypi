@@ -1,10 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import {
-  CommandPalette,
-  useRenderContext,
-  VirtualFeed,
-  type PointerEvent as SytuiPointerEvent,
-} from "sytui";
+import { CommandPalette, useRenderContext, VirtualFeed, type DirectPointerEvent } from "sytui";
 import type { LibrarySession } from "../../runtime/control.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessageIds } from "../../state/selectors.ts";
@@ -46,21 +41,12 @@ function Divider({
   const dragging = useRef(false);
   const settings = config.split;
   // The element reports the pointer relative to its own left edge: moving that edge to the pointer
-  // is a change of the pane's width by that many columns (plain `div`s take pointer handlers at
-  // run time, though the element types do not list them).
-  const pointer = {
-    onPointerDown: () => {
-      dragging.current = true;
-    },
-    onPointerMove: (event: SytuiPointerEvent) => {
-      if (dragging.current) split.setShare(((columns - event.localColumn) * 100) / available);
-    },
-    onPointerUp: () => {
-      dragging.current = false;
-    },
-    onPointerCancel: () => {
-      dragging.current = false;
-    },
+  // is a change of the pane's width by that many columns.
+  const onPointerMove = (event: DirectPointerEvent): void => {
+    if (dragging.current) split.setShare(((columns - event.localColumn) * 100) / available);
+  };
+  const stop = (): void => {
+    dragging.current = false;
   };
   const onKeyDown = (event: KeyEvent): void => {
     if (event.modifiers.length > 0) return;
@@ -72,7 +58,12 @@ function Divider({
   };
   return (
     <div
-      {...(pointer as object)}
+      onPointerDown={() => {
+        dragging.current = true;
+      }}
+      onPointerMove={onPointerMove}
+      onPointerUp={stop}
+      onPointerCancel={stop}
       role="separator"
       aria-orientation="vertical"
       aria-label={settings.dividerLabel}

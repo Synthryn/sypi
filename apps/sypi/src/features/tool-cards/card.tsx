@@ -101,10 +101,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const editable =
     file !== "" && editorLabel !== "" && actions.get("panes.nvim.open") !== undefined;
   return (
-    <div
-      {...(target as object)}
-      className={`flex flex-col w-full bg-raised ${theme.radius.card} ${padCard}`}
-    >
+    <div {...target} className={`flex flex-col w-full bg-raised ${theme.radius.card} ${padCard}`}>
       <button
         className={`flex flex-row ${gap} ${theme.typography.chrome}`}
         onClick={() => client.toggleExpanded(sessionId, toolCallId)}

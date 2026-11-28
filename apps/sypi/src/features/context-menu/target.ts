@@ -1,5 +1,5 @@
-import { useEffect, useId, useMemo, useRef } from "react";
-import type { DirectHandle, PointerEvent } from "sytui";
+import { useEffect, useId, useMemo, useRef, type RefObject } from "react";
+import type { DirectHandle, DirectPointerEvent, DirectStateEvent } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { contextMenus, type Candidate } from "./controller.ts";
 import type { TargetRef } from "./registry.ts";
@@ -7,11 +7,19 @@ import type { TargetRef } from "./registry.ts";
 /**
  * Props that make an element a menu target: spread them on a `div`. They are empty while menus
  * are off or no menu feature is installed, so a target costs nothing then. Otherwise the element
- * opens the menu on a secondary press, and reports focus and hover so the key finds it. The props
- * are untyped because the element types of a plain `div` list no pointer, hover or layout handlers
- * although it takes them at run time.
+ * opens the menu on a secondary press, and reports focus and hover so the key finds it.
  */
-export function useContextTarget(kind: string, payload: unknown): Record<string, unknown> {
+export interface ContextTargetProps {
+  readonly id?: string;
+  readonly ref?: RefObject<DirectHandle | null>;
+  readonly tabIndex?: number;
+  readonly onPointerDown?: (event: DirectPointerEvent) => void;
+  readonly onHoverStart?: (event: DirectStateEvent) => void;
+  readonly onFocusWithin?: (event: DirectStateEvent) => void;
+  readonly onBlurWithin?: (event: DirectStateEvent) => void;
+}
+
+export function useContextTarget(kind: string, payload: unknown): ContextTargetProps {
   const { config } = useEnvironment();
   const { enabled, rightClick, focusMessages } = config.contextMenu;
   const element = useRef<DirectHandle | null>(null);
@@ -33,7 +41,7 @@ export function useContextTarget(kind: string, payload: unknown): Record<string,
       id,
       ref: element,
       ...(kind === "message" && focusMessages ? { tabIndex: 0 } : {}),
-      onPointerDown: (event: PointerEvent) => {
+      onPointerDown: (event: DirectPointerEvent) => {
         if (rightClick && event.button === "secondary") {
           contextMenus.openAt(mine, event.target, event.column, event.row);
         }

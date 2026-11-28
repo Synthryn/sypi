@@ -349,7 +349,7 @@ export const MessageItem = memo(function MessageItem({
     role === "user" ? "message.user" : role === "assistant" ? "message.assistant" : undefined;
   return (
     <div
-      {...(slot === undefined ? {} : (target as object))}
+      {...(slot === undefined ? {} : target)}
       className={`${group?.continues === true ? "" : (SPACING_CLASS[config.transcript.spacing] ?? "")} ${GUTTER_CLASS[config.transcript.gutter] ?? ""}`}
     >
       {slot === undefined ? (
