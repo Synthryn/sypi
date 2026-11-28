@@ -36,6 +36,7 @@ import * as stats from "./stats.mjs";
 import * as streamRules from "./stream-rules.mjs";
 import * as taskRunner from "./task-runner.mjs";
 import * as testRunner from "./test-runner.mjs";
+import * as todoScan from "./todo-scan.mjs";
 import * as transcriptGroup from "./transcript-group.mjs";
 import * as transcriptOrder from "./transcript-order.mjs";
 import * as voiceScenario from "./voice.mjs";
@@ -108,6 +109,11 @@ const SCENARIOS = {
   "task-runner": {
     run: taskRunner.taskRunner,
     scripts: taskRunner.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
+  "todo-scan": {
+    run: todoScan.todoScan,
+    scripts: todoScan.scripts,
     runtimeArgs: ["--allow-files", "."],
   },
   "test-runner": {
