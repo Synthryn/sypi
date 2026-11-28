@@ -17,7 +17,15 @@ In SyPi's trusted plugin manager review and approve the absolute path to `sypi-t
 
 ## Themes
 
-GitHub Dark, GitHub Light, Nord, Catppuccin Mocha, Catppuccin Latte, Tokyo Night, Solarized Dark and Solarized Light. Each is a standalone user-theme file (`<id>.json`: id, name, scheme and authored colour roles; derived roles such as the semantic colours come from SyPi's own theme resolver) and passes the same WCAG AA checks as the built-in themes: body, secondary and semantic text on every surface, accent label, approval buttons and diff rows.
+Thirty-nine light and dark themes, listed grouped by scheme in the `/themes` preview.
+
+- **Dark:** GitHub Dark, Dimmed and High Contrast; Nord; Catppuccin Mocha, Macchiato and Frappé; Tokyo Night and Storm; Gruvbox Dark; Rosé Pine and Moon; Dracula; Solarized Dark; One Dark; Kanagawa Wave and Dragon; Everforest Dark; Ayu Dark and Mirage; Monokai; Nightfox and Carbonfox; Material Oceanic and Palenight; High Contrast Dark.
+- **Light:** GitHub Light; Catppuccin Latte; Tokyo Night Day; Gruvbox Light; Rosé Pine Dawn; Solarized Light; One Light; Kanagawa Lotus; Everforest Light; Ayu Light; Dawnfox; Material Lighter; High Contrast Light.
+  Each is a standalone user-theme file (`<id>.json`: id, name, scheme and authored colour roles; derived roles such as the semantic colours come from SyPi's own theme resolver) and passes the same WCAG AA checks as the built-in themes: body, secondary and semantic text on every surface, accent label, approval buttons and diff rows.
+
+## Attribution
+
+The palettes are recreated from each project's published colour values (the authored roles are mapped onto SyPi's design tokens, and some secondary-text and accent shades are nudged to reach WCAG AA, so they are close to, not identical with, the originals). Catppuccin, Tokyo Night, Gruvbox, Nord, Rosé Pine, Dracula, Solarized, One (Atom), Kanagawa, Everforest, Ayu, GitHub Primer, Nightfox and Material Theme palettes are published under the MIT licence by their respective authors; Monokai is the long-published editor palette; the high-contrast themes are original. No theme code is bundled, only colour values.
 
 ## Use
 
@@ -30,4 +38,4 @@ GitHub Dark, GitHub Light, Nord, Catppuccin Mocha, Catppuccin Latte, Tokyo Night
 
 ## Authority
 
-The manifest requests only `presentation.publish`. SyPi's host protocol has no file-write effect, so the package writes the previewed theme files itself, after a button press. SyPi does not sandbox arbitrary Node process code; this package writes only `<id>.json` files for its eight themes in the one previewed folder.
+The manifest requests only `presentation.publish`. SyPi's host protocol has no file-write effect, so the package writes the previewed theme files itself, after a button press. SyPi does not sandbox arbitrary Node process code; this package writes only `<id>.json` files for its themes in the one previewed folder.

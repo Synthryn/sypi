@@ -185,8 +185,11 @@ it("installs through the plugin manager, previews, and only after approval write
 
     // The folder the client recorded (not one derivable from the state layout); previewed first.
     const preview = await command();
-    expect(preview).toContain(`Ready to add 8 theme file(s) to ${themes}`);
+    expect(preview).toContain(`Ready to add ${THEMES.length} theme file(s) to ${themes}`);
     expect(preview).toContain("Tokyo Night (tokyo-night, dark): will be added");
+    expect(preview.indexOf("Dark themes")).toBeLessThan(preview.indexOf("Tokyo Night"));
+    expect(preview.indexOf("Tokyo Night")).toBeLessThan(preview.indexOf("Light themes"));
+    expect(preview.indexOf("Light themes")).toBeLessThan(preview.indexOf("Solarized Light"));
     expect(existsSync(themes)).toBe(false);
 
     // Discarding writes nothing.
@@ -195,7 +198,7 @@ it("installs through the plugin manager, previews, and only after approval write
 
     // Approval installs files the client's own theme loader accepts.
     await command();
-    expect(await press("install")).toContain("Installed 8 theme(s)");
+    expect(await press("install")).toContain(`Installed ${THEMES.length} theme(s)`);
     const loaded = await loadUserThemes(themes);
     expect(loaded.problems).toEqual([]);
     expect(loaded.specs.map((spec) => spec.id).toSorted()).toEqual(
@@ -212,7 +215,9 @@ it("installs through the plugin manager, previews, and only after approval write
 
     // An explicit folder wins and must be absolute.
     expect(await command("relative/dir")).toContain("Cannot tell where your themes folder is");
-    expect(await command(join(root, "other"))).toContain("Ready to add 8 theme file(s)");
+    expect(await command(join(root, "other"))).toContain(
+      `Ready to add ${THEMES.length} theme file(s)`,
+    );
   } finally {
     calls.mockRestore();
     await detach?.();

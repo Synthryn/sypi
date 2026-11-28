@@ -23,12 +23,18 @@ function load() {
 }
 
 describe("theme pack", () => {
-  it("ships at least six themes in both schemes that load through the user-theme mechanism", async () => {
+  it("has unique ids and at least ten light and twenty dark themes", () => {
+    expect(new Set(THEMES.map((t) => t.id)).size).toBe(THEMES.length);
+    expect(THEMES.filter((t) => t.scheme === "light").length).toBeGreaterThanOrEqual(10);
+    expect(THEMES.filter((t) => t.scheme === "dark").length).toBeGreaterThanOrEqual(20);
+  });
+
+  it("ships at least thirty themes, a good share in each scheme, that load through the user-theme mechanism", async () => {
     const { folder, loaded } = load();
     const user = await loaded;
     rmSync(folder, { recursive: true });
     expect(user.problems).toEqual([]);
-    expect(user.specs.length).toBeGreaterThanOrEqual(6);
+    expect(user.specs.length).toBeGreaterThanOrEqual(30);
     const catalog = buildCatalog(BUILTIN_THEMES, user.specs, user.problems);
     expect(catalog.problems).toEqual([]);
     const schemes = THEMES.map((t) => catalog.get(t.id)?.scheme);

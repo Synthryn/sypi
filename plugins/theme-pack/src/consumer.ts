@@ -67,9 +67,17 @@ export function describePlan(plan: InstallPlan): string {
       : plan.present.includes(id)
         ? "already installed"
         : "will be added";
-  return THEMES.map(
-    (theme) => `${theme.name} (${theme.id}, ${theme.scheme}): ${state(theme.id)}`,
-  ).join("\n");
+  return (["dark", "light"] as const)
+    .map((scheme) => {
+      const group = THEMES.filter((theme) => theme.scheme === scheme);
+      const lines = group.map(
+        (theme) => `${theme.name} (${theme.id}, ${theme.scheme}): ${state(theme.id)}`,
+      );
+      return [`${scheme === "dark" ? "Dark" : "Light"} themes (${group.length})`, ...lines].join(
+        "\n",
+      );
+    })
+    .join("\n\n");
 }
 
 export class ThemesConsumer {
