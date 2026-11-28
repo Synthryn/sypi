@@ -48,6 +48,7 @@ import * as plane from "./plane.mjs";
 import * as pluginPanels from "./plugin-panels.mjs";
 import * as depGraph from "./dep-graph.mjs";
 import * as bundleSize from "./bundle-size.mjs";
+import * as codeMetrics from "./code-metrics.mjs";
 import * as gitGraph from "./git-graph.mjs";
 import * as profilerScenario from "./profiler.mjs";
 import * as benchmarksScenario from "./benchmarks.mjs";
@@ -214,6 +215,10 @@ const SCENARIOS = {
   "bundle-size": {
     run: bundleSize.bundleSize,
     scripts: bundleSize.scripts,
+  },
+  "code-metrics": {
+    run: codeMetrics.codeMetrics,
+    scripts: codeMetrics.scripts,
     runtimeArgs: ["--allow-files", "."],
   },
   "git-graph": {

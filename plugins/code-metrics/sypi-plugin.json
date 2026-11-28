@@ -1,0 +1,142 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Code metrics",
+  "toolTitles": {
+    "metrics.query": "Code metrics query"
+  },
+  "identity": {
+    "origin": "local:sypi-code-metrics",
+    "id": "code-metrics",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "metrics",
+      "name": "metrics",
+      "description": "Code size, complexity and churn: lines of code by language, the most complex functions and the hotspots (complex and often changed files). /metrics [file] [lang:<id>] [<days>]"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "metrics.query",
+      "description": "Measure the workspace, read from source and git history without running anything. view: overview (default: totals, languages, hotspots, most complex functions), hotspots (files that are both complex and often changed, which is where refactoring pays most), complexity (the most complex functions), churn (the most changed files in the window), languages (lines of code, comments and blanks by language). With file (a workspace path, or the end of a unique one): that file's lines, churn and functions sorted by complexity with their line numbers. Cyclomatic complexity is estimated for TypeScript/JavaScript, Python, Go and Rust by reading tokens. days sets the churn window, language limits the answer to one language id. Read-only.",
+      "handler": {
+        "id": "metrics.query",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "string",
+            "enum": ["overview", "hotspots", "complexity", "churn", "languages"]
+          },
+          "file": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 400
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 56000
+          },
+          "files": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 50000
+          },
+          "codeLines": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4000000000
+          },
+          "hotspots": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 50000
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["text", "files", "codeLines", "hotspots", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "hostValues": ["dataDirectory"],
+  "requestedCapabilities": ["presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}
