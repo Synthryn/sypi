@@ -55,6 +55,7 @@ import * as secretsScan from "./secrets-scan.mjs";
 import * as securityScan from "./security-scan.mjs";
 import * as shellHooks from "./shell-hooks.mjs";
 import * as snippetsScenario from "./snippets.mjs";
+import * as regexLab from "./regex-lab.mjs";
 import * as sshHosts from "./ssh-hosts.mjs";
 import * as stats from "./stats.mjs";
 import * as streamRules from "./stream-rules.mjs";
@@ -144,6 +145,11 @@ const SCENARIOS = {
   cloud: { run: cloud.cloud, scripts: cloud.scripts },
   kubernetes: { run: kubernetes.kubernetes, scripts: kubernetes.scripts },
   "release-notes": { run: releaseNotes.releaseNotes, scripts: releaseNotes.scripts },
+  "regex-lab": {
+    run: regexLab.regexLab,
+    scripts: regexLab.scripts,
+    runtimeArgs: ["--allow-files", ".", "--allow-file-writes", "."],
+  },
   review: { run: review.review, scripts: review.scripts },
   "security-scan": { run: securityScan.securityScan, scripts: securityScan.scripts },
   "shell-hooks": {
