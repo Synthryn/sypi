@@ -1,0 +1,68 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, user-scalable=no" />
+    <style>
+      body {
+        font: 16px sans-serif;
+        background: #fff;
+        color: #000;
+      }
+      .faint {
+        color: #aaa;
+        background: #fff;
+      }
+      .mid {
+        color: #888;
+        background: #fff;
+      }
+      .big {
+        font-size: 28px;
+        color: #bbb;
+        background: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <img id="logo" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" />
+    <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="" />
+    <h3>Third level first</h3>
+    <h5>Skipped to five</h5>
+    <h2></h2>
+    <button class="icon"></button>
+    <button>Save</button>
+    <a href="/somewhere"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="" /></a>
+    <input type="text" id="q" placeholder="Search" />
+    <label for="named">Name</label><input id="named" />
+    <select id="pick">
+      <option>a</option>
+    </select>
+    <p class="faint">Low contrast text</p>
+    <p class="mid">Middling contrast text</p>
+    <p class="big">Large low contrast text</p>
+    <div role="buton" id="typo">not a role</div>
+    <div aria-labeledby="x" id="attr">misspelt attribute</div>
+    <div role="checkbox" tabindex="0" id="box">Remember me</div>
+    <label for="ref">Described</label><input id="ref" aria-describedby="nowhere" />
+    <div aria-hidden="true" id="hidden"><a href="#top">hidden but focusable</a></div>
+    <div tabindex="3" id="order">positive tabindex</div>
+    <div tabindex="0" id="silent"></div>
+    <div onclick="go()" id="click">Click me</div>
+    <table id="data">
+      <tr>
+        <td>a</td>
+        <td>b</td>
+      </tr>
+      <tr>
+        <td>c</td>
+        <td>d</td>
+      </tr>
+    </table>
+    <marquee>moving</marquee>
+    <iframe src="about:blank" id="frame"></iframe>
+    <video src="clip.mp4" id="movie"></video>
+    <div id="dup"></div>
+    <div id="dup"></div>
+  </body>
+</html>

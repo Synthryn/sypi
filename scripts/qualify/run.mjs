@@ -4,6 +4,7 @@
 // screenshots at checkpoints only. Build and pack first (`pnpm run build`; in the plugin:
 // `pnpm run build && pnpm run pack`).
 import { mkdirSync } from "node:fs";
+import * as a11yAuditScenario from "./a11y-audit.mjs";
 import * as apiMock from "./api-mock.mjs";
 import * as astSearch from "./ast-search.mjs";
 import * as checkpointsScenario from "./checkpoints.mjs";
@@ -247,6 +248,11 @@ const SCENARIOS = {
   "api-mock": {
     run: apiMock.apiMock,
     scripts: apiMock.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
+  "a11y-audit": {
+    run: a11yAuditScenario.a11yAudit,
+    scripts: a11yAuditScenario.scripts,
     runtimeArgs: ["--allow-files", "."],
   },
   "web-preview": {
