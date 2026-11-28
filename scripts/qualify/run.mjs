@@ -17,6 +17,7 @@ import * as debuggerScenario from "./debugger.mjs";
 import * as depUpdates from "./dep-updates.mjs";
 import * as diagramsScenario from "./diagrams.mjs";
 import * as docsLookup from "./docs-lookup.mjs";
+import * as docsPreview from "./docs-preview.mjs";
 import * as editCard from "./edit-card.mjs";
 import * as evalKernel from "./eval-kernel.mjs";
 import * as failureCards from "./failure-cards.mjs";
@@ -114,6 +115,7 @@ const SCENARIOS = {
     modelEnv: { QUALIFY_SYSTEM_MARK: "diagram.render tool" },
   },
   "docs-lookup": { run: docsLookup.docsLookup, scripts: docsLookup.scripts },
+  "docs-preview": { run: docsPreview.docsPreview, scripts: docsPreview.scripts },
   "failure-cards": {
     run: failureCards.failureCards,
     scripts: failureCards.scripts,
