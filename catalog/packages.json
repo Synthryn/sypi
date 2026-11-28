@@ -531,6 +531,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/09b6b2db734cccb52b5529fbd7697eda83d49a8e/plugins/terraform",
       "manifestSha256": "sha256:4d59e0334851ff6e0727f559c7ba0e1288f7c2fcc00642a8d0adb65361278776",
       "artifactSha256": "sha256:3f536dbabd051a4f9b16112c76c0b3655f67c58dc1dc5cca6b4eb869d71ac25c"
+    },
+    {
+      "id": "cloud",
+      "origin": "local:sypi-cloud",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Read-only aws, gcloud and az tools with pinned accounts, allowlisted approved changes and a production guard, /cloud",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/b55d4f25363e778a50645af0386414cb88b3f2e3/plugins/cloud",
+      "manifestSha256": "sha256:42789d5157e5fa499c6ba828459209092fa3554e8fbcd7f0c26a75c2ccddccf1",
+      "artifactSha256": "sha256:10ac683f8123b601642a172773eaab98e76bed276a39022dce66860c674d3884"
     }
   ]
 }
