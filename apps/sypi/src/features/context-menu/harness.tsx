@@ -6,21 +6,25 @@ import type { Feature } from "../feature.ts";
 import { mountFeature } from "../testing.tsx";
 import { toolCards } from "../tool-cards/index.tsx";
 import { transcriptFeature } from "../transcript/index.ts";
-import { contextMenuFeature } from "./index.tsx";
+import { createContextMenuFeature } from "./index.tsx";
+import type { PinStorage } from "./pins.ts";
 
 /** What the stand-in actions of a test heard: `name -> arguments`. */
 export type Calls = Record<string, string[]>;
 
 let uninstall: (() => void) | undefined;
+let pinStorage: PinStorage | undefined;
 let unmount: (() => Promise<void>) | undefined;
 
 /** The transcript, the tool cards and the context menu on one client. */
 const everything: Feature = {
   id: "everything",
   install(context) {
-    const undo = [transcriptFeature, toolCards, contextMenuFeature].map((feature) =>
-      feature.install(context),
-    );
+    const undo = [
+      transcriptFeature,
+      toolCards,
+      createContextMenuFeature(pinStorage === undefined ? {} : { pins: pinStorage }),
+    ].map((feature) => feature.install(context));
     uninstall = () => {
       for (const step of undo.toReversed()) step();
     };
@@ -53,8 +57,11 @@ export async function mountMenu(
     readonly rows?: number;
     /** Actions to leave out (a runtime without forking). */
     readonly without?: readonly string[];
+    /** Where pins are kept; omitted keeps them in memory. */
+    readonly pins?: PinStorage;
   } = {},
 ) {
+  pinStorage = options.pins;
   const calls: Calls = {};
   const copied: string[] = [];
   copySink.current = (text) => void copied.push(text);

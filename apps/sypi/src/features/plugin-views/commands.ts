@@ -5,6 +5,10 @@ import { fill } from "../extensions/kit.tsx";
 
 const OWNER = "plugin:commands";
 
+/** The action a package's slash command is registered as. */
+export const commandActionId = (pkg: string, name: string): string =>
+  `plugin.command.${pkg}.${name}`;
+
 const names = (list: string): ReadonlySet<string> =>
   new Set(
     list
@@ -37,7 +41,7 @@ export function syncCommands(
     if (hidden.has(name) || claimed.has(name)) continue;
     claimed.add(name);
     actions.register({
-      id: `plugin.command.${record.package.id}.${descriptor.name}`,
+      id: commandActionId(record.package.id, descriptor.name),
       title: fill(labels.commandHint, { description: descriptor.description || descriptor.name }),
       slash: [descriptor.name],
       owner: OWNER,

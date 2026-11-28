@@ -31,6 +31,7 @@ import { agentToolFeatures } from "./features/agent-tools/index.ts";
 import { subscriptionFeature } from "./features/subscription/index.ts";
 import { ProfileStore } from "./features/profiles/store.ts";
 import { createPaletteFeature } from "./features/palette/index.tsx";
+import { createContextMenuFeature } from "./features/context-menu/index.tsx";
 import { createTranscriptFeature } from "./features/transcript/index.ts";
 import { createComposerFeature, withMentions } from "./features/composer/index.ts";
 import { followRuntimePolicy } from "./runtime/policy.ts";
@@ -254,12 +255,11 @@ async function main(): Promise<void> {
     const uninstall = installFeatures(context, [
       ...FEATURES.map((feature) => {
         if (feature.id === "composer") return composer;
-        if (feature.id === "transcript") {
-          return createTranscriptFeature({ runtime: () => control });
-        }
+        if (feature.id === "transcript") return createTranscriptFeature({ runtime: () => control });
         if (feature.id === "palette") {
           return createPaletteFeature({ profiles: () => profileStore.list(), home });
         }
+        if (feature.id === "context-menu") return createContextMenuFeature({ home });
         return feature;
       }),
       imagesFeature(intake),

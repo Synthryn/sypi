@@ -30,6 +30,14 @@
     }
   ],
   "tools": [],
+  "menus": [
+    {
+      "id": "review-file",
+      "target": "path",
+      "label": "Review this file",
+      "command": "review"
+    }
+  ],
   "loops": [],
   "childRoles": [
     {

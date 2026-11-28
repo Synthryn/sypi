@@ -15,6 +15,8 @@
 
 The diff goes to the `reviewer` child role (bound to your profile's model, read-only: it may read files for context). A large diff is split over up to `maxRequests` requests; files that did not fit, binary files and files that could not be read are listed as **Not reviewed**.
 
+The manifest also adds **Review this file** to the context menu of a file path (right-click a path in a message or a tool card); it runs `/review <path>`.
+
 The panel groups findings by severity (critical, high, medium, low). Each finding shows its `file:line`, title, category and explanation, and the suggested patch as removed and added lines. Actions:
 
 - **Open** shows the code around the line; **Hide code** closes it.

@@ -82,6 +82,20 @@ const quotePrefix = textSetting({
   description: "Put in front of each quoted line when a message is quoted in the composer.",
   ui: { ...UI, label: "Quote prefix" },
 });
+const pluginItems = boolSetting({
+  id: "contextMenu.pluginItems",
+  default: true,
+  description:
+    "Show the menu items that installed packages add (such as reviewing a file). Off leaves the menu to the built-in items.",
+  ui: { ...UI, label: "Items from packages" },
+});
+const persistPins = boolSetting({
+  id: "contextMenu.persistPins",
+  default: true,
+  description:
+    "Keep pinned messages in a file in the SyPi home so /pins lists them after a restart. Off keeps pins only while the client runs and writes nothing.",
+  ui: { ...UI, label: "Remember pins" },
+});
 
 const TEXT = textTable("contextMenu", UI, {
   ariaLabel: ["Actions", "Menu name", "Accessible name of the menu."],
@@ -194,6 +208,21 @@ const TEXT = textTable("contextMenu", UI, {
     "Pinned list empty",
     "Shown when the session has no pinned messages.",
   ],
+  pinsUnpinTitle: [
+    "Unpin",
+    "Unpin group title",
+    "Heading above the pinned messages that choosing removes from the pins.",
+  ],
+  pinsUnpinLabel: [
+    "Unpin: {text}",
+    "Unpin item",
+    "Item that removes a pin; {text} is the start of the message.",
+  ],
+  pluginHeading: [
+    "{plugin}",
+    "Package heading",
+    "Caption above the items a package adds to the menu; {plugin} is the package's name. Empty draws no caption.",
+  ],
   saveTitle: ["Save code block", "Save sheet title", "Heading of the save-to-file sheet."],
   savePlaceholder: [
     "File name, relative to the workspace",
@@ -244,6 +273,8 @@ export const CONTEXT_MENU_SETTINGS: readonly SettingDefinition[] = [
   maxPaths,
   maxCodeBlocks,
   rerunKinds,
+  pluginItems,
+  persistPins,
   quotePrefix,
   ...Object.values(TEXT),
 ];
@@ -258,6 +289,8 @@ export interface ContextMenuConfig extends TextValues<typeof TEXT> {
   readonly maxPaths: number;
   readonly maxCodeBlocks: number;
   readonly rerunKinds: string;
+  readonly pluginItems: boolean;
+  readonly persistPins: boolean;
   readonly quotePrefix: string;
 }
 
@@ -275,6 +308,8 @@ export function contextMenuConfig(
     maxPaths: get(maxPaths),
     maxCodeBlocks: get(maxCodeBlocks),
     rerunKinds: get(rerunKinds),
+    pluginItems: get(pluginItems),
+    persistPins: get(persistPins),
     quotePrefix: get(quotePrefix),
   };
 }

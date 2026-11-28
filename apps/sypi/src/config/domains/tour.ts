@@ -86,6 +86,13 @@ export const tourComposerRows = intSetting({
   description: "Rows the composer takes at the bottom, so its callout sits just above it.",
   ui: ui("Guided tour look", "Composer rows"),
 });
+export const tourHighlight = boolSetting({
+  id: "tour.highlight",
+  default: true,
+  description:
+    "Outline the part of the screen a callout is about, measured from where it is drawn right now. Off shows the callout card only.",
+  ui: ui("Guided tour look", "Outline the region"),
+});
 export const tourTipsEnabled = boolSetting({
   id: "tour.tipsEnabled",
   default: true,
@@ -218,6 +225,7 @@ export const TOUR_SETTINGS = [
   tourCenterBelow,
   tourCenterBelowRows,
   tourComposerRows,
+  tourHighlight,
   tourTipsEnabled,
   tourTipMode,
   tourTips,
@@ -232,6 +240,7 @@ export interface TourConfig {
   readonly centerBelowColumns: number;
   readonly centerBelowRows: number;
   readonly composerRows: number;
+  readonly highlight: boolean;
   readonly tipsEnabled: boolean;
   readonly tipMode: (typeof TOUR_TIP_MODES)[number];
   readonly tips: readonly string[];
@@ -252,6 +261,7 @@ export function tourConfig(get: <T>(definition: SettingDefinition<T>) => T): Tou
     centerBelowColumns: get(tourCenterBelow),
     centerBelowRows: get(tourCenterBelowRows),
     composerRows: get(tourComposerRows),
+    highlight: get(tourHighlight),
     tipsEnabled: get(tourTipsEnabled),
     tipMode: get(tourTipMode),
     tips: get(tourTips)

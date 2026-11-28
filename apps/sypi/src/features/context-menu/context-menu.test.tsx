@@ -140,8 +140,8 @@ describe("pins", () => {
     await m.actions.run("pins.open");
     await m.settle();
     expect(m.view.frame()).toContain("Pinned messages");
-    // Once in the transcript, once in the list.
-    expect(m.view.frame().split("remember this answer")).toHaveLength(3);
+    // Once in the transcript, once in the list, once in the unpin entry.
+    expect(m.view.frame().split("remember this answer")).toHaveLength(4);
   });
 });
 

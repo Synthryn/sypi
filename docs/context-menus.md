@@ -16,17 +16,33 @@ button, a message with `contextMenu.focusMessages` on), else the one the pointer
 
 Code blocks, links and workspace files found in a message come with its menu, one group each.
 A path only counts when it names a real file of the workspace. Pinned messages are listed by
-`/pins` (they live as long as the client runs).
+`/pins`, which jumps to a pin or unpins it. Pins are kept per session in `pins.json` in the SyPi
+home, with the start of each message, so they are still listed after a restart
+(`contextMenu.persistPins` off keeps them for the running client only and writes nothing).
 
 ## Settings (`contextMenu.*`)
 
 `enabled`, `rightClick`, `focusMessages`, `hiddenItems` (comma-separated item ids such as
 `message.pin`), `width`, `maxLinks`, `maxPaths`, `maxCodeBlocks`, `rerunKinds`, `quotePrefix`,
-and a label for every item (empty hides it). Keys: `keys.contextMenu`, `keys.contextMenuAlt`.
+`pluginItems`, `persistPins`, and a label for every item (empty hides it). Keys:
+`keys.contextMenu`, `keys.contextMenuAlt`.
 
 ## Adding items
 
 `contextMenus.registry` (exported by `features/context-menu`) holds the items. An item names its
 `target` kind, a `label`, an optional `when`, and `run`; `derive(kind, fn)` makes a kind bring
-further targets along (a tool card brings its message). Items are added after the menu feature
-installs and removed with the function `register` returns. The ids are what `hiddenItems` names.
+further targets along (a tool card brings its message). An item may name a `heading`, a caption
+drawn above the first item of its group. Items are added after the menu feature installs and
+removed with the function `register` returns. The ids are what `hiddenItems` names.
+
+## Items from packages
+
+A package declares menu items in its manifest (`menus`, see the [plugin SDK](plugin-sdk.md)): a
+target kind (`message`, `code`, `path` or `link`), a label, and the name of one of its own
+commands. The menu draws them last on that target, under the package's name
+(`contextMenu.pluginHeading`, `{plugin}`), and choosing one runs the command as if the person had
+typed it with the target's text as the argument: a message's markdown, a code block, a file path
+or a link. The normal consent for plugin commands applies, and a refusal is reported in the
+transcript. An item shows only while its package is enabled and its command is on offer as a slash
+command (`pluginViews.commands` and `pluginViews.hiddenCommands` apply). Its id for `hiddenItems`
+is `plugin.<package id>.<item id>`; `contextMenu.pluginItems` turns all of them off.

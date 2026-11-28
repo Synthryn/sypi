@@ -2,16 +2,17 @@ import type { ReactElement } from "react";
 import { CommandPalette } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import { selectMessage } from "../../state/selectors.ts";
 import { useStore, type Store } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { excerpt } from "../fork/model.ts";
 import { LIST_CLASSES } from "../palette/classes.ts";
+import { fill } from "../session-commands/model.ts";
 import { REVEAL_ACTION } from "../transcript/index.ts";
 import type { Pins } from "./pins.ts";
-import { messageMarkdown } from "./text.ts";
 
-/** The pinned messages of the open session as a searchable list; choosing one scrolls to it. */
+/**
+ * The pinned messages of the open session as a searchable list. Choosing one scrolls to it (even
+ * from an earlier run: the list keeps the start of each message); the second group unpins.
+ */
 export function PinsList({
   open,
   pins,
@@ -28,19 +29,17 @@ export function PinsList({
   const sessionId = useStore(client, (state) => state.activeSessionId ?? "");
   const { config } = useEnvironment();
   const ui = config.contextMenu;
-  const items = (all[sessionId] ?? []).flatMap((id) => {
-    const message = selectMessage(client.get(), id);
-    const label = excerpt(messageMarkdown(client.get(), [id]), config.fork.excerptChars);
-    if (message === undefined || label === "") return [];
-    return [
-      {
-        id,
-        label,
-        description: message.role === "user" ? config.fork.userRole : config.fork.assistantRole,
-      },
-    ];
-  });
+  const list = all[sessionId] ?? [];
   if (!shown) return null;
+  const jump = list.map((pin) => ({
+    id: pin.id,
+    label: pin.text,
+    description: pin.role === "user" ? config.fork.userRole : config.fork.assistantRole,
+  }));
+  const unpin = list.map((pin) => ({
+    id: pin.id,
+    label: fill(ui.pinsUnpinLabel, { text: pin.text }),
+  }));
   return (
     <CommandPalette
       isOpen
@@ -48,12 +47,16 @@ export function PinsList({
         if (!next) open.set(false);
       }}
       title={ui.pinsTitle}
-      placeholder={items.length === 0 ? ui.pinsEmpty : ui.pinsPlaceholder}
+      placeholder={list.length === 0 ? ui.pinsEmpty : ui.pinsPlaceholder}
       classes={LIST_CLASSES}
-      sources={[{ id: "pins", title: ui.pinsTitle, items }]}
-      onAction={(item) => {
+      sources={[
+        { id: "pins", title: ui.pinsTitle, items: jump },
+        { id: "unpin", title: ui.pinsUnpinTitle, items: unpin },
+      ]}
+      onAction={(item, source) => {
         open.set(false);
-        void actions.run(REVEAL_ACTION, item.id);
+        if (source.id === "unpin") pins.remove(sessionId, item.id);
+        else void actions.run(REVEAL_ACTION, item.id);
       }}
     />
   );

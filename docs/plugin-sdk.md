@@ -171,6 +171,7 @@ A manifest (`plugin-manifest.json`) is a closed object: an unknown key refuses i
 | `guidedSetup`           | no       | `"git-host"`, `"git-host-api"` or `"work-tracker"`: the client's guided setup for that recipe writes into this package           |
 | `displayName`           | no       | How people read the package (at most 64 characters)                                                                              |
 | `toolTitles`            | no       | Tool contribution id to a human title (at most 64 characters)                                                                    |
+| `menus`                 | no       | Context menu items: `{id, target, label, command}` ([Reviewed contributions](#reviewed-contributions))                           |
 
 `loops`, `providers`, `childRoles`, `hostValues`, `guidedSetup`, `displayName` and `toolTitles`
 are described under [Reviewed contributions](#reviewed-contributions).
@@ -239,6 +240,15 @@ also add `toolTitles`, a map from a tool's contribution id to a human title of t
 (`"ssh.exec": "Run on host"`); an id that names no tool in the manifest refuses it. A card's title
 reads `<display name> · <tool title>` (`tools.pluginToolTitle`). Both are display text: they are not
 part of the tool's identity, schema or consent.
+
+A manifest may add `menus` (at most 16), context menu items for messages, code blocks, file paths and
+links: `{id, target, label, command}` with `id` as `[a-z][a-z0-9-]{0,63}`, unique; `target` one of
+`message`, `code`, `path`, `link`; `label` of 1 to 64 characters; `command` the name of one of the
+manifest's own `commands`. The client lists the item under the package's name on that target, and
+choosing it runs the command as typing it would (same consent), with the target's text as the
+argument (`{text}`): a message's markdown, the code, the path or the URL. It adds no authority:
+an unknown target, command, key or a repeated id refuses the manifest. See
+[context menus](context-menus.md#items-from-packages).
 
 Portable publications retain a read-only text rendering in session history, including
 the producing package/version, digest and execution provenance. History does not

@@ -28,6 +28,8 @@ export interface MenuEntry<P = never> {
   readonly group?: string;
   /** Smaller first within the target. Default 0. */
   readonly order?: number;
+  /** A caption drawn above the first item of the group (a package's name); empty or absent draws none. */
+  readonly heading?: (target: TargetRef<P>, services: MenuServices) => string;
   /** False leaves the item out. */
   readonly when?: (target: TargetRef<P>, services: MenuServices) => boolean;
   /** Does the work; a returned promise that rejects is reported in the transcript. */
@@ -44,6 +46,8 @@ export interface ResolvedItem {
   readonly id: string;
   readonly label: string;
   readonly group: string;
+  /** The caption of the item's group, when it has one. */
+  readonly heading?: string;
   readonly run: () => void | Promise<void>;
 }
 
@@ -114,11 +118,13 @@ export function createRegistry(): ContextMenuRegistry {
           if (entry.when !== undefined && !entry.when(target, services)) continue;
           const label = entry.label(target, services);
           if (label === "") continue;
+          const heading = entry.heading?.(target, services) ?? "";
           items.push({
             key: `${entry.id}#${at}`,
             id: entry.id,
             label,
             group: `${at}:${entry.group ?? "main"}`,
+            ...(heading === "" ? {} : { heading }),
             run: () => entry.run(target, services),
           });
         }

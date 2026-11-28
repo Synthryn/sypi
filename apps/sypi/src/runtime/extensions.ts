@@ -1,6 +1,7 @@
 import type {
   PluginGuidedSetup,
   PluginHostValue,
+  PluginManifestMenu,
   PluginSecretSetting,
 } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { ControlResult } from "./control.ts";
@@ -41,6 +42,8 @@ export interface ExtensionDetails {
   readonly commands: readonly { readonly name: string; readonly description: string }[];
   /** The name the package asks to be shown by; absent means its id. */
   readonly displayName?: string;
+  /** Context menu items the package adds. */
+  readonly menus?: readonly PluginManifestMenu[];
   readonly tools: readonly {
     readonly name: string;
     readonly description: string;

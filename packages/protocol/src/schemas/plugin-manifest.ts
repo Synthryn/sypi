@@ -116,6 +116,23 @@ export interface PluginSecretSetting {
   readonly keyed: boolean;
 }
 
+/** What a context menu item of a package can be offered on; the target's text is the command's argument. */
+export const PLUGIN_MENU_TARGETS = ["message", "code", "path", "link"] as const;
+export type PluginMenuTarget = (typeof PLUGIN_MENU_TARGETS)[number];
+
+/**
+ * A context menu item the package adds: `label` appears in the menu under the package's name on
+ * a `target`, and choosing it runs the package's own command `command` (by name) with the target's
+ * text (a message's text, a code block, a file path, a link) as its argument, through the same
+ * consent as typing the command.
+ */
+export interface PluginManifestMenu {
+  readonly id: string;
+  readonly target: PluginMenuTarget;
+  readonly label: string;
+  readonly command: string;
+}
+
 export interface PluginManifest {
   readonly manifestVersion: 1;
   readonly identity: PluginManifestIdentity;
@@ -153,6 +170,8 @@ export interface PluginManifest {
   readonly displayName?: string;
   /** Human titles for tools by contribution id, e.g. `ssh.exec` -> "Run on host". */
   readonly toolTitles?: Readonly<Record<string, string>>;
+  /** Context menu items the package adds; absent means none. */
+  readonly menus?: readonly PluginManifestMenu[];
   /** Absent means the exact requestedCapabilities list; inheritance requires an empty list. */
   readonly permissionMode?: "inherit-profile";
   readonly impact: {

@@ -88,6 +88,9 @@ function detailsOf(manifest: PluginManifest, description: string): ExtensionDeta
       description: about,
     })),
     ...(manifest.displayName === undefined ? {} : { displayName: manifest.displayName }),
+    ...(manifest.menus === undefined || manifest.menus.length === 0
+      ? {}
+      : { menus: manifest.menus }),
     tools: manifest.tools.map((tool) => {
       const title = manifest.toolTitles?.[tool.contributionId];
       return {

@@ -11,6 +11,7 @@ import { KeyHints } from "../key-hints.tsx";
 import { fill } from "../session-commands/model.ts";
 import { Button, Refocus } from "../ui.tsx";
 import { actionLabel, fillActions, type Tour } from "./model.ts";
+import { regionRect, type TourRegion } from "./regions.ts";
 
 type StepId = TourConfig["steps"][number];
 type Anchor = "center" | "top" | "bottom" | "left" | "right";
@@ -24,17 +25,29 @@ interface Spot {
   readonly needs?: "left" | "right";
   /** An action whose key the card shows. */
   readonly action?: string;
+  /** The part of the screen the step outlines, when it is on screen. */
+  readonly region?: TourRegion;
 }
 
 /** Where each callout points: the region it is about, so the card sits beside it. */
 const SPOTS: Readonly<Record<StepId, Spot>> = {
   welcome: { anchor: "center" },
-  transcript: { anchor: "center" },
-  composer: { anchor: "bottom", inset: "composer" },
-  approvals: { anchor: "bottom", inset: "approval" },
-  statusline: { anchor: "bottom", inset: "status" },
-  sidebarLeft: { anchor: "left", needs: "left", action: "sidebar.left.toggle" },
-  sidebarRight: { anchor: "right", needs: "right", action: "sidebar.right.toggle" },
+  transcript: { anchor: "center", region: "transcript" },
+  composer: { anchor: "bottom", inset: "composer", region: "composer" },
+  approvals: { anchor: "bottom", inset: "approval", region: "approvals" },
+  statusline: { anchor: "bottom", inset: "status", region: "statusline" },
+  sidebarLeft: {
+    anchor: "left",
+    needs: "left",
+    action: "sidebar.left.toggle",
+    region: "sidebarLeft",
+  },
+  sidebarRight: {
+    anchor: "right",
+    needs: "right",
+    action: "sidebar.right.toggle",
+    region: "sidebarRight",
+  },
   palette: { anchor: "top", action: "palette.open" },
   settings: { anchor: "center", action: "settings.open" },
   extensions: { anchor: "center" },
@@ -81,6 +94,8 @@ export function TourView({
   const cardColumns = Math.min(config.tour.width, columns - 2);
   const { gap, padCard } = theme.spacing[config.density];
   const label = (action: string): string => actionLabel(config, actions, action);
+  // Measured from the shell's own element, so it follows the window and the layout settings.
+  const rect = config.tour.highlight && spot.region !== undefined ? regionRect(spot.region) : null;
   const bottom =
     spot.inset === "status"
       ? 1
@@ -176,9 +191,21 @@ export function TourView({
         <Dialog aria-label={text[`${id}Title`] ?? ""} className="w-full h-full">
           <Refocus.Provider value={() => field.current?.focus()}>
             <div
-              className={`flex flex-col w-full h-full ${edges[anchor].cls} ${theme.typography.body}`}
+              className={`relative flex flex-col w-full h-full ${edges[anchor].cls} ${theme.typography.body}`}
               style={edges[anchor].style}
             >
+              {rect !== null && (
+                <div
+                  className={`absolute border border-accent ${theme.radius.control}`}
+                  // A column is a `ch`; a `rem` is two columns wide and one row tall.
+                  style={{
+                    left: `${rect.column}ch`,
+                    top: `${rect.row}rem`,
+                    width: `${rect.width}ch`,
+                    height: `${rect.height}rem`,
+                  }}
+                />
+              )}
               {anchor === "top" && mark}
               {sideways ? (
                 <div className="flex flex-row items-center">

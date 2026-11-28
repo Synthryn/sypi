@@ -8,6 +8,7 @@ import type { AppStore } from "../state/app-state.ts";
 import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { GemMark } from "./gem-mark.tsx";
+import { regionRef, type TourRegion } from "../features/tour/regions.ts";
 
 function Header({ app }: { readonly app: AppStore }): ReactElement {
   const { theme, config } = useEnvironment();
@@ -56,11 +57,19 @@ function useDrawn(id: string): boolean {
   return registry.resolve(id).length > 0;
 }
 
-function Sidebar({ id, width }: { id: string; width: number }): ReactElement | null {
+function Sidebar({
+  id,
+  width,
+  region,
+}: {
+  id: string;
+  width: number;
+  region: TourRegion;
+}): ReactElement | null {
   const drawn = useDrawn(id);
   if (!drawn) return null;
   return (
-    <div className={sidebarClass(width)}>
+    <div ref={regionRef(region)} className={sidebarClass(width)}>
       <Slot id={id} />
     </div>
   );
@@ -74,14 +83,23 @@ function Capped({
   min,
   max,
   scroll = true,
+  region,
   children,
 }: {
   min: number;
   max: number;
   scroll?: boolean;
+  region?: TourRegion;
   children: ReactNode;
 }): ReactElement {
-  return <div className={cappedClass(min, max, scroll)}>{children}</div>;
+  return (
+    <div
+      {...(region === undefined ? {} : { ref: regionRef(region) })}
+      className={cappedClass(min, max, scroll)}
+    >
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -115,13 +133,18 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
     <div className={`flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}>
       {show.header && <Slot id="header" />}
       <div className={`flex flex-row flex-1 min-h-0 ${covered && !beside ? "hidden" : ""}`}>
-        {show.left && !covered && <Sidebar id="sidebar.left" width={layout.leftSidebarWidth} />}
+        {show.left && !covered && (
+          <Sidebar id="sidebar.left" width={layout.leftSidebarWidth} region="sidebarLeft" />
+        )}
         <div className={`flex flex-col flex-1 min-w-0 items-center ${covered ? "hidden" : ""}`}>
           <div
             className="flex flex-col flex-1 min-h-0 w-full"
             style={zen ? { maxWidth: `${config.zen.width}ch` } : {}}
           >
-            <div className={transcriptClass(layout.minTranscriptRows)}>
+            <div
+              ref={regionRef("transcript")}
+              className={transcriptClass(layout.minTranscriptRows)}
+            >
               <Slot id="transcript" />
             </div>
             {todos && (
@@ -138,18 +161,31 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
             <Capped min={config.ask.minRows} max={config.ask.maxRows} scroll={false}>
               <Slot id="ask" />
             </Capped>
-            <Capped min={layout.dockMinRows} max={layout.dockMaxRows} scroll={false}>
+            <Capped
+              min={layout.dockMinRows}
+              max={layout.dockMaxRows}
+              scroll={false}
+              region="approvals"
+            >
               <Slot id="approval" />
             </Capped>
-            <Slot id="composer" />
+            <div ref={regionRef("composer")} className="flex flex-col">
+              <Slot id="composer" />
+            </div>
           </div>
         </div>
         <Slot id="split" props={split} />
         {beside && <Slot id="panes" props={panes} />}
-        {show.right && !covered && <Sidebar id="sidebar.right" width={layout.rightSidebarWidth} />}
+        {show.right && !covered && (
+          <Sidebar id="sidebar.right" width={layout.rightSidebarWidth} region="sidebarRight" />
+        )}
       </div>
       {!beside && <Slot id="panes" props={panes} />}
-      {(!zen || config.zen.statusline) && <Slot id="statusline" />}
+      {(!zen || config.zen.statusline) && (
+        <div ref={regionRef("statusline")} className="flex flex-col">
+          <Slot id="statusline" />
+        </div>
+      )}
       <Slot id="palette" />
       <Slot id="toasts" />
     </div>

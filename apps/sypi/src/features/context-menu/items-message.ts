@@ -1,6 +1,7 @@
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessage } from "../../state/selectors.ts";
+import { excerpt } from "../fork/model.ts";
 import { appendToDraft, quoted, replaceDraft } from "./draft.ts";
 import type { Pins } from "./pins.ts";
 import type { MenuEntry, TargetRef } from "./registry.ts";
@@ -122,11 +123,12 @@ export function messageEntries({ client, actions, pins }: MessageDeps): readonly
       when: (target) => session(target) !== "" && hasText(target),
       run(target, { config }) {
         const text = config.contextMenu.pinnedNotice;
-        if (
-          pins.toggle(session(target), lead(target)) &&
-          text !== "" &&
-          actions.get("toast.show")
-        ) {
+        const pin = {
+          id: lead(target),
+          role: role(target) === "user" ? ("user" as const) : ("assistant" as const),
+          text: excerpt(markdownOf(client, target), config.fork.excerptChars),
+        };
+        if (pins.toggle(session(target), pin) && text !== "" && actions.get("toast.show")) {
           void actions.run("toast.show", text);
         }
       },

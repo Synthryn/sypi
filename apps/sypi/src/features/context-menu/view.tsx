@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Menu, MenuItem, MenuSection, Popover } from "sytui";
+import { Header, Menu, MenuItem, MenuSection, Popover } from "sytui";
 import type { ClientStore } from "../../state/client-store.ts";
 import { postNotice } from "../../state/notice.ts";
 import { useStore } from "../../state/store.ts";
@@ -83,9 +83,12 @@ export function ContextMenuView({
         {sections(items).map((group, at) => (
           <MenuSection
             key={group[0]?.group ?? at}
-            aria-label={group[0]?.group ?? ""}
+            aria-label={group[0]?.heading ?? group[0]?.group ?? ""}
             className={`flex flex-col w-full ${at === 0 ? "" : "pt-1"}`}
           >
+            {group[0]?.heading === undefined ? null : (
+              <Header className="px-2 text-subtle truncate">{group[0].heading}</Header>
+            )}
             {group.map((item) => (
               <MenuItem
                 key={item.key}

@@ -13,6 +13,7 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 import {
   PLUGIN_GUIDED_SETUPS,
+  PLUGIN_MENU_TARGETS,
   PLUGIN_HOST_VALUES,
   type PluginGuidedSetup,
   type PluginHostValue,
@@ -20,6 +21,8 @@ import {
   type PluginManifestChildRole,
   type PluginManifestContributionDeclaration,
   type PluginManifestIdentity,
+  type PluginManifestMenu,
+  type PluginMenuTarget,
   type PluginSecretSetting,
 } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import {
@@ -446,6 +449,7 @@ function parseManifest(value: ControlValue): PluginManifest {
       "secretSettings",
       "displayName",
       "toolTitles",
+      "menus",
     ].filter((key) => fields && Object.hasOwn(fields, key)),
   ];
   if (!fields || !exactKeys(fields, keys)) reject("invalid-metadata");
@@ -543,6 +547,9 @@ function parseManifest(value: ControlValue): PluginManifest {
     toolTitles === undefined
   )
     reject("invalid-metadata");
+
+  const menus = parseMenus(fields["menus"], new Set(commands.map((command) => command.name)));
+  if (menus === undefined) reject("invalid-metadata");
 
   const guidedSetup = fields["guidedSetup"];
   if (guidedSetup !== undefined && !PLUGIN_GUIDED_SETUPS.some((known) => known === guidedSetup))
@@ -674,6 +681,7 @@ function parseManifest(value: ControlValue): PluginManifest {
     ...(secretSettings === undefined ? {} : { secretSettings }),
     ...(displayName === undefined ? {} : { displayName }),
     ...(Object.hasOwn(fields, "toolTitles") ? { toolTitles } : {}),
+    ...(Object.hasOwn(fields, "menus") ? { menus } : {}),
     ...(permissionMode === "inherit-profile" ? { permissionMode } : {}),
     impact: {
       staticPrompt,
@@ -702,6 +710,38 @@ function parseSecretSettings(value: unknown): readonly PluginSecretSetting[] | u
     )
       return undefined;
     parsed.push({ id, label: label as string, keyed });
+  }
+  return parsed;
+}
+
+/** Up to 16 context menu items with unique ids, a closed target kind, a label and one of the package's own command names. */
+function parseMenus(
+  value: unknown,
+  commandNames: ReadonlySet<string>,
+): readonly PluginManifestMenu[] | undefined {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 16) return undefined;
+  const parsed: PluginManifestMenu[] = [];
+  for (const item of value) {
+    const fields = object(item);
+    if (!fields || !exactKeys(fields, ["id", "target", "label", "command"])) return undefined;
+    const { id, target, label, command } = fields;
+    if (
+      typeof id !== "string" ||
+      !/^[a-z][a-z0-9-]{0,63}$/u.test(id) ||
+      !PLUGIN_MENU_TARGETS.some((known) => known === target) ||
+      text(label, 64) === undefined ||
+      typeof command !== "string" ||
+      !commandNames.has(command) ||
+      parsed.some((known) => known.id === id)
+    )
+      return undefined;
+    parsed.push({
+      id,
+      target: target as PluginMenuTarget,
+      label: label as string,
+      command,
+    });
   }
   return parsed;
 }
