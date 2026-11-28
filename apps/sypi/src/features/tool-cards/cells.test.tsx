@@ -74,6 +74,15 @@ describe("a notebook-shaped result", () => {
     expect(frame).toContain("1 picture(s) below");
   });
 
+  it("puts a cell's source directly under its header, with no blank rows around it", async () => {
+    const m = await mount([call], open, false, 60);
+    const lines = m.view.frame().split("\n");
+    const header = lines.findIndex((line) => line.includes("In [4]"));
+    expect(lines[header + 1]).toContain("total = 1 + 1");
+    expect(lines[header + 2]).toContain("total");
+    expect(lines[header + 3]).toContain("Out [4]");
+  });
+
   it("takes the labels from the settings", async () => {
     const m = await mount(
       [call],

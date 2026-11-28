@@ -14,7 +14,8 @@ A file tree for the workspace. **`/files`** opens a panel above the composer: pi
 
   The first three are asked of the client (a button whose id reads `client:insert|edit|copy:<text>`), so they work when the client setting _Plugins > Buttons that fill the message_ is on (it is by default); nothing is sent without you pressing Send.
 
-- **Keyboard.** Tab moves between the filter, the rows and the buttons; Enter on a row opens a folder or selects a file; Enter in the filter applies it. Long lists are paged (**Next rows** / **Previous rows**).
+- **Keyboard.** Tab moves between the filter, the rows and the buttons. In the rows, Up and Down move the cursor, Enter opens or closes a folder or selects a file, Right opens a folder (or steps into an open one), Left closes it (or steps out to its parent) and Escape returns to the message box; Enter in the filter applies it. Long lists are paged (**Next rows** / **Previous rows**).
+- **In the sidebar.** The client setting _Plugins > Panels docked in a sidebar_ (`pluginViews.dockedPanels`, set it to `file-explorer`; _Docked panel side_ picks left or right) keeps the tree beside the conversation instead of above the composer: run `/files` once and it stays, with the same live controls, and the arrow keys keep the keyboard in the tree after each pick.
 
 Hidden files and git's own folder are never opened by accident: `.git` is never listed or read, and every path the panel acts on must stay inside the workspace after links are followed.
 
@@ -45,7 +46,7 @@ Profile editor, Plugins, Review package settings; every field is optional.
 
 ## Limits
 
-- The tree is a panel in the conversation, not a sidebar: the host draws a package's sidebar modules inert (no pressable controls), so a browsable tree has to be a panel.
+- The tree is a published panel, so it appears after `/files`; the host docks it in a sidebar on request (above) because a package's static sidebar modules cannot send actions.
 - Only the agent's `edit` and `write` calls are noticed, like checkpoints; files changed by a command it runs show through git's markers instead.
 - Symbolic links are listed as files and are not followed; a link that leads outside the workspace has no preview.
 - The preview reads at most `previewBytes` from the start of a file.

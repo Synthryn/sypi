@@ -67,15 +67,13 @@ async function main(): Promise<void> {
   const args = parseArguments(process.argv.slice(2));
   const env = process.env;
   const fixture = args.fixture === undefined ? undefined : await fixtureName(args.fixture);
-  if (args.fixtureApproval !== undefined && !["auto", "manual"].includes(args.fixtureApproval)) {
+  if (args.fixtureApproval !== undefined && !["auto", "manual"].includes(args.fixtureApproval))
     throw new Error(USAGE);
-  }
   const workspace = realpathSync(args.workspace ?? env["INIT_CWD"] ?? process.cwd());
   if (!statSync(workspace).isDirectory()) throw new Error(`${workspace} is not a directory`);
   const home = sypiHome(env);
-  if (args.config !== undefined && !existsSync(args.config)) {
+  if (args.config !== undefined && !existsSync(args.config))
     throw new Error(`cannot read config ${args.config}: no such file`);
-  }
   const settings = new Settings({
     registry: SETTINGS,
     home,
@@ -326,7 +324,6 @@ async function main(): Promise<void> {
         },
       );
     };
-
     // SyTUI compiles the keymap when the app starts, so a changed binding remounts the app on the
     // new keymap; every store (transcript, drafts, slots) lives outside it and carries over.
     let mountedBindings = keymap.key;
@@ -393,8 +390,11 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error: unknown) => {
-  cancelEarlyLaunch();
-  process.stderr.write(`sypi: ${error instanceof Error ? error.message : String(error)}\n`);
-  process.exitCode = 1;
-});
+// SyTUI's stylesheet worker keeps a port referenced: a settled client must exit itself.
+main()
+  .then(() => process.exit())
+  .catch((error: unknown) => {
+    cancelEarlyLaunch();
+    process.stderr.write(`sypi: ${error instanceof Error ? error.message : String(error)}\n`);
+    process.exit(1);
+  });

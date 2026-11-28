@@ -571,6 +571,15 @@ changing the saved profile. Unavailable layouts/components restore the default w
 warning. The existing session shell owns the draft and active-run state throughout
 layout changes; restoration does not recreate it.
 
+A sidebar module is static: no action handle reaches its package, so only its `client:`
+buttons (insert, copy, edit; client setting _Plugins > Buttons that fill the message_)
+are live. To keep a package's published panel (live buttons, choices and fields) in a
+sidebar beside the conversation, the person names its package id in the client setting
+_Plugins > Panels docked in a sidebar_ (`pluginViews.dockedPanels`, side
+`pluginViews.dockSide`). In a long choice whose option ids are `/`-separated paths, Up and
+Down move a cursor, Enter picks, Right opens a branch (or steps into an open one), Left
+closes an open branch (or steps out to its parent) and Escape returns to the composer.
+
 For the existing managed effect, network, lifecycle and consent boundaries, see
 [plugin lifecycle](plugin-lifecycle.md) and [permissions](permissions.md).
 Credentialed generic network response bodies are withheld unless the trusted user

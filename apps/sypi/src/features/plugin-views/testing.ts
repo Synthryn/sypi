@@ -149,14 +149,15 @@ export const componentRecord = (
   packageId: string,
   contributionId: string,
   text: string,
+  root: PublicClientNode = { kind: "text", nodeId: `${contributionId}-text`, text },
 ): ContributionRecord =>
   record(packageId, contributionId, {
     kind: "component",
     contributionId,
     placement: { slot: "left", position: 0 },
-    requiredInteractions: ["text"],
+    requiredInteractions: ["text", "button", "group"],
     fallback: { kind: "text", text },
-    root: { kind: "text", nodeId: `${contributionId}-text`, text },
+    root,
   });
 
 export const layoutRecord = (

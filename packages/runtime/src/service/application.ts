@@ -1317,6 +1317,11 @@ function providerBindingForReferences(
       provider.modelReference === modelReference,
   );
 }
+
+function optionalModel(binding: PrivateRuntimeProvider | undefined): { model?: string } {
+  return binding === undefined ? {} : { model: binding.selection.model };
+}
+
 function assertChildProviderBinding(
   role: ChildRoleBinding,
   providers: readonly PrivateRuntimeProvider[],
@@ -3561,7 +3566,10 @@ export async function startPrivateRuntimeApplication(
           child,
           parent,
           roleLabel: role.label,
-          model: role.modelReference,
+          // The binding reference is opaque (`credential-<id>:<digest>`); a client names the model.
+          ...optionalModel(
+            providerBindingForReferences(role.credentialReference, role.modelReference, providers),
+          ),
           lifecycle,
           outcome,
           retirement,

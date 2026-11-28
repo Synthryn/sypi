@@ -106,6 +106,15 @@ export function newestPerView(deliveries: readonly ViewDelivery[]): readonly Vie
   return deliveries.filter((delivery, at) => last.get(keyOf(delivery)) === at);
 }
 
+/** Whether `delivery` is a view of a package named in the `pluginViews.dockedPanels` list. */
+export function isDocked(ids: string, delivery: ViewDelivery): boolean {
+  const { delivery: shown } = delivery;
+  return (
+    shown.kind !== "notification" &&
+    ids.split(",").some((id) => id.trim() === shown.view.scope.pluginId)
+  );
+}
+
 /** A package's text cut into plain stretches and fenced code (a language, then optionally the number of the first line). */
 export type Block =
   | { readonly code: false; readonly text: string }

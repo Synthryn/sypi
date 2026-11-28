@@ -263,6 +263,21 @@ export const pluginViewsMaxShare = intSetting({
     "Tallest the plugin panel grows as a percentage of the window's rows, so the conversation keeps its room on a short window.",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Panel max height (% of window)" },
 });
+export const pluginViewsDockedPanels = textSetting({
+  id: "pluginViews.dockedPanels",
+  default: "",
+  empty: true,
+  description:
+    "Packages (comma separated, by package id) whose panel stays in a sidebar, with live buttons and fields, instead of above the composer.",
+  ui: { tab: "Plugins", group: "Plugin surfaces", label: "Panels docked in a sidebar" },
+});
+export const pluginViewsDockSide = choiceSetting({
+  id: "pluginViews.dockSide",
+  default: "left",
+  options: ["left", "right"] as const,
+  description: "Sidebar the docked package panels use.",
+  ui: { tab: "Plugins", group: "Plugin surfaces", label: "Docked panel side" },
+});
 
 export const PLUGIN_VIEWS_SETTINGS = [
   ...labels.list,
@@ -273,6 +288,8 @@ export const PLUGIN_VIEWS_SETTINGS = [
   pluginViewsSidebar,
   pluginViewsDefaultSide,
   pluginViewsDefaultExpanded,
+  pluginViewsDockedPanels,
+  pluginViewsDockSide,
   pluginViewsSuccessGlyphs,
   pluginViewsDangerGlyphs,
   pluginViewsWarningGlyphs,
@@ -293,6 +310,8 @@ export type PluginViewsConfig = ReturnType<typeof labels.read> & {
   readonly sidebar: string;
   readonly defaultSide: "left" | "right";
   readonly defaultExpanded: boolean;
+  readonly dockedPanels: string;
+  readonly dockSide: "left" | "right";
   readonly successGlyphs: string;
   readonly dangerGlyphs: string;
   readonly warningGlyphs: string;
@@ -317,6 +336,8 @@ export function pluginViewsConfig(
     sidebar: get(pluginViewsSidebar),
     defaultSide: get(pluginViewsDefaultSide),
     defaultExpanded: get(pluginViewsDefaultExpanded),
+    dockedPanels: get(pluginViewsDockedPanels),
+    dockSide: get(pluginViewsDockSide),
     successGlyphs: get(pluginViewsSuccessGlyphs),
     dangerGlyphs: get(pluginViewsDangerGlyphs),
     warningGlyphs: get(pluginViewsWarningGlyphs),

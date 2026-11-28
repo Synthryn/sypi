@@ -392,7 +392,11 @@ it.each(["parallel", "limits", "depth"] as const)(
       const live = await f.rpc("client.queue.snapshot");
       expect(live["children"]).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ roleLabel: "Reviewer", lifecycle: "running" }),
+          expect.objectContaining({
+            roleLabel: "Reviewer",
+            lifecycle: "running",
+            model: "synthetic-model",
+          }),
         ]),
       );
       f.release.resolve();

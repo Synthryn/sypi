@@ -20,7 +20,7 @@ import { ChoiceControl, InputControl, ViewButton, type ButtonTone } from "./cont
 import { Chip, Grid, Line } from "./grid.tsx";
 import type { PluginViewsModel } from "./model.ts";
 import { ImageRoots, RichNode } from "./rich-nodes.tsx";
-import { blocksOf, isDestructive, newestPerView, tableOf } from "./text.ts";
+import { blocksOf, isDestructive, isDocked, newestPerView, tableOf } from "./text.ts";
 
 /** `control` draws one live control; `tone` is the look the host chose for a button. */
 export type DrawControl = (node: PublicClientNode, tone: ButtonTone) => ReactNode;
@@ -193,10 +193,13 @@ export function PortableView({
   model,
   delivery,
   client,
+  docked = false,
 }: {
   readonly model: PluginViewsModel;
   readonly client: ClientStore;
   readonly delivery: ViewDelivery;
+  /** Drawn in a sidebar: a choice keeps the keyboard so the arrow keys can carry on down a list. */
+  readonly docked?: boolean;
 }): ReactElement {
   const { config, theme, actions } = useEnvironment();
   const labels = config.pluginViews;
@@ -219,6 +222,7 @@ export function PortableView({
   /** Sends the value, then hands the keyboard back so typing continues in the composer. */
   const send = (nodeId: string, value: PublicActionValue): void => {
     void model.dispatch(deliveryId, nodeId, value);
+    if (docked && value.kind === "choice") return;
     if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
   };
   const copy = useCopy();
@@ -252,6 +256,7 @@ export function PortableView({
             mark={labels.selectedMark}
             disabled={isUsed(node.nodeId)}
             onPick={(optionId) => send(node.nodeId, { kind: "choice", optionId })}
+            {...(docked ? { onLeave: () => void actions.run("composer.focus") } : {})}
           />
         );
       case "input": {
@@ -326,37 +331,42 @@ export function ViewsSurface({
   if (empty || !config.pluginViews.show || deliveries.length === 0) return null;
   return (
     <div className="flex flex-col shrink-0 px-1">
-      {newestPerView(deliveries).map((delivery) => {
-        const packageId =
-          delivery.delivery.kind === "notification"
-            ? delivery.delivery.key.packageId
-            : delivery.delivery.view.scope.pluginId;
-        const history = model.isHistory(delivery);
-        const open = opened.includes(delivery.deliveryId);
-        return (
-          <Fragment key={delivery.deliveryId}>
-            {history && (
-              <button
-                className={`px-2 text-subtle ${theme.typography.chrome}`}
-                onClick={() =>
-                  setOpened((now) =>
-                    now.includes(delivery.deliveryId)
-                      ? now.filter((item) => item !== delivery.deliveryId)
-                      : [...now, delivery.deliveryId],
-                  )
-                }
-              >
-                {fill(open ? config.pluginViews.historyHide : config.pluginViews.historyShow, {
-                  package: packageId,
-                })}
-              </button>
-            )}
-            {(!history || open) && (
-              <PortableView model={model} delivery={delivery} client={client} />
-            )}
-          </Fragment>
-        );
-      })}
+      {newestPerView(deliveries)
+        .filter(
+          (delivery) =>
+            model.isHistory(delivery) || !isDocked(config.pluginViews.dockedPanels, delivery),
+        )
+        .map((delivery) => {
+          const packageId =
+            delivery.delivery.kind === "notification"
+              ? delivery.delivery.key.packageId
+              : delivery.delivery.view.scope.pluginId;
+          const history = model.isHistory(delivery);
+          const open = opened.includes(delivery.deliveryId);
+          return (
+            <Fragment key={delivery.deliveryId}>
+              {history && (
+                <button
+                  className={`px-2 text-subtle ${theme.typography.chrome}`}
+                  onClick={() =>
+                    setOpened((now) =>
+                      now.includes(delivery.deliveryId)
+                        ? now.filter((item) => item !== delivery.deliveryId)
+                        : [...now, delivery.deliveryId],
+                    )
+                  }
+                >
+                  {fill(open ? config.pluginViews.historyHide : config.pluginViews.historyShow, {
+                    package: packageId,
+                  })}
+                </button>
+              )}
+              {(!history || open) && (
+                <PortableView model={model} delivery={delivery} client={client} />
+              )}
+            </Fragment>
+          );
+        })}
     </div>
   );
 }

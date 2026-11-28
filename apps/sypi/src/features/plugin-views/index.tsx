@@ -2,6 +2,7 @@ import { createElement } from "react";
 import type { ContributionRecord } from "../../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
 import type { Registration } from "../../slots/registry.ts";
+import { DockedViews, dockedOf } from "./docked.tsx";
 import { ViewsHost } from "./host.tsx";
 import { createStore } from "../../state/store.ts";
 import type { Feature } from "../feature.ts";
@@ -96,12 +97,31 @@ export function pluginViewsFeature(deps: {
               slot: `sidebar.${side}`,
               owner: "plugin-views",
               op: { kind: "add" },
-              render: (() => createElement(Modules, { store: modules, side, toggle })) as never,
+              render: (() =>
+                createElement(Modules, { store: modules, side, toggle, client })) as never,
             });
             if (result.ok) shown.set(side, result.registration);
           }
         }
         syncCommands(views, actions, () => config.get().pluginViews);
+      }
+      /** The docked panels hold one place in the chosen sidebar while any package has a live view to show. */
+      let docked: { readonly side: SidebarSide; readonly registration: Registration } | undefined;
+      function syncDock(): void {
+        const ui = config.get().pluginViews;
+        const want = dockedOf(model, model.state.get().deliveries, ui.dockedPanels).length > 0;
+        if (docked !== undefined && (!want || docked.side !== ui.dockSide)) {
+          docked.registration.dispose();
+          docked = undefined;
+        }
+        if (!want || docked !== undefined) return;
+        const result = slots.register({
+          slot: `sidebar.${ui.dockSide}`,
+          owner: "plugin-views",
+          op: { kind: "add" },
+          render: (() => createElement(DockedViews, { model, client })) as never,
+        });
+        if (result.ok) docked = { side: ui.dockSide, registration: result.registration };
       }
       const surface = slots.register({
         slot: "plugin.views",
@@ -109,11 +129,18 @@ export function pluginViewsFeature(deps: {
         op: { kind: "add" },
         render: (() => createElement(ViewsHost, { model, client })) as never,
       });
-      const stops = [views.subscribe(sync), config.subscribe(sync)];
+      const stops = [
+        views.subscribe(sync),
+        config.subscribe(sync),
+        model.state.subscribe(syncDock),
+        config.subscribe(syncDock),
+      ];
       sync();
+      syncDock();
       return () => {
         for (const stop of stops) stop();
         model.dispose();
+        docked?.registration.dispose();
         for (const drawn of shown.values()) drawn.dispose();
         shown.clear();
         unregisterCommands(actions);

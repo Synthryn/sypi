@@ -1,10 +1,14 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
+import type { ClientStore } from "../../state/client-store.ts";
 import { useStore, type Store } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, fill, Heading } from "../extensions/kit.tsx";
+import { useCopy } from "../tool-cards/copy.ts";
 import { displayNameOf, pluginNames } from "../tool-cards/plugin-names.ts";
-import { Nodes } from "./nodes.tsx";
+import { ViewButton } from "./controls.tsx";
+import { parseIntent, runIntent } from "./intents.ts";
+import { Nodes, type DrawControl } from "./nodes.tsx";
 import type { SidebarSide } from "./sidebar.ts";
 
 /** One sidebar module as drawn: the host's frame around what the package's components say. */
@@ -18,20 +22,40 @@ export interface ModuleView {
 
 export type ModulesState = Readonly<Record<SidebarSide, readonly ModuleView[]>>;
 
-/** The modules of one sidebar, each with its own fold; the controls inside them stay inert. */
+/**
+ * The modules of one sidebar, each with its own fold. A module is static (no handle reaches its
+ * package), so only the buttons the client itself answers (`client:` intents) are live; every other
+ * control stays inert.
+ */
 export function Modules({
   store,
   side,
   toggle,
+  client,
 }: {
   readonly store: Store<ModulesState>;
   readonly side: SidebarSide;
   readonly toggle: (key: string) => void;
+  readonly client: ClientStore;
 }): ReactElement {
-  const { config } = useEnvironment();
+  const { config, actions } = useEnvironment();
   const labels = config.pluginViews;
   const modules = useStore(store, (state) => state[side]);
   const names = useStore(pluginNames, (s) => s);
+  const copy = useCopy();
+  const [said, setSaid] = useState("");
+  const control: DrawControl = (node, tone) => {
+    const intent = node.kind === "button" && labels.intents ? parseIntent(node.nodeId) : undefined;
+    if (node.kind !== "button" || intent === undefined) return null;
+    return (
+      <ViewButton
+        label={node.label}
+        tone={tone}
+        disabled={false}
+        onClick={() => void runIntent(intent, { client, actions, copy, labels }).then(setSaid)}
+      />
+    );
+  };
   return (
     <div className="flex flex-col">
       {modules.map((module) => (
@@ -50,10 +74,11 @@ export function Modules({
           </div>
           {module.expanded &&
             module.components.map((node) => (
-              <Nodes key={node.nodeId} node={node} control={undefined} />
+              <Nodes key={node.nodeId} node={node} control={control} />
             ))}
         </div>
       ))}
+      {said !== "" && <span className="text-subtle">{said}</span>}
     </div>
   );
 }

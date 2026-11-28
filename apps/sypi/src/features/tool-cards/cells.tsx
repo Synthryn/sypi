@@ -19,7 +19,7 @@ function Cell({ cell }: { readonly cell: NotebookCell }): ReactElement {
   const mark = cell.count === undefined ? " " : String(cell.count);
   const code = cell.kind === "code";
   return (
-    <div className={`flex flex-col bg-surface p-2 ${gap} ${theme.radius.control}`}>
+    <div className={`flex flex-col bg-surface p-2 ${theme.radius.control}`}>
       <div className={`flex flex-row items-center ${gap}`}>
         <span className={`${theme.typography.mono} text-accent`}>
           {code ? labels.cellIn.replace("{n}", mark) : cell.kind}
@@ -30,7 +30,11 @@ function Cell({ cell }: { readonly cell: NotebookCell }): ReactElement {
       {cell.kind === "markdown" ? (
         <Markdown source={cell.source} streaming={false} />
       ) : (
-        <CodeBlock code={cell.source} language={code ? cell.language : ""} />
+        <CodeBlock
+          code={cell.source}
+          language={code ? cell.language : ""}
+          classes={{ root: "flex flex-col" }}
+        />
       )}
       {(cell.outputs.length > 0 || cell.images > 0) && (
         <div className="flex flex-col">

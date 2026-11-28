@@ -1,6 +1,7 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { TextArea } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
+import { moveCursor, nextCursor } from "./tree-keys.ts";
 
 export type ButtonTone = "primary" | "secondary" | "danger";
 
@@ -45,6 +46,7 @@ export function ChoiceControl({
   mark,
   disabled,
   onPick,
+  onLeave,
 }: {
   readonly label: string;
   readonly options: readonly { readonly id: string; readonly label: string }[];
@@ -53,24 +55,40 @@ export function ChoiceControl({
   readonly mark: string;
   readonly disabled: boolean;
   readonly onPick: (optionId: string) => void;
+  /** Escape in a long list: hands the keyboard back to where the person was typing. */
+  readonly onLeave?: () => void;
 }): ReactElement {
   const { theme, config } = useEnvironment();
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
+  const at = moveCursor(options, cursor ?? selectedId, 0);
   const inline = options.length <= INLINE_OPTIONS;
   const { gap } = theme.spacing[config.density];
   const pick = (option: { id: string; label: string }): ReactElement => {
     const chosen = option.id === selectedId;
-    const look = chosen
-      ? inline
-        ? "bg-accent text-on-accent"
-        : "bg-selected text-accent"
-      : disabled
-        ? "text-subtle"
-        : "bg-raised text-ink";
+    const here = focused && !disabled && options[at]?.id === option.id;
+    const look = here
+      ? "bg-accent text-on-accent"
+      : chosen
+        ? inline
+          ? "bg-accent text-on-accent"
+          : "bg-selected text-accent"
+        : disabled
+          ? "text-subtle"
+          : "bg-raised text-ink";
     return (
       <button
         key={option.id}
         className={`px-2 ${inline ? "shrink-0" : "w-full"} ${theme.radius.control} ${look}`}
-        onClick={disabled ? () => undefined : () => onPick(option.id)}
+        {...(inline ? {} : { tabIndex: -1 })}
+        onClick={
+          disabled
+            ? () => undefined
+            : () => {
+                setCursor(option.id);
+                onPick(option.id);
+              }
+        }
       >
         {chosen && mark !== "" ? (
           <div className="flex flex-row gap-1 justify-center">
@@ -89,7 +107,27 @@ export function ChoiceControl({
       {options.map(pick)}
     </div>
   ) : (
-    <div className="flex flex-col">
+    <div
+      className="flex flex-col"
+      tabIndex={0}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      onKeyDown={(event) => {
+        if (disabled || event.modifiers.length > 0) return;
+        if (event.key === "Escape" && onLeave !== undefined) {
+          event.preventDefault();
+          event.stopPropagation();
+          onLeave();
+          return;
+        }
+        const step = nextCursor(options, options[at]?.id, event.key);
+        if (step === undefined) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (step.pick !== undefined) onPick(step.pick);
+        else if (step.move !== undefined) setCursor(step.move);
+      }}
+    >
       <span className={`${theme.typography.strong} text-ink`}>{label}</span>
       {options.map(pick)}
     </div>
