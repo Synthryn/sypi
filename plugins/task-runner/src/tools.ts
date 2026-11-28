@@ -1,0 +1,161 @@
+import type { PluginHostJson } from "sypi/sdk/host";
+import type { Configuration } from "./config.ts";
+import { argvOf, type Task } from "./discover.ts";
+import { Refusal, textOf, type Job } from "./jobs.ts";
+
+export type Args = { readonly [key: string]: PluginHostJson };
+
+const string = (value: unknown, name: string, max: number): string => {
+  if (typeof value !== "string" || value === "" || value.length > max || value.includes("\0"))
+    throw new Refusal(`Invalid ${name}`);
+  return value;
+};
+const whole = (value: unknown, name: string, min: number, max: number): number | undefined => {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max)
+    throw new Refusal(`${name} must be a whole number from ${min} to ${max}`);
+  return value;
+};
+
+/** A tool call's arguments checked against what its schema allows. */
+export function argumentsOf(input: PluginHostJson, allowed: readonly string[]): Args {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new Refusal("Invalid input");
+  if (Object.keys(input).some((key) => !allowed.includes(key))) throw new Refusal("Invalid input");
+  // Checked above to be a plain object; `Array.isArray` does not narrow a readonly array away.
+  return input as Args;
+}
+
+export const parse = {
+  name: (args: Args) => string(args["name"], "name", 120),
+  job: (args: Args) => string(args["job"], "job", 32),
+  waitSeconds: (args: Args) => whole(args["waitSeconds"], "waitSeconds", 0, 300),
+  background: (args: Args) => {
+    const value = args["background"];
+    if (value !== undefined && typeof value !== "boolean")
+      throw new Refusal("background must be true or false");
+    return value === true;
+  },
+  args: (args: Args): string[] => {
+    const value = args["args"];
+    if (value === undefined) return [];
+    if (!Array.isArray(value) || value.length > 32)
+      throw new Refusal("args must be a list of up to 32 strings");
+    return value.map((item) => {
+      if (typeof item !== "string" || item.length > 512 || item.includes("\0"))
+        throw new Refusal("Every argument must be a string of up to 512 characters");
+      return item;
+    });
+  },
+  source: (args: Args): string =>
+    args["source"] === undefined ? "" : string(args["source"], "source", 32),
+  filter: (args: Args): string =>
+    args["filter"] === undefined ? "" : string(args["filter"], "filter", 120),
+};
+
+/** How long a run took, as people say it: 0.4 s, 12 s, 3 min 5 s. */
+export function span(ms: number): string {
+  if (ms < 10_000) return `${(ms / 1000).toFixed(1)} s`;
+  const seconds = Math.round(ms / 1000);
+  return seconds < 120 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+}
+
+export const durationOf = (job: Job, now: number): number => (job.endedAt ?? now) - job.startedAt;
+
+/** The command-output result: one job's state and the end of its output. */
+export function jobResult(job: Job, now: number): PluginHostJson {
+  return {
+    job: job.id,
+    task: job.taskId,
+    command: job.command,
+    status: job.status,
+    exitCode: job.exitCode,
+    signal: job.signal,
+    stdout: textOf(job.stdout),
+    stderr: textOf(job.stderr),
+    truncated: job.truncated,
+    timedOut: job.status === "timed_out",
+    durationMs: Math.min(durationOf(job, now), 86_400_000),
+    refused: false,
+  };
+}
+
+/**
+ * What the model sees when a call is refused before anything ran. A failed invocation is shown to
+ * it only as "denied by policy", so the reason travels in an ordinary result instead.
+ */
+export function refused(reason: string): PluginHostJson {
+  return {
+    job: "",
+    task: "",
+    command: "",
+    status: "refused",
+    exitCode: null,
+    signal: null,
+    stdout: "",
+    stderr: reason,
+    truncated: false,
+    timedOut: false,
+    durationMs: 0,
+    refused: true,
+  };
+}
+
+/** How a task last ended, in a few words, or "" when it has not run. */
+export function lastRun(job: Job | undefined, now: number): string {
+  if (!job) return "";
+  if (job.status === "running") return `running ${span(now - job.startedAt)}`;
+  const how =
+    job.status === "timed_out"
+      ? "timed out"
+      : job.status === "stopped"
+        ? "stopped"
+        : job.status === "failed"
+          ? "could not start"
+          : `exit ${job.exitCode ?? job.signal ?? "?"}`;
+  return `${how} · ${span(durationOf(job, now))}`;
+}
+
+const MAX_ROWS = 200;
+
+/** The task list as the table card reads it: one row per task. */
+export function listResult(
+  tasks: readonly Task[],
+  config: Configuration,
+  last: (taskId: string) => Job | undefined,
+  now: number,
+  source: string,
+  filter: string,
+): PluginHostJson {
+  const wanted = filter.toLowerCase();
+  const shown = tasks
+    .filter(
+      (task) =>
+        (source === "" || task.source === source) &&
+        (wanted === "" || `${task.id} ${task.description}`.toLowerCase().includes(wanted)),
+    )
+    .toSorted((a, b) => Number(isFavorite(config, b)) - Number(isFavorite(config, a)));
+  const rows = shown
+    .slice(0, MAX_ROWS)
+    .map((task) => [
+      task.id.slice(0, 120),
+      argvOf(task, []).join(" ").slice(0, 160),
+      task.description.slice(0, 160),
+      lastRun(last(task.id), now),
+      isFavorite(config, task) ? "yes" : "",
+    ]);
+  return {
+    type: "tasks",
+    summary:
+      shown.length === 0
+        ? "No tasks found. Sources: package.json scripts, Makefile, justfile, Taskfile, cargo aliases, pyproject scripts, mise."
+        : `${shown.length} task${shown.length === 1 ? "" : "s"}. Run one with tasks.run using its id.`,
+    count: shown.length,
+    columns: ["task", "command", "about", "last run", "fav"],
+    rows,
+    truncated: shown.length > rows.length,
+  };
+}
+
+export const isFavorite = (config: Configuration, task: Task): boolean =>
+  config.favorites.includes(task.id) || config.favorites.includes(task.name);

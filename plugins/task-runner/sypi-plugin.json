@@ -1,0 +1,451 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Task runner",
+  "toolTitles": {
+    "tasks.list": "List tasks",
+    "tasks.run": "Run task",
+    "tasks.output": "Read task output",
+    "tasks.stop": "Stop task"
+  },
+  "identity": {
+    "origin": "local:sypi-task-runner",
+    "id": "task-runner",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "tasks",
+      "name": "tasks",
+      "description": "The project's tasks (package.json scripts, Makefile, justfile, Taskfile, cargo aliases, pyproject, mise): search, run, stop, last results. /tasks [search]"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "tasks.list",
+      "description": "List the project's tasks from package.json scripts, Makefile targets, justfile recipes, Taskfile tasks, cargo aliases, pyproject scripts (poe, pdm, rye) and mise tasks. Each row has the task id to give tasks.run, its command, what it is, how it last ended and whether it is a favorite. Optional source and filter narrow the list.",
+      "handler": {
+        "id": "tasks.list",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 32,
+            "enum": ["package.json", "make", "just", "task", "cargo", "python", "mise"]
+          },
+          "filter": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["type", "summary", "count", "columns", "rows", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "tasks.run",
+      "description": "Run one of the project's tasks (an id or unique name from tasks.list) with optional extra arguments. No shell is involved: args are passed as separate arguments. The call waits for the task up to the configured wait; if it is still running it returns status running with the output so far and keeps going in the background (read it with tasks.output, stop it with tasks.stop). background:true returns at once. Returns the exit code, stdout, stderr and duration. If refused is true nothing ran; stderr says why.",
+      "handler": {
+        "id": "tasks.run",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1
+          },
+          "args": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          "background": {
+            "type": "boolean"
+          }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "task": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "status": {
+            "type": "string",
+            "enum": ["running", "exited", "stopped", "timed_out", "failed", "refused"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "signal": {
+            "type": ["string", "null"],
+            "maxLength": 32
+          },
+          "stdout": {
+            "type": "string",
+            "maxLength": 24000
+          },
+          "stderr": {
+            "type": "string",
+            "maxLength": 24000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "timedOut": {
+            "type": "boolean"
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "job",
+          "task",
+          "command",
+          "status",
+          "exitCode",
+          "signal",
+          "stdout",
+          "stderr",
+          "truncated",
+          "timedOut",
+          "durationMs",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "tasks.output",
+      "description": "Read the state and latest output of a task started with tasks.run. waitSeconds waits for a running task to finish first.",
+      "handler": {
+        "id": "tasks.output",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1
+          },
+          "waitSeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 300
+          }
+        },
+        "required": ["job"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "task": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "status": {
+            "type": "string",
+            "enum": ["running", "exited", "stopped", "timed_out", "failed", "refused"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "signal": {
+            "type": ["string", "null"],
+            "maxLength": 32
+          },
+          "stdout": {
+            "type": "string",
+            "maxLength": 24000
+          },
+          "stderr": {
+            "type": "string",
+            "maxLength": 24000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "timedOut": {
+            "type": "boolean"
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "job",
+          "task",
+          "command",
+          "status",
+          "exitCode",
+          "signal",
+          "stdout",
+          "stderr",
+          "truncated",
+          "timedOut",
+          "durationMs",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "tasks.stop",
+      "description": "Stop a running task started with tasks.run (its whole process group) and return how it ended.",
+      "handler": {
+        "id": "tasks.stop",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1
+          }
+        },
+        "required": ["job"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "task": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "status": {
+            "type": "string",
+            "enum": ["running", "exited", "stopped", "timed_out", "failed", "refused"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "signal": {
+            "type": ["string", "null"],
+            "maxLength": 32
+          },
+          "stdout": {
+            "type": "string",
+            "maxLength": 24000
+          },
+          "stderr": {
+            "type": "string",
+            "maxLength": 24000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "timedOut": {
+            "type": "boolean"
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "job",
+          "task",
+          "command",
+          "status",
+          "exitCode",
+          "signal",
+          "stdout",
+          "stderr",
+          "truncated",
+          "timedOut",
+          "durationMs",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [
+    {
+      "event": "model.before_request",
+      "activation": "enabled"
+    }
+  ],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "requestedCapabilities": ["presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [
+      {
+        "trigger": "A task started in the background finished since the last request",
+        "measurement": "One instruction line per finished task (id, command, exit code, duration), at most 8 per request"
+      }
+    ],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

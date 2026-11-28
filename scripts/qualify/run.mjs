@@ -26,6 +26,7 @@ import * as shellHooks from "./shell-hooks.mjs";
 import * as sshHosts from "./ssh-hosts.mjs";
 import * as stats from "./stats.mjs";
 import * as streamRules from "./stream-rules.mjs";
+import * as taskRunner from "./task-runner.mjs";
 import * as transcriptGroup from "./transcript-group.mjs";
 import * as transcriptOrder from "./transcript-order.mjs";
 import * as voiceScenario from "./voice.mjs";
@@ -75,6 +76,11 @@ const SCENARIOS = {
   plan: { run: plan.plan, scripts: plan.scripts },
   stats: { run: stats.stats, scripts: stats.scripts },
   "stream-rules": { run: streamRules.streamRules, scripts: streamRules.scripts },
+  "task-runner": {
+    run: taskRunner.taskRunner,
+    scripts: taskRunner.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
   voice: {
     run: voiceScenario.voice,
     scripts: voiceScenario.scripts,

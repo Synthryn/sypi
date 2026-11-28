@@ -28,6 +28,7 @@ runtime and client without a screen, and without fighting timing:
 | `code-intel` | `code.diagnostics`, `code.references`, `code.symbols`, `code.rename` over a small TypeScript project; severity-chip table, matches at their lines, symbol tree, rename diff. |
 | `review` | `/review` over an uncommitted diff in a small git project; findings grouped by severity with a patch as a diff, Open, Apply (the file is rewritten), Dismiss. |
 | `shell-hooks` | Four granted hooks (prompt, pre-tool guard, post-tool check, turn-end marker) around a model edit and a refused edit of a protected file; the `/hooks` panel with last runs and the hook still waiting for a grant. |
+| `task-runner` | A Makefile and package.json scripts with a favourite: the model lists the tasks, runs one, runs a failing one (exit 3 as a result) and starts a slow one in the background and reads it; `/tasks` groups, a task started with its Run button and the last output. |
 
 Prerequisites: `pnpm run build` at the root; in the plugin `pnpm run build && pnpm run pack`; Node 22;
 `unset NO_COLOR CI FORCE_COLOR` is done for the children. Built-in local providers listen on fixed
