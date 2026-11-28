@@ -32,6 +32,7 @@ import * as revertScenario from "./revert.mjs";
 import * as kubernetes from "./kubernetes.mjs";
 import * as experiments from "./experiments.mjs";
 import * as leftovers from "./leftovers.mjs";
+import * as licenses from "./licenses.mjs";
 import * as linear from "./linear.mjs";
 import * as logsSearch from "./logs-search.mjs";
 import * as notebook from "./notebook.mjs";
@@ -148,6 +149,7 @@ const SCENARIOS = {
   "reader-formats": { run: readerFormats.readerFormats, scripts: readerFormats.scripts },
   notebook: { run: notebook.notebook, scripts: notebook.scripts },
   leftovers: { run: leftovers.leftovers, scripts: leftovers.scripts },
+  licenses: { run: licenses.licenses, scripts: licenses.scripts },
   "plugin-panels": { run: pluginPanels.pluginPanels, scripts: pluginPanels.scripts },
   "output-styles": {
     run: outputStyles.outputStyles,

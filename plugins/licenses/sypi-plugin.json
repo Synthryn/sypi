@@ -1,0 +1,233 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Licenses",
+  "toolTitles": {
+    "licenses.report": "License report"
+  },
+  "identity": {
+    "origin": "local:sypi-licenses",
+    "id": "licenses",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "licenses",
+      "name": "licenses",
+      "description": "Licenses of the installed dependencies (npm, Python, cargo, Go): counts per license, the packages that break your policy, and approved exports (notices, CSV, JSON). /licenses [npm|python|cargo|go] [offenders|denied|unknown|copyleft|all] [text] or /licenses export notices|csv|json"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "licenses.report",
+      "description": "Inventory the licenses of the dependencies installed in the workspace (node_modules, Python site-packages, cargo registry sources of Cargo.lock, Go modules of go.sum), read offline and normalized to SPDX. Each package is judged by the license policy settings: denied, unknown or copyleft licenses are flagged. Returns counts per license and the packages that match the filter, worst first. Read-only.",
+      "handler": {
+        "id": "licenses.report",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ecosystem": {
+            "type": "string",
+            "maxLength": 8,
+            "enum": ["all", "npm", "python", "cargo", "go"],
+            "description": "Only this ecosystem (default: all)"
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 12,
+            "enum": ["all", "offenders", "ok", "copyleft", "unknown", "denied"],
+            "description": "Only packages with this verdict; offenders is everything but ok (default: all)"
+          },
+          "license": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "Only packages under this license as counted, such as MIT or (none)"
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Only packages whose name contains this text"
+          },
+          "direct": {
+            "type": "boolean",
+            "description": "Only packages the project asks for itself, not those pulled in by others"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Packages to list (default: the limit setting)"
+          },
+          "rescan": {
+            "type": "boolean",
+            "description": "Read the installed packages again instead of reusing a recent scan"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "refused"]
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "denied": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "copyleft": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "unknown": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "ecosystems": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "licenses": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "array",
+              "maxItems": 3,
+              "items": {
+                "type": "string",
+                "maxLength": 100
+              }
+            }
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "status",
+          "total",
+          "denied",
+          "copyleft",
+          "unknown",
+          "ecosystems",
+          "licenses",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "requestedCapabilities": ["presentation.publish", "workspace.write"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}
