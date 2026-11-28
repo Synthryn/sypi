@@ -1,0 +1,37 @@
+
+running 5 tests
+test tests::slow ... ignored
+test tests::adds ... ok
+test tests::nested::panics ... FAILED
+test tests::adds_wrongly ... FAILED
+test tests::nested::strings ... FAILED
+
+failures:
+
+---- tests::nested::panics stdout ----
+
+thread 'tests::nested::panics' (542041366) panicked at src/lib.rs:9:31:
+boom 7
+
+---- tests::adds_wrongly stdout ----
+
+thread 'tests::adds_wrongly' (542041365) panicked at src/lib.rs:6:33:
+assertion `left == right` failed
+  left: 3
+ right: 4
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::nested::strings stdout ----
+
+thread 'tests::nested::strings' (542041367) panicked at src/lib.rs:10:32:
+assertion `left == right` failed: words differ
+  left: "hello"
+ right: "help"
+
+
+failures:
+    tests::adds_wrongly
+    tests::nested::panics
+    tests::nested::strings
+
+test result: FAILED. 1 passed; 3 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s

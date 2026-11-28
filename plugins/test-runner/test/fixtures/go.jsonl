@@ -1,0 +1,26 @@
+{"Time":"2026-11-27T23:27:41.873078-05:00","Action":"start","Package":"demo"}
+{"Time":"2026-11-27T23:27:41.879852-05:00","Action":"run","Package":"demo","Test":"TestAdds"}
+{"Time":"2026-11-27T23:27:41.880397-05:00","Action":"output","Package":"demo","Test":"TestAdds","Output":"=== RUN   TestAdds\n","OutputType":"frame"}
+{"Time":"2026-11-27T23:27:41.880461-05:00","Action":"output","Package":"demo","Test":"TestAdds","Output":"--- PASS: TestAdds (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-11-27T23:27:41.880471-05:00","Action":"pass","Package":"demo","Test":"TestAdds","Elapsed":0}
+{"Time":"2026-11-27T23:27:41.880481-05:00","Action":"run","Package":"demo","Test":"TestSubs"}
+{"Time":"2026-11-27T23:27:41.880485-05:00","Action":"output","Package":"demo","Test":"TestSubs","Output":"=== RUN   TestSubs\n","OutputType":"frame"}
+{"Time":"2026-11-27T23:27:41.880489-05:00","Action":"run","Package":"demo","Test":"TestSubs/neg"}
+{"Time":"2026-11-27T23:27:41.880493-05:00","Action":"output","Package":"demo","Test":"TestSubs/neg","Output":"=== RUN   TestSubs/neg\n","OutputType":"frame"}
+{"Time":"2026-11-27T23:27:41.880498-05:00","Action":"output","Package":"demo","Test":"TestSubs/neg","Output":"    calc_test.go:9: got -1, want 1\n","OutputType":"error"}
+{"Time":"2026-11-27T23:27:41.880508-05:00","Action":"output","Package":"demo","Test":"TestSubs/neg","Output":"--- FAIL: TestSubs/neg (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-11-27T23:27:41.880512-05:00","Action":"fail","Package":"demo","Test":"TestSubs/neg","Elapsed":0}
+{"Time":"2026-11-27T23:27:41.880515-05:00","Action":"run","Package":"demo","Test":"TestSubs/zero"}
+{"Time":"2026-11-27T23:27:41.880519-05:00","Action":"output","Package":"demo","Test":"TestSubs/zero","Output":"=== RUN   TestSubs/zero\n","OutputType":"frame"}
+{"Time":"2026-11-27T23:27:41.880523-05:00","Action":"output","Package":"demo","Test":"TestSubs/zero","Output":"--- PASS: TestSubs/zero (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-11-27T23:27:41.880526-05:00","Action":"pass","Package":"demo","Test":"TestSubs/zero","Elapsed":0}
+{"Time":"2026-11-27T23:27:41.88053-05:00","Action":"output","Package":"demo","Test":"TestSubs","Output":"--- FAIL: TestSubs (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-11-27T23:27:41.880534-05:00","Action":"fail","Package":"demo","Test":"TestSubs","Elapsed":0}
+{"Time":"2026-11-27T23:27:41.880538-05:00","Action":"run","Package":"demo","Test":"TestSkipMe"}
+{"Time":"2026-11-27T23:27:41.880541-05:00","Action":"output","Package":"demo","Test":"TestSkipMe","Output":"=== RUN   TestSkipMe\n","OutputType":"frame"}
+{"Time":"2026-11-27T23:27:41.880546-05:00","Action":"output","Package":"demo","Test":"TestSkipMe","Output":"    calc_test.go:13: later\n"}
+{"Time":"2026-11-27T23:27:41.880559-05:00","Action":"output","Package":"demo","Test":"TestSkipMe","Output":"--- SKIP: TestSkipMe (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-11-27T23:27:41.880564-05:00","Action":"skip","Package":"demo","Test":"TestSkipMe","Elapsed":0}
+{"Time":"2026-11-27T23:27:41.88057-05:00","Action":"output","Package":"demo","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-11-27T23:27:41.880736-05:00","Action":"output","Package":"demo","Output":"FAIL\tdemo\t0.007s\n","OutputType":"frame"}
+{"Time":"2026-11-27T23:27:41.880757-05:00","Action":"fail","Package":"demo","Elapsed":0.008}

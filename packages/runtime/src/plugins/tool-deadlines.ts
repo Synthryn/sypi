@@ -39,6 +39,8 @@ export const DEFAULT_TOOL_DEADLINES: ToolDeadlinePolicy = Object.freeze({
     "image-gen": { tools: { "image.generate": 130_000 } },
     // A cell may run for minutes; the plugin clamps each cell to the time the host leaves it.
     "eval-kernel": { tools: { "eval.run": 330_000 } },
+    // A whole test suite may run for minutes; the plugin's own timeout (at most 900 s) ends it first.
+    "test-runner": { tools: { "tests.run": 930_000 } },
   }),
 });
 

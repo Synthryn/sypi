@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="1" failures="1" skipped="1" tests="4" time="0.052" timestamp="2026-11-27T12:00:00.000000" hostname="box"><testcase classname="tests.test_math" name="test_add" time="0.001" /><testcase classname="tests.test_math.TestCalc" name="test_sub[1-2]" time="0.004"><failure message="assert 1 == 2">self = &lt;tests.test_math.TestCalc object at 0x1&gt;
+
+    def test_sub(self):
+&gt;       assert 1 == 2
+E       assert 1 == 2
+
+tests/test_math.py:9: AssertionError</failure></testcase><testcase classname="tests.test_math" name="test_later" time="0.000"><skipped type="pytest.skip" message="not yet">tests/test_math.py:12: not yet</skipped></testcase><testcase classname="" name="tests/test_broken.py" time="0.000"><error message="collection failure">ImportError while importing test module &apos;tests/test_broken.py&apos;.</error></testcase></testsuite></testsuites>

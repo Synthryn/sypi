@@ -1,0 +1,48 @@
+{
+  "numTotalTests": 3,
+  "numPassedTests": 1,
+  "numFailedTests": 1,
+  "numPendingTests": 1,
+  "success": false,
+  "testResults": [
+    {
+      "name": "/work/src/sum.test.js",
+      "status": "failed",
+      "message": "",
+      "assertionResults": [
+        {
+          "ancestorTitles": ["sum"],
+          "fullName": "sum adds",
+          "status": "passed",
+          "title": "adds",
+          "duration": 3,
+          "failureMessages": []
+        },
+        {
+          "ancestorTitles": ["sum", "objects"],
+          "fullName": "sum objects merges",
+          "status": "failed",
+          "title": "merges",
+          "duration": 7,
+          "failureMessages": [
+            "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m // Object.is equality\n\nExpected: 4\nReceived: 3\n    at Object.<anonymous> (/work/src/sum.test.js:12:19)\n    at Promise.then.completed (/work/node_modules/jest-circus/build/utils.js:298:28)"
+          ]
+        },
+        {
+          "ancestorTitles": ["sum"],
+          "fullName": "sum todo",
+          "status": "todo",
+          "title": "todo",
+          "duration": null,
+          "failureMessages": []
+        }
+      ]
+    },
+    {
+      "name": "/work/src/broken.test.js",
+      "status": "failed",
+      "message": "Cannot find module './missing' from 'src/broken.test.js'",
+      "assertionResults": []
+    }
+  ]
+}

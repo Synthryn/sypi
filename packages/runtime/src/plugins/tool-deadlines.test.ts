@@ -25,6 +25,8 @@ it("defaults give a tool a minute, a call that waits for the user ten, and a lon
   expect(toolCallMs(DEFAULT_TOOL_DEADLINES, "image-gen", "image.generate")).toBeGreaterThan(
     120_000,
   );
+  // A test suite may run for the longest timeout the package allows (900 s) plus the margin to answer.
+  expect(toolCallMs(DEFAULT_TOOL_DEADLINES, "test-runner", "tests.run")).toBeGreaterThan(900_000);
   expect(consentWaitMs(DEFAULT_TOOL_DEADLINES)).toBe(600_000);
 });
 

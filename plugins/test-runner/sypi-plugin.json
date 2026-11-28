@@ -1,0 +1,212 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Test runner",
+  "toolTitles": {
+    "tests.run": "Run tests"
+  },
+  "identity": {
+    "origin": "local:sypi-test-runner",
+    "id": "test-runner",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "tests",
+      "name": "tests",
+      "description": "Run the project's tests: /tests shows the last run with buttons to rerun failures or a file; /tests failed, /tests <file or name> and /tests stop act at once"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "tests.run",
+      "description": "Run the project's tests (vitest, jest, node:test, pytest, cargo test or go test, chosen from the project's files or the package settings) and return the result as a tree of files, suites and tests with pass, fail and skip marks and durations, plus each failure's message, location and expected-against-actual diff. With no arguments it runs everything; file narrows it to a test file or folder, name to tests whose name matches, onlyFailed to the tests that failed in the last run. The command comes only from the reviewed package settings and the project's files, never from this call's arguments. Calling it while a run is still going waits for that run.",
+      "handler": {
+        "id": "tests.run",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "framework": {
+            "type": "string",
+            "enum": ["vitest", "jest", "node", "pytest", "cargo", "go"],
+            "description": "Which framework to run (default: the one the package settings or the project's files name)"
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "Workspace-relative test file or folder to run"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Only tests whose name matches this filter (a regular expression or substring, as the framework reads it); must not start with a dash"
+          },
+          "onlyFailed": {
+            "type": "boolean",
+            "description": "Run only the tests that failed in the last run (not combinable with file or name)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 1200
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000
+          },
+          "passed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000
+          },
+          "skipped": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "framework": { "type": "string", "maxLength": 16 },
+              "command": { "type": "string", "maxLength": 400 },
+              "scope": { "type": "string", "maxLength": 400 },
+              "duration": { "type": "string", "maxLength": 32 },
+              "exit": { "type": "string", "maxLength": 32 }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "entries": {
+            "type": "array",
+            "maxItems": 120,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "maxLength": 400
+                },
+                "dir": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["path", "dir"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          }
+        },
+        "required": [
+          "type",
+          "ok",
+          "running",
+          "summary",
+          "count",
+          "passed",
+          "failed",
+          "skipped",
+          "truncated",
+          "meta",
+          "entries",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [
+    {
+      "event": "model.before_request",
+      "activation": "enabled"
+    }
+  ],
+  "hostValues": ["dataDirectory"],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "requestedCapabilities": ["presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [
+      {
+        "trigger": "The user ran the tests with /tests or the panel buttons and they did not pass",
+        "measurement": "One instruction on the next model request: the summary line and the failures' messages and diffs, cut to reportChars (default 2000, at most 6000 characters)"
+      }
+    ],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

@@ -30,6 +30,7 @@ import * as sshHosts from "./ssh-hosts.mjs";
 import * as stats from "./stats.mjs";
 import * as streamRules from "./stream-rules.mjs";
 import * as taskRunner from "./task-runner.mjs";
+import * as testRunner from "./test-runner.mjs";
 import * as transcriptGroup from "./transcript-group.mjs";
 import * as transcriptOrder from "./transcript-order.mjs";
 import * as voiceScenario from "./voice.mjs";
@@ -90,6 +91,11 @@ const SCENARIOS = {
     run: taskRunner.taskRunner,
     scripts: taskRunner.scripts,
     runtimeArgs: ["--allow-files", "."],
+  },
+  "test-runner": {
+    run: testRunner.testRunner,
+    scripts: testRunner.scripts,
+    modelEnv: { QUALIFY_SYSTEM_MARK: "The user ran the project's tests" },
   },
   voice: {
     run: voiceScenario.voice,
