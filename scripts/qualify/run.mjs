@@ -36,6 +36,7 @@ import * as licenses from "./licenses.mjs";
 import * as linear from "./linear.mjs";
 import * as logsSearch from "./logs-search.mjs";
 import * as notebook from "./notebook.mjs";
+import * as openapiScenario from "./openapi.mjs";
 import * as outputStyles from "./output-styles.mjs";
 import * as plan from "./plan.mjs";
 import * as plane from "./plane.mjs";
@@ -83,6 +84,11 @@ const SCENARIOS = {
     runtimeArgs: ["--allow-files", "."],
   },
   database: { run: database.database, scripts: database.scripts },
+  openapi: {
+    run: openapiScenario.openapi,
+    scripts: openapiScenario.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
   "logs-search": {
     run: logsSearch.logsSearch,
     scripts: logsSearch.scripts,

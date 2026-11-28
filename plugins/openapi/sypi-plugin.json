@@ -1,0 +1,406 @@
+{
+  "manifestVersion": 1,
+  "displayName": "API specs",
+  "toolTitles": {
+    "openapi.search": "Search API operations",
+    "openapi.operation": "Show an API operation",
+    "openapi.validate": "Check an API spec"
+  },
+  "identity": {
+    "origin": "local:sypi-openapi",
+    "id": "openapi",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "api",
+      "name": "api",
+      "description": "Browse the OpenAPI and Swagger specs of the workspace: tags and operations, parameters, request bodies, responses with examples, a try-it form that builds the request, and a spec check. /api [spec path or name] [text to filter by]"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "openapi.search",
+      "description": "Search the OpenAPI 3 / Swagger 2 specs of the workspace (json or yaml) for operations by words: operationId, path, summary, tag, parameter names and description. Returns each operation's id, method, path, tags and summary. Read-only. Use openapi.operation for one operation's details.",
+      "handler": {
+        "id": "openapi.search",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "spec": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "A spec's name (a workspace path such as api/openapi.yaml, or the name of a configured remote). Default: every spec found in the workspace."
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Words to find (any case); every word must match. Without query every operation is listed."
+          },
+          "tag": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Only operations with this tag"
+          },
+          "method": {
+            "type": "string",
+            "maxLength": 7,
+            "enum": ["GET", "PUT", "POST", "DELETE", "PATCH", "HEAD", "OPTIONS", "TRACE"],
+            "description": "Only operations with this HTTP method"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Rows to return (default: the searchLimit setting)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "spec": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "refused"]
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "matches": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "spec",
+          "status",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "matches",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "openapi.operation",
+      "description": "One operation of a spec in full: summary, parameters with types, the request body schema and example, every response with its schema and example, the credentials it needs, and a curl command. Read-only. id is an operationId or `METHOD /path`.",
+      "handler": {
+        "id": "openapi.operation",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "An operationId (see openapi.search) or `METHOD /path`, such as `GET /pets/{id}`"
+          },
+          "spec": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "A spec's name (a workspace path such as api/openapi.yaml, or the name of a configured remote). Default: every spec found in the workspace."
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "spec": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "refused"]
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "matches": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "spec",
+          "status",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "matches",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "openapi.validate",
+      "description": "Lint a spec: operations without an operationId, duplicate operationIds, $refs that do not resolve (or point to another document), schemas nothing uses, path parameters that are undeclared or not in the path, operations without responses. Read-only.",
+      "handler": {
+        "id": "openapi.validate",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "spec": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "A spec's name (a workspace path such as api/openapi.yaml, or the name of a configured remote). Default: every spec found in the workspace."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "spec": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "refused"]
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "matches": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "spec",
+          "status",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "matches",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "requestedCapabilities": ["network.request", "presentation.publish"],
+  "menus": [
+    {
+      "id": "browse-spec",
+      "target": "path",
+      "label": "Browse as an API spec",
+      "command": "api"
+    }
+  ],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}
