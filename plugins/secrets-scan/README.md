@@ -68,8 +68,8 @@ settings: not in the panel, the tool result, the guard's instruction or the allo
 ```
 
 An entry silences that secret everywhere. A file that is not valid in this shape silences nothing and is
-reported in the panel; the panel will not overwrite it. The host cannot create folders: make `.sypi/`
-first (`mkdir .sypi`); until then the panel says so.
+reported in the panel; the panel will not overwrite it. Allowing the first finding creates `.sypi/` when
+it is missing; the approval says so ("creates folder .sypi/").
 
 ## Settings
 

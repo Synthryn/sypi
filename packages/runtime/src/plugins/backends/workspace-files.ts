@@ -1,9 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   lstatSync,
+  mkdirSync,
   readFileSync,
   realpathSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -14,8 +16,16 @@ import type { PluginHostServices } from "../host-services.ts";
 const MAX_FILE_BYTES = 1_048_576;
 export const fileDigest = (text: string): string => createHash("sha256").update(text).digest("hex");
 
-/** The absolute, symlink-free place of `path` inside the workspace, or why it cannot be used. */
-export function workspacePath(workspace: string, path: string): string {
+/**
+ * The absolute, symlink-free place of `path` inside the workspace, or why it cannot be used. With
+ * `create`, folders that do not exist yet are allowed and listed in `missing` (workspace-relative,
+ * outermost first); the folder that does exist must be a directory inside the workspace.
+ */
+function resolveTarget(
+  workspace: string,
+  path: string,
+  create: boolean,
+): { path: string; missing: string[] } {
   const root = realpathSync(workspace);
   const target = resolve(root, path);
   const inside = (candidate: string): boolean => {
@@ -24,14 +34,31 @@ export function workspacePath(workspace: string, path: string): string {
   };
   if (path.includes("\0") || !inside(target) || target === root)
     throw new EffectFailure({ effects: "none", reason: "outside-workspace" });
+  let existing = dirname(target);
+  const names: string[] = [];
   let folder: string;
   try {
-    folder = realpathSync(dirname(target));
+    // A dangling link still exists to lstat, so it fails the realpath below instead of being created over.
+    while (!lstatSync(existing, { throwIfNoEntry: false })) {
+      if (!create) throw new Error("missing folder");
+      names.unshift(basename(existing));
+      existing = dirname(existing);
+    }
+    folder = realpathSync(existing);
+    if (!statSync(folder).isDirectory()) throw new Error("not a directory");
   } catch {
     throw new EffectFailure({ effects: "none", reason: "folder-missing" });
   }
   if (!inside(folder)) throw new EffectFailure({ effects: "none", reason: "outside-workspace" });
-  return join(folder, basename(target));
+  const missing = names.map((_, index) =>
+    relative(root, join(folder, ...names.slice(0, index + 1))),
+  );
+  return { path: join(folder, ...names, basename(target)), missing };
+}
+
+/** The absolute, symlink-free place of `path` inside the workspace, or why it cannot be used. */
+export function workspacePath(workspace: string, path: string): string {
+  return resolveTarget(workspace, path, false).path;
 }
 
 /** The file's text and digest, or undefined when it does not exist; only plain, small files qualify. */
@@ -75,8 +102,13 @@ export function createOpenBackend(workspace: string, services: PluginHostService
 function planned(
   workspace: string,
   effect: Extract<Parameters<EffectBackend["prepare"]>[0], { kind: "workspace.write" }>,
-): { path: string; next: string; current: { text: string; digest: string } | undefined } {
-  const path = workspacePath(workspace, effect.path);
+): {
+  path: string;
+  missing: string[];
+  next: string;
+  current: { text: string; digest: string } | undefined;
+} {
+  const { path, missing } = resolveTarget(workspace, effect.path, true);
   const current = readPlain(path);
   if (effect.expectedDigest === null ? current : current?.digest !== effect.expectedDigest)
     throw new EffectFailure({ effects: "none", reason: "file-changed" });
@@ -89,7 +121,7 @@ function planned(
   }
   if (Buffer.byteLength(next) > MAX_FILE_BYTES)
     throw new EffectFailure({ effects: "none", reason: "file-too-large" });
-  return { path, next, current };
+  return { path, missing, next, current };
 }
 
 /**
@@ -107,7 +139,9 @@ export function createWriteBackend(workspace: string): EffectBackend {
         dispatch: () => {
           context.assertCurrent();
           // Checked again at the last moment: the person may have taken a while to answer.
-          const { path, next, current } = planned(workspace, effect);
+          const { path, missing, next, current } = planned(workspace, effect);
+          for (const folder of missing)
+            mkdirSync(join(realpathSync(workspace), folder), { mode: 0o755 });
           const temporary = `${path}.${randomUUID().slice(0, 8)}.tmp`;
           try {
             writeFileSync(temporary, next, {
@@ -143,14 +177,16 @@ export function describeWrite(workspace: string, effect: unknown): string {
     oldText?: string;
     expectedDigest: string | null;
   };
-  if (write.oldText === undefined && write.expectedDigest !== null) {
-    try {
-      const current = readPlain(workspacePath(workspace, write.path));
-      if (current && current.text.length <= 65_536)
-        return JSON.stringify({ ...write, oldText: current.text });
-    } catch {
-      // The write itself reports what is wrong with the path.
+  let shown: Record<string, unknown> = write;
+  try {
+    const { path, missing } = resolveTarget(workspace, write.path, true);
+    if (missing.length > 0) shown = { ...shown, createsFolders: missing.map((m) => `${m}/`) };
+    if (write.oldText === undefined && write.expectedDigest !== null) {
+      const current = readPlain(path);
+      if (current && current.text.length <= 65_536) shown = { ...shown, oldText: current.text };
     }
+  } catch {
+    // The write itself reports what is wrong with the path.
   }
-  return JSON.stringify(write);
+  return JSON.stringify(shown);
 }

@@ -110,13 +110,12 @@ describe("/secrets panel", () => {
     );
   });
 
-  it("tells the person to create .sypi when the host has no such folder", async () => {
+  it("creates the .sypi folder when the host is asked to write into a missing one", async () => {
     const root = repo({ "a.ts": `K=${PLANTED["github-token"]}\n` });
-    const view = app(root, null, { deny: "folder-missing" });
+    const view = app(root);
     await view.command();
     await view.press("allow");
-    expect(view.texts()[0]).toContain("create the .sypi folder");
-    expect(existsSync(allowFile(root))).toBe(false);
+    expect(existsSync(allowFile(root))).toBe(true);
   });
 
   it("refuses to overwrite an allowlist it cannot read", async () => {

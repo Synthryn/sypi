@@ -75,7 +75,7 @@ export interface Options {
 /** What the host does for a write: check the digest, replace the one place or the whole file. */
 function applied(spec: Spec) {
   const path = String(spec["path"]);
-  if (!existsSync(dirname(path))) throw new Error("folder-missing");
+  mkdirSync(dirname(path), { recursive: true }); // the host creates missing parent folders
   const before = existsSync(path) ? readFileSync(path, "utf8") : null;
   const digest = before === null ? null : createHash("sha256").update(before).digest("hex");
   if (digest !== spec["expectedDigest"]) throw new Error("file-changed");

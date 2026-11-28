@@ -901,6 +901,8 @@ person approves it in the approval dock, which shows the change as a diff; every
 the capability declared. `expectedDigest` is the SHA-256 (hex) of the file as the package read it, or
 `null` when it must not exist; with `oldText` the one place it occurs becomes `newText`, otherwise
 `newText` is the whole file (at most 24 KiB; the file at most 1 MiB). The path must resolve inside the
-workspace without a link out of it; the file is replaced by a temporary file renamed over it. Failures
-are `outside-workspace`, `file-changed`, `patch-does-not-match-once`, `file-too-large`,
-`not-a-regular-file` and `folder-missing`, each with no effect.
+workspace without a link out of it; the file is replaced by a temporary file renamed over it. Missing
+parent folders are created (each inside the workspace, never through a link out of it or over a file),
+and the approval lists them as `createsFolders` (for example `[".sypi/"]`); a denied write creates none.
+Failures are `outside-workspace`, `file-changed`, `patch-does-not-match-once`, `file-too-large`,
+`not-a-regular-file` and `folder-missing` (a parent that is not a directory), each with no effect.

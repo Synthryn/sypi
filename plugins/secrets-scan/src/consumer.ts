@@ -177,10 +177,7 @@ export class Consumer {
         WRITE_MS,
       );
     } catch (error) {
-      const why = message(error);
-      return why.includes("folder-missing")
-        ? "Not written: create the .sypi folder first (mkdir .sypi)."
-        : `Not written: ${why}`;
+      return `Not written: ${message(error)}`;
     }
     state.reason = "";
     return `Allowlisted ${found.path} (${found.rule}): ${reason}`.slice(0, 400);
