@@ -45,7 +45,7 @@ const regexKey = key(
 );
 const wordKey = key(
   "wordKey",
-  "alt+w",
+  "alt+d",
   "Find: whole word",
   "Switches whole-word matching while the find bar is focused.",
 );
