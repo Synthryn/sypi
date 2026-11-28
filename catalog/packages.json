@@ -301,6 +301,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/fd34c94c00235bcdbce72e4de65ad835ee340d31/plugins/review",
       "manifestSha256": "sha256:7ca02a6dcac20c04f065084b76fffe3ab5259280dc9f7377e33fecdbd8cd04b8",
       "artifactSha256": "sha256:4d75550b930038ef9792c35bef20fda108f4374ce782a867ddf7f193a752cb80"
+    },
+    {
+      "id": "test-runner",
+      "origin": "local:sypi-test-runner",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Run the project's tests (vitest, jest, node:test, pytest, cargo, go) with a result tree, /tests panel and reruns",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1ded891fa90d8736edab90d52bb50297040fdbcf/plugins/test-runner",
+      "manifestSha256": "sha256:e61013fc984c176d52cdfd7e5602978794ee8784c93556cb61c2aaeb210cdb70",
+      "artifactSha256": "sha256:feb05eec39d6c9f339414ef519d3dd2802714e7c597a4f176fe1334c35d9dd65"
     }
   ]
 }
