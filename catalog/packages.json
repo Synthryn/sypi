@@ -401,6 +401,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dfe63acf822ed6f226e422ca87009f34c24bdbbd/plugins/containers",
       "manifestSha256": "sha256:22a8842b683aafdaa8bb5361ae5dd26d31abc2f81b4dd37a13cb301d88ccc318",
       "artifactSha256": "sha256:7761e1bf5e56ddd56be61cb6ee34a0458d06bd0d148300e4d1d84040b9ffdb37"
+    },
+    {
+      "id": "kubernetes",
+      "origin": "local:sypi-kubernetes",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "kubectl tools, a /k8s panel and a context status segment, with diff-before-apply and a guard on protected contexts",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e3145f6676ce6194f6a5d5dc77636b1c8a0ab90f/plugins/kubernetes",
+      "manifestSha256": "sha256:b4621c345f72247698195b7556dc0cfc01ea8bb7a59eb8f8a4640900b39c5531",
+      "artifactSha256": "sha256:6f65040484c387d864c7626644aabe02a5643329e9b02d07e527fed55f325046"
     }
   ]
 }
