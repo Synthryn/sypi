@@ -1,0 +1,180 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Auto-format",
+  "toolTitles": {
+    "format.run": "Format files"
+  },
+  "identity": {
+    "origin": "local:sypi-auto-format",
+    "id": "auto-format",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "format",
+      "name": "format",
+      "description": "Format the files the agent changed in this session (or the ones you name) with the project's formatter"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "format.run",
+      "description": "Format files in the workspace with the project's own formatter (chosen from its configuration, or from the user's mapping of file patterns to commands) and return what the formatter changed as a diff. With no paths it formats the files changed in this session, or the files git reports as changed. The commands come only from the reviewed package settings and project configuration, never from this call's arguments. Files are rewritten in place. After a reformat, read a file again before editing it if the diff touches the lines you plan to change.",
+      "handler": {
+        "id": "format.run",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "description": "Workspace files to format (default: the files changed in this session)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "formatted": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 400
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 400
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 52000
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "count",
+          "formatted",
+          "failed",
+          "truncated",
+          "columns",
+          "rows",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [
+    {
+      "event": "tool.before_effect",
+      "activation": "enabled"
+    },
+    {
+      "event": "model.before_request",
+      "activation": "enabled"
+    }
+  ],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "requestedCapabilities": ["presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [
+      {
+        "trigger": "A formatter changed or failed on a file the agent just wrote or edited",
+        "measurement": "One instruction on the next model request: a summary line per file and, in diff mode, the formatter's diff cut to reportChars (default 2000, at most 6000 characters)"
+      }
+    ],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

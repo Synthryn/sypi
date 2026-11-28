@@ -9,6 +9,9 @@ import http from "node:http";
 const SCRIPTS = JSON.parse(process.env.QUALIFY_SCRIPTS ?? "{}");
 const PORT = Number(process.env.QUALIFY_MODEL_PORT ?? 1234);
 const log = (...parts) => process.stderr.write(`${parts.join(" ")}\n`);
+// QUALIFY_SYSTEM_MARK: log (as `SYS`) each place in the request body that contains this text,
+// so a scenario can prove a plugin's request hook reached the model.
+const MARK = process.env.QUALIFY_SYSTEM_MARK ?? "";
 const squash = (name) => name.replace(/[^a-z0-9]/giu, "").toLowerCase();
 
 // Every reply reports usage, so a receipt carries counts as well as a finish time.
@@ -42,6 +45,12 @@ http
         offered.join(","),
       );
       const messages = request.messages ?? [];
+      if (MARK !== "") {
+        // Instructions may ride in a system message or a top-level field: look through the whole body.
+        const whole = JSON.stringify(request);
+        for (let at = whole.indexOf(MARK); at >= 0; at = whole.indexOf(MARK, at + 1))
+          log("SYS", whole.slice(at, at + 400));
+      }
       const asked = messages.findLastIndex((message) => message.role === "user");
       const prompt = messages[asked]?.content ?? "";
       const promptText = typeof prompt === "string" ? prompt : JSON.stringify(prompt);

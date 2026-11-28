@@ -6,6 +6,7 @@
 import { mkdirSync } from "node:fs";
 import * as astSearch from "./ast-search.mjs";
 import * as checkpointsScenario from "./checkpoints.mjs";
+import * as autoFormat from "./auto-format.mjs";
 import * as codeIntel from "./code-intel.mjs";
 import * as debuggerScenario from "./debugger.mjs";
 import * as editCard from "./edit-card.mjs";
@@ -35,6 +36,12 @@ const SCENARIOS = {
     run: checkpointsScenario.checkpoints,
     scripts: checkpointsScenario.scripts,
     runtimeArgs: ["--allow-files", ".", "--allow-file-writes", "."],
+  },
+  "auto-format": {
+    run: autoFormat.autoFormat,
+    scripts: autoFormat.scripts,
+    runtimeArgs: ["--allow-files", "."],
+    modelEnv: { QUALIFY_SYSTEM_MARK: "Auto-format ran" },
   },
   "code-intel": { run: codeIntel.codeIntel, scripts: codeIntel.scripts },
   debugger: { run: debuggerScenario.debuggerScenario, scripts: debuggerScenario.scripts },
@@ -94,13 +101,17 @@ const log = (line) => console.log(`[qualify] ${line}`);
 
 // A scenario without model scripts (the fixture surfaces) needs no provider port, which stay scarce.
 // Another run can take a port between the probe and the listen: probe again until the model is up.
-async function startModel(scripts) {
+async function startModel(scripts, modelEnv = {}) {
   for (;;) {
     const provider = await freeLoopbackProvider();
     try {
       const fake = await spawnHelper(
         "fake-model.mjs",
-        { QUALIFY_SCRIPTS: JSON.stringify(scripts), QUALIFY_MODEL_PORT: String(provider.port) },
+        {
+          QUALIFY_SCRIPTS: JSON.stringify(scripts),
+          QUALIFY_MODEL_PORT: String(provider.port),
+          ...modelEnv,
+        },
         "fake model on",
       );
       return { provider, fake };
@@ -110,7 +121,9 @@ async function startModel(scripts) {
   }
 }
 const { provider, fake } =
-  Object.keys(SCENARIOS[name].scripts).length > 0 ? await startModel(SCENARIOS[name].scripts) : {};
+  Object.keys(SCENARIOS[name].scripts).length > 0
+    ? await startModel(SCENARIOS[name].scripts, SCENARIOS[name].modelEnv)
+    : {};
 const run = await startRuntime(`${out}/run`, SCENARIOS[name].runtimeArgs);
 let failed = false;
 try {
