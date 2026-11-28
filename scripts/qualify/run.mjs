@@ -49,6 +49,7 @@ import * as sshHosts from "./ssh-hosts.mjs";
 import * as stats from "./stats.mjs";
 import * as streamRules from "./stream-rules.mjs";
 import * as taskRunner from "./task-runner.mjs";
+import * as terraform from "./terraform.mjs";
 import * as testRunner from "./test-runner.mjs";
 import * as todoScan from "./todo-scan.mjs";
 import * as transcriptGroup from "./transcript-group.mjs";
@@ -154,6 +155,7 @@ const SCENARIOS = {
     runtimeArgs: ["--allow-files", ".", "--allow-file-writes", "."],
     modelEnv: { QUALIFY_SYSTEM_MARK: "Experiment loop active" },
   },
+  terraform: { run: terraform.terraform, scripts: terraform.scripts },
   "task-runner": {
     run: taskRunner.taskRunner,
     scripts: taskRunner.scripts,

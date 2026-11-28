@@ -1,0 +1,34 @@
+import { expect, it } from "vitest";
+import { configuration, DEFAULTS } from "../src/config.ts";
+
+it("an empty configuration is the defaults and a value replaces only its own setting", () => {
+  expect(configuration(null)).toBe(DEFAULTS);
+  expect(configuration({ rows: 5, binary: "tofu" })).toEqual({
+    ...DEFAULTS,
+    rows: 5,
+    binary: "tofu",
+  });
+  expect(configuration({ actionLabels: { create: "new" } }).actionLabels).toEqual({
+    ...DEFAULTS.actionLabels,
+    create: "new",
+  });
+});
+
+it.each([
+  [{ rows: 0 }, "rows"],
+  [{ protectedApply: "sometimes" }, "protectedApply"],
+  [{ protectedDirs: "(" }, "protectedDirs"],
+  [{ maskAttributes: "[" }, "maskAttributes"],
+  [{ binary: "my terraform" }, "binary"],
+  [{ dir: "/etc" }, "dir"],
+  [{ dir: "-chdir=/" }, "dir"],
+  [{ path: ["relative"] }, "path"],
+  [{ passEnv: ["lowercase_"] }, "passEnv"],
+  [{ statusFormat: "a\nb" }, "statusFormat"],
+  [{ actionLabels: { rename: "x" } }, "actionLabels"],
+  [{ actionLabels: { create: "" } }, "actionLabels.create"],
+  [{ fmtDiff: "yes" }, "fmtDiff"],
+  [{ nothing: 1 }, "unknown nothing"],
+])("%j is refused", (value, why) => {
+  expect(() => configuration(value)).toThrow(why);
+});

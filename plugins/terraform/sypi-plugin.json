@@ -1,0 +1,986 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Terraform",
+  "toolTitles": {
+    "tf.plan": "Plan",
+    "tf.validate": "Validate",
+    "tf.fmt": "Check format",
+    "tf.state.list": "List state",
+    "tf.state.show": "Show state",
+    "tf.apply": "Apply a saved plan"
+  },
+  "identity": {
+    "origin": "local:sypi-terraform",
+    "id": "terraform",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "tf",
+      "name": "tf",
+      "description": "Terraform or OpenTofu: plan a directory and review what changes (create, update, delete, replace chips and per-resource attributes), validate, check formatting, list the state. /tf [directory]"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "tf.plan",
+      "description": "Plan a Terraform directory: runs plan -out into the plugin's private folder, then reads it as a table of resources with create/update/delete/replace and per-attribute differences in text (sensitive and secret-named values are hidden). Returns a digest naming the saved plan; tf.apply takes only that digest. destroy plans a teardown; refresh false skips refreshing. If refused is true nothing ran; text says why. Uses the installed terraform or tofu; nothing is downloaded.",
+      "handler": {
+        "id": "tf.plan",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "description": "Directory inside the workspace (default: the dir setting)"
+          },
+          "workspace": {
+            "type": "string",
+            "maxLength": 90,
+            "minLength": 1,
+            "description": "Terraform workspace (default: the one selected in that directory)"
+          },
+          "destroy": {
+            "type": "boolean",
+            "description": "Plan to destroy everything"
+          },
+          "refresh": {
+            "type": "boolean",
+            "description": "Set false to skip refreshing the state first"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "timed_out", "refused", "running"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "tool": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "dir": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "workspace": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "protected": {
+            "type": "boolean"
+          },
+          "digest": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "create": {
+            "type": "integer"
+          },
+          "update": {
+            "type": "integer"
+          },
+          "delete": {
+            "type": "integer"
+          },
+          "replace": {
+            "type": "integer"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "command",
+          "status",
+          "exitCode",
+          "tool",
+          "dir",
+          "workspace",
+          "protected",
+          "digest",
+          "create",
+          "update",
+          "delete",
+          "replace",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "tf.validate",
+      "description": "Run validate on a directory (it must have been initialised): diagnostics as a table, details as text. If refused is true nothing ran; text says why. Uses the installed terraform or tofu; nothing is downloaded.",
+      "handler": {
+        "id": "tf.validate",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "description": "Directory inside the workspace (default: the dir setting)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "timed_out", "refused", "running"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "tool": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "dir": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "workspace": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "protected": {
+            "type": "boolean"
+          },
+          "digest": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "create": {
+            "type": "integer"
+          },
+          "update": {
+            "type": "integer"
+          },
+          "delete": {
+            "type": "integer"
+          },
+          "replace": {
+            "type": "integer"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "command",
+          "status",
+          "exitCode",
+          "tool",
+          "dir",
+          "workspace",
+          "protected",
+          "digest",
+          "create",
+          "update",
+          "delete",
+          "replace",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "tf.fmt",
+      "description": "Check formatting (fmt -check, nothing is changed): the files that would be reformatted, with their diff. If refused is true nothing ran; text says why. Uses the installed terraform or tofu; nothing is downloaded.",
+      "handler": {
+        "id": "tf.fmt",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "description": "Directory inside the workspace (default: the dir setting)"
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "Include subdirectories (default true)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "timed_out", "refused", "running"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "tool": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "dir": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "workspace": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "protected": {
+            "type": "boolean"
+          },
+          "digest": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "create": {
+            "type": "integer"
+          },
+          "update": {
+            "type": "integer"
+          },
+          "delete": {
+            "type": "integer"
+          },
+          "replace": {
+            "type": "integer"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "command",
+          "status",
+          "exitCode",
+          "tool",
+          "dir",
+          "workspace",
+          "protected",
+          "digest",
+          "create",
+          "update",
+          "delete",
+          "replace",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "tf.state.list",
+      "description": "List the resource addresses in the state (read-only). filter limits it to an address prefix such as module.app. If refused is true nothing ran; text says why. Uses the installed terraform or tofu; nothing is downloaded.",
+      "handler": {
+        "id": "tf.state.list",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "description": "Directory inside the workspace (default: the dir setting)"
+          },
+          "workspace": {
+            "type": "string",
+            "maxLength": 90,
+            "minLength": 1,
+            "description": "Terraform workspace (default: the one selected in that directory)"
+          },
+          "filter": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1,
+            "description": "Resource address or prefix"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "timed_out", "refused", "running"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "tool": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "dir": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "workspace": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "protected": {
+            "type": "boolean"
+          },
+          "digest": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "create": {
+            "type": "integer"
+          },
+          "update": {
+            "type": "integer"
+          },
+          "delete": {
+            "type": "integer"
+          },
+          "replace": {
+            "type": "integer"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "command",
+          "status",
+          "exitCode",
+          "tool",
+          "dir",
+          "workspace",
+          "protected",
+          "digest",
+          "create",
+          "update",
+          "delete",
+          "replace",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "tf.state.show",
+      "description": "Show one resource as the state records it (read-only; sensitive values are hidden by Terraform, secret-named ones by the plugin). If refused is true nothing ran; text says why. Uses the installed terraform or tofu; nothing is downloaded.",
+      "handler": {
+        "id": "tf.state.show",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "description": "Directory inside the workspace (default: the dir setting)"
+          },
+          "workspace": {
+            "type": "string",
+            "maxLength": 90,
+            "minLength": 1,
+            "description": "Terraform workspace (default: the one selected in that directory)"
+          },
+          "address": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1,
+            "description": "Resource address, e.g. aws_instance.web"
+          }
+        },
+        "required": ["address"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "timed_out", "refused", "running"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "tool": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "dir": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "workspace": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "protected": {
+            "type": "boolean"
+          },
+          "digest": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "create": {
+            "type": "integer"
+          },
+          "update": {
+            "type": "integer"
+          },
+          "delete": {
+            "type": "integer"
+          },
+          "replace": {
+            "type": "integer"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "command",
+          "status",
+          "exitCode",
+          "tool",
+          "dir",
+          "workspace",
+          "protected",
+          "digest",
+          "create",
+          "update",
+          "delete",
+          "replace",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "tf.apply",
+      "description": "Apply a saved plan: pass the digest tf.plan returned after the changes were reviewed. Only that exact plan file runs, for the directory and workspace it was made for (a changed or old plan is refused; Terraform also refuses a stale one). Asks the user every time; refused in a protected directory or workspace unless allowProtected is true. Runs as a host job and the output streams to the Jobs tray; the call waits while the host allows. If refused is true nothing ran; text says why. Uses the installed terraform or tofu; nothing is downloaded.",
+      "handler": {
+        "id": "tf.apply",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "digest": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "description": "The digest from tf.plan"
+          },
+          "dir": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "description": "Must match the directory the plan was made for"
+          },
+          "allowProtected": {
+            "type": "boolean",
+            "description": "Allow applying in a protected directory or workspace"
+          }
+        },
+        "required": ["digest"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "timed_out", "refused", "running"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "tool": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "dir": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "workspace": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "protected": {
+            "type": "boolean"
+          },
+          "digest": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "create": {
+            "type": "integer"
+          },
+          "update": {
+            "type": "integer"
+          },
+          "delete": {
+            "type": "integer"
+          },
+          "replace": {
+            "type": "integer"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "command",
+          "status",
+          "exitCode",
+          "tool",
+          "dir",
+          "workspace",
+          "protected",
+          "digest",
+          "create",
+          "update",
+          "delete",
+          "replace",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    }
+  ],
+  "hostValues": ["dataDirectory"],
+  "loops": [],
+  "providers": [],
+  "hooks": [
+    {
+      "event": "model.before_request",
+      "activation": "enabled"
+    }
+  ],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel", "running-work"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "requestedCapabilities": ["job.register", "presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}
