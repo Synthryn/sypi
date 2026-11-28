@@ -1285,10 +1285,21 @@ function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] 
   );
 }
 
-function approvalPreviewShape(value: unknown): boolean {
+/** Indices of the hunks a redaction changed: at most one per hunk, each in range. */
+function maskedShape(value: unknown): boolean {
   return (
-    record(value) &&
-    Object.keys(value).length === 4 &&
+    Array.isArray(value) &&
+    value.length <= 4096 &&
+    value.every((index) => Number.isSafeInteger(index) && index >= 0 && index < 4096)
+  );
+}
+
+function approvalPreviewShape(value: unknown): boolean {
+  if (!record(value)) return false;
+  const masked = Object.hasOwn(value, "masked");
+  return (
+    Object.keys(value).length === (masked ? 5 : 4) &&
+    (!masked || maskedShape(value["masked"])) &&
     typeof value["patch"] === "string" &&
     value["patch"].length <= 1_048_576 &&
     Number.isSafeInteger(value["added"]) &&

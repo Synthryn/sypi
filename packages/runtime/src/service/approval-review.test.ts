@@ -41,6 +41,10 @@ type Approval = NonNullable<RemoteWorkspaceSnapshot["pendingApproval"]>;
 /** Runs one model edit of `notes.txt` up to its approval, hands the approval to `answer`, and reports what landed. */
 async function reviewed(
   answer: (peer: RemoteProfilePeer, approval: Approval) => Promise<void>,
+  change: { readonly before: string; readonly after: string } = {
+    before: initial,
+    after: replacement,
+  },
 ): Promise<{ file: string; toResult: string; reply: string }> {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-review-"));
   const stateDirectory = join(temporary, "state");
@@ -48,7 +52,7 @@ async function reviewed(
   mkdirSync(stateDirectory, { mode: 0o700 });
   mkdirSync(join(workspaceDirectory, "allowed"), { recursive: true, mode: 0o700 });
   const file = join(workspaceDirectory, filePath);
-  writeFileSync(file, initial);
+  writeFileSync(file, change.before);
   const bodies: string[] = [];
   const fetcher: typeof fetch = async (_input, init) => {
     bodies.push(typeof init?.body === "string" ? init.body : "");
@@ -66,8 +70,8 @@ async function reviewed(
                     name: "edit",
                     arguments: JSON.stringify({
                       path: filePath,
-                      expectedRevision: revision(initial),
-                      replacement,
+                      expectedRevision: revision(change.before),
+                      replacement: change.after,
                     }),
                   },
                 },
@@ -216,4 +220,25 @@ it("refuses selections that do not fit the change", async () => {
     await expect(peer.reviewApproval(approval, pick([0, 0]))).rejects.toThrow("does not match");
     await peer.decideApproval(approval, "deny");
   });
+});
+
+it("reviews an edit beside a secret: the masked hunk can be kept but not rewritten", async () => {
+  const secret = `ghp_${"a1B2c3D4e5".repeat(4)}`;
+  const before = numbered.map((line, i) => (i === 14 ? `TOKEN=${secret}` : line));
+  const after = before.map((line, i) => (i === 2 ? "TWO" : i === 15 ? "FIFTEEN" : line));
+  const seen = await reviewed(
+    async (peer, approval) => {
+      const masked = approval.preview?.masked ?? [];
+      expect(masked.length).toBeGreaterThan(0);
+      const hidden = masked[0] ?? 0;
+      await expect(
+        peer.reviewApproval(approval, pick([0, 1], [{ hunk: hidden, text: "leak" }])),
+      ).rejects.toThrow("a hunk that hides a secret cannot be rewritten");
+      const { digest } = await peer.reviewApproval(approval, pick([0, 1]));
+      await peer.decideApproval(approval, "allow-once", undefined, digest);
+    },
+    { before: `${before.join("\n")}\n`, after: `${after.join("\n")}\n` },
+  );
+  expect(seen.reply).not.toContain(secret);
+  expect(seen.file).toBe(`${after.join("\n")}\n`);
 });
