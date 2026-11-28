@@ -100,10 +100,17 @@ export function ImageView({
   const t = config.images;
   const holder = useRef<DirectHandle>(null);
   const [room, setRoom] = useState(0);
-  // The host reports geometry after a commit; read it back so the picture shrinks to fit.
+  const [, again] = useState(0);
+  // The host reports geometry some time after a commit, and nothing else may redraw a still screen:
+  // until it has (a null rect) look again shortly, so the picture still shrinks to its panel.
   useEffect(() => {
-    const measured = holder.current?.getRect()?.width;
-    if (measured !== undefined && measured !== room) setRoom(measured);
+    const rect = holder.current?.getRect();
+    if (rect === null || rect === undefined) {
+      const retry = setTimeout(() => again((count) => count + 1), 30);
+      return () => clearTimeout(retry);
+    }
+    if (rect.width !== room) setRoom(rect.width);
+    return undefined;
   });
   if (!graphics || !t.enabled) return <PlaceholderCard image={image} path={path} />;
   const reason = undrawable(image, t);
