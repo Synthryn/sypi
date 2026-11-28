@@ -44,8 +44,9 @@ export function SheetPage({
             </div>
           )}
           <Reveal.Provider value={(target) => revealIn(body.current, target)}>
-            <div ref={body} className="order-3 flex flex-col flex-1 min-h-0 overflow-y-auto py-1">
-              {children}
+            {/* The padding sits inside the scrolling box: on it, the last row is clipped by it. */}
+            <div ref={body} className="order-3 flex flex-col flex-1 min-h-0 overflow-y-auto">
+              <div className="flex flex-col py-1">{children}</div>
             </div>
           </Reveal.Provider>
           <div className="order-4 px-2 bg-surface">

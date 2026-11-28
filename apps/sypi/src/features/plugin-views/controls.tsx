@@ -1,6 +1,7 @@
-import { useState, type ReactElement } from "react";
+import { useContext, useState, type ReactElement } from "react";
 import { TextArea } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Reveal } from "../ui.tsx";
 import { moveCursor, nextCursor } from "./tree-keys.ts";
 
 export type ButtonTone = "primary" | "secondary" | "danger";
@@ -25,8 +26,10 @@ export function ViewButton({
   readonly onClick: () => void;
 }): ReactElement {
   const { theme } = useEnvironment();
+  const reveal = useContext(Reveal);
   return (
     <button
+      onFocus={(event) => reveal(event.target)}
       className={`px-3 shrink-0 ${theme.radius.control} ${LOOKS[disabled ? "disabled" : tone]}`}
       onClick={disabled ? () => undefined : onClick}
     >
@@ -61,6 +64,7 @@ export function ChoiceControl({
   const { theme, config } = useEnvironment();
   const [cursor, setCursor] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
+  const reveal = useContext(Reveal);
   const at = moveCursor(options, cursor ?? selectedId, 0);
   const inline = options.length <= INLINE_OPTIONS;
   const { gap } = theme.spacing[config.density];
@@ -110,7 +114,10 @@ export function ChoiceControl({
     <div
       className="flex flex-col"
       tabIndex={0}
-      onFocus={() => setFocused(true)}
+      onFocus={(event) => {
+        setFocused(true);
+        reveal(event.target);
+      }}
       onBlur={() => setFocused(false)}
       onKeyDown={(event) => {
         if (disabled || event.modifiers.length > 0) return;
@@ -152,6 +159,7 @@ export function InputControl({
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const { gap } = theme.spacing[config.density];
+  const reveal = useContext(Reveal);
   return (
     <div className="flex flex-col">
       <span className={`${theme.typography.chrome} text-subtle`}>{label}</span>
@@ -162,6 +170,7 @@ export function InputControl({
         >
           <TextArea
             className="h-full w-full text-ink"
+            onFocus={(event) => reveal(event.target)}
             onKeyDown={(event) => {
               if (event.key !== "Enter") return;
               event.preventDefault();

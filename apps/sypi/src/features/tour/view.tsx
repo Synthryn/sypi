@@ -73,6 +73,14 @@ export function TourView({
   const registry = useSlots();
   const field = useRef<DirectHandle>(null);
   useEffect(() => field.current?.focus(), [step, open]);
+  // Closing hands the focus back to the composer, not to whatever the modal restored it to.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !open && actions.get("composer.focus") !== undefined) {
+      void actions.run("composer.focus");
+    }
+    wasOpen.current = open;
+  }, [open, actions]);
   const id = steps[step];
   if (!open || id === undefined) return null;
 

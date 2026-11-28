@@ -8,6 +8,6 @@ export function revealIn(box: DirectHandle | null, target: DirectHandle): void {
   if (box === null || !frame || !row || !at) return;
   const above = frame.row - row.row;
   const below = row.row + row.height - (frame.row + frame.height);
-  if (above > 0) box.scrollTo(Math.max(0, at.offset.row - above));
-  else if (below > 0) box.scrollTo(at.offset.row + below);
+  if (above > 0) box.scrollTo(Math.max(0, at.offset.row - above), { smooth: false });
+  else if (below > 0) box.scrollTo(at.offset.row + below, { smooth: false });
 }

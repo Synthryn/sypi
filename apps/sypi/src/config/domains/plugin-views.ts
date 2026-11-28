@@ -258,15 +258,16 @@ export const pluginViewsProgressPercent = boolSetting({
 });
 export const pluginViewsMaxRows = intSetting({
   id: "pluginViews.maxRows",
-  default: 30,
+  default: 100,
   min: 3,
   max: 100,
-  description: "Tallest the plugin panel above the composer grows before it scrolls.",
+  description:
+    "Tallest the plugin panel above the composer grows before it scrolls (rows). The default lets it use the room the window gives it.",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Panel max height" },
 });
 export const pluginViewsMaxShare = intSetting({
   id: "pluginViews.maxShare",
-  default: 40,
+  default: 75,
   min: 10,
   max: 100,
   description:

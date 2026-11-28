@@ -46,6 +46,7 @@ async function mount(
   settings: Record<string, Record<string, unknown>> = {},
   extensions?: Awaited<ReturnType<typeof installed>>,
   action: string = FORGE_SETUP_OPEN,
+  rows = 32,
 ) {
   const destinations = inMemoryDestinations();
   const editor = inMemoryProfileEditor({
@@ -62,7 +63,7 @@ async function mount(
     {
       settings,
       columns: 110,
-      rows: 32,
+      rows,
     },
   );
   unmount = () => m.view.unmount();
@@ -89,6 +90,8 @@ async function fill(m: Mounted, values: readonly string[]) {
     await type(m, value);
   }
 }
+// The button, not the sheet title "Connect a Git API".
+const BUTTON = /Connect(?! a)/u;
 const listed = async (m: Mounted) => {
   const listing = await m.destinations.list();
   return listing.ok ? listing.destinations : [];
@@ -280,6 +283,17 @@ describe("guided Git host setup", () => {
           writes: { destinationId: string; urlPrefix?: boolean }[];
         };
         expect(saved.writes.find((w) => w.destinationId === "git-api-repo")?.urlPrefix).toBe(true);
+      });
+
+      it("keeps Connect reachable on a 24-row window: Tab scrolls it into view", async () => {
+        const m = await mount({}, await installed(DIRECTORY), FORGE_SETUP_API_OPEN, 24);
+        await fill(m, form);
+        expect(m.view.frame()).not.toMatch(BUTTON);
+        await next(m);
+        await next(m);
+        expect(m.view.frame()).toMatch(BUTTON);
+        await connect(m);
+        expect((await listed(m)).map((row) => row.id)).toContain("git-api-repo");
       });
 
       it("is skipped when the toggle is turned off", async () => {

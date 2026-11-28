@@ -1,0 +1,97 @@
+import { render } from "sytui/testing";
+import { describe, expect, it } from "vitest";
+import { registerDefaultActions } from "../../actions/defaults.ts";
+import { createActionRegistry } from "../../actions/registry.ts";
+import { App } from "../../app.tsx";
+import { createSlotRegistry } from "../../slots/registry.ts";
+import { createAppStore } from "../../state/app-state.ts";
+import { createStore } from "../../state/store.ts";
+import { testConfig } from "../../testing/settings.ts";
+import { tailwindThemeCss } from "../../theme/css.ts";
+import { buildCatalog } from "../../theme/registry.ts";
+import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { ViewButton } from "./controls.tsx";
+import { ScrollBox } from "./scroll-box.tsx";
+
+const catalog = buildCatalog(BUILTIN_THEMES);
+
+/** A long panel inside the real shell whose last row holds two buttons. */
+async function mountLong(rows: number, settings: Record<string, Record<string, unknown>> = {}) {
+  const config = testConfig(settings);
+  const store = createAppStore({
+    themeId: config.theme.id,
+    runtime: { profile: "Default", workspace: "/work" },
+  });
+  const actions = createActionRegistry();
+  registerDefaultActions(actions, { store, catalog, exit: () => undefined });
+  const slots = createSlotRegistry();
+  const pressed: string[] = [];
+  slots.declare("transcript", () => <span>TRANSCRIPT</span>);
+  slots.declare("composer", () => <span>composer</span>);
+  slots.declare("plugin.views", () => (
+    <ScrollBox>
+      <ViewButton
+        label="First action"
+        tone="primary"
+        disabled={false}
+        onClick={() => pressed.push("first")}
+      />
+      {Array.from({ length: 60 }, (_, at) => (
+        <span key={at}>{`panel-row-${at}`}</span>
+      ))}
+      <ViewButton
+        label="Last action"
+        tone="secondary"
+        disabled={false}
+        onClick={() => pressed.push("last")}
+      />
+    </ScrollBox>
+  ));
+  const first = catalog.get(config.theme.id);
+  if (first === undefined) throw new Error("theme missing");
+  const app = (
+    <App
+      store={store}
+      catalog={catalog}
+      config={createStore(config)}
+      actions={actions}
+      slots={slots}
+    />
+  );
+  const view = await render(app, {
+    columns: 100,
+    rows,
+    tailwind: { theme: tailwindThemeCss(first) },
+  });
+  await view.rerender(app);
+  return { view, pressed, settle: () => view.rerender(app) };
+}
+
+const visible = (frame: string, text: string): boolean => frame.includes(text);
+
+describe("a long plugin panel", () => {
+  it("uses the window's height by default and Tab brings the bottom button into view", async () => {
+    const m = await mountLong(40);
+    const rowsShown = (m.view.frame().match(/panel-row-\d+/gu) ?? []).length;
+    expect(rowsShown).toBeGreaterThan(20);
+    expect(visible(m.view.frame(), "Last action")).toBe(false);
+    await m.view.user.keyboard("{Tab}");
+    await m.settle();
+    expect(visible(m.view.frame(), "Last action")).toBe(true);
+    expect(visible(m.view.frame(), "panel-row-0")).toBe(false);
+    await m.view.user.keyboard("{Enter}");
+    expect(m.pressed).toEqual(["last"]);
+    await m.view.unmount();
+  });
+
+  it("the row cap is a setting: a lower cap shows fewer rows", async () => {
+    const small = await mountLong(40, { pluginViews: { maxRows: 8 } });
+    const count = (small.view.frame().match(/panel-row-\d+/gu) ?? []).length;
+    await small.view.unmount();
+    expect(count).toBeLessThanOrEqual(8);
+    const large = await mountLong(40, { pluginViews: { maxRows: 100 } });
+    const more = (large.view.frame().match(/panel-row-\d+/gu) ?? []).length;
+    await large.view.unmount();
+    expect(more).toBeGreaterThan(count + 10);
+  });
+});

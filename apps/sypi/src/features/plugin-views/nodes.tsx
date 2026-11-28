@@ -18,6 +18,7 @@ import { useClipboardText, useCopy } from "../tool-cards/copy.ts";
 import { parseIntent, runIntent } from "./intents.ts";
 import { ChoiceControl, InputControl, ViewButton, type ButtonTone } from "./controls.tsx";
 import { Chip, Grid, Line } from "./grid.tsx";
+import { ScrollBox } from "./scroll-box.tsx";
 import type { PluginViewsModel } from "./model.ts";
 import { ImageRoots, RichNode } from "./rich-nodes.tsx";
 import { isPayloadNode, payloadsOf } from "./payloads.ts";
@@ -352,7 +353,7 @@ export function ViewsSurface({
   const [opened, setOpened] = useState<readonly string[]>([]);
   if (empty || !config.pluginViews.show || deliveries.length === 0) return null;
   return (
-    <div className="flex flex-col shrink-0 px-1">
+    <ScrollBox>
       {newestPerView(deliveries)
         .filter(
           (delivery) =>
@@ -389,6 +390,6 @@ export function ViewsSurface({
             </Fragment>
           );
         })}
-    </div>
+    </ScrollBox>
   );
 }

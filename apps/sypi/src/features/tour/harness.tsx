@@ -38,6 +38,8 @@ export async function mountTour(
     readonly slots?: readonly string[];
     /** Surfaces something draws in, such as the sidebars. */
     readonly drawn?: readonly string[];
+    /** Declares more surfaces or actions before the feature installs. */
+    readonly before?: NonNullable<Parameters<typeof mountFeature>[2]>["before"];
   } = {},
 ) {
   const home = join(root, "home");
@@ -53,8 +55,9 @@ export async function mountTour(
     options.slots ?? ["palette", "empty.tip"],
     {
       config,
-      before: ({ slots }) => {
+      before: ({ slots, actions }) => {
         for (const id of options.drawn ?? []) slots.declare(id, () => <span>{id}</span>);
+        options.before?.({ slots, actions });
       },
       ...(options.columns === undefined ? {} : { columns: options.columns }),
       ...(options.rows === undefined ? {} : { rows: options.rows }),
