@@ -791,6 +791,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ff8adbfaf93b9002dfdbd654fff48294848056c6/plugins/scratchpad",
       "manifestSha256": "sha256:75b002a05c924b02dc75a16ee08ed239795d317de1ada0108b4cb68c35d2fb39",
       "artifactSha256": "sha256:3ccffd01047aae8d1d384dbdc2583949fd8bc64fa230fb8f5d03bc3f74bc6eb4"
+    },
+    {
+      "id": "search-replace",
+      "origin": "local:sypi-search-replace",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Workspace text search with highlighted results, open at line, and replace previews applied after approval, /grep",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d06bd7ae4751b460a495e10c96fdd7f7722a70a2/plugins/search-replace",
+      "manifestSha256": "sha256:ced6fd9b096a40a06cc1e3d7080d0de1a39b88d2521dc53c529c16fd57b9c127",
+      "artifactSha256": "sha256:c63527927b5357f6ae43698aa88a61bfe6d54fd9b647490965566bae847fa76a"
     }
   ]
 }
