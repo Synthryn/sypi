@@ -19,6 +19,7 @@ import * as fixtureSurfaces from "./fixture-surfaces.mjs";
 import * as fileExplorer from "./file-explorer.mjs";
 import * as forgejo from "./forgejo.mjs";
 import * as github from "./github.mjs";
+import * as httpClient from "./http-client.mjs";
 import * as init from "./init.mjs";
 import * as leftovers from "./leftovers.mjs";
 import * as notebook from "./notebook.mjs";
@@ -74,6 +75,7 @@ const SCENARIOS = {
   "fixture-surfaces": { run: fixtureSurfaces.fixtureSurfaces, scripts: fixtureSurfaces.scripts },
   forgejo: { run: forgejo.forgejo, scripts: forgejo.scripts },
   github: { run: github.github, scripts: github.scripts },
+  "http-client": { run: httpClient.httpClient, scripts: httpClient.scripts },
   init: { run: init.initScenario, scripts: init.scripts },
   review: { run: review.review, scripts: review.scripts },
   "security-scan": { run: securityScan.securityScan, scripts: securityScan.scripts },

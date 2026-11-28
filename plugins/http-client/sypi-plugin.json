@@ -1,0 +1,1135 @@
+{
+  "manifestVersion": 1,
+  "displayName": "HTTP client",
+  "toolTitles": {
+    "http.request": "Send request",
+    "http.get": "Fetch URL",
+    "http.run": "Run saved request",
+    "http.saved.list": "List saved requests",
+    "http.saved.save": "Save request",
+    "http.saved.delete": "Delete saved request",
+    "http.env.set": "Set environment variable",
+    "http.import": "Import requests",
+    "http.history": "Compare runs"
+  },
+  "identity": {
+    "origin": "local:sypi-http-client",
+    "id": "http-client",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "http",
+      "name": "http",
+      "description": "Saved HTTP requests: run, edit, import, environments and run history with diffs"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "http.request",
+      "description": "Send an HTTP request (GET, POST, PUT, PATCH or DELETE) and get its response: status, timing, headers and body. Needs the user's approval each time. Prefer http.get to read. url may use {{variable}} from the collection's environment; headers are \"Name: value\" lines; give body as text or json as JSON text (sent as application/json). Credentials are never given here: the destination's stored credential adds them.",
+      "handler": {
+        "id": "http.request",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "maxLength": 8,
+            "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 8
+          },
+          "headers": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "maxLength": 1024,
+              "minLength": 3
+            }
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 16000
+          },
+          "json": {
+            "type": "string",
+            "maxLength": 16000
+          },
+          "collection": {
+            "type": "string",
+            "maxLength": 48,
+            "minLength": 1
+          },
+          "env": {
+            "type": "string",
+            "maxLength": 48
+          },
+          "vars": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "maxLength": 2100,
+              "minLength": 3
+            }
+          }
+        },
+        "required": ["method", "url"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "tone": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["success", "warning", "danger", "info", "neutral"]
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "statusCode": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 999
+          },
+          "ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 36000000
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "array",
+              "maxItems": 2,
+              "items": {
+                "type": "string",
+                "maxLength": 600
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": [
+          "type",
+          "status",
+          "tone",
+          "path",
+          "summary",
+          "statusCode",
+          "ms",
+          "size",
+          "truncated",
+          "text",
+          "columns",
+          "rows",
+          "meta",
+          "notes"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "http.get",
+      "description": "Fetch a URL with GET (no approval needed) and get its response: status, timing, headers and pretty-printed body. url may use {{variable}} from the collection's environment; headers are \"Name: value\" lines. A body cut at the destination's size cap is reported.",
+      "handler": {
+        "id": "http.get",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 8
+          },
+          "headers": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "maxLength": 1024,
+              "minLength": 3
+            }
+          },
+          "collection": {
+            "type": "string",
+            "maxLength": 48,
+            "minLength": 1
+          },
+          "env": {
+            "type": "string",
+            "maxLength": 48
+          },
+          "vars": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "maxLength": 2100,
+              "minLength": 3
+            }
+          }
+        },
+        "required": ["url"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "tone": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["success", "warning", "danger", "info", "neutral"]
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "statusCode": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 999
+          },
+          "ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 36000000
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "array",
+              "maxItems": 2,
+              "items": {
+                "type": "string",
+                "maxLength": 600
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": [
+          "type",
+          "status",
+          "tone",
+          "path",
+          "summary",
+          "statusCode",
+          "ms",
+          "size",
+          "truncated",
+          "text",
+          "columns",
+          "rows",
+          "meta",
+          "notes"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "http.run",
+      "description": "Run a saved request by name, with the collection's active environment (or env) and optional vars overrides (\"name=value\" lines). Needs the user's approval each time. The result notes what changed since its previous run.",
+      "handler": {
+        "id": "http.run",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1
+          },
+          "collection": {
+            "type": "string",
+            "maxLength": 48,
+            "minLength": 1
+          },
+          "env": {
+            "type": "string",
+            "maxLength": 48
+          },
+          "vars": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "maxLength": 2100,
+              "minLength": 3
+            }
+          }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "tone": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["success", "warning", "danger", "info", "neutral"]
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "statusCode": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 999
+          },
+          "ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 36000000
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "array",
+              "maxItems": 2,
+              "items": {
+                "type": "string",
+                "maxLength": 600
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": [
+          "type",
+          "status",
+          "tone",
+          "path",
+          "summary",
+          "statusCode",
+          "ms",
+          "size",
+          "truncated",
+          "text",
+          "columns",
+          "rows",
+          "meta",
+          "notes"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "http.saved.list",
+      "description": "List a collection's saved requests (method, URL, how its last run ended) and its environments with their variables.",
+      "handler": {
+        "id": "http.saved.list",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "collection": {
+            "type": "string",
+            "maxLength": 48,
+            "minLength": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "count",
+          "truncated",
+          "text",
+          "columns",
+          "rows",
+          "meta",
+          "notes"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "http.saved.save",
+      "description": "Save a request in a collection under a name (replaces one of that name) so it can be run with http.run or from the /http panel. Same fields as http.request; variables stay as {{name}}.",
+      "handler": {
+        "id": "http.saved.save",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1
+          },
+          "method": {
+            "type": "string",
+            "maxLength": 8,
+            "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 8
+          },
+          "headers": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "maxLength": 1024,
+              "minLength": 3
+            }
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 16000
+          },
+          "json": {
+            "type": "string",
+            "maxLength": 16000
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "collection": {
+            "type": "string",
+            "maxLength": 48,
+            "minLength": 1
+          }
+        },
+        "required": ["name", "url"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["done", "failed"]
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": ["status", "summary", "count", "notes"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "http.saved.delete",
+      "description": "Delete a saved request and its run history.",
+      "handler": {
+        "id": "http.saved.delete",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1
+          },
+          "collection": {
+            "type": "string",
+            "maxLength": 48,
+            "minLength": 1
+          }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["done", "failed"]
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": ["status", "summary", "count", "notes"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "http.env.set",
+      "description": "Set (value) or remove (remove: true) a variable in a collection's environment, make an environment active (activate: true) or delete it (delete: true). Variables are plain text: tokens and passwords are refused, because they belong on the destination's credential.",
+      "handler": {
+        "id": "http.env.set",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "env": {
+            "type": "string",
+            "maxLength": 48,
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "remove": {
+            "type": "boolean"
+          },
+          "activate": {
+            "type": "boolean"
+          },
+          "delete": {
+            "type": "boolean"
+          },
+          "collection": {
+            "type": "string",
+            "maxLength": 48,
+            "minLength": 1
+          }
+        },
+        "required": ["env"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["done", "failed"]
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": ["status", "summary", "count", "notes"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "http.import",
+      "description": "Import requests into a collection from a .http/.rest file in the workspace (path) or from text: the contents of such a file, or a curl command. Authorization, cookie and API-key headers are left out (the destination's credential supplies them).",
+      "handler": {
+        "id": "http.import",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 60000
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "format": {
+            "type": "string",
+            "maxLength": 8,
+            "enum": ["auto", "http", "curl"]
+          },
+          "overwrite": {
+            "type": "boolean"
+          },
+          "collection": {
+            "type": "string",
+            "maxLength": 48,
+            "minLength": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["done", "failed"]
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": ["status", "summary", "count", "notes"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "http.history",
+      "description": "Show a saved request's (name) or a one-off call's (request: \"GET https://…\") previous runs and a diff of the response between two runs (run against another, default the previous one). Without name or request, lists what has history.",
+      "handler": {
+        "id": "http.history",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "request": {
+            "type": "string",
+            "maxLength": 2100
+          },
+          "run": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000
+          },
+          "against": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000
+          },
+          "collection": {
+            "type": "string",
+            "maxLength": 48,
+            "minLength": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "count",
+          "truncated",
+          "text",
+          "columns",
+          "rows",
+          "meta",
+          "notes"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "hostValues": ["dataDirectory"],
+  "requestedCapabilities": ["network.request", "presentation.publish"],
+  "guidedSetup": "http-api",
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

@@ -50,6 +50,7 @@ function ReadingCard({ reading }: { readonly reading: Reading }): ReactElement {
     <div className={`flex flex-col ${gap}`}>
       <div className={`flex flex-row flex-wrap items-center ${gap}`}>
         {reading.type !== "" && <Chip tone="info">{reading.type}</Chip>}
+        {reading.status !== "" && <Chip tone={reading.tone}>{reading.status}</Chip>}
         {reading.path !== "" && (
           <span className={`${theme.typography.strong} text-ink break-words`}>{reading.path}</span>
         )}

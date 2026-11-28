@@ -1,0 +1,193 @@
+import type { HttpSetupConfig } from "../../config/domains/http-setup.ts";
+import {
+  CREDENTIAL_SCHEMES,
+  type CredentialScheme,
+  type DestinationDraft,
+  type DestinationsSource,
+} from "../../runtime/destinations.ts";
+import type { ExtensionsSource } from "../../runtime/extensions.ts";
+import type { ProfileEditorSource } from "../../runtime/profile-editor.ts";
+import { createStore, type Store } from "../../state/store.ts";
+import { fill } from "../extensions/kit.tsx";
+
+export interface HttpForm {
+  readonly url: string;
+  /** Short name the destination ids and the credential carry; derived from the address when empty. */
+  readonly name: string;
+  /** The token as typed (the view draws a mask). */
+  readonly token: string;
+  readonly scheme: CredentialScheme;
+}
+
+export interface HttpSetupState {
+  readonly open: boolean;
+  readonly busy: boolean;
+  readonly form: HttpForm;
+  readonly notice: string | undefined;
+  readonly error: string | undefined;
+}
+
+export interface HttpSetup {
+  readonly state: Store<HttpSetupState>;
+  readonly open: () => void;
+  readonly close: () => void;
+  readonly patchForm: (change: Partial<HttpForm>) => void;
+  /** Switch to the next way of sending the token. */
+  readonly nextScheme: () => void;
+  /** Create the destinations, add them to the package settings of the active profile, store the token. */
+  readonly connect: () => Promise<void>;
+}
+
+const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
+const NAME = /^[A-Za-z0-9._-]{1,40}$/u;
+const PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$)/u;
+const LOOPBACK_HOST = /^(localhost|127\.|\[?::1\]?$)/u;
+
+class Refused extends Error {}
+
+interface Listed {
+  readonly destinationId: string;
+}
+
+/**
+ * The guided HTTP API setup: one form instead of destinations, package settings and token in turn.
+ * One destination per method sits at the address's folder, so each request the person approves needs
+ * no destination of its own; running it again for another API adds that API's destinations.
+ */
+export function createHttpSetup(
+  deps: {
+    readonly destinations: DestinationsSource;
+    readonly editor: ProfileEditorSource;
+    readonly extensions: ExtensionsSource;
+  },
+  config: () => HttpSetupConfig,
+): HttpSetup {
+  const start = (): HttpSetupState => ({
+    open: false,
+    busy: false,
+    form: { url: "", name: "", token: "", scheme: config().defaultScheme },
+    notice: undefined,
+    error: undefined,
+  });
+  const state = createStore<HttpSetupState>(start());
+  const patch = (next: Partial<HttpSetupState>): void => state.set((s) => ({ ...s, ...next }));
+
+  async function run(): Promise<string> {
+    const c = config();
+    const offered = await deps.extensions.list();
+    if (!offered.ok) throw new Refused(offered.reason);
+    const target = offered.installed.find(
+      (item) => item.enabled && item.guidedSetup === "http-api" && item.origin !== undefined,
+    );
+    if (target?.origin === undefined) throw new Refused(c.noPackage);
+    const { form } = state.get();
+    const url = URL.canParse(form.url.trim()) ? new URL(form.url.trim()) : undefined;
+    if (
+      url === undefined ||
+      !["http:", "https:"].includes(url.protocol) ||
+      url.username !== "" ||
+      url.password !== "" ||
+      url.search !== "" ||
+      url.hash !== ""
+    )
+      throw new Refused(c.badUrl);
+    const base = `${url.href.replace(/\/+$/u, "")}/`;
+    const name = form.name.trim() || url.hostname.replace(/[^A-Za-z0-9]+/gu, "-").slice(0, 40);
+    if (!NAME.test(name)) throw new Refused(c.badName);
+    const token = form.token.trim();
+    const prefix = `${c.destinationPrefix}-${name}`;
+    const reference = token === "" ? null : prefix;
+    const drafts: DestinationDraft[] = METHODS.map((method) => ({
+      id: `${prefix}-${method.toLowerCase()}`,
+      url: base,
+      method,
+      urlPrefix: true,
+      allowPrivateAddresses: PRIVATE_HOST.test(url.hostname),
+      loopbackDevelopment: LOOPBACK_HOST.test(url.hostname) && url.protocol === "http:",
+      credentialReference: reference,
+      returnCredentialedResponseBody: true,
+      ...(method === "GET" ? { maxResponseBytes: c.maxResponseBytes } : {}),
+    }));
+    let revisions = new Map<string, string>();
+    for (const draft of drafts) {
+      const listing = await deps.destinations.save(draft);
+      if (!listing.ok) throw new Refused(listing.reason);
+      revisions = new Map(listing.destinations.map((d) => [d.id, d.revision]));
+    }
+    const profiles = await deps.editor.list();
+    if (!profiles.ok) throw new Refused(profiles.reason);
+    const profile = profiles.active ?? profiles.profiles[0]?.id;
+    if (profile === undefined) throw new Refused("there is no profile to hold the settings");
+    const opened = await deps.editor.open(profile);
+    if (!opened.ok) throw new Refused(opened.reason);
+    // Another API's destinations stay; this address's earlier ones (same prefix) are replaced.
+    const current = opened.draft.packages.find(
+      (entry) => entry.origin === target.origin && entry.packageId === target.id,
+    );
+    const existing = parsedSettings(current?.value);
+    const kept = (Array.isArray(existing["destinations"]) ? existing["destinations"] : []).filter(
+      (entry: Listed) => !String(entry.destinationId).startsWith(`${prefix}-`),
+    );
+    const added = drafts.map((d) => {
+      const revision = revisions.get(d.id);
+      if (revision === undefined) throw new Refused(`the runtime did not keep destination ${d.id}`);
+      return { destinationId: d.id, destinationRevision: revision, method: d.method, url: d.url };
+    });
+    const set = await deps.editor.setPackage(
+      profile,
+      target.origin,
+      target.id,
+      JSON.stringify({ ...existing, destinations: [...kept, ...added] }),
+    );
+    if (!set.ok) throw new Refused(set.reason);
+    const saved = await deps.editor.save(profile);
+    if (!saved.ok) throw new Refused(saved.reason);
+    if (reference !== null) {
+      const stored = await deps.destinations.setCredential?.(reference, token, form.scheme);
+      if (stored === undefined || !stored.ok)
+        throw new Refused(stored?.reason ?? "this runtime does not keep plugin tokens");
+    }
+    return fill(c.done, {
+      url: base,
+      count: drafts.length,
+      token: reference === null ? "" : " and a token",
+    });
+  }
+
+  return {
+    state,
+    open: () => patch({ open: true }),
+    close: () => patch({ open: false, error: undefined }),
+    patchForm: (change) => patch({ form: { ...state.get().form, ...change } }),
+    nextScheme() {
+      const { scheme } = state.get().form;
+      const next =
+        CREDENTIAL_SCHEMES[(CREDENTIAL_SCHEMES.indexOf(scheme) + 1) % CREDENTIAL_SCHEMES.length];
+      patch({ form: { ...state.get().form, scheme: next ?? scheme } });
+    },
+    async connect() {
+      if (state.get().busy) return;
+      patch({ busy: true, error: undefined, notice: undefined });
+      try {
+        const notice = await run();
+        patch({ busy: false, notice, form: { ...state.get().form, token: "" } });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        patch({ busy: false, error: fill(config().failed, { reason }) });
+      }
+    },
+  };
+}
+
+/** The package's earlier settings as an object; anything else is treated as none. */
+function parsedSettings(value: string | undefined): Record<string, unknown> {
+  if (value === undefined) return {};
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}

@@ -7,6 +7,9 @@ export interface Entry {
 /** What a reader-style result says about a file: every part is optional. */
 export interface Reading {
   readonly type: string;
+  /** A short outcome (an HTTP status, say) drawn as a chip beside the type, coloured by `tone`. */
+  readonly status: string;
+  readonly tone: "success" | "warning" | "danger" | "info" | "neutral";
   readonly path: string;
   readonly size: number | undefined;
   readonly count: number | undefined;
@@ -160,6 +163,8 @@ export function readingOf(value: unknown): Reading | undefined {
   if (type === "" && bareText) {
     return {
       type: "",
+      status: "",
+      tone: "neutral",
       path: "",
       size: undefined,
       count: undefined,
@@ -184,8 +189,14 @@ export function readingOf(value: unknown): Reading | undefined {
           : [],
       )
     : [];
+  const tone = text(value["tone"]);
   return {
     type,
+    status: text(value["status"]),
+    tone:
+      tone === "success" || tone === "warning" || tone === "danger" || tone === "info"
+        ? tone
+        : "neutral",
     path: text(value["path"]),
     size: num(value["size"]),
     count: num(value["count"]),

@@ -66,9 +66,11 @@ in-place migration preserves uncertainty and keeps previous-version hosts stoppe
 ### Bounded network reads
 
 `network.request` accepts `GET` with an empty `body` and optional `url`, in addition
-to `POST` and `PATCH`. A trusted `PrivateNetworkDestinations` entry must match the method,
+to `POST`, `PATCH`, `PUT` and `DELETE` (no `HEAD`, no `OPTIONS`). `responseHeaders: true` makes the
+result also carry `headers` (lower-cased names, `Set-Cookie` and authentication challenges left out,
+secrets redacted, absent when the body is withheld) and `truncated` for every method. A trusted `PrivateNetworkDestinations` entry must match the method,
 destination ID/revision and exact URL, or explicitly grant a same-origin directory
-`urlPrefix` (any of the three methods; the user creates it, and each write still needs consent). Plugins cannot create these entries. No redirect is
+`urlPrefix` (any method; the user creates it, and each write still needs consent). Plugins cannot create these entries. No redirect is
 followed, no transport retry is made, private addresses require explicit permission,
 and DNS is validated/pinned. GET results report `sourceUrl`, `contentType` and
 `truncated`; bodies are capped at 4096 UTF-8 bytes and the occurrence deadline
@@ -83,7 +85,7 @@ All network effects require separate destination/revision/method consent, includ
 declared-capability packages. Installation's generic `network.request` permission
 does not authorize a destination; a host without a consent service refuses network
 effects.
-The private destination editor supports GET, POST and PATCH and preserves the chosen
+The private destination editor supports GET, POST, PATCH, PUT and DELETE and preserves the chosen
 method when editing. Credential references resolve from the occurrence's admitted
 profile snapshot, not later profile edits; live revocation checks still apply.
 A persistent destination grant created by a tool invocation may refresh that
@@ -217,13 +219,17 @@ package settings `{baseUrl, repository?, read, writes}` over network destination
 under a credential reference. For `git-host` the API lives under `<baseUrl>/api/v1/`; for
 `git-host-api` the address the person types is the API root itself (`<baseUrl>/`), and the `POST`
 destinations also cover creating issues and posting pull request reviews.
-A manifest may add `guidedSetup` (`"git-host"` or `"work-tracker"`): the client's guided setup for
+A manifest may add `guidedSetup` (`"git-host"`, `"http-api"` or `"work-tracker"`): the client's guided setup for
 that recipe writes its settings into whichever installed, enabled package declares it, so core names
 no package. For `git-host` the package reads settings `{baseUrl, repository?, read, writes}` over
 network destinations. For `work-tracker` the settings are `{baseUrl, workspace, read, writes}`: a
 GET URL-prefix destination for the API, plus one POST and one PATCH destination at the workspace's
 folder prefix (`writes` entries are `{destinationId, destinationRevision, url, method}`), with the
-API key stored as an `X-API-Key` credential.
+API key stored as an `X-API-Key` credential. For `http-api` the settings are
+`{destinations}`, entries `{destinationId, destinationRevision, method, url}`: one URL-prefix destination
+per method (GET, POST, PUT, PATCH, DELETE) at the address the person types, with an optional token stored
+as a `token`, `Bearer` or `X-API-Key` credential; running it again for another address adds that address's
+destinations and keeps the rest of the package settings.
 
 A manifest may add `displayName` (1 to 64 characters, no leading or trailing space), how people read
 the package: panel headers, the extension manager and tool cards name it instead of its id. It may

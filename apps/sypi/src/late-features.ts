@@ -3,6 +3,7 @@ import type { Settings } from "./config/settings.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { destinationsFeature } from "./features/destinations/index.tsx";
 import { forgeSetupFeature } from "./features/forge-setup/index.tsx";
+import { httpSetupFeature } from "./features/http-setup/index.tsx";
 import { trackerSetupFeature } from "./features/tracker-setup/index.tsx";
 import { pluginCredentialsFeature } from "./features/plugin-credentials/index.tsx";
 import { extensionsFeature } from "./features/extensions/index.tsx";
@@ -66,6 +67,11 @@ export function lateFeatures(deps: {
       extensions: session.extensions,
     }),
     trackerSetupFeature({
+      destinations: session.admin.destinations,
+      editor: session.admin.editor,
+      extensions: session.extensions,
+    }),
+    httpSetupFeature({
       destinations: session.admin.destinations,
       editor: session.admin.editor,
       extensions: session.extensions,

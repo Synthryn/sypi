@@ -73,6 +73,7 @@ import { SHEETS_SETTINGS } from "./domains/sheets.ts";
 import { GRANTS_SETTINGS } from "./domains/grants.ts";
 import { DESTINATIONS_SETTINGS } from "./domains/destinations.ts";
 import { FORGE_SETUP_SETTINGS } from "./domains/forge-setup.ts";
+import { HTTP_SETUP_SETTINGS } from "./domains/http-setup.ts";
 import { TRACKER_SETUP_SETTINGS } from "./domains/tracker-setup.ts";
 import { PLUGIN_CREDENTIALS_SETTINGS } from "./domains/plugin-credentials.ts";
 import {
@@ -290,6 +291,7 @@ export const SETTINGS = createRegistry([
   ...PLUGIN_CREDENTIALS_SETTINGS,
   ...FORGE_SETUP_SETTINGS,
   ...TRACKER_SETUP_SETTINGS,
+  ...HTTP_SETUP_SETTINGS,
   ...IMAGES_SETTINGS,
   ...EDITS_SETTINGS,
   ...HAR_SETTINGS,

@@ -9,7 +9,7 @@ export type DestinationListing =
   | { readonly ok: true; readonly destinations: readonly NetworkDestination[] }
   | { readonly ok: false; readonly reason: string };
 
-export const DESTINATION_METHODS = ["POST", "GET", "PATCH"] as const;
+export const DESTINATION_METHODS = ["POST", "GET", "PATCH", "PUT", "DELETE"] as const;
 export const CREDENTIAL_SCHEMES = ["token", "Bearer", "X-API-Key"] as const;
 export type CredentialScheme = (typeof CREDENTIAL_SCHEMES)[number];
 

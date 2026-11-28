@@ -86,11 +86,20 @@ export type PluginHostValue = (typeof PLUGIN_HOST_VALUES)[number];
  *   lives under `<baseUrl>/api/v1/`.
  * - git-host-api: the same settings, but `baseUrl` is the API root itself (the address the person
  *   types), and the write destinations also cover creating issues and posting reviews.
+ * - http-api: settings `{destinations}`, a list of `{destinationId, destinationRevision, method, url}`
+ *   at a folder prefix, one per method (GET, POST, PUT, PATCH, DELETE); the person's API token, when
+ *   there is one, is stored as a credential on those destinations. Running the setup again for
+ *   another address adds its destinations to the list.
  * - work-tracker: settings `{baseUrl, workspace, read, writes}` over network destinations; `writes`
  *   entries are `{destinationId, destinationRevision, url, method}` at a folder prefix, and the
  *   server's API key is stored as an `X-API-Key` credential.
  */
-export const PLUGIN_GUIDED_SETUPS = ["git-host", "git-host-api", "work-tracker"] as const;
+export const PLUGIN_GUIDED_SETUPS = [
+  "git-host",
+  "git-host-api",
+  "http-api",
+  "work-tracker",
+] as const;
 export type PluginGuidedSetup = (typeof PLUGIN_GUIDED_SETUPS)[number];
 
 export interface PluginManifest {

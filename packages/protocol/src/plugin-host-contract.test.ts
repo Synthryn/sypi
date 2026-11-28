@@ -673,6 +673,16 @@ it("generic effects and event closure reject nested shape and identity substitut
       body: "body",
     },
     {
+      kind: "network.request",
+      destinationId: "destination",
+      destinationRevision: "revision",
+      method: "DELETE",
+      url: "https://api.example.test/items/1",
+      headers: {},
+      body: "",
+      responseHeaders: true,
+    },
+    {
       kind: "presentation.publish",
       registrationId: "registration",
       expectedRevision: "revision",
@@ -714,6 +724,27 @@ it("generic effects and event closure reject nested shape and identity substitut
       ),
     ).toThrow("invalid plugin host frame");
   }
+  const unwanted = {
+    jsonrpc: "2.0",
+    id: "p:effect",
+    method: "host.effect.admit",
+    params: {
+      ...occurrence,
+      remainingMs: 10,
+      effect: {
+        kind: "network.request",
+        destinationId: "destination",
+        destinationRevision: "revision",
+        method: "PUT",
+        headers: {},
+        body: "",
+        responseHeaders: false,
+      },
+    },
+  };
+  expect(() => decodePluginHostFrame(frame(unwanted), context)).toThrow(
+    "invalid plugin host frame",
+  );
   const closed = {
     jsonrpc: "2.0",
     method: "host.events.closed",

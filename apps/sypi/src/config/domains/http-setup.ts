@@ -1,0 +1,101 @@
+import { choiceSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { labelSettings } from "./label-table.ts";
+
+const labels = labelSettings("httpSetup", "Destinations", "HTTP API setup", {
+  title: ["Title", "Connect an HTTP API", "Heading of the guided setup."],
+  intro: [
+    "Introduction",
+    "Creates one consented destination per method (GET, POST, PUT, PATCH, DELETE) under the address, stores the token if there is one, and lists them in the package settings. Run it again for another API.",
+    "Text under the title.",
+  ],
+  urlLabel: ["Address label", "API address", "Caption above the address field."],
+  urlPlaceholder: [
+    "Address hint",
+    "API root, e.g. https://api.example.com/v1",
+    "Hint in the address field.",
+  ],
+  nameLabel: ["Name label", "Name", "Caption above the name field."],
+  namePlaceholder: ["Name hint", "Short name for this API (optional)", "Hint in the name field."],
+  tokenLabel: ["Token label", "Token (optional)", "Caption above the token field."],
+  tokenPlaceholder: ["Token hint", "Leave empty for an open API", "Hint in the token field."],
+  tokenRisk: [
+    "Token notice",
+    "The host adds the token to each request; the package never sees it. Responses from the address are handed to the package.",
+    "Shown under the token field.",
+  ],
+  schemeLabel: [
+    "Scheme button",
+    "Token sent as: {scheme}",
+    "Switches how the token is sent; {scheme} is token, Bearer or X-API-Key.",
+  ],
+  connectLabel: ["Connect button", "Connect", "Creates the destinations, settings and token."],
+  closeLabel: ["Close button", "Close", "Closes the sheet."],
+  done: [
+    "Done text",
+    "Connected {url}: {count} destinations{token}, settings saved",
+    "Shown when the setup finished; {url} is the address, {count} the destinations, {token} is empty or ' and a token'.",
+  ],
+  badUrl: [
+    "Address error",
+    "The address must be an http(s) URL without a user name, query or fragment",
+    "Shown for an unusable address.",
+  ],
+  badName: [
+    "Name error",
+    "The name uses letters, digits, dots, dashes and underscores (up to 40)",
+    "Shown for an unusable name.",
+  ],
+  noPackage: [
+    "No package text",
+    "Install and turn on an HTTP client package first",
+    "Shown when no installed package supports the guided HTTP API setup.",
+  ],
+  failed: ["Failure text", "{reason}", "Shown when a step is refused; {reason} is its words."],
+});
+
+export const httpSetupPrefix = textSetting({
+  id: "httpSetup.destinationPrefix",
+  default: "http",
+  pattern: /^[a-zA-Z0-9._-]{1,40}$/u,
+  expect: "letters, digits, dot, dash and underscore",
+  description:
+    "Prefix of the ids of the destinations and the credential the setup creates (followed by the name).",
+  ui: { tab: "Destinations", group: "HTTP API setup", label: "Destination prefix" },
+});
+export const httpSetupResponseBytes = intSetting({
+  id: "httpSetup.maxResponseBytes",
+  default: 32768,
+  min: 1024,
+  max: 49152,
+  description: "Largest response the setup's GET destination accepts, in bytes.",
+  ui: { tab: "Destinations", group: "HTTP API setup", label: "Response cap" },
+});
+export const httpSetupScheme = choiceSetting({
+  id: "httpSetup.defaultScheme",
+  default: "Bearer",
+  options: ["token", "Bearer", "X-API-Key"] as const,
+  description: "How the token is sent until the person switches it in the form.",
+  ui: { tab: "Destinations", group: "HTTP API setup", label: "Token scheme" },
+});
+
+export const HTTP_SETUP_SETTINGS = [
+  ...labels.list,
+  httpSetupPrefix,
+  httpSetupResponseBytes,
+  httpSetupScheme,
+] as const;
+
+export type HttpSetupConfig = ReturnType<typeof labels.read> & {
+  readonly destinationPrefix: string;
+  readonly maxResponseBytes: number;
+  readonly defaultScheme: "token" | "Bearer" | "X-API-Key";
+};
+
+export function httpSetupConfig(get: <T>(definition: SettingDefinition<T>) => T): HttpSetupConfig {
+  return {
+    ...labels.read(get),
+    destinationPrefix: get(httpSetupPrefix),
+    maxResponseBytes: get(httpSetupResponseBytes),
+    defaultScheme: get(httpSetupScheme),
+  };
+}

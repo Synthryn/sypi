@@ -11,7 +11,7 @@ export interface DestinationForm {
   readonly id: string;
   readonly url: string;
   readonly credential: string;
-  readonly method: "POST" | "GET" | "PATCH";
+  readonly method: "POST" | "GET" | "PATCH" | "PUT" | "DELETE";
   readonly allowPrivateAddresses: boolean;
   readonly loopbackDevelopment: boolean;
   readonly urlPrefix: boolean;

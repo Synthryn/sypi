@@ -11,7 +11,7 @@ export interface NetworkDestination {
   readonly id: string;
   readonly revision: string;
   readonly url: string;
-  readonly method: "POST" | "GET" | "PATCH";
+  readonly method: "POST" | "GET" | "PATCH" | "PUT" | "DELETE";
   readonly urlPrefix?: boolean;
   readonly allowPrivateAddresses: boolean;
   readonly loopbackDevelopment: boolean;
@@ -58,7 +58,7 @@ function validate(value: unknown): asserts value is NetworkDestination {
     ) ||
     !identifier(d.id) ||
     !identifier(d.revision) ||
-    !["POST", "GET", "PATCH"].includes(d.method) ||
+    !["POST", "GET", "PATCH", "PUT", "DELETE"].includes(d.method) ||
     (d.urlPrefix !== undefined && typeof d.urlPrefix !== "boolean") ||
     typeof d.allowPrivateAddresses !== "boolean" ||
     typeof d.loopbackDevelopment !== "boolean" ||

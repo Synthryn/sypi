@@ -4,6 +4,7 @@ import {
   validateHeaderName,
   validateHeaderValue,
   type ClientRequest,
+  type IncomingHttpHeaders,
 } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
@@ -70,6 +71,24 @@ function safeHeaders(headers: Readonly<Record<string, string>>): void {
   }
 }
 
+const HIDDEN_RESPONSE_HEADERS =
+  /^(?:set-cookie|set-cookie2|proxy-authenticate|www-authenticate)$/iu;
+/** The response headers a plugin asked for: lower-cased names, secrets redacted, cookies never. */
+function responseHeaders(
+  raw: IncomingHttpHeaders,
+  redactions: readonly RegExp[],
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, given] of Object.entries(raw)) {
+    if (Object.keys(out).length >= 64) break;
+    if (given === undefined || HIDDEN_RESPONSE_HEADERS.test(name)) continue;
+    let value = (Array.isArray(given) ? given.join(", ") : given).slice(0, 1024);
+    for (const secret of redactions) value = value.replace(secret, "[redacted]");
+    out[name] = value;
+  }
+  return out;
+}
+
 /** One request per acquired slot; neither redirects nor transport retries are performed. */
 export class NetworkRequestBackend implements EffectBackend {
   readonly capMs = 120000;
@@ -131,7 +150,7 @@ export class NetworkRequestBackend implements EffectBackend {
       if (controller.signal.aborted) throw new EffectRefusal("unavailable");
       safeHeaders(request.headers);
       if (
-        !["POST", "GET", "PATCH"].includes(request.method) ||
+        !["POST", "GET", "PATCH", "PUT", "DELETE"].includes(request.method) ||
         (request.method === "GET" && request.body !== "") ||
         Buffer.byteLength(request.body) + Buffer.byteLength(JSON.stringify(request.headers)) >
           REQUEST_BYTES
@@ -324,8 +343,8 @@ export class NetworkRequestBackend implements EffectBackend {
                   return;
                 }
                 const statusCode = response.statusCode;
-                const metadata =
-                  request.method === "GET"
+                const metadata = {
+                  ...(request.method === "GET"
                     ? {
                         sourceUrl: requestUrl.href,
                         contentType: secrets.size
@@ -333,7 +352,11 @@ export class NetworkRequestBackend implements EffectBackend {
                           : (response.headers["content-type"] ?? "").slice(0, 256),
                         truncated: false,
                       }
-                    : {};
+                    : {}),
+                  ...(request.responseHeaders === true && !withholdResponseBody
+                    ? { headers: responseHeaders(response.headers, redactions) }
+                    : {}),
+                };
                 if (request.method === "GET" && statusCode >= 300 && statusCode < 400) {
                   finish({
                     ...metadata,
@@ -417,7 +440,7 @@ export class NetworkRequestBackend implements EffectBackend {
                     ...metadata,
                     statusCode,
                     body: fitted.body,
-                    ...(request.method === "GET"
+                    ...(request.method === "GET" || request.responseHeaders === true
                       ? { truncated: size === responseLimit || fitted.cut }
                       : {}),
                   });

@@ -1,0 +1,67 @@
+import type { PluginHostJson } from "sypi/sdk/host";
+import type { Configuration } from "./config.ts";
+import { clip, size, span, statusLine } from "./format.ts";
+import type { Host, Reply, Sent } from "./host.ts";
+import type { Last } from "./panel.ts";
+import { prepare, type Draft } from "./request.ts";
+import { card, compare, shown, storable } from "./result.ts";
+import type { Store } from "./store.ts";
+
+export interface Call {
+  readonly collection: string;
+  readonly draft: Draft;
+  /** History key and the name shown for the call. */
+  readonly key: string;
+  readonly label: string;
+  /** A named environment for this call only; absent uses the collection's active one. */
+  readonly env?: string | undefined;
+  readonly vars?: Readonly<Record<string, string>> | undefined;
+}
+export interface Done {
+  readonly result: Record<string, PluginHostJson>;
+  readonly sent: Sent;
+  readonly reply: Reply;
+  readonly last: Last;
+}
+
+/** Sends one request: variables from the environment, the host's network effect, the run recorded in history. */
+export class Runner {
+  constructor(
+    private readonly host: Host,
+    private readonly store: Store,
+  ) {}
+
+  async perform(occurrenceId: string, config: Configuration, call: Call): Promise<Done> {
+    const { env, values } = this.store.variables(call.collection, call.env);
+    if (
+      call.env !== undefined &&
+      call.env !== "" &&
+      this.store.collection(call.collection).environments[call.env] === undefined
+    )
+      throw new Error(`No environment “${call.env}” in ${call.collection}.`);
+    const where = `collection ${call.collection}${env === "" ? " (no environment active)" : `, environment ${env}`}`;
+    const sent = prepare(call.draft, { ...values, ...call.vars }, where, config);
+    const reply = await this.host.send(occurrenceId, config, sent);
+    const previous = this.store.runs(call.key).at(-1);
+    const run = this.store.record(call.key, storable(reply, sent, env, config), config.historyKept);
+    const changed =
+      previous === undefined ? "" : `run #${previous.n}: ${compare(previous, run).summary}`;
+    const request = call.key.startsWith("saved:") ? call.label : "";
+    const result = card(reply, { sent, env, request, changed }, config);
+    const body = shown(reply, config);
+    return {
+      result,
+      sent,
+      reply,
+      last: {
+        title: `${sent.method} ${clip(call.label, 60)}`,
+        status: statusLine(reply.status),
+        summary: `${span(reply.ms)} · ${size(Buffer.byteLength(reply.body))}${body.contentType === "" ? "" : ` · ${clip(body.contentType, 50)}`}`,
+        headers: Object.entries(reply.headers)
+          .slice(0, config.headersShown)
+          .map(([name, value]) => `${name}: ${clip(value, 160)}`),
+        body: body.text,
+      },
+    };
+  }
+}

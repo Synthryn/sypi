@@ -817,3 +817,49 @@ it("a PATCH destination at a folder prefix sends its body and returns the answer
     await s.close();
   }
 });
+
+it("PUT and DELETE destinations send their method, and responseHeaders reports safe headers and truncation", async () => {
+  const seen: string[] = [];
+  const s = await setup((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    res.setHeader("content-type", "application/json");
+    res.setHeader("x-request-id", "r-1");
+    res.setHeader("set-cookie", "session=secret");
+    res.end(req.method === "PUT" ? "y".repeat(20000) : "{}");
+  });
+  try {
+    const backend = new NetworkRequestBackend(s.store, s.credential, s.resolver);
+    const send = async (method: "PUT" | "DELETE", extra: { responseHeaders?: true }) => {
+      const destination = s.store.setFromUser({ ...s.input, method, urlPrefix: true });
+      const slot = await backend.prepare(
+        {
+          ...s.effect,
+          method,
+          body: method === "PUT" ? "{}" : "",
+          url: `${s.input.url}items/7`,
+          destinationRevision: destination.revision,
+          ...extra,
+        },
+        s.context,
+      );
+      try {
+        return await slot.dispatch();
+      } finally {
+        slot.release();
+      }
+    };
+    const plain = await send("DELETE", {});
+    expect(plain).toEqual({ statusCode: 200, body: "{}" });
+    const asked = (await send("PUT", { responseHeaders: true })) as {
+      headers: Record<string, string>;
+      truncated: boolean;
+    };
+    expect(asked.truncated).toBe(true);
+    expect(asked.headers["x-request-id"]).toBe("r-1");
+    expect(asked.headers["content-type"]).toBe("application/json");
+    expect(Object.keys(asked.headers)).not.toContain("set-cookie");
+    expect(seen).toEqual(["DELETE /items/7", "PUT /items/7"]);
+  } finally {
+    await s.close();
+  }
+});

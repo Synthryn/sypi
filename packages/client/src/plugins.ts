@@ -249,7 +249,7 @@ function destinations(value: unknown): readonly NetworkDestination[] {
       !isPluginHostId(item["id"]) ||
       !isPluginHostId(item["revision"]) ||
       typeof item["url"] !== "string" ||
-      !["POST", "GET", "PATCH"].includes(item["method"] as string) ||
+      !["POST", "GET", "PATCH", "PUT", "DELETE"].includes(item["method"] as string) ||
       typeof item["allowPrivateAddresses"] !== "boolean" ||
       typeof item["loopbackDevelopment"] !== "boolean" ||
       (item["credentialReference"] !== null && !isPluginHostId(item["credentialReference"]))

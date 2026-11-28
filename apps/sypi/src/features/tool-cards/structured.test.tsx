@@ -48,6 +48,26 @@ describe("a package's JSON result", () => {
     expect(frame).not.toContain('"summary"');
   });
 
+  it("draws a status chip beside the type", async () => {
+    const m = await mount(
+      [
+        call({
+          type: "json",
+          status: "404 Not Found",
+          tone: "danger",
+          path: "GET https://api.test/users/9",
+          summary: "12 ms",
+          text: "",
+        }),
+      ],
+      open,
+    );
+    const frame = m.view.frame();
+    expect(frame).toContain("404 Not Found");
+    expect(frame).toContain("GET https://api.test/users/9");
+    expect(frame).not.toContain('"status"');
+  });
+
   it("draws columns and rows as a table whose columns line up", async () => {
     const m = await mount(
       [

@@ -187,7 +187,7 @@ export type PluginHostEffectSpec =
       readonly kind: "network.request";
       readonly destinationId: PluginHostId;
       readonly destinationRevision: PluginHostRevision;
-      readonly method: "POST" | "GET" | "PATCH";
+      readonly method: "POST" | "GET" | "PATCH" | "PUT" | "DELETE";
       readonly url?: string;
       readonly headers: Readonly<Record<string, string>>;
       readonly body: string;
@@ -195,6 +195,8 @@ export type PluginHostEffectSpec =
       readonly bodyFile?: string;
       /** Absolute workspace path a 2xx response body is saved to, never overwriting; needs `maxFileBytes`. */
       readonly saveTo?: string;
+      /** Also report the response headers (cookies and credentials left out) and whether the body was cut. */
+      readonly responseHeaders?: true;
     };
 export type PluginHostEffectValue =
   | PluginTurnEffectValue
@@ -216,6 +218,8 @@ export type PluginHostEffectValue =
       readonly body: string;
       /** Bytes written to `saveTo` when the response was saved. */
       readonly savedBytes?: number;
+      /** The response headers, lower-cased, when the request set `responseHeaders`. */
+      readonly headers?: Readonly<Record<string, string>>;
     };
 export interface PluginHostOccurrenceReference {
   readonly instanceId: PluginHostId;
@@ -742,7 +746,7 @@ function effectSpec(value: unknown, mode?: ContributionMode): boolean {
         kind: oneOf("network.request"),
         destinationId: isPluginHostId,
         destinationRevision: isPluginHostRevision,
-        method: oneOf("POST", "GET", "PATCH"),
+        method: oneOf("POST", "GET", "PATCH", "PUT", "DELETE"),
         headers: (item) =>
           object(item) &&
           Object.entries(item).every(([key, entry]) => text(key, 256, 1) && text(entry, 16384)),
@@ -752,6 +756,7 @@ function effectSpec(value: unknown, mode?: ContributionMode): boolean {
         url: (item) => text(item, 4096, 1),
         bodyFile: (item) => text(item, 4096, 1),
         saveTo: (item) => text(item, 4096, 1),
+        responseHeaders: (item) => item === true,
       },
     )
   );
