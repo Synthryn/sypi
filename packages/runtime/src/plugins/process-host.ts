@@ -30,6 +30,7 @@ import type { ContributionRegistry, ContributionRecord } from "./contribution-re
 import { PluginCallbackGuard, type PluginEventPublisher } from "./hooks.ts";
 import type { PluginGenerationRegistry, GenerationLease } from "./generations.ts";
 import { pluginStateWriterIdentity } from "./state-migration.ts";
+import type { PluginJobRegistry } from "./host-services.ts";
 import { sessionRegistryDirectory } from "../commands/session-registry.ts";
 import { parseControlFrame } from "../../../protocol/src/session-contract.ts";
 import {
@@ -58,6 +59,10 @@ export interface ProcessPluginHostInput {
   readonly ledger: PluginHostReservationModel;
   readonly effects?: PluginEffectLedger;
   readonly childWork?: boolean;
+  /** Where a package's reports on the jobs it registered go. */
+  readonly jobs?: Pick<PluginJobRegistry, "update">;
+  /** Masks the secrets the package read in what it publishes back. */
+  readonly scrub?: <T extends PluginHostJson>(value: T) => T;
   readonly contributionMode?: ContributionMode;
   readonly generations?: PluginGenerationRegistry;
   readonly events?: PluginEventPublisher;
@@ -272,6 +277,15 @@ export class ProcessPluginHost {
       }
     }, 50);
   }
+  /** Tells the package that the person stopped the job it registered as stoppable. */
+  notifyJobStop(jobId: string): void {
+    if (this.failed) return;
+    this.write({
+      jsonrpc: "2.0",
+      method: "plugin.job.stop",
+      params: { instanceId: this.input.instance.instanceId, jobId },
+    });
+  }
   private send(request: PluginHostRequest): void {
     const outgoing = this.model.markSent(request.id, Math.floor(performance.now()));
     this.correlations.set(outgoing.id, outgoing.method);
@@ -294,6 +308,7 @@ export class ProcessPluginHost {
           "host.events.closed",
           "plugin.ping",
           "plugin.shutdown",
+          "plugin.job.stop",
         ].includes(frame.method));
     if (!control && this.pendingNormalBytes + bytes.length > 65536)
       throw new Error("plugin output backpressure exceeded normal capacity");
@@ -377,6 +392,11 @@ export class ProcessPluginHost {
             void this.effectRequest(frame as PluginHostRequest).catch((error: unknown) =>
               this.fail(error),
             );
+          } else if ("method" in frame && frame.method === "plugin.job.update") {
+            const { instanceId, jobId, ...update } = frame.params;
+            if (instanceId !== this.input.instance.instanceId)
+              throw new Error("job report identity mismatch");
+            this.input.jobs?.update(instanceId, jobId, update);
           } else {
             this.model.receive(raw, now);
             if (!("method" in frame) && frame.id) {
@@ -396,7 +416,10 @@ export class ProcessPluginHost {
               "invocationId" in frame.result &&
               "output" in frame.result
             )
-              this.outputs.set(frame.result.invocationId, frame.result.output);
+              this.outputs.set(
+                frame.result.invocationId,
+                this.input.scrub?.(frame.result.output) ?? frame.result.output,
+              );
             if (
               method === "plugin.invoke" &&
               "result" in frame &&
@@ -405,7 +428,9 @@ export class ProcessPluginHost {
             )
               this.failures.set(frame.result.invocationId, {
                 effects: frame.result.effects,
-                ...("reason" in frame.result ? { reason: frame.result.reason } : {}),
+                ...("reason" in frame.result
+                  ? { reason: this.input.scrub?.(frame.result.reason) ?? frame.result.reason }
+                  : {}),
               });
           }
         }

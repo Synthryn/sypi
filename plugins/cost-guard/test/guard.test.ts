@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { notices, rig, scopeOf, statusText } from "./harness.ts";
+import { notices, rig, scopeOf, statusText, statusTone } from "./harness.ts";
 
 const boxes: ReturnType<typeof rig>[] = [];
 const make = (...args: Parameters<typeof rig>) => {
@@ -121,4 +121,19 @@ it("the status line shows the tightest limit with a glyph per level, or today's 
   const off = make({ statusSegment: false, sessionLimit: 10 });
   await off.usage({ costUsd: 9 });
   expect(statusText(off)).toBeUndefined();
+});
+
+it("the status segment's tone follows the level, and statusTone turns it off", async () => {
+  const box = make({ sessionLimit: 10 });
+  await box.usage({ costUsd: 2 });
+  expect(statusTone(box)).toBe("neutral");
+  await box.usage({ costUsd: 6.5 });
+  expect(statusText(box)).toContain("85%");
+  expect(statusTone(box)).toBe("warning");
+  await box.usage({ costUsd: 2 });
+  expect(statusTone(box)).toBe("danger");
+  const plain = make({ sessionLimit: 10, statusTone: false });
+  await plain.usage({ costUsd: 9.5 });
+  expect(statusText(plain)).toContain("95%");
+  expect(statusTone(plain)).toBe("neutral");
 });

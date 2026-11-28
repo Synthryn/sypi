@@ -9,12 +9,28 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { SypiConfig } from "../../config/schema.ts";
-import { fitSegments, type Placed } from "./layout.ts";
+import { fitSegments, type Placed, type SegmentTone } from "./layout.ts";
 import { latestRun, type SegmentData, type SegmentRender } from "./segments.ts";
 import { useNow } from "../subscription/clock.ts";
 
 /** Cells the bar's own horizontal padding (`px-2`) takes. */
 const PADDING = 4;
+
+/** The theme colours of a tone: text on the bar, and a soft fill for a chip. */
+const TEXT: Readonly<Record<SegmentTone, string>> = {
+  neutral: "",
+  info: "text-info",
+  success: "text-success",
+  warning: "text-warning",
+  danger: "text-danger",
+};
+const FILL: Readonly<Record<SegmentTone, string>> = {
+  neutral: "bg-raised",
+  info: "bg-info-soft text-info",
+  success: "bg-success-soft text-success",
+  warning: "bg-warning-soft text-warning",
+  danger: "bg-danger-soft text-danger",
+};
 
 /** The groups and priority a bar lays out; the editor previews staged values through it. */
 export type Layout = Pick<SypiConfig["statusline"], "left" | "right" | "priority" | "unlisted">;
@@ -45,8 +61,23 @@ export function StatusLine({
     const parts = slots
       .resolve(`statusline.segment.${id}`)
       .map((item) => (item.render as SegmentRender)(data))
-      .filter((part): part is string => typeof part === "string" && part !== "");
-    return parts.length === 0 ? undefined : { id, text: parts.join(" ") };
+      .map((part) =>
+        typeof part === "object" && part !== null ? part : { text: part, tone: "neutral" as const },
+      )
+      .filter(
+        (part): part is { text: string; tone: SegmentTone } =>
+          typeof part.text === "string" && part.text !== "",
+      );
+    const tone = config.statusline.tones
+      ? parts.find((part) => part.tone !== "neutral")?.tone
+      : undefined;
+    return parts.length === 0
+      ? undefined
+      : {
+          id,
+          text: parts.map((part) => part.text).join(" "),
+          ...(tone === undefined ? {} : { tone }),
+        };
   };
   const group = (ids: readonly string[]): Placed[] =>
     ids.map(place).filter((item): item is Placed => item !== undefined);
@@ -70,7 +101,19 @@ export function StatusLine({
     chips ? (
       <div className="flex flex-row gap-1">
         {items.map((item) => (
-          <div key={item.id} className={`bg-raised px-1 ${theme.radius.control}`}>
+          <div
+            key={item.id}
+            className={`${FILL[item.tone ?? "neutral"]} px-1 ${theme.radius.control}`}
+          >
+            <Prose text={item.text} />
+          </div>
+        ))}
+      </div>
+    ) : items.some((item) => item.tone !== undefined) ? (
+      <div className="flex flex-row">
+        {items.map((item, at) => (
+          <div key={item.id} className={`flex flex-row ${TEXT[item.tone ?? "neutral"]}`}>
+            {at > 0 && <Prose text={separator} />}
             <Prose text={item.text} />
           </div>
         ))}

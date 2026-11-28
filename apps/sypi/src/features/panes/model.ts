@@ -73,7 +73,8 @@ export function splitArguments(text: string): string[] {
 
 export interface PaneHost {
   readonly store: Store<PaneState>;
-  open(kind: PaneKind, path?: string): ActionResult;
+  /** `line` puts Neovim's cursor there when it starts on `path`. */
+  open(kind: PaneKind, path?: string, line?: number): ActionResult;
   close(id: string): void;
   /** Runs an exited pane's program again in the same tab. */
   restart(id: string): void;
@@ -119,7 +120,7 @@ export function createPaneHost(deps: {
 
   const host: PaneHost = {
     store,
-    open(kind, path) {
+    open(kind, path, line) {
       const { panes } = config.get();
       const cfg = panes.kinds[kind];
       const workspace = app.get().runtime?.workspace ?? process.cwd();
@@ -142,7 +143,10 @@ export function createPaneHost(deps: {
         path,
         title: title === "" ? kind : title,
         command: cfg.command,
-        args: [...splitArguments(cfg.args), ...(path === undefined ? [] : [path])],
+        args: [
+          ...splitArguments(cfg.args),
+          ...(path === undefined ? [] : [...(line === undefined ? [] : [`+${line}`]), path]),
+        ],
         cwd,
         run,
         unavailable,

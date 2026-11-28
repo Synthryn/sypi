@@ -37,13 +37,17 @@ function operationLines(operation: string): string[] {
   const args = isRecord(effect["arguments"]) ? effect["arguments"] : {};
   const fields = Object.entries(effect).filter(
     ([key]) =>
-      !["kind", "toolId", "revision", "arguments", "description", "everyCall"].includes(key),
+      !["kind", "toolId", "revision", "arguments", "description", "everyCall"].includes(key) &&
+      !(
+        effect["kind"] === "workspace.write" &&
+        ["oldText", "newText", "expectedDigest"].includes(key)
+      ),
   );
   return [...Object.entries(args), ...fields].map(([key, value]) => `${key}: ${show(value)}`);
 }
 
 /** Arguments that say which text a change is about, not what it changes. */
-const CHANGE_FIELDS = ["path", "oldText", "newText", "expectedRevision"];
+const CHANGE_FIELDS = ["kind", "path", "oldText", "newText", "expectedRevision", "expectedDigest"];
 
 /**
  * The change a tool call states as `oldText` and/or `newText` (the text before and after), as the diff
@@ -51,7 +55,13 @@ const CHANGE_FIELDS = ["path", "oldText", "newText", "expectedRevision"];
  */
 function changeOf(approval: PluginApproval): ApprovalDiff | undefined {
   const effect = parseEffect(approval.operation);
-  const args = isRecord(effect) && isRecord(effect["arguments"]) ? effect["arguments"] : {};
+  // A tool call states its change in `arguments`; a file write effect states it at the top.
+  const args =
+    isRecord(effect) && effect["kind"] === "workspace.write"
+      ? effect
+      : isRecord(effect) && isRecord(effect["arguments"])
+        ? effect["arguments"]
+        : {};
   const { oldText, newText, path } = args;
   if (oldText !== undefined && typeof oldText !== "string") return undefined;
   if (newText !== undefined && typeof newText !== "string") return undefined;

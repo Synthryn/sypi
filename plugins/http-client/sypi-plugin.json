@@ -1114,7 +1114,10 @@
     "concurrentGenerationWrites": true
   },
   "hostValues": ["dataDirectory"],
-  "requestedCapabilities": ["network.request", "presentation.publish"],
+  "requestedCapabilities": ["network.request", "presentation.publish", "secret.read"],
+  "secretSettings": [
+    { "id": "variable", "label": "Environment secret (name = environment.NAME)", "keyed": true }
+  ],
   "guidedSetup": "http-api",
   "impact": {
     "staticPrompt": [],

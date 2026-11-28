@@ -23,6 +23,7 @@ import type { McpSource } from "./mcp.ts";
 import type { ExtensionsSource } from "./extensions.ts";
 import type { McpContextSource } from "./mcp-context.ts";
 import type { PluginProfileSource } from "./plugin-profile.ts";
+import type { PluginSecretsSource } from "./plugin-secrets.ts";
 import type { PluginViews } from "./plugin-views.ts";
 import type { SkillFiles, SkillsSource } from "./skill-settings.ts";
 import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
@@ -135,6 +136,8 @@ export interface RuntimeSession {
   readonly mcp: McpSource;
   /** The packages the runtime has installed and runs, reviewed, installed, switched and removed. */
   readonly extensions: ExtensionsSource;
+  /** The secrets installed packages ask for (database passwords, API tokens): entered here, never read back. */
+  readonly pluginSecrets?: PluginSecretsSource;
   /** MCP resources and prompts of the active profile, with their own consent; absent without MCP. */
   readonly mcpContext?: McpContextSource;
   /** What packages publish: views, layouts and commands; absent without the plugin connection. */

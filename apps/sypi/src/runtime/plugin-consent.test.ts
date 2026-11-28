@@ -98,6 +98,30 @@ describe("package consent requests", () => {
     expect(consent.waiting()["c2"]?.diff?.patch.split("\n").slice(3)).toEqual(["+new"]);
   });
 
+  it("shows a file write effect as the diff of the file it replaces, named by its path", () => {
+    const { consent, ask } = setup();
+    ask({
+      ...approval("w1"),
+      operation: JSON.stringify({
+        kind: "workspace.write",
+        path: "AGENTS.md",
+        expectedDigest: "d".repeat(64),
+        oldText: "keep\nold line",
+        newText: "keep\nnew line",
+      }),
+      selector: {
+        ...approval("w1").selector,
+        capability: "workspace.write",
+        targetId: "AGENTS.md",
+      },
+    });
+    const detail = consent.waiting()["w1"];
+    expect(detail?.tool).toBe("subagents: AGENTS.md");
+    expect(detail?.arguments).toBe("path: AGENTS.md");
+    expect(detail?.diff?.patch.split("\n").slice(0, 1)).toEqual(["--- AGENTS.md"]);
+    expect(detail?.diff?.patch.split("\n").slice(3)).toEqual([" keep", "-old line", "+new line"]);
+  });
+
   it("shows no diff when the arguments state no change", () => {
     const { consent, ask } = setup();
     ask(approval("c1"));

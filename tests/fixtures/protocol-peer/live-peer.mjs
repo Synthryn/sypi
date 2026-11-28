@@ -573,7 +573,25 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
         method: "host.ready",
         params: { instanceId, status: "ready" },
       });
+    } else if (request.method === "plugin.job.stop") {
+      // A stop for a job the package registered: it reports its own end.
+      send({
+        jsonrpc: "2.0",
+        method: "plugin.job.update",
+        params: {
+          instanceId,
+          jobId: request.params.jobId,
+          status: "cancelled",
+          append: "stopped\n",
+        },
+      });
     } else if (request.method === "plugin.invoke") {
+      if (request.params.input === "report")
+        send({
+          jsonrpc: "2.0",
+          method: "plugin.job.update",
+          params: { instanceId, jobId: "t1", append: "output\n" },
+        });
       if (mode === "malformed") process.stdout.write("not-json\n");
       else if (mode === "crash") process.exit(7);
       else if (mode === "delayed")

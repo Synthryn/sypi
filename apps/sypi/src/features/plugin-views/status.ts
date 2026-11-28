@@ -43,14 +43,31 @@ const textOf = (node: PublicClientNode): string =>
       ? node.children.map(textOf).join(" ")
       : "";
 
-/** The status segments the packages publish now: `<package>/<view>` and its one line. */
-export function statusLines(views: PluginViews): readonly { id: string; text: string }[] {
+export type StatusTone = "neutral" | "info" | "success" | "warning" | "danger";
+const SEVERITY: readonly StatusTone[] = ["neutral", "info", "success", "warning", "danger"];
+
+/** A `badges` root is a toned segment: its labels are the text, its most severe tone the segment's. */
+function tonedOf(node: PublicClientNode): { text: string; tone: StatusTone } | undefined {
+  if (node.kind !== "badges") return undefined;
+  const tone = node.items.reduce<StatusTone>(
+    (worst, item) => (SEVERITY.indexOf(item.tone) > SEVERITY.indexOf(worst) ? item.tone : worst),
+    "neutral",
+  );
+  return { text: node.items.map((item) => item.label).join(" "), tone };
+}
+
+/** The status segments the packages publish now: `<package>/<view>`, its one line and its tone. */
+export function statusLines(
+  views: PluginViews,
+): readonly { id: string; text: string; tone: StatusTone }[] {
   const status = statusViewKeys(views.records());
   return newestPerView(views.deliveries()).flatMap((delivery) => {
     const key = statusKey(delivery);
     if (key === undefined || !status.has(key) || delivery.delivery.kind === "notification")
       return [];
-    const text = textOf(delivery.delivery.view.root).replaceAll(/\s+/gu, " ").trim();
-    return [{ id: key.replace("/", "."), text }];
+    const { root } = delivery.delivery.view;
+    const toned = tonedOf(root);
+    const text = (toned?.text ?? textOf(root)).replaceAll(/\s+/gu, " ").trim();
+    return [{ id: key.replace("/", "."), text, tone: toned?.tone ?? "neutral" }];
   });
 }

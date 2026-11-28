@@ -1,4 +1,9 @@
-import { type ControlResult, type DirectoryResult, type RuntimeControl } from "./control.ts";
+import {
+  type ControlResult,
+  type DirectoryResult,
+  type PluginOpenFile,
+  type RuntimeControl,
+} from "./control.ts";
 import type { RuntimeSession } from "./connect.ts";
 import type { PluginFailure } from "./plugin-outcomes.ts";
 import { createStore } from "../state/store.ts";
@@ -8,6 +13,7 @@ import type { QueueSource } from "./queue.ts";
 import type { LeftoverSource, LeftoverView } from "./leftovers.ts";
 import { unavailableMcpContext } from "./mcp-context.ts";
 import { unavailablePluginProfile } from "./plugin-profile.ts";
+import { unavailablePluginSecrets } from "./plugin-secrets.ts";
 import { noPluginViews } from "./plugin-views.ts";
 
 const message = (error: unknown): string =>
@@ -56,12 +62,17 @@ export function withWorkspaceSwitch(options: {
   const fire = (): void => {
     for (const listener of listeners) listener();
   };
+  const openFileListeners = new Set<(request: PluginOpenFile) => void>();
+  const fireOpenFile = (request: PluginOpenFile): void => {
+    for (const listener of openFileListeners) listener(request);
+  };
   const failureListeners = new Set<(failure: PluginFailure) => void>();
   const fireFailure = (failure: PluginFailure): void => {
     for (const listener of failureListeners) listener(failure);
   };
   let unsubscribe = current.control.onContextChanged?.(fire);
   let unsubscribeFailures = current.control.onPluginFailure?.(fireFailure);
+  let unsubscribeOpenFile = current.control.onPluginOpenFile?.(fireOpenFile);
   // The pauses and agents shown always mirror the runtime currently attached.
   const pauses = createStore(current.subscription.pauses.get());
   const agents = createStore(current.subagents.agents.get());
@@ -118,12 +129,14 @@ export function withWorkspaceSwitch(options: {
     unsubscribe?.();
     unsubscribeViews?.();
     unsubscribeFailures?.();
+    unsubscribeOpenFile?.();
     unsubscribeExtensions?.();
     current = next;
     runtimes++;
     mirror(next);
     unsubscribe = next.control.onContextChanged?.(fire);
     unsubscribeFailures = next.control.onPluginFailure?.(fireFailure);
+    unsubscribeOpenFile = next.control.onPluginOpenFile?.(fireOpenFile);
     unsubscribeExtensions = next.extensions.onChanged?.(() => fireAll(extensionListeners));
     unsubscribeViews = next.pluginViews?.subscribe(() => fireAll(viewListeners));
     // What the sources list belongs to the new runtime: whoever shows it reads again.
@@ -180,6 +193,12 @@ export function withWorkspaceSwitch(options: {
           return () => void listeners.delete(listener);
         };
       }
+      if (key === "onPluginOpenFile") {
+        return (listener: (request: PluginOpenFile) => void) => {
+          openFileListeners.add(listener);
+          return () => void openFileListeners.delete(listener);
+        };
+      }
       if (key === "onPluginFailure") {
         return (listener: (failure: PluginFailure) => void) => {
           failureListeners.add(listener);
@@ -212,6 +231,7 @@ export function withWorkspaceSwitch(options: {
         return () => void extensionListeners.delete(listener);
       },
     }),
+    pluginSecrets: follow(() => current.pluginSecrets ?? unavailablePluginSecrets()),
     mcpContext: follow(() => current.mcpContext ?? unavailableMcpContext()),
     pluginProfile: follow(() => current.pluginProfile ?? unavailablePluginProfile()),
     pluginViews: follow(() => current.pluginViews ?? noPluginViews, {
@@ -235,6 +255,7 @@ export function withWorkspaceSwitch(options: {
       closed = true;
       unsubscribe?.();
       unsubscribeFailures?.();
+      unsubscribeOpenFile?.();
       unsubscribeExtensions?.();
       unsubscribeViews?.();
       return current.close();

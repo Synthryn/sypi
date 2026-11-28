@@ -52,6 +52,7 @@ Set under Plugins → Review package settings; every field is optional.
 | Setting                                     | Meaning                                                                                                                                                  | Default          |
 | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
 | `connections[]`                             | `id`, `kind` (`sqlite`, `postgres`, `mysql`), then `path` (SQLite; relative to the workspace) or `host`, `port`, `database`, `user`                      | none             |
+| `connections[].passwordSecret`              | Use the password entered in Settings for this connection id (wins over `passwordFile`)                                                                   | false            |
 | `connections[].passwordFile`                | A file holding only the password (absolute or `~/`); it must not be readable by group or others. Empty: the client's own lookup (`.pgpass`, `~/.my.cnf`) | empty            |
 | `connections[].readOnly`                    | Refuse `db.execute` on this connection                                                                                                                   | false            |
 | `connections[].ssl`                         | `default`, `require` or `disable` (`PGSSLMODE`, `--ssl-mode`)                                                                                            | default          |
@@ -66,6 +67,8 @@ Set under Plugins → Review package settings; every field is optional.
 | `psql` / `mysql`                            | The client programs (names found on `PATH` and the usual install folders, or absolute paths)                                                             | `psql` / `mysql` |
 
 ## Passwords
+
+Enter a connection's password under **Settings → Plugins → Package secrets** (the secret is named by the connection id) and set `"passwordSecret": true` on the connection: the host keeps it in its credential store, hands it over for each call only (as `PGPASSWORD` / `MYSQL_PWD` to the client, never in arguments) and masks it in everything the package returns. It wins over `passwordFile`. The alternatives below still work.
 
 The host's credential store is not readable by packages, so this package never sees a stored secret and keeps none of its own. Keep a database password out of the settings file by using one of: `passwordFile` (read on each call, handed to the client in `PGPASSWORD` / `MYSQL_PWD`, never in arguments or in a result), the client's own `~/.pgpass` or `~/.my.cnf`, or a passwordless local role (a unix socket). The clients run in a small fixed environment (`PATH`, `HOME`, `TMPDIR`), not the runtime's.
 

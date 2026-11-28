@@ -21,22 +21,27 @@ const postgres = (
   body: string,
   connection: Record<string, unknown> = {},
   settings: Record<string, unknown> = {},
+  secrets: Record<string, string> = {},
 ) =>
-  app(dir, {
-    psql: fakeProgram(dir, "psql", body),
-    connections: [
-      {
-        id: "pg",
-        kind: "postgres",
-        host: "db.example.org",
-        port: 5433,
-        database: "app",
-        user: "ana",
-        ...connection,
-      },
-    ],
-    ...settings,
-  });
+  app(
+    dir,
+    {
+      psql: fakeProgram(dir, "psql", body),
+      connections: [
+        {
+          id: "pg",
+          kind: "postgres",
+          host: "db.example.org",
+          port: 5433,
+          database: "app",
+          user: "ana",
+          ...connection,
+        },
+      ],
+      ...settings,
+    },
+    secrets,
+  );
 const mysql = (dir: string, body: string, connection: Record<string, unknown> = {}) =>
   app(dir, {
     mysql: fakeProgram(dir, "mysql", body),
@@ -96,6 +101,27 @@ describe("Postgres through psql", () => {
     await call("db.query", { sql: "SELECT 1" });
     expect(envOf(join(dir, "psql.env"))["PGPASSWORD"]).toBe("s3cret!");
     expect(readFileSync(join(dir, "psql.args"), "utf8")).not.toContain("s3cret");
+  });
+
+  it("takes the password the person entered in Settings from the host, and it wins over a file", async () => {
+    const dir = folder();
+    const file = join(dir, "pg.pass");
+    writeFileSync(file, "from-file\n");
+    chmodSync(file, 0o600);
+    const { call } = postgres(
+      dir,
+      "printf 'a\n1\n'",
+      { passwordSecret: true, passwordFile: file },
+      {},
+      { pg: "stored-1!" },
+    );
+    await call("db.query", { sql: "SELECT 1" });
+    expect(envOf(join(dir, "psql.env"))["PGPASSWORD"]).toBe("stored-1!");
+    expect(readFileSync(join(dir, "psql.args"), "utf8")).not.toContain("stored-1");
+    // No value stored for the connection: the client's own lookup applies.
+    const none = postgres(dir, "printf 'a\n1\n'", { passwordSecret: true }, {}, {});
+    await none.call("db.query", { sql: "SELECT 1" });
+    expect(envOf(join(dir, "psql.env"))["PGPASSWORD"]).toBeUndefined();
   });
 
   it("refuses a password file others can read", async () => {

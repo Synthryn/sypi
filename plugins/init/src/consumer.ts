@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type {
   PluginHostEffectSpec,
@@ -278,7 +278,7 @@ export class InitConsumer {
         context.phase = "idle";
         context.status = "Cancelled; nothing was written.";
       } else if (value.kind === "press" && context.phase === "preview" && nodeId === "save")
-        this.save(context);
+        await this.save(params.occurrenceId, context);
       else throw new Error("Unsupported init action");
     } catch (error) {
       context.status = error instanceof Error ? error.message : String(error);
@@ -287,7 +287,8 @@ export class InitConsumer {
     return { status: context.status, phase: context.phase };
   }
 
-  private save(context: Context) {
+  /** The host shows the change and writes the file once the person approves it. */
+  private async save(occurrenceId: string, context: Context) {
     const now = current(context.path, context.fileName);
     if (digest(now) !== digest(context.before)) {
       context.phase = "idle";
@@ -295,24 +296,16 @@ export class InitConsumer {
         `${context.fileName} changed after the preview; run /init again. Nothing was written.`,
       );
     }
-    if (context.before === undefined)
-      writeFileSync(context.path, context.draft, { flag: "wx", mode: 0o644 });
-    else {
-      // Same folder, then rename: a failed write never leaves a half-written instructions file.
-      const mode = lstatSync(context.path).mode & 0o777;
-      const temporary = `${context.path}.${randomUUID().slice(0, 8)}.tmp`;
-      try {
-        writeFileSync(temporary, context.draft, { flag: "wx", mode });
-        renameSync(temporary, context.path);
-      } catch (error) {
-        try {
-          unlinkSync(temporary);
-        } catch {
-          // never created
-        }
-        throw error;
-      }
-    }
+    await this.effect(
+      occurrenceId,
+      {
+        kind: "workspace.write",
+        path: context.path,
+        expectedDigest: context.before === undefined ? null : digest(context.before),
+        newText: context.draft,
+      },
+      120_000,
+    );
     context.phase = "idle";
     context.status = `Saved ${context.fileName} (${lines(context.draft)} lines).`;
   }

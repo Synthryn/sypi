@@ -33,6 +33,10 @@ export type EffectCapability =
   | "presentation.publish"
   | "desktop.submit"
   | "network.request"
+  | "job.register"
+  | "workspace.open"
+  | "workspace.write"
+  | "secret.read"
   | "model.submit"
   | "model.request"
   | "tool.call"
@@ -45,6 +49,9 @@ export type EffectCapability =
   | "child.cancel"
   | "child.worktree"
   | "child.handoff";
+/** Effects that reach outside the package each time they run, so each needs the person's consent. */
+export const consentEffect = (effect: PluginHostEffectSpec): boolean =>
+  effect.kind === "network.request" || effect.kind === "workspace.write";
 export interface EffectOccurrenceInput {
   readonly instance: PluginHostInstance;
   readonly configRevision?: string;

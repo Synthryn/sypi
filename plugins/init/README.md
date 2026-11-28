@@ -32,3 +32,7 @@ The manifest requests `child.delegate` (the refining child) and `presentation.pu
 ## Child role
 
 Enabling the package in a profile that binds none of its roles binds `analyst` to the profile's model. To choose another model, bind a child role for this package in `pluginConfiguration.local.hostChildWork.roles` (`contributionId` `init`) and set `role` if you use another id.
+
+## Saving
+
+**Save** is a host file write (`workspace.write`): the approval dock shows the file's diff and it is written only once you allow it; a file that changed since the preview is refused.

@@ -86,6 +86,8 @@ import { FORGE_SETUP_SETTINGS } from "./domains/forge-setup.ts";
 import { HTTP_SETUP_SETTINGS } from "./domains/http-setup.ts";
 import { TRACKER_SETUP_SETTINGS } from "./domains/tracker-setup.ts";
 import { PLUGIN_CREDENTIALS_SETTINGS } from "./domains/plugin-credentials.ts";
+import { PLUGIN_EDITOR_SETTINGS } from "./domains/plugin-editor.ts";
+import { PLUGIN_SECRETS_SETTINGS } from "./domains/plugin-secrets.ts";
 import {
   compactHeaderColumns,
   composition,
@@ -306,6 +308,8 @@ export const SETTINGS = createRegistry([
   ...GRANTS_SETTINGS,
   ...DESTINATIONS_SETTINGS,
   ...PLUGIN_CREDENTIALS_SETTINGS,
+  ...PLUGIN_EDITOR_SETTINGS,
+  ...PLUGIN_SECRETS_SETTINGS,
   ...FORGE_SETUP_SETTINGS,
   ...TRACKER_SETUP_SETTINGS,
   ...HTTP_SETUP_SETTINGS,

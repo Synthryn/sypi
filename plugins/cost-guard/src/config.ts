@@ -40,6 +40,8 @@ export interface Configuration {
   readonly utc: boolean;
   /** Whether the tightest limit shows in the status line. */
   readonly statusSegment: boolean;
+  /** Whether the segment is coloured by its level: warning at a threshold, danger at the limit. */
+  readonly statusTone: boolean;
   /** Status line text with a limit: {glyph} {scope} {used} {limit} {percent}. */
   readonly segmentFormat: string;
   /** Status line text when no limit is set: {glyph} {scope} {used}. */
@@ -77,6 +79,7 @@ export const DEFAULTS: Configuration = {
   prices: [],
   utc: false,
   statusSegment: true,
+  statusTone: true,
   segmentFormat: "{glyph} {scope} {used}/{limit} ({percent}%)",
   segmentFormatNoLimit: "{scope} {used}",
   glyphOk: "●",
@@ -107,7 +110,15 @@ const INTEGERS: Readonly<Record<string, Range>> = {
   modelsShown: [1, 20],
   retainDays: [31, 400],
 };
-const FLAGS = ["enabled", "hardStop", "notify", "symbolAfter", "utc", "statusSegment"] as const;
+const FLAGS = [
+  "enabled",
+  "hardStop",
+  "notify",
+  "symbolAfter",
+  "utc",
+  "statusSegment",
+  "statusTone",
+] as const;
 const TEXTS: Readonly<Record<string, Range>> = {
   currencySymbol: [0, 4],
   segmentFormat: [1, 120],

@@ -1,0 +1,189 @@
+import type {
+  PluginHostEffectSpec,
+  PluginHostId,
+  PluginHostInstance,
+  PluginHostJobRegister,
+  PluginHostJobStatus,
+  PluginHostJson,
+} from "../../../protocol/src/plugin-host-contract.ts";
+import type { PluginSecretSetting } from "../../../protocol/src/schemas/plugin-manifest.ts";
+import type { PluginSecrets } from "./backends/plugin-secrets.ts";
+import { EffectRefusal, type EffectBackend } from "./effects.ts";
+
+/** The session a package's call belongs to. */
+export interface PluginSessionIdentity {
+  readonly runtimeId: string;
+  readonly historyId: string;
+  readonly sessionId: string;
+}
+
+export interface PluginJobUpdate {
+  readonly status?: PluginHostJobStatus;
+  readonly exitCode?: number | null;
+  /** Output written since the last report. */
+  readonly append?: string;
+}
+
+/** One job in the session's job table, as the host lets its package report on it. */
+export interface PluginJobHandle {
+  report(update: PluginJobUpdate): void;
+}
+
+/** Adds a job to the session's table; `stop` is what the Jobs tray's stop reaches, absent when the job has none. */
+export type PluginJobStarter = (input: {
+  readonly identity: PluginSessionIdentity;
+  readonly packageId: string;
+  readonly title: string;
+  readonly stop: (() => void) | undefined;
+}) => PluginJobHandle | undefined;
+
+/** What the application gives the plugin host: each is absent where the application has no such thing. */
+export interface PluginHostServices {
+  readonly jobs?: PluginJobStarter;
+  /** Asks the attached clients to open a file in their editor pane; false when no client could. */
+  readonly openFile?: (request: {
+    readonly identity: PluginSessionIdentity;
+    readonly path: string;
+    readonly line?: number;
+  }) => boolean;
+  readonly secrets?: PluginSecrets;
+}
+
+const MAX_LIVE_JOBS = 16;
+
+/** The jobs packages registered, by instance, so a later report finds its job and a dead package's jobs end. */
+export class PluginJobRegistry {
+  readonly #jobs = new Map<string, { instanceId: string; handle: PluginJobHandle }>();
+  readonly #start: PluginJobStarter;
+  readonly #sendStop: (instanceId: string, jobId: string) => void;
+  constructor(
+    start: PluginJobStarter,
+    /** Tells the package's process that the person stopped its job. */
+    sendStop: (instanceId: string, jobId: string) => void,
+  ) {
+    this.#start = start;
+    this.#sendStop = sendStop;
+  }
+  #key = (instanceId: string, jobId: string) => `${instanceId}\u0000${jobId}`;
+
+  register(
+    instance: PluginHostInstance,
+    identity: PluginSessionIdentity,
+    effect: PluginHostJobRegister,
+  ): void {
+    const key = this.#key(instance.instanceId, effect.jobId);
+    if (this.#jobs.has(key)) throw new EffectRefusal("occurrence-conflict");
+    const live = [...this.#jobs.values()].filter((job) => job.instanceId === instance.instanceId);
+    if (live.length >= MAX_LIVE_JOBS) throw new EffectRefusal("limit-exceeded");
+    const handle = this.#start({
+      identity,
+      packageId: instance.package.id,
+      title: effect.title,
+      stop: effect.stoppable ? () => this.#sendStop(instance.instanceId, effect.jobId) : undefined,
+    });
+    if (!handle) throw new EffectRefusal("limit-exceeded");
+    this.#jobs.set(key, { instanceId: instance.instanceId, handle });
+  }
+
+  /** A package's report; one about a job that is gone or never was is dropped. */
+  update(instanceId: PluginHostId, jobId: PluginHostId, update: PluginJobUpdate): void {
+    const key = this.#key(instanceId, jobId);
+    const job = this.#jobs.get(key);
+    if (!job) return;
+    job.handle.report(update);
+    if (update.status !== undefined && update.status !== "running") this.#jobs.delete(key);
+  }
+
+  /** The package went away: its running jobs end as failed. */
+  closeInstance(instanceId: PluginHostId): void {
+    for (const [key, job] of this.#jobs) {
+      if (job.instanceId !== instanceId) continue;
+      job.handle.report({ status: "failed", append: "\n[the package stopped]\n" });
+      this.#jobs.delete(key);
+    }
+  }
+}
+
+const packageKey = (origin: string, id: string) => `${origin}\u0000${id}`;
+
+/**
+ * Masks the secrets a package read from the host in whatever it publishes back: its call results,
+ * what it shows and what it reports. Per package, and only values of 4 characters or more (shorter
+ * ones cannot be told from ordinary text; the store refuses them).
+ */
+export class PluginSecretScrubber {
+  readonly #values = new Map<string, Set<string>>();
+  remember(origin: string, id: string, value: string): void {
+    if (value.length < 4) return;
+    const key = packageKey(origin, id);
+    this.#values.set(key, (this.#values.get(key) ?? new Set()).add(value));
+  }
+  scrub<T>(origin: string, id: string, value: T): T {
+    const known = this.#values.get(packageKey(origin, id));
+    if (!known || known.size === 0) return value;
+    const ordered = [...known].toSorted((a, b) => b.length - a.length);
+    const walk = (item: unknown): unknown => {
+      if (typeof item === "string")
+        return ordered.reduce((s, v) => s.split(v).join("[redacted]"), item);
+      if (Array.isArray(item)) return item.map(walk);
+      if (item !== null && typeof item === "object")
+        return Object.fromEntries(Object.entries(item).map(([key, entry]) => [key, walk(entry)]));
+      return item;
+    };
+    return walk(value) as T;
+  }
+}
+
+const SECRET_NAME = /^[A-Za-z0-9._ -]{0,128}$/u;
+
+export interface SecretLookup {
+  /** The secret setting the package's reviewed manifest declares under `secretId`. */
+  declared(origin: string, packageId: string, secretId: string): PluginSecretSetting | undefined;
+  readonly scrubber: PluginSecretScrubber;
+}
+
+/** `job.register`: adds the package's job to the session's table. */
+export function createJobBackend(registry: PluginJobRegistry): EffectBackend {
+  return {
+    capMs: 5000,
+    async prepare(effect, context) {
+      if (effect.kind !== "job.register") throw new EffectRefusal("unavailable");
+      const identity = context.occurrence.identity;
+      if (!identity) throw new EffectRefusal("not-authorized");
+      return {
+        dispatch: () => {
+          registry.register(context.occurrence.instance, identity, effect);
+          return Promise.resolve({ status: "registered" });
+        },
+        release() {},
+      };
+    },
+  };
+}
+
+/** `secret.read`: the value a person entered for a secret the package's manifest declares. */
+export function createSecretBackend(secrets: PluginSecrets, lookup: SecretLookup): EffectBackend {
+  return {
+    capMs: 5000,
+    async prepare(effect: PluginHostEffectSpec, context) {
+      if (effect.kind !== "secret.read") throw new EffectRefusal("unavailable");
+      const { package: pkg } = context.occurrence.instance;
+      const setting = lookup.declared(pkg.origin, pkg.id, effect.secretId);
+      if (!setting || !SECRET_NAME.test(effect.name) || (!setting.keyed && effect.name !== ""))
+        throw new EffectRefusal("not-authorized");
+      return {
+        dispatch: (): Promise<PluginHostJson> => {
+          const value = secrets.get({
+            origin: pkg.origin,
+            packageId: pkg.id,
+            secretId: effect.secretId,
+            name: effect.name,
+          });
+          if (value !== undefined) lookup.scrubber.remember(pkg.origin, pkg.id, value);
+          return Promise.resolve({ secret: value ?? null });
+        },
+        release() {},
+      };
+    },
+  };
+}

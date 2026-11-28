@@ -80,6 +80,7 @@ function detailsOf(manifest: PluginManifest, description: string): ExtensionDeta
     origin: identity.origin,
     ...(manifest.guidedSetup === undefined ? {} : { guidedSetup: manifest.guidedSetup }),
     hostValues: manifest.hostValues ?? [],
+    ...(manifest.secretSettings === undefined ? {} : { secretSettings: manifest.secretSettings }),
     program: entry.kind === "process" ? [entry.command, ...entry.args].join(" ") : undefined,
     files: [],
     commands: manifest.commands.map(({ name, description: about }) => ({

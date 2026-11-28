@@ -384,7 +384,10 @@
     "schema": 1,
     "concurrentGenerationWrites": true
   },
-  "requestedCapabilities": ["presentation.publish"],
+  "requestedCapabilities": ["presentation.publish", "secret.read"],
+  "secretSettings": [
+    { "id": "password", "label": "Connection password (name = connection id)", "keyed": true }
+  ],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],

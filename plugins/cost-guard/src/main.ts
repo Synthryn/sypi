@@ -251,7 +251,7 @@ initialized = (async () => {
       ],
       optionalFeatures: [],
       requiredInteractions: ["text", "group", "button"],
-      optionalInteractions: [],
+      optionalInteractions: ["badges"],
       limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 32 },
     },
   });

@@ -66,6 +66,13 @@ export const statuslineChips = boolSetting({
   description: "Draw each segment as a small filled chip instead of text joined by the separator.",
   ui: { tab: "Appearance", group: "Status line", label: "Segments as chips" },
 });
+export const statuslineTones = boolSetting({
+  id: "statusline.tones",
+  default: true,
+  description:
+    "Colour a segment a package marked info, success, warning or danger with that theme colour.",
+  ui: { tab: "Appearance", group: "Status line", label: "Tone colours" },
+});
 export const statuslineEllipsis = text(
   "ellipsis",
   "\u2026",
@@ -124,6 +131,7 @@ export const STATUSLINE_SETTINGS = [
   statuslineUnlisted,
   statuslineSeparator,
   statuslineChips,
+  statuslineTones,
   statuslineEllipsis,
   statuslineWorkspaceMax,
   statuslineRuntimeLabel,
@@ -141,6 +149,7 @@ export interface StatuslineConfig {
   readonly unlisted: "right" | "left" | "hidden";
   readonly separator: string;
   readonly chips: boolean;
+  readonly tones: boolean;
   readonly ellipsis: string;
   readonly workspaceMax: number;
   readonly runtimeLabel: string;
@@ -169,6 +178,7 @@ export function statuslineConfig(
     unlisted: get(statuslineUnlisted),
     separator: get(statuslineSeparator),
     chips: get(statuslineChips),
+    tones: get(statuslineTones),
     ellipsis: get(statuslineEllipsis),
     workspaceMax: get(statuslineWorkspaceMax),
     runtimeLabel: get(statuslineRuntimeLabel),

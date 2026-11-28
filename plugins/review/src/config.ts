@@ -23,6 +23,8 @@ export interface Configuration {
   readonly includeUntracked: boolean;
   /** Whether the reviewer may propose a patch for a finding. */
   readonly suggestions: boolean;
+  /** Whether Open also shows the file in the client's editor pane. */
+  readonly openInEditor: boolean;
 }
 
 export const DEFAULTS: Configuration = {
@@ -35,6 +37,7 @@ export const DEFAULTS: Configuration = {
   contextLines: 6,
   includeUntracked: true,
   suggestions: true,
+  openInEditor: true,
 };
 
 const RANGES: Readonly<Record<string, readonly [number, number]>> = {
@@ -57,6 +60,7 @@ export function configuration(value: unknown): Configuration {
     "role",
     "includeUntracked",
     "suggestions",
+    "openInEditor",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
   const numbers: Record<string, number> = {};
@@ -81,7 +85,7 @@ export function configuration(value: unknown): Configuration {
   if (typeof role !== "string" || !/^[\w.-]{1,64}$/u.test(role))
     throw fail("role must be a child role id");
   const flags: Record<string, boolean> = {};
-  for (const key of ["includeUntracked", "suggestions"] as const) {
+  for (const key of ["includeUntracked", "suggestions", "openInEditor"] as const) {
     const given = input[key] ?? DEFAULTS[key];
     if (typeof given !== "boolean") throw fail(`${key} must be true or false`);
     flags[key] = given;

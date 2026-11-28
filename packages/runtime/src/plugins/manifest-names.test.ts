@@ -109,3 +109,23 @@ it("carries a tool's read-only declaration to the disclosed manifest and refuses
     expect(refused.status).not.toBe("disclosed");
   }
 });
+
+it("carries secret settings to the disclosed manifest and refuses malformed or repeated ones", async () => {
+  const secretSettings = [
+    { id: "password", label: "Database password", keyed: true },
+    { id: "token", label: "Token", keyed: false },
+  ];
+  const result = await disclose({ secretSettings });
+  expect(result.status).toBe("disclosed");
+  const manifest = result.status === "disclosed" ? result.manifests[0] : undefined;
+  expect(manifest?.secretSettings).toEqual(secretSettings);
+  for (const bad of [
+    [{ id: "Password", label: "x", keyed: true }],
+    [{ id: "a", label: "", keyed: true }],
+    [{ id: "a", label: "x" }],
+    [{ id: "a", label: "x", keyed: true, extra: 1 }],
+    [secretSettings[0], secretSettings[0]],
+    "password",
+  ])
+    expect((await disclose({ secretSettings: bad })).status).not.toBe("disclosed");
+});

@@ -48,3 +48,7 @@ The manifest requests `child.delegate` (the reviewer) and `presentation.publish`
 ## Child role
 
 Enabling the package in a profile that binds none of its roles binds `reviewer` to the profile's model. To review with another model, bind a child role for this package in `pluginConfiguration.local.hostChildWork.roles` (`contributionId` `review`) and set `role` if you use another id.
+
+## Host effects
+
+**Open** also asks the host to show the file in the client's editor pane at the finding's line (`workspace.open`; turn off with `openInEditor`). **Apply suggestion** is a host file write (`workspace.write`): the approval dock shows the change and the file is written only once you allow it.

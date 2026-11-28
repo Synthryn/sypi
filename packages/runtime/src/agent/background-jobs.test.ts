@@ -476,3 +476,43 @@ it("a default wait reports a job that ended before it, once", async () => {
   });
   expect(named.jobs).toHaveLength(1);
 });
+
+it("a job a package runs itself takes the reported output and end, and a stop reaches the package", async () => {
+  const jobs = new JobManager({ maxRunning: 2 });
+  const events: ActivityEvent[] = [];
+  const stops: string[] = [];
+  const start = (label: string, stop: (() => void) | undefined) =>
+    jobs.startExternal({
+      sessionKey: "session",
+      scope: { clientId: "plugin:tasks", submissionId: "sub" },
+      callId: "call",
+      label,
+      sink: (event) => void events.push(event),
+      stop,
+    });
+  const first = start("npm test", () => void stops.push("first"));
+  expect(first).toMatchObject({ label: "npm test", status: "running" });
+  expect(jobs.report(first?.jobId ?? "", { append: "ok 1\n" })).toBe(true);
+  expect(jobs.output("session", first?.jobId ?? "", { offset: 0, limit: 100 })).toMatchObject({
+    text: "ok 1\n",
+    done: false,
+  });
+  expect(jobs.report(first?.jobId ?? "", { status: "exited", exitCode: 0 })).toBe(true);
+  expect(jobs.get("session", first?.jobId ?? "")).toMatchObject({ status: "exited", exitCode: 0 });
+  // Once ended, a late report is dropped and a stop finds nothing running.
+  expect(jobs.report(first?.jobId ?? "", { status: "failed" })).toBe(false);
+  expect(jobs.cancel("session", first?.jobId ?? "")).toBe(false);
+  expect(events.at(-1)).toMatchObject({ kind: "job.updated", status: "exited", exitCode: 0 });
+
+  const second = start("watch", () => void stops.push("second"));
+  const quiet = start("no stop", undefined);
+  // The cap counts package jobs too.
+  expect(start("one more", undefined)).toBeUndefined();
+  expect(jobs.cancel("session", quiet?.jobId ?? "")).toBe(false);
+  expect(jobs.cancel("session", second?.jobId ?? "")).toBe(true);
+  expect(stops).toEqual(["second"]);
+  expect(jobs.get("session", second?.jobId ?? "")).toMatchObject({ status: "cancelled" });
+  // Ending the session ends every job, and never waits on a package.
+  await jobs.cancelSession("session");
+  expect(jobs.get("session", quiet?.jobId ?? "")).toMatchObject({ status: "cancelled" });
+});

@@ -59,13 +59,19 @@ export const texts = (nodes: readonly Node[]) =>
   flat(nodes).flatMap((node) => (node.kind === "text" ? [node.text] : []));
 
 /** A consumer over a fake host: settings come from `config`, published panels are collected. */
-export function app(root: string, config: unknown = null) {
+export function app(root: string, config: unknown = null, refuseJobs = false) {
   const panels: { children: Node[]; fallback: string }[] = [];
+  /** Every effect the plugin asked the host for, in order. */
+  const effects: { kind: string; [key: string]: unknown }[] = [];
+  let admittedKind = "";
   let revision = 0;
   const request = (async (method: string, params: Record<string, unknown>) => {
     if (method === "host.configuration.read")
       return { configRevision: `rev-${revision}`, configuration: config };
     if (method === "host.effect.admit") {
+      const effect = params["effect"] as { kind: string };
+      effects.push(effect);
+      admittedKind = effect.kind;
       const delivery = (params["effect"] as { delivery?: { view: never } }).delivery;
       if (delivery) {
         const view = delivery.view as { root: { children: Node[] }; fallback: { text: string } };
@@ -73,7 +79,10 @@ export function app(root: string, config: unknown = null) {
       }
       return { actionId: "a", actionRevision: "r", remainingMs: 1000 };
     }
-    if (method === "host.effect.execute") return { status: "completed", value: { revision: "v2" } };
+    if (method === "host.effect.execute")
+      return admittedKind === "job.register" && refuseJobs
+        ? { status: "refused", reason: "not-authorized" }
+        : { status: "completed", value: { revision: "v2" } };
     throw new Error(`Unexpected host call ${method}`);
   }) as Request;
   const consumer = new Consumer(instance, request, { registrationId: "r", revision: "v1" }, root);
@@ -91,6 +100,7 @@ export function app(root: string, config: unknown = null) {
   const latest = () => panels.at(-1)?.children ?? [];
   return {
     consumer,
+    effects,
     panels,
     latest,
     call: (tool: string, input: unknown, remainingMs = 60000, signal?: AbortSignal) =>

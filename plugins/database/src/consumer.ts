@@ -9,7 +9,7 @@ import type {
 } from "sypi/sdk/host";
 import { readStatement } from "./classify.ts";
 import { clip, plural } from "./card.ts";
-import { configuration, pick, type Configuration } from "./config.ts";
+import { configuration, pick, type Configuration, type Connection } from "./config.ts";
 import { IDLE, root, VIEW } from "./declarations.ts";
 import { findTable, quoteName, type TableInfo } from "./engine.ts";
 import { open } from "./engines.ts";
@@ -95,7 +95,20 @@ export class Consumer {
   }
 
   /** The panel's content for the session's chosen connection; a failure becomes text, not an exception. */
+  /** The password the person entered for `connection` in Settings; the host masks it in everything we publish. */
+  private secret(occurrenceId: string) {
+    return async (connection: Connection) => {
+      const value = (await this.effect(occurrenceId, {
+        kind: "secret.read",
+        secretId: "password",
+        name: connection.id,
+      })) as { secret: string | null };
+      return value.secret ?? undefined;
+    };
+  }
+
   private async build(
+    occurrenceId: string,
     config: Configuration,
     session: Session,
     signal?: AbortSignal,
@@ -125,7 +138,15 @@ export class Consumer {
     } catch (error) {
       return { ...base, tablesNote: (error as Error).message };
     }
-    const engine = open({ config, connection, workspace: this.workspace });
+    const secret = connection.passwordSecret
+      ? await this.secret(occurrenceId)(connection)
+      : undefined;
+    const engine = open({
+      config,
+      connection,
+      workspace: this.workspace,
+      ...(secret === undefined ? {} : { secret }),
+    });
     const view: { -readonly [K in keyof View]: View[K] } = {
       ...base,
       connections: base.connections.map((entry) => ({
@@ -198,7 +219,7 @@ export class Consumer {
     signal?: AbortSignal,
   ) {
     const session = this.session(scope);
-    const children = panelChildren(await this.build(config, session, signal));
+    const children = panelChildren(await this.build(occurrenceId, config, session, signal));
     const key = JSON.stringify([scope.operationId, scope.runId]);
     const delivery: ContributionDelivery = {
       kind: "panel",
@@ -252,7 +273,12 @@ export class Consumer {
   ): Promise<PluginHostJson> {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     const config = await this.settings(occurrenceId, scope);
-    const call: Call = { config, workspace: this.workspace, signal };
+    const call: Call = {
+      config,
+      workspace: this.workspace,
+      signal,
+      secret: this.secret(occurrenceId),
+    };
     const run = { "db.schema": schema, "db.query": query, "db.execute": execute }[tool];
     if (!run) throw new Error("Unknown handler");
     const card = await run(call, input);

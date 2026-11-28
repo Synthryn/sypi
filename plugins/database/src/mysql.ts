@@ -38,7 +38,7 @@ export function mysql(context: Context): Engine {
     sql,
   ];
   async function exec(sql: string, readOnly: boolean, signal: AbortSignal | undefined) {
-    const secret = password(connection);
+    const secret = password(connection, context.secret);
     const ran = await run(argv(sql, readOnly), {
       env: { ...baseEnv(), ...(secret === "" ? {} : { MYSQL_PWD: secret }) },
       timeoutMs: config.timeoutSeconds * 1000,

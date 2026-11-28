@@ -12,6 +12,7 @@ export type Outcome =
   | { readonly status: "unchanged" }
   | { readonly status: "refused"; readonly reason: "policy"; readonly message: string };
 const UNCHANGED: Outcome = { status: "unchanged" };
+const TONES = { ok: "neutral", warn: "warning", stop: "danger" } as const;
 const RAISE_HINT =
   'Open /budget and press "Raise limit for this session" (or run /budget raise) to continue.';
 
@@ -30,10 +31,12 @@ export class Guard {
     const at = this.now();
     const all = meters(config, this.ledger, scope.sessionId, at);
     const today = this.ledger.total(dayKey(at, config.utc)).usd;
+    const meter = tightest(all);
     return this.publisher.status(
       occurrenceId,
       scope,
-      config.statusSegment ? segment(config, tightest(all), today) : "",
+      config.statusSegment ? segment(config, meter, today) : "",
+      config.statusTone && meter ? TONES[meter.level] : "neutral",
     );
   }
 

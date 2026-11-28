@@ -45,7 +45,10 @@ settings (`destinations`). Run it again for another API: the new destinations ar
 **Secrets never enter this package.** The host adds the credential header when it sends; a request
 that sets `Authorization`, `Cookie` or an API-key header is refused, and imports leave those headers
 out and say so. Variables are plain text stored in the package's data folder; names that look like
-credentials (token, secret, password, api key, auth, cookie, session) are refused. To use a different
+credentials (token, secret, password, api key, auth, cookie, session) are refused. For a value a request itself must carry (an API key in a query string or a body), write
+`{{secret.NAME}}`: the host hands over the secret you entered under **Settings → Plugins → Package secrets**
+as `<environment>.NAME` for that one call and masks it in what the package returns (headers such as
+`Authorization` still come only from the destination's credential). To use a different
 token per environment, give each environment its own address (`{{baseUrl}}`) and run the setup for
 each: every address has its own destinations and credential.
 

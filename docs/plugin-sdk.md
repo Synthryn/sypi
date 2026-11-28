@@ -166,6 +166,7 @@ A manifest (`plugin-manifest.json`) is a closed object: an unknown key refuses i
 | `permissionMode`        | no       | `"inherit-profile"`: effects use the profile's own consent instead of a declared ceiling                                         |
 | `impact`                | yes      | Self-reported static prompt, conditional prompt, model calls, context bytes and tokens; review metadata only                     |
 | `hostValues`            | no       | Values the host hands the process at start: `userThemesDirectory`, `sshAgentSocket`, `packageSettings`, `dataDirectory`          |
+| `secretSettings`        | no       | Secrets the person enters in Settings: `{id, label, keyed}` (at most 16; [Host APIs](#host-apis-jobs-secrets-and-files))         |
 | `guidedSetup`           | no       | `"git-host"`, `"git-host-api"` or `"work-tracker"`: the client's guided setup for that recipe writes into this package           |
 | `displayName`           | no       | How people read the package (at most 64 characters)                                                                              |
 | `toolTitles`            | no       | Tool contribution id to a human title (at most 64 characters)                                                                    |
@@ -258,6 +259,11 @@ not drawn as a panel: the client draws the text of its newest publication in the
 segment `statusline.segment.<package id>.<view id>`. Publishing empty text hides it. A publication is
 per session, so each session's status line shows what the package last published for that session; the
 status line's own layout settings place it and decide whether unlisted segments show.
+
+A `badges` root draws the segment toned: its labels are the text and the most severe tone among them
+(`neutral`, `info`, `success`, `warning`, `danger`) picks the theme colour (setting `statusline.tones`).
+The package lists `badges` in `optionalInteractions` when it negotiates; an empty segment is a plain
+`text` root.
 
 ### Panel node kinds
 
@@ -775,3 +781,42 @@ transform immediately fences every effect of the owning loop operation, includin
 already-admitted and new child starts, even after the invocation settles. Effects
 whose owning operation has retired are refused. Hooks cannot change the selected
 tools, model, options, authority or host-counted limits.
+
+## Host APIs: jobs, secrets and files
+
+Each is a capability the manifest lists in `requestedCapabilities`; the installation review shows it.
+
+### Jobs (`job.register`)
+
+Effect `{kind: "job.register", jobId, title, stoppable}` (value `{status: "registered"}`) adds the
+package's own job to the session's Jobs tray and `/jobs` viewer. `jobId` is the package's id for it
+(unique per instance, at most 16 live). After that the package reports between calls with the notification
+`plugin.job.update {instanceId, jobId, status?, exitCode?, append?}` (`status` is `running`, `exited`,
+`failed`, `cancelled` or `timed_out`; `append` is output written since the last report, at most 8 KiB).
+Once ended a job ignores later reports. With `stoppable`, the tray's stop sends the notification
+`plugin.job.stop {instanceId, jobId}` and the job reads cancelled at once; a job without it cannot be
+stopped from the tray. When the package process ends its running jobs end as failed.
+
+### Secrets (`secret.read`)
+
+A manifest `secretSettings: [{id, label, keyed}]` declares secrets. The person enters them in
+**Settings → Plugins → Package secrets** (`keyed`: one value per name, such as a connection or an
+environment); they live in the host's credential store (4-1024 printable ASCII characters) and are never
+shown back. The package asks at call time with the effect `{kind: "secret.read", secretId, name}` (value
+`{secret: string | null}`; `name` is empty for an unkeyed secret). Only declared secrets can be read. A value
+the package read is masked (`[redacted]`) in its call results, failures and published views and
+notifications from then on. Entering uses the user-only calls `client.plugin.secret.set|status|clear`;
+`status` lists names, never values.
+
+### Files (`workspace.open`, `workspace.write`)
+
+`{kind: "workspace.open", path, line?}` asks the attached clients to show a workspace file in the editor
+pane (`{status: "requested"}`, or `"unavailable"` when no client could; settings `pluginEditor.*`).
+`{kind: "workspace.write", path, expectedDigest, oldText?, newText}` writes a workspace file once the
+person approves it in the approval dock, which shows the change as a diff; every write asks, even with
+the capability declared. `expectedDigest` is the SHA-256 (hex) of the file as the package read it, or
+`null` when it must not exist; with `oldText` the one place it occurs becomes `newText`, otherwise
+`newText` is the whole file (at most 24 KiB; the file at most 1 MiB). The path must resolve inside the
+workspace without a link out of it; the file is replaced by a temporary file renamed over it. Failures
+are `outside-workspace`, `file-changed`, `patch-does-not-match-once`, `file-too-large`,
+`not-a-regular-file` and `folder-missing`, each with no effect.

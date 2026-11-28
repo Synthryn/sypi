@@ -30,11 +30,18 @@ import {
   type PluginConsentTarget,
 } from "./dispatch.ts";
 import { PluginEventPublisher } from "./hooks.ts";
+import { describeWrite } from "./backends/workspace-files.ts";
+import {
+  PluginJobRegistry,
+  PluginSecretScrubber,
+  type PluginHostServices,
+} from "./host-services.ts";
 import type { PluginHostReservationModel } from "./host-state.ts";
 import type { ProcessPluginHost } from "./process-host.ts";
 import { PrivateNetworkDestinations } from "./backends/destinations.ts";
 import type { NetworkCredentialResolver } from "./backends/network.ts";
 import {
+  consentEffect,
   EffectRefusal,
   PrivateEffectState,
   type EffectAuthority,
@@ -83,6 +90,10 @@ const effectCapabilities: readonly EffectCapability[] = [
   "presentation.publish",
   "desktop.submit",
   "network.request",
+  "job.register",
+  "workspace.open",
+  "workspace.write",
+  "secret.read",
   "model.submit",
   "original.read",
   "child.roles",
@@ -144,6 +155,8 @@ export function createPluginRuntime(input: {
   };
   /** Pinned, user-approved runtimes (not Node) that packages may declare as managed. */
   managedRuntimes?: RuntimeProvisioner;
+  /** Jobs, the editor and secrets the application offers packages. */
+  services?: PluginHostServices;
   activate(active: boolean): void;
 }) {
   const store = new InstallReceiptStore(input);
@@ -243,10 +256,30 @@ export function createPluginRuntime(input: {
     input.stateDirectory,
     input.workspaceDirectory,
   );
+  const scrubber = new PluginSecretScrubber();
+  /** The secret setting an installed package's reviewed manifest declares under `secretId`. */
+  const declaredSecret = (origin: string, packageId: string, secretId: string) =>
+    generations
+      .current()
+      .graph.packages.find(
+        ({ review }) =>
+          review.manifest.identity.origin === origin && review.manifest.identity.id === packageId,
+      )
+      ?.review.manifest.secretSettings?.find((setting) => setting.id === secretId);
+  const jobs = input.services?.jobs
+    ? new PluginJobRegistry(input.services.jobs, (instanceId, jobId) =>
+        hosts.get(instanceId)?.host.notifyJobStop(jobId),
+      )
+    : undefined;
   let effects: Promise<PluginEffectLedger> | undefined;
   const effectLedger = () =>
     (effects ??= createPluginEffectLedger({
       ...input,
+      host: {
+        services: input.services ?? {},
+        jobs,
+        secrets: { scrubber, declared: declaredSecret },
+      },
       mode: portableContributionMode,
       generations,
       turns: dispatcher.turns,
@@ -268,10 +301,7 @@ export function createPluginRuntime(input: {
                   return Promise.resolve({ epoch: args[2], current: () => true });
                 if (!consent) throw new EffectRefusal("not-authorized");
                 const [effect, context] = args;
-                if (
-                  context.occurrence.permissionMode === "declared" &&
-                  effect.kind !== "network.request"
-                ) {
+                if (context.occurrence.permissionMode === "declared" && !consentEffect(effect)) {
                   const profileId = context.occurrence.instance.profileId;
                   const snapshot = authority(profileId);
                   return Promise.resolve({
@@ -292,6 +322,10 @@ export function createPluginRuntime(input: {
                     const destination = destinations.resolve(id, revision);
                     return `${destination.url} (${destination.method}, ${destination.urlPrefix ? "URL-prefix consent" : "exact URL"})`;
                   },
+                  (shown) =>
+                    shown.kind === "workspace.write"
+                      ? describeWrite(input.workspaceDirectory, shown)
+                      : undefined,
                 )(...args);
               },
             }
@@ -299,7 +333,7 @@ export function createPluginRuntime(input: {
         current: (occurrence, effect) => {
           if (
             !input.consent &&
-            (occurrence.permissionMode === "inherit-profile" || effect.kind === "network.request")
+            (occurrence.permissionMode === "inherit-profile" || consentEffect(effect))
           )
             throw new EffectRefusal("not-authorized");
           const snapshot = authority(occurrence.instance.profileId);
@@ -309,7 +343,7 @@ export function createPluginRuntime(input: {
             .find((item) => item.profileId === occurrence.instance.profileId);
           return {
             epoch:
-              occurrence.permissionMode === "declared" && effect.kind !== "network.request"
+              occurrence.permissionMode === "declared" && !consentEffect(effect)
                 ? revocationEpoch(snapshot)
                 : snapshot.epoch,
             allowed:
@@ -739,6 +773,9 @@ export function createPluginRuntime(input: {
             },
             handlers: [],
             effects: await effectLedger(),
+            ...(jobs ? { jobs } : {}),
+            scrub: (value) =>
+              scrubber.scrub(binding.instance.package.origin, binding.instance.package.id, value),
             childWork: true,
             events,
             generations,
@@ -779,7 +816,11 @@ export function createPluginRuntime(input: {
         );
         resources.signal.throwIfAborted();
         hosts.set(binding.instance.instanceId, { host, instance: binding.instance });
-        void host.completed.then(() => endedHosts.add(host));
+        void host.completed.then(() => {
+          endedHosts.add(host);
+          jobs?.closeInstance(binding.instance.instanceId);
+          return undefined;
+        });
         removal.bind({ host, instance: binding.instance });
         dispatcher.bind({
           host,
@@ -1445,6 +1486,7 @@ export function createPluginRuntime(input: {
       store.acknowledge(result.transactionId);
       await settleDrainedRetirements();
     },
+    declaredSecret,
     permissions(profileId: string): readonly EffectCapability[] {
       const graph = generations.current().graph;
       return effectCapabilities.filter((capability) =>

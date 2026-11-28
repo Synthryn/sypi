@@ -1,6 +1,7 @@
 import type {
   PluginGuidedSetup,
   PluginHostValue,
+  PluginSecretSetting,
 } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { ControlResult } from "./control.ts";
 
@@ -31,6 +32,8 @@ export interface ExtensionDetails {
   readonly guidedSetup?: PluginGuidedSetup;
   /** Host-provided values the package receives at start, by their manifest names. */
   readonly hostValues?: readonly PluginHostValue[];
+  /** Secrets the package asks the person to enter in Settings. */
+  readonly secretSettings?: readonly PluginSecretSetting[];
   /** `program` is the command line the package runs with the user's full access; absent when it runs none. */
   readonly program: string | undefined;
   /** Every file the install would copy, relative to the package. */

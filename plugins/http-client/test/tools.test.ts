@@ -339,3 +339,16 @@ it("refuses settings it does not know or that are out of range", async () => {
   t.nextConfig({ surprise: 1 });
   await expect(t.call("http.saved.list", {})).rejects.toThrow("unknown surprise");
 });
+
+it("fills {{secret.NAME}} from the secret entered for the active environment, and says which one is missing", async () => {
+  const server = await api((req, res) => json(res, 200, { query: req.url }));
+  const t = app(folder(), settings(server.base), 16384, { "dev.key": "k-12345" });
+  await t.call("http.env.set", { env: "dev", name: "root", value: server.base, activate: true });
+  await t.call("http.env.set", { env: "qa", name: "root", value: server.base });
+  await t.call("http.get", { url: "{{root}}x?api={{secret.key}}" });
+  expect(server.seen[0]?.url).toBe("/x?api=k-12345");
+  await expect(
+    t.call("http.get", { url: "{{root}}x?api={{secret.key}}", env: "qa" }),
+  ).rejects.toThrow("qa.key");
+  expect(server.seen).toHaveLength(1);
+});

@@ -154,6 +154,39 @@ export interface PluginHostMutation {
   readonly beforeRevision: PluginHostRevision | null;
   readonly afterRevision: PluginHostRevision;
 }
+/** A job the package runs itself, shown in the Jobs tray under the title; `plugin.job.update` reports on it. */
+export interface PluginHostJobRegister {
+  readonly kind: "job.register";
+  readonly jobId: PluginHostId;
+  readonly title: string;
+  /** Whether the tray's stop reaches the package (`plugin.job.stop`); without it the job has no stop. */
+  readonly stoppable: boolean;
+}
+/** Opens a workspace file in the client's editor pane, at `line` when given. */
+export interface PluginHostWorkspaceOpen {
+  readonly kind: "workspace.open";
+  readonly path: string;
+  readonly line?: number;
+}
+/**
+ * Writes a workspace file once the person approves it in the usual approval dock. `expectedDigest`
+ * is the SHA-256 (hex) of the file as the package last read it, or null when it must not exist yet.
+ * With `oldText` the one place it occurs is replaced by `newText`; without it `newText` is the file.
+ */
+export interface PluginHostWorkspaceWrite {
+  readonly kind: "workspace.write";
+  readonly path: string;
+  readonly expectedDigest: string | null;
+  readonly oldText?: string;
+  readonly newText: string;
+}
+/** The secret the person stored for a secret setting the manifest declares (`name` picks one of a keyed setting). */
+export interface PluginHostSecretRead {
+  readonly kind: "secret.read";
+  readonly secretId: PluginHostId;
+  readonly name: string;
+}
+export type PluginHostJobStatus = "running" | "exited" | "failed" | "cancelled" | "timed_out";
 export type PluginHostEffectSpec =
   | PluginTurnEffectSpec
   | {
@@ -183,6 +216,10 @@ export type PluginHostEffectSpec =
       readonly delivery: ContributionDelivery;
     }
   | { readonly kind: "desktop.submit"; readonly title: string; readonly body: string }
+  | PluginHostJobRegister
+  | PluginHostWorkspaceOpen
+  | PluginHostWorkspaceWrite
+  | PluginHostSecretRead
   | {
       readonly kind: "network.request";
       readonly destinationId: PluginHostId;
@@ -213,6 +250,9 @@ export type PluginHostEffectValue =
       readonly status: "accepted" | "unavailable";
     }
   | { readonly status: "submitted" }
+  | { readonly status: "registered" | "requested" | "unavailable" }
+  | { readonly status: "written"; readonly digest: string; readonly bytes: number }
+  | { readonly secret: string | null }
   | {
       readonly statusCode: number;
       readonly body: string;
@@ -441,6 +481,25 @@ export interface PluginHostFailure {
   readonly error: PluginHostError;
 }
 export type PluginHostNotification =
+  | {
+      readonly jsonrpc: "2.0";
+      /** A package's report on a job it registered; may arrive after the call that registered it. */
+      readonly method: "plugin.job.update";
+      readonly params: {
+        readonly instanceId: PluginHostId;
+        readonly jobId: PluginHostId;
+        readonly status?: PluginHostJobStatus;
+        readonly exitCode?: number | null;
+        /** Output written since the last report. */
+        readonly append?: string;
+      };
+    }
+  | {
+      readonly jsonrpc: "2.0";
+      /** The person stopped a job registered as stoppable. */
+      readonly method: "plugin.job.stop";
+      readonly params: { readonly instanceId: PluginHostId; readonly jobId: PluginHostId };
+    }
   | {
       readonly jsonrpc: "2.0";
       readonly method: "plugin.diagnostic";
@@ -744,6 +803,33 @@ function effectSpec(value: unknown, mode?: ContributionMode): boolean {
       kind: oneOf("desktop.submit"),
       title: (item) => text(item, 128),
       body: (item) => text(item, 512),
+    }) ||
+    shape(value, {
+      kind: oneOf("job.register"),
+      jobId: isPluginHostId,
+      title: (item) => text(item, 128, 1),
+      stoppable: (item) => typeof item === "boolean",
+    }) ||
+    shape(
+      value,
+      { kind: oneOf("workspace.open"), path: (item) => text(item, 4096, 1) },
+      { line: integer(1, 10_000_000) },
+    ) ||
+    shape(
+      value,
+      {
+        kind: oneOf("workspace.write"),
+        path: (item) => text(item, 4096, 1),
+        expectedDigest: (item) =>
+          item === null || (typeof item === "string" && /^[0-9a-f]{64}$/u.test(item)),
+        newText: (item) => text(item, 24576),
+      },
+      { oldText: (item) => text(item, 16384, 1) },
+    ) ||
+    shape(value, {
+      kind: oneOf("secret.read"),
+      secretId: isPluginHostId,
+      name: (item) => text(item, 128),
     }) ||
     shape(
       value,
@@ -1149,7 +1235,19 @@ const results: Partial<Record<PluginHostMethod, Guard>> = {
   "plugin.shutdown": (value) =>
     shape(value, { instanceId: isPluginHostId, status: oneOf("accepted") }),
 };
+const jobStatus = oneOf("running", "exited", "failed", "cancelled", "timed_out");
 const notifications: Record<PluginHostNotification["method"], Guard> = {
+  "plugin.job.update": (value) =>
+    shape(
+      value,
+      { instanceId: isPluginHostId, jobId: isPluginHostId },
+      {
+        status: jobStatus,
+        exitCode: (item) => item === null || integer(-1_000_000, 1_000_000)(item),
+        append: (item) => text(item, 8192),
+      },
+    ),
+  "plugin.job.stop": (value) => shape(value, { instanceId: isPluginHostId, jobId: isPluginHostId }),
   "host.events.closed": (value) =>
     shape(value, {
       instanceId: isPluginHostId,
@@ -1369,8 +1467,8 @@ function validate(value: unknown, context: PluginHostDecodeContext): PluginHostE
     } else {
       const allowed =
         context.direction === "plugin-to-host"
-          ? ["plugin.diagnostic"]
-          : ["host.authority.changed", "host.events.closed"];
+          ? ["plugin.diagnostic", "plugin.job.update"]
+          : ["host.authority.changed", "host.events.closed", "plugin.job.stop"];
       if (
         !allowed.includes(method) ||
         !shape(value, {

@@ -15,6 +15,8 @@ export interface Connection {
   readonly user: string;
   /** A file holding only the password (absolute or `~/`); empty means the client's own lookup (.pgpass, .my.cnf). */
   readonly passwordFile: string;
+  /** Whether the password is the secret entered in Settings for this connection (it wins over passwordFile). */
+  readonly passwordSecret: boolean;
   /** Refuses db.execute for this connection. */
   readonly readOnly: boolean;
   readonly ssl: SslMode;
@@ -92,6 +94,7 @@ const CONNECTION_KEYS = [
   "database",
   "user",
   "passwordFile",
+  "passwordSecret",
   "readOnly",
   "ssl",
 ];
@@ -133,6 +136,9 @@ function connection(value: unknown): Connection {
     /^(\/|~\/).{1,1000}$/su,
     "must be an absolute path or start with ~/",
   );
+  const passwordSecret = input["passwordSecret"];
+  if (passwordSecret !== undefined && typeof passwordSecret !== "boolean")
+    throw fail(`${id}: passwordSecret must be true or false`);
   const readOnly = input["readOnly"];
   if (readOnly !== undefined && typeof readOnly !== "boolean")
     throw fail(`${id}: readOnly must be true or false`);
@@ -153,6 +159,7 @@ function connection(value: unknown): Connection {
     database: text(input, "database", /^[A-Za-z0-9_$.-]{1,128}$/u, "must be a plain database name"),
     user: text(input, "user", /^[A-Za-z0-9_.@$-]{1,128}$/u, "must be a plain user name"),
     passwordFile,
+    passwordSecret: passwordSecret === true,
     readOnly: readOnly === true,
     ssl: ssl as SslMode,
   };
@@ -203,7 +210,7 @@ export function configuration(value: unknown): Configuration {
 }
 
 export const SETUP =
-  'No database is connected. Add one under Plugins → Review package settings, for example {"connections":[{"id":"app","kind":"sqlite","path":"data/app.db"}]} (Postgres and MySQL need host, database and user; keep the password in a file named by passwordFile).';
+  'No database is connected. Add one under Plugins → Review package settings, for example {"connections":[{"id":"app","kind":"sqlite","path":"data/app.db"}]} (Postgres and MySQL need host, database and user; enter the password under Plugins → Package secrets and set passwordSecret, or name a file in passwordFile).';
 
 /** The connection a call names, else the default, else the only one. */
 export function pick(config: Configuration, wanted: string | undefined): Connection {

@@ -426,7 +426,7 @@
     "schema": 0,
     "concurrentGenerationWrites": false
   },
-  "requestedCapabilities": ["presentation.publish"],
+  "requestedCapabilities": ["job.register", "presentation.publish"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [

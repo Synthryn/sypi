@@ -211,6 +211,18 @@ describe("panes: exit", () => {
 });
 
 describe("panes: nvim", () => {
+  it("puts the cursor on the line a path:line argument names", async () => {
+    const bin = folder();
+    const t = await mount({ panes: { nvimCommand: script(bin, "fakenvim", PROBE) } });
+    try {
+      await t.actions.run("panes.nvim.open", "src/app.ts:42");
+      await t.settle();
+      await vi.waitFor(() => expect(t.view.frame()).toContain("args=+42 src/app.ts"));
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
   it("opens the file given, as a tab beside lazygit, and switches between them", async () => {
     const bin = folder();
     const t = await mount({

@@ -145,6 +145,8 @@ interface Job {
   readonly output: OutputWindow;
   readonly controller: AbortController;
   readonly settled: Promise<void>;
+  /** Set for a job a package runs itself: it is told to stop and reports its own output and end. */
+  readonly external?: { readonly stoppable: boolean; readonly finish: () => void };
   status: JobStatus;
   /** A `wait` has handed the model this job's ending. */
   delivered: boolean;
@@ -263,6 +265,93 @@ export class JobManager {
     return this.#snapshot(job);
   }
 
+  /**
+   * Adds a job a package runs itself: no process is started here. The package reports output and its
+   * end through `report`; a stop (the person's, or the session's ending) calls `input.stop` and ends
+   * the job as cancelled at once. Undefined when the running-job cap is reached.
+   */
+  startExternal(input: {
+    readonly sessionKey: string;
+    readonly scope: { readonly clientId: string; readonly submissionId: string };
+    readonly callId: string;
+    readonly label: string;
+    readonly sink: ((event: ActivityEvent) => void) | undefined;
+    readonly stop: (() => void) | undefined;
+  }): JobSnapshot | undefined {
+    if (this.#running().length >= this.limits.maxRunning) return undefined;
+    const controller = new AbortController();
+    let finish!: () => void;
+    const settled = new Promise<void>((accept) => {
+      finish = accept;
+    });
+    const job: Job = {
+      jobId: randomUUID(),
+      sessionKey: input.sessionKey,
+      callId: input.callId,
+      label: input.label,
+      startedAt: Date.now(),
+      scope: input.scope,
+      sink: input.sink,
+      output: new OutputWindow(this.limits.maxOutputBytes),
+      controller,
+      settled,
+      external: { stoppable: input.stop !== undefined, finish },
+      status: "running",
+      delivered: false,
+      endedAt: null,
+      exitCode: null,
+      signal: null,
+      timer: undefined,
+      lastEmit: 0,
+    };
+    this.#jobs.set(job.jobId, job);
+    controller.signal.addEventListener(
+      "abort",
+      () => {
+        try {
+          input.stop?.();
+        } finally {
+          this.#endExternal(job, "cancelled", null);
+        }
+      },
+      { once: true },
+    );
+    this.#emit(job);
+    return this.#snapshot(job);
+  }
+
+  /** A package's report on its job: output it wrote and, once, how it ended. False when the job is not a running package job. */
+  report(
+    jobId: string,
+    update: {
+      readonly append?: string;
+      readonly status?: JobEnd | "running";
+      readonly exitCode?: number | null;
+    },
+  ): boolean {
+    const job = this.#jobs.get(jobId);
+    if (job?.external === undefined || job.status !== "running") return false;
+    if (update.append) {
+      job.output.append(Buffer.from(update.append));
+      this.#emitSoon(job);
+    }
+    if (update.status !== undefined && update.status !== "running")
+      this.#endExternal(job, update.status, update.exitCode ?? null);
+    return true;
+  }
+
+  #endExternal(job: Job, status: JobEnd, exitCode: number | null): void {
+    if (job.status !== "running") return;
+    job.status = status;
+    job.exitCode = exitCode;
+    job.endedAt = Date.now();
+    clearTimeout(job.timer);
+    job.timer = undefined;
+    this.#emit(job);
+    this.#evict(job.sessionKey);
+    job.external?.finish();
+  }
+
   list(sessionKey: string): readonly JobSnapshot[] {
     return [...this.#jobs.values()]
       .filter((job) => job.sessionKey === sessionKey)
@@ -333,7 +422,7 @@ export class JobManager {
   /** Asks a running job to stop; false when it is unknown to the session or already over. */
   cancel(sessionKey: string, jobId: string): boolean {
     const job = this.#own(sessionKey, jobId);
-    if (job?.status !== "running") return false;
+    if (job?.status !== "running" || job.external?.stoppable === false) return false;
     job.controller.abort();
     return true;
   }

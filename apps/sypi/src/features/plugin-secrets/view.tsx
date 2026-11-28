@@ -1,0 +1,123 @@
+import { useEffect, type ReactElement } from "react";
+import { TextArea } from "sytui";
+import type { PluginSecretRow } from "../../runtime/plugin-secrets.ts";
+import { useStore } from "../../state/store.ts";
+import { graphemes } from "../../text/graphemes.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { Btn, Card, fill, Row } from "../extensions/kit.tsx";
+import { Chip } from "../plugin-views/grid.tsx";
+import { EmptyState } from "../ui.tsx";
+import { rowKey, type PluginSecrets } from "./model.ts";
+
+function SecretCard({
+  secrets,
+  row,
+}: {
+  readonly secrets: PluginSecrets;
+  readonly row: PluginSecretRow;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const labels = config.pluginSecrets;
+  const key = rowKey(row);
+  const value = useStore(secrets.state, (s) => s.values[key] ?? "");
+  const name = useStore(secrets.state, (s) => s.names[key] ?? "");
+  const stored = row.keyed ? row.names : row.names.length > 0 ? [""] : [];
+  const field = `border border-border bg-raised px-2 ${theme.radius.control}`;
+  return (
+    <Card>
+      <Row>
+        <span className={`${theme.typography.strong} text-ink`}>
+          {row.packageName} · {row.label}
+        </span>
+        {!row.keyed && (
+          <Chip tone={stored.length > 0 ? "success" : "neutral"}>
+            {stored.length > 0 ? labels.storedChip : labels.notSetChip}
+          </Chip>
+        )}
+      </Row>
+      {row.keyed &&
+        stored.map((stored_) => (
+          <Row key={stored_}>
+            <span className="text-ink">{stored_}</span>
+            <Chip tone="success">{labels.storedChip}</Chip>
+            <Btn
+              label={`${labels.clearLabel} ${stored_}`}
+              onClick={() => void secrets.clear(key, stored_)}
+            />
+          </Row>
+        ))}
+      {row.keyed && (
+        <div className={field} style={{ height: "3rem" }}>
+          <TextArea
+            aria-label={labels.namePlaceholder}
+            className="h-full w-full text-ink"
+            placeholder={labels.namePlaceholder}
+            value={name}
+            onChange={(text) => secrets.editName(key, text.replaceAll("\n", ""))}
+          />
+        </div>
+      )}
+      <div className={field} style={{ height: "3rem" }}>
+        <TextArea
+          aria-label={labels.valuePlaceholder}
+          className="h-full w-full text-ink"
+          placeholder={labels.valuePlaceholder}
+          value={labels.maskGlyph.repeat(graphemes(value).length)}
+          onChange={(display) => secrets.editValue(key, display.replaceAll("\n", ""))}
+        />
+      </div>
+      <Row>
+        <Btn
+          accent
+          label={stored.length > 0 && !row.keyed ? labels.replaceLabel : labels.saveLabel}
+          onClick={() => void secrets.save(key)}
+        />
+        {!row.keyed && stored.length > 0 && (
+          <Btn label={labels.clearLabel} onClick={() => void secrets.clear(key, "")} />
+        )}
+      </Row>
+    </Card>
+  );
+}
+
+/** The secrets installed packages declare: a card per secret with a masked field; names listed, values never. */
+export function PluginSecretsSection({
+  secrets,
+}: {
+  readonly secrets: PluginSecrets;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const labels = config.pluginSecrets;
+  const state = useStore(secrets.state, (s) => s);
+  useEffect(() => {
+    void secrets.refresh();
+  }, [secrets]);
+  return (
+    <div className={`flex flex-col ${theme.spacing[config.density].gap} px-2`}>
+      <Row>
+        <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+          {labels.title}
+        </span>
+        <div className="flex-1" />
+        <Btn label={labels.refreshLabel} onClick={() => void secrets.refresh()} />
+      </Row>
+      <span className="text-subtle break-words">{labels.intro}</span>
+      {state.error !== undefined && (
+        <span className="text-danger break-words">
+          {fill(labels.failed, { reason: state.error })}
+        </span>
+      )}
+      {state.notice !== undefined && <span className="text-success">{state.notice}</span>}
+      {state.status === "ready" && state.rows.length === 0 && (
+        <EmptyState
+          title={labels.emptyLabel}
+          text={labels.emptyHint}
+          action={{ label: labels.refreshLabel, run: () => void secrets.refresh() }}
+        />
+      )}
+      {state.rows.map((row) => (
+        <SecretCard key={rowKey(row)} secrets={secrets} row={row} />
+      ))}
+    </div>
+  );
+}

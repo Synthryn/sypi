@@ -1,5 +1,6 @@
-import { createHash, randomUUID } from "node:crypto";
-import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { lstatSync, readFileSync } from "node:fs";
+import type { PluginHostEffectSpec } from "sypi/sdk/host";
 import { isAbsolute, relative, resolve } from "node:path";
 import type { Finding } from "./findings.ts";
 
@@ -32,10 +33,15 @@ export function excerpt(text: string, line: number, around: number): string {
 }
 
 /**
- * Applies one suggestion. Refused unless the file is exactly what the review read (`reviewed` is
- * its digest then) and the old text still occurs once. Returns the file's new digest.
+ * The host write that applies one suggestion: refused here unless the file is exactly what the review
+ * read (`reviewed` is its digest then) and the old text occurs once. The host shows the change and
+ * writes the file once the person approves it; the file's new digest follows from `next`.
  */
-export function applySuggestion(workspace: string, finding: Finding, reviewed: string): string {
+export function suggestionWrite(
+  workspace: string,
+  finding: Finding,
+  reviewed: string,
+): { effect: PluginHostEffectSpec; next: string } {
   const patch = finding.suggestion;
   if (!patch) throw new Error("This finding has no suggested patch.");
   const { path, text } = readPlain(workspace, finding.file);
@@ -49,19 +55,14 @@ export function applySuggestion(workspace: string, finding: Finding, reviewed: s
       `The suggested patch no longer matches one place in ${finding.file}. Nothing was written.`,
     );
   const next = `${text.slice(0, at)}${patch.new}${text.slice(at + patch.old.length)}`;
-  // Same folder, then rename: a failed write never leaves a half-written file.
-  const mode = lstatSync(path).mode & 0o777;
-  const temporary = `${path}.${randomUUID().slice(0, 8)}.tmp`;
-  try {
-    writeFileSync(temporary, next, { flag: "wx", mode });
-    renameSync(temporary, path);
-  } catch (error) {
-    try {
-      unlinkSync(temporary);
-    } catch {
-      // never created
-    }
-    throw error;
-  }
-  return digest(next);
+  return {
+    effect: {
+      kind: "workspace.write",
+      path,
+      expectedDigest: reviewed,
+      oldText: patch.old,
+      newText: patch.new,
+    },
+    next,
+  };
 }

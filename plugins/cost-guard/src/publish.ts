@@ -12,6 +12,7 @@ export interface Registrations {
   readonly status: Registration;
   readonly notice: Registration;
 }
+export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export const VIEWS = { panel: "cost-guard", status: "cost-guard-status" } as const;
 export const NOTICE = "cost-guard-notice";
 
@@ -118,21 +119,32 @@ export class Publisher {
     );
   }
 
-  /** Shows `text` in the status line (empty hides it); publishes only when the session's text changed. */
-  status(occurrenceId: string, scope: PluginHostScope, text: string) {
+  /**
+   * Shows `text` in the status line (empty hides it), drawn in the host's colour for `tone` when it
+   * is not neutral; publishes only when the session's text or tone changed.
+   */
+  status(occurrenceId: string, scope: PluginHostScope, text: string, tone: Tone = "neutral") {
     return this.enqueue(async () => {
-      if ((this.shown.get(scope.sessionId) ?? "") === text) return;
+      const shown = text === "" ? "" : `${tone}|${text}`;
+      if ((this.shown.get(scope.sessionId) ?? "") === shown) return;
       await this.publish(
         occurrenceId,
         scope,
         this.registrations.status,
         this.view(scope, VIEWS.status, {
-          requiredInteractions: ["text"],
           fallback: { kind: "text", text: text || "Budget" },
-          root: { kind: "text", nodeId: "budget", text },
+          ...(text === "" || tone === "neutral"
+            ? {
+                requiredInteractions: ["text"],
+                root: { kind: "text", nodeId: "budget", text },
+              }
+            : {
+                requiredInteractions: ["badges"],
+                root: { kind: "badges", nodeId: "budget", items: [{ label: text, tone }] },
+              }),
         }),
       );
-      this.shown.set(scope.sessionId, text);
+      this.shown.set(scope.sessionId, shown);
     });
   }
 

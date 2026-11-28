@@ -126,7 +126,17 @@ export const notices = (box: ReturnType<typeof rig>) =>
     .map((item) => item.delivery as { severity: string; text: string });
 export const statusText = (box: ReturnType<typeof rig>) => {
   const last = box.published.filter((item) => item.registrationId === "status").at(-1);
-  return (last?.delivery as { view: { root: { text: string } } } | undefined)?.view.root.text;
+  const root = (
+    last?.delivery as { view: { root: { text?: string; items?: { label: string }[] } } } | undefined
+  )?.view.root;
+  return root?.text ?? root?.items?.[0]?.label;
+};
+/** The tone of the newest status publication; a plain text root is neutral. */
+export const statusTone = (box: ReturnType<typeof rig>) => {
+  const last = box.published.filter((item) => item.registrationId === "status").at(-1);
+  const root = (last?.delivery as { view: { root: { items?: { tone: string }[] } } } | undefined)
+    ?.view.root;
+  return root?.items?.[0]?.tone ?? "neutral";
 };
 export const panelText = (box: ReturnType<typeof rig>) => {
   const last = box.published.filter((item) => item.registrationId === "panel").at(-1);

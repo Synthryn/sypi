@@ -47,16 +47,24 @@ export interface Call {
   readonly config: Configuration;
   readonly workspace: string;
   readonly signal: AbortSignal | undefined;
+  /** The password the host keeps for a connection that asks for it; undefined when none is stored. */
+  readonly secret?: (connection: Connection) => Promise<string | undefined>;
 }
 export interface Opened {
   readonly connection: Connection;
   readonly engine: Engine;
 }
-export function connect(call: Call, args: Args): Opened {
+export async function connect(call: Call, args: Args): Promise<Opened> {
   const connection = pick(call.config, text(args, "connection", 40));
+  const secret = connection.passwordSecret ? await call.secret?.(connection) : undefined;
   return {
     connection,
-    engine: open({ config: call.config, connection, workspace: call.workspace }),
+    engine: open({
+      config: call.config,
+      connection,
+      workspace: call.workspace,
+      ...(secret === undefined ? {} : { secret }),
+    }),
   };
 }
 const SQL_MAX = 8000;
@@ -65,7 +73,7 @@ const noun = { table: "table", view: "view" } as Record<string, string>;
 /** db.query: one read statement, a page of its rows. */
 export async function query(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, ["connection", "sql", "limit", "offset"]);
-  const { connection, engine } = connect(call, args);
+  const { connection, engine } = await connect(call, args);
   const statement = readStatement(text(args, "sql", SQL_MAX, true) as string, connection.kind);
   const limit = whole(args, "limit", 1, MAX_ROWS) ?? call.config.rows;
   const offset = whole(args, "offset", 0, 10_000_000) ?? 0;
@@ -77,7 +85,7 @@ export async function query(call: Call, input: unknown): Promise<Card> {
 /** db.execute: one statement the user has approved; refused on a read-only connection. */
 export async function execute(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, ["connection", "sql"]);
-  const { connection, engine } = connect(call, args);
+  const { connection, engine } = await connect(call, args);
   if (connection.readOnly)
     throw new DbError(
       `Connection ${connection.id} is read-only in the package settings (readOnly): db.execute is refused.`,
@@ -110,7 +118,7 @@ export async function execute(call: Call, input: unknown): Promise<Card> {
 /** db.schema: the tables (with their columns), or one table's columns, indexes and keys. */
 export async function schema(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, ["connection", "table", "filter", "limit", "offset"]);
-  const { connection, engine } = connect(call, args);
+  const { connection, engine } = await connect(call, args);
   const all = await engine.tables(call.signal);
   const table = text(args, "table", 200);
   if (table !== undefined) {

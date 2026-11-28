@@ -634,6 +634,35 @@ it("accepts run activity events without changing the lifecycle projection", () =
   });
 });
 
+it("accepts the job events of a job a package runs itself, which belong to no model call", () => {
+  const job = {
+    kind: "job.updated",
+    clientId: "plugin:task-runner",
+    submissionId: "0b7a2c80-7f9e-4d7e-9a45-1d2f6f1c0a11",
+    callId: "plugin-0b7a2c80-7f9e-4d7e-9a45-1d2f6f1c0a11",
+    jobId: "job-1",
+    label: "ok (make ok)",
+    status: "running",
+    startedAt: 1_700_000_000_000,
+    endedAt: null,
+    exitCode: null,
+    signal: null,
+    outputBytes: 0,
+    tail: "",
+  };
+  const done = {
+    ...job,
+    status: "exited",
+    endedAt: 1_700_000_001_000,
+    exitCode: 0,
+    outputBytes: 9,
+    tail: "built ok\n",
+  };
+  expect(
+    replayEventProjection(zeroSnapshot, [activityFrame(1, job), activityFrame(2, done)]),
+  ).toMatchObject({ status: "applied", projection: { cursor: "2", submissions: [] } });
+});
+
 it.each([
   [
     "unknown todo status",

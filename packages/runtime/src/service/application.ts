@@ -10,6 +10,11 @@ import { McpHttpConnectionError } from "../mcp/streamable-http-transport.ts";
 import { McpOAuth } from "../mcp/oauth.ts";
 import { McpCredentials } from "../mcp/credentials.ts";
 import { NetworkSecrets } from "../plugins/backends/network-secrets.ts";
+import {
+  PluginSecrets,
+  PLUGIN_SECRET_NAME,
+  PLUGIN_SECRET_VALUE,
+} from "../plugins/backends/plugin-secrets.ts";
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import {
   catalogIdentifier,
@@ -97,6 +102,7 @@ import { Redactor } from "../redaction/redactor.ts";
 import { approvalPreview, type ApprovalPreview } from "./approval-preview.ts";
 import { TodoStore, todoSessionKey } from "../tools/todo.ts";
 import { createPluginRuntime } from "../plugins/runtime.ts";
+import type { PluginHostServices, PluginSessionIdentity } from "../plugins/host-services.ts";
 import { parseToolDeadlinePolicy } from "../plugins/tool-deadlines.ts";
 import { PrivateNetworkDestinations } from "../plugins/backends/destinations.ts";
 import { consentMcpTools, type McpConsentTarget } from "../mcp/tool-consent.ts";
@@ -2913,6 +2919,45 @@ export async function startPrivateRuntimeApplication(
   }
   const runtimeProvisioner = new RuntimeProvisioner({ root: join(stateDirectory, "runtimes") });
   const networkSecrets = new NetworkSecrets(stateDirectory, workspaceDirectory);
+  const pluginSecrets = new PluginSecrets(stateDirectory, workspaceDirectory);
+  /** What packages get beyond their own state that belongs to a session: its job table and the clients' editor. */
+  function pluginSessionServices(): Pick<PluginHostServices, "jobs" | "openFile"> {
+    const sessionOf = (identity: PluginSessionIdentity) =>
+      [...sessions.values()].find(
+        (candidate) =>
+          candidate.identity.runtimeId === identity.runtimeId &&
+          candidate.identity.historyId === identity.historyId &&
+          candidate.identity.sessionId === identity.sessionId,
+      );
+    return {
+      jobs: ({ identity, packageId, title, stop }) => {
+        const submissionId = randomUUID();
+        const snapshot = runTools.jobs.startExternal({
+          sessionKey: todoSessionKey(identity),
+          scope: { clientId: `plugin:${packageId}`, submissionId },
+          callId: `plugin-${submissionId}`,
+          label: redactor.text("transcript", title),
+          // Looked up at each event: the session's context is replaced when it is reopened.
+          sink: (event) => {
+            const target = sessionOf(identity);
+            if (target) appendEvent(target, event, fanout);
+          },
+          stop,
+        });
+        return (
+          snapshot && { report: (update) => void runTools.jobs.report(snapshot.jobId, update) }
+        );
+      },
+      openFile: ({ identity, path, line }) => {
+        if (!sessionOf(identity)) return false;
+        return notify(fanout, "runtime.plugin.workspace.open", {
+          sessionId: identity.sessionId,
+          path,
+          ...(line === undefined ? {} : { line }),
+        });
+      },
+    };
+  }
   const managedPlugins =
     options.pluginManagement || options.pluginRoute
       ? undefined
@@ -2923,6 +2968,10 @@ export async function startPrivateRuntimeApplication(
           runtimeId: sessionIdentity(stateDirectory, "").runtimeId,
           enableProfile: (profileId, origin, packageId, captureRestore, manifest) =>
             setProfilePackage(profileId, origin, packageId, true, captureRestore, manifest),
+          services: {
+            secrets: pluginSecrets,
+            ...pluginSessionServices(),
+          },
           grants: journal.grants,
           credentials: async (reference, _destination, context) => {
             // A secret the user stored for this destination wins; it never leaves the host.
@@ -5738,6 +5787,9 @@ export async function startPrivateRuntimeApplication(
       "client.network.credential.set",
       "client.network.credential.status",
       "client.network.credential.clear",
+      "client.plugin.secret.set",
+      "client.plugin.secret.status",
+      "client.plugin.secret.clear",
       "client.mcp.connection.list",
       "client.mcp.connection.connect",
       "client.mcp.connection.disconnect",
@@ -5975,9 +6027,16 @@ export async function startPrivateRuntimeApplication(
       const params = objectParams(call.params, ["jobId"]);
       if (!params || !identifier(params["jobId"])) return rpcError(call, -32602, "invalid job");
       const owner = runTools.jobs.owner(params["jobId"]);
-      return owner !== undefined && runTools.jobs.cancel(owner, params["jobId"])
-        ? response(call, { status: "cancelling" })
-        : rpcError(call, -32008, "that job is not running");
+      if (owner !== undefined && runTools.jobs.cancel(owner, params["jobId"]))
+        return response(call, { status: "cancelling" });
+      // A package's job without a stop handler is still running; it just has nothing to stop it with.
+      return rpcError(
+        call,
+        -32008,
+        runTools.jobs.get(owner ?? "", params["jobId"])?.status === "running"
+          ? "that job has no stop; its package ends it"
+          : "that job is not running",
+      );
     }
     if (call.method === "client.job.output") {
       const params = objectParams(call.params, ["jobId", "offset", "limit"]);
@@ -6718,6 +6777,47 @@ export async function startPrivateRuntimeApplication(
           else if (call.method === "client.network.credential.clear")
             networkSecrets.clear(params["reference"]);
           return response(call, { stored: networkSecrets.has(params["reference"]) });
+        }
+        case "client.plugin.secret.set":
+        case "client.plugin.secret.status":
+        case "client.plugin.secret.clear": {
+          const set = call.method === "client.plugin.secret.set";
+          const params = objectParams(
+            call.params,
+            set
+              ? ["origin", "packageId", "secretId", "name", "value"]
+              : ["origin", "packageId", "secretId", "name"],
+          );
+          const setting =
+            params && identifier(params["origin"]) && identifier(params["packageId"])
+              ? managedPlugins?.declaredSecret(
+                  params["origin"],
+                  params["packageId"],
+                  String(params["secretId"]),
+                )
+              : undefined;
+          if (
+            !params ||
+            !setting ||
+            typeof params["name"] !== "string" ||
+            !PLUGIN_SECRET_NAME.test(params["name"]) ||
+            (!setting.keyed && params["name"] !== "") ||
+            (set &&
+              (typeof params["value"] !== "string" || !PLUGIN_SECRET_VALUE.test(params["value"])))
+          )
+            return rpcError(call, -32602, "invalid plugin secret");
+          const key = {
+            origin: params["origin"] as string,
+            packageId: params["packageId"] as string,
+            secretId: setting.id,
+            name: params["name"],
+          };
+          if (set) pluginSecrets.set(key, params["value"] as string);
+          else if (call.method === "client.plugin.secret.clear") pluginSecrets.clear(key);
+          // The values are never read back: only which names have one.
+          return response(call, {
+            names: pluginSecrets.names(key.origin, key.packageId, key.secretId),
+          });
         }
         case "client.network.destinations.remove": {
           const params = objectParams(call.params, ["id"]);

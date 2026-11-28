@@ -28,8 +28,7 @@ import { createPluginClient } from "../../../../packages/client/src/plugin-clien
 import { openPluginSurface } from "./plugins.ts";
 import { unavailableMemory } from "./memory.ts";
 import { profilePeers } from "./session-peers.ts";
-import { peerExtensions, type ExtensionsOptions } from "./extensions-peer.ts";
-import { unavailableExtensions } from "./extensions.ts";
+import type { ExtensionsOptions } from "./extensions-peer.ts";
 import { peerSkills } from "./skill-settings.ts";
 import {
   activeSessionOf,
@@ -40,6 +39,8 @@ import {
 import { promptControl } from "./prompts.ts";
 import { createResync } from "./resync.ts";
 import { createPluginConsent } from "./plugin-consent.ts";
+import { openFileFeed } from "./open-file.ts";
+import { wireExtensions } from "./extensions-wire.ts";
 import { createSubagentSource } from "./subagents.ts";
 import { peerQueue } from "./queue-peer.ts";
 import { peerQuit } from "./quit.ts";
@@ -188,6 +189,7 @@ export async function connectRuntime(
     }
     session.setConnection("connected");
     const contextListeners = new Set<() => void>();
+    const openFiles = openFileFeed(() => session.snapshot?.projection.identity.sessionId);
     apply(opened, openCommand);
     void loadPauses(subscription, () => request("client.subscription.state", {}));
     void followQueue(request, session.snapshot?.queue, queue);
@@ -214,6 +216,8 @@ export async function connectRuntime(
         if (pauses !== undefined) subscription.pauses.set(pauses);
       } else if (envelope.method.startsWith("runtime.context.")) {
         for (const listener of contextListeners) listener();
+      } else if (envelope.method === "runtime.plugin.workspace.open") {
+        openFiles.receive(params);
       }
     });
     const stopOnDisconnect = connection.onDisconnect?.(() => session.setConnection("disconnected"));
@@ -289,6 +293,7 @@ export async function connectRuntime(
         contextListeners.add(listener);
         return () => void contextListeners.delete(listener);
       },
+      onPluginOpenFile: (listener) => openFiles.subscribe(listener),
       async compact(compaction): Promise<ControlResult> {
         const profileId = session.snapshot?.profile.id;
         if (profileId === undefined) return { ok: false, reason: "no profile is open" };
@@ -333,6 +338,14 @@ export async function connectRuntime(
       ),
     };
 
+    const wired = wireExtensions({
+      plugins,
+      client: pluginClient,
+      options: extensions,
+      profileId: () => session.snapshot?.profile.id,
+      peer,
+      request,
+    });
     return {
       status: { profile: opened.runtime.profile.label, workspace },
       control,
@@ -347,20 +360,7 @@ export async function connectRuntime(
         () => session.snapshot?.profile.id,
         plugins?.views,
       ),
-      extensions:
-        plugins === undefined || extensions === undefined
-          ? unavailableExtensions()
-          : peerExtensions({
-              plugins: pluginClient,
-              contributions: plugins.contributions,
-              refresh: async () => {
-                const id = session.snapshot?.profile.id;
-                if (id === undefined) return;
-                await peer.discardDraft(id);
-                await peer.loadDraft(id);
-              },
-              ...extensions,
-            }),
+      ...wired,
       skills: (files) =>
         peerSkills(
           peer,

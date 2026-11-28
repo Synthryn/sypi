@@ -30,6 +30,7 @@ import {
   EffectRefusal,
   PluginEffectLedger,
   PrivateEffectState,
+  consentEffect,
   type EffectAuthority,
   type EffectBackend,
   type EffectCapability,
@@ -37,6 +38,14 @@ import {
   type EffectBackendContext,
 } from "./effects.ts";
 import { createDesktopBackend } from "./backends/desktop.ts";
+import { createOpenBackend, createWriteBackend } from "./backends/workspace-files.ts";
+import {
+  createJobBackend,
+  createSecretBackend,
+  type PluginHostServices,
+  type PluginJobRegistry,
+  type SecretLookup,
+} from "./host-services.ts";
 import type { NetworkCredentialResolver } from "./backends/network.ts";
 import type { PrivateNetworkDestinations } from "./backends/destinations.ts";
 import type { PublicParams } from "../../../protocol/src/public-session-contract.ts";
@@ -73,6 +82,8 @@ export function pluginConsentPreparation(
     context: Parameters<NonNullable<EffectAuthority["prepare"]>>[1],
   ) => Promise<boolean>,
   networkDestination?: (id: string, revision: string) => string,
+  /** The text the approval dock shows for an effect, when it is more than the effect itself. */
+  describe?: (effect: PluginHostEffectSpec | ToolConsentEffect) => string | undefined,
 ): (
   effect: PluginHostEffectSpec | ToolConsentEffect,
   context: EffectBackendContext,
@@ -104,7 +115,9 @@ export function pluginConsentPreparation(
             ? effect.key
             : effect.kind === "presentation.publish"
               ? effect.registrationId
-              : effect.kind,
+              : effect.kind === "workspace.write"
+                ? effect.path
+                : effect.kind,
       destinationId: effect.kind === "network.request" ? effect.destinationId : "none",
       revision:
         effect.kind === "tool.invoke"
@@ -118,7 +131,7 @@ export function pluginConsentPreparation(
     let claim =
       occurrence.permissionMode === "declared" &&
       effect.kind !== "tool.invoke" &&
-      effect.kind !== "network.request"
+      !consentEffect(effect)
         ? grants.snapshotClaim(profileId, snapshot)
         : effect.kind === "tool.invoke" && effect.everyCall
           ? undefined
@@ -162,7 +175,7 @@ export function pluginConsentPreparation(
           occurrenceId: context.occurrenceId,
           actionId: context.actionId,
           actionRevision: context.actionRevision,
-          operation: JSON.stringify(effect),
+          operation: describe?.(effect) ?? JSON.stringify(effect),
           selector,
         },
       };
@@ -1267,7 +1280,25 @@ export async function createPluginEffectLedger(input: {
   readonly children?: PluginChildBackend;
   readonly generations?: PluginGenerationRegistry;
   readonly installedTools?: (profileId: string) => readonly string[];
+  /** What the application offers packages beyond their own state: jobs, the editor, secrets. */
+  readonly host?: {
+    readonly services: PluginHostServices;
+    readonly jobs: PluginJobRegistry | undefined;
+    readonly secrets: SecretLookup;
+  };
 }): Promise<PluginEffectLedger> {
+  const scrubbed = (backend: EffectBackend): EffectBackend => {
+    const scrubber = input.host?.secrets.scrubber;
+    return scrubber
+      ? {
+          capMs: backend.capMs,
+          prepare: (effect, context) => {
+            const { package: pkg } = context.occurrence.instance;
+            return backend.prepare(scrubber.scrub(pkg.origin, pkg.id, effect), context);
+          },
+        }
+      : backend;
+  };
   // Node's HTTP module initializes its web stack; no network backend is needed in core startup.
   const { NetworkRequestBackend } = await import("./backends/network.ts");
   const state = new PrivateEffectState(
@@ -1281,14 +1312,20 @@ export async function createPluginEffectLedger(input: {
     {
       "state.read": state,
       "state.compare-exchange": state,
-      "desktop.submit": createDesktopBackend(),
+      "desktop.submit": scrubbed(createDesktopBackend()),
+      "workspace.open": createOpenBackend(input.workspaceDirectory, input.host?.services ?? {}),
+      "workspace.write": createWriteBackend(input.workspaceDirectory),
+      ...(input.host?.jobs ? { "job.register": createJobBackend(input.host.jobs) } : {}),
+      ...(input.host?.services.secrets
+        ? { "secret.read": createSecretBackend(input.host.services.secrets, input.host.secrets) }
+        : {}),
       "network.request": new NetworkRequestBackend(
         input.destinations,
         input.credentials,
         undefined,
         input.workspaceDirectory,
       ),
-      "presentation.publish": input.presentation,
+      "presentation.publish": scrubbed(input.presentation),
       ...(input.turns
         ? {
             "model.request": input.turns,

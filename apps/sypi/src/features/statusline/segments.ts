@@ -2,6 +2,7 @@ import type { SypiConfig } from "../../config/schema.ts";
 import type { AppState } from "../../state/app-state.ts";
 import type { ClientState } from "../../state/client-store.ts";
 import type { Theme } from "../../theme/tokens.ts";
+import type { SegmentTone } from "./layout.ts";
 
 /** What a segment may show. Plain data: segments are pure functions of it. */
 export interface SegmentData {
@@ -16,8 +17,14 @@ export interface SegmentData {
   readonly config: SypiConfig;
 }
 
+/** A segment's text with the tone its publisher gave it. */
+export interface TonedText {
+  readonly text: string;
+  readonly tone: SegmentTone;
+}
+
 /** Text a segment draws, or `null` to hide it. Contributors to `statusline.segment.<id>` use this shape. */
-export type SegmentRender = (data: SegmentData) => string | null;
+export type SegmentRender = (data: SegmentData) => string | TonedText | null;
 
 /** The active session's latest run status. */
 export function latestRun(state: ClientState): SegmentData["run"] {

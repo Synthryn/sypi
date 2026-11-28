@@ -664,6 +664,17 @@ it("generic effects and event closure reject nested shape and identity substitut
     { kind: "state.read", key: "key" },
     { kind: "state.compare-exchange", key: "key", expectedRevision: null, value: false },
     { kind: "desktop.submit", title: "Title", body: "Body" },
+    { kind: "job.register", jobId: "t1", title: "npm test", stoppable: true },
+    { kind: "workspace.open", path: "src/a.ts", line: 12 },
+    {
+      kind: "workspace.write",
+      path: "AGENTS.md",
+      expectedDigest: "a".repeat(64),
+      oldText: "old",
+      newText: "new",
+    },
+    { kind: "workspace.write", path: "AGENTS.md", expectedDigest: null, newText: "# Notes\n" },
+    { kind: "secret.read", secretId: "password", name: "warehouse" },
     {
       kind: "network.request",
       destinationId: "destination",
@@ -912,4 +923,49 @@ it("portable contribution negotiation accepts declared interactions and rejects 
       responseMethod: "host.contributions.negotiate",
     }),
   ).toEqual(response);
+});
+
+it("job reports and stops are notifications that refuse unknown fields, bad statuses and the wrong direction", () => {
+  const update = {
+    jsonrpc: "2.0",
+    method: "plugin.job.update",
+    params: { instanceId: "instance", jobId: "t1", status: "exited", exitCode: 0, append: "ok\n" },
+  } as const;
+  expect(decodePluginHostFrame(frame(update), inbound)).toEqual(update);
+  for (const params of [
+    { ...update.params, status: "done" },
+    { ...update.params, exitCode: 1.5 },
+    { ...update.params, extra: true },
+    { instanceId: "instance" },
+  ])
+    expect(() => decodePluginHostFrame(frame({ ...update, params }), inbound)).toThrow(
+      "invalid plugin host frame",
+    );
+  const stop = {
+    jsonrpc: "2.0",
+    method: "plugin.job.stop",
+    params: { instanceId: "instance", jobId: "t1" },
+  } as const;
+  const outbound = { ...inbound, direction: "host-to-plugin" } as const;
+  expect(decodePluginHostFrame(frame(stop), outbound)).toEqual(stop);
+  expect(() => decodePluginHostFrame(frame(stop), inbound)).toThrow("invalid plugin host frame");
+  expect(() => decodePluginHostFrame(frame(update), outbound)).toThrow("invalid plugin host frame");
+});
+
+it("workspace.write refuses a malformed digest and an empty oldText", () => {
+  const request = (effect: object) => ({
+    jsonrpc: "2.0",
+    id: "p:effect",
+    method: "host.effect.admit",
+    params: { ...occurrence, remainingMs: 10, effect },
+  });
+  for (const effect of [
+    { kind: "workspace.write", path: "a", expectedDigest: "ABC", newText: "" },
+    { kind: "workspace.write", path: "a", expectedDigest: null, oldText: "", newText: "" },
+    { kind: "workspace.write", path: "a", newText: "" },
+    { kind: "job.register", jobId: "t1", title: "", stoppable: false },
+  ])
+    expect(() => decodePluginHostFrame(frame(request(effect)), routeContext)).toThrow(
+      "invalid plugin host frame",
+    );
 });

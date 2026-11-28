@@ -104,6 +104,18 @@ export const PLUGIN_GUIDED_SETUPS = [
 ] as const;
 export type PluginGuidedSetup = (typeof PLUGIN_GUIDED_SETUPS)[number];
 
+/**
+ * A secret the package asks the person to enter (a database password, an API token). The host keeps
+ * it in its credential store, never shows it back, and hands it to the package only when it asks at
+ * call time (`secret.read`, which needs the `secret.read` capability); the package's results and
+ * logs have the value masked. A `keyed` secret has one value per name (a connection, an environment).
+ */
+export interface PluginSecretSetting {
+  readonly id: string;
+  readonly label: string;
+  readonly keyed: boolean;
+}
+
 export interface PluginManifest {
   readonly manifestVersion: 1;
   readonly identity: PluginManifestIdentity;
@@ -135,6 +147,8 @@ export interface PluginManifest {
   readonly hostValues?: readonly PluginHostValue[];
   /** The guided setup recipe the package supports, when it does. */
   readonly guidedSetup?: PluginGuidedSetup;
+  /** Secrets the package asks the person to enter in Settings; absent means none. */
+  readonly secretSettings?: readonly PluginSecretSetting[];
   /** How the package is named where people read it (a panel header, a tool card); absent means its id. */
   readonly displayName?: string;
   /** Human titles for tools by contribution id, e.g. `ssh.exec` -> "Run on host". */

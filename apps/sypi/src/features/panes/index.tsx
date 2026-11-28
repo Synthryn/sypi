@@ -41,8 +41,10 @@ export const panesFeature: Feature = {
         title: "Open Neovim",
         run(argument) {
           const given = argument?.trim() ?? "";
-          const path = given === "" ? currentFile(client) : given;
-          return host.open("nvim", path);
+          if (given === "") return host.open("nvim", currentFile(client));
+          // `path:line` opens the file with the cursor on that line.
+          const at = /^(.+):(\d+)$/u.exec(given);
+          return at === null ? host.open("nvim", given) : host.open("nvim", at[1], Number(at[2]));
         },
       }),
       actions.provide({

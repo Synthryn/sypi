@@ -1,9 +1,13 @@
 import { graphemes } from "../../text/graphemes.ts";
 const width = (text: string): number => graphemes(text).length;
 
+/** How a package marks a segment; `neutral` leaves the bar's own colour. */
+export type SegmentTone = "neutral" | "info" | "success" | "warning" | "danger";
+
 export interface Placed {
   readonly id: string;
   readonly text: string;
+  readonly tone?: SegmentTone;
 }
 
 /**

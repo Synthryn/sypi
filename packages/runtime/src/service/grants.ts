@@ -474,11 +474,13 @@ export function createGrantService(options: {
                     : selector.family === "plugin"
                       ? selector.capability === "network.request"
                         ? `Network request to exact destination ${target.networkDestination ?? selector.destinationId} (${selector.revision}); data leaves the machine.`
-                        : selector.capability === "desktop.submit"
-                          ? `Submit a desktop notification to target ${selector.targetId}.`
-                          : selector.capability === "presentation.publish"
-                            ? `Publish presentation ${selector.targetId}.`
-                            : `${selector.capability === "state.read" ? "Read" : "Write"} plugin state in namespace ${selector.namespace} (key ${selector.targetId}).`
+                        : selector.capability === "workspace.write"
+                          ? `Write the workspace file ${selector.targetId}; the package decides its new content.`
+                          : selector.capability === "desktop.submit"
+                            ? `Submit a desktop notification to target ${selector.targetId}.`
+                            : selector.capability === "presentation.publish"
+                              ? `Publish presentation ${selector.targetId}.`
+                              : `${selector.capability === "state.read" ? "Read" : "Write"} plugin state in namespace ${selector.namespace} (key ${selector.targetId}).`
                       : "Files may disclose workspace data or modify files; existing resource and revision guards still apply.",
           };
           displayed.offers.push(offer);

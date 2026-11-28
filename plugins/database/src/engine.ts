@@ -51,6 +51,8 @@ export interface Context {
   readonly config: Configuration;
   readonly connection: Connection;
   readonly workspace: string;
+  /** The password the host handed over for this call, when the connection uses a stored secret. */
+  readonly secret?: string;
 }
 
 /** The table a name asks for, matched exactly first and then ignoring case. */

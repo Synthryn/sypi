@@ -32,12 +32,31 @@ let reply: () => unknown = () => ({ text: MODEL_FILE });
 let tasks: string[] = [];
 let published: { view: { root: { children: Node[] }; requiredInteractions: string[] } }[] = [];
 let consumer: InitConsumer;
+let writes: { kind: string; path?: string; expectedDigest?: string | null }[] = [];
+
+/** Stands in for the host: records the effect and, for a write, does what the host does once approved. */
+function hostWrite(effect: { path?: string; oldText?: string; newText?: string }) {
+  const { path = "", oldText, newText = "" } = effect;
+  const text =
+    oldText === undefined ? newText : readFileSync(path, "utf8").replace(oldText, newText);
+  writeFileSync(path, text);
+}
 
 const request = (async (method: string, params: Record<string, unknown>) => {
   if (method === "host.configuration.read")
     return { configRevision: "rev", configuration: settings };
   if (method === "host.effect.admit") {
-    const effect = params["effect"] as { kind: string; delivery?: never; task?: string };
+    const effect = params["effect"] as {
+      kind: string;
+      delivery?: never;
+      task?: string;
+      path?: string;
+      newText?: string;
+    };
+    if (effect.kind === "workspace.write") {
+      writes.push(effect);
+      hostWrite(effect);
+    }
     if (effect.kind === "presentation.publish") published.push(effect.delivery);
     if (effect.kind === "child.delegate") tasks.push(effect.task ?? "");
     return { actionId: effect.kind, actionRevision: "r", remainingMs: 1000 };
@@ -55,6 +74,7 @@ beforeEach(() => {
   reply = () => ({ text: MODEL_FILE });
   tasks = [];
   published = [];
+  writes = [];
   consumer = new InitConsumer(
     instance,
     request,
@@ -98,6 +118,10 @@ describe("/init", () => {
     expect(readFileSync(target(), "utf8")).toBe(MODEL_FILE);
     expect(node("status")?.text).toMatch(/^Saved AGENTS\.md/u);
     expect(buttons()).toEqual([]);
+    // The write goes through the host: a new file is a write that expects no file.
+    expect(writes).toEqual([
+      { kind: "workspace.write", path: target(), expectedDigest: null, newText: MODEL_FILE },
+    ]);
   });
 
   it("cancel writes nothing", async () => {

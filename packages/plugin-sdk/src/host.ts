@@ -25,6 +25,11 @@ export type {
   PluginHostMutation,
   PluginHostEffectSpec,
   PluginHostEffectValue,
+  PluginHostJobRegister,
+  PluginHostJobStatus,
+  PluginHostWorkspaceOpen,
+  PluginHostWorkspaceWrite,
+  PluginHostSecretRead,
   PluginHostOccurrenceReference,
   PluginHostObserveParams,
 } from "../../protocol/src/plugin-host-contract.ts";

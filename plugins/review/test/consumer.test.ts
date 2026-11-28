@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PluginHostInstance, PluginHostScope } from "sypi/sdk/host";
@@ -51,6 +51,15 @@ let tasks: string[] = [];
 let roles: string[] = [];
 let published: { view: { root: { children: Node[] } } }[] = [];
 let consumer: ReviewConsumer;
+let effects: { kind: string; path?: string; line?: number }[] = [];
+
+/** Stands in for the host: records the effect and, for a write, does what the host does once approved. */
+function hostWrite(effect: { path?: string; oldText?: string; newText?: string }) {
+  const { path = "", oldText, newText = "" } = effect;
+  const text =
+    oldText === undefined ? newText : readFileSync(path, "utf8").replace(oldText, newText);
+  writeFileSync(path, text);
+}
 
 const request = (async (method: string, params: Record<string, unknown>) => {
   if (method === "host.configuration.read")
@@ -61,7 +70,12 @@ const request = (async (method: string, params: Record<string, unknown>) => {
       delivery?: never;
       task?: string;
       roleId?: string;
+      path?: string;
+      oldText?: string;
+      newText?: string;
     };
+    effects.push(effect);
+    if (effect.kind === "workspace.write") hostWrite(effect);
     if (effect.kind === "presentation.publish") published.push(effect.delivery);
     if (effect.kind === "child.delegate") {
       tasks.push(effect.task ?? "");
@@ -85,6 +99,7 @@ beforeEach(() => {
   tasks = [];
   roles = [];
   published = [];
+  effects = [];
   consumer = new ReviewConsumer(
     instance,
     request,
@@ -236,5 +251,35 @@ describe("settings", () => {
     await review();
     await press("open:f1");
     expect(node("code:f1")?.text?.split("\n")).toHaveLength(3);
+  });
+});
+
+describe("host effects", () => {
+  it("Open also asks the host to show the file at the finding's line, unless openInEditor is off", async () => {
+    await review();
+    await press("open:f1");
+    expect(effects.filter((e) => e.kind === "workspace.open")).toEqual([
+      { kind: "workspace.open", path: "src/a.ts", line: 3 },
+    ]);
+    settings = { openInEditor: false };
+    consumer = new ReviewConsumer(
+      instance,
+      request,
+      { registrationId: "r", revision: "v0" },
+      repo.root,
+    );
+    effects = [];
+    await review();
+    await press("open:f1");
+    expect(effects.filter((e) => e.kind === "workspace.open")).toEqual([]);
+  });
+
+  it("Apply asks the host to write the change, as the old and new text with the file's digest", async () => {
+    await review();
+    await press("apply:f1");
+    const write = effects.find((e) => e.kind === "workspace.write") as Record<string, unknown>;
+    expect(write).toMatchObject({ oldText: "x / 0", newText: "x" });
+    expect(write["expectedDigest"]).toMatch(/^[0-9a-f]{64}$/u);
+    expect(String(write["path"])).toBe(join(repo.root, "src/a.ts"));
   });
 });

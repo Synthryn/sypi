@@ -6,7 +6,7 @@ import type {
   PluginHostScope,
 } from "sypi/sdk/host";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
-import { applySuggestion, digest, excerpt, readPlain } from "./apply.ts";
+import { digest, excerpt, readPlain, suggestionWrite } from "./apply.ts";
 import { batches, collect, type ChangedFile } from "./collect.ts";
 import { configuration, type Configuration } from "./config.ts";
 import { root } from "./declarations.ts";
@@ -245,13 +245,23 @@ export class ReviewConsumer {
               )
             : undefined;
         context.status = `${finding.file}:${finding.line}`;
+        // Also show it in the client's editor pane; a client without one just keeps the excerpt.
+        if (context.config.openInEditor)
+          await this.effect(params.occurrenceId, {
+            kind: "workspace.open",
+            path: finding.file,
+            line: finding.line,
+          }).catch(() => undefined);
       } else if (verb === "dismiss") {
         entry.state = "dismissed";
         context.status = `Dismissed: ${finding.title}`;
       } else if (verb === "apply" && entry.state === "open") {
         const reviewed = context.revisions.get(finding.file);
         if (reviewed === undefined) throw new Error(`${finding.file} was not available to review`);
-        context.revisions.set(finding.file, applySuggestion(this.workspace, finding, reviewed));
+        const { effect, next } = suggestionWrite(this.workspace, finding, reviewed);
+        // The host asks the person first; a refusal throws and nothing is written.
+        await this.effect(params.occurrenceId, effect, 120_000);
+        context.revisions.set(finding.file, digest(next));
         entry.state = "applied";
         for (const other of context.entries)
           if (other.finding.file === finding.file) other.context = undefined;

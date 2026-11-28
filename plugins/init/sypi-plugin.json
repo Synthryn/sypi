@@ -51,7 +51,7 @@
     "schema": 1,
     "concurrentGenerationWrites": true
   },
-  "requestedCapabilities": ["child.delegate", "presentation.publish"],
+  "requestedCapabilities": ["child.delegate", "presentation.publish", "workspace.write"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],

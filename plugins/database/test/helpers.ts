@@ -73,13 +73,20 @@ const instance = {
 } as unknown as PluginHostInstance;
 
 /** A consumer over a fake host: settings come from `config`, published panels are collected. */
-export function app(workspace: string, config: unknown) {
+export function app(
+  workspace: string,
+  config: unknown,
+  /** The passwords the person entered in Settings, by connection id. */
+  secrets: Record<string, string> = {},
+) {
+  let asked: { kind: string; name?: string } = { kind: "" };
   const panels: { children: Node[]; fallback: string; required: string[] }[] = [];
   let revision = 0;
   const request = (async (method: string, params: Record<string, unknown>) => {
     if (method === "host.configuration.read")
       return { configRevision: `rev-${revision}`, configuration: config };
     if (method === "host.effect.admit") {
+      asked = params["effect"] as typeof asked;
       const delivery = (params["effect"] as { delivery?: { view: never } }).delivery;
       if (delivery) {
         const view = delivery.view as {
@@ -101,6 +108,8 @@ export function app(workspace: string, config: unknown) {
       }
       return { actionId: "a", actionRevision: "r", remainingMs: 1000 };
     }
+    if (method === "host.effect.execute" && asked.kind === "secret.read")
+      return { status: "completed", value: { secret: secrets[asked.name ?? ""] ?? null } };
     if (method === "host.effect.execute") return { status: "completed", value: { revision: "v2" } };
     throw new Error(`Unexpected host call ${method}`);
   }) as Request;

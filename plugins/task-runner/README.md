@@ -43,8 +43,10 @@ task, too many running) comes back as a result with `refused: true` and the reas
 
 ## Limits worth knowing
 
-- Tasks run inside the plugin process and end when SyPi stops; there is no host job entry for them, so they
-  appear in `/tasks` and in tool results, not in the Jobs tray.
+- Tasks run inside the plugin process and end when SyPi stops. Each one is also registered with the host
+  (`job.register`), so it shows in the Jobs tray and the `/jobs` viewer with its output as it arrives, and
+  the tray's stop reaches the task. A host that refuses the registration leaves the task as before: it
+  still appears in `/tasks` and in tool results.
 - The panel is redrawn when you press a button, open `/tasks`, or the agent calls a tool while it is open;
   press Refresh to see a running task's newest output.
 - Output keeps the last `outputBytes` of stdout and of stderr separately, with terminal escapes removed.
@@ -67,6 +69,7 @@ Profile editor, Plugins, Review package settings; every field is optional.
 | `tailLines`        | `12`    | Lines of the last output in the panel (1-60).                                           |
 | `tasksShown`       | `10`    | Tasks per group in the panel (1-40).                                                    |
 | `announceFinished` | `true`  | Tell the model about tasks that finished in the background.                             |
+| `hostJobs`         | `true`  | List running tasks in the host's Jobs tray and `/jobs` viewer, with their output.       |
 
 ## Build and test
 

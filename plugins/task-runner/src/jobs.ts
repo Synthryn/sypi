@@ -77,6 +77,9 @@ export class Jobs {
   /** Jobs a person or the model asked to stop, so a signal exit reads as stopped rather than exited. */
   private readonly stopRequested = new Set<string>();
   private serial = 0;
+  /** Told of output as it arrives and of each task's end; the plugin shows them in the host's Jobs tray. */
+  onOutput: ((job: Job, text: string) => void) | undefined;
+  onEnd: ((job: Job) => void) | undefined;
 
   constructor(
     private readonly workspace: string,
@@ -138,6 +141,8 @@ export class Jobs {
     };
     child.stdout?.on("data", keep("stdout"));
     child.stderr?.on("data", keep("stderr"));
+    for (const stream of [child.stdout, child.stderr])
+      stream?.on("data", (chunk: Buffer) => this.onOutput?.(job, textOf(chunk)));
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -147,6 +152,7 @@ export class Jobs {
       job.stderr = Buffer.from(
         error.code === "ENOENT" ? `${program}: command not found` : error.message,
       );
+      this.onOutput?.(job, `${textOf(job.stderr)}\n`);
       this.end(job, timer, "failed", null, null);
     });
     child.once("close", (code, signal) => {
@@ -167,6 +173,7 @@ export class Jobs {
     clearTimeout(timer);
     Object.assign(job, { status, exitCode, signal, endedAt: this.clock() });
     this.children.delete(job.id);
+    this.onEnd?.(job);
     for (const wake of this.waiters.get(job.id) ?? []) wake();
     this.waiters.delete(job.id);
   }

@@ -172,6 +172,8 @@ process.stdin.on("data", (bytes: Buffer) => {
           result: { instanceId: frame.params.instanceId, status: "accepted" },
         });
         stop();
+      } else if (frame.method === "plugin.job.stop") {
+        consumer?.stopFromHost(frame.params.jobId);
       } else if (frame.method === "plugin.cancel") {
         const id = frame.params.invocationId;
         running.get(id)?.abort();
@@ -233,6 +235,10 @@ initialized = (async () => {
   const view = described.results[declarations.length - 1];
   if (!view) throw new Error("Missing tasks view registration");
   consumer = new Consumer(handshake.instance, tracker.request, view, workspace);
+  const owner = handshake.instance.instanceId;
+  consumer.attachHost((report) =>
+    send({ jsonrpc: "2.0", method: "plugin.job.update", params: { instanceId: owner, ...report } }),
+  );
 })();
 void initialized.catch((error) => {
   diagnostic(error);

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Feature } from "../feature.ts";
 import { pluginViewsFeature } from "../plugin-views/index.tsx";
 import { delivery, fakeViews, startConversation, viewRecord } from "../plugin-views/testing.ts";
+import { statusLines } from "../plugin-views/status.ts";
 import { statusline } from "../statusline/index.tsx";
 import { configWith, mountFeature } from "../testing.tsx";
 import { pluginStatusFeature } from "./index.ts";
@@ -102,5 +103,31 @@ describe("status line segments from packages", () => {
     );
     await m.settle();
     expect(m.view.frame()).toContain("WEB-1 · In Progress");
+  });
+
+  it("takes the text and the most severe tone of a badges root, and draws it with tones on or off", async () => {
+    const { m, fake } = await mount();
+    const badges = delivery({
+      deliveryId: "status-b",
+      packageId: "tracker",
+      viewId: "linked",
+      root: {
+        kind: "badges",
+        nodeId: "linked",
+        items: [
+          { label: "Budget 80%", tone: "warning" },
+          { label: "of $10", tone: "info" },
+        ],
+      },
+    });
+    fake.set({ deliveries: [badges] });
+    await m.settle();
+    expect(statusLines(fake.views)).toEqual([
+      { id: "tracker.linked", text: "Budget 80% of $10", tone: "warning" },
+    ]);
+    expect(m.view.frame()).toContain("Budget 80% of $10");
+    m.config.set(configWith({ statusline: { left: "", right: "", tones: false, chips: false } }));
+    await m.settle();
+    expect(m.view.frame()).toContain("Budget 80% of $10");
   });
 });

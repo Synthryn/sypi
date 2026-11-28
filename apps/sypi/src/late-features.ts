@@ -6,6 +6,8 @@ import { forgeSetupFeature } from "./features/forge-setup/index.tsx";
 import { httpSetupFeature } from "./features/http-setup/index.tsx";
 import { trackerSetupFeature } from "./features/tracker-setup/index.tsx";
 import { pluginCredentialsFeature } from "./features/plugin-credentials/index.tsx";
+import { pluginEditorFeature } from "./features/plugin-editor/index.ts";
+import { pluginSecretsFeature } from "./features/plugin-secrets/index.tsx";
 import { extensionsFeature } from "./features/extensions/index.tsx";
 import type { Feature } from "./features/feature.ts";
 import { goalFeature } from "./features/goal/index.tsx";
@@ -62,6 +64,10 @@ export function lateFeatures(deps: {
     grantsFeature({ source: session.admin.grants }),
     destinationsFeature({ source: session.admin.destinations }),
     pluginCredentialsFeature({ source: session.admin.destinations }),
+    pluginEditorFeature({ control }),
+    ...(session.pluginSecrets === undefined
+      ? []
+      : [pluginSecretsFeature({ source: session.pluginSecrets })]),
     forgeSetupFeature({
       destinations: session.admin.destinations,
       editor: session.admin.editor,

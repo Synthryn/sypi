@@ -125,7 +125,13 @@ function network(effect: Record<string, unknown>, cap: number): Promise<unknown>
 }
 
 /** A consumer and panel over a fake host: settings come from `config`, network effects really go out. */
-export function app(root: string, config: unknown = null, cap = 16384) {
+export function app(
+  root: string,
+  config: unknown = null,
+  cap = 16384,
+  /** The secrets the person entered in Settings, by `environment.NAME`. */
+  secrets: Record<string, string> = {},
+) {
   const panels: { children: Node[]; fallback: string }[] = [];
   const admitted: Record<string, unknown>[] = [];
   let revision = 0;
@@ -150,6 +156,11 @@ export function app(root: string, config: unknown = null, cap = 16384) {
     }
     if (method === "host.effect.execute") {
       const effect = admitted.at(-1)?.["effect"] as Record<string, unknown>;
+      if (effect["kind"] === "secret.read")
+        return {
+          status: "completed",
+          value: { secret: secrets[effect["name"] as string] ?? null },
+        };
       return effect["kind"] === "network.request"
         ? network(effect, cap)
         : { status: "completed", value: { revision: "v2" } };

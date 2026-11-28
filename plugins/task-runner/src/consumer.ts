@@ -11,6 +11,7 @@ import type {
 import { configuration, type Configuration } from "./config.ts";
 import { IDLE, root, VIEW } from "./declarations.ts";
 import { argvOf, discover, resolve, type Task } from "./discover.ts";
+import { HostJobs, type Notify } from "./host-jobs.ts";
 import { Jobs, Refusal, type Job } from "./jobs.ts";
 import { interactionsOf, panelChildren } from "./panel.ts";
 import { argumentsOf, jobResult, lastRun, listResult, parse, refused } from "./tools.ts";
@@ -36,6 +37,7 @@ export class Consumer {
   private readonly opened = new Map<string, string>();
   /** The note computed for each request id: one request asks its hooks more than once. */
   private readonly notes = new Map<string, string>();
+  private hostJobs: HostJobs | undefined;
 
   constructor(
     readonly instance: PluginHostInstance,
@@ -45,6 +47,31 @@ export class Consumer {
     readonly jobs = new Jobs(workspace),
     private readonly clock: () => number = Date.now,
   ) {}
+
+  /** Lets tasks show in the host's Jobs tray: `notify` sends the host a report on a task. */
+  attachHost(notify: Notify): void {
+    const host = new HostJobs(notify);
+    this.hostJobs = host;
+    this.jobs.onOutput = (job, text) => host.output(job.id, text);
+    this.jobs.onEnd = (job) => host.end(job);
+  }
+
+  /** The person stopped a task in the host's Jobs tray. */
+  stopFromHost(id: string): void {
+    this.jobs.stop(id);
+  }
+
+  /** Puts a started task in the host's Jobs tray; a host that refuses it leaves the task as it was. */
+  private async show(occurrenceId: string, job: Job, config: Configuration) {
+    const host = this.hostJobs;
+    if (!host || !config.hostJobs) return;
+    try {
+      await this.effect(occurrenceId, host.effect(job));
+      host.confirm(job.id);
+    } catch {
+      host.drop(job.id);
+    }
+  }
 
   /** The package settings admitted for the occurrence, read once per configuration revision. */
   async settings(occurrenceId: string, scope: { readonly configRevision: string }) {
@@ -204,6 +231,7 @@ export class Consumer {
       const args = argumentsOf(input, ["name", "args", "background"]);
       const task = this.find(config, parse.name(args));
       const job = this.jobs.start(task, argvOf(task, parse.args(args)), config, scope.sessionId);
+      await this.show(occurrenceId, job, config);
       if (!parse.background(args)) {
         await this.jobs.wait(job.id, Math.min(config.waitSeconds * 1000, budget), signal);
         // A cancelled call stops what it started; a task left running after the wait is the model's to follow.
@@ -309,6 +337,7 @@ export class Consumer {
       else if (verb === "run") {
         const task = this.find(config, rest);
         const job = this.jobs.start(task, argvOf(task, []), config, scope.sessionId);
+        await this.show(occurrenceId, job, config);
         notice = `Started ${task.name} (${job.id}).`;
       } else if (verb === "stop") {
         const job = this.jobs.get(rest);

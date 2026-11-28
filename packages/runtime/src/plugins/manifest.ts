@@ -20,6 +20,7 @@ import {
   type PluginManifestChildRole,
   type PluginManifestContributionDeclaration,
   type PluginManifestIdentity,
+  type PluginSecretSetting,
 } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import {
   projectStaticPluginImpact,
@@ -442,6 +443,7 @@ function parseManifest(value: ControlValue): PluginManifest {
       "childRoles",
       "hostValues",
       "guidedSetup",
+      "secretSettings",
       "displayName",
       "toolTitles",
     ].filter((key) => fields && Object.hasOwn(fields, key)),
@@ -521,6 +523,13 @@ function parseManifest(value: ControlValue): PluginManifest {
     new Set(hostValues).size !== hostValues.length ||
     !hostValues.every(isHostValue)
   )
+    reject("invalid-metadata");
+
+  const secretSettings =
+    fields["secretSettings"] === undefined
+      ? undefined
+      : parseSecretSettings(fields["secretSettings"]);
+  if (fields["secretSettings"] !== undefined && secretSettings === undefined)
     reject("invalid-metadata");
 
   const displayName =
@@ -662,6 +671,7 @@ function parseManifest(value: ControlValue): PluginManifest {
     requestedCapabilities,
     ...(Object.hasOwn(fields, "hostValues") ? { hostValues: hostValues.filter(isHostValue) } : {}),
     ...(guidedSetup === undefined ? {} : { guidedSetup: guidedSetup as PluginGuidedSetup }),
+    ...(secretSettings === undefined ? {} : { secretSettings }),
     ...(displayName === undefined ? {} : { displayName }),
     ...(Object.hasOwn(fields, "toolTitles") ? { toolTitles } : {}),
     ...(permissionMode === "inherit-profile" ? { permissionMode } : {}),
@@ -673,6 +683,27 @@ function parseManifest(value: ControlValue): PluginManifest {
       tokens,
     },
   };
+}
+
+/** Up to 16 secret settings with unique ids (`[a-z][a-z0-9-]{0,63}`), a label and whether they are keyed. */
+function parseSecretSettings(value: unknown): readonly PluginSecretSetting[] | undefined {
+  if (!Array.isArray(value) || value.length > 16) return undefined;
+  const parsed: PluginSecretSetting[] = [];
+  for (const item of value) {
+    const fields = object(item);
+    if (!fields || !exactKeys(fields, ["id", "label", "keyed"])) return undefined;
+    const { id, label, keyed } = fields;
+    if (
+      typeof id !== "string" ||
+      !/^[a-z][a-z0-9-]{0,63}$/u.test(id) ||
+      text(label, 64) === undefined ||
+      typeof keyed !== "boolean" ||
+      parsed.some((known) => known.id === id)
+    )
+      return undefined;
+    parsed.push({ id, label: label as string, keyed });
+  }
+  return parsed;
 }
 
 /** Human titles by tool id; absent is none, and a title for a tool the package does not declare is refused. */

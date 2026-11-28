@@ -37,7 +37,7 @@ export function postgres(context: Context): Engine {
     ...statements.flatMap((statement) => ["-c", statement]),
   ];
   const env = (readOnly: boolean): NodeJS.ProcessEnv => {
-    const secret = password(connection);
+    const secret = password(connection, context.secret);
     return {
       ...baseEnv(),
       PGCONNECT_TIMEOUT: "10",

@@ -29,6 +29,7 @@ The runtime reports each finished call's token counts (input including cached in
 | `prices`                                                         | `[{ model, input, output, cachedInput? }]` in USD per million tokens; `model` may end in `*` | none           |
 | `utc`                                                            | Days and months follow UTC instead of local time                                             | false          |
 | `statusSegment`                                                  | Show the tightest limit in the status line                                                   | true           |
+| `statusTone`                                                     | Colour that segment by its level: warning past a threshold, danger at the limit              | true           |
 | `segmentFormat` `segmentFormatNoLimit`                           | Status text: `{glyph} {scope} {used} {limit} {percent}`                                      | see below      |
 | `glyphOk` `glyphWarn` `glyphStop`                                | Glyph per level                                                                              | ● ▲ ■          |
 | `barWidth` `barFull` `barEmpty`                                  | Panel bars                                                                                   | 24, █, ░       |
@@ -39,4 +40,4 @@ The runtime reports each finished call's token counts (input including cached in
 
 ## Limits
 
-Warnings and the stop level are shown by glyph and by the notification's severity; the portable status line has no colour of its own. Usage is counted from the runtime's `model.usage` events, so a provider that reports no usage counts nothing. Child runs spend against the session they run in.
+Warnings and the stop level are shown by glyph, by the notification's severity and, with `statusTone`, by the status segment's colour (the package publishes a tone; the host picks the theme colour). Usage is counted from the runtime's `model.usage` events, so a provider that reports no usage counts nothing. Child runs spend against the session they run in.

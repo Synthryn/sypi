@@ -108,8 +108,9 @@ export function run(argv: readonly string[], options: RunOptions): Promise<Ran> 
   return promise;
 }
 
-/** The password in `connection.passwordFile`, which must not be readable by anyone else; empty when none is set. */
-export function password(connection: Connection): string {
+/** The stored secret the host handed over, else the password in `connection.passwordFile` (not readable by anyone else); empty when none is set. */
+export function password(connection: Connection, secret?: string): string {
+  if (secret !== undefined) return secret;
   if (connection.passwordFile === "") return "";
   const file = resolve(connection.passwordFile.replace(/^~(?=\/)/u, homedir()));
   try {

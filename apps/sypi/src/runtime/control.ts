@@ -104,6 +104,8 @@ export interface RuntimeControl {
   newSession?: (name: string) => Promise<SessionSwitch>;
   /** Fork the active session through a message into a new session; absent when the runtime cannot. */
   fork?: ForkControl | undefined;
+  /** Called when a package asks to show a workspace file in the editor pane (an absolute path); returns the unsubscribe. */
+  onPluginOpenFile?: (listener: (request: PluginOpenFile) => void) => () => void;
   /** Called when a plugin command the runtime admitted failed or was refused; returns the unsubscribe. */
   onPluginFailure?: (listener: (failure: PluginFailure) => void) => () => void;
   /** Older saved messages of the active session; absent when the runtime keeps none. */
@@ -118,6 +120,12 @@ export interface RuntimeControl {
   originals?: OriginalsControl | undefined;
   /** The instructions the next admission would compose. */
   instructionPreview?: InstructionPreviewControl | undefined;
+}
+
+/** A package's request to show `path` in the editor pane, with the cursor on `line` when it names one. */
+export interface PluginOpenFile {
+  readonly path: string;
+  readonly line?: number;
 }
 
 /** The session's goal as the goal package reports it. */
