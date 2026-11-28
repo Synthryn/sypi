@@ -341,6 +341,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/7f61ec07e41ae4f604e8e014fce8c87eced93c61/plugins/task-runner",
       "manifestSha256": "sha256:8500d8e8bd9ab9cdbc8039a849f8d2ba9b1cada9c6af6df47e6dbd1854aaf9aa",
       "artifactSha256": "sha256:acd0ad25b019b408703ba5a8dc3f47e2d2888c0501d026a58c2392fda75b33c1"
+    },
+    {
+      "id": "file-explorer",
+      "origin": "local:sypi-file-explorer",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Browse the workspace as a tree with git markers, the agent's edits, a filter, preview and attach/open/copy buttons",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/722981ee6fad341d8326ac5b4d2b5f643534064f/plugins/file-explorer",
+      "manifestSha256": "sha256:fc5fa244a7d7345ad6a604cf4a98f3d0a30b4dba77a05d802d64dbb6384c911d",
+      "artifactSha256": "sha256:f125b5a6c5523a174aa4abf2760be8f98c45aed2427f9d98da84e3535f3b6c7f"
     }
   ]
 }
