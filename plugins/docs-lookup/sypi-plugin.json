@@ -1,0 +1,454 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Library docs",
+  "toolTitles": {
+    "docs.resolve": "Resolve package",
+    "docs.search": "Search package docs",
+    "docs.read": "Read package docs"
+  },
+  "identity": {
+    "origin": "local:sypi-docs-lookup",
+    "id": "docs-lookup",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "docs",
+      "name": "docs",
+      "description": "Look up a workspace package's documentation: dependencies with their installed versions, search and read sections"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "docs.resolve",
+      "description": "Find a package the workspace uses and say its exact installed version, which registry it is on and where its documentation is (local files or the registry). Without package it lists the workspace's dependencies from package.json, Cargo.toml, pyproject.toml, requirements.txt and go.mod. No network. Use before docs.search when the version matters.",
+      "handler": {
+        "id": "docs.resolve",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "package": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "ecosystem": {
+            "type": "string",
+            "maxLength": 8,
+            "enum": ["npm", "pypi", "cargo", "go"]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "count",
+          "truncated",
+          "text",
+          "columns",
+          "rows",
+          "meta",
+          "notes"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "docs.search",
+      "description": "Search a library's documentation for the version this workspace has installed: README headings and text, type declarations, docstrings, crate and Go package docs. Returns the best sections with a snippet and an id for docs.read. Prefers local files (node_modules, site-packages, the cargo and Go caches) and only then the public registries. Prefer this over guessing an API from memory.",
+      "handler": {
+        "id": "docs.search",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "package": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "ecosystem": {
+            "type": "string",
+            "maxLength": 8,
+            "enum": ["npm", "pypi", "cargo", "go"]
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 8,
+            "enum": ["auto", "local", "registry"]
+          },
+          "refresh": {
+            "type": "boolean"
+          }
+        },
+        "required": ["package", "query"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "count",
+          "truncated",
+          "text",
+          "columns",
+          "rows",
+          "meta",
+          "notes"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "docs.read",
+      "description": "Read one section of a library's documentation (id or title from docs.search), at the installed version. Without section it lists the sections. A long section is returned in pieces: pass from to continue where the last piece ended.",
+      "handler": {
+        "id": "docs.read",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "package": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "ecosystem": {
+            "type": "string",
+            "maxLength": 8,
+            "enum": ["npm", "pypi", "cargo", "go"]
+          },
+          "section": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "from": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 8,
+            "enum": ["auto", "local", "registry"]
+          },
+          "refresh": {
+            "type": "boolean"
+          }
+        },
+        "required": ["package"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "count",
+          "truncated",
+          "text",
+          "columns",
+          "rows",
+          "meta",
+          "notes"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "hostValues": ["dataDirectory"],
+  "requestedCapabilities": ["network.request", "presentation.publish"],
+  "guidedSetup": "http-api",
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

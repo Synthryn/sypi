@@ -12,6 +12,7 @@ import * as costGuardScenario from "./cost-guard.mjs";
 import * as database from "./database.mjs";
 import * as debuggerScenario from "./debugger.mjs";
 import * as diagramsScenario from "./diagrams.mjs";
+import * as docsLookup from "./docs-lookup.mjs";
 import * as editCard from "./edit-card.mjs";
 import * as evalKernel from "./eval-kernel.mjs";
 import * as failureCards from "./failure-cards.mjs";
@@ -66,6 +67,7 @@ const SCENARIOS = {
     scripts: diagramsScenario.scripts,
     modelEnv: { QUALIFY_SYSTEM_MARK: "diagram.render tool" },
   },
+  "docs-lookup": { run: docsLookup.docsLookup, scripts: docsLookup.scripts },
   "failure-cards": {
     run: failureCards.failureCards,
     scripts: failureCards.scripts,
