@@ -1,0 +1,1125 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Containers",
+  "toolTitles": {
+    "containers.list": "List containers",
+    "containers.inspect": "Inspect",
+    "containers.logs": "Container logs",
+    "containers.stats": "Container stats",
+    "containers.compose.logs": "Compose logs",
+    "containers.act": "Start, stop or remove",
+    "containers.exec": "Run in a container",
+    "containers.compose": "Compose up or down",
+    "containers.build": "Build an image"
+  },
+  "identity": {
+    "origin": "local:sypi-containers",
+    "id": "containers",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "containers",
+      "name": "containers",
+      "description": "Containers, compose services, images, volumes and networks from the installed docker, podman or nerdctl: status, logs, start/stop/restart. /containers [containers|compose|images|volumes|networks]"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "containers.list",
+      "description": "List containers, images, volumes, networks or the workspace's compose services as a table (the installed docker, podman or nerdctl). kind picks what; all includes stopped containers; filter keeps rows containing the text. If refused is true nothing ran; text says why.",
+      "handler": {
+        "id": "containers.list",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["containers", "images", "volumes", "networks", "compose"]
+          },
+          "all": {
+            "type": "boolean"
+          },
+          "filter": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1
+          },
+          "file": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "timed_out", "refused", "following"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "command",
+          "status",
+          "exitCode",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "containers.inspect",
+      "description": "Inspect one container, image, volume or network: the facts people look for first as a table (state, health, ports, mounts, networks), and the full document as text. Environment variable values are hidden unless the settings show them. If refused is true nothing ran; text says why.",
+      "handler": {
+        "id": "containers.inspect",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["container", "image", "volume", "network"]
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1
+          }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "timed_out", "refused", "following"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "command",
+          "status",
+          "exitCode",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "containers.logs",
+      "description": "Read the end of a container's log (tail lines, optionally since a duration such as 10m or a timestamp). With follow:true the log keeps running as a job in the Jobs tray and the call returns the first lines with the job id; the person stops it there. If refused is true nothing ran; text says why.",
+      "handler": {
+        "id": "containers.logs",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1
+          },
+          "tail": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5000
+          },
+          "since": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1
+          },
+          "timestamps": {
+            "type": "boolean"
+          },
+          "follow": {
+            "type": "boolean"
+          }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "timed_out", "refused", "following"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "command",
+          "status",
+          "exitCode",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "containers.stats",
+      "description": "A one-time snapshot of CPU, memory, network, block IO and process counts of running containers (all of them, or one by name). If refused is true nothing ran; text says why.",
+      "handler": {
+        "id": "containers.stats",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "timed_out", "refused", "following"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "command",
+          "status",
+          "exitCode",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "containers.compose.logs",
+      "description": "Read the end of the logs of the workspace's compose services (every service, or the named ones). If refused is true nothing ran; text says why.",
+      "handler": {
+        "id": "containers.compose.logs",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "services": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            }
+          },
+          "tail": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5000
+          },
+          "since": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "timed_out", "refused", "following"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "command",
+          "status",
+          "exitCode",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "containers.act",
+      "description": "Start, stop, restart or remove (rm) containers by name. Changes the machine's containers: each call asks first and shows the exact command, which comes back in command. force and volumes apply to rm; timeout (seconds) to stop and restart. If refused is true nothing ran; text says why.",
+      "handler": {
+        "id": "containers.act",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["start", "stop", "restart", "rm"]
+          },
+          "names": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            }
+          },
+          "force": {
+            "type": "boolean"
+          },
+          "volumes": {
+            "type": "boolean"
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 600
+          }
+        },
+        "required": ["action", "names"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "timed_out", "refused", "following"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "command",
+          "status",
+          "exitCode",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "containers.exec",
+      "description": "Run a program inside a running container (no shell: command is the program and its arguments as separate strings; for a shell line use [\"sh\", \"-c\", \"...\"]). Arbitrary code in the container: each call asks first. Returns its output. If refused is true nothing ran; text says why.",
+      "handler": {
+        "id": "containers.exec",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1
+          },
+          "command": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "maxLength": 2048,
+              "minLength": 1
+            }
+          },
+          "user": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1
+          },
+          "workdir": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1
+          }
+        },
+        "required": ["name", "command"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "timed_out", "refused", "following"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "command",
+          "status",
+          "exitCode",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "containers.compose",
+      "description": "Run compose up (detached), down, restart or build for the workspace's compose file (file picks another; services narrows up, restart and build). build:true with up rebuilds images; volumes and removeOrphans apply to down. Each call asks first and shows the exact command. If refused is true nothing ran; text says why.",
+      "handler": {
+        "id": "containers.compose",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["up", "down", "restart", "build"]
+          },
+          "file": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "services": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            }
+          },
+          "build": {
+            "type": "boolean"
+          },
+          "volumes": {
+            "type": "boolean"
+          },
+          "removeOrphans": {
+            "type": "boolean"
+          }
+        },
+        "required": ["action"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "timed_out", "refused", "following"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "command",
+          "status",
+          "exitCode",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "containers.build",
+      "description": "Build an image from a workspace folder (context, default the workspace root) with an optional tag, Dockerfile path and noCache. Each call asks first and shows the exact command. If refused is true nothing ran; text says why.",
+      "handler": {
+        "id": "containers.build",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "context": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1
+          },
+          "tag": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1
+          },
+          "file": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1
+          },
+          "noCache": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "timed_out", "refused", "following"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "command",
+          "status",
+          "exitCode",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [
+    {
+      "event": "model.before_request",
+      "activation": "enabled"
+    }
+  ],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel", "running-work"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "requestedCapabilities": ["job.register", "presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}
