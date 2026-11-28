@@ -8,6 +8,7 @@ import {
 } from "./domains/keys.ts";
 import { keyContextMenu, keyContextMenuAlt } from "./domains/context-menu.ts";
 import { centerKey } from "./domains/center.ts";
+import { findKey } from "./domains/find.ts";
 import {
   compactHeaderColumns,
   composition,
@@ -155,6 +156,7 @@ export interface SypiConfig extends DomainConfig {
     readonly splitWider: string;
     readonly splitNarrower: string;
     readonly center: string;
+    readonly find: string;
     readonly cheatsheet: string;
     readonly contextMenu: string;
     readonly contextMenuAlt: string;
@@ -295,6 +297,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       splitWider: get(keySplitWider),
       splitNarrower: get(keySplitNarrower),
       center: get(centerKey),
+      find: get(findKey),
       cheatsheet: get(keyCheatsheet),
       contextMenu: get(keyContextMenu),
       contextMenuAlt: get(keyContextMenuAlt),

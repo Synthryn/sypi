@@ -39,6 +39,7 @@ Type `/` at the start of a prompt for the command list. Typing narrows it (fuzzy
 | `/prompts`                 | `prompts.open`         | Insert one of your prompt templates                                                                           |
 | `/older`                   | `transcript.older`     | Load older saved messages                                                                                     |
 | `/outline`                 | `outline.open`         | Search the turns of the conversation and jump to one                                                          |
+| `/find`                    | `find.open`            | Find in the conversation: highlights every match, Enter steps, Esc closes (`find.*` settings, Ctrl+F)         |
 | `/continue-queue`          | `queue.continue`       | Resume the paused queue of this session                                                                       |
 | `/quit-settings`           | `quit.settings`        | What quitting does with work still running                                                                    |
 | `/resume-subscription`     | `subscription.resume`  | Resume a paused subscription now                                                                              |

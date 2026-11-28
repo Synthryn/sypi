@@ -20,6 +20,8 @@ import { TurnHeader } from "./turn-header.tsx";
 import type { TurnMetas } from "./turn-meta.ts";
 import { createStore, useStore, type Store } from "../../state/store.ts";
 import { useBarState } from "./bar-state.ts";
+import { MarkedText } from "../find-bar/marked.tsx";
+import { useFound } from "../find-bar/marks.ts";
 import { useContextTarget } from "../context-menu/target.ts";
 
 /** What the message slots receive: the entity to draw. */
@@ -159,7 +161,9 @@ function TextBlock({
 }): ReactElement | null {
   const { config } = useEnvironment();
   const block = useStore(client, (s) => selectBlock(s, blockId));
+  const found = useFound(blockId, block?.text);
   if (block === undefined) return null;
+  if (found !== undefined) return <MarkedText text={block.text} found={found} />;
   return (
     <div className="flex flex-col">
       <Markdown
@@ -242,13 +246,20 @@ export function userMessage(
   return function UserMessage({ messageId }) {
     const message = useStore(client, (s) => selectMessage(s, messageId));
     const text = useStore(client, (s) => joinBlocks(s, messageId));
+    // A request of one block shows its matches where the block was searched.
+    const only = message?.blockIds.length === 1 ? message.blockIds[0] : undefined;
+    const found = useFound(only ?? "", only === undefined ? undefined : text);
     const request = packageRequest(text);
     if (message === undefined) return <></>;
     if (request !== undefined)
       return <PackageRequestLine client={client} messageId={messageId} request={request} />;
     return (
       <Frame role="user" turn={{ metas, id: messageId, live: false }}>
-        <p className="break-words text-ink">{text}</p>
+        {found === undefined ? (
+          <p className="break-words text-ink">{text}</p>
+        ) : (
+          <MarkedText text={text} found={found} />
+        )}
         <Slot id="message.user.actions" props={{ messageId }} />
       </Frame>
     );

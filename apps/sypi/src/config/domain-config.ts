@@ -6,6 +6,7 @@ import { approvalsConfig, type ApprovalsConfig } from "./domains/approvals.ts";
 import { askConfig, type AskConfig } from "./domains/ask.ts";
 import { intentConfig, type IntentConfig } from "./domains/intent.ts";
 import { outlineConfig, type OutlineConfig } from "./domains/outline.ts";
+import { findConfig, type FindConfig } from "./domains/find.ts";
 import { progressConfig, type ProgressConfig } from "./domains/progress.ts";
 import { sessionTabsConfig, type SessionTabsConfig } from "./domains/session-tabs.ts";
 import { turnsConfig, type TurnsConfig } from "./domains/turns.ts";
@@ -98,6 +99,7 @@ export interface DomainConfig {
   readonly intent: IntentConfig;
   readonly turns: TurnsConfig;
   readonly outline: OutlineConfig;
+  readonly find: FindConfig;
   readonly progress: ProgressConfig;
   readonly sessionTabs: SessionTabsConfig;
   readonly todos: TodosConfig;
@@ -187,6 +189,7 @@ export function domainConfigFrom(
     intent: intentConfig(get),
     turns: turnsConfig(get),
     outline: outlineConfig(get),
+    find: findConfig(get),
     progress: progressConfig(get),
     sessionTabs: sessionTabsConfig(get),
     todos: todosConfig(get),
