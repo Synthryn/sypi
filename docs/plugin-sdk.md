@@ -621,6 +621,19 @@ the transcript. The next user message sees that handoff. The effect returns
 command admission, including inside a model tool or view action; packages
 cannot supply a replacement profile or execution owner.
 
+A command may instead hand off to its own model tool with
+`{ kind: "child.delegate", parentRunId: scope.runId, tool: "<contribution id>", input }`. The host admits the
+same model-free run (no model turn), then invokes that tool of the same package in it through the ordinary
+tool path: the per-tool consent prompt, input schema, tool deadline and child limits all apply, and the tool
+may use `child.roles`/`child.start`/`child.await` (its children show in the Agents tray and Stop cascades).
+The effect answers `{ status: "started" }` once the run is admitted, not when the tool ends: the run is
+independent of the command, so it outlives the command's own deadline and is ended by Stop. The tool's `text`
+output is appended to the transcript as an untrusted assistant message. The same refusals as role delegation
+apply (command admission only; the tool must be one this package declares).
+
+`host.configuration.read` also takes `includeInstalledTools: true` and then lists the tool names of the active
+packages in the profile (`installedTools`, no core tools), so a package can tell what is installed.
+
 The separately installable [subagents package](../plugins/subagents/README.md)
 implements `/delegate <role> <task>`, a consented model tool and a portable
 status panel. It is absent from the default core artifact/prompt. The host

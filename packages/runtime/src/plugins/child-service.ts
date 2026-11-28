@@ -7,6 +7,11 @@ import type { RuntimeChildWork } from "../sessions/child-work.ts";
 import type { PluginGenerationRegistry } from "./generations.ts";
 import { EffectRefusal, type EffectBackend, type EffectBackendContext } from "./effects.ts";
 
+/** What a command asked the host to run model-free: a role's task, or the package's own tool. */
+export type Delegation =
+  | { readonly roleId: string; readonly task: string }
+  | { readonly tool: string; readonly input: PluginHostJson };
+
 export interface ChildDelegationResult {
   value: PluginHostJson;
   retirement: "quiescent" | "unknown";
@@ -31,11 +36,11 @@ export class PluginChildBackend implements EffectBackend {
   private readonly delegations = new Map<string, Set<Promise<void>>>();
   private readonly commands = new Map<
     string,
-    (roleId: string, task: string, signal: AbortSignal) => Promise<ChildDelegationResult>
+    (request: Delegation, signal: AbortSignal) => Promise<ChildDelegationResult>
   >();
   bindCommand(
     operationId: string,
-    delegate: (roleId: string, task: string, signal: AbortSignal) => Promise<ChildDelegationResult>,
+    delegate: (request: Delegation, signal: AbortSignal) => Promise<ChildDelegationResult>,
   ): () => void {
     this.commands.set(operationId, delegate);
     return () => this.commands.delete(operationId);
@@ -94,7 +99,12 @@ export class PluginChildBackend implements EffectBackend {
           context.assertCurrent();
           const instanceId = occurrence.instance.instanceId;
           if (this.fenced.has(instanceId)) throw new EffectRefusal("stale-instance");
-          const done = delegate(effect.roleId, effect.task, context.signal);
+          const done = delegate(
+            "tool" in effect
+              ? { tool: effect.tool, input: effect.input }
+              : { roleId: effect.roleId, task: effect.task },
+            context.signal,
+          );
           let pending = this.delegations.get(instanceId);
           if (!pending) {
             pending = new Set();

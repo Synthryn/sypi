@@ -1,6 +1,7 @@
 import type { EventHistoryIdentity } from "./event-contract.ts";
 import type { ExecutionIdentity } from "./handshake-contract.ts";
 import type { ToolTarget } from "./plugin-customization-contract.ts";
+import type { PluginHostJson } from "./plugin-host-contract.ts";
 
 /** Nonsecret, user-selected execution bindings. A package cannot grant these to itself. */
 export interface ChildRoleBinding {
@@ -101,6 +102,17 @@ export type ChildWorkEffect =
       readonly roleId: string;
       readonly task: string;
     }
+  | {
+      /**
+       * A command hands off to the package's own tool: the host admits a model-free run in the
+       * session and invokes the tool there under its ordinary consent, deadline and child limits.
+       * The effect answers once the run is admitted; the tool's text lands in the transcript.
+       */
+      readonly kind: "child.delegate";
+      readonly parentRunId: string;
+      readonly tool: string;
+      readonly input: PluginHostJson;
+    }
   | { readonly kind: "child.roles"; readonly parentRunId: string }
   | {
       readonly kind: "child.status" | "child.await";
@@ -158,11 +170,15 @@ export function isChildWorkEffect(value: unknown): value is ChildWorkEffect {
   switch (value["kind"]) {
     case "child.delegate":
       return (
-        keys(value, ["kind", "parentRunId", "roleId", "task"]) &&
-        id(value["roleId"]) &&
-        typeof value["task"] === "string" &&
-        value["task"].trim().length > 0 &&
-        value["task"].length <= 16384
+        (keys(value, ["kind", "parentRunId", "roleId", "task"]) &&
+          id(value["roleId"]) &&
+          typeof value["task"] === "string" &&
+          value["task"].trim().length > 0 &&
+          value["task"].length <= 16384) ||
+        (keys(value, ["kind", "parentRunId", "tool", "input"]) &&
+          id(value["tool"]) &&
+          object(value["input"]) &&
+          JSON.stringify(value["input"]).length <= 16384)
       );
     case "child.roles":
       return keys(value, ["kind", "parentRunId"]);

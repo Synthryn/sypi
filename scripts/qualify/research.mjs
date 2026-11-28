@@ -1,6 +1,6 @@
-// research end to end with the fake model: `/research <question>` arms the question and the next
-// request points the model at research.report. With the default researcher role (no web tools) the
-// tool explains what is missing and runs nothing; with requireWebTools off, a planner child splits the
+// research end to end with the fake model: `/research <question>` hands the question to research.report
+// as a model-free run (no model turn). With the default researcher role and no web tools installed the
+// tool explains what to install and runs nothing; with requireWebTools off, a planner child splits the
 // question, researcher children answer the sub-questions in parallel (a follow-up round adds one),
 // sources are deduplicated and numbered, a summary cites them (the made-up [7] is dropped), the report
 // is saved in the plugin's data folder and the panel shows progress bars, the sources table and the report.
@@ -13,7 +13,6 @@ import {
   findAction,
   installPlugin,
   pluginCommand,
-  sendMessage,
   sleep,
   transcript,
   until,
@@ -30,11 +29,6 @@ const answer = (text, ...urls) =>
 
 /** What the scripted model answers: each child task is recognised by its opening line. */
 export const scripts = {
-  "look into tide pools": { steps: [{ tool: "research.report", args: { question: QUESTION } }] },
-  "dig deep into tide pools": {
-    steps: [{ tool: "research.report", args: { question: QUESTION } }],
-    final: "The report is in.",
-  },
   "Plan a research.": { steps: [{ text: JSON.stringify({ questions: PLAN }) }] },
   "Follow up a research.": { steps: [{ text: JSON.stringify({ questions: FOLLOW_UP }) }] },
   "Research this sub-question: Which animals": {
@@ -105,36 +99,31 @@ export async function research({ run, out, model, log }) {
         ...options,
       }),
     );
-  const results = async () =>
+  const replies = async () =>
     (await transcript(client))
-      .filter((entry) => entry.kind === "tool")
-      .map((entry) => entry.content);
+      .filter((entry) => entry.kind === "assistant")
+      .map((entry) => entry.content ?? entry.text ?? JSON.stringify(entry));
 
-  // /research arms the question; nothing runs yet.
+  // No web tools are installed: the run says what to install and starts no child.
   await pluginCommand(client, "research", QUESTION);
-  check(
-    "/research arms the question",
-    (await panel(client)).includes(`Ready to research: ${QUESTION}`),
-  );
-  check(
-    "the Start button inserts the configured text",
-    (await panel(client)).includes("client:insert:Run the research."),
-  );
-
-  // Default researcher role has no web tools: the tool says what to install and starts no child.
-  await sendMessage(client, "look into tide pools");
   await until("the explanation", async () =>
-    (await results()).some((text) => /search-fetch/u.test(text)),
+    (await replies()).some((text) => /search-fetch/u.test(text)),
   );
   check(
-    "a researcher role without web tools is explained, naming web.search and web.fetch",
-    (await results()).some((text) => /web\.search/u.test(text) && /web\.fetch/u.test(text)),
+    "missing web tools are explained, naming web.search and web.fetch and where to bind them",
+    (await replies()).some(
+      (text) => /web\.search/u.test(text) && /web\.fetch/u.test(text) && /Child work/u.test(text),
+    ),
   );
   shot("research-1-no-web-tools.png");
 
   await settings(client, { requireWebTools: false, budgetSeconds: 120 });
-  await sendMessage(client, "dig deep into tide pools");
-  await until("the report", async () => (await panel(client)).includes("## Findings"), 60000);
+  await pluginCommand(client, "research", QUESTION);
+  await until(
+    "the report",
+    async () => (await panel(client)).includes('"label":"Findings"'),
+    60000,
+  );
   const text = await panel(client);
   check(
     "the sub-questions of both rounds were researched (progress bars, one per question)",
@@ -159,8 +148,8 @@ export async function research({ run, out, model, log }) {
     /\n3\. \[/u.test(markdown) && !/\n4\. \[/u.test(markdown) && !markdown.includes("[7]"),
   );
   check(
-    "the model got the report with its numbered citations",
-    (await results()).some((result) => /## Sources/u.test(result) && /\[1\]/u.test(result)),
+    "the report landed in the conversation with its numbered citations",
+    (await replies()).some((reply) => /## Sources/u.test(reply) && /\[1\]/u.test(reply)),
   );
   shot("research-2-report.png");
 
@@ -173,6 +162,7 @@ export async function research({ run, out, model, log }) {
       kind: "press",
     },
   );
-  await until("the refreshed panel", async () => (await panel(client)).includes("## Findings"));
-  check("the report is disarmed once it ran", !(await panel(client)).includes("Ready to research"));
+  await until("the refreshed panel", async () =>
+    (await panel(client)).includes('"label":"Findings"'),
+  );
 }

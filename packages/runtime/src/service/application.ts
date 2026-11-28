@@ -76,6 +76,7 @@ import {
   contextSettings,
   requestBudget,
 } from "../profiles/context-settings.ts";
+import { handoffTool } from "../plugins/handoff.ts";
 import { selectPluginTools, type SelectedModelTool } from "../plugins/tools.ts";
 import { resolvePluginCustomization } from "../profiles/customization.ts";
 import {
@@ -5162,6 +5163,8 @@ export async function startPrivateRuntimeApplication(
       approvalSettings: RuntimeCommandApprovalOptions;
       signal: AbortSignal;
       task: string;
+      /** The package's own tool the model-free run invokes instead of starting a child. */
+      handoff?: { tool: string; input: PluginHostJson };
       caller: { origin: string; packageId: string; contributionId: string };
       retirement: "quiescent" | "unknown";
       settle(): void;
@@ -5544,7 +5547,53 @@ export async function startPrivateRuntimeApplication(
         ]);
       }
       const delegation = packageDelegations.get(admitted.admission.scope.submissionId);
-      if (delegation) {
+      const route = options.pluginRoute;
+      if (delegation?.handoff && route) {
+        await appendAdmittedUserMessage(journal, admitted);
+        const result = await handoffTool({
+          dispatcher: route.dispatcher,
+          caller: delegation.caller,
+          tool: delegation.handoff.tool,
+          input: delegation.handoff.input,
+          owner: {
+            identity: admitted.admission.scope.identity,
+            profileId: admitted.execution.profileId,
+            configRevision: admitted.execution.configRevision,
+            submissionId: admitted.admission.scope.submissionId,
+            clientId: admitted.admission.scope.clientId,
+            admittedConfig: controlValue(admitted.admission.profile) as PluginHostJson,
+            permissionCeiling: route.permissions(admitted.admission.profile.profile),
+          },
+          runId: actualExecution.runId,
+          signal: activeTurn.controller.signal,
+        });
+        const text = `[Tool ${delegation.handoff.tool}; untrusted result]\n${result}`;
+        const conversationScope = {
+          ...admitted.admission.scope,
+          profileId: admitted.execution.profileId,
+        };
+        await journal.conversation.appendRecord({
+          ...conversationScope,
+          recordId: "delegated-handoff",
+          kind: "assistant-message",
+          content: { text },
+          provider: {
+            providerId: selectedProvider.kind ?? "responses",
+            accountBindingId: selectedProvider.selection.accountId,
+          },
+        });
+        if (!(await journal.conversation.completeSubmission(conversationScope)))
+          throw new Error("Tool handoff could not complete");
+        outcome = {
+          identity: current.identity,
+          clientId: admitted.admission.scope.clientId,
+          submissionId: admitted.admission.scope.submissionId,
+          profileId: admitted.execution.profileId,
+          sequence: admitted.admission.sequence,
+          status: "completed",
+          text,
+        };
+      } else if (delegation) {
         await appendAdmittedUserMessage(journal, admitted);
         const offered = childWork.roles(actualExecution.runId, delegation.caller);
         const role = offered.roles.find(
@@ -7168,20 +7217,30 @@ export async function startPrivateRuntimeApplication(
                 packageSubmissions.delete(submissionId);
               }
             },
-            async (roleId, task, signal, instance, contributionId) => {
+            async (request, signal, instance, contributionId) => {
               const selection = commandSelection;
               if (signal.aborted || selection.execution.profileId !== instance.profileId)
                 return { value: null, completed: false, retirement: "quiescent" };
+              const handoff = "tool" in request ? request : undefined;
+              const roleId = handoff ? "" : (request as { roleId: string }).roleId;
+              const task = handoff
+                ? `[Package ${instance.package.origin}/${instance.package.id}; ${handoff.tool}]\n${JSON.stringify(handoff.input)}`.slice(
+                    0,
+                    16384,
+                  )
+                : (request as { task: string }).task;
               const roles = resolveChildWork(
                 captured.snapshot.profile.sections.pluginConfiguration.values["hostChildWork"],
               ).roles;
-              const role = roles.find(
-                (candidate) =>
-                  candidate.roleId === roleId &&
-                  candidate.origin === instance.package.origin &&
-                  candidate.packageId === instance.package.id &&
-                  candidate.contributionId === contributionId,
-              );
+              const role = handoff
+                ? { revision: "" }
+                : roles.find(
+                    (candidate) =>
+                      candidate.roleId === roleId &&
+                      candidate.origin === instance.package.origin &&
+                      candidate.packageId === instance.package.id &&
+                      candidate.contributionId === contributionId,
+                  );
               if (!role) return { value: null, completed: false, retirement: "quiescent" };
               const submissionId = randomUUID();
               let settle!: () => void;
@@ -7195,8 +7254,10 @@ export async function startPrivateRuntimeApplication(
                 selection,
                 captured: { profile: captured.snapshot, skillSettings: commandSkillSettings },
                 approvalSettings: commandApprovalSettings,
-                signal,
+                // A handed-off run lives by its own Stop, not by the command's effect ending.
+                signal: handoff ? new AbortController().signal : signal,
                 task,
+                ...(handoff ? { handoff: { tool: handoff.tool, input: handoff.input } } : {}),
                 retirement: "quiescent",
                 settle,
                 caller: {
@@ -7230,13 +7291,16 @@ export async function startPrivateRuntimeApplication(
                   }
                 })().catch(settle);
               };
+              let detached = false;
               try {
                 const submitted = await dispatchCore(
                   encodeRpcRequest("client.session.submit", submissionId, {
                     sequenceId: submissionId,
                     selectionRevision: issueClientSelectionToken(selection),
                     payload: {
-                      text: `[Package ${instance.package.origin}/${instance.package.id}; delegate ${roleId}]\n${task}`,
+                      text: handoff
+                        ? task
+                        : `[Package ${instance.package.origin}/${instance.package.id}; delegate ${roleId}]\n${task}`,
                     },
                   }),
                   "user",
@@ -7246,6 +7310,12 @@ export async function startPrivateRuntimeApplication(
                 const result = submitted && parseRpcEnvelope(submitted);
                 if (!result || result.kind !== "response" || "error" in result)
                   throw new Error("Delegation admission was refused");
+                if (handoff) {
+                  // The run outlives the command: Stop on the run, not the command ending, cancels it.
+                  detached = true;
+                  void completed.finally(() => packageDelegations.delete(submissionId));
+                  return { value: { status: "started" }, completed: true, retirement: "quiescent" };
+                }
                 signal.addEventListener("abort", cancel, { once: true });
                 if (signal.aborted) cancel();
                 await completed;
@@ -7267,7 +7337,7 @@ export async function startPrivateRuntimeApplication(
                 };
               } finally {
                 signal.removeEventListener("abort", cancel);
-                packageDelegations.delete(submissionId);
+                if (!detached) packageDelegations.delete(submissionId);
               }
             },
           );

@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
-import type { PluginTransformInput } from "sypi/sdk/hooks";
 import type {
   PluginHostEffectSpec,
   PluginHostInstance,
@@ -23,13 +22,11 @@ export type Request = <M extends keyof PluginHostMethodMap>(
   params: PluginHostMethodMap[M]["params"],
 ) => Promise<PluginHostMethodMap[M]["result"]>;
 
-export type Outcome =
-  | { readonly status: "unchanged" }
-  | { readonly status: "replaced"; readonly value: { readonly instructions: readonly string[] } };
-const UNCHANGED: Outcome = { status: "unchanged" };
 /** Headroom the host keeps for its own reply, so a research ends before the call's deadline. */
 const MARGIN_MS = 20000;
 const MAX_QUESTION = 2000;
+/** The host answers a handoff once its run is admitted; this is the wait for that. */
+const HANDOFF_MS = 20000;
 
 const refused = (text: string): PluginHostJson => ({
   text,
@@ -99,6 +96,16 @@ export class Consumer {
     return config;
   }
 
+  /** Tool names of the packages installed in the profile (not core tools), read fresh: they change without the settings. */
+  private async installedTools(occurrenceId: string) {
+    const read = await this.request("host.configuration.read", {
+      instanceId: this.instance.instanceId,
+      occurrenceId,
+      includeInstalledTools: true,
+    });
+    return read.installedTools;
+  }
+
   private async effect(occurrenceId: string, effect: PluginHostEffectSpec, remainingMs = 5000) {
     const admitted = await this.request("host.effect.admit", {
       instanceId: this.instance.instanceId,
@@ -122,7 +129,6 @@ export class Consumer {
     const session = this.session(scope.sessionId);
     const children = panelChildren({
       config,
-      armed: session.armed,
       question: session.question,
       progress: session.progress,
       running: session.running,
@@ -232,6 +238,7 @@ export class Consumer {
       scope.runId,
       invocationId,
       config,
+      config.requireWebTools ? await this.installedTools(occurrenceId) : undefined,
     );
     if ("problem" in picked) {
       session.notice = picked.problem;
@@ -240,7 +247,6 @@ export class Consumer {
     }
     const controller = new AbortController();
     Object.assign(session, {
-      armed: undefined,
       question,
       progress: undefined,
       running: true,
@@ -332,23 +338,11 @@ export class Consumer {
     this.hostJobs?.end(jobId, status);
   }
 
-  /** `model.before_request`: while a question is armed, points the agent at the research tool. */
-  async hook(occurrenceId: string, input: PluginTransformInput): Promise<Outcome> {
-    if (input.phase !== "model.before_request" || input.run.kind !== "root") return UNCHANGED;
-    try {
-      const armed = this.sessions.get(input.scope.sessionId)?.armed;
-      if (armed === undefined || input.instructions.length >= 128) return UNCHANGED;
-      const config = await this.settings(occurrenceId, input.scope);
-      if (!config.enabled) return UNCHANGED;
-      const note = `The user asked for deep research with /research. Call the research report tool (${TOOL}) exactly once with question ${JSON.stringify(armed)}, before searching or reading anything yourself. Then answer from the report it returns and keep its numbered citations [n].`;
-      return { status: "replaced", value: { instructions: [...input.instructions, note] } };
-    } catch {
-      // A broken setting is reported by /research; the request must not suffer.
-      return UNCHANGED;
-    }
-  }
-
-  /** `/research <question>` arms a question; `cancel` drops it; nothing shows the panel. */
+  /**
+   * `/research <question>` hands the question to `research.report` as a run of its own (no model
+   * turn, the tool's consent and limits apply); `cancel` stops a running research; nothing shows the
+   * panel.
+   */
   async command(occurrenceId: string, scope: PluginHostScope, argument: unknown) {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     if (
@@ -360,15 +354,32 @@ export class Consumer {
     const text = typeof argument === "string" ? argument.trim() : "";
     const config = await this.settings(occurrenceId, scope);
     const session = this.session(scope.sessionId);
+    let status = "shown";
     if (text.toLowerCase() === "cancel") {
-      session.armed = undefined;
-      session.notice = "Dropped the armed question.";
+      session.notice = session.stop ? "Stopping the research." : "No research is running.";
+      session.stop?.();
     } else if (text !== "") {
-      session.armed = text;
-      session.notice = config.enabled ? "" : "Research is turned off in the package settings.";
+      if (!config.enabled) session.notice = "Research is turned off in the package settings.";
+      else if (session.running)
+        session.notice =
+          "A research is already running in this session; /research cancel stops it.";
+      else {
+        await this.effect(
+          occurrenceId,
+          {
+            kind: "child.delegate",
+            parentRunId: scope.runId,
+            tool: TOOL,
+            input: { question: text },
+          },
+          HANDOFF_MS,
+        );
+        session.notice = "Research started; its report lands in the conversation.";
+        status = "started";
+      }
     } else session.notice = "";
     await this.publish(occurrenceId, scope, config);
-    return { status: session.armed === undefined ? "shown" : "armed" };
+    return { status };
   }
 
   /** A press in the panel. */
@@ -380,10 +391,7 @@ export class Consumer {
     session.notice = "That action is no longer available.";
     if (value.kind !== "press") session.notice = "Not changed: that action is not supported.";
     else if (nodeId === "refresh") session.notice = "";
-    else if (nodeId === "disarm") {
-      session.armed = undefined;
-      session.notice = "Dropped the armed question.";
-    } else if (nodeId === "stop") {
+    else if (nodeId === "stop") {
       session.notice = session.stop ? "Stopping the research." : "No research is running.";
       session.stop?.();
     }

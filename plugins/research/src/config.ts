@@ -1,6 +1,6 @@
 /** Package settings (profile editor, Plugins, Review package settings); every field is optional. */
 export interface Configuration {
-  /** Whether research.report and the /research hook work at all. */
+  /** Whether research.report and /research work at all. */
   readonly enabled: boolean;
   /** Rounds of research: after each one the planner may ask follow-up questions. */
   readonly depth: number;
@@ -16,8 +16,12 @@ export interface Configuration {
   readonly budgetSeconds: number;
   /** Whether a child writes a cited summary on top of the per-question findings. */
   readonly writeSummary: boolean;
-  /** Whether a researcher role without any extension or MCP tool is refused up front. */
+  /** Whether research is refused up front when the web tools are not installed and bound to the researcher role. */
   readonly requireWebTools: boolean;
+  /** The installed tool the researcher role searches the web with. */
+  readonly searchTool: string;
+  /** The installed tool the researcher role reads pages with. */
+  readonly fetchTool: string;
   /** Whether a research shows in the host's Jobs tray (with a stop button). */
   readonly hostJobs: boolean;
   /** Whether the finished report is also saved to the package's data folder. */
@@ -30,8 +34,6 @@ export interface Configuration {
   readonly sourcesShown: number;
   /** Saved reports listed in the panel. */
   readonly reportsShown: number;
-  /** What the panel's Start button puts in the message box. */
-  readonly startText: string;
 }
 
 export const DEFAULTS: Configuration = {
@@ -44,13 +46,14 @@ export const DEFAULTS: Configuration = {
   budgetSeconds: 600,
   writeSummary: true,
   requireWebTools: true,
+  searchTool: "web.search",
+  fetchTool: "web.fetch",
   hostJobs: true,
   saveReports: true,
   resultChars: 12000,
   panelChars: 3000,
   sourcesShown: 20,
   reportsShown: 5,
-  startText: "Run the research.",
 };
 
 const NUMBERS: Readonly<Record<string, readonly [number, number]>> = {
@@ -67,7 +70,8 @@ const FLAGS = ["enabled", "writeSummary", "requireWebTools", "hostJobs", "saveRe
 const TEXTS: Readonly<Record<string, readonly [number, number]>> = {
   researcherRole: [1, 128],
   plannerRole: [1, 128],
-  startText: [1, 200],
+  searchTool: [1, 128],
+  fetchTool: [1, 128],
 };
 
 const fail = (why: string) => new Error(`Invalid research configuration: ${why}`);

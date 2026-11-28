@@ -7,12 +7,13 @@ report, drawn in a panel and saved to the package's data folder.
 
 ## What it adds
 
-| Surface                | What it does                                                                                                                                                                                                                                                                      |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/research <question>` | Arms the question. On the agent's next request it is told to call `research.report` with it (you press the panel's **Start** button, or send any message). `/research cancel` drops it; `/research` alone shows the panel with your saved reports.                                |
-| `research.report`      | Plans, researches in rounds, writes the report and returns it with numbered citations `[n]` and a source list. `depth`, `breadth` and `maxSources` may lower the package settings, never raise them. Declared read-only, so plan mode lets it run.                                |
-| The panel              | A badge row (phase, answered, elapsed, sources), one progress bar per sub-question while it runs, a **Stop research** button, then the report text, a table of the sources and a button that copies the saved file's path. Older saved reports are listed with copy-path buttons. |
-| The Jobs tray          | A running research is a host job (`job.register`) with a progress line per step; the tray's stop ends it. Finished work is still reported.                                                                                                                                        |
+| Surface                | What it does                                                                                                                                                                                                                                                                                                                                                                  |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/research <question>` | Runs the research now, with no model turn: the host starts a run of its own that calls `research.report` (you approve the tool once, as for any model call) and the report lands in the conversation. `/research cancel` stops a running one; `/research` alone shows the panel with your saved reports.                                                                      |
+| `research.report`      | Plans, researches in rounds, writes the report and returns it with numbered citations `[n]` and a source list. `depth`, `breadth` and `maxSources` may lower the package settings, never raise them. Declared read-only, so plan mode lets it run.                                                                                                                            |
+| The panel              | A badge row (phase, answered, elapsed, sources) and one progress bar per sub-question (follow-ups say so) while it runs, with a **Stop research** button; then the report as cards: the summary, the table of sources with a button that copies the saved file's path, one card per finding and what was not answered. Older saved reports are listed with copy-path buttons. |
+| The Agents tray        | The planner, researcher and summary children are the run's children, so they show in the Agents tray; Stop on the run ends them all.                                                                                                                                                                                                                                          |
+| The Jobs tray          | A running research is a host job (`job.register`) with a progress line per step; the tray's stop ends it. Finished work is still reported.                                                                                                                                                                                                                                    |
 
 ## How a research runs
 
@@ -40,10 +41,14 @@ the plan, the follow-ups and the summary, and starts no more children than the h
 
 The researcher role must be able to search and read the web: install and enable the **Web search and fetch**
 package (`search-fetch`) and add its `web.search` and `web.fetch` tools to the researcher role under
-_Plugins > Child work_ (an MCP search tool works the same way). The host does not list tools to packages, so the
-plugin checks what it can see: a researcher role bound to no extension or MCP tool is refused up front with this
-explanation and no child is started, and a researcher that reports it has no such tool (`NO_WEB_TOOLS`) stops the
-run with the same reason. Set `requireWebTools` to `false` if the role gets its tools another way.
+_Plugins > Child work_ (an MCP search tool on the role works the same way). Before starting any child the
+plugin asks the host which tools the profile has installed (`host.configuration.read` with
+`includeInstalledTools`) and says exactly what is missing: that `web.search` or `web.fetch` is not
+installed, or that both are installed but the role has fewer than two extension tools bound. The host
+lists tool names, not which ones a role is bound to, so a role with two other extension tools passes this
+check; a researcher that then reports it has no such tool (`NO_WEB_TOOLS`) stops the run with the reason.
+`searchTool` and `fetchTool` name the tools to look for, and `requireWebTools: false` skips the check if
+the role gets its tools another way.
 
 The package suggests two child roles, `researcher` and `planner`, bound to the profile's model when you enable
 it; bind each to the model you want (a cheaper one for researchers, say) under _Plugins > Child work_. Children
@@ -51,7 +56,7 @@ are read-only: the role tools you add decide what they can do, and a report neve
 
 ## Consent and data
 
-`research.report` goes through the host's ordinary plugin approval. Reports are written to the package's data
+`research.report` goes through the host's ordinary plugin approval, also when `/research` starts it. Reports are written to the package's data
 folder (`<state>/data/research/reports/<time>-<question>.md`, private to your account) and never deleted by the
 package. Nothing leaves the machine except what the researcher children's own search and fetch tools send.
 
@@ -59,24 +64,25 @@ package. Nothing leaves the machine except what the researcher children's own se
 
 Profile editor, Plugins, Review package settings; every field is optional.
 
-| Setting           | Default             | Meaning                                                                                                |
-| ----------------- | ------------------- | ------------------------------------------------------------------------------------------------------ |
-| `enabled`         | `true`              | Turn the tool and the hook off without removing the plugin.                                            |
-| `depth`           | `2`                 | Rounds of research; follow-up questions come between rounds (1-3).                                     |
-| `breadth`         | `4`                 | Sub-questions per round, researched in parallel (1-8).                                                 |
-| `maxSources`      | `20`                | Sources kept in a report; later new ones are dropped with their citations (3-60).                      |
-| `researcherRole`  | `researcher`        | The child role that researches one sub-question.                                                       |
-| `plannerRole`     | `planner`           | The child role that plans, asks follow-ups and writes the summary; the researcher role if not offered. |
-| `budgetSeconds`   | `600`               | Time for the whole research; unfinished work is cancelled and reported as partial (30-1800).           |
-| `writeSummary`    | `true`              | Whether a child writes a cited summary on top of the findings.                                         |
-| `requireWebTools` | `true`              | Refuse up front when the researcher role has no extension or MCP tool.                                 |
-| `hostJobs`        | `true`              | List a running research in the host's Jobs tray and `/jobs` viewer.                                    |
-| `saveReports`     | `true`              | Save each report to the data folder.                                                                   |
-| `resultChars`     | `12000`             | Characters of the report handed back to the model; the source list is kept whole (1000-24000).         |
-| `panelChars`      | `3000`              | Characters of the report drawn in the panel (500-8000).                                                |
-| `sourcesShown`    | `20`                | Rows of the sources table (1-60).                                                                      |
-| `reportsShown`    | `5`                 | Older saved reports listed in the panel (0-12).                                                        |
-| `startText`       | `Run the research.` | What the panel's Start button puts in the message box.                                                 |
+| Setting           | Default      | Meaning                                                                                                |
+| ----------------- | ------------ | ------------------------------------------------------------------------------------------------------ |
+| `enabled`         | `true`       | Turn the tool and the command off without removing the plugin.                                         |
+| `depth`           | `2`          | Rounds of research; follow-up questions come between rounds (1-3).                                     |
+| `breadth`         | `4`          | Sub-questions per round, researched in parallel (1-8).                                                 |
+| `maxSources`      | `20`         | Sources kept in a report; later new ones are dropped with their citations (3-60).                      |
+| `researcherRole`  | `researcher` | The child role that researches one sub-question.                                                       |
+| `plannerRole`     | `planner`    | The child role that plans, asks follow-ups and writes the summary; the researcher role if not offered. |
+| `budgetSeconds`   | `600`        | Time for the whole research; unfinished work is cancelled and reported as partial (30-1800).           |
+| `writeSummary`    | `true`       | Whether a child writes a cited summary on top of the findings.                                         |
+| `requireWebTools` | `true`       | Refuse up front when the web tools are not installed and bound to the researcher role.                 |
+| `searchTool`      | `web.search` | The installed tool the researcher role searches with.                                                  |
+| `fetchTool`       | `web.fetch`  | The installed tool the researcher role reads pages with.                                               |
+| `hostJobs`        | `true`       | List a running research in the host's Jobs tray and `/jobs` viewer.                                    |
+| `saveReports`     | `true`       | Save each report to the data folder.                                                                   |
+| `resultChars`     | `12000`      | Characters of the report handed back to the model; the source list is kept whole (1000-24000).         |
+| `panelChars`      | `3000`       | Characters of the report drawn in the panel (500-8000).                                                |
+| `sourcesShown`    | `20`         | Rows of the sources table (1-60).                                                                      |
+| `reportsShown`    | `5`          | Older saved reports listed in the panel (0-12).                                                        |
 
 The model's own call can lower `depth`, `breadth` and `maxSources` for one question.
 

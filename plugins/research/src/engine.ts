@@ -47,6 +47,8 @@ export interface Result {
   readonly markdown: string;
   readonly sources: readonly Source[];
   readonly consolidated: Consolidated;
+  /** The cited summary child's text, when one was written. */
+  readonly summary: string | undefined;
   readonly progress: Progress;
   /** Every sub-question was answered and nothing stopped the run. */
   readonly complete: boolean;
@@ -193,6 +195,7 @@ export async function research(options: Options): Promise<Result> {
       markdown: render({ question, subs, consolidated, summary, stop }),
       sources: consolidated.sources,
       consolidated,
+      summary,
       progress: snapshot(),
       complete,
     };

@@ -18,8 +18,29 @@ const AWAITS = 20;
 
 export const SETUP =
   "Research needs child roles. Enable the research package in a profile (its default roles researcher and planner are then bound to the profile's model), or bind them under Plugins > Child work with the research.report contribution.";
-export const NO_TOOLS =
-  "The researcher role has no search or fetch tool, so its children cannot read the web. Install and enable the Web search and fetch package (search-fetch), then add its web.search and web.fetch tools to the role under Plugins > Child work. (Set requireWebTools to false in the package settings if the role gets its tools another way.)";
+const ESCAPE =
+  "Set requireWebTools to false in the package settings if the role gets its tools another way.";
+
+/**
+ * Why the researcher role cannot read the web, from what is installed in the profile (the host lists
+ * tool names, not which of them a role has): the search or fetch tool is missing, or the role is bound
+ * to fewer extension tools than it needs. An MCP tool on the role is taken as its search tool.
+ */
+export function webToolProblem(
+  role: ChildRoleBinding,
+  installed: readonly string[],
+  config: Configuration,
+): string | undefined {
+  if (role.tools.some((tool) => tool.kind === "mcp")) return undefined;
+  const needed = [config.searchTool, config.fetchTool];
+  const missing = needed.filter((name) => !installed.includes(name));
+  if (missing.length > 0)
+    return `The researcher role "${role.roleId}" cannot read the web: ${missing.join(" and ")} ${missing.length === 1 ? "is" : "are"} not installed in this profile. Install and enable the Web search and fetch package (search-fetch), then add ${needed.join(" and ")} to the role under Plugins > Child work (or bind an MCP search tool to it). ${ESCAPE}`;
+  const bound = role.tools.filter((tool) => tool.kind === "extension").length;
+  if (bound < needed.length)
+    return `${needed.join(" and ")} are installed, but the researcher role "${role.roleId}" has ${bound} extension tool${bound === 1 ? "" : "s"} bound and needs both. Add them to the role under Plugins > Child work. ${ESCAPE}`;
+  return undefined;
+}
 
 export type Offer =
   | { readonly problem: string }
@@ -31,6 +52,8 @@ export async function offer(
   parentRunId: string,
   invocationId: string,
   config: Configuration,
+  /** Tool names installed in the profile; `undefined` when not checking (or the host does not say). */
+  installed: readonly string[] | undefined,
 ): Promise<Offer> {
   const offered = (await effect({ kind: "child.roles", parentRunId })) as unknown as Offered;
   if (offered.roles.length === 0) return { problem: SETUP };
@@ -39,8 +62,8 @@ export async function offer(
     return {
       problem: `The researcher role "${config.researcherRole}" is not offered. Offered roles: ${offered.roles.map((role) => role.roleId).join(", ")}. Set researcherRole in the package settings.`,
     };
-  if (config.requireWebTools && !researcher.tools.some((tool) => tool.kind !== "core"))
-    return { problem: NO_TOOLS };
+  const lacking = installed && webToolProblem(researcher, installed, config);
+  if (lacking) return { problem: lacking };
   const planner = offered.roles.find((role) => role.roleId === config.plannerRole) ?? researcher;
   const roles: Record<Role, ChildRoleBinding> = { planner, researcher };
   let serial = 0;

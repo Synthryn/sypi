@@ -13,7 +13,7 @@ describe("configuration", () => {
         budgetSeconds: 120,
         writeSummary: false,
         saveReports: false,
-        startText: "Go.",
+        searchTool: " mcp.search ",
       }),
     ).toMatchObject({
       depth: 3,
@@ -23,7 +23,8 @@ describe("configuration", () => {
       budgetSeconds: 120,
       writeSummary: false,
       saveReports: false,
-      startText: "Go.",
+      searchTool: "mcp.search",
+      fetchTool: "web.fetch",
       plannerRole: DEFAULTS.plannerRole,
       hostJobs: true,
     });
@@ -37,7 +38,8 @@ describe("configuration", () => {
     [{ reportsShown: -1 }, "reportsShown must be a whole number from 0 to 12"],
     [{ enabled: "yes" }, "enabled must be true or false"],
     [{ researcherRole: "" }, "researcherRole must be text"],
-    [{ startText: 3 }, "startText must be text"],
+    [{ fetchTool: 3 }, "fetchTool must be text"],
+    [{ startText: "Go." }, "unknown startText"],
     [{ other: 1 }, "unknown other"],
     [[], "expected an object"],
   ])("refuses %j", (value, message) => {

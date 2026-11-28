@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isChildWorkStatus } from "./child-work-contract.ts";
+import { isChildWorkEffect, isChildWorkStatus } from "./child-work-contract.ts";
 
 const ref = (runId: string) => ({
   identity: { runtimeId: "rt", historyId: "h", sessionId: `s-${runId}` },
@@ -45,5 +45,24 @@ describe("child work status", () => {
   it("still requires every original field", () => {
     const { retirement: _retirement, ...missing } = status;
     expect(isChildWorkStatus(missing)).toBe(false);
+  });
+});
+
+describe("child.delegate", () => {
+  const base = { kind: "child.delegate", parentRunId: "run" };
+  it("takes a role task or a handoff to the package's own tool, never a mix", () => {
+    expect(isChildWorkEffect({ ...base, roleId: "r", task: "do it" })).toBe(true);
+    expect(isChildWorkEffect({ ...base, tool: "research.report", input: { question: "q" } })).toBe(
+      true,
+    );
+    expect(isChildWorkEffect({ ...base, roleId: "r", task: "t", tool: "x", input: {} })).toBe(
+      false,
+    );
+    expect(isChildWorkEffect({ ...base, tool: "research.report" })).toBe(false);
+    expect(isChildWorkEffect({ ...base, tool: "x", input: "text" })).toBe(false);
+  });
+
+  it("bounds the handed-off input", () => {
+    expect(isChildWorkEffect({ ...base, tool: "x", input: { q: "y".repeat(16400) } })).toBe(false);
   });
 });

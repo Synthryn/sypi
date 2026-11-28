@@ -29,7 +29,7 @@
     {
       "id": "research",
       "name": "research",
-      "description": "Deep research on a question with cited sources. /research <question> arms it for the agent's next turn; /research cancel drops it; /research alone shows the panel."
+      "description": "Deep research on a question with cited sources. /research <question> runs it now, with no model turn, and the report lands in the conversation; /research cancel stops a running one; /research alone shows the panel."
     }
   ],
   "tools": [
@@ -119,12 +119,7 @@
     }
   ],
   "providers": [],
-  "hooks": [
-    {
-      "event": "model.before_request",
-      "activation": "enabled"
-    }
-  ],
+  "hooks": [],
   "ui": {
     "portable": true,
     "surfaces": ["session-panel"],
@@ -136,6 +131,7 @@
   },
   "hostValues": ["dataDirectory"],
   "requestedCapabilities": [
+    "child.delegate",
     "child.roles",
     "child.start",
     "child.await",
@@ -146,12 +142,7 @@
   ],
   "impact": {
     "staticPrompt": [],
-    "conditionalPrompt": [
-      {
-        "trigger": "The person armed a question with /research and the agent has not started it",
-        "measurement": "One instruction of about 60 words per request until research.report is called"
-      }
-    ],
+    "conditionalPrompt": [],
     "modelCalls": {
       "beforeInvocation": "none",
       "afterInvocation": "unknown"

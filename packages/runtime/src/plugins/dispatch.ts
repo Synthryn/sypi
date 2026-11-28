@@ -1,4 +1,8 @@
-import { PluginChildBackend, type ChildDelegationResult } from "./child-service.ts";
+import {
+  PluginChildBackend,
+  type ChildDelegationResult,
+  type Delegation,
+} from "./child-service.ts";
 import { PluginTurnBackend, type RuntimeTurnService } from "./turn-service.ts";
 import { matchesToolSchema } from "../../../protocol/src/plugin-customization-contract.ts";
 import { createHash, randomUUID } from "node:crypto";
@@ -541,8 +545,7 @@ export class PluginCommandDispatcher {
       scope: PluginHostScope,
     ) => Promise<string>,
     delegate?: (
-      roleId: string,
-      task: string,
+      request: Delegation,
       signal: AbortSignal,
       instance: PluginHostInstance,
       contributionId: string,
@@ -611,8 +614,8 @@ export class PluginCommandDispatcher {
       : undefined;
     const delegated = new Set<Promise<ChildDelegationResult>>();
     const releaseDelegate = delegate
-      ? this.children.bindCommand(operationId, (roleId, task, signal) => {
-          const done = delegate(roleId, task, signal, binding.instance, descriptor.contributionId);
+      ? this.children.bindCommand(operationId, (request, signal) => {
+          const done = delegate(request, signal, binding.instance, descriptor.contributionId);
           delegated.add(done);
           return done;
         })

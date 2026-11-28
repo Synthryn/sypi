@@ -36,10 +36,12 @@ export interface Setup {
   /** The roles the host offers, with the tools each is bound to. */
   readonly roles?: Record<string, { kind: string }[]>;
   readonly limits?: { active: number; total: number };
+  /** Tool names the host lists as installed; the web tools by default. */
+  readonly installed?: readonly string[];
   readonly refuseJobs?: boolean;
 }
 
-const WEB = [{ kind: "extension" }];
+export const WEB = [{ kind: "extension" }, { kind: "extension" }];
 
 export type App = ReturnType<typeof app>;
 
@@ -108,6 +110,8 @@ export function app(reply: Reply, setup: Setup = {}) {
         return { status: "completed", value: { lifecycle: "stopping", version: "3" } };
       case "child.status":
         return { status: "completed", value: { lifecycle: "running", version: "1" } };
+      case "child.delegate":
+        return { status: "completed", value: { status: "started" } };
       case "job.register":
         return setup.refuseJobs
           ? { status: "refused", reason: "not-authorized" }
@@ -118,7 +122,13 @@ export function app(reply: Reply, setup: Setup = {}) {
   };
   const request = (async (method: string, params: Record<string, unknown>) => {
     if (method === "host.configuration.read")
-      return { configRevision: `rev-${revision}`, configuration: config };
+      return {
+        configRevision: `rev-${revision}`,
+        configuration: config,
+        ...(params["includeInstalledTools"]
+          ? { installedTools: setup.installed ?? ["web.search", "web.fetch"] }
+          : {}),
+      };
     if (method === "host.effect.admit") {
       const effect = params["effect"] as { kind: string; [key: string]: unknown };
       const actionId = `a${admitted.size}`;
@@ -178,17 +188,7 @@ export function app(reply: Reply, setup: Setup = {}) {
         nodeId,
         value: { kind: "press" },
       } as PluginHostMethodMap["plugin.view.action"]["params"]),
-    hook: (run: "root" | "child" = "root", instructions: string[] = []) =>
-      consumer.hook("occ", {
-        phase: "model.before_request",
-        requestId: "req",
-        instructions,
-        scope: scope("run"),
-        run:
-          run === "root"
-            ? { kind: "root" }
-            : { kind: "child", owner: { origin: "o", packageId: "research", contributionId: "c" } },
-      } as never),
+    all,
     buttons: () => all().flatMap((node) => (node.kind === "button" ? [node.nodeId] : [])),
     texts: () => all().flatMap((node) => (node.kind === "text" ? [node.text] : [])),
     kinds: () => all().map((node) => node.kind),

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FOLLOW_UP, PLAN, RESEARCH, SUMMARY } from "../src/prompts.ts";
-import { app, cleanup, until, type App, type Child } from "./helpers.ts";
+import { app, cleanup, until, WEB, type App, type Child } from "./helpers.ts";
 
 afterEach(() => {
   cleanup();
@@ -26,6 +26,12 @@ const reply = ({ task }: Child): string => {
 };
 const researchers = (run: App) =>
   run.children.filter((child) => child.task.startsWith(RESEARCH)).length;
+const prose = (run: App) =>
+  run
+    .texts()
+    .filter((text) => text.startsWith("Long paragraph"))
+    .join("").length;
+const handoffs = (run: App) => run.effects.filter((effect) => effect.kind === "child.delegate");
 const never = () => new Promise<string>(() => {});
 
 describe("research.report", () => {
@@ -46,7 +52,7 @@ describe("research.report", () => {
     );
     expect(progress.filter((node) => node.kind === "progress").length).toBeGreaterThanOrEqual(2);
     expect(run.kinds()).toEqual(expect.arrayContaining(["badges", "table", "progress"]));
-    expect(run.texts().join("\n")).toContain("# Research: What is it good for?");
+    expect(run.texts().join("\n")).toContain("Question: What is it good for?");
     expect(run.buttons()).toContain(`client:copy:${result.saved}`);
     expect(run.buttons()).not.toContain("stop");
   });
@@ -151,14 +157,13 @@ describe("settings", () => {
     );
   });
   it("researcherRole and plannerRole: choose the roles; a missing planner falls back to the researcher", async () => {
-    const web = [{ kind: "extension" }];
-    const roles = { scout: web, boss: web };
+    const roles = { scout: WEB, boss: WEB };
     const named = app(reply, { config: { researcherRole: "scout", plannerRole: "boss" }, roles });
     await named.call({ question: "Q?" });
     expect(new Set(named.children.map((child) => child.role))).toEqual(new Set(["scout", "boss"]));
     const alone = app(reply, {
       config: { researcherRole: "scout", plannerRole: "nobody" },
-      roles: { scout: web },
+      roles: { scout: WEB },
     });
     await alone.call({ question: "Q?" });
     expect(new Set(alone.children.map((child) => child.role))).toEqual(new Set(["scout"]));
@@ -168,17 +173,43 @@ describe("settings", () => {
     expect(missing.text).toContain('The researcher role "ghost" is not offered');
     expect(missing.text).toContain("researcher, planner");
   });
-  it("requireWebTools: a researcher role with no search or fetch tool is explained, not run", async () => {
+  it("requireWebTools: says what to install when the web tools are missing, and what to bind when they are not on the role", async () => {
     const core = { researcher: [{ kind: "core" }], planner: [{ kind: "core" }] };
-    const refused = app(reply, { roles: core });
-    const result = await refused.call({ question: "Q?" });
-    expect(result.complete).toBe(false);
-    expect(result.text).toContain("search-fetch");
-    expect(result.text).toContain("web.search");
-    expect(refused.children).toEqual([]);
-    expect(refused.texts().join("\n")).toContain("search-fetch");
-    const allowed = app(reply, { roles: core, config: { requireWebTools: false } });
-    expect((await allowed.call({ question: "Q?" })).complete).toBe(true);
+    const absent = app(reply, { roles: core, installed: ["other.tool"] });
+    const missing = await absent.call({ question: "Q?" });
+    expect(missing.complete).toBe(false);
+    expect(missing.text).toContain("web.search and web.fetch are not installed");
+    expect(missing.text).toContain("search-fetch");
+    expect(absent.children).toEqual([]);
+    expect(absent.texts().join("\n")).toContain("not installed");
+    const half = app(reply, { roles: core, installed: ["web.search"] });
+    expect((await half.call({ question: "Q?" })).text).toContain("web.fetch is not installed");
+    const unbound = app(reply, { roles: core });
+    const bind = await unbound.call({ question: "Q?" });
+    expect(bind.text).toContain("are installed, but the researcher role");
+    expect(bind.text).toContain("0 extension tools bound");
+    expect(unbound.children).toEqual([]);
+    const some = { researcher: [{ kind: "extension" }], planner: [{ kind: "core" }] };
+    expect((await app(reply, { roles: some }).call({ question: "Q?" })).text).toContain(
+      "1 extension tool bound",
+    );
+  });
+  it("requireWebTools: an MCP tool on the role stands in, and false skips the check", async () => {
+    const mcp = { researcher: [{ kind: "mcp" }], planner: [{ kind: "core" }] };
+    expect(
+      (await app(reply, { roles: mcp, installed: [] }).call({ question: "Q?" })).complete,
+    ).toBe(true);
+    const core = { researcher: [{ kind: "core" }], planner: [{ kind: "core" }] };
+    const off = app(reply, { roles: core, installed: [], config: { requireWebTools: false } });
+    expect((await off.call({ question: "Q?" })).complete).toBe(true);
+  });
+  it("searchTool and fetchTool: name the installed tools to look for", async () => {
+    const roles = { researcher: WEB, planner: WEB };
+    const config = { searchTool: "mcp.find", fetchTool: "mcp.open" };
+    const absent = await app(reply, { roles, config }).call({ question: "Q?" });
+    expect(absent.text).toContain("mcp.find and mcp.open are not installed");
+    const present = app(reply, { roles, config, installed: ["mcp.find", "mcp.open"] });
+    expect((await present.call({ question: "Q?" })).complete).toBe(true);
   });
   it("explains the setup when no role is offered at all", async () => {
     const none = await app(reply, { roles: {} }).call({ question: "Q?" });
@@ -218,13 +249,12 @@ describe("settings", () => {
     expect(cut.text.length).toBeLessThan(1300);
     expect(cut.text).toContain("1. [Title https://x.test/1]");
     expect(readFileSync(cut.saved, "utf8").length).toBeGreaterThan(4000);
-    const panel = small.texts().find((text) => text.startsWith("# Research"));
-    expect(panel?.length).toBeLessThanOrEqual(500);
+    expect(prose(small)).toBeLessThanOrEqual(500);
     const big = app(({ task }) => long(task), {
       config: { writeSummary: false, panelChars: 8000 },
     });
     await big.call({ question: "Q?" });
-    expect(big.texts().find((text) => text.startsWith("# Research"))?.length).toBeGreaterThan(4000);
+    expect(prose(big)).toBeGreaterThan(4000);
   });
   it("sourcesShown and reportsShown: size the panel's table and its saved list", async () => {
     const urls = Array.from({ length: 6 }, (_, at) => `https://x.test/${at}`);
@@ -232,10 +262,7 @@ describe("settings", () => {
       task.startsWith(PLAN) ? plan("A?") : finding("Text [1].", ...urls);
     const run = app(many, { config: { writeSummary: false, sourcesShown: 2, reportsShown: 1 } });
     await run.call({ question: "First?" });
-    const table = run
-      .latest()
-      .flatMap((node) => (node.kind === "group" ? node.children : []))
-      .find((node) => node.kind === "table");
+    const table = run.all().find((node) => node.kind === "table");
     expect(table?.kind === "table" && table.rows).toHaveLength(2);
     await run.call({ question: "Second?" }, 60000, undefined, "run-2");
     await run.call({ question: "Third?" }, 60000, undefined, "run-3");
@@ -260,45 +287,41 @@ describe("settings", () => {
     expect(result.text).toContain("(the time budget ran out)");
     expect(run.jobs.at(-1)).toMatchObject({ status: "timed_out" });
   });
-  it("enabled: false turns the tool and the hook off", async () => {
+  it("enabled: false turns the tool and the command off", async () => {
     const run = app(reply, { config: { enabled: false } });
     expect((await run.call({ question: "Q?" })).text).toContain("turned off");
-    await run.command("Why?");
-    expect(await run.hook()).toEqual({ status: "unchanged" });
+    expect(await run.command("Why?")).toEqual({ status: "shown" });
+    expect(run.effects.some((effect) => effect.kind === "child.delegate")).toBe(false);
+    expect(run.texts().join("\n")).toContain("turned off");
   });
 });
 
 describe("/research", () => {
-  it("arms a question and the next request tells the agent to call the tool, but not a child", async () => {
+  it("hands the question to research.report as a run of its own, with no hook and no armed state", async () => {
     const run = app(reply);
-    await run.command("Why is the sky blue?");
-    expect(run.texts().join("\n")).toContain("Ready to research: Why is the sky blue?");
-    const outcome = await run.hook("root", ["base"]);
-    expect(outcome).toMatchObject({ status: "replaced" });
-    const note = (outcome as { value: { instructions: string[] } }).value.instructions.at(-1);
-    expect(note).toContain("research.report");
-    expect(note).toContain('"Why is the sky blue?"');
-    expect(await run.hook("child")).toEqual({ status: "unchanged" });
+    expect(await run.command("Why is the sky blue?")).toEqual({ status: "started" });
+    expect(handoffs(run)).toEqual([
+      {
+        kind: "child.delegate",
+        parentRunId: "panel-run",
+        tool: "research.report",
+        input: { question: "Why is the sky blue?" },
+      },
+    ]);
+    expect(run.texts().join("\n")).toContain("Research started");
+    expect(run.buttons()).not.toContain("disarm");
   });
-  it("the Start button inserts the configured text, which is a setting", async () => {
-    const run = app(reply);
-    await run.command("Q?");
-    expect(run.buttons()).toContain("client:insert:Run the research.");
-    const custom = app(reply, { config: { startText: "Go ahead." } });
-    await custom.command("Q?");
-    expect(custom.buttons()).toContain("client:insert:Go ahead.");
-  });
-  it("is disarmed by cancel, by the Cancel button and once research.report starts", async () => {
-    const run = app(reply);
-    await run.command("Q?");
+  it("does not start a second research while one runs, and cancel stops the running one", async () => {
+    const run = app(({ task }) => (task.startsWith(PLAN) ? never() : reply({ role: "", task })));
+    const first = run.call({ question: "One?" });
+    await until(() => run.children.length >= 1);
+    expect(await run.command("Two?")).toEqual({ status: "shown" });
+    expect(handoffs(run)).toEqual([]);
+    expect(run.texts().join("\n")).toContain("already running");
     await run.command("cancel");
-    expect(await run.hook()).toEqual({ status: "unchanged" });
-    await run.command("Q again?");
-    await run.press("disarm");
-    expect(await run.hook()).toEqual({ status: "unchanged" });
-    await run.command("Q third?");
-    await run.call({ question: "Q third?" });
-    expect(await run.hook()).toEqual({ status: "unchanged" });
+    expect((await first).text).toContain("stopped");
+    await run.command("cancel");
+    expect(run.texts().join("\n")).toContain("No research is running");
   });
   it("shows the saved reports when called with no question, and refuses an overlong one", async () => {
     const run = app(reply);
@@ -311,5 +334,46 @@ describe("/research", () => {
     await other.command();
     expect(other.texts().filter((text) => text.endsWith(".md")).length).toBe(1);
     await expect(run.command("x".repeat(3000))).rejects.toThrow("Use /research");
+  });
+});
+
+describe("the report panel", () => {
+  it("draws the summary, one card per finding and a sources table, not the raw markdown", async () => {
+    const run = app(reply);
+    await run.call({ question: "What is it good for?" });
+    const labels = run.all().flatMap((node) => (node.kind === "group" ? [node.label] : []));
+    expect(labels).toEqual(
+      expect.arrayContaining([
+        "Summary",
+        "Findings",
+        "1. What is it?",
+        "2. Who uses it?",
+        "Sources (2)",
+      ]),
+    );
+    expect(run.texts().join("\n")).not.toContain("## Findings");
+    expect(run.texts()).toContain("It is useful [1][2].");
+  });
+  it("names the sub-questions left unanswered", async () => {
+    const run = app(({ task }) =>
+      task.startsWith(PLAN)
+        ? plan("Fast?", "Slow?")
+        : task.includes("Slow?")
+          ? ""
+          : finding("Quick [1].", "https://x.test/f"),
+    );
+    await run.call({ question: "Q?" });
+    expect(run.texts().some((text) => text.startsWith("Slow?"))).toBe(true);
+  });
+  it("counts the findings that no longer fit panelChars", async () => {
+    const run = app(
+      ({ task }) =>
+        task.startsWith(PLAN)
+          ? plan("A?", "B?", "C?")
+          : finding(`${"Words. ".repeat(100)}[1]`, "https://x.test/1"),
+      { config: { writeSummary: false, panelChars: 500, depth: 1 } },
+    );
+    await run.call({ question: "Q?" });
+    expect(run.texts().join("\n")).toMatch(/\d more findings? in the saved report/u);
   });
 });

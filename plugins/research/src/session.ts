@@ -1,8 +1,6 @@
 import type { Progress, Result } from "./engine.ts";
 
 export interface Session {
-  /** A question armed with /research that the agent has not started. */
-  armed: string | undefined;
   question: string | undefined;
   progress: Progress | undefined;
   running: boolean;
@@ -15,7 +13,6 @@ export interface Session {
 }
 
 export const newSession = (): Session => ({
-  armed: undefined,
   question: undefined,
   progress: undefined,
   running: false,
