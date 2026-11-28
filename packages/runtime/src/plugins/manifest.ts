@@ -331,7 +331,19 @@ const manifestContributionMode: ContributionMode = {
     "contribution.metadata.v1",
     "contribution.ui-composition.v1",
   ],
-  interactions: ["text", "group", "input", "button", "choice"],
+  interactions: [
+    "text",
+    "group",
+    "input",
+    "button",
+    "choice",
+    "diff",
+    "table",
+    "code",
+    "image",
+    "progress",
+    "badges",
+  ],
   limits: { frameBytes: MAX_MANIFEST_BYTES, nesting: 32, collectionEntries: 4096, queueEvents: 32 },
 };
 function descriptorArray<K extends ContributionDescriptor["kind"]>(

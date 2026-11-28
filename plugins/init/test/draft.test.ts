@@ -68,7 +68,7 @@ describe("unified", () => {
     const after = before.replace("line 10", "changed");
     const diff = unified(before, after);
     expect(diff).toMatchObject({ added: 1, removed: 1 });
-    expect(diff.text).toContain("- line 10\n+ changed");
+    expect(diff.text).toContain("-line 10\n+changed");
     expect(diff.text).not.toContain("line 2\n");
     expect(unified(undefined, "a\nb\n")).toMatchObject({ added: 2, removed: 0 });
   });

@@ -48,6 +48,8 @@ export function lateFeatures(deps: {
   readonly config: Store<SypiConfig>;
   /** Open onboarding on install when it was never finished; false for fixtures and scripted runs. */
   readonly onboard: boolean;
+  /** The runtime's state folder (absent for fixtures): packages keep their own files under `data/`. */
+  readonly stateDirectory?: string;
 }): Feature[] {
   const { settings, catalog, home, session, control, config } = deps;
   return [
@@ -88,7 +90,12 @@ export function lateFeatures(deps: {
     ...(session.pluginViews === undefined
       ? []
       : [
-          pluginViewsFeature({ views: session.pluginViews }),
+          pluginViewsFeature({
+            views: session.pluginViews,
+            ...(deps.stateDirectory === undefined
+              ? {}
+              : { dataRoot: join(deps.stateDirectory, "data") }),
+          }),
           pluginStatusFeature({ views: session.pluginViews }),
           planModeFeature({ views: session.pluginViews }),
         ]),

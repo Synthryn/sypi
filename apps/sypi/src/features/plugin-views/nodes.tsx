@@ -1,4 +1,5 @@
-import { Fragment, useState, type ReactElement, type ReactNode } from "react";
+import { join } from "node:path";
+import { Fragment, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import type {
   PublicActionValue,
   PublicClientNode,
@@ -14,6 +15,7 @@ import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import { ChoiceControl, InputControl, ViewButton, type ButtonTone } from "./controls.tsx";
 import { Chip, Grid, Line } from "./grid.tsx";
 import type { PluginViewsModel } from "./model.ts";
+import { ImageRoots, RichNode } from "./rich-nodes.tsx";
 import { isDestructive, newestPerView, tableOf } from "./text.ts";
 
 /** `control` draws one live control; `tone` is the look the host chose for a button. */
@@ -42,6 +44,13 @@ export function Nodes({
       return <TextNode text={node.text} />;
     case "group":
       return <Group node={node} control={control} depth={depth} untitled={untitled} />;
+    case "diff":
+    case "table":
+    case "code":
+    case "image":
+    case "progress":
+    case "badges":
+      return <RichNode node={node} />;
     default:
       return <>{control?.(node, "secondary") ?? <Inert node={node} />}</>;
   }
@@ -170,6 +179,13 @@ export function PortableView({
   const { deliveryId, binding } = delivery;
   const shown = delivery.delivery;
   const packageId = shown.kind === "notification" ? shown.key.packageId : shown.view.scope.pluginId;
+  const roots = useMemo(
+    () => [
+      process.cwd(),
+      ...(model.dataRoot === undefined ? [] : [join(model.dataRoot, packageId)]),
+    ],
+    [model.dataRoot, packageId],
+  );
   const isUsed = (nodeId: string): boolean => {
     const handle = binding?.actions.find((action) => action.nodeId === nodeId)?.handle;
     return !handle || state.used.includes(handle.actionId);
@@ -241,7 +257,9 @@ export function PortableView({
       ) : (
         <>
           <Table view={shown.view} />
-          <Nodes node={shown.view.root} control={control} untitled />
+          <ImageRoots.Provider value={roots}>
+            <Nodes node={shown.view.root} control={control} untitled />
+          </ImageRoots.Provider>
         </>
       )}
       {state.status[deliveryId] !== undefined && (

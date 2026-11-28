@@ -97,6 +97,21 @@ const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
     "{package}: panel from an earlier session (hide)",
     "The line over an opened panel from an earlier session; choosing it collapses the panel again.",
   ],
+  progressFill: [
+    "Progress fill glyph",
+    "█",
+    "Glyph drawn for the done part of a package's progress bar.",
+  ],
+  progressEmpty: [
+    "Progress empty glyph",
+    "░",
+    "Glyph drawn for the part of a package's progress bar still to do.",
+  ],
+  imageOutside: [
+    "Picture outside text",
+    "{alt} ({path}) is outside the workspace and the package's data folder",
+    "Shown instead of a package's picture that is not in the workspace or its data folder; {path} and {alt} are the package's own words.",
+  ],
   commandHint: [
     "Command description",
     "{description}",
@@ -190,6 +205,20 @@ export const pluginViewsResultRows = intSetting({
   description: "Rows a structured plugin result shows before offering the rest.",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Result rows" },
 });
+export const pluginViewsProgressWidth = intSetting({
+  id: "pluginViews.progressWidth",
+  default: 20,
+  min: 4,
+  max: 80,
+  description: "Cells wide a package's progress bar is drawn.",
+  ui: { tab: "Plugins", group: "Plugin surfaces", label: "Progress bar width" },
+});
+export const pluginViewsProgressPercent = boolSetting({
+  id: "pluginViews.progressPercent",
+  default: true,
+  description: "Show the percentage after a package's progress bar.",
+  ui: { tab: "Plugins", group: "Plugin surfaces", label: "Progress percentage" },
+});
 export const pluginViewsMaxRows = intSetting({
   id: "pluginViews.maxRows",
   default: 30,
@@ -222,6 +251,8 @@ export const PLUGIN_VIEWS_SETTINGS = [
   pluginViewsInfoGlyphs,
   pluginViewsDestructiveWords,
   pluginViewsResultRows,
+  pluginViewsProgressWidth,
+  pluginViewsProgressPercent,
   pluginViewsMaxRows,
   pluginViewsMaxShare,
 ] as const;
@@ -239,6 +270,8 @@ export type PluginViewsConfig = ReturnType<typeof labels.read> & {
   readonly infoGlyphs: string;
   readonly destructiveWords: string;
   readonly resultRows: number;
+  readonly progressWidth: number;
+  readonly progressPercent: boolean;
   readonly maxRows: number;
   readonly maxShare: number;
 };
@@ -260,6 +293,8 @@ export function pluginViewsConfig(
     infoGlyphs: get(pluginViewsInfoGlyphs),
     destructiveWords: get(pluginViewsDestructiveWords),
     resultRows: get(pluginViewsResultRows),
+    progressWidth: get(pluginViewsProgressWidth),
+    progressPercent: get(pluginViewsProgressPercent),
     maxRows: get(pluginViewsMaxRows),
     maxShare: get(pluginViewsMaxShare),
   };

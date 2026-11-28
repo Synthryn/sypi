@@ -32,7 +32,11 @@ import {
   captureContributionDelivery,
   type ContributionDelivery,
 } from "./plugin-contribution-snapshot.ts";
-import { isPublicClientInteraction, type PublicActionValue } from "./public-session-contract.ts";
+import {
+  isPublicClientInteraction,
+  PUBLIC_INTERACTION_KINDS,
+  type PublicActionValue,
+} from "./public-session-contract.ts";
 
 // These shape checks establish no authority, registration, or executable readiness.
 export type PluginHostId = string;
@@ -793,8 +797,10 @@ function contributionHandshake(value: unknown): boolean {
       protocols: (items) => list(items, protocol, 16, true) && items.length > 0,
       requiredFeatures: contributionFeatures,
       optionalFeatures: contributionFeatures,
-      requiredInteractions: (items) => list(items, isPublicClientInteraction, 5, true),
-      optionalInteractions: (items) => list(items, isPublicClientInteraction, 5, true),
+      requiredInteractions: (items) =>
+        list(items, isPublicClientInteraction, PUBLIC_INTERACTION_KINDS, true),
+      optionalInteractions: (items) =>
+        list(items, isPublicClientInteraction, PUBLIC_INTERACTION_KINDS, true),
       limits: contributionLimits,
     }) &&
     Array.isArray(value["requiredFeatures"]) &&
@@ -966,7 +972,8 @@ function routeResults(context: PluginHostDecodeContext): Record<string, Guard> {
                 !shape(selected, {
                   protocol: (candidate) => shape(candidate, { major: oneOf(1), minor: oneOf(1) }),
                   features: contributionFeatures,
-                  interactions: (items) => list(items, isPublicClientInteraction, 5, true),
+                  interactions: (items) =>
+                    list(items, isPublicClientInteraction, PUBLIC_INTERACTION_KINDS, true),
                   limits: contributionLimits,
                 }) ||
                 !Array.isArray(selected["features"]) ||

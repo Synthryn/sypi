@@ -71,7 +71,7 @@ export async function initScenario({ run, out, model, log }) {
   const text = await panel(client);
   check(
     "the preview shows the model's draft as a diff with the old command removed",
-    text.includes("+ - test: `pnpm run test`") && text.includes("- - build: `make old`"),
+    text.includes("+- test: `pnpm run test`") && text.includes("-- build: `make old`"),
   );
   check("nothing was written before Save", before.includes("make old"));
 

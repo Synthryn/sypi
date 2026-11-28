@@ -299,6 +299,7 @@ async function main(): Promise<void> {
           control,
           config: configStore,
           onboard: fixture === undefined,
+          ...(fixture === undefined ? { stateDirectory: stateDirectoryFor(args) } : {}),
         }),
       );
     };

@@ -86,7 +86,7 @@ describe("/init", () => {
   it("previews the model's file as a diff with Save, Edit and Cancel, and writes nothing", async () => {
     await init();
     expect(node("summary")?.text).toMatch(/^New file AGENTS\.md: \d+ lines$/u);
-    expect(node("diff")?.text).toContain("+ - build: `pnpm run build`");
+    expect(node("diff")?.text).toContain("+- build: `pnpm run build`");
     expect(buttons()).toEqual(["save", "edit", "cancel"]);
     expect(existsSync(target())).toBe(false);
     expect(tasks[0]).toContain("pnpm run build");
@@ -111,7 +111,7 @@ describe("/init", () => {
     writeFileSync(target(), "# Old\n\n## Commands\n\n- build: `make old`\n\n## Rules\n\nKeep X.\n");
     await init();
     expect(node("summary")?.text).toMatch(/^Changes to AGENTS\.md: \+\d+ −\d+$/u);
-    expect(node("diff")?.text).toContain("- - build: `make old`");
+    expect(node("diff")?.text).toContain("-- build: `make old`");
     expect(tasks[0]).toContain("Keep X.");
   });
 
@@ -123,7 +123,7 @@ describe("/init", () => {
     expect(published.at(-1)?.view.requiredInteractions).toContain("input");
     await type(`${MODEL_FILE}\n## Mine\n\nHand written.`);
     await press("review");
-    expect(node("diff")?.text).toContain("+ Hand written.");
+    expect(node("diff")?.text).toContain("+Hand written.");
     await press("save");
     expect(readFileSync(target(), "utf8")).toContain("Hand written.");
   });
@@ -140,7 +140,7 @@ describe("/init", () => {
     reply = () => ({ text: "Sure, here is a file" });
     await init();
     expect(node("status")?.text).toContain("could not refine the draft");
-    expect(node("diff")?.text).toContain("+ - build: `pnpm run build`");
+    expect(node("diff")?.text).toContain("+- build: `pnpm run build`");
     expect(buttons()).toContain("save");
   });
 

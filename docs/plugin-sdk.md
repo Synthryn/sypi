@@ -227,7 +227,7 @@ API key stored as an `X-API-Key` credential.
 
 A manifest may add `displayName` (1 to 64 characters, no leading or trailing space), how people read
 the package: panel headers, the extension manager and tool cards name it instead of its id. It may
-also add `toolTitles`, a map from a tool's contribution id to a human title of the same bounds
+also add `toolTitles`, a map from a tool's contribution id to a human title of the same bounds (the key may carry the package prefix, `plane.item.list`, or not, `item.list`; both find the title)
 (`"ssh.exec": "Run on host"`); an id that names no tool in the manifest refuses it. A card's title
 reads `<display name> · <tool title>` (`tools.pluginToolTitle`). Both are display text: they are not
 part of the tool's identity, schema or consent.
@@ -252,6 +252,24 @@ not drawn as a panel: the client draws the text of its newest publication in the
 segment `statusline.segment.<package id>.<view id>`. Publishing empty text hides it. A publication is
 per session, so each session's status line shows what the package last published for that session; the
 status line's own layout settings place it and decide whether unlisted segments show.
+
+### Panel node kinds
+
+A portable view's `root` tree is made of nodes. Beside `text`, `group`, `input`, `choice` and
+`button`, these kinds draw read-only content in the host's own look. A view's
+`requiredInteractions` must list exactly the kinds its tree uses (at most 11 kinds; each node id is
+unique, at most 128 nodes, nesting at most 16).
+
+| Kind       | Fields                                                                                                                                               | Drawn as                                                                                                                                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `diff`     | `label` (the file), `text` (unified diff, 64 KiB)                                                                                                    | The coloured diff the tool cards use, headed by the file name; `@@` hunks optional, bare `+`/`-` lines ok.                                                                                                           |
+| `table`    | `columns: {label, align: left\|right\|center}[]` (1-8), `rows: string[][]` (at most 64, each as wide as `columns`, 1024 bytes a cell, 16 KiB in all) | Aligned columns; status glyphs in cells become chips.                                                                                                                                                                |
+| `code`     | `language` (may be empty), `text`                                                                                                                    | A highlighted code block.                                                                                                                                                                                            |
+| `image`    | `path`, `alt`                                                                                                                                        | A picture the client reads. `path` has no `..` step; it is taken from the workspace, then from the package's own data folder (`dataDirectory`), and a file that resolves (links followed) outside both is not drawn. |
+| `progress` | `label`, `value`, `max` (integers, `0 <= value <= max`)                                                                                              | A bar and a percentage; its width, glyphs and percentage are settings (`pluginViews.progress*`).                                                                                                                     |
+| `badges`   | `items: {label, tone: neutral\|info\|success\|warning\|danger}[]` (at most 32)                                                                       | A row of chips.                                                                                                                                                                                                      |
+
+Like every node, these carry no styles or code: the host picks colours, fonts and sizes.
 
 ### Supervised rich views
 

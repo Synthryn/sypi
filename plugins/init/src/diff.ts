@@ -58,10 +58,28 @@ export function unified(
       keep[k] = true;
   });
   const out: string[] = [];
-  ops.forEach((op, at) => {
-    if (keep[at]) out.push(`${op.tag} ${op.line}`);
-    else if (keep[at - 1]) out.push("  …");
-  });
+  let oldAt = 1;
+  let newAt = 1;
+  let at = 0;
+  while (at < ops.length) {
+    if (!keep[at]) {
+      oldAt++;
+      newAt++;
+      at++;
+      continue;
+    }
+    // One hunk: the run of kept ops, headed by where it starts in each file.
+    let end = at;
+    while (end < ops.length && keep[end]) end++;
+    const run = ops.slice(at, end);
+    const old = run.filter((op) => op.tag !== "+").length;
+    const added = run.filter((op) => op.tag !== "-").length;
+    out.push(`@@ -${oldAt},${old} +${newAt},${added} @@`);
+    for (const op of run) out.push(`${op.tag}${op.line}`);
+    oldAt += old;
+    newAt += added;
+    at = end;
+  }
   return {
     text: out.join("\n"),
     added: ops.filter((op) => op.tag === "+").length,

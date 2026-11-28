@@ -49,5 +49,10 @@ export function toolNaming(
     .toSorted((a, b) => b.length - a.length)[0];
   if (id === undefined) return undefined;
   const tool = callName.slice(id.length + 1);
-  return { package: names[id]?.name ?? packageName(id), tool: names[id]?.tools[tool] ?? tool };
+  // A manifest keys a title by the tool's contribution id, which may or may not carry the package prefix.
+  const titles = names[id]?.tools;
+  return {
+    package: names[id]?.name ?? packageName(id),
+    tool: titles?.[tool] ?? titles?.[callName] ?? titles?.[`${id}.${tool}`] ?? tool,
+  };
 }

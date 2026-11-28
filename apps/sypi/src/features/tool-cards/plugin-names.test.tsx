@@ -73,3 +73,39 @@ describe("a package tool card", () => {
     expect(m.view.frame()).toContain("ssh-hosts.ssh.read");
   });
 });
+
+const call = (name: string) => ({
+  id: name,
+  name,
+  input: "{}",
+  output: JSON.stringify({ items: [] }),
+  ok: true,
+});
+
+describe("tool titles keyed with the package prefix", () => {
+  beforeEach(() =>
+    setPluginNames([
+      {
+        id: "plane",
+        displayName: "Plane",
+        tools: [
+          { name: "plane.item.list", title: "List work items" },
+          { name: "task.run", title: "Run a task" },
+        ],
+      },
+    ]),
+  );
+
+  it("finds the title whether the call carries the package prefix once or twice", async () => {
+    for (const name of ["plane.item.list", "plane.plane.item.list"]) {
+      const m = await mount([call(name)], open);
+      expect(m.view.frame()).toContain("Plane \u00b7 List work items");
+      await unmountCards();
+    }
+  });
+
+  it("finds a title keyed by the bare tool name", async () => {
+    const m = await mount([call("plane.task.run")], open);
+    expect(m.view.frame()).toContain("Plane \u00b7 Run a task");
+  });
+});

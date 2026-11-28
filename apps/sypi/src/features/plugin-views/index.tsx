@@ -40,12 +40,15 @@ function componentsOf(records: readonly ContributionRecord[], layout: Contributi
  * (slots `sidebar.left` and `sidebar.right`) and their commands as slash commands. Folds are the
  * person's and outlive the package being turned off and on.
  */
-export function pluginViewsFeature(deps: { readonly views: PluginViews }): Feature {
+export function pluginViewsFeature(deps: {
+  readonly views: PluginViews;
+  readonly dataRoot?: string;
+}): Feature {
   return {
     id: "plugin-views",
     install({ slots, actions, config, client }) {
       const { views } = deps;
-      const model = createPluginViews(views, () => config.get().pluginViews);
+      const model = createPluginViews(views, () => config.get().pluginViews, deps.dataRoot);
       const modules = createStore<ModulesState>({ left: [], right: [] });
       /** Folds the person chose, by module key: independent of each other and of registration. */
       const folds = new Map<string, boolean>();

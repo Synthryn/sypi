@@ -30,6 +30,8 @@ export interface PluginViewsModel {
   /** Whether the view was already there when this run began: history, not live interface. */
   readonly isHistory: (delivery: ViewDelivery) => boolean;
   readonly dispose: () => void;
+  /** The folder holding each package's own data folder, when known: where its pictures may live. */
+  readonly dataRoot?: string;
 }
 
 /** What identifies one drawn view: a replacement has another revision, so everything of it resets. */
@@ -41,6 +43,7 @@ const identityOf = (delivery: ViewDelivery): string =>
 export function createPluginViews(
   views: PluginViews,
   config: () => PluginViewsConfig,
+  dataRoot?: string,
 ): PluginViewsModel {
   const state = createStore<ViewsState>({
     deliveries: panelDeliveries(views),
@@ -88,6 +91,7 @@ export function createPluginViews(
 
   return {
     state,
+    ...(dataRoot === undefined ? {} : { dataRoot }),
     isHistory: (delivery) => earlierRun.has(identityOf(delivery)),
     setField: (deliveryId, nodeId, text) =>
       patch({ fields: { ...state.get().fields, [`${deliveryId}/${nodeId}`]: text } }),

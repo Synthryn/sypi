@@ -904,3 +904,56 @@ it("public rich tables negotiate a renderer and retain the portable action contr
     }),
   ).toThrow("invalid public session contract");
 });
+
+const group = (...children: unknown[]) => ({ kind: "group", nodeId: "g", label: "G", children });
+const richKinds = [
+  { kind: "diff", nodeId: "n", label: "a.md", text: "@@ -1 +1 @@\n-a\n+b" },
+  {
+    kind: "table",
+    nodeId: "n",
+    columns: [
+      { label: "Job", align: "left" },
+      { label: "Ms", align: "right" },
+    ],
+    rows: [["build", "5"]],
+  },
+  { kind: "code", nodeId: "n", language: "ts", text: "const a = 1;" },
+  { kind: "image", nodeId: "n", path: "shots/a.png", alt: "a" },
+  { kind: "progress", nodeId: "n", label: "Index", value: 3, max: 10 },
+  { kind: "badges", nodeId: "n", items: [{ label: "ok", tone: "success" }] },
+];
+
+it("accepts each rich panel node kind and reports it as an interaction", () => {
+  for (const rich of richKinds)
+    expect(getPublicClientNodeInteractions(group(rich))).toEqual(["group", rich.kind]);
+});
+
+it("refuses malformed rich panel nodes", () => {
+  const [diff, table, , image, progress, badges] = richKinds;
+  const bad = [
+    { ...table, rows: [["only one cell"]] },
+    { ...table, columns: [], rows: [] },
+    { ...table, columns: [{ label: "A", align: "middle" }], rows: [["x"]] },
+    { ...progress, value: 11 },
+    { ...progress, max: 0 },
+    { ...image, path: "../secret.png" },
+    { ...image, path: "a/../../b.png" },
+    { ...image, path: "" },
+    { ...badges, items: [{ label: "ok", tone: "purple" }] },
+    { ...diff, text: "x".repeat(65_537) },
+    { ...diff, extra: 1 },
+  ];
+  for (const node of bad) expect(isPublicClientNode(group(node))).toBe(false);
+});
+
+it("bounds a table's rows and its payload", () => {
+  const [, table] = richKinds as [unknown, { columns: unknown[] }];
+  const wide = {
+    ...table,
+    columns: [{ label: "A", align: "left" }],
+    rows: Array.from({ length: 65 }, () => ["x"]),
+  };
+  expect(isPublicClientNode(group(wide))).toBe(false);
+  const heavy = { ...wide, rows: Array.from({ length: 64 }, () => ["x".repeat(1024)]) };
+  expect(isPublicClientNode(group(heavy))).toBe(false);
+});

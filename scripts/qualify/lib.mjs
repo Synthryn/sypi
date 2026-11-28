@@ -19,6 +19,13 @@ const CLEAN = new Set(["NO_COLOR", "CI", "FORCE_COLOR"]);
 const cleanEnv = () =>
   Object.fromEntries(Object.entries(process.env).filter(([name]) => !CLEAN.has(name)));
 
+/**
+ * Settings of a headless capture. A capture waits for a quiet screen, and anything that redraws on a
+ * timer (the intent spinner, the running time in the agents tray) keeps it from ever settling.
+ */
+export const CAPTURE_SETTINGS =
+  '[onboarding]\ndone = true\n[intent]\nspinner = ""\n[subagents]\nshowElapsed = false\ntickMs = 60000\n';
+
 /** A private home with onboarding switched off, a workspace, and the runtime serving them (`extraArgs`: runtime flags such as `--allow-files .`). */
 export async function startRuntime(root, extraArgs = []) {
   // Installed packages are read-only, so a previous run's tree needs write bits before it can go.
@@ -30,7 +37,7 @@ export async function startRuntime(root, extraArgs = []) {
   mkdirSync(state, { recursive: true, mode: 0o700 });
   mkdirSync(join(home, "config"), { recursive: true });
   mkdirSync(workspace, { recursive: true });
-  writeFileSync(join(home, "config", "settings.toml"), "[onboarding]\ndone = true\n");
+  writeFileSync(join(home, "config", "settings.toml"), CAPTURE_SETTINGS);
   const cwd = realpathSync(workspace);
   const env = { ...cleanEnv(), SYPI_HOME: home, SYPI_CREDENTIAL_STORE: "file" };
   const launch = async () => {
@@ -234,10 +241,7 @@ export function capture(
     spawnSync("chmod", ["-R", "u+w", home]);
     rmSync(home, { recursive: true, force: true });
     mkdirSync(join(home, "config"), { recursive: true });
-    writeFileSync(
-      join(home, "config", "settings.toml"),
-      '[onboarding]\ndone = true\n[intent]\nspinner = ""\n',
-    );
+    writeFileSync(join(home, "config", "settings.toml"), CAPTURE_SETTINGS);
   }
   const env = {
     ...run.env,

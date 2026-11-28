@@ -8,14 +8,15 @@ export const actionHandler = {
 };
 export const IDLE = "Use /init to draft the project instructions file for this workspace.";
 // A view's required interactions must be exactly the node kinds it draws, so the registered
-// placeholder draws all four and each published phase declares only what it uses.
-export const INTERACTIONS = ["group", "text", "input", "button"] as const;
+// placeholder draws all five and each published phase declares only what it uses.
+export const INTERACTIONS = ["group", "text", "diff", "input", "button"] as const;
 export const root = {
   kind: "group" as const,
   nodeId: "init",
   label: "Project instructions",
   children: [
     { kind: "text" as const, nodeId: "status", text: IDLE },
+    { kind: "diff" as const, nodeId: "diff", label: "", text: "" },
     { kind: "input" as const, nodeId: "draft", label: "Draft", value: "", maxBytes: 16000 },
     { kind: "button" as const, nodeId: "save", label: "Save" },
   ],

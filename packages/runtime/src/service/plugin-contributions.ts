@@ -28,12 +28,42 @@ export function retainContribution(store: SessionViewStore, item: PresentationDe
   else {
     parts.push(delivery.view.fallback.text);
     const visit = (node: PublicView["root"]) => {
-      if (node.kind === "text") parts.push(node.text);
-      else {
-        parts.push(node.label);
-        if (node.kind === "group") node.children.forEach(visit);
-        else if (node.kind === "input") parts.push(node.value);
-        else if (node.kind === "choice") parts.push(...node.options.map((option) => option.label));
+      switch (node.kind) {
+        case "text":
+          parts.push(node.text);
+          break;
+        case "group":
+          parts.push(node.label);
+          node.children.forEach(visit);
+          break;
+        case "input":
+          parts.push(node.label, node.value);
+          break;
+        case "choice":
+          parts.push(node.label, ...node.options.map((option) => option.label));
+          break;
+        case "button":
+          parts.push(node.label);
+          break;
+        case "diff":
+          parts.push(node.label, node.text);
+          break;
+        case "code":
+          parts.push(node.text);
+          break;
+        case "table":
+          parts.push(node.columns.map((column) => column.label).join(" | "));
+          parts.push(...node.rows.map((row) => row.join(" | ")));
+          break;
+        case "image":
+          parts.push(node.alt);
+          break;
+        case "progress":
+          parts.push(node.label);
+          break;
+        case "badges":
+          parts.push(node.items.map((badge) => badge.label).join(" "));
+          break;
       }
     };
     visit(delivery.view.root);
@@ -206,7 +236,7 @@ export class AttachmentContributions {
       const actions: PublicViewBinding["actions"][number][] = [];
       const visit = (node: PublicView["root"]) => {
         if (node.kind === "group") node.children.forEach(visit);
-        else if (node.kind !== "text")
+        else if (node.kind === "button" || node.kind === "input" || node.kind === "choice")
           actions.push({
             nodeId: node.nodeId,
             handle: interactive ? { actionId: randomUUID(), actionNonce: randomUUID() } : null,

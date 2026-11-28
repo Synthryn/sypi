@@ -21,6 +21,7 @@ import {
 import {
   getPublicClientNodeInteractions,
   isPublicClientInteraction,
+  PUBLIC_INTERACTION_KINDS,
   isPublicClientNode,
   isPublicRichView,
   type PublicClientInteraction,
@@ -63,7 +64,19 @@ export const portableContributionMode: ContributionMode = {
     "contribution.hooks.v1",
     "contribution.metadata.v1",
   ],
-  interactions: ["text", "group", "choice", "input", "button"],
+  interactions: [
+    "text",
+    "group",
+    "choice",
+    "input",
+    "button",
+    "diff",
+    "table",
+    "code",
+    "image",
+    "progress",
+    "badges",
+  ],
   limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 32 },
 };
 export interface ContributionHandshake {
@@ -293,6 +306,12 @@ const interactions: readonly ContributionInteraction[] = [
   "choice",
   "input",
   "button",
+  "diff",
+  "table",
+  "code",
+  "image",
+  "progress",
+  "badges",
 ];
 
 // Inspect descriptors before reading values: metadata must never invoke accessors or proxy traps.
@@ -456,8 +475,8 @@ export function negotiateContributions(
     !required.every((item) => oneOf(item, features)) ||
     !optional.every((item) => oneOf(item, minor === 0 ? features.slice(0, 2) : features)) ||
     !unique([...required, ...optional]) ||
-    !list(requiredInteractions, 5) ||
-    !list(optionalInteractions, 5) ||
+    !list(requiredInteractions, PUBLIC_INTERACTION_KINDS) ||
+    !list(optionalInteractions, PUBLIC_INTERACTION_KINDS) ||
     !requiredInteractions.every((item) => oneOf(item, interactions)) ||
     !optionalInteractions.every((item) => oneOf(item, interactions)) ||
     !unique([...requiredInteractions, ...optionalInteractions]) ||
@@ -665,7 +684,7 @@ export function fitsContributionEnvelope(input: unknown, mode: ContributionMode)
 function portableTree(value: Record<string, unknown>): boolean {
   const required = value["requiredInteractions"];
   if (
-    !list(required, 5) ||
+    !list(required, PUBLIC_INTERACTION_KINDS) ||
     !required.every(isPublicClientInteraction) ||
     !unique(required) ||
     !isPublicClientNode(value["root"])

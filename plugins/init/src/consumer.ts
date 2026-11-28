@@ -21,6 +21,7 @@ export type Request = <M extends keyof PluginHostMethodMap>(
 
 type Node =
   | { kind: "text"; nodeId: string; text: string }
+  | { kind: "diff"; nodeId: string; label: string; text: string }
   | { kind: "input"; nodeId: string; label: string; value: string; maxBytes: number }
   | { kind: "button"; nodeId: string; label: string };
 
@@ -115,8 +116,9 @@ export class InitConsumer {
         status,
         { kind: "text", nodeId: "summary", text: summary },
         {
-          kind: "text",
+          kind: "diff",
           nodeId: "diff",
+          label: context.fileName,
           text:
             diff.text.length > MAX_DIFF
               ? `${diff.text.slice(0, MAX_DIFF)}\n… (diff cut)`

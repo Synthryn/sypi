@@ -130,8 +130,16 @@ const interaction = union(
   literal("choice"),
   literal("input"),
   literal("button"),
+  literal("diff"),
+  literal("table"),
+  literal("code"),
+  literal("image"),
+  literal("progress"),
+  literal("badges"),
 );
-const interactions = unique(array(interaction), (value) => value);
+/** Every node kind a panel may draw; the cap on a view's required kinds is this many. */
+export const PUBLIC_INTERACTION_KINDS = 11;
+const interactions = unique(array(interaction, PUBLIC_INTERACTION_KINDS), (value) => value);
 const identifiers = unique(array(id), (value) => value);
 const target = object({ identity, operationId: id });
 const operationShape = object({
@@ -214,9 +222,68 @@ type InputNode = {
   readonly maxBytes: number;
 };
 type ButtonNode = { readonly kind: "button"; readonly nodeId: string; readonly label: string };
-export type PublicNode = TextNode | GroupNode | ChoiceNode | InputNode | ButtonNode;
+type DiffNode = {
+  readonly kind: "diff";
+  readonly nodeId: string;
+  /** The file the change is to, shown as the header. */
+  readonly label: string;
+  readonly text: string;
+};
+type TableNode = {
+  readonly kind: "table";
+  readonly nodeId: string;
+  readonly columns: readonly {
+    readonly label: string;
+    readonly align: "left" | "right" | "center";
+  }[];
+  readonly rows: readonly (readonly string[])[];
+};
+type CodeNode = {
+  readonly kind: "code";
+  readonly nodeId: string;
+  readonly language: string;
+  readonly text: string;
+};
+type ImageNode = {
+  readonly kind: "image";
+  readonly nodeId: string;
+  /** A file in the workspace or the package's own data folder; the client reads it. */
+  readonly path: string;
+  readonly alt: string;
+};
+type ProgressNode = {
+  readonly kind: "progress";
+  readonly nodeId: string;
+  readonly label: string;
+  readonly value: number;
+  readonly max: number;
+};
+type BadgesNode = {
+  readonly kind: "badges";
+  readonly nodeId: string;
+  readonly items: readonly {
+    readonly label: string;
+    readonly tone: "neutral" | "info" | "success" | "warning" | "danger";
+  }[];
+};
+export type PublicNode =
+  | TextNode
+  | GroupNode
+  | ChoiceNode
+  | InputNode
+  | ButtonNode
+  | DiffNode
+  | TableNode
+  | CodeNode
+  | ImageNode
+  | ProgressNode
+  | BadgesNode;
 export type PublicClientNode = PublicNode;
 export type PublicClientInteraction = Infer<typeof interaction>;
+/** A picture path is a plain file path: no control characters and no `..` step. */
+function isPanelImagePath(path: string): boolean {
+  return ![...path].some((char) => char.charCodeAt(0) < 32) && !path.split(/[\\/]/u).includes("..");
+}
 const node: Schema<PublicNode> = (value) => {
   const ids = new Set<string>();
   const read = (input: ControlValue | undefined, depth: number): PublicNode => {
@@ -265,6 +332,64 @@ const node: Schema<PublicNode> = (value) => {
       case "button":
         result = object({ kind: literal("button"), nodeId: id, label })(input);
         break;
+      case "diff":
+        result = object({ kind: literal("diff"), nodeId: id, label, text: content })(input);
+        break;
+      case "table":
+        result = object({
+          kind: literal("table"),
+          nodeId: id,
+          columns: array(
+            object({
+              label: text(128, 1),
+              align: union(literal("left"), literal("right"), literal("center")),
+            }),
+            8,
+          ),
+          rows: array(array(text(1024), 8), 64),
+        })(input);
+        break;
+      case "code":
+        result = object({
+          kind: literal("code"),
+          nodeId: id,
+          language: text(64),
+          text: content,
+        })(input);
+        break;
+      case "image":
+        result = object({ kind: literal("image"), nodeId: id, path: text(1024, 1), alt: label })(
+          input,
+        );
+        break;
+      case "progress":
+        result = object({
+          kind: literal("progress"),
+          nodeId: id,
+          label,
+          value: integer(0, 1_000_000),
+          max: integer(1, 1_000_000),
+        })(input);
+        break;
+      case "badges":
+        result = object({
+          kind: literal("badges"),
+          nodeId: id,
+          items: array(
+            object({
+              label: text(128, 1),
+              tone: union(
+                literal("neutral"),
+                literal("info"),
+                literal("success"),
+                literal("warning"),
+                literal("danger"),
+              ),
+            }),
+            32,
+          ),
+        })(input);
+        break;
       default:
         return invalid();
     }
@@ -278,6 +403,18 @@ const node: Schema<PublicNode> = (value) => {
       return invalid();
     if (result.kind === "input" && Buffer.byteLength(result.value, "utf8") > result.maxBytes)
       return invalid();
+    if (result.kind === "table") {
+      const width = result.columns.length;
+      // A table is at most 16 KiB, like the supervised rich table.
+      if (
+        width === 0 ||
+        result.rows.some((row) => row.length !== width) ||
+        Buffer.byteLength(JSON.stringify(result), "utf8") > 16_384
+      )
+        return invalid();
+    }
+    if (result.kind === "progress" && result.value > result.max) return invalid();
+    if (result.kind === "image" && !isPanelImagePath(result.path)) return invalid();
     return result;
   };
   return read(value, 1);
@@ -297,7 +434,13 @@ export function isPublicClientInteraction(value: unknown): value is PublicClient
     value === "group" ||
     value === "choice" ||
     value === "input" ||
-    value === "button"
+    value === "button" ||
+    value === "diff" ||
+    value === "table" ||
+    value === "code" ||
+    value === "image" ||
+    value === "progress" ||
+    value === "badges"
   );
 }
 export function getPublicClientNodeInteractions(

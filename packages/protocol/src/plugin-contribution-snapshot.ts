@@ -18,6 +18,7 @@ import {
 import {
   getPublicClientNodeInteractions,
   isPublicClientInteraction,
+  PUBLIC_INTERACTION_KINDS,
   isPublicRichView,
   type PublicClientNode,
   type PublicExecution,
@@ -192,7 +193,7 @@ function view(value: unknown): value is PublicView {
     !execution(value["execution"]) ||
     !ids(value["scope"], ["pluginId", "pluginGeneration", "viewId", "viewRevision"]) ||
     !Array.isArray(value["requiredInteractions"]) ||
-    value["requiredInteractions"].length > 5 ||
+    value["requiredInteractions"].length > PUBLIC_INTERACTION_KINDS ||
     !value["requiredInteractions"].every(isPublicClientInteraction) ||
     new Set(value["requiredInteractions"]).size !== value["requiredInteractions"].length ||
     !object(value["fallback"]) ||
