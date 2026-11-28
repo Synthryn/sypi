@@ -3,7 +3,7 @@ import type { PluginDone, PluginFailure } from "../../runtime/plugin-outcomes.ts
 import { selectDraft } from "../../state/selectors.ts";
 import { commandActionId } from "../plugin-views/commands.ts";
 import { PANES_NVIM } from "../panes/model.ts";
-import { setPluginProviders } from "../plugin-views/roles.ts";
+import { setPluginProviders } from "../../runtime/roles.ts";
 import { mountFeature } from "../testing.tsx";
 import { copySink } from "../tool-cards/copy.ts";
 import { CHANGES_REVIEW_OPEN, changesReviewFeature } from "./index.tsx";

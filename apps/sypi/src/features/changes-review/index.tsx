@@ -2,7 +2,7 @@ import type { RuntimeControl } from "../../runtime/control.ts";
 import type { Feature } from "../feature.ts";
 import { bindPage } from "../page.ts";
 import { REVERT_ROLE, createReview } from "./review.ts";
-import { providerOf } from "../plugin-views/roles.ts";
+import { providerOf } from "../../runtime/roles.ts";
 import { ReviewView } from "./view.tsx";
 
 export const CHANGES_REVIEW_OPEN = "changes.review";

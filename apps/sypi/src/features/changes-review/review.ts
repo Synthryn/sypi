@@ -5,7 +5,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/store.ts";
 import { replaceDraft } from "../context-menu/draft.ts";
 import { PANES_NVIM } from "../panes/model.ts";
-import { providerOf } from "../plugin-views/roles.ts";
+import { providerOf } from "../../runtime/roles.ts";
 import { commandActionId } from "../plugin-views/commands.ts";
 import { fill } from "../session-commands/model.ts";
 import { selectReview, type ReviewFile, type ReviewHunk } from "./model.ts";

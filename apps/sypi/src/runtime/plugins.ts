@@ -7,14 +7,15 @@ import type {
   PublicView,
 } from "../../../../packages/protocol/src/public-session-contract.ts";
 import type { ContributionFeed } from "./extensions-peer.ts";
-import { failure, type ControlResult, type GoalControl, type GoalView } from "./control.ts";
-import type { MemoryItem, MemorySource, PendingReflection } from "./memory.ts";
 import {
-  nextMemoryPage,
-  parseMemoryPanel,
-  parsePendingReflection,
-  textOf,
-} from "./memory-panel.ts";
+  PLUGIN_ROLE_VIEWS,
+  type PluginRole,
+} from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
+import { pluginProviders, providerOf } from "./roles.ts";
+import { failure, type ControlResult, type GoalControl, type GoalView } from "./control.ts";
+import type { MemorySource } from "./memory.ts";
+import { createMemorySource } from "./memory-source.ts";
+import { textOf } from "./memory-panel.ts";
 import { createOutcomeTracker, type PluginDone, type PluginFailure } from "./plugin-outcomes.ts";
 import { bindingOf, type PluginViews } from "./plugin-views.ts";
 
@@ -78,8 +79,8 @@ export interface PluginSurface {
   close(): Promise<void>;
 }
 
-/** The most panel pages read for one memory list; a package that keeps naming a next page stops here. */
-const MAX_MEMORY_PAGES = 200;
+/** The package id of a role nothing fills; no package has it, so nothing is found or invoked. */
+const NO_PROVIDER = "";
 
 /**
  * Goal and memory through the packages' own commands and published panels. Every command names
@@ -168,6 +169,18 @@ export async function openPluginSurface(
     changed();
   };
   await settle(identity);
+  // A package filling a role may be listed after the connection: what reads it asks again.
+  const stopProviders = pluginProviders.subscribe(changed);
+
+  /** The package filling `role`, its command and the panel it publishes; `NO_PROVIDER` when none is installed. */
+  const roleOf = (role: PluginRole) => {
+    const provider = providerOf(role);
+    return {
+      pkg: provider?.package ?? NO_PROVIDER,
+      command: provider?.command ?? "",
+      view: PLUGIN_ROLE_VIEWS[role] ?? "",
+    };
+  };
 
   const commandOf = (pkg: string, name: string) =>
     current?.snapshot.records.find(
@@ -199,7 +212,13 @@ export async function openPluginSurface(
     const replacement = current;
     const profile = profileId();
     if (record === undefined || replacement === undefined || profile === undefined) {
-      return { ok: false, reason: `the ${pkg} package does not offer ${name}` };
+      return {
+        ok: false,
+        reason:
+          pkg === NO_PROVIDER
+            ? "no installed package fills that role"
+            : `the ${pkg} package does not offer ${name}`,
+      };
     }
     try {
       const admitted = await port.invokePluginCommand({
@@ -236,99 +255,31 @@ export async function openPluginSurface(
     return true;
   };
 
-  /** One panel page after `after` (the first when `undefined`): its records and the next cursor. */
-  const memoryPage = async (
-    after: string | undefined,
-  ): Promise<
-    | {
-        readonly ok: true;
-        readonly items: MemoryItem[];
-        readonly next: string | undefined;
-        readonly pending: PendingReflection | undefined;
-      }
-    | { readonly ok: false; readonly reason: string }
-  > => {
-    const before = revisionOf("memory", "memory");
-    const asked = await invoke("memory", "memory-list", after === undefined ? null : { after });
-    if (!asked.ok) return asked;
-    const view = (await answered(() => revisionOf("memory", "memory") !== before))
-      ? latestView("memory", "memory")
-      : undefined;
-    return view === undefined
-      ? { ok: false, reason: "the memory package did not answer" }
-      : {
-          ok: true,
-          items: parseMemoryPanel(view.root),
-          next: nextMemoryPage(view.root),
-          pending: parsePendingReflection(view.root),
-        };
-  };
-  const listMemory: MemorySource["list"] = async () => {
-    const items: MemoryItem[] = [];
-    let after: string | undefined;
-    let pending: PendingReflection | undefined;
-    for (let pages = 0; pages < MAX_MEMORY_PAGES; pages++) {
-      const page = await memoryPage(after);
-      if (!page.ok) return page;
-      items.push(...page.items);
-      pending ??= page.pending;
-      if (page.next === undefined) return { ok: true, items, ...(pending ? { pending } : {}) };
-      if (page.next === after) break;
-      after = page.next;
-    }
-    return { ok: false, reason: "the memory package kept naming another page" };
-  };
-  /** Runs a change, then reads the list back: the package acknowledges commands, it does not report them. */
-  const changeMemory = async (
-    run: Promise<ControlResult>,
-    holds: (listing: { items: readonly MemoryItem[]; pending?: PendingReflection }) => boolean,
-    refusal: string,
-  ): Promise<ControlResult> => {
-    const result = await run;
-    if (!result.ok) return result;
-    const listing = await listMemory();
-    if (!listing.ok) return listing;
-    return holds(listing) ? { ok: true } : { ok: false, reason: refusal };
-  };
-  const memory: MemorySource = {
-    list: listMemory,
-    update: (id, text) =>
-      changeMemory(
-        invoke("memory", "memory-update", { id, text }),
-        ({ items }) => items.some((item) => item.id === id && item.text === text),
-        "the memory package did not change that memory",
-      ),
-    forget: (id) =>
-      changeMemory(
-        invoke("memory", "memory-delete", { text: id }),
-        ({ items }) => items.every((item) => item.id !== id),
-        "the memory package did not delete that memory",
-      ),
-    approveReflection: () =>
-      changeMemory(
-        invoke("memory", "memory-reflect-apply", null),
-        ({ pending }) => pending === undefined,
-        "the memory package did not save that summary",
-      ),
-    discardReflection: () =>
-      changeMemory(
-        invoke("memory", "memory-reflect-discard", null),
-        ({ pending }) => pending === undefined,
-        "the memory package did not discard that summary",
-      ),
-  };
+  const memory = createMemorySource({
+    role: () => roleOf("memory-store"),
+    invoke,
+    latestView,
+    revisionOf,
+    answered,
+  });
 
   const goalView = (): GoalView | undefined => {
-    const root = latestView("goal", "goal-progress")?.root;
+    const role = roleOf("goal-control");
+    const root = latestView(role.pkg, role.view)?.root;
     return root === undefined ? undefined : parseGoalPanel(textOf(root));
+  };
+  const tellGoal = (text: string): Promise<ControlResult> => {
+    const role = roleOf("goal-control");
+    return invoke(role.pkg, role.command, { text });
   };
   const goal: GoalControl = {
     async state() {
-      if (commandOf("goal", "goal") === undefined) return undefined;
+      const role = roleOf("goal-control");
+      if (commandOf(role.pkg, role.command) === undefined) return undefined;
       if (goalView() === undefined && !probed) {
         // A goal saved earlier shows only once the package publishes it again.
         probed = true;
-        if ((await invoke("goal", "goal", { text: "status" })).ok) {
+        if ((await tellGoal("status")).ok) {
           await answered(() => goalView() !== undefined);
         }
       }
@@ -338,9 +289,9 @@ export async function openPluginSurface(
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    start: (objective) => invoke("goal", "goal", { text: objective }),
-    resume: () => invoke("goal", "goal", { text: "resume" }),
-    stop: () => invoke("goal", "goal", { text: "stop" }),
+    start: tellGoal,
+    resume: () => tellGoal("resume"),
+    stop: () => tellGoal("stop"),
   };
 
   const contributions: ContributionFeed = {
@@ -390,6 +341,7 @@ export async function openPluginSurface(
     async close() {
       closed = true;
       clearTimeout(retryTimer);
+      stopProviders();
       listeners.clear();
       outcomes.close();
       await unsubscribe?.().catch(() => undefined);

@@ -33,6 +33,7 @@
       "description": "Start a durable goal, or resume, stop or show it"
     }
   ],
+  "provides": [{ "role": "goal-control", "command": "goal" }],
   "tools": [
     {
       "kind": "tool",

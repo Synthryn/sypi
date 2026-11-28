@@ -1,4 +1,5 @@
 import type { PlanModeConfig } from "../../config/domains/plan-mode.ts";
+import { PLUGIN_ROLE_VIEWS } from "../../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import type { PlanPhase } from "../../state/app-state.ts";
 
@@ -19,14 +20,20 @@ const TRANSITION = /^Transition: (\d+)$/mu;
 /**
  * The plan-mode panel the plan package published last, read back from its `phase` and
  * `objective` text nodes and the transition in its fallback text: the one with the highest transition, the newest among equals;
- * `undefined` when the package has published none.
+ * `undefined` when the package has published none. `provider` is the package filling the
+ * `plan-view` role; with none installed there is no panel.
  */
-export function readPlanPanel(deliveries: readonly ViewDelivery[]): PlanPanel | undefined {
+export function readPlanPanel(
+  deliveries: readonly ViewDelivery[],
+  provider: string | undefined,
+): PlanPanel | undefined {
   let found: PlanPanel | undefined;
+  if (provider === undefined) return found;
   for (const { delivery } of deliveries) {
     if (delivery.kind !== "panel") continue;
     const { view } = delivery;
-    if (view.scope.pluginId !== "plan" || view.scope.viewId !== "plan-mode") continue;
+    if (view.scope.pluginId !== provider || view.scope.viewId !== PLUGIN_ROLE_VIEWS["plan-view"])
+      continue;
     const nodes = view.root.kind === "group" ? view.root.children : [];
     const text = (id: string): string | undefined => {
       const node = nodes.find((child) => child.nodeId === id);

@@ -183,7 +183,7 @@ A manifest (`plugin-manifest.json`) is a closed object: an unknown key refuses i
 | `displayName`           | no       | How people read the package (at most 64 characters)                                                                              |
 | `toolTitles`            | no       | Tool contribution id to a human title (at most 64 characters)                                                                    |
 | `menus`                 | no       | Context menu items: `{id, target, label, command}` ([Reviewed contributions](#reviewed-contributions))                           |
-| `provides`              | no       | Roles the package fills: `{role, command}`; `hunk-revert` is run by the Review changes page                                      |
+| `provides`              | no       | Roles the package fills: `{role, command}`; see below                                                                            |
 
 `loops`, `providers`, `childRoles`, `hostValues`, `guidedSetup`, `displayName` and `toolTitles`
 are described under [Reviewed contributions](#reviewed-contributions).
@@ -273,6 +273,14 @@ the Review changes page runs the command with the JSON argument `{path, now, was
 now and the text it should hold) through the same consent as typing the command, and the command
 reports success or failure as any command does. Without a provider the page says so and points to
 Extensions.
+
+The same mechanism lets core drive the goal, memory and plan packages without naming them.
+`goal-control`: the command takes `{text}` (an objective, or `status`, `resume`, `stop`) and the
+package publishes its progress as the `goal-progress` panel. `memory-store`: the command lists memories
+(argument `{after}` for the next page) and the package also declares `memory-update`,
+`memory-delete`, `memory-reflect-apply` and `memory-reflect-discard` and publishes the `memory` panel.
+`plan-view`: the package publishes the `plan-mode` panel the client reads the plan phase from.
+Without a provider, the feature that needs the role has no state and refuses its commands.
 
 A panel button whose node id reads `client:<verb>:<text>` asks the client for something only it can do
 (client setting _Plugins > Buttons that fill the message_) and never reaches the package: `insert`

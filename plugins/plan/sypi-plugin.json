@@ -27,6 +27,7 @@
       "description": "Request read-only model review of named files"
     }
   ],
+  "provides": [{ "role": "plan-view", "command": "plan" }],
   "tools": [
     {
       "kind": "tool",

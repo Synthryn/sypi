@@ -65,3 +65,11 @@ it("refuses an unknown role, an unknown command, a role filled twice or an extra
     expect((await disclose(provides)).status).not.toBe("disclosed");
   }
 });
+
+it("accepts the goal, memory and plan roles for commands the manifest declares", async () => {
+  const roles = ["goal-control", "memory-store", "plan-view"];
+  const result = await disclose(roles.map((role) => ({ role, command: "undo-hunk" })));
+  expect(result.status === "disclosed" ? result.manifests[0]?.provides : undefined).toEqual(
+    roles.map((role) => ({ role, command: "undo-hunk" })),
+  );
+});

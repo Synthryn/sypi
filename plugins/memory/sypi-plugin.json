@@ -63,6 +63,7 @@
       "description": "Discard the proposed memory summary"
     }
   ],
+  "provides": [{ "role": "memory-store", "command": "memory-list" }],
   "tools": [
     {
       "kind": "tool",

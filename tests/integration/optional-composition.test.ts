@@ -123,12 +123,7 @@ const ORDINARY: readonly string[] = [
   "testing/plugin-runtime.ts:goal", // fake runtime for tests
   "testing/plugin-runtime.ts:memory", // fake runtime for tests
 ];
-// KNOWN couplings still to be turned into manifest-declared roles (like `provides`); do not add to it.
-const KNOWN_COUPLINGS: readonly string[] = [
-  "runtime/plugins.ts:goal", // goal control invokes the package by id
-  "runtime/plugins.ts:memory", // memory control invokes the package by id
-  "features/plan-mode/model.ts:plan", // plan view read by package id
-];
+const KNOWN_COUPLINGS: readonly string[] = [];
 const LITERAL_ALLOWLIST: ReadonlySet<string> = new Set([...ORDINARY, ...KNOWN_COUPLINGS]);
 
 it("the client names no official package id as a string literal", () => {

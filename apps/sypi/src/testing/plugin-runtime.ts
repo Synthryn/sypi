@@ -8,6 +8,7 @@ import type {
 import type { CommandOutcome } from "../../../../packages/client/src/plugin-client.ts";
 import type { ContributionRecord } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import { openPluginSurface, type PluginPort } from "../runtime/plugins.ts";
+import { setPluginProviders } from "../runtime/roles.ts";
 
 /** The goal package's panel text, as its host publishes it (`GoalConsumer.panelText`). */
 export const goalPanelText = (objective: string, phase: string, step: number): string =>
@@ -137,6 +138,17 @@ export function fakeRuntime(packages: { goal?: boolean; memory?: boolean }) {
     { id: "tea", text: "likes green tea", source: "chat", writtenAt: 1000 },
   ];
   let pending: { id: string; text: string; sources: readonly string[] } | undefined;
+  /** The installed packages' manifests declare the roles they fill, as the extensions list reports them. */
+  const declareRoles = (): void =>
+    setPluginProviders([
+      ...(packages.goal === true
+        ? [{ id: "goal", provides: [{ role: "goal-control" as const, command: "goal" }] }]
+        : []),
+      ...(packages.memory === true
+        ? [{ id: "memory", provides: [{ role: "memory-store" as const, command: "memory-list" }] }]
+        : []),
+    ]);
+  declareRoles();
   const records = (): ContributionRecord[] => [
     ...(packages.goal === true ? [command("goal", "goal", revision)] : []),
     ...(packages.memory === true
@@ -251,6 +263,7 @@ export function fakeRuntime(packages: { goal?: boolean; memory?: boolean }) {
     /** A package installed after the client connected: the registry changes and says so. */
     install: (name: "goal" | "memory") => {
       packages[name] = true;
+      declareRoles();
       revision = `r${revision}`;
       push?.(replacement());
     },

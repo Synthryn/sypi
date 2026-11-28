@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
+import { setPluginProviders } from "../../runtime/roles.ts";
 import { delivery, fakeViews } from "../plugin-views/testing.ts";
 import { statusline } from "../statusline/index.tsx";
 import { configWith, mountFeature } from "../testing.tsx";
@@ -66,6 +67,7 @@ function planPanel(
 
 /** `settings` are the plan-mode ones; `first` is what the session already held when it opened. */
 async function mount(settings: Record<string, unknown> = {}, first?: ViewDelivery) {
+  setPluginProviders([{ id: "plan", provides: [{ role: "plan-view", command: "plan" }] }]);
   const fake = fakeViews();
   if (first) fake.set({ deliveries: [first] });
   const sent: string[] = [];
@@ -242,13 +244,22 @@ describe("reading the package's panel", () => {
       },
     };
     expect(
-      readPlanPanel([planPanel("planning"), planPanel("review"), unrelated, unreadable])?.phase,
+      readPlanPanel([planPanel("planning"), planPanel("review"), unrelated, unreadable], "plan")
+        ?.phase,
     ).toBe("review");
-    expect(readPlanPanel([unrelated, unreadable])).toBeUndefined();
-    expect(readPlanPanel([])).toBeUndefined();
+    expect(readPlanPanel([unrelated, unreadable], "plan")).toBeUndefined();
+    expect(readPlanPanel([], "plan")).toBeUndefined();
     // The highest transition wins over a later panel that is only a refresh of an older state.
     expect(
-      readPlanPanel([planPanel("approved"), planPanel("planning", { revision: "late" })])?.phase,
+      readPlanPanel([planPanel("approved"), planPanel("planning", { revision: "late" })], "plan")
+        ?.phase,
     ).toBe("approved");
+  });
+
+  it("reads the panel of whichever package fills the plan-view role, and none without one", () => {
+    const panel = planPanel("review");
+    expect(readPlanPanel([panel], undefined)).toBeUndefined();
+    expect(readPlanPanel([panel], "another-planner")).toBeUndefined();
+    expect(readPlanPanel([panel], "plan")?.phase).toBe("review");
   });
 });

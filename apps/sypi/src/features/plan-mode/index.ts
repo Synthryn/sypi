@@ -1,4 +1,5 @@
 import type { PluginViews } from "../../runtime/plugin-views.ts";
+import { pluginProviders, providerOf } from "../../runtime/roles.ts";
 import type { Feature } from "../feature.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
 import { chipText, followUp, readPlanPanel, type PlanPanel } from "./model.ts";
@@ -18,7 +19,8 @@ export function planModeFeature(deps: { readonly views: PluginViews }): Feature 
     id: "plan-mode",
     install({ slots, app, actions, client, config }) {
       /** The package's newest panel, whichever session it is for: what the opened session already held. */
-      const newest = (): PlanPanel | undefined => readPlanPanel(deps.views.deliveries());
+      const newest = (): PlanPanel | undefined =>
+        readPlanPanel(deps.views.deliveries(), providerOf("plan-view")?.package);
       const mirror = (panel: PlanPanel | undefined): void =>
         app.set((state) => {
           const phase = panel === undefined || panel.phase === "off" ? undefined : panel.phase;
@@ -49,6 +51,7 @@ export function planModeFeature(deps: { readonly views: PluginViews }): Feature 
       slots.declare("statusline.segment.plan", segment as never);
       const stops = [
         deps.views.subscribe(sync),
+        pluginProviders.subscribe(sync),
         client.subscribe(() => {
           if (client.get().activeSessionId === shown) return;
           shown = client.get().activeSessionId;
