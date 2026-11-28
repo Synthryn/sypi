@@ -818,6 +818,40 @@ it("a PATCH destination at a folder prefix sends its body and returns the answer
   }
 });
 
+it("a DELETE with a JSON body is framed, so the server reads it", async () => {
+  const bodies: string[] = [];
+  const s = await setup((req, res) => {
+    let raw = "";
+    req.on("data", (chunk: Buffer) => (raw += chunk.toString()));
+    req.on("end", () => {
+      bodies.push(`${req.headers["content-length"]} ${raw}`);
+      res.end("{}");
+    });
+  });
+  try {
+    const backend = new NetworkRequestBackend(s.store, s.credential, s.resolver);
+    const destination = s.store.setFromUser({ ...s.input, method: "DELETE", urlPrefix: true });
+    const slot = await backend.prepare(
+      {
+        ...s.effect,
+        method: "DELETE",
+        body: '{"model":"llama3.2:3b"}',
+        url: `${s.input.url}api/delete`,
+        destinationRevision: destination.revision,
+      },
+      s.context,
+    );
+    try {
+      await slot.dispatch();
+    } finally {
+      slot.release();
+    }
+    expect(bodies).toEqual(['23 {"model":"llama3.2:3b"}']);
+  } finally {
+    await s.close();
+  }
+});
+
 it("PUT and DELETE destinations send their method, and responseHeaders reports safe headers and truncation", async () => {
   const seen: string[] = [];
   const s = await setup((req, res) => {

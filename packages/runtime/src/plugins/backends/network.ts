@@ -326,7 +326,12 @@ export class NetworkRequestBackend implements EffectBackend {
               url,
               {
                 method: request.method,
-                headers: upload ? { ...headers, "Content-Length": String(upload.size) } : headers,
+                // Node frames a body by itself except for DELETE, which it sends unframed (a server then reads none).
+                headers: upload
+                  ? { ...headers, "Content-Length": String(upload.size) }
+                  : request.method === "DELETE" && request.body !== ""
+                    ? { ...headers, "Content-Length": String(Buffer.byteLength(request.body)) }
+                    : headers,
                 agent: false,
                 rejectUnauthorized: true,
                 ...(destination.ca === undefined ? {} : { ca: destination.ca }),

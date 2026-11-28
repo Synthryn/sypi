@@ -1,0 +1,395 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Local models",
+  "toolTitles": {
+    "localmodels.list": "List local models",
+    "localmodels.pull": "Pull a local model",
+    "localmodels.remove": "Remove a local model"
+  },
+  "identity": {
+    "origin": "local:sypi-local-models",
+    "id": "local-models",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "models-local",
+      "name": "models-local",
+      "description": "Models on your local servers (Ollama, or an OpenAI-compatible server such as LM Studio or llama.cpp): installed models with size, family, quantization and context length, what is loaded, details, pull and remove. /models-local [model] opens the panel."
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "localmodels.list",
+      "description": "List the models on the local model servers: name, size, family, parameter count, quantization, context length, whether it is loaded in memory (with its memory use) and which server holds it. `model` returns the details of one installed model (capabilities, default parameters, prompt template); `running` returns only the models loaded in memory with their memory, GPU share and when they unload. Read-only.",
+      "handler": {
+        "id": "localmodels.list",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "An installed model name, such as llama3.2:3b; `llama3.2` finds llama3.2:latest"
+          },
+          "running": {
+            "type": "boolean",
+            "description": "Only the models loaded in memory now"
+          },
+          "server": {
+            "type": "string",
+            "enum": ["ollama", "openai"],
+            "description": "Only this server's models"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64,
+            "description": "Rows to return (default: the tableRows setting)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "partial", "refused", "failed"]
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 13000
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 400
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "status",
+          "columns",
+          "rows",
+          "text",
+          "notes",
+          "truncated",
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "localmodels.pull",
+      "description": "Download a model to the local Ollama server. Asks the person every call. The download runs as a job in the Jobs tray and the call returns when it is done or when its time is up; layers already downloaded are kept, so call it again to continue a pull that ran out of time.",
+      "handler": {
+        "id": "localmodels.pull",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The model to pull, such as llama3.2:3b or hf.co/org/repo:Q4_K_M"
+          }
+        },
+        "required": ["model"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "partial", "refused", "failed"]
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 13000
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 400
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "status",
+          "columns",
+          "rows",
+          "text",
+          "notes",
+          "truncated",
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "localmodels.remove",
+      "description": "Delete an installed model from the local Ollama server, freeing its disk space. Asks the person every call.",
+      "handler": {
+        "id": "localmodels.remove",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The installed model to delete, such as llama3.2:3b"
+          }
+        },
+        "required": ["model"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "partial", "refused", "failed"]
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 13000
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 400
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "status",
+          "columns",
+          "rows",
+          "text",
+          "notes",
+          "truncated",
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [
+    {
+      "event": "message.before_request",
+      "activation": "enabled"
+    }
+  ],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel", "running-work"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "hostValues": [],
+  "requestedCapabilities": [
+    "network.request",
+    "presentation.publish",
+    "child.delegate",
+    "job.register"
+  ],
+  "guidedSetup": "http-api",
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

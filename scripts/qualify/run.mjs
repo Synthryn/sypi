@@ -41,6 +41,7 @@ import * as experiments from "./experiments.mjs";
 import * as leftovers from "./leftovers.mjs";
 import * as licenses from "./licenses.mjs";
 import * as linear from "./linear.mjs";
+import * as localModels from "./local-models.mjs";
 import * as logTail from "./log-tail.mjs";
 import * as logsSearch from "./logs-search.mjs";
 import * as notebook from "./notebook.mjs";
@@ -120,6 +121,7 @@ const SCENARIOS = {
     scripts: coverageScenario.scripts,
     runtimeArgs: ["--allow-files", "."],
   },
+  "local-models": { run: localModels.localModels, scripts: localModels.scripts },
   "dep-updates": { run: depUpdates.depUpdates, scripts: depUpdates.scripts },
   "db-migrations": { run: dbMigrations.dbMigrations, scripts: dbMigrations.scripts },
   debugger: { run: debuggerScenario.debuggerScenario, scripts: debuggerScenario.scripts },
