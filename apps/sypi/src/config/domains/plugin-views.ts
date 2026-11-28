@@ -6,6 +6,11 @@ import {
   type SettingDefinition,
 } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
+import {
+  PLUGIN_INTENT_SETTINGS,
+  pluginIntentsConfig,
+  type PluginIntentsConfig,
+} from "./plugin-intents.ts";
 
 const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
   frameTitle: [
@@ -286,6 +291,7 @@ export const pluginViewsDockSide = choiceSetting({
 
 export const PLUGIN_VIEWS_SETTINGS = [
   ...labels.list,
+  ...PLUGIN_INTENT_SETTINGS,
   pluginViewsShow,
   pluginViewsCommands,
   pluginViewsIntents,
@@ -307,33 +313,35 @@ export const PLUGIN_VIEWS_SETTINGS = [
   pluginViewsMaxShare,
 ] as const;
 
-export type PluginViewsConfig = ReturnType<typeof labels.read> & {
-  readonly show: boolean;
-  readonly commands: boolean;
-  readonly intents: boolean;
-  readonly hiddenCommands: string;
-  readonly sidebar: string;
-  readonly defaultSide: "left" | "right";
-  readonly defaultExpanded: boolean;
-  readonly dockedPanels: string;
-  readonly dockSide: "left" | "right";
-  readonly successGlyphs: string;
-  readonly dangerGlyphs: string;
-  readonly warningGlyphs: string;
-  readonly infoGlyphs: string;
-  readonly destructiveWords: string;
-  readonly resultRows: number;
-  readonly progressWidth: number;
-  readonly progressPercent: boolean;
-  readonly maxRows: number;
-  readonly maxShare: number;
-};
+export type PluginViewsConfig = ReturnType<typeof labels.read> &
+  PluginIntentsConfig & {
+    readonly show: boolean;
+    readonly commands: boolean;
+    readonly intents: boolean;
+    readonly hiddenCommands: string;
+    readonly sidebar: string;
+    readonly defaultSide: "left" | "right";
+    readonly defaultExpanded: boolean;
+    readonly dockedPanels: string;
+    readonly dockSide: "left" | "right";
+    readonly successGlyphs: string;
+    readonly dangerGlyphs: string;
+    readonly warningGlyphs: string;
+    readonly infoGlyphs: string;
+    readonly destructiveWords: string;
+    readonly resultRows: number;
+    readonly progressWidth: number;
+    readonly progressPercent: boolean;
+    readonly maxRows: number;
+    readonly maxShare: number;
+  };
 
 export function pluginViewsConfig(
   get: <T>(definition: SettingDefinition<T>) => T,
 ): PluginViewsConfig {
   return {
     ...labels.read(get),
+    ...pluginIntentsConfig(get),
     show: get(pluginViewsShow),
     commands: get(pluginViewsCommands),
     intents: get(pluginViewsIntents),

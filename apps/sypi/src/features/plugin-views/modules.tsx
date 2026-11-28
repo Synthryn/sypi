@@ -1,13 +1,14 @@
-import { useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore, type Store } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, fill, Heading } from "../extensions/kit.tsx";
-import { useCopy } from "../tool-cards/copy.ts";
+import { useClipboardText, useCopy } from "../tool-cards/copy.ts";
 import { displayNameOf, pluginNames } from "../tool-cards/plugin-names.ts";
 import { ViewButton } from "./controls.tsx";
 import { parseIntent, runIntent } from "./intents.ts";
+import { payloadsOf } from "./payloads.ts";
 import { Nodes, type DrawControl } from "./nodes.tsx";
 import type { SidebarSide } from "./sidebar.ts";
 
@@ -43,19 +44,39 @@ export function Modules({
   const modules = useStore(store, (state) => state[side]);
   const names = useStore(pluginNames, (s) => s);
   const copy = useCopy();
+  const readText = useClipboardText();
+  const pending = useRef<string | undefined>(undefined);
   const [said, setSaid] = useState("");
-  const control: DrawControl = (node, tone) => {
-    const intent = node.kind === "button" && labels.intents ? parseIntent(node.nodeId) : undefined;
-    if (node.kind !== "button" || intent === undefined) return null;
-    return (
-      <ViewButton
-        label={node.label}
-        tone={tone}
-        disabled={false}
-        onClick={() => void runIntent(intent, { client, actions, copy, labels }).then(setSaid)}
-      />
-    );
-  };
+  const controlOf =
+    (module: ModuleView): DrawControl =>
+    (node, tone) => {
+      const intent =
+        node.kind === "button" && labels.intents ? parseIntent(node.nodeId) : undefined;
+      if (node.kind !== "button" || intent === undefined) return null;
+      return (
+        <ViewButton
+          label={node.label}
+          tone={tone}
+          disabled={false}
+          onClick={() =>
+            void runIntent(intent, {
+              client,
+              actions,
+              copy,
+              labels,
+              packageId: module.packageId,
+              payloads: new Map(
+                module.components.flatMap((root) => [
+                  ...payloadsOf(root, labels.maxPayloads, labels.maxPayloadBytes),
+                ]),
+              ),
+              readText,
+              pending,
+            }).then(setSaid)
+          }
+        />
+      );
+    };
   return (
     <div className="flex flex-col">
       {modules.map((module) => (
@@ -74,7 +95,7 @@ export function Modules({
           </div>
           {module.expanded &&
             module.components.map((node) => (
-              <Nodes key={node.nodeId} node={node} control={control} />
+              <Nodes key={node.nodeId} node={node} control={controlOf(module)} />
             ))}
         </div>
       ))}

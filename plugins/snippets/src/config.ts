@@ -20,6 +20,10 @@ export interface Configuration {
   readonly copyLabel: string;
   /** What the button that inserts a pointer to a snippet too long to insert says. */
   readonly referenceLabel: string;
+  /** What the button that starts a snippet from the selected text says. */
+  readonly selectionLabel: string;
+  /** What the button that starts a snippet from the clipboard says. */
+  readonly clipboardLabel: string;
   /** The pointer: `{name}` is the snippet's name. */
   readonly referenceTemplate: string;
   /** Where Export writes, inside the workspace. */
@@ -36,6 +40,8 @@ const DEFAULTS: Configuration = {
   insertLabel: "Insert",
   copyLabel: "Copy",
   referenceLabel: "Insert reference",
+  selectionLabel: "New from selection",
+  clipboardLabel: "New from clipboard",
   referenceTemplate: "Apply my snippet “{name}” (read it with snippets.get).",
   exportPath: "snippets-export.md",
 };
@@ -43,7 +49,14 @@ const RANGES: Readonly<Record<string, readonly [number, number]>> = {
   listShown: [1, 40],
   previewLines: [1, 60],
 };
-const LABELS = ["insertLabel", "copyLabel", "referenceLabel", "referenceTemplate"] as const;
+const LABELS = [
+  "insertLabel",
+  "copyLabel",
+  "referenceLabel",
+  "referenceTemplate",
+  "selectionLabel",
+  "clipboardLabel",
+] as const;
 const KNOWN = [
   ...Object.keys(RANGES),
   ...LABELS,

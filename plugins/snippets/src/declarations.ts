@@ -22,14 +22,16 @@ export const root = {
 /** The view is last: the consumer finds its registration by position. */
 export const declarations: readonly ContributionDescriptor[] = [
   ...(manifest.tools as unknown as readonly ContributionDescriptor[]),
-  {
-    kind: "command",
-    contributionId: COMMAND,
-    name: COMMAND,
-    description: manifest.commands[0]?.description ?? "Reusable snippets",
-    handler: { id: COMMAND, inputContract: "json-v1", outputContract: "json-v1" },
-    placement: { surface: "command-palette", position: 0 },
-  },
+  ...manifest.commands.map(
+    (command, position): ContributionDescriptor => ({
+      kind: "command",
+      contributionId: command.id,
+      name: command.name,
+      description: command.description,
+      handler: { id: command.id, inputContract: "json-v1", outputContract: "json-v1" },
+      placement: { surface: "command-palette", position },
+    }),
+  ),
   {
     kind: "view",
     contributionId: "snippets-view",

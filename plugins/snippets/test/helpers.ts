@@ -90,6 +90,8 @@ export function app(root: string, config: unknown = null, code = true, approve =
       consumer.invoke("occ", scope(), tool, input as never) as Promise<Record<string, unknown>>,
     open: (text = "") =>
       consumer.invoke("occ", scope("panel"), "snip", { arguments: { text } } as never),
+    capture: (text: string) =>
+      consumer.invoke("occ", scope("panel"), "snip-new", { arguments: { text } } as never),
     press: (nodeId: string) => action(nodeId, { kind: "press" }),
     type: (nodeId: string, text: string) => action(nodeId, { kind: "input", text }),
     choose: (nodeId: string, optionId: string) => action(nodeId, { kind: "choice", optionId }),

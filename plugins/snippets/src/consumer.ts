@@ -31,10 +31,14 @@ export class Consumer {
     input: Json,
   ): Promise<Json> {
     if (scope.profileId !== this.host.instance.profileId) throw new Error("Profile mismatch");
-    if (handlerId === "snip") {
+    if (handlerId === "snip" || handlerId === "snip-new") {
       const said = (input as { arguments?: { text?: unknown } } | null)?.arguments?.text ?? "";
       if (typeof said !== "string" || said.length > 14_000) throw new Error("Use /snip [name]");
-      return { status: clip(await this.panel.open(occurrenceId, scope, said), 256) };
+      const done =
+        handlerId === "snip"
+          ? await this.panel.open(occurrenceId, scope, said)
+          : await this.panel.capture(occurrenceId, scope, said);
+      return { status: clip(done, 256) };
     }
     const config = await this.host.settings(occurrenceId, scope);
     try {

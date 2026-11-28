@@ -2,6 +2,11 @@ import type { ActionRegistry } from "../../actions/registry.ts";
 import type { PluginViewsConfig } from "../../config/domains/plugin-views.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectDraft } from "../../state/selectors.ts";
+import { fill } from "../extensions/kit.tsx";
+import type { ClipboardText } from "../tool-cards/copy.ts";
+import { displayNameOf, pluginNames } from "../tool-cards/plugin-names.ts";
+import { commandActionId } from "./commands.ts";
+import { payloadRef } from "./payloads.ts";
 
 const PREFIX = "client:";
 /** The editor pane action; it takes the path as its argument. */
@@ -12,15 +17,19 @@ const FOCUS_ACTION = "composer.focus";
 const TOAST_ACTION = "toast.show";
 
 export type Intent = {
-  readonly verb: "insert" | "copy" | "edit" | "toast" | "attach";
+  readonly verb: "insert" | "copy" | "edit" | "toast" | "attach" | "clipboard" | "selection";
   readonly text: string;
+  readonly nodeId: string;
 };
 
 /**
  * A package button whose id reads `client:<verb>:<text>` asks for something only the client can do,
  * and only of this fixed kind: put text in the unsent message (`insert`), copy it (`copy`), open
  * a file in the editor pane (`edit`), show it as a toast (`toast`) or attach the picture at an
- * absolute path to the unsent message (`attach`). It never reaches the package and never sends anything.
+ * absolute path to the unsent message (`attach`). The text of `insert` and `copy` may name a long
+ * text the view holds (`payload:<id>`, see payloads.ts). `clipboard` and `selection` hand the
+ * clipboard's or the selection's text to the package's own command named after the verb, once the
+ * person agrees. Nothing here reaches the package as a press or sends anything.
  */
 export function parseIntent(nodeId: string): Intent | undefined {
   if (!nodeId.startsWith(PREFIX)) return undefined;
@@ -35,10 +44,12 @@ export function parseIntent(nodeId: string): Intent | undefined {
       verb !== "copy" &&
       verb !== "edit" &&
       verb !== "toast" &&
-      verb !== "attach")
+      verb !== "attach" &&
+      verb !== "clipboard" &&
+      verb !== "selection")
   )
     return undefined;
-  return { verb, text };
+  return { verb, text, nodeId };
 }
 
 /** Does what the intent asks and returns the line to show for it. */
@@ -49,11 +60,25 @@ export async function runIntent(
     readonly actions: ActionRegistry;
     readonly copy: (text: string) => void;
     readonly labels: PluginViewsConfig;
+    readonly packageId: string;
+    /** The long texts the view holds, by id. */
+    readonly payloads: ReadonlyMap<string, string>;
+    readonly readText: (target: "clipboard" | "primary") => Promise<ClipboardText>;
+    /** The button waiting for a second press as consent; shared by the buttons of one view. */
+    readonly pending: { current: string | undefined };
   },
 ): Promise<string> {
   const { client, actions, copy, labels } = deps;
+  const shared = intent.verb === "clipboard" || intent.verb === "selection";
+  if (!shared || deps.pending.current !== intent.nodeId) deps.pending.current = undefined;
+  if (shared) return shareText(intent, deps);
+  const ref =
+    intent.verb === "insert" || intent.verb === "copy" ? payloadRef(intent.text) : undefined;
+  const held = ref === undefined ? undefined : deps.payloads.get(ref);
+  if (ref !== undefined && held === undefined) return labels.intentRefusedText;
+  const text = held ?? intent.text;
   if (intent.verb === "copy") {
-    copy(intent.text);
+    copy(text);
     return labels.copiedText;
   }
   if (intent.verb === "toast") {
@@ -74,8 +99,31 @@ export async function runIntent(
   if (sessionId === undefined) return labels.intentRefusedText;
   const draft = selectDraft(client.get(), sessionId);
   const gap = draft === "" || /\s$/u.test(draft) ? "" : " ";
-  client.setDraft(sessionId, `${draft}${gap}${intent.text} `);
+  client.setDraft(sessionId, `${draft}${gap}${text} `);
   // Typing carries on where the text was put.
   if (actions.get(FOCUS_ACTION) !== undefined) void actions.run(FOCUS_ACTION);
   return labels.insertedText;
+}
+
+/** Reads the clipboard or the selection once the person agreed, and runs the package's command with its text. */
+async function shareText(intent: Intent, deps: Parameters<typeof runIntent>[1]): Promise<string> {
+  const { labels, actions } = deps;
+  const clipboard = intent.verb === "clipboard";
+  const mode = clipboard ? labels.clipboardRead : labels.selectionRead;
+  const name = displayNameOf(pluginNames.get(), deps.packageId);
+  const action = commandActionId(deps.packageId, intent.text);
+  if (mode === "never" || actions.get(action) === undefined) return labels.clipboardRefusedText;
+  if (mode === "ask" && deps.pending.current !== intent.nodeId) {
+    deps.pending.current = intent.nodeId;
+    return fill(clipboard ? labels.clipboardAskText : labels.selectionAskText, { package: name });
+  }
+  deps.pending.current = undefined;
+  const read = await deps.readText(clipboard ? "clipboard" : "primary");
+  const fail = (reason: string) => fill(labels.clipboardFailedText, { reason });
+  if (!read.ok) return fail(read.reason);
+  if (read.text === "") return fail("it is empty");
+  if (Buffer.byteLength(read.text) > labels.maxPayloadBytes)
+    return fail(`it is longer than ${labels.maxPayloadBytes} bytes`);
+  const result = await actions.run(action, read.text);
+  return result.ok ? fill(labels.clipboardSentText, { package: name }) : result.reason;
 }

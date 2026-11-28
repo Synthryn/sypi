@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { configWith } from "../testing.tsx";
 import { setPluginNames } from "../tool-cards/plugin-names.ts";
+import { selectDraft } from "../../state/selectors.ts";
 import { mountMenu, unmountMenu, workspaceWith } from "./harness.tsx";
 import { setPluginMenus } from "./plugin-items.ts";
 
@@ -38,6 +39,10 @@ async function openOn(m: Mounted, text: string): Promise<void> {
   await m.settle();
 }
 
+const draftOf = (m: Mounted): string => {
+  const state = m.client.get();
+  return selectDraft(state, state.activeSessionId ?? "");
+};
 const hasItem = (m: Mounted, name: string): boolean =>
   m.view.queryByRole("menuitem", { name }) !== null;
 
@@ -132,5 +137,54 @@ describe("items a package adds to the menu", () => {
     m.client.flush();
     await m.settle();
     expect(m.view.frame()).toContain("Review this reply: no reviewer is bound");
+  });
+
+  describe("an item with a prefill", () => {
+    const SAVE = [
+      {
+        id: "save-code",
+        target: "code" as const,
+        label: "Save as note",
+        command: "note",
+        prefill: "save note-name",
+      },
+    ];
+    async function install(m: Mounted): Promise<string[]> {
+      const asked: string[] = [];
+      setPluginNames([{ id: "notes", displayName: "Notes", tools: [] }]);
+      setPluginMenus([{ id: "notes", menus: SAVE }]);
+      m.actions.register({
+        id: "plugin.command.notes.note",
+        title: "note",
+        palette: false,
+        run: (argument) => void asked.push(argument ?? ""),
+      });
+      await say(m, "Try this:\n\n```ts\nconst a = 1;\nconst b = 2;\n```");
+      await openOn(m, "Try this");
+      return asked;
+    }
+
+    it("puts the slash command and the code in the message instead of running it", async () => {
+      const m = await mountMenu();
+      const asked = await install(m);
+      await m.view.user.press(m.view.getByRole("menuitem", { name: "Save as note" }));
+      m.client.flush();
+      await m.settle();
+      expect(draftOf(m)).toBe("/note save note-name const a = 1;\nconst b = 2;");
+      expect(asked).toEqual([]);
+    });
+
+    it("leaves a message already typed alone and says so, in words a setting changes", async () => {
+      const m = await mountMenu();
+      m.client.switchSession("s1");
+      m.client.setDraft("s1", "half a thought");
+      m.config.set(configWith({ contextMenu: { prefillBusy: "Finish your message first" } }));
+      await install(m);
+      await m.view.user.press(m.view.getByRole("menuitem", { name: "Save as note" }));
+      m.client.flush();
+      await m.settle();
+      expect(draftOf(m)).toBe("half a thought");
+      expect(m.view.frame()).toContain("Finish your message first");
+    });
   });
 });

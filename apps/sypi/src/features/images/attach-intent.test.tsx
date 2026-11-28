@@ -18,6 +18,13 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
+const noShare = {
+  packageId: "files",
+  payloads: new Map<string, string>(),
+  readText: async () => ({ ok: false as const, reason: "none" }),
+  pending: { current: undefined },
+};
+
 const intentOf = (path: string) => {
   const intent = parseIntent(`client:attach:${path}`);
   if (intent === undefined) throw new Error("not an intent");
@@ -32,6 +39,7 @@ it("a package's attach button puts the picture on the unsent message as a chip",
       client: m.client,
       actions: m.actions,
       copy: () => undefined,
+      ...noShare,
       labels: m.configStore.get().pluginViews,
     });
     await m.settle();
@@ -54,6 +62,7 @@ it("a file that is not a picture, or a missing one, is refused with the reason",
         client: m.client,
         actions: m.actions,
         copy: () => undefined,
+        ...noShare,
         labels,
       });
     expect(await run(notes)).toContain("notes.png");
@@ -72,6 +81,7 @@ it("the attached text is a setting", async () => {
       client: m.client,
       actions: m.actions,
       copy: () => undefined,
+      ...noShare,
       labels: m.configStore.get().pluginViews,
     });
     expect(said).toBe("Picture added");

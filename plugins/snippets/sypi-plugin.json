@@ -32,6 +32,20 @@
       "id": "snip",
       "name": "snip",
       "description": "Your snippet library: search, preview, fill in variables and insert; /snip save <name> <text>, /snip import <path>, /snip export"
+    },
+    {
+      "id": "snip-new",
+      "name": "snip-new",
+      "description": "Start a new snippet from the text a button hands over (your selection or clipboard)"
+    }
+  ],
+  "menus": [
+    {
+      "id": "save-code",
+      "target": "code",
+      "label": "Save as snippet",
+      "command": "snip",
+      "prefill": "save snippet-name"
     }
   ],
   "tools": [

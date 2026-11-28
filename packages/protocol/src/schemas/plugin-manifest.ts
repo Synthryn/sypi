@@ -124,13 +124,15 @@ export type PluginMenuTarget = (typeof PLUGIN_MENU_TARGETS)[number];
  * A context menu item the package adds: `label` appears in the menu under the package's name on
  * a `target`, and choosing it runs the package's own command `command` (by name) with the target's
  * text (a message's text, a code block, a file path, a link) as its argument, through the same
- * consent as typing the command.
+ * consent as typing the command. With `prefill` the item runs nothing: it puts `/<command> <prefill> `
+ * followed by the text in the message being written, for the person to finish and send.
  */
 export interface PluginManifestMenu {
   readonly id: string;
   readonly target: PluginMenuTarget;
   readonly label: string;
   readonly command: string;
+  readonly prefill?: string;
 }
 
 export interface PluginManifest {

@@ -113,6 +113,22 @@ export async function snippets({ run, out, model, log }) {
     (await view(client, "snippets")).includes("review"),
   );
 
+  const longBody = "A long reusable paragraph that no button id could carry whole. ".repeat(40);
+  writeFileSync(
+    join(run.workspace, "prompts", "long.md"),
+    `---\ndescription: Long text\n---\n${longBody}\n`,
+  );
+  await pluginCommand(client, "snip", "import prompts/long.md");
+  await pluginCommand(client, "snip", "long");
+  const held = await until("the long snippet's held text", async () => {
+    const shown = await view(client, "snippets");
+    return shown.includes("client:insert:payload:whole") ? shown : undefined;
+  });
+  check(
+    "a snippet longer than a button id is held by the view and inserted by reference to it",
+    held.includes("client:copy:payload:whole") && held.includes('"nodeId":"payload:whole"'),
+  );
+
   await pluginCommand(client, "snip", "standup");
   await until("the form", async () => (await view(client, "snippets")).includes("var:done"));
   await viewAction(

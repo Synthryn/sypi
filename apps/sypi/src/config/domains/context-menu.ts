@@ -218,6 +218,11 @@ const TEXT = textTable("contextMenu", UI, {
     "Unpin item",
     "Item that removes a pin; {text} is the start of the message.",
   ],
+  prefillBusy: [
+    "Clear the message first",
+    "Message in the way text",
+    "Shown when a package's menu item wants to start a slash command but your message already has text.",
+  ],
   pluginHeading: [
     "{plugin}",
     "Package heading",

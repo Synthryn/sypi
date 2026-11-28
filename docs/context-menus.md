@@ -45,4 +45,6 @@ typed it with the target's text as the argument: a message's markdown, a code bl
 or a link. The normal consent for plugin commands applies, and a refusal is reported in the
 transcript. An item shows only while its package is enabled and its command is on offer as a slash
 command (`pluginViews.commands` and `pluginViews.hiddenCommands` apply). Its id for `hiddenItems`
-is `plugin.<package id>.<item id>`; `contextMenu.pluginItems` turns all of them off.
+is `plugin.<package id>.<item id>`; `contextMenu.pluginItems` turns all of them off. An item with a
+`prefill` does not run the command: it puts `/<command> <prefill> <text>` in an empty message for the
+person to finish (`contextMenu.prefillBusy` is the notice when the message already has text).

@@ -3,6 +3,8 @@ import type { ActionRegistry } from "../../actions/registry.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { createStore } from "../../state/store.ts";
 import { commandActionId } from "../plugin-views/commands.ts";
+import { selectDraft } from "../../state/selectors.ts";
+import { replaceDraft } from "./draft.ts";
 import { fill } from "../session-commands/model.ts";
 import { displayNameOf, pluginNames } from "../tool-cards/plugin-names.ts";
 import type { CodeTarget, LinkTarget, PathTarget } from "./items-refs.ts";
@@ -73,8 +75,16 @@ export function pluginEntries(
         when: (_, { config }) =>
           config.contextMenu.pluginItems &&
           actions.get(commandActionId(pkg, item.command)) !== undefined,
-        async run(target) {
+        async run(target, { config }) {
           const text = argumentOf(client, item.target, target.payload);
+          if (item.prefill !== undefined) {
+            // A slash command must start the message, so it never overwrites text already typed.
+            const id = client.get().activeSessionId;
+            if (id !== undefined && selectDraft(client.get(), id).trim() !== "")
+              throw new Error(config.contextMenu.prefillBusy);
+            replaceDraft(client, actions, `/${item.command} ${item.prefill} ${text}`);
+            return;
+          }
           const result = await actions.run(commandActionId(pkg, item.command), text);
           if (!result.ok) throw new Error(result.reason);
         },

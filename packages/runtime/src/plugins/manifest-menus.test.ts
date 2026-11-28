@@ -54,6 +54,17 @@ it("carries context menu items to the disclosed manifest", async () => {
   expect(result.status === "disclosed" ? result.manifests[0]?.menus : undefined).toEqual([item]);
 });
 
+it("carries a prefill and refuses an empty, padded or oversized one", async () => {
+  const prefilled = { ...item, prefill: "save name" };
+  const result = await disclose([prefilled]);
+  expect(result.status === "disclosed" ? result.manifests[0]?.menus : undefined).toEqual([
+    prefilled,
+  ]);
+  for (const prefill of ["", " save", "save ", "x".repeat(129), 3]) {
+    expect((await disclose([{ ...item, prefill }])).status).not.toBe("disclosed");
+  }
+});
+
 it("refuses an item with an unknown target, an unknown command, a repeated id or an extra key", async () => {
   for (const menus of [
     [{ ...item, target: "tool" }],

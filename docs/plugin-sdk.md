@@ -242,13 +242,29 @@ reads `<display name> · <tool title>` (`tools.pluginToolTitle`). Both are displ
 part of the tool's identity, schema or consent.
 
 A manifest may add `menus` (at most 16), context menu items for messages, code blocks, file paths and
-links: `{id, target, label, command}` with `id` as `[a-z][a-z0-9-]{0,63}`, unique; `target` one of
+links: `{id, target, label, command, prefill?}` with `id` as `[a-z][a-z0-9-]{0,63}`, unique; `target` one of
 `message`, `code`, `path`, `link`; `label` of 1 to 64 characters; `command` the name of one of the
 manifest's own `commands`. The client lists the item under the package's name on that target, and
 choosing it runs the command as typing it would (same consent), with the target's text as the
-argument (`{text}`): a message's markdown, the code, the path or the URL. It adds no authority:
+argument (`{text}`): a message's markdown, the code, the path or the URL. An optional `prefill` (1 to
+128 characters, no control characters, no leading or trailing space) makes the item run nothing: it
+puts `/<command> <prefill> <text>` in the message being written for the person to finish and send
+(refused with a notice while the message already has text). It adds no authority:
 an unknown target, command, key or a repeated id refuses the manifest. See
 [context menus](context-menus.md#items-from-packages).
+
+A panel button whose node id reads `client:<verb>:<text>` asks the client for something only it can do
+(client setting _Plugins > Buttons that fill the message_) and never reaches the package: `insert`
+(text into the unsent message), `copy`, `edit` (open a path in the editor pane), `toast`, `attach`
+(a picture at an absolute path). A node id is at most 256 bytes, so longer text is held by the view:
+a `text` node whose id is `payload:<id>` is not drawn and `client:insert:payload:<id>` /
+`client:copy:payload:<id>` use its text (at most `pluginViews.maxPayloads` such nodes per view, each
+at most `pluginViews.maxPayloadBytes`; a missing or oversized one is refused). `client:clipboard:<command>`
+and `client:selection:<command>` read the terminal clipboard (or its primary selection, where the
+terminal has one) through the terminal's clipboard-read protocol and run the package's own command
+`<command>` with that text as its argument. Per `pluginViews.clipboardRead` / `selectionRead` the
+person is asked first (a second press of the button), always allows, or never allows it; a terminal
+that cannot hand the text over is reported in the panel's status line.
 
 Portable publications retain a read-only text rendering in session history, including
 the producing package/version, digest and execution provenance. History does not

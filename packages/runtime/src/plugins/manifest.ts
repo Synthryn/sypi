@@ -724,8 +724,11 @@ function parseMenus(
   const parsed: PluginManifestMenu[] = [];
   for (const item of value) {
     const fields = object(item);
-    if (!fields || !exactKeys(fields, ["id", "target", "label", "command"])) return undefined;
-    const { id, target, label, command } = fields;
+    if (!fields) return undefined;
+    const { prefill, ...required } = fields;
+    if (!exactKeys(required, ["id", "target", "label", "command"])) return undefined;
+    if (Object.hasOwn(fields, "prefill") && text(prefill, 128) === undefined) return undefined;
+    const { id, target, label, command } = required;
     if (
       typeof id !== "string" ||
       !/^[a-z][a-z0-9-]{0,63}$/u.test(id) ||
@@ -741,6 +744,7 @@ function parseMenus(
       target: target as PluginMenuTarget,
       label: label as string,
       command,
+      ...(typeof prefill === "string" ? { prefill } : {}),
     });
   }
   return parsed;

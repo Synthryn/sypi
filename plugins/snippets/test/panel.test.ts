@@ -62,15 +62,55 @@ it("the preview shows the snippet as a code node, as text where the client draws
   expect(node(plain, "preview-code")).toMatchObject({ kind: "text", text: body });
 });
 
-it("a snippet too long for a button is offered as a reference the model can read, worded by a setting", async () => {
-  const t = app(folder(), { referenceLabel: "Point to it", referenceTemplate: "Use “{name}”." });
-  await t.call("snippets.save", { name: "long", folder: "docs", body: "word ".repeat(80) });
+it("a snippet too long for a button id is held by the view, so it inserts and copies whole", async () => {
+  const body = "word ".repeat(2000);
+  const t = app(folder());
+  await t.call("snippets.save", { name: "long", folder: "docs", body });
   await t.open("docs/long");
+  expect(t.buttons()).toEqual(
+    expect.arrayContaining(["client:insert:payload:whole", "client:copy:payload:whole"]),
+  );
+  expect(node(t, "payload:whole")).toMatchObject({ kind: "text", text: body });
+  expect(node(t, "long")).toBeUndefined();
+});
+
+it("a snippet whose filled text is beyond what a view may hold is offered as a reference the model can read, worded by a setting", async () => {
+  const t = app(folder(), { referenceLabel: "Point to it", referenceTemplate: "Use “{name}”." });
+  const names = Array.from({ length: 40 }, (_, at) => `v${at}`);
+  await t.call("snippets.save", {
+    name: "huge",
+    folder: "docs",
+    body: names.map((name) => `{{${name}}}`).join(" "),
+  });
+  await t.open("docs/huge");
+  for (const name of names) await t.type(`var:${name}`, "x".repeat(1000));
   expect(t.buttons().some((id) => id.startsWith("client:copy:"))).toBe(false);
-  expect(insert(t)).toBe("client:insert:Use “docs/long”.");
+  expect(insert(t)).toBe("client:insert:Use “docs/huge”.");
   expect(node(t, "long")).toBeDefined();
   expect(
     t.nodes().find((found) => found.kind === "button" && found.label === "Point to it"),
+  ).toBeDefined();
+});
+
+it("text handed over by the client opens the new-snippet form with it as the body", async () => {
+  const t = app(folder());
+  await t.capture("line one\nline two");
+  expect(node(t, "ed-body")).toMatchObject({ value: "line one\\nline two" });
+  await t.type("ed-name", "pair");
+  await t.press("ed-save");
+  expect(t.store.find("pair")?.body).toBe("line one\nline two");
+  await t.capture("   ");
+  expect(t.texts().join("\n")).toContain("Nothing was handed over");
+});
+
+it("offers buttons that ask the client for the selection or clipboard, worded by settings", async () => {
+  const t = app(folder(), { selectionLabel: "Grab selection" });
+  await t.open();
+  expect(t.buttons()).toEqual(
+    expect.arrayContaining(["client:selection:snip-new", "client:clipboard:snip-new"]),
+  );
+  expect(
+    t.nodes().find((found) => found.kind === "button" && found.label === "Grab selection"),
   ).toBeDefined();
 });
 

@@ -250,6 +250,20 @@ export class Panel {
     return notice.slice(0, 256) || "ok";
   }
 
+  /** `/snip-new <text>`: the new-snippet form with the handed text as its body. */
+  async capture(occurrenceId: string, scope: PluginHostScope, text: string): Promise<string> {
+    const config = await this.host.settings(occurrenceId, scope);
+    const session = this.session(scope);
+    session.opened = true;
+    if (text.trim() === "") session.notice = "Nothing was handed over to save.";
+    else if (!fitsField(text))
+      session.notice = "That text is too long for the form; use /snip save <name> <text>.";
+    else session.editor = { ...this.editorOf(undefined), body: toLine(text) };
+    if (session.editor !== undefined) session.notice = "";
+    await this.publish(occurrenceId, scope, config);
+    return session.notice || "form";
+  }
+
   /**
    * `/snip`, `/snip <name>`, `/snip save <name> <text>`, `/snip import <path>` and `/snip export [path]`.
    * The panel opens in every case, with what happened as its notice.

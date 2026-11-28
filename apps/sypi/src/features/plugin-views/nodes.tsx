@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { Fragment, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { Fragment, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { CodeBlock } from "sytui";
 import type {
   PublicActionValue,
@@ -14,12 +14,13 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../extensions/kit.tsx";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import { useCopy } from "../tool-cards/copy.ts";
+import { useClipboardText, useCopy } from "../tool-cards/copy.ts";
 import { parseIntent, runIntent } from "./intents.ts";
 import { ChoiceControl, InputControl, ViewButton, type ButtonTone } from "./controls.tsx";
 import { Chip, Grid, Line } from "./grid.tsx";
 import type { PluginViewsModel } from "./model.ts";
 import { ImageRoots, RichNode } from "./rich-nodes.tsx";
+import { isPayloadNode, payloadsOf } from "./payloads.ts";
 import { blocksOf, isDestructive, isDocked, newestPerView, tableOf } from "./text.ts";
 
 /** `control` draws one live control; `tone` is the look the host chose for a button. */
@@ -45,7 +46,7 @@ export function Nodes({
 }): ReactElement {
   switch (node.kind) {
     case "text":
-      return <TextNode text={node.text} />;
+      return isPayloadNode(node) ? <></> : <TextNode text={node.text} />;
     case "group":
       return <Group node={node} control={control} depth={depth} untitled={untitled} />;
     case "diff":
@@ -132,13 +133,14 @@ function Group({
   const { config, theme } = useEnvironment();
   const { gap, padCard } = theme.spacing[config.density];
   const views = config.pluginViews;
-  const texts = node.children.flatMap((child) => (child.kind === "text" ? [child.text] : []));
-  const cells = texts.length === node.children.length ? tableOf(texts) : undefined;
+  const shown = node.children.filter((child) => !isPayloadNode(child));
+  const texts = shown.flatMap((child) => (child.kind === "text" ? [child.text] : []));
+  const cells = texts.length === shown.length ? tableOf(texts) : undefined;
   const body =
     cells !== undefined ? (
       <Grid rows={cells} />
     ) : (
-      runsOf(node.children).map((run) =>
+      runsOf(shown).map((run) =>
         run[0]?.kind === "button" ? (
           <div key={run[0].nodeId} className={`flex flex-row flex-wrap items-center ${gap}`}>
             {run.map((button, at) => {
@@ -226,6 +228,15 @@ export function PortableView({
     if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
   };
   const copy = useCopy();
+  const readText = useClipboardText();
+  const pending = useRef<string | undefined>(undefined);
+  const payloads = useMemo(
+    () =>
+      shown.kind === "notification"
+        ? new Map<string, string>()
+        : payloadsOf(shown.view.root, labels.maxPayloads, labels.maxPayloadBytes),
+    [shown, labels.maxPayloads, labels.maxPayloadBytes],
+  );
   const say = (text: string): void => model.say(deliveryId, text);
   const control: DrawControl = (node, tone) => {
     switch (node.kind) {
@@ -243,7 +254,18 @@ export function PortableView({
             label={node.label}
             tone={tone}
             disabled={false}
-            onClick={() => void runIntent(intent, { client, actions, copy, labels }).then(say)}
+            onClick={() =>
+              void runIntent(intent, {
+                client,
+                actions,
+                copy,
+                labels,
+                packageId,
+                payloads,
+                readText,
+                pending,
+              }).then(say)
+            }
           />
         );
       }

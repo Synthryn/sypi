@@ -64,6 +64,8 @@ export interface PanelState {
 
 /** Longest id a client button may carry. */
 const ID_BYTES = 240;
+/** Longest text a button may copy or insert through a held text (the client's default limit for one). */
+const PAYLOAD_BYTES = 32_768;
 const FIELD_BYTES = 4000;
 export const toLine = (body: string) => body.replaceAll("\n", "\\n");
 export const fromLine = (line: string) => line.replaceAll("\\n", "\n");
@@ -84,12 +86,20 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export function insertion(
   snippet: Snippet,
   state: Pick<PanelState, "config" | "values" | "known">,
-): { whole: string | undefined; pointer: string | undefined; missing: string[] } {
+): {
+  whole: string | undefined;
+  /** The whole text fits in a button's id, so no held text is needed. */
+  inline: boolean;
+  pointer: string | undefined;
+  missing: string[];
+} {
   const done = render(snippet.body, state.values, state.known);
   const fits = (value: string) => Buffer.byteLength(`client:insert:${value}`) <= ID_BYTES;
   const pointer = state.config.referenceTemplate.replaceAll("{name}", refOf(snippet));
+  const complete = done.missing.length === 0 && Buffer.byteLength(done.text) <= PAYLOAD_BYTES;
   return {
-    whole: done.missing.length === 0 && fits(done.text) ? done.text : undefined,
+    whole: complete ? done.text : undefined,
+    inline: complete && fits(done.text),
     pointer: fits(pointer) ? pointer : undefined,
     missing: done.missing,
   };
@@ -135,9 +145,12 @@ function previewNodes(snippet: Snippet, state: PanelState): Node[] {
     out.push(text("missing", `Fill in ${act.missing.join(", ")} to insert it.`));
   const actions: Node[] = [];
   if (act.whole !== undefined) {
-    actions.push(button(`client:insert:${act.whole}`, config.insertLabel));
-    if (Buffer.byteLength(`client:copy:${act.whole}`) <= ID_BYTES)
-      actions.push(button(`client:copy:${act.whole}`, config.copyLabel));
+    const held = "payload:whole";
+    if (!act.inline) out.push(text(held, act.whole));
+    const named = act.inline ? act.whole : held;
+    actions.push(button(`client:insert:${named}`, config.insertLabel));
+    if (!act.inline || Buffer.byteLength(`client:copy:${named}`) <= ID_BYTES)
+      actions.push(button(`client:copy:${named}`, config.copyLabel));
   } else if (act.missing.length === 0) {
     out.push(
       text(
@@ -250,6 +263,8 @@ export function panelChildren(state: PanelState): Node[] {
       selectedId: state.filter === "" ? "all" : state.filter,
     });
   nodes.push(button("new", "New snippet"));
+  nodes.push(button("client:selection:snip-new", config.selectionLabel));
+  nodes.push(button("client:clipboard:snip-new", config.clipboardLabel));
   nodes.push(input("import", "Import a .md file or folder from the workspace", "", 200));
   if (state.matches.length > 0)
     nodes.push(

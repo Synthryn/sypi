@@ -111,13 +111,15 @@ describe("package buttons that ask the client", () => {
   });
 
   it("read only the fixed verbs", () => {
-    expect(parseIntent("client:insert:@a b")).toEqual({ verb: "insert", text: "@a b" });
-    expect(parseIntent("client:copy:x:y")).toEqual({ verb: "copy", text: "x:y" });
-    expect(parseIntent("client:toast:Done")).toEqual({ verb: "toast", text: "Done" });
-    expect(parseIntent("client:attach:/data/shot.png")).toEqual({
+    expect(parseIntent("client:insert:@a b")).toMatchObject({ verb: "insert", text: "@a b" });
+    expect(parseIntent("client:copy:x:y")).toMatchObject({ verb: "copy", text: "x:y" });
+    expect(parseIntent("client:toast:Done")).toMatchObject({ verb: "toast", text: "Done" });
+    expect(parseIntent("client:attach:/data/shot.png")).toMatchObject({
       verb: "attach",
       text: "/data/shot.png",
     });
+    expect(parseIntent("client:clipboard:grab")).toMatchObject({ verb: "clipboard", text: "grab" });
+    expect(parseIntent("client:selection:grab")).toMatchObject({ verb: "selection", text: "grab" });
     expect(parseIntent("client:send:hello")).toBeUndefined();
     expect(parseIntent("client:copy:")).toBeUndefined();
     expect(parseIntent("client:copy")).toBeUndefined();

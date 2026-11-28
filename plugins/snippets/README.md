@@ -29,8 +29,9 @@ snippets of 12,000 bytes each are kept; a file it cannot read is listed in the p
 `{{name}}` is asked for in the panel's form; `{{name|fallback}}` falls back when left empty.
 Filled automatically: `{{date}}`, `{{time}}`, `{{datetime}}`, `{{timestamp}}` (ISO) and `{{workspace}}`
 (the folder's name). Anything else is a form field, so `{{clipboard}}`, `{{selection}}` and `{{file}}`
-are fields you paste into: a package cannot read your clipboard or selection. Insert appears once every
-field has a value or fallback.
+are fields you paste into. The panel's **New from selection** and **New from clipboard** buttons hand
+those texts to the package once you agree (client setting _Packages reading the selection / clipboard_).
+Insert appears once every field has a value or fallback.
 
 ## `/snip`
 
@@ -43,13 +44,14 @@ field has a value or fallback.
 | `/snip export [path]`      | Writes every snippet as one markdown bundle; the host shows the diff and asks first           |
 
 The chosen snippet shows a code preview (cut at `previewLines`), its form, then **Insert** (puts the
-filled text in the unsent message) and **Copy**. A button's text travels in the button itself and is
-limited to about 220 bytes; a longer snippet offers **Insert reference** instead, a sentence telling
-the model to read it with `snippets.get`. **Edit** opens a form (`\n` in the text field is a new
+filled text in the unsent message) and **Copy**. A short text travels in the button itself; a longer one (up to 32 KiB) is held by the view,
+so it inserts and copies whole. Beyond that the snippet offers **Insert reference** instead, a sentence
+telling the model to read it with `snippets.get`. **Edit** opens a form (`\n` in the text field is a new
 line, for longer text use `/snip save` or edit the file); **Delete** asks first.
 
-To save something you selected or a code block you copied: copy it, then `/snip save <name> ` and
-paste. The `snippets.save` tool lets the model save one the same way.
+To save a code block: its context menu has **Save as snippet**, which puts `/snip save snippet-name`
+and the code in your message (rename it, then send). To save selected or copied text use **New from
+selection** or **New from clipboard** (the `/snip-new` command), or copy it and `/snip save <name> ` and paste. The `snippets.save` tool lets the model save one the same way.
 
 ## Tools
 
@@ -64,7 +66,7 @@ paste. The `snippets.save` tool lets the model save one the same way.
 Package settings (`hostSettings`), all optional: `listShown` (1-40, default 12), `previewLines` (1-60,
 14), `sort` (`folder`, `name` or `recent`), `defaultFolder` (where a snippet saved without a folder
 goes), `dateFormat` (tokens `YYYY YY MM DD`, default `YYYY-MM-DD`), `timeFormat` (`HH mm ss`, default
-`HH:mm`), `insertLabel`, `copyLabel`, `referenceLabel`, `referenceTemplate` (`{name}` is the snippet) and
+`HH:mm`), `insertLabel`, `copyLabel`, `referenceLabel`, `selectionLabel`, `clipboardLabel`, `referenceTemplate` (`{name}` is the snippet) and
 `exportPath` (default `snippets-export.md`).
 
 ## Import and export format

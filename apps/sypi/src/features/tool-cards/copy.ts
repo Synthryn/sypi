@@ -27,3 +27,32 @@ export function useCopy(): (text: string) => void {
     for (const listener of listeners) listener(text);
   };
 }
+
+/** Where a clipboard read is answered in unit tests; `undefined` asks the terminal. */
+export const readSink: {
+  current: ((target: "clipboard" | "primary") => Promise<ClipboardText>) | undefined;
+} = { current: undefined };
+
+export type ClipboardText =
+  | { readonly ok: true; readonly text: string }
+  | { readonly ok: false; readonly reason: string };
+
+/** Reads text from the terminal's clipboard or primary selection (OSC 5522; the terminal may ask the person). */
+export function useClipboardText(): (target: "clipboard" | "primary") => Promise<ClipboardText> {
+  let clipboard: ReturnType<typeof useClipboard> | undefined;
+  try {
+    clipboard = useClipboard();
+  } catch {
+    clipboard = undefined; // no running SyTUI app
+  }
+  return async (target) => {
+    if (readSink.current !== undefined) return readSink.current(target);
+    if (clipboard === undefined) return { ok: false, reason: "no terminal is running" };
+    const receipt = await clipboard.read({ mimeTypes: ["text/plain"], target });
+    if (!receipt.ok) return { ok: false, reason: receipt.message };
+    const item = receipt.items.find(({ mime }) => mime.startsWith("text/"));
+    return item === undefined
+      ? { ok: false, reason: "it holds no text" }
+      : { ok: true, text: new TextDecoder().decode(item.bytes) };
+  };
+}
