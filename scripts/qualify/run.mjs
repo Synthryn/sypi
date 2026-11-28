@@ -25,6 +25,7 @@ import * as fixtureSurfaces from "./fixture-surfaces.mjs";
 import * as fileExplorer from "./file-explorer.mjs";
 import * as forgejo from "./forgejo.mjs";
 import * as github from "./github.mjs";
+import * as graphqlScenario from "./graphql.mjs";
 import * as httpClient from "./http-client.mjs";
 import * as envDoctor from "./env-doctor.mjs";
 import * as envFiles from "./env-files.mjs";
@@ -141,6 +142,11 @@ const SCENARIOS = {
   forgejo: { run: forgejo.forgejo, scripts: forgejo.scripts },
   github: { run: github.github, scripts: github.scripts },
   "http-client": { run: httpClient.httpClient, scripts: httpClient.scripts },
+  graphql: {
+    run: graphqlScenario.graphql,
+    scripts: graphqlScenario.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
   "env-doctor": { run: envDoctor.envDoctor, scripts: envDoctor.scripts },
   "env-files": { run: envFiles.envFiles, scripts: envFiles.scripts },
   "secrets-scan": {
