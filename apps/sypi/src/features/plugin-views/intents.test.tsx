@@ -1,0 +1,131 @@
+import { afterEach, describe, expect, it } from "vitest";
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
+import type { ClientStore } from "../../state/client-store.ts";
+import { selectDraft } from "../../state/selectors.ts";
+import { copySink } from "../tool-cards/copy.ts";
+import { mountFeature } from "../testing.tsx";
+import { pluginViewsFeature } from "./index.tsx";
+import { parseIntent } from "./intents.ts";
+import { delivery, fakeViews, holdBack } from "./testing.ts";
+
+let unmount: (() => Promise<void>) | undefined;
+afterEach(async () => {
+  copySink.current = undefined;
+  await unmount?.();
+  unmount = undefined;
+});
+
+const ROOT: PublicClientNode = {
+  kind: "group",
+  nodeId: "root",
+  label: "Files",
+  children: [
+    { kind: "button", nodeId: "client:insert:@src/a.ts", label: "Attach a" },
+    { kind: "button", nodeId: "client:copy:src/a.ts", label: "Copy a" },
+    { kind: "button", nodeId: "client:edit:src/a.ts", label: "Edit a" },
+    { kind: "button", nodeId: "plain", label: "Plain" },
+  ],
+};
+
+async function mount(settings: Record<string, Record<string, unknown>> = {}) {
+  const fake = fakeViews();
+  fake.set({ deliveries: [delivery({ root: ROOT, unbound: ["client:copy:src/a.ts"] })] });
+  const release = holdBack(fake);
+  const opened: (string | undefined)[] = [];
+  const focused: string[] = [];
+  const m = await mountFeature(pluginViewsFeature({ views: fake.views }), ["plugin.views"], {
+    settings,
+    columns: 90,
+    before: ({ actions }) => {
+      actions.register({
+        id: "composer.focus",
+        title: "Focus the composer",
+        run: () => void focused.push("composer"),
+      });
+      actions.register({
+        id: "panes.nvim.open",
+        title: "Open Neovim",
+        run: (argument) => void opened.push(argument),
+      });
+    },
+  });
+  release(m);
+  unmount = () => m.view.unmount();
+  await m.settle();
+  return { m, fake, opened, focused };
+}
+/** What the helpers use of a mounted feature. */
+interface Screen {
+  readonly view: {
+    readonly user: { press(target: unknown): Promise<void> };
+    getByRole(role: string, options: { name: RegExp }): unknown;
+  };
+  settle(): Promise<void>;
+  readonly client: ClientStore;
+}
+const press = async (m: Screen, name: RegExp) => {
+  await m.view.user.press(m.view.getByRole("button", { name }));
+  await m.settle();
+};
+const draftOf = (m: Screen) => {
+  const state = m.client.get();
+  return selectDraft(state, state.activeSessionId ?? "");
+};
+
+describe("package buttons that ask the client", () => {
+  it("fill the message, copy and open an editor without reaching the package", async () => {
+    const { m, fake, opened, focused } = await mount();
+    const copied: string[] = [];
+    copySink.current = (text) => void copied.push(text);
+    await press(m, /^Attach a$/u);
+    await press(m, /^Attach a$/u);
+    expect(draftOf(m)).toBe("@src/a.ts @src/a.ts ");
+    expect(focused).toEqual(["composer", "composer"]);
+    await press(m, /^Copy a$/u);
+    expect(copied).toEqual(["src/a.ts"]);
+    await press(m, /^Edit a$/u);
+    expect(opened).toEqual(["src/a.ts"]);
+    expect(m.view.frame()).toContain("Opened in the editor");
+    expect(fake.actions).toEqual([]);
+  });
+
+  it("go to the package as ordinary buttons when the setting is off", async () => {
+    const { m, fake } = await mount({ pluginViews: { intents: false } });
+    await press(m, /^Attach a$/u);
+    expect(draftOf(m)).toBe("");
+    expect(fake.actions.map(({ nodeId }) => nodeId)).toEqual(["client:insert:@src/a.ts"]);
+  });
+
+  it("read only the fixed verbs", () => {
+    expect(parseIntent("client:insert:@a b")).toEqual({ verb: "insert", text: "@a b" });
+    expect(parseIntent("client:copy:x:y")).toEqual({ verb: "copy", text: "x:y" });
+    expect(parseIntent("client:send:hello")).toBeUndefined();
+    expect(parseIntent("client:copy:")).toBeUndefined();
+    expect(parseIntent("client:copy")).toBeUndefined();
+    expect(parseIntent("save")).toBeUndefined();
+  });
+});
+
+describe("code in a package's text", () => {
+  it("draws a fenced block as code under the plain lines around it", async () => {
+    const fake = fakeViews();
+    const root: PublicClientNode = {
+      kind: "group",
+      nodeId: "root",
+      label: "Files",
+      children: [{ kind: "text", nodeId: "t", text: "src/a.ts\n```ts 1\nconst answer = 42;\n```" }],
+    };
+    fake.set({ deliveries: [delivery({ root })] });
+    const release = holdBack(fake);
+    const m = await mountFeature(pluginViewsFeature({ views: fake.views }), ["plugin.views"], {
+      columns: 90,
+    });
+    release(m);
+    unmount = () => m.view.unmount();
+    await m.settle();
+    const frame = m.view.frame();
+    expect(frame).toContain("src/a.ts");
+    expect(frame).toContain("const answer = 42;");
+    expect(frame).not.toContain("```");
+  });
+});

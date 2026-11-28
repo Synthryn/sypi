@@ -56,6 +56,26 @@ const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
     "Button that shows the rest of a long result; {n} is how many.",
   ],
   lessLabel: ["Less button", "Show less", "Button that shortens a long result again."],
+  insertedText: [
+    "Added to message text",
+    "Added to your message",
+    "Shown after a package button put text in the message you are writing.",
+  ],
+  copiedText: [
+    "Copied text",
+    "Copied",
+    "Shown after a package button copied text to the clipboard.",
+  ],
+  openedText: [
+    "Opened text",
+    "Opened in the editor",
+    "Shown after a package button opened a file in the editor pane.",
+  ],
+  intentRefusedText: [
+    "Client request refused text",
+    "That request is not available here",
+    "Shown when a package button asks the client for something it cannot do now.",
+  ],
   truncatedLabel: [
     "Truncated chip",
     "truncated",
@@ -130,6 +150,13 @@ export const pluginViewsCommands = boolSetting({
   default: true,
   description: "Offer the commands installed packages declare as slash commands.",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Package slash commands" },
+});
+export const pluginViewsIntents = boolSetting({
+  id: "pluginViews.intents",
+  default: true,
+  description:
+    "Let a package's buttons put text in your message, copy it or open a file in the editor pane (nothing is sent; you still press the button).",
+  ui: { tab: "Plugins", group: "Plugin surfaces", label: "Buttons that fill the message" },
 });
 export const pluginViewsHiddenCommands = textSetting({
   id: "pluginViews.hiddenCommands",
@@ -241,6 +268,7 @@ export const PLUGIN_VIEWS_SETTINGS = [
   ...labels.list,
   pluginViewsShow,
   pluginViewsCommands,
+  pluginViewsIntents,
   pluginViewsHiddenCommands,
   pluginViewsSidebar,
   pluginViewsDefaultSide,
@@ -260,6 +288,7 @@ export const PLUGIN_VIEWS_SETTINGS = [
 export type PluginViewsConfig = ReturnType<typeof labels.read> & {
   readonly show: boolean;
   readonly commands: boolean;
+  readonly intents: boolean;
   readonly hiddenCommands: string;
   readonly sidebar: string;
   readonly defaultSide: "left" | "right";
@@ -283,6 +312,7 @@ export function pluginViewsConfig(
     ...labels.read(get),
     show: get(pluginViewsShow),
     commands: get(pluginViewsCommands),
+    intents: get(pluginViewsIntents),
     hiddenCommands: get(pluginViewsHiddenCommands),
     sidebar: get(pluginViewsSidebar),
     defaultSide: get(pluginViewsDefaultSide),

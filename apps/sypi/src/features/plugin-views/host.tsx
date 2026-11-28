@@ -26,5 +26,5 @@ export function ViewsHost({
     () => slots.generation("transcript"),
   );
   const paged = slots.resolve("transcript").some((item) => item.kind === "replace");
-  return <ViewsSurface model={model} empty={empty || paged} />;
+  return <ViewsSurface model={model} client={client} empty={empty || paged} />;
 }

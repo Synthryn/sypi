@@ -105,3 +105,41 @@ export function newestPerView(deliveries: readonly ViewDelivery[]): readonly Vie
   deliveries.forEach((delivery, at) => last.set(keyOf(delivery), at));
   return deliveries.filter((delivery, at) => last.get(keyOf(delivery)) === at);
 }
+
+/** A package's text cut into plain stretches and fenced code (a language, then optionally the number of the first line). */
+export type Block =
+  | { readonly code: false; readonly text: string }
+  | {
+      readonly code: true;
+      readonly text: string;
+      readonly language: string;
+      readonly firstLine: number | undefined;
+    };
+
+/** Splits `text` at its ``` fences; an unclosed fence runs to the end of the text. */
+export function blocksOf(text: string): readonly Block[] {
+  if (!text.includes("```")) return [{ code: false, text }];
+  const blocks: Block[] = [];
+  let plain: string[] = [];
+  let code: string[] | undefined;
+  let info = "";
+  const closeCode = (): void => {
+    const [language = "", first] = info.trim().split(/\s+/u);
+    const firstLine = first !== undefined && /^\d+$/u.test(first) ? Number(first) : undefined;
+    blocks.push({ code: true, text: (code ?? []).join("\n"), language, firstLine });
+    code = undefined;
+  };
+  for (const line of text.split("\n")) {
+    if (code === undefined && line.startsWith("```")) {
+      if (plain.length > 0) blocks.push({ code: false, text: plain.join("\n") });
+      plain = [];
+      code = [];
+      info = line.slice(3);
+    } else if (code !== undefined && line.startsWith("```")) closeCode();
+    else if (code !== undefined) code.push(line);
+    else plain.push(line);
+  }
+  if (code !== undefined) closeCode();
+  if (plain.length > 0) blocks.push({ code: false, text: plain.join("\n") });
+  return blocks;
+}

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { Fragment, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { CodeBlock } from "sytui";
 import type {
   PublicActionValue,
   PublicClientNode,
@@ -12,11 +13,14 @@ import { pluginText } from "../tool-cards/plugin-text.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../extensions/kit.tsx";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
+import type { ClientStore } from "../../state/client-store.ts";
+import { useCopy } from "../tool-cards/copy.ts";
+import { parseIntent, runIntent } from "./intents.ts";
 import { ChoiceControl, InputControl, ViewButton, type ButtonTone } from "./controls.tsx";
 import { Chip, Grid, Line } from "./grid.tsx";
 import type { PluginViewsModel } from "./model.ts";
 import { ImageRoots, RichNode } from "./rich-nodes.tsx";
-import { isDestructive, newestPerView, tableOf } from "./text.ts";
+import { blocksOf, isDestructive, newestPerView, tableOf } from "./text.ts";
 
 /** `control` draws one live control; `tone` is the look the host chose for a button. */
 export type DrawControl = (node: PublicClientNode, tone: ButtonTone) => ReactNode;
@@ -58,6 +62,26 @@ export function Nodes({
 
 /** A package's text, a line at a time, in plain words with its bookkeeping behind a button. */
 function TextNode({ text }: { readonly text: string }): ReactElement {
+  return (
+    <div className="flex flex-col">
+      {blocksOf(text).map((block, at) =>
+        block.code ? (
+          <CodeBlock
+            key={at}
+            code={block.text}
+            language={block.language}
+            lineNumbers={block.firstLine !== undefined}
+            firstLineNumber={block.firstLine ?? 1}
+          />
+        ) : (
+          <Words key={at} text={block.text} />
+        ),
+      )}
+    </div>
+  );
+}
+
+function Words({ text }: { readonly text: string }): ReactElement {
   const { config } = useEnvironment();
   const words = pluginText(text, config.tools);
   return (
@@ -168,8 +192,10 @@ function Table({ view }: { readonly view: PublicView }): ReactElement | null {
 export function PortableView({
   model,
   delivery,
+  client,
 }: {
   readonly model: PluginViewsModel;
+  readonly client: ClientStore;
   readonly delivery: ViewDelivery;
 }): ReactElement {
   const { config, theme, actions } = useEnvironment();
@@ -195,17 +221,28 @@ export function PortableView({
     void model.dispatch(deliveryId, nodeId, value);
     if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
   };
+  const copy = useCopy();
+  const say = (text: string): void => model.say(deliveryId, text);
   const control: DrawControl = (node, tone) => {
     switch (node.kind) {
-      case "button":
-        return (
+      case "button": {
+        const intent = labels.intents ? parseIntent(node.nodeId) : undefined;
+        return intent === undefined ? (
           <ViewButton
             label={node.label}
             tone={tone}
             disabled={isUsed(node.nodeId)}
             onClick={() => send(node.nodeId, { kind: "press" })}
           />
+        ) : (
+          <ViewButton
+            label={node.label}
+            tone={tone}
+            disabled={false}
+            onClick={() => void runIntent(intent, { client, actions, copy, labels }).then(say)}
+          />
         );
+      }
       case "choice":
         return (
           <ChoiceControl
@@ -276,9 +313,11 @@ export function PortableView({
  */
 export function ViewsSurface({
   model,
+  client,
   empty,
 }: {
   readonly model: PluginViewsModel;
+  readonly client: ClientStore;
   readonly empty: boolean;
 }): ReactElement | null {
   const { config, theme } = useEnvironment();
@@ -312,7 +351,9 @@ export function ViewsSurface({
                 })}
               </button>
             )}
-            {(!history || open) && <PortableView model={model} delivery={delivery} />}
+            {(!history || open) && (
+              <PortableView model={model} delivery={delivery} client={client} />
+            )}
           </Fragment>
         );
       })}

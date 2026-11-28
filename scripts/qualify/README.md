@@ -34,6 +34,7 @@ runtime and client without a screen, and without fighting timing:
 | `plane` | Guided "Connect a work tracker" form typed in the client, `/plane` (my open items by state), a model `plane.item.list` card, `/plane link WEB-1` in the status line, a model-staged state change, **Post**; `fake-plane.mjs` logs every request (masked `X-API-Key`, body) to `plane-requests.log`. |
 | `shell-hooks` | Four granted hooks (prompt, pre-tool guard, post-tool check, turn-end marker) around a model edit and a refused edit of a protected file; the `/hooks` panel with last runs and the hook still waiting for a grant. |
 | `task-runner` | A Makefile and package.json scripts with a favourite: the model lists the tasks, runs one, runs a failing one (exit 3 as a result) and starts a slow one in the background and reads it; `/tasks` groups, a task started with its Run button and the last output. |
+| `file-explorer` | A git workspace with a modified and an untracked file and an agent edit: `/files` tree with git markers and the agent's mark, a folder opened on a choice, the filter finding a file by path, a preview as a highlighted code block and the attach/editor/copy buttons the client runs. |
 | `test-runner` | The real node:test runner on a small project: `tests.run` card (tree, failures with message, location and expected-against-actual), `/tests` panel, buttons rerunning one test, all and the failures, and the user's failed run reaching the model's next request once. |
 
 Prerequisites: `pnpm run build` at the root; in the plugin `pnpm run build && pnpm run pack`; Node 22;

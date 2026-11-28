@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { configWith } from "../testing.tsx";
-import { columnWidths, glyphTones, isDestructive, segmentsOf, tableOf } from "./text.ts";
+import { blocksOf, columnWidths, glyphTones, isDestructive, segmentsOf, tableOf } from "./text.ts";
 
 const views = configWith({}).pluginViews;
 const tones = glyphTones(views);
@@ -56,5 +56,19 @@ describe("destructive buttons", () => {
     expect(isDestructive("Commit", views)).toBe(false);
     const custom = configWith({ pluginViews: { destructiveWords: "commit" } }).pluginViews;
     expect(isDestructive("Commit", custom)).toBe(true);
+  });
+});
+
+describe("fenced code in a package's text", () => {
+  it("splits plain lines from code, with its language and first line number", () => {
+    expect(blocksOf("src/a.ts\n```ts 5\nconst a = 1;\nconst b = 2;\n```\nmore")).toEqual([
+      { code: false, text: "src/a.ts" },
+      { code: true, text: "const a = 1;\nconst b = 2;", language: "ts", firstLine: 5 },
+      { code: false, text: "more" },
+    ]);
+    expect(blocksOf("```\nx")).toEqual([
+      { code: true, text: "x", language: "", firstLine: undefined },
+    ]);
+    expect(blocksOf("no fences")).toEqual([{ code: false, text: "no fences" }]);
   });
 });

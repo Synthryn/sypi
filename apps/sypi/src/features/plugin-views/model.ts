@@ -27,6 +27,8 @@ export interface PluginViewsModel {
     nodeId: string,
     value: PublicActionValue,
   ) => Promise<boolean>;
+  /** Shows `text` under the view shown as `deliveryId`. */
+  readonly say: (deliveryId: string, text: string) => void;
   /** Whether the view was already there when this run began: history, not live interface. */
   readonly isHistory: (delivery: ViewDelivery) => boolean;
   readonly dispose: () => void;
@@ -92,6 +94,7 @@ export function createPluginViews(
   return {
     state,
     ...(dataRoot === undefined ? {} : { dataRoot }),
+    say,
     isHistory: (delivery) => earlierRun.has(identityOf(delivery)),
     setField: (deliveryId, nodeId, text) =>
       patch({ fields: { ...state.get().fields, [`${deliveryId}/${nodeId}`]: text } }),
