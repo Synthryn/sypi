@@ -521,6 +521,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/35a91f8319d53b033a8394e87ca78f697e083e29/plugins/experiments",
       "manifestSha256": "sha256:fe65595f4f1426caa8a5eb6f625b429a45096121fbeaee7bab851cbf2520907a",
       "artifactSha256": "sha256:818ff11fdf3d0961d3e76f46c538efc1d216f08d1441b8c7ca65208664092720"
+    },
+    {
+      "id": "terraform",
+      "origin": "local:sypi-terraform",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Terraform/OpenTofu plans as change tables, reviewed-plan applies as jobs, protected workspace guard, /tf",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/09b6b2db734cccb52b5529fbd7697eda83d49a8e/plugins/terraform",
+      "manifestSha256": "sha256:4d59e0334851ff6e0727f559c7ba0e1288f7c2fcc00642a8d0adb65361278776",
+      "artifactSha256": "sha256:3f536dbabd051a4f9b16112c76c0b3655f67c58dc1dc5cca6b4eb869d71ac25c"
     }
   ]
 }
