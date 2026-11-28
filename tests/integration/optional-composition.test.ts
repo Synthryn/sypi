@@ -1,13 +1,5 @@
 import { createHash } from "node:crypto";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  statSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it } from "vitest";
@@ -32,12 +24,21 @@ const catalogFile: { packages: CatalogEntry[] } = JSON.parse(
 );
 const catalog = catalogFile.packages;
 
+/** Source files under `directory`, without descending into installed dependencies. */
 function sourceFiles(directory: string): string[] {
-  return readdirSync(directory, { recursive: true, encoding: "utf8" })
-    .filter((name) => /\.(?:ts|tsx|mjs|js)$/u.test(name) && !/(?:^|\/)node_modules\//u.test(name))
-    .filter((name) => !/\.(?:test|native-test)\.[a-z]+$/u.test(name))
-    .map((name) => join(directory, name))
-    .filter((path) => statSync(path).isFile());
+  const found: string[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name !== "node_modules") found.push(...sourceFiles(path));
+    } else if (
+      entry.isFile() &&
+      /\.(?:ts|tsx|mjs|js)$/u.test(entry.name) &&
+      !/\.(?:test|native-test)\.[a-z]+$/u.test(entry.name)
+    )
+      found.push(path);
+  }
+  return found;
 }
 
 it(
@@ -50,6 +51,14 @@ it(
       ...sourceFiles(resolve("apps", "sypi", "src")),
     ].map((path) => [path, readFileSync(path, "utf8")] as const);
     const ids = catalog.map(({ id }) => id);
+    // Every package a core file imports from or names by origin, read in one pass per file.
+    const coreNames = new Map<string, string[]>();
+    const reference = /from\s+["'][^"']*plugins\/([a-z0-9-]+)\/|local:sypi-([a-z0-9-]+)(?![\w-])/gu;
+    for (const [path, text] of core)
+      for (const match of text.matchAll(reference)) {
+        const id = match[1] ?? match[2] ?? "";
+        coreNames.set(id, [...(coreNames.get(id) ?? []), path.slice(resolve(".").length + 1)]);
+      }
     for (const entry of catalog) {
       const manifest: {
         identity: { origin: string; id: string; version: string };
@@ -66,20 +75,12 @@ it(
       const others = ids.filter((id) => id !== entry.id);
       expect(others.length).toBeGreaterThan(0);
       expect(sources.length).toBeGreaterThan(0);
-      for (const other of others)
-        for (const path of sources)
-          expect(readFileSync(path, "utf8"), path).not.toMatch(
-            new RegExp(`plugins/${other}/|sypi-${other}(?![\\w-])`, "u"),
-          );
+      // One pass per file: any other package's folder or package name.
+      const names = others.join("|"); // ids are [a-z0-9-], literal in a pattern
+      const foreign = new RegExp(`plugins/(?:${names})/|sypi-(?:${names})(?![\\w-])`, "u");
+      for (const path of sources) expect(readFileSync(path, "utf8"), path).not.toMatch(foreign);
       // The core imports and names no optional package; the host hands packages what they declare.
-      const coupled = core
-        .filter(([, text]) =>
-          new RegExp(`from\\s+["'][^"']*plugins/${entry.id}/|local:sypi-${entry.id}\\b`, "u").test(
-            text,
-          ),
-        )
-        .map(([path]) => path.slice(resolve(".").length + 1));
-      expect(coupled).toEqual([]);
+      expect(coreNames.get(entry.id) ?? []).toEqual([]);
       const artifact = resolve(".cache", "catalog", `sypi-${entry.id}-${entry.version}.tgz`);
       expect(`sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`).toBe(
         entry.artifactSha256,
