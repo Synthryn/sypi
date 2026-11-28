@@ -10,8 +10,16 @@ afterEach(async () => {
 });
 
 let seq = 0;
+// Requests and replies alternate, as in a real session: consecutive assistant messages would
+// merge into one bubble (`transcript.groupReplies`), and 10,000 of them are not a real turn.
 const message = (id: string, text: string): UiEvent[] => [
-  { sessionId: "s1", seq: ++seq, type: "message.started", messageId: id, role: "assistant" },
+  {
+    sessionId: "s1",
+    seq: ++seq,
+    type: "message.started",
+    messageId: id,
+    role: seq % 4 === 1 ? "user" : "assistant",
+  },
   { sessionId: "s1", seq: ++seq, type: "block.delta", messageId: id, blockId: `${id}-b`, text },
 ];
 
