@@ -601,6 +601,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1dd052a2a0e94b6933c2e884b925799bc1d730f0/plugins/web-preview",
       "manifestSha256": "sha256:4847c98bbee1a95db9cb0111a0433734363d4198cd226c3bbdda5168b8c4d3ed",
       "artifactSha256": "sha256:6e7096ce9b428b3219b0b49a610653254c78afb50b0986704ebdf7a082ba9dbc"
+    },
+    {
+      "id": "openapi",
+      "origin": "local:sypi-openapi",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Browse OpenAPI/Swagger specs, try operations via curl or the HTTP client, and lint the spec, /api",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/2180b8ba530a12687452d0ffeeced5136dbdbb60/plugins/openapi",
+      "manifestSha256": "sha256:1ad311ba01f048fe8f7479b81cca33e08ee61062e902c727acb262ec44fca84c",
+      "artifactSha256": "sha256:5e0b01cbe9204e2949da523cc8946aadebf3f171281c564fe2b50d4fa86386fc"
     }
   ]
 }
