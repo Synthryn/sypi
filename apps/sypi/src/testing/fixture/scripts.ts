@@ -26,6 +26,18 @@ const answer: FixtureScript = {
   },
 };
 
+/** A reply with inline code, a link and a fenced block: what the context menus offer items for. */
+const markdown: FixtureScript = {
+  async run(turn) {
+    turn.begin("Show me the entry point and where the docs are.");
+    await turn.say(
+      "assistant-1",
+      "assistant",
+      "The entry point is `src/app.ts:1`. The docs live at https://example.com/docs.\n\n```ts\nexport const greeting = 'hello';\n```\n\nRun it with `pnpm test`.",
+    );
+  },
+};
+
 const thinking: FixtureScript = {
   async run(turn) {
     turn.begin("What should I check first?");
@@ -314,6 +326,7 @@ const history: FixtureScript = {
 
 export const FIXTURE_SCRIPTS = {
   answer,
+  markdown,
   thinking,
   tools,
   results,

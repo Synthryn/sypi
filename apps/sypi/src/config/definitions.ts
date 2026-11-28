@@ -43,6 +43,11 @@ import { CHANGES_SETTINGS } from "./domains/changes.ts";
 import { COPY_SETTINGS } from "./domains/copy.ts";
 import { FORK_SETTINGS } from "./domains/fork.ts";
 import { PROMPT_HISTORY_SETTINGS } from "./domains/prompt-history.ts";
+import {
+  CONTEXT_MENU_SETTINGS,
+  keyContextMenu,
+  keyContextMenuAlt,
+} from "./domains/context-menu.ts";
 import { RECEIPTS_SETTINGS } from "./domains/receipts.ts";
 import { ORIGINALS_SETTINGS } from "./domains/originals.ts";
 import { INSTRUCTIONS_SETTINGS } from "./domains/instructions.ts";
@@ -335,6 +340,9 @@ export const SETTINGS = createRegistry([
   ...COPY_SETTINGS,
   ...FORK_SETTINGS,
   ...PROMPT_HISTORY_SETTINGS,
+  ...CONTEXT_MENU_SETTINGS,
+  keyContextMenu,
+  keyContextMenuAlt,
   ...RECEIPTS_SETTINGS,
   ...ORIGINALS_SETTINGS,
   ...INSTRUCTIONS_SETTINGS,

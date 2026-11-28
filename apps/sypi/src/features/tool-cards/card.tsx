@@ -7,6 +7,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { hasPicture } from "../images/results.tsx";
 import { formatElapsed } from "../intent/model.ts";
+import { useContextTarget } from "../context-menu/target.ts";
 import { OriginalButton } from "../originals/card-button.tsx";
 import { Body } from "./body.tsx";
 import { waitSummary } from "./call-model.ts";
@@ -67,6 +68,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
     (s) => sessionId !== undefined && toolCallId in selectSessionUi(s, sessionId).expanded,
   );
   const names = useStore(pluginNames, (s) => s);
+  const target = useContextTarget("tool", { toolCallId });
   const running = call?.status === "running";
   const spinner = useSpinner(running, t.spinnerFrames, t.spinnerMs);
   if (call === undefined || sessionId === undefined) return <></>;
@@ -103,7 +105,10 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const editable =
     file !== "" && editorLabel !== "" && actions.get("panes.nvim.open") !== undefined;
   return (
-    <div className={`flex flex-col w-full bg-raised ${theme.radius.card} ${padCard}`}>
+    <div
+      {...(target as object)}
+      className={`flex flex-col w-full bg-raised ${theme.radius.card} ${padCard}`}
+    >
       <button
         className={`flex flex-row ${gap} ${theme.typography.chrome}`}
         onClick={() => client.toggleExpanded(sessionId, toolCallId)}

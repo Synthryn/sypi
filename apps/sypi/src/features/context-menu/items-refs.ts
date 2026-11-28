@@ -1,0 +1,188 @@
+import type { ActionRegistry } from "../../actions/registry.ts";
+import type { SypiConfig } from "../../config/schema.ts";
+import type { AppStore } from "../../state/app-state.ts";
+import type { ClientStore } from "../../state/client-store.ts";
+import { selectToolCall } from "../../state/selectors.ts";
+import { fill } from "../session-commands/model.ts";
+import { codeBlocks } from "../transcript/code-blocks.ts";
+import { appendInline, mention } from "./draft.ts";
+import { openLink, scratchFile } from "./open.ts";
+import type { MessageTarget } from "./items-message.ts";
+import { toolFacts, type ToolTarget } from "./items-tool.ts";
+import type { MenuEntry, TargetRef } from "./registry.ts";
+import { extensionFor, linksIn, messageMarkdown, pathsIn, proseOf } from "./text.ts";
+
+/** A fenced code block of a message. */
+export interface CodeTarget {
+  readonly code: string;
+  readonly language: string;
+  /** From 1, in the message. */
+  readonly index: number;
+}
+/** A file of the workspace a message or card names. */
+export interface PathTarget {
+  /** Relative to the workspace, as written. */
+  readonly path: string;
+  readonly line?: number | undefined;
+}
+export interface LinkTarget {
+  readonly url: string;
+}
+
+export interface RefDeps {
+  readonly client: ClientStore;
+  readonly app: AppStore;
+  readonly actions: ActionRegistry;
+  readonly config: () => SypiConfig;
+  /** Opens the save-to-file sheet for a code block. */
+  readonly save: (target: CodeTarget) => void;
+}
+
+const EDITOR = "panes.nvim.open";
+
+/** `{language}` and `{n}` of a code item; a block without a language leaves no double space. */
+const codeLabel = (template: string, target: CodeTarget): string =>
+  fill(template, { language: target.language, n: target.index }).replace(/\s+/gu, " ").trim();
+
+/** What every target of one kind brings along: a card its message and file, a message its code, links and files. */
+export function deriveRefs(deps: RefDeps): readonly {
+  readonly kind: string;
+  readonly derive: (target: TargetRef<never>) => readonly TargetRef[];
+}[] {
+  const { client, app, config } = deps;
+  const workspace = (): string => app.get().runtime?.workspace ?? process.cwd();
+  return [
+    {
+      kind: "tool",
+      derive: (target: TargetRef<ToolTarget>) => {
+        const call = selectToolCall(client.get(), target.payload.toolCallId);
+        const facts = toolFacts(client, target);
+        return [
+          ...(call === undefined
+            ? []
+            : [
+                {
+                  kind: "message",
+                  payload: { ids: [call.messageId] },
+                } satisfies TargetRef<MessageTarget>,
+              ]),
+          ...(facts === undefined || facts.file === ""
+            ? []
+            : [{ kind: "path", payload: { path: facts.file } } satisfies TargetRef<PathTarget>]),
+        ];
+      },
+    },
+    {
+      kind: "message",
+      derive: (target: TargetRef<MessageTarget>) => {
+        const ui = config().contextMenu;
+        const markdown = messageMarkdown(client.get(), target.payload.ids);
+        const prose = proseOf(markdown);
+        const code = codeBlocks(markdown)
+          .slice(0, ui.maxCodeBlocks)
+          .map(
+            (block, at) =>
+              ({
+                kind: "code",
+                payload: { ...block, index: at + 1 },
+              }) satisfies TargetRef<CodeTarget>,
+          );
+        const links = linksIn(prose, ui.maxLinks).map(
+          (url) => ({ kind: "link", payload: { url } }) satisfies TargetRef<LinkTarget>,
+        );
+        const paths = pathsIn(prose, workspace(), ui.maxPaths).map(
+          (found) =>
+            ({
+              kind: "path",
+              payload: { path: found.path, line: found.line },
+            }) satisfies TargetRef<PathTarget>,
+        );
+        return [...code, ...links, ...paths];
+      },
+    },
+  ];
+}
+
+export function refEntries(deps: RefDeps): readonly MenuEntry[] {
+  const { client, actions } = deps;
+  const code: MenuEntry<CodeTarget>[] = [
+    {
+      id: "code.copy",
+      target: "code",
+      order: 0,
+      label: (target, { config }) => codeLabel(config.contextMenu.codeCopy, target.payload),
+      run: (target, { copy }) => copy(target.payload.code),
+    },
+    {
+      id: "code.save",
+      target: "code",
+      order: 1,
+      label: (target, { config }) => codeLabel(config.contextMenu.codeSave, target.payload),
+      run: (target) => deps.save(target.payload),
+    },
+    {
+      id: "code.open",
+      target: "code",
+      order: 2,
+      label: (target, { config }) => codeLabel(config.contextMenu.codeOpen, target.payload),
+      when: () => actions.get(EDITOR) !== undefined,
+      async run(target) {
+        const file = await scratchFile(target.payload.code, extensionFor(target.payload.language));
+        const result = await actions.run(EDITOR, file);
+        if (!result.ok) throw new Error(result.reason);
+      },
+    },
+  ];
+  const path: MenuEntry<PathTarget>[] = [
+    {
+      id: "path.open",
+      target: "path",
+      order: 0,
+      label: (target, { config }) =>
+        fill(config.contextMenu.pathOpen, { path: target.payload.path }),
+      when: () => actions.get(EDITOR) !== undefined,
+      async run(target) {
+        const { path: file, line } = target.payload;
+        const result = await actions.run(EDITOR, line === undefined ? file : `${file}:${line}`);
+        if (!result.ok) throw new Error(result.reason);
+      },
+    },
+    {
+      id: "path.copy",
+      target: "path",
+      order: 1,
+      label: (target, { config }) =>
+        fill(config.contextMenu.pathCopy, { path: target.payload.path }),
+      run: (target, { copy }) => copy(target.payload.path),
+    },
+    {
+      id: "path.attach",
+      target: "path",
+      order: 2,
+      label: (target, { config }) =>
+        fill(config.contextMenu.pathAttach, { path: target.payload.path }),
+      when: (_, { config }) => config.composer.fileEnabled,
+      run: (target, { config }) =>
+        appendInline(client, actions, mention(config.composer.filePrefix, target.payload.path)),
+    },
+  ];
+  const link: MenuEntry<LinkTarget>[] = [
+    {
+      id: "link.open",
+      target: "link",
+      order: 0,
+      label: (target, { config }) =>
+        fill(config.contextMenu.linkOpen, { link: target.payload.url }),
+      run: (target) => openLink(target.payload.url),
+    },
+    {
+      id: "link.copy",
+      target: "link",
+      order: 1,
+      label: (target, { config }) =>
+        fill(config.contextMenu.linkCopy, { link: target.payload.url }),
+      run: (target, { copy }) => copy(target.payload.url),
+    },
+  ];
+  return [...code, ...path, ...link] as unknown as readonly MenuEntry[];
+}

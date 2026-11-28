@@ -1,0 +1,147 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { copySink } from "../tool-cards/copy.ts";
+import type { Feature } from "../feature.ts";
+import { mountFeature } from "../testing.tsx";
+import { toolCards } from "../tool-cards/index.tsx";
+import { transcriptFeature } from "../transcript/index.ts";
+import { contextMenuFeature } from "./index.tsx";
+
+/** What the stand-in actions of a test heard: `name -> arguments`. */
+export type Calls = Record<string, string[]>;
+
+let uninstall: (() => void) | undefined;
+let unmount: (() => Promise<void>) | undefined;
+
+/** The transcript, the tool cards and the context menu on one client. */
+const everything: Feature = {
+  id: "everything",
+  install(context) {
+    const undo = [transcriptFeature, toolCards, contextMenuFeature].map((feature) =>
+      feature.install(context),
+    );
+    uninstall = () => {
+      for (const step of undo.toReversed()) step();
+    };
+    return uninstall;
+  },
+};
+
+export async function unmountMenu(): Promise<void> {
+  copySink.current = undefined;
+  uninstall?.();
+  uninstall = undefined;
+  await unmount?.();
+  unmount = undefined;
+}
+
+/** A workspace folder with files, for paths the messages name. */
+export function workspaceWith(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), "sypi-menu-"));
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(join(root, name, ".."), { recursive: true });
+    writeFileSync(join(root, name), text);
+  }
+  return root;
+}
+
+export async function mountMenu(
+  options: {
+    readonly settings?: Record<string, Record<string, unknown>>;
+    readonly workspace?: string;
+    readonly rows?: number;
+    /** Actions to leave out (a runtime without forking). */
+    readonly without?: readonly string[];
+  } = {},
+) {
+  const calls: Calls = {};
+  const copied: string[] = [];
+  copySink.current = (text) => void copied.push(text);
+  const m = await mountFeature(everything, ["transcript", "palette"], {
+    columns: 100,
+    rows: options.rows ?? 40,
+    ...(options.settings === undefined ? {} : { settings: options.settings }),
+    before({ actions }) {
+      for (const id of [
+        "session.send",
+        "session.fork",
+        "composer.focus",
+        "panes.nvim.open",
+        "toast.show",
+        "originals.open",
+      ]) {
+        if (options.without?.includes(id) === true) continue;
+        actions.register({
+          id,
+          title: id,
+          palette: false,
+          run(argument) {
+            (calls[id] ??= []).push(argument ?? "");
+          },
+        });
+      }
+    },
+  });
+  unmount = () => m.view.unmount();
+  m.client.switchSession("s1");
+  if (options.workspace !== undefined) {
+    m.app.set((state) => ({
+      ...state,
+      runtime: { profile: "Default", workspace: options.workspace ?? "" },
+    }));
+  }
+  let seq = 0;
+  const say = (messageId: string, role: "user" | "assistant", text: string) =>
+    m.emit(
+      { sessionId: "s1", seq: ++seq, type: "message.started", messageId, role },
+      {
+        sessionId: "s1",
+        seq: ++seq,
+        type: "block.delta",
+        messageId,
+        blockId: `${messageId}-b`,
+        text,
+      },
+    );
+  return { ...m, calls, copied, say, nextSeq: () => ++seq };
+}
+
+/** A finished tool call on `messageId`; the card shows `name` and its summary. */
+export function toolCall(
+  m: Awaited<ReturnType<typeof mountMenu>>,
+  call: {
+    readonly id: string;
+    readonly name: string;
+    readonly input: string;
+    readonly output: string;
+    readonly original?: boolean;
+  },
+): void {
+  m.emit(
+    {
+      type: "toolcall.started",
+      sessionId: "s1",
+      seq: m.nextSeq(),
+      messageId: "assistant-1",
+      toolCallId: call.id,
+      name: call.name,
+      input: call.input,
+    },
+    {
+      type: "toolcall.output",
+      sessionId: "s1",
+      seq: m.nextSeq(),
+      toolCallId: call.id,
+      text: call.output,
+    },
+    {
+      type: "toolcall.finished",
+      sessionId: "s1",
+      seq: m.nextSeq(),
+      toolCallId: call.id,
+      ok: true,
+      ...(call.original === true ? { original: { submissionId: "sub", effectId: "eff" } } : {}),
+    },
+  );
+}

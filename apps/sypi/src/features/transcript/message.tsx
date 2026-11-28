@@ -18,6 +18,7 @@ import { Shimmer } from "./shimmer.tsx";
 import { TurnHeader } from "./turn-header.tsx";
 import type { TurnMetas } from "./turn-meta.ts";
 import { createStore, useStore, type Store } from "../../state/store.ts";
+import { useContextTarget } from "../context-menu/target.ts";
 
 /** What the message slots receive: the entity to draw. */
 export interface MessageProps {
@@ -326,11 +327,13 @@ export const MessageItem = memo(function MessageItem({
   const { config } = useEnvironment();
   const role = useStore(client, (s) => selectMessage(s, messageId)?.role);
   const hidden = useStore(client, (s) => isPackageReply(s, messageId));
+  const target = useContextTarget("message", { ids: group ?? [messageId] });
   if (hidden) return <></>;
   const slot =
     role === "user" ? "message.user" : role === "assistant" ? "message.assistant" : undefined;
   return (
     <div
+      {...(slot === undefined ? {} : (target as object))}
       className={`${SPACING_CLASS[config.transcript.spacing] ?? ""} ${GUTTER_CLASS[config.transcript.gutter] ?? ""}`}
     >
       {slot === undefined ? (

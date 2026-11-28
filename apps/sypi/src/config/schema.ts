@@ -6,6 +6,7 @@ import {
   keySplitWider,
   keyZen,
 } from "./domains/keys.ts";
+import { keyContextMenu, keyContextMenuAlt } from "./domains/context-menu.ts";
 import {
   compactHeaderColumns,
   composition,
@@ -152,6 +153,8 @@ export interface SypiConfig extends DomainConfig {
     readonly splitWider: string;
     readonly splitNarrower: string;
     readonly cheatsheet: string;
+    readonly contextMenu: string;
+    readonly contextMenuAlt: string;
   };
   readonly composer: {
     readonly autoFocus: boolean;
@@ -287,6 +290,8 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       splitWider: get(keySplitWider),
       splitNarrower: get(keySplitNarrower),
       cheatsheet: get(keyCheatsheet),
+      contextMenu: get(keyContextMenu),
+      contextMenuAlt: get(keyContextMenuAlt),
     },
     ...domainConfigFrom(get, home),
     composer: {

@@ -188,6 +188,12 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
       slash: ["keys"],
     },
     { id: "palette.clearRecents", title: "Clear palette recents", slash: ["clear-recents"] },
+    {
+      id: "contextmenu.open",
+      title: "Open context menu",
+      keys: [keys.contextMenu, keys.contextMenuAlt],
+    },
+    { id: "pins.open", title: "Pinned messages", slash: ["pins"] },
   ];
 }
 

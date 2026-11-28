@@ -42,6 +42,7 @@ import { changesConfig, type ChangesConfig } from "./domains/changes.ts";
 import { copyConfig, type CopyConfig } from "./domains/copy.ts";
 import { forkConfig, type ForkConfig } from "./domains/fork.ts";
 import { promptHistoryConfig, type PromptHistoryConfig } from "./domains/prompt-history.ts";
+import { contextMenuConfig, type ContextMenuConfig } from "./domains/context-menu.ts";
 import { headerConfig, type HeaderConfig } from "./domains/header.ts";
 import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts";
 import { todosConfig, type TodosConfig } from "./domains/todos.ts";
@@ -150,6 +151,7 @@ export interface DomainConfig {
   readonly copy: CopyConfig;
   readonly fork: ForkConfig;
   readonly promptHistory: PromptHistoryConfig;
+  readonly contextMenu: ContextMenuConfig;
   readonly planMode: PlanModeConfig;
   readonly toasts: ToastsConfig;
   readonly tour: TourConfig;
@@ -231,6 +233,7 @@ export function domainConfigFrom(
     copy: copyConfig(get),
     fork: forkConfig(get),
     promptHistory: promptHistoryConfig(get),
+    contextMenu: contextMenuConfig(get),
     planMode: planModeConfig(get),
     toasts: toastsConfig(get),
     tour: tourConfig(get),
