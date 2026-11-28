@@ -22,7 +22,9 @@ in.
 
 Create a personal API key in Linear (Settings → Account → Security & access → Personal API keys). Then run
 the palette action **Connect an HTTP API**: the address `https://api.linear.app`, a name (for example
-`linear`) and the key as the token, sent as a `Bearer` token. The setup creates one network destination per
+`linear`) and the key as the token. Press the scheme button until it reads `plain`: Linear takes a
+personal API key bare in the `Authorization` header, so a `Bearer` or `token` prefix is refused as
+unauthenticated (set _Destinations > HTTP API setup > Token scheme_ to `plain` to start there). The setup creates one network destination per
 method at that address, writes the package settings into the active profile and stores the key in SyPi's
 credential store. SyPi adds the key to the request itself; the package never sees it, and the key is not
 a package secret because the host does not let a package set an `Authorization` header.

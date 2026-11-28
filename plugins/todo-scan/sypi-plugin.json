@@ -69,7 +69,10 @@
   ],
   "loops": [],
   "providers": [],
-  "hooks": [{ "event": "run.settled", "activation": "on-demand" }],
+  "hooks": [
+    { "event": "run.settled", "activation": "on-demand" },
+    { "event": "message.before_request", "activation": "enabled" }
+  ],
   "ui": { "portable": true, "surfaces": ["session-panel", "running-work"], "layouts": [] },
   "state": { "schema": 0, "concurrentGenerationWrites": false },
   "requestedCapabilities": ["presentation.publish", "workspace.open"],

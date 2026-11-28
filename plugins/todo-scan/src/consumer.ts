@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
+import type { PluginTransformInput } from "sypi/sdk/hooks";
 import type {
   PluginHostEffectSpec,
   PluginHostInstance,
@@ -247,15 +248,28 @@ export class Consumer {
   async observe(params: PluginHostMethodMap["plugin.observe"]["params"]) {
     const { event } = params;
     if (event.phase !== "run.settled" || event.context.kind !== "operation") return;
-    const { scope } = event.context;
-    const config = await this.settings(params.occurrenceId, scope);
+    await this.refresh(params.occurrenceId, event.context.scope);
+  }
+
+  /** `message.before_request`: code edited between turns shows in the status and an open panel as the message goes out. */
+  async hook(occurrenceId: string, input: PluginTransformInput) {
+    try {
+      await this.refresh(occurrenceId, input.scope);
+    } catch (error) {
+      process.stderr.write(`todo-scan: ${String(error).slice(0, 300)}\n`);
+    }
+    return { status: "unchanged" } as const;
+  }
+
+  private async refresh(occurrenceId: string, scope: PluginHostScope) {
+    const config = await this.settings(occurrenceId, scope);
     const scan = config.enabled
       ? this.scanner.scan(config)
       : { items: [], files: 0, capped: false, at: 0 };
-    await this.status(params.occurrenceId, scope, scan, config);
+    await this.status(occurrenceId, scope, scan, config);
     const view = this.views.get(scope.sessionId);
     if (config.enabled && view && view.drawn !== signature(scan))
-      await this.panel(params.occurrenceId, scope, config, "", false);
+      await this.panel(occurrenceId, scope, config, "", false);
   }
 
   /** `/todos-code [filter]`: shows the panel; the text filters the markers. */

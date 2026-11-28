@@ -26,7 +26,7 @@ const labels = labelSettings("httpSetup", "Destinations", "HTTP API setup", {
   schemeLabel: [
     "Scheme button",
     "Token sent as: {scheme}",
-    "Switches how the token is sent; {scheme} is token, Bearer or X-API-Key.",
+    "Switches how the token is sent; {scheme} is token, Bearer, plain (the bare token as the authorization value) or X-API-Key.",
   ],
   connectLabel: ["Connect button", "Connect", "Creates the destinations, settings and token."],
   closeLabel: ["Close button", "Close", "Closes the sheet."],
@@ -73,7 +73,7 @@ export const httpSetupResponseBytes = intSetting({
 export const httpSetupScheme = choiceSetting({
   id: "httpSetup.defaultScheme",
   default: "Bearer",
-  options: ["token", "Bearer", "X-API-Key"] as const,
+  options: ["token", "Bearer", "plain", "X-API-Key"] as const,
   description: "How the token is sent until the person switches it in the form.",
   ui: { tab: "Destinations", group: "HTTP API setup", label: "Token scheme" },
 });
@@ -88,7 +88,7 @@ export const HTTP_SETUP_SETTINGS = [
 export type HttpSetupConfig = ReturnType<typeof labels.read> & {
   readonly destinationPrefix: string;
   readonly maxResponseBytes: number;
-  readonly defaultScheme: "token" | "Bearer" | "X-API-Key";
+  readonly defaultScheme: "token" | "Bearer" | "plain" | "X-API-Key";
 };
 
 export function httpSetupConfig(get: <T>(definition: SettingDefinition<T>) => T): HttpSetupConfig {

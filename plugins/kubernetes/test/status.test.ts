@@ -30,6 +30,18 @@ describe("status segment", () => {
     expect(h.statuses).toHaveLength(1);
   });
 
+  it("a model request after a run's first refreshes the status, so a switched context shows", async () => {
+    const h = start();
+    await h.message();
+    await h.request("run-1");
+    expect(h.statuses).toHaveLength(1);
+    h.nextConfig({ context: "gke_acme_production" });
+    await h.request("run-1");
+    expect(h.statuses.at(-1)).toEqual({ text: "k8s gke_acme_production", tone: "danger" });
+    await h.request("run-2");
+    expect(h.statuses).toHaveLength(2);
+  });
+
   it("statusFormat, statusTone and statusSegment are settings", async () => {
     const h = start({ statusFormat: "k8s:{context}/{namespace}" }, { current: "prod-eu\n" });
     await h.message();

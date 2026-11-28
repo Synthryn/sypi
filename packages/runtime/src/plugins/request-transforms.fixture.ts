@@ -12,6 +12,7 @@ export function fixture(
 ) {
   const reads: unknown[] = [];
   const invoked: string[] = [];
+  const owners: { permissionCeiling: unknown }[] = [];
   const admitted = {
     execution: { runId: "run", profileId: "profile", configRevision: "config", generation: "g" },
     admission: {
@@ -67,17 +68,18 @@ export function fixture(
     invokeCustomization: async (
       reference: { registrationId: string },
       input: Record<string, unknown>,
-      _owner: unknown,
+      owner: { permissionCeiling: unknown },
       _run: string,
       phase: string,
     ) => {
       const hook = hooks.find(({ id }) => id === reference.registrationId);
       expect(phase).toBe(hook?.phase === "run.before_settle" ? "settle" : "transform");
       invoked.push(reference.registrationId);
+      owners.push(owner);
       if (!hook) throw new Error("unknown hook");
       return { status: "completed", output: hook.handle(input) };
     },
   } as unknown as PluginCommandDispatcher;
   bindRequestTransforms(admitted, dispatcher);
-  return { admitted, reads, invoked };
+  return { admitted, reads, invoked, owners };
 }

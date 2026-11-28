@@ -76,7 +76,8 @@ and DNS is validated/pinned. GET results report `sourceUrl`, `contentType` and
 `truncated`; bodies are capped at 4096 UTF-8 bytes and the occurrence deadline
 bounds all work. Reaching the cap conservatively reports truncation. Credentialed
 bodies remain withheld by default and credentialed content-type headers are hidden.
-A stored destination token is sent as `Authorization: token <value>` or `Bearer <value>`, or, for
+A stored destination token is sent as `Authorization: token <value>` or `Bearer <value>`, as the bare
+`Authorization: <value>` (scheme `plain`, for services whose personal API keys take no prefix), or, for
 services that read an API-key header, as `X-API-Key: <value>` (scheme `X-API-Key`).
 See the [optional web package](../plugins/search-fetch/README.md) for installation
 and provider configuration. Alpha v1 includes search/HTTP retrieval, not a browser
@@ -229,7 +230,7 @@ folder prefix (`writes` entries are `{destinationId, destinationRevision, url, m
 API key stored as an `X-API-Key` credential. For `http-api` the settings are
 `{destinations}`, entries `{destinationId, destinationRevision, method, url}`: one URL-prefix destination
 per method (GET, POST, PUT, PATCH, DELETE) at the address the person types, with an optional token stored
-as a `token`, `Bearer` or `X-API-Key` credential; running it again for another address adds that address's
+as a `token`, `Bearer`, `plain` or `X-API-Key` credential; running it again for another address adds that address's
 destinations and keeps the rest of the package settings.
 
 A manifest may add `displayName` (1 to 64 characters, no leading or trailing space), how people read
@@ -749,6 +750,12 @@ are absent from the captured hook set and cannot contribute a transform.
 "child", "owner": { origin, packageId, contributionId } }` for a child run and the
   role contribution that owns it. It comes from the run's admission, so a hook never
   has to infer a child from the text it was asked.
+- A request hook (and a settle controller) may run `presentation.publish` for its own
+  registrations, so a panel or status refreshes as the request goes out. It is the only
+  effect a hook holds: network, file, child, state and every other effect stay refused.
+  Each registration may publish at most 20 times per 10 seconds from hooks, then is
+  refused `limit-exceeded`; at the delivery cap a publish replaces that registration's
+  oldest delivery instead of failing.
 
 Transforms change only the request or operation being sent; stored conversation
 records keep their original content. `unchanged` passes the value on. `refused`, a

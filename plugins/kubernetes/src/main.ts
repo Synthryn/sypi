@@ -9,7 +9,8 @@ import {
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { KubeError } from "./config.ts";
 import { Consumer, type Request } from "./consumer.ts";
-import { COMMAND, COMMITTED, declarations, PANEL, STATUS } from "./declarations.ts";
+import { COMMAND, COMMITTED, declarations, HOOK, PANEL, STATUS } from "./declarations.ts";
+import type { PluginTransformInput } from "sypi/sdk/hooks";
 
 const FEATURES = [
   "host.supervision.v1",
@@ -72,6 +73,8 @@ type Invocation = Extract<PluginHostRequest, { method: "plugin.invoke" | "plugin
 function answer(frame: Invocation, occurrenceId: string, signal: AbortSignal) {
   if (frame.method === "plugin.view.action") return consumer.action(frame.params);
   const p = frame.params;
+  if (p.handler.id === HOOK)
+    return consumer.hook(occurrenceId, p.input as unknown as PluginTransformInput);
   if (p.handler.id === COMMAND)
     return consumer.command(
       occurrenceId,
@@ -249,6 +252,7 @@ initialized = (async () => {
         "contribution.registry.v1",
         "contribution.portable.v1",
         "contribution.observers.v1",
+        "contribution.hooks.v1",
       ],
       optionalFeatures: [],
       requiredInteractions: ["text", "group", "button", "input", "choice"],

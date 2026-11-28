@@ -4,6 +4,7 @@ import { IDLE, VIEWS } from "./consumer.ts";
 
 export const COMMAND = "todos-code";
 export const OBSERVER = "todo-scan-observer";
+export const HOOK = "todo-scan-message";
 export const ACTION = {
   id: "todo-scan-action",
   inputContract: "json-v1",
@@ -22,6 +23,12 @@ export const declarations: readonly ContributionDescriptor[] = [
     description: manifest.commands[0]?.description ?? "Code markers",
     handler: { id: COMMAND, inputContract: "json-v1", outputContract: "json-v1" },
     placement: { surface: "command-palette", position: 0 },
+  },
+  {
+    kind: "transforming-hook",
+    contributionId: HOOK,
+    phase: "message.before_request",
+    handler: { id: HOOK, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
   },
   {
     kind: "observer",

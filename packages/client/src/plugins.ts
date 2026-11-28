@@ -24,7 +24,7 @@ export interface PluginManagementPeer {
   setNetworkCredential?(
     reference: string,
     value: string,
-    scheme: "token" | "Bearer" | "X-API-Key",
+    scheme: "token" | "Bearer" | "plain" | "X-API-Key",
   ): Promise<boolean>;
   clearNetworkCredential?(reference: string): Promise<boolean>;
   networkCredentialStored?(reference: string): Promise<boolean>;

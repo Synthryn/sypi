@@ -303,6 +303,14 @@ export function app(dir: string, kubectl: string, config: Record<string, unknown
         occurrenceId: "occ",
         event: { phase: "message.committed", context: { kind: "operation", scope: scope() } },
       } as unknown as PluginHostMethodMap["plugin.observe"]["params"]),
+    /** The next model request of a run. */
+    request: (run: string) =>
+      consumer.hook("occ", {
+        phase: "model.before_request",
+        requestId: "r",
+        instructions: [],
+        scope: { ...scope(), runId: run },
+      } as never),
     nextConfig: (next: Record<string, unknown>) => {
       settings = { kubectl, ...next };
       revision++;

@@ -13,9 +13,11 @@ it("each scheme becomes the header its service reads", () => {
     secrets.set("git", "abc", "token");
     secrets.set("api", "abc", "Bearer");
     secrets.set("tracker", "plane_api_1", "X-API-Key");
+    secrets.set("linear", "lin_api_1", "plain");
     expect(secrets.header("git")).toEqual({ Authorization: "token abc" });
     expect(secrets.header("api")).toEqual({ Authorization: "Bearer abc" });
     expect(secrets.header("tracker")).toEqual({ "X-API-Key": "plane_api_1" });
+    expect(secrets.header("linear")).toEqual({ Authorization: "lin_api_1" });
     secrets.set("tracker", "plane_api_2", "token");
     expect(secrets.header("tracker")).toEqual({ Authorization: "token plane_api_2" });
   } finally {

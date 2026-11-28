@@ -49,7 +49,7 @@ export class LinearError extends Error {
 }
 
 const STATUS_HINT: Readonly<Record<number, string>> = {
-  401: "Linear refused the request as unauthenticated; the API key is missing, wrong or revoked (set it as the token of the HTTP API connection, sent as a Bearer token).",
+  401: "Linear refused the request as unauthenticated; the API key is missing, wrong or revoked (set it as the token of the HTTP API connection with the plain scheme: Linear takes a personal API key bare in the Authorization header).",
   403: "Linear denied access; the API key's user lacks permission for this.",
   429: "Linear's rate limit was reached; wait a minute.",
 };

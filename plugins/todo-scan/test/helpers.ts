@@ -132,6 +132,14 @@ export function app(root: string, config: unknown = null, now = Date.parse("2026
         occurrenceId: "occ",
         event: { phase: "run.settled", context: { kind: "operation", scope: scope("run") } },
       } as never),
+    /** The user's message is about to go out. */
+    message: () =>
+      consumer.hook("occ", {
+        phase: "message.before_request",
+        requestId: "r",
+        instructions: [],
+        scope: scope("run"),
+      } as never),
     texts: () => flat(panel()).flatMap((node) => (node.kind === "text" ? [node.text] : [])),
     groups: () => flat(panel()).flatMap((node) => (node.kind === "group" ? [node.label] : [])),
     buttons: () => flat(panel()).flatMap((node) => (node.kind === "button" ? [node] : [])),

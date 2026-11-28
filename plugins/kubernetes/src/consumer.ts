@@ -1,3 +1,4 @@
+import type { PluginTransformInput } from "sypi/sdk/hooks";
 import type {
   PluginHostInstance,
   PluginHostJson,
@@ -57,6 +58,8 @@ export class Consumer {
   private readonly host: Host;
   private readonly publisher: Publisher;
   private readonly sessions = new Map<string, Session>();
+  /** The run each session last sent a model request in. */
+  private readonly runs = new Map<string, string>();
 
   constructor(
     instance: PluginHostInstance,
@@ -126,6 +129,23 @@ export class Consumer {
       scope,
       await this.host.settings(params.occurrenceId, scope),
     );
+  }
+
+  /**
+   * `model.before_request`: the agent may have switched the context since the status was drawn, so
+   * each request after a run's first refreshes it (the first follows `message.committed`).
+   */
+  async hook(occurrenceId: string, input: PluginTransformInput) {
+    try {
+      const { scope } = input;
+      const seen = this.runs.get(scope.sessionId);
+      this.runs.set(scope.sessionId, scope.runId);
+      if (seen === scope.runId)
+        await this.status(occurrenceId, scope, await this.host.settings(occurrenceId, scope));
+    } catch (error) {
+      process.stderr.write(`kubernetes: ${String(error).slice(0, 300)}\n`);
+    }
+    return { status: "unchanged" } as const;
   }
 
   /** A model tool call. */

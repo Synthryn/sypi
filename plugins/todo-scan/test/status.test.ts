@@ -17,6 +17,17 @@ describe("status segment", () => {
     expect(run.effects.length).toBe(before);
   });
 
+  it("a message about to go out refreshes the status after edits made between turns", async () => {
+    const root = project(FILES);
+    const run = app(root, { scanSeconds: 0 });
+    await run.message();
+    expect(run.status()).toEqual({ kind: "text", nodeId: "todos", text: "todos 3" });
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(`${root}/b.ts`, "// HACK: new\n");
+    expect(await run.message()).toEqual({ status: "unchanged" });
+    expect(run.status()).toEqual({ kind: "text", nodeId: "todos", text: "todos 4" });
+  });
+
   it("turns warning and danger at the thresholds, as badges", async () => {
     const run = app(project(FILES), { statusWarnAt: 3 });
     await run.settled();

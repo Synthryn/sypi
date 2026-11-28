@@ -114,7 +114,8 @@ export function bindRequestTransforms(
     clientId: admitted.admission.scope.clientId,
     submissionId: admitted.admission.scope.submissionId,
     admittedConfig: admitted.admission.profile as unknown as PluginHostJson,
-    permissionCeiling: [],
+    // Hooks may refresh their own panels and status; the dispatcher refuses everything else.
+    permissionCeiling: ["presentation.publish" as const],
   };
   const invoke = (binding: Binding, settle: boolean): BoundTransform => ({
     packageId: binding.key.packageId,

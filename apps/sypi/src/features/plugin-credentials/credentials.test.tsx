@@ -118,7 +118,7 @@ describe("plugin tokens", () => {
     expect(m.view.frame()).toContain("Token cleared");
   });
 
-  it("pressing the scheme button walks through token, Bearer and the bare X-API-Key header", async () => {
+  it("pressing the scheme button walks through token, Bearer, plain and the bare X-API-Key header", async () => {
     const source = await withDestination();
     const sent: unknown[] = [];
     const m = await mount({
@@ -133,6 +133,8 @@ describe("plugin tokens", () => {
     await type(m, "abc123");
     await press(m, /Sent as: token/u);
     await press(m, /Sent as: Bearer/u);
+    expect(m.view.frame()).toContain("Sent as: plain");
+    await press(m, /Sent as: plain/u);
     expect(m.view.frame()).toContain("Sent as: X-API-Key");
     await press(m, /Save token/u);
     expect(sent).toEqual([["forgejo", "abc123", "X-API-Key"]]);

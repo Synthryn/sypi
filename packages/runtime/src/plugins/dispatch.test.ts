@@ -15,6 +15,7 @@ import { PluginEventPublisher } from "./hooks.ts";
 import { ProcessPluginHost } from "./process-host.ts";
 import { PluginHostReservationModel } from "./host-state.ts";
 import { PluginEffectLedger, PrivateEffectState, type EffectOccurrenceInput } from "./effects.ts";
+import type { PluginHostEffectSpec } from "../../../protocol/src/plugin-host-contract.ts";
 import {
   activatePluginFixture,
   makePluginFixtureWritable,
@@ -961,3 +962,115 @@ it.each(["churn", "operation reuse", "core observations"] as const)(
     }
   },
 );
+
+const refusedBackend = (kind: string) => ({
+  capMs: 1000,
+  async prepare() {
+    throw new Error(`${kind} must not run from a hook`);
+  },
+});
+
+it("a request hook may publish and nothing else: every other effect stays refused", async () => {
+  const f = await pluginToolFixture(
+    "profile",
+    undefined,
+    "runtime",
+    true,
+    "messages",
+    "inherit-profile",
+    true,
+  );
+  const published: unknown[] = [];
+  const ledger = new PluginEffectLedger({ current: () => ({ epoch: 0, allowed: true }) }, {
+    "presentation.publish": {
+      capMs: 1000,
+      async prepare(effect: PluginHostEffectSpec) {
+        return {
+          async dispatch() {
+            published.push(effect.kind);
+            return { status: "accepted" };
+          },
+          release() {},
+        };
+      },
+    },
+    "network.request": refusedBackend("network"),
+    "workspace.write": refusedBackend("file"),
+    "child.start": refusedBackend("child"),
+  } as never);
+  let outcome: unknown;
+  const invoke = vi.spyOn(f.host, "invoke").mockImplementation(async (_id, scope) => {
+    const occurrence = f.dispatcher.captureOccurrence(
+      f.instance,
+      scope,
+      performance.now() + 10000,
+      { permissionMode: "inherit-profile", requestedCapabilities: [] },
+    );
+    const occurrenceId = ledger.issue(occurrence);
+    const run = (effect: PluginHostEffectSpec) => {
+      try {
+        return ledger.admit({
+          instanceId: f.instance.instanceId,
+          occurrenceId,
+          remainingMs: 1000,
+          effect,
+        });
+      } catch (error) {
+        return String(error);
+      }
+    };
+    outcome = {
+      ceiling: occurrence.permissionCeiling,
+      hook: occurrence.hook,
+      network: run({
+        kind: "network.request",
+        destinationId: "d",
+        destinationRevision: "r",
+        method: "GET",
+        headers: {},
+        body: "",
+      }),
+      file: run({ kind: "workspace.write", path: "a", expectedDigest: null, newText: "x" }),
+      child: run({
+        kind: "child.start",
+        parentRunId: scope.runId,
+        expectedContextRevision: "context",
+        delegationKey: "k",
+        roleId: "review",
+        expectedRoleBindingRevision: "role",
+        task: "Review",
+        context: [],
+      }),
+    };
+    return { status: "completed", output: { status: "unchanged" } };
+  });
+  try {
+    const hook = f.registry
+      .discover()
+      .find((record) => record.descriptor.kind === "transforming-hook");
+    if (!hook) throw new Error("missing hook");
+    await f.dispatcher.invokeCustomization(
+      { registrationId: hook.registrationId, expectedRevision: hook.revision },
+      {},
+      {
+        identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+        profileId: "profile",
+        configRevision: "config",
+        clientId: "client",
+        submissionId: "submission",
+        admittedConfig: {},
+        // The caller asks for more than a hook may have; the dispatcher narrows it.
+        permissionCeiling: ["presentation.publish", "network.request", "child.start"],
+      },
+      "run",
+      "transform",
+    );
+    expect(outcome).toMatchObject({ ceiling: ["presentation.publish"], hook: true });
+    for (const kind of ["network", "file", "child"])
+      expect((outcome as Record<string, unknown>)[kind]).toMatch(/not-authorized/);
+    expect(published).toEqual([]);
+  } finally {
+    invoke.mockRestore();
+    await f.close();
+  }
+});

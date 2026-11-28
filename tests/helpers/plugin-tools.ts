@@ -50,6 +50,7 @@ export async function pluginToolFixture(
   customization = false,
   family: "messages" | "chat-completions" | "responses" = "messages",
   permissionMode: "declared" | "inherit-profile" = "inherit-profile",
+  withHook = false,
 ) {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-model-tool-")));
   mkdirSync(join(root, "workspace"));
@@ -87,6 +88,20 @@ export async function pluginToolFixture(
   };
   const descriptors: ContributionDescriptor[] = [
     descriptor,
+    ...(withHook
+      ? [
+          {
+            kind: "transforming-hook" as const,
+            contributionId: "hook",
+            phase: "model.before_request" as const,
+            handler: {
+              id: "hook",
+              inputContract: "hook-input-v1",
+              outputContract: "hook-output-v1",
+            },
+          },
+        ]
+      : []),
     ...(customization
       ? [
           {

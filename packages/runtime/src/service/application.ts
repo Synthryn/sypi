@@ -9,7 +9,11 @@ import { historyIdentifier, historyMessageIdentifier } from "../sessions/history
 import { McpHttpConnectionError } from "../mcp/streamable-http-transport.ts";
 import { McpOAuth } from "../mcp/oauth.ts";
 import { McpCredentials } from "../mcp/credentials.ts";
-import { NetworkSecrets } from "../plugins/backends/network-secrets.ts";
+import {
+  NETWORK_SECRET_SCHEMES,
+  NetworkSecrets,
+  type NetworkSecretScheme,
+} from "../plugins/backends/network-secrets.ts";
 import {
   PluginSecrets,
   PLUGIN_SECRET_NAME,
@@ -6765,14 +6769,14 @@ export async function startPrivateRuntimeApplication(
             (set &&
               (typeof params["value"] !== "string" ||
                 !/^[\x21-\x7e]{1,8192}$/u.test(params["value"]) ||
-                !["token", "Bearer", "X-API-Key"].includes(params["scheme"] as string)))
+                !(NETWORK_SECRET_SCHEMES as readonly unknown[]).includes(params["scheme"])))
           )
             return rpcError(call, -32602, "invalid network credential");
           if (set)
             networkSecrets.set(
               params["reference"],
               params["value"] as string,
-              params["scheme"] as "token" | "Bearer" | "X-API-Key",
+              params["scheme"] as NetworkSecretScheme,
             );
           else if (call.method === "client.network.credential.clear")
             networkSecrets.clear(params["reference"]);

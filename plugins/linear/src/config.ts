@@ -57,7 +57,7 @@ export interface Configuration {
 
 export const SETUP =
   "Linear is not connected. Run the palette action “Connect an HTTP API” with the address https://api.linear.app " +
-  "and your Linear API key as the token (sent as a Bearer token), or list a consented POST destination " +
+  "and your Linear API key as the token (use the `plain` scheme: Linear takes a personal API key bare in the Authorization header), or list a consented POST destination " +
   'under "destinations" in the package settings.';
 
 const DEFAULTS: Omit<Configuration, "destinations"> = {

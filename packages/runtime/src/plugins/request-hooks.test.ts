@@ -216,3 +216,18 @@ it("a limit of zero, a stopped turn or a plugin that lets it settle never contin
   ).toBe(false);
   expect(run.records).toEqual([]);
 });
+
+it("a request hook's owner may publish presentation and hold nothing else", async () => {
+  const hooked = fixture([
+    { id: "panel", phase: "tool.before_effect", handle: () => ({ status: "unchanged" }) },
+  ]);
+  await executeFileToolBatch(
+    hooked.admitted,
+    [read],
+    undefined,
+    undefined,
+    undefined,
+    tools().journal,
+  );
+  expect(hooked.owners.map((owner) => owner.permissionCeiling)).toEqual([["presentation.publish"]]);
+});

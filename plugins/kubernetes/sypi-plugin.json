@@ -1332,6 +1332,10 @@
     {
       "event": "message.committed",
       "activation": "on-demand"
+    },
+    {
+      "event": "model.before_request",
+      "activation": "enabled"
     }
   ],
   "ui": {

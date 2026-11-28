@@ -11,6 +11,7 @@ export const OBSERVER = {
   outputContract: "observed-v1",
 };
 export const COMMITTED = "k8s-message-committed";
+export const HOOK = "k8s-model";
 export const PANEL = "k8s-view";
 export const STATUS = "k8s-status-view";
 
@@ -24,6 +25,12 @@ export const declarations: readonly ContributionDescriptor[] = [
     description: manifest.commands[0]?.description ?? "Kubernetes",
     handler: { id: COMMAND, inputContract: "json-v1", outputContract: "json-v1" },
     placement: { surface: "command-palette", position: 0 },
+  },
+  {
+    kind: "transforming-hook",
+    contributionId: HOOK,
+    phase: "model.before_request",
+    handler: { id: HOOK, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
   },
   { kind: "observer", contributionId: COMMITTED, phase: "message.committed", handler: OBSERVER },
   {

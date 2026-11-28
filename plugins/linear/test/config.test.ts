@@ -10,6 +10,7 @@ describe("package settings", () => {
     expect(configuration(undefined)).toBeNull();
     expect(configuration({ destinations: [] })).toBeNull();
     expect(SETUP).toContain("Connect an HTTP API");
+    expect(SETUP).toContain("plain");
   });
 
   it("starts from defaults for every choice", () => {

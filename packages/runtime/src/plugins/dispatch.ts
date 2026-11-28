@@ -421,6 +421,7 @@ export class PluginCommandDispatcher {
       instanceId?: string;
       contributionId?: string;
       effectsAllowed?: () => boolean;
+      hook?: true;
       occurrences?: Map<string, number>;
     }
   >();
@@ -768,6 +769,7 @@ export class PluginCommandDispatcher {
       instanceId: binding.instance.instanceId,
       contributionId: descriptor.contributionId,
       ...(turn?.effectsAllowed ? { effectsAllowed: turn.effectsAllowed } : {}),
+      ...(phase === "transform" || phase === "settle" ? { hook: true as const } : {}),
     });
     const releaseTurn = turn ? this.turns.bind(operationId, turn) : undefined;
     if (phase === "loop") this.loopOperations.add(operationId);
@@ -1058,10 +1060,17 @@ export class PluginCommandDispatcher {
               )
           ? ["child.delegate"]
           : [];
-    const permissionCeiling = [
-      ...operation.owner.permissionCeiling.filter((capability) => !capability.startsWith("child.")),
-      ...childCapabilities,
-    ];
+    // A request hook may refresh what it published; every other effect stays refused.
+    const permissionCeiling = operation.hook
+      ? operation.owner.permissionCeiling.filter(
+          (capability) => capability === "presentation.publish",
+        )
+      : [
+          ...operation.owner.permissionCeiling.filter(
+            (capability) => !capability.startsWith("child."),
+          ),
+          ...childCapabilities,
+        ];
     const dispatcherOccurrenceId = randomUUID();
     operation.occurrences ??= new Map();
     operation.occurrences.set(dispatcherOccurrenceId, deadline);
@@ -1076,6 +1085,7 @@ export class PluginCommandDispatcher {
       purpose: "invocation",
       admittedConfig: operation.owner.admittedConfig,
       permissionCeiling,
+      ...(operation.hook ? { hook: true as const } : {}),
       registryLease: operation.registryLease,
       ...(operation.contributionId ? { contributionId: operation.contributionId } : {}),
       ...(this.loopOperations.has(scope.operationId)
@@ -1092,6 +1102,10 @@ export class PluginCommandDispatcher {
     };
   }
 }
+
+/** Request hooks run per model request, so their publishes are bounded: this many per window. */
+const HOOK_PUBLISH_LIMIT = 20;
+const HOOK_PUBLISH_WINDOW_MS = 10_000;
 
 export interface PresentationDelivery {
   readonly deliveryId: string;
@@ -1127,14 +1141,19 @@ export class PluginPresentationBackend implements EffectBackend {
     record: ContributionRecord,
     occurrence: EffectOccurrenceInput,
   ) => boolean;
+  /** When each request-hook publish happened, per instance and registration. */
+  private readonly hookPublishes = new Map<string, number[]>();
+  private readonly now: () => number;
   constructor(
     registry: ContributionRegistry,
     mode: ContributionMode,
     eligible: (record: ContributionRecord, occurrence: EffectOccurrenceInput) => boolean,
+    now: () => number = () => performance.now(),
   ) {
     this.registry = registry;
     this.mode = mode;
     this.eligible = eligible;
+    this.now = now;
     registry.subscribe(() => this.retire());
   }
   retire(): void {
@@ -1156,6 +1175,39 @@ export class PluginPresentationBackend implements EffectBackend {
       }
     }
     if (changed) for (const listener of this.listeners) queueMicrotask(listener);
+  }
+  /** Hooks run on every request: each registration may publish this often, then is refused. */
+  private admitHookPublish(registrationId: string, occurrence: EffectOccurrenceInput): void {
+    const key = `${occurrence.instance.instanceId}:${registrationId}`;
+    const now = this.now();
+    const recent = (this.hookPublishes.get(key) ?? []).filter(
+      (at) => now - at < HOOK_PUBLISH_WINDOW_MS,
+    );
+    if (recent.length >= HOOK_PUBLISH_LIMIT) throw new EffectRefusal("limit-exceeded");
+    recent.push(now);
+    this.hookPublishes.set(key, recent);
+    if (this.hookPublishes.size > 128)
+      for (const [name, times] of this.hookPublishes)
+        if (times.every((at) => now - at >= HOOK_PUBLISH_WINDOW_MS))
+          this.hookPublishes.delete(name);
+  }
+  /** At the cap a publish replaces the oldest delivery of the same registration instead of failing. */
+  private oldestOf(registrationId: string, occurrence: EffectOccurrenceInput) {
+    for (const [key, { presentation }] of this.records)
+      if (
+        presentation.registrationId === registrationId &&
+        presentation.occurrence.instance.instanceId === occurrence.instance.instanceId
+      )
+        return key;
+    return undefined;
+  }
+  private supersedable(registrationId: string, occurrence: EffectOccurrenceInput): boolean {
+    return this.oldestOf(registrationId, occurrence) !== undefined;
+  }
+  private evict(registrationId: string, occurrence: EffectOccurrenceInput): void {
+    const oldest = this.oldestOf(registrationId, occurrence);
+    if (oldest === undefined) throw new EffectRefusal("limit-exceeded");
+    this.records.delete(oldest);
   }
   snapshot(): readonly PresentationDelivery[] {
     this.retire();
@@ -1228,13 +1280,21 @@ export class PluginPresentationBackend implements EffectBackend {
           record.descriptor.rich?.kind !== delivery.view.rich.kind)
       )
         throw new EffectRefusal("undeclared-contribution");
-      if (!previous && this.records.size >= 128) throw new EffectRefusal("limit-exceeded");
+      if (
+        !previous &&
+        this.records.size >= 128 &&
+        !this.supersedable(effect.registrationId, occurrence)
+      )
+        throw new EffectRefusal("limit-exceeded");
       return record;
     };
     check();
     return {
       dispatch: async (): Promise<PluginHostJson> => {
         const record = check();
+        if (occurrence.hook) this.admitHookPublish(effect.registrationId, occurrence);
+        if (!this.records.has(key) && this.records.size >= 128)
+          this.evict(effect.registrationId, occurrence);
         const deliveryId = randomUUID();
         const revision = randomUUID();
         const captured: ContributionDelivery =

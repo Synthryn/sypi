@@ -198,6 +198,19 @@ describe("guided HTTP API setup", () => {
     expect(await listed(m)).toEqual([]);
   });
 
+  it("plain sends the bare token: it is a default and one press before X-API-Key", async () => {
+    const m = await mount({ httpSetup: { defaultScheme: "plain" } });
+    expect(m.view.frame()).toContain("Token sent as: plain");
+    await fill(m, ["https://api.example.invalid/", "x", "key"]);
+    await press(m, /Token sent as/u);
+    expect(m.view.frame()).toContain("Token sent as: X-API-Key");
+    await press(m, /Token sent as/u);
+    await press(m, /Token sent as/u);
+    await press(m, /Token sent as/u);
+    await press(m, /Connect$/u);
+    expect(m.sent).toEqual([["http-x", "key", "plain"]]);
+  });
+
   it("the scheme button, the default scheme, the prefix and the wording are settings", async () => {
     const m = await mount({
       httpSetup: { defaultScheme: "X-API-Key", destinationPrefix: "api", connectLabel: "Link it" },

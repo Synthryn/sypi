@@ -33,7 +33,7 @@ const labels = labelSettings("pluginCredentials", "Destinations", "Plugin tokens
   schemeLabel: [
     "Scheme button",
     "Sent as: {scheme}",
-    "Switches how the token is sent; {scheme} is token, Bearer or X-API-Key (the bare token in an X-API-Key header).",
+    "Switches how the token is sent; {scheme} is token, Bearer, plain (the bare token as the authorization value) or X-API-Key (the bare token in an X-API-Key header).",
   ],
   closeLabel: ["Close button", "Close", "Closes the sheet."],
   saved: ["Saved text", "Token saved", "Shown after a token was stored."],
@@ -50,9 +50,9 @@ export const pluginCredentialsMaskGlyph = textSetting({
 export const pluginCredentialsScheme = choiceSetting({
   id: "pluginCredentials.defaultScheme",
   default: "token",
-  options: ["token", "Bearer", "X-API-Key"] as const,
+  options: ["token", "Bearer", "plain", "X-API-Key"] as const,
   description:
-    "How a new token is sent: in the authorization header, or bare in an X-API-Key header.",
+    "How a new token is sent: in the authorization header with a prefix, as the bare authorization value (plain), or bare in an X-API-Key header.",
   ui: { tab: "Destinations", group: "Plugin tokens", label: "Token scheme" },
 });
 
@@ -64,7 +64,7 @@ export const PLUGIN_CREDENTIALS_SETTINGS = [
 
 export type PluginCredentialsConfig = ReturnType<typeof labels.read> & {
   readonly maskGlyph: string;
-  readonly defaultScheme: "token" | "Bearer" | "X-API-Key";
+  readonly defaultScheme: "token" | "Bearer" | "plain" | "X-API-Key";
 };
 
 export function pluginCredentialsConfig(

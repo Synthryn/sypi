@@ -71,6 +71,8 @@ export interface EffectOccurrenceInput {
   readonly purpose: "invocation" | "observation" | "client-action" | "initialization";
   readonly admittedConfig: PluginHostJson;
   readonly contributionId?: string;
+  /** A request hook or settle controller: it may only publish presentation, at a bounded rate. */
+  readonly hook?: true;
   readonly registryLease: string;
 }
 export interface EffectAuthorityCheck {
