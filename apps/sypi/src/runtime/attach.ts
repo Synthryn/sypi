@@ -85,7 +85,7 @@ function forkRuntime(entry: URL, args: readonly string[], stateDirectory: string
   const child = fork(entry, [...args], {
     detached: true,
     stdio: ["ignore", "ignore", "ignore", "ipc"],
-    execArgv: [],
+    execArgv: ["--no-memory-reducer"], // no heap-shrinking collections while idle
   });
   try {
     writeFileSync(startingRecord(stateDirectory), JSON.stringify({ pid: child.pid }), {
