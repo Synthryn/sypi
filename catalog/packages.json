@@ -681,6 +681,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ca3b6f34319992910c89e6c5e06baf7b0c8ab2d9/plugins/dep-graph",
       "manifestSha256": "sha256:49615b21b702caac244ad1a37337338566db13d63504b7f85542f6941aa0c1d1",
       "artifactSha256": "sha256:17013939a528a71937c3a6137be5abddd05daecc4515fc16ae2b65f3bd42efdc"
+    },
+    {
+      "id": "docs-preview",
+      "origin": "local:sypi-docs-preview",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Read workspace Markdown docs like a web page and check their links, /reader",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1eaf3e4b974d4e14bb78aec8afdfa057218bc923/plugins/docs-preview",
+      "manifestSha256": "sha256:10a43a8eb819357d377b18c8c3c5abcad2712ac9b83b224679f04b4c739371d8",
+      "artifactSha256": "sha256:fa0962a8f9cb353bcf506b916f17df5a1be116bc918ec2526d0c3c67eae3b197"
     }
   ]
 }
