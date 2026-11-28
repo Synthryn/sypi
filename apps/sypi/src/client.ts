@@ -258,7 +258,7 @@ async function main(): Promise<void> {
           return createTranscriptFeature({ runtime: () => control });
         }
         if (feature.id === "palette") {
-          return createPaletteFeature({ profiles: () => profileStore.list() });
+          return createPaletteFeature({ profiles: () => profileStore.list(), home });
         }
         return feature;
       }),

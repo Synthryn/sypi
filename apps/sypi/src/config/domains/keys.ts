@@ -60,3 +60,9 @@ export const keySplitNarrower = key(
   "Give the split view's second pane less room.",
   "Split view: narrower",
 );
+export const keyCheatsheet = key(
+  "cheatsheet",
+  "f1",
+  "Open the keyboard shortcut sheet.",
+  "Shortcut sheet",
+);

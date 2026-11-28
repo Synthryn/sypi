@@ -57,6 +57,7 @@ import { queueConfig, type QueueConfig } from "./domains/queue.ts";
 import { quitConfig, type QuitConfig } from "./domains/quit.ts";
 import { environmentConfig, type EnvironmentConfig } from "./domains/environment.ts";
 import { notificationsConfig, type NotificationsConfig } from "./domains/notifications.ts";
+import { cheatsheetConfig, type CheatsheetConfig } from "./domains/cheatsheet.ts";
 import { paletteConfig, type PaletteConfig } from "./domains/palette.ts";
 import { imagesConfig, type ImagesConfig } from "./domains/images.ts";
 import { panesConfig, type PanesConfig } from "./domains/panes.ts";
@@ -96,6 +97,7 @@ export interface DomainConfig {
   readonly edits: EditsConfig;
   readonly har: HarConfig;
   readonly palette: PaletteConfig;
+  readonly cheatsheet: CheatsheetConfig;
   readonly panes: PanesConfig;
   readonly images: ImagesConfig;
   readonly memory: MemoryConfig;
@@ -177,6 +179,7 @@ export function domainConfigFrom(
     edits: editsConfig(get),
     har: harConfig(get),
     palette: paletteConfig(get),
+    cheatsheet: cheatsheetConfig(get),
     panes: panesConfig(get),
     images: imagesConfig(get),
     memory: memoryConfig(get),

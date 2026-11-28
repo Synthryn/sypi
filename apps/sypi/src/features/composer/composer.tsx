@@ -7,6 +7,7 @@ import { Slot } from "../../slots/slot.tsx";
 import { selectDraft, selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { CHEATSHEET_OPEN, opensCheatsheet } from "../cheatsheet/trigger.ts";
 import type { HarIntake } from "../har/intake.ts";
 import type { ImageIntake, PasteOutcome } from "../images/intake.ts";
 import { useReceiveFiles } from "../images/receive.ts";
@@ -273,6 +274,8 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
       event.stopPropagation();
     };
     const plain = NO_MODIFIERS(event.modifiers);
+    if (opensCheatsheet(event, selectDraft(client.get(), sessionId), app.cheatsheet.questionMark))
+      return void [consume(), actions.run(CHEATSHEET_OPEN)];
     if (open && plain) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         consume();

@@ -181,6 +181,13 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "message.edit.cancel", title: "Cancel editing", slash: ["cancel-edit"] },
     { id: "message.resend", title: "Resend edited message", palette: false },
     { id: "help.open", title: "Help", slash: ["help"] },
+    {
+      id: "cheatsheet.open",
+      title: "Keyboard shortcuts",
+      keys: [keys.cheatsheet],
+      slash: ["keys"],
+    },
+    { id: "palette.clearRecents", title: "Clear palette recents", slash: ["clear-recents"] },
   ];
 }
 

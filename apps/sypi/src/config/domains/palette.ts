@@ -75,6 +75,38 @@ export const paletteMessageExcerpt = intSetting({
   ui: ui("Message excerpt length"),
 });
 
+export const paletteRecents = boolSetting({
+  id: "palette.recents",
+  default: true,
+  description:
+    "Remember what you choose in the palette and list the recent and frequent entries first (kept per profile).",
+  ui: ui("Recent entries"),
+});
+export const paletteRecentsShown = intSetting({
+  id: "palette.recentsShown",
+  default: 5,
+  min: 1,
+  max: 30,
+  description: "Most recent or frequent entries listed ahead of the rest.",
+  ui: ui("Recent entries shown"),
+});
+export const paletteRecentsKept = intSetting({
+  id: "palette.recentsKept",
+  default: 50,
+  min: 1,
+  max: 500,
+  description: "Entries remembered per profile; the least used and oldest are forgotten first.",
+  ui: ui("Recent entries kept"),
+});
+export const paletteRecentsHalfLife = intSetting({
+  id: "palette.recentsHalfLife",
+  default: 14,
+  min: 1,
+  max: 365,
+  description: "Days after which a past use counts half as much as a use today.",
+  ui: ui("Recent entries half-life (days)"),
+});
+
 const PALETTE_TEXT = textTable(
   "palette",
   { tab: "Interface", group: "Command palette" },
@@ -88,6 +120,7 @@ const PALETTE_TEXT = textTable(
       "Messages scope",
       "Typed first, searches the assistant's messages of the open session.",
     ],
+    recentsTitle: ["Recent", "Recent heading", "Group heading of the recent and frequent entries."],
     profilesTitle: ["Profiles", "Profiles heading", "Group heading of profiles."],
     messagesTitle: [
       "Assistant messages",
@@ -105,6 +138,10 @@ const PALETTE_TEXT = textTable(
 
 export const PALETTE_SETTINGS = [
   ...Object.values(PALETTE_TEXT),
+  paletteRecents,
+  paletteRecentsShown,
+  paletteRecentsKept,
+  paletteRecentsHalfLife,
   paletteProfiles,
   paletteMessages,
   paletteMessageExcerpt,
@@ -127,6 +164,10 @@ export type PaletteConfig = TextValues<typeof PALETTE_TEXT> & {
   readonly commandsTitle: string;
   readonly sessionsTitle: string;
   readonly settingsTitle: string;
+  readonly recents: boolean;
+  readonly recentsShown: number;
+  readonly recentsKept: number;
+  readonly recentsHalfLife: number;
   readonly profiles: boolean;
   readonly messages: boolean;
   readonly messageExcerpt: number;
@@ -135,6 +176,10 @@ export type PaletteConfig = TextValues<typeof PALETTE_TEXT> & {
 export function paletteConfig(get: <T>(definition: SettingDefinition<T>) => T): PaletteConfig {
   return {
     ...textValues(PALETTE_TEXT, get),
+    recents: get(paletteRecents),
+    recentsShown: get(paletteRecentsShown),
+    recentsKept: get(paletteRecentsKept),
+    recentsHalfLife: get(paletteRecentsHalfLife),
     profiles: get(paletteProfiles),
     messages: get(paletteMessages),
     messageExcerpt: get(paletteMessageExcerpt),

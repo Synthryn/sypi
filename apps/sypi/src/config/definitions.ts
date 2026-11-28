@@ -5,6 +5,7 @@ import { EDITORS_SETTINGS } from "./domains/editors.ts";
 import {
   keyAgents,
   keyAgentsStop,
+  keyCheatsheet,
   keyLazygit,
   keyNvim,
   keyPaneFullscreen,
@@ -55,6 +56,7 @@ import { LEFTOVERS_SETTINGS } from "./domains/leftovers.ts";
 import { SUBSCRIPTION_SETTINGS } from "./domains/subscription.ts";
 import { ENVIRONMENT_SETTINGS } from "./domains/environment.ts";
 import { NOTIFICATION_SETTINGS } from "./domains/notifications.ts";
+import { CHEATSHEET_SETTINGS } from "./domains/cheatsheet.ts";
 import { PALETTE_SETTINGS } from "./domains/palette.ts";
 import { MEMORY_SETTINGS } from "./domains/memory.ts";
 import { EXTENSIONS_SETTINGS } from "./domains/extensions.ts";
@@ -269,9 +271,11 @@ export const SETTINGS = createRegistry([
   ...TOOLS_SETTINGS,
   ...DIFF_SETTINGS,
   ...PALETTE_SETTINGS,
+  ...CHEATSHEET_SETTINGS,
   ...PANES_SETTINGS,
   keyAgents,
   keyAgentsStop,
+  keyCheatsheet,
   keyLazygit,
   keyNvim,
   keyPaneFullscreen,
