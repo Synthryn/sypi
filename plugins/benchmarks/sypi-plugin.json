@@ -1,0 +1,347 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Benchmarks",
+  "toolTitles": {
+    "bench.run": "Run benchmarks",
+    "bench.compare": "Compare benchmarks"
+  },
+  "identity": {
+    "origin": "local:sypi-benchmarks",
+    "id": "benchmarks",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "bench",
+      "name": "bench",
+      "description": "Run benchmarks, keep baselines and compare runs: a table, regressions highlighted and a bar chart. /bench [run [suite] [--baseline name] [--save name] | save <name> | compare <name>]"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "bench.run",
+      "description": "Run a benchmark suite of the workspace and return a table of its results (name, mean, stddev, ops/s as text) with a bar chart picture (its file is in paths). Suites are found automatically: package.json scripts starting with bench, cargo bench, go test -bench, pytest-benchmark and hyperfine, plus a command the user configured (suite custom); omit suite to run the first. It reads go, cargo (built-in and criterion), pytest-benchmark, hyperfine, vitest bench, benchmark.js, tinybench and JSON lines {name, mean, unit}. baseline names a saved baseline to compare against: each row then has the baseline mean, the percent change and a status (slower beyond the threshold setting is a regression), and regressions counts them. saveAs stores this run as a baseline. The run is a host job and the command is not run through a shell. A missing runner or unreadable output comes back as ok false with the reason.",
+      "handler": {
+        "id": "bench.run",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "suite": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "description": "Suite id (custom, script:<name>, cargo, go, pytest, hyperfine) or a script name; default the first found"
+          },
+          "baseline": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Saved baseline to compare against"
+          },
+          "saveAs": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Save this run as a baseline under this name"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "suite": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "baseline": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "saved": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "threshold": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "regressions": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "improvements": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "output": {
+            "type": "string",
+            "maxLength": 8000
+          },
+          "paths": {
+            "type": "array",
+            "maxItems": 1,
+            "items": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          }
+        },
+        "required": [
+          "type",
+          "ok",
+          "summary",
+          "suite",
+          "baseline",
+          "saved",
+          "threshold",
+          "regressions",
+          "improvements",
+          "exitCode",
+          "durationMs",
+          "columns",
+          "rows",
+          "output",
+          "paths"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "bench.compare",
+      "description": "Compare results without running anything: the latest run of this session (or the baseline named against) set against the baseline, with the percent change of each benchmark, regressions beyond the threshold setting flagged, and a bar chart picture (its file is in paths). Same result shape as bench.run.",
+      "handler": {
+        "id": "bench.compare",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "baseline": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The saved baseline to compare with"
+          },
+          "against": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Another saved baseline to use instead of the latest run"
+          }
+        },
+        "required": ["baseline"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "suite": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "baseline": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "saved": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "threshold": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "regressions": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "improvements": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "output": {
+            "type": "string",
+            "maxLength": 8000
+          },
+          "paths": {
+            "type": "array",
+            "maxItems": 1,
+            "items": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          }
+        },
+        "required": [
+          "type",
+          "ok",
+          "summary",
+          "suite",
+          "baseline",
+          "saved",
+          "threshold",
+          "regressions",
+          "improvements",
+          "exitCode",
+          "durationMs",
+          "columns",
+          "rows",
+          "output",
+          "paths"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "hostValues": ["dataDirectory"],
+  "requestedCapabilities": ["job.register", "presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

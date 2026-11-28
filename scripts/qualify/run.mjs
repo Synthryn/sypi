@@ -45,6 +45,7 @@ import * as plane from "./plane.mjs";
 import * as pluginPanels from "./plugin-panels.mjs";
 import * as gitGraph from "./git-graph.mjs";
 import * as profilerScenario from "./profiler.mjs";
+import * as benchmarksScenario from "./benchmarks.mjs";
 import * as webPreviewScenario from "./web-preview.mjs";
 import * as readerFormats from "./reader-formats.mjs";
 import * as releaseNotes from "./release-notes.mjs";
@@ -199,6 +200,11 @@ const SCENARIOS = {
   profiler: {
     run: profilerScenario.profiler,
     scripts: profilerScenario.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
+  benchmarks: {
+    run: benchmarksScenario.benchmarks,
+    scripts: benchmarksScenario.scripts,
     runtimeArgs: ["--allow-files", "."],
   },
   "api-mock": {
