@@ -4,6 +4,7 @@ import { isRemote } from "../environment/host.ts";
 import type { Feature } from "../feature.ts";
 import { TerminalBridge, type TerminalLink } from "./bridge.tsx";
 import { nativeChannel, ntfyChannel, terminalChannel } from "./channels.ts";
+import { announceNotice } from "./observers.ts";
 import { createNotifier, type Channels } from "./notifier.ts";
 import { watchEvents } from "./watch.ts";
 
@@ -35,7 +36,15 @@ export const notificationsFeature: Feature = {
       op: { kind: "add", placement: "before" },
       render: (() => createElement(TerminalBridge, { link })) as never,
     });
-    const stop = watchEvents({ client, app, config, send: (notice) => void send(notice) });
+    const stop = watchEvents({
+      client,
+      app,
+      config,
+      send: (notice) => {
+        announceNotice(app, notice);
+        void send(notice);
+      },
+    });
     return () => {
       stop();
       if (bridge.ok) bridge.registration.dispose();

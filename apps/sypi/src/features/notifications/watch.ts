@@ -6,10 +6,20 @@ import type { Store } from "../../state/store.ts";
 import type { Notice } from "./notifier.ts";
 
 /** The notice for `event` from the settings text; `{state}` is filled in. */
-export function noticeFor(config: SypiConfig, event: NotificationEvent, state = ""): Notice {
+export function noticeFor(
+  config: SypiConfig,
+  event: NotificationEvent,
+  state = "",
+  sessionId?: string,
+): Notice {
   const { title, body } = config.notifications.text[event];
   const fill = (text: string): string => text.replaceAll("{state}", state);
-  return { event, title: fill(title), body: fill(body) };
+  return {
+    event,
+    title: fill(title),
+    body: fill(body),
+    ...(sessionId === undefined ? {} : { sessionId }),
+  };
 }
 
 export interface WatchDeps {
@@ -32,8 +42,8 @@ export function watchEvents(deps: WatchDeps): () => void {
   const approvals = new Set<string>();
   const jobs = new Map<string, string>();
   let paused = (deps.app.get().subscription?.length ?? 0) > 0;
-  const say = (event: NotificationEvent, state?: string) =>
-    deps.send(noticeFor(deps.config.get(), event, state));
+  const say = (event: NotificationEvent, state?: string, sessionId?: string) =>
+    deps.send(noticeFor(deps.config.get(), event, state, sessionId));
 
   const seed = () => {
     const { entities } = deps.client.get();
@@ -52,18 +62,18 @@ export function watchEvents(deps: WatchDeps): () => void {
       if (before?.status === run.status) continue;
       const startedAt = before?.startedAt ?? now();
       runs.set(run.id, { status: run.status, startedAt });
-      if (run.status === "failed") say("error");
+      if (run.status === "failed") say("error", undefined, run.sessionId);
       else if (
         run.status === "done" &&
         now() - startedAt >= deps.config.get().notifications.minRunSeconds * 1000
       ) {
-        say("runFinished");
+        say("runFinished", undefined, run.sessionId);
       }
     }
     for (const approval of Object.values(entities.approvals)) {
       if (approvals.has(approval.id)) continue;
       approvals.add(approval.id);
-      if (approval.status === "pending") say("approval");
+      if (approval.status === "pending") say("approval", undefined, approval.sessionId);
     }
   };
   const onJobs = () => {

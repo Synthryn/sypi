@@ -5,6 +5,7 @@ import { contextMenuFeature } from "./context-menu/index.tsx";
 import type { Feature, FeatureContext } from "./feature.ts";
 import { messageActionsFeature } from "./message-actions/index.tsx";
 import { outline } from "./outline/index.tsx";
+import { notificationCenter } from "./notification-center/index.tsx";
 import { notificationsFeature } from "./notifications/index.tsx";
 import { paletteFeature } from "./palette/index.tsx";
 import { panesFeature } from "./panes/index.tsx";
@@ -36,6 +37,7 @@ export const FEATURES: readonly Feature[] = [
   promptsFeature,
   panesFeature,
   toastsFeature,
+  notificationCenter,
   zenFeature,
 ];
 

@@ -1,3 +1,4 @@
+import { parseToast } from "../toasts/parse.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -99,7 +100,9 @@ describe("package buttons that ask the client", () => {
   it("show a toast of the text they carry", async () => {
     const { m, fake, toasts } = await mount();
     await press(m, /^Tell me$/u);
-    expect(toasts).toEqual(["Build ready"]);
+    expect(toasts.map((argument) => parseToast(argument ?? ""))).toEqual([
+      { text: "Build ready", from: "plugin", source: "plugin" },
+    ]);
     expect(fake.actions).toEqual([]);
   });
 

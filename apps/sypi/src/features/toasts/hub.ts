@@ -4,6 +4,16 @@ import type { AppStore } from "../../state/app-state.ts";
 
 export type ToastTone = "info" | "success" | "warning" | "danger";
 
+/** Where a notification came from; the notification center groups and filters by it. */
+export type ToastSource = "run" | "approval" | "job" | "plugin" | "system" | "subscription";
+
+/** A button on a toast: pressing it runs the action, then the toast closes. */
+export interface ToastButton {
+  readonly label: string;
+  readonly actionId: string;
+  readonly argument?: string;
+}
+
 /** One notification: what it says, how it looks, and what a click on it does. */
 export interface ToastRequest {
   readonly tone?: ToastTone;
@@ -14,6 +24,12 @@ export interface ToastRequest {
   readonly argument?: string;
   /** Overrides the settings' duration; 0 keeps the toast until it is dismissed. */
   readonly durationMs?: number;
+  /** Extra buttons under the text (a package can ask for them); the notification center keeps them. */
+  readonly buttons?: readonly ToastButton[];
+  /** Defaults to `system`. */
+  readonly source?: ToastSource;
+  /** The package that asked for it, when `source` is `plugin`. */
+  readonly from?: string;
 }
 
 export interface ToastHub {
@@ -22,6 +38,18 @@ export interface ToastHub {
 }
 
 const hubs = new WeakMap<AppStore, ToastHub>();
+
+/** What a gate decides about a toast: `hold` keeps it off the screen. */
+export type ToastGate = (request: ToastRequest) => "show" | "hold";
+const gates = new WeakMap<AppStore, Set<ToastGate>>();
+
+/** Sees every toast asked for, before the settings decide; the notification center records through it. */
+export function gateToasts(app: AppStore, gate: ToastGate): () => void {
+  const set = gates.get(app) ?? new Set<ToastGate>();
+  gates.set(app, set);
+  set.add(gate);
+  return () => void set.delete(gate);
+}
 
 /**
  * Shows a toast through the client's stack; nothing happens while the toasts feature is not
@@ -43,7 +71,10 @@ export function createToastHub(
     queue,
     show(request) {
       const now = settings();
-      if (!now.enabled || request.text === "") return;
+      if (request.text === "") return;
+      let held = false;
+      for (const gate of gates.get(app) ?? []) held = gate(request) === "hold" || held;
+      if (held || !now.enabled) return;
       const sticky = request.tone === "danger" && now.stickyErrors;
       const ms = request.durationMs ?? (sticky ? 0 : now.durationMs);
       queue.add(request, ms > 0 ? { timeout: ms } : {});

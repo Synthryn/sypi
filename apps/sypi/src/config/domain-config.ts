@@ -9,6 +9,7 @@ import { outlineConfig, type OutlineConfig } from "./domains/outline.ts";
 import { progressConfig, type ProgressConfig } from "./domains/progress.ts";
 import { turnsConfig, type TurnsConfig } from "./domains/turns.ts";
 import { jobsConfig, type JobsConfig } from "./domains/jobs.ts";
+import { centerConfig, type CenterConfig } from "./domains/center.ts";
 import { sessionConfig, type SessionConfig } from "./domains/session.ts";
 import { subagentsConfig, type SubagentsConfig } from "./domains/subagents.ts";
 import { libraryConfig, type LibraryConfig } from "./domains/library.ts";
@@ -116,6 +117,7 @@ export interface DomainConfig {
   readonly approvals: ApprovalsConfig;
   readonly ask: AskConfig;
   readonly jobs: JobsConfig;
+  readonly center: CenterConfig;
   readonly subscription: SubscriptionConfig;
   readonly leftovers: LeftoversConfig;
   readonly queue: QueueConfig;
@@ -201,6 +203,7 @@ export function domainConfigFrom(
     approvals: approvalsConfig(get),
     ask: askConfig(get),
     jobs: jobsConfig(get),
+    center: centerConfig(get),
     subscription: subscriptionConfig(get),
     leftovers: leftoversConfig(get),
     queue: queueConfig(get),

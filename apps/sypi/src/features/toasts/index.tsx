@@ -2,46 +2,13 @@ import { createElement } from "react";
 import type { ActionSpec } from "../../actions/registry.ts";
 import { copyObservers } from "../tool-cards/copy.ts";
 import type { Feature } from "../feature.ts";
-import { createToastHub, type ToastRequest, type ToastTone } from "./hub.ts";
+import { createToastHub } from "./hub.ts";
+import { parseToast } from "./parse.ts";
 import { ToastStack } from "./view.tsx";
 import { watchJobs } from "./watch.ts";
 
 export const TOAST_SHOW = "toast.show";
-const TONES: readonly ToastTone[] = ["info", "success", "warning", "danger"];
-
-/**
- * `toast.show`'s argument: plain text, or a JSON object `{ "text", "tone", "title", "actionId",
- * "argument", "durationMs" }` for the full request (a package button or a key can send either).
- */
-export function parseToast(argument: string): ToastRequest | undefined {
-  const text = argument.trim();
-  if (!text.startsWith("{")) return text === "" ? undefined : { text };
-  try {
-    const value: unknown = JSON.parse(text);
-    if (typeof value !== "object" || value === null) return undefined;
-    const field = (key: string): string | undefined => {
-      const item = (value as Record<string, unknown>)[key];
-      return typeof item === "string" ? item : undefined;
-    };
-    const body = field("text");
-    if (body === undefined || body === "") return undefined;
-    const tone = TONES.find((candidate) => candidate === field("tone"));
-    const title = field("title");
-    const actionId = field("actionId");
-    const argumentText = field("argument");
-    const ms = (value as Record<string, unknown>)["durationMs"];
-    return {
-      text: body,
-      ...(tone === undefined ? {} : { tone }),
-      ...(title === undefined ? {} : { title }),
-      ...(actionId === undefined ? {} : { actionId }),
-      ...(argumentText === undefined ? {} : { argument: argumentText }),
-      ...(typeof ms === "number" && ms >= 0 ? { durationMs: ms } : {}),
-    };
-  } catch {
-    return undefined;
-  }
-}
+export { parseToast };
 
 /**
  * Transient notifications: a stack of toasts over the shell (slot `toasts`) that other features

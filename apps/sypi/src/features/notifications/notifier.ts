@@ -7,6 +7,8 @@ export interface Notice {
   readonly event: NotificationEvent;
   readonly title: string;
   readonly body: string;
+  /** The session the notice is about, when it is about one. */
+  readonly sessionId?: string;
 }
 
 export type Channel = (notice: Notice) => void | Promise<void>;

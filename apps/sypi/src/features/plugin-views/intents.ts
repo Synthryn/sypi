@@ -6,6 +6,7 @@ import { fill } from "../extensions/kit.tsx";
 import type { ClipboardText } from "../tool-cards/copy.ts";
 import { displayNameOf, pluginNames } from "../tool-cards/plugin-names.ts";
 import { commandActionId } from "./commands.ts";
+import { withOrigin } from "../toasts/parse.ts";
 import { payloadRef } from "./payloads.ts";
 
 const PREFIX = "client:";
@@ -82,7 +83,7 @@ export async function runIntent(
     return labels.copiedText;
   }
   if (intent.verb === "toast") {
-    const result = await actions.run(TOAST_ACTION, intent.text);
+    const result = await actions.run(TOAST_ACTION, withOrigin(intent.text, deps.packageId));
     return result.ok ? "" : result.reason;
   }
   if (intent.verb === "edit") {

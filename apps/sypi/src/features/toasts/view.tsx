@@ -8,7 +8,7 @@ import {
   type ToastQueue,
 } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
-import type { ToastRequest, ToastTone } from "./hub.ts";
+import type { ToastButton, ToastRequest, ToastTone } from "./hub.ts";
 
 const TONE: Readonly<Record<ToastTone, { readonly look: string; readonly text: string }>> = {
   info: { look: "border-info bg-info-soft", text: "text-info" },
@@ -25,6 +25,10 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
   const { gap } = theme.spacing[config.density];
   const act = (): void => {
     if (request.actionId !== undefined) void actions.run(request.actionId, request.argument);
+    state?.close(toast.key);
+  };
+  const press = (item: ToastButton): void => {
+    void actions.run(item.actionId, item.argument);
     state?.close(toast.key);
   };
   const body = (
@@ -44,13 +48,28 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
       style={{ width: `${config.toasts.width}ch`, maxWidth: "100%" }}
       className={`flex flex-row items-start px-3 py-1 border ${gap} ${TONE[tone].look} ${theme.radius.card} ${theme.typography.body}`}
     >
-      {request.actionId === undefined ? (
-        <div className={`flex flex-row flex-1 min-w-0 ${gap}`}>{body}</div>
-      ) : (
-        <button className={`flex flex-row flex-1 min-w-0 text-left ${gap}`} onClick={act}>
-          {body}
-        </button>
-      )}
+      <div className="flex flex-col flex-1 min-w-0">
+        {request.actionId === undefined ? (
+          <div className={`flex flex-row flex-1 min-w-0 ${gap}`}>{body}</div>
+        ) : (
+          <button className={`flex flex-row flex-1 min-w-0 text-left ${gap}`} onClick={act}>
+            {body}
+          </button>
+        )}
+        {request.buttons !== undefined && request.buttons.length > 0 && (
+          <div className={`flex flex-row ${gap}`}>
+            {request.buttons.map((item) => (
+              <button
+                key={`${item.actionId}:${item.label}`}
+                className={`px-2 bg-raised text-accent ${theme.radius.control}`}
+                onClick={() => press(item)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       <Button slot="close" aria-label={config.toasts.dismiss} className="shrink-0 text-subtle">
         {config.toasts.closeGlyph}
       </Button>

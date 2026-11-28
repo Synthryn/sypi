@@ -26,10 +26,9 @@ import {
 import { APPROVALS_SETTINGS } from "./domains/approvals.ts";
 import { ASK_SETTINGS } from "./domains/ask.ts";
 import { INTENT_SETTINGS } from "./domains/intent.ts";
-import { OUTLINE_SETTINGS } from "./domains/outline.ts";
-import { PROGRESS_SETTINGS } from "./domains/progress.ts";
-import { TURNS_SETTINGS } from "./domains/turns.ts";
+import { TRANSCRIPT_EXTRAS_SETTINGS } from "./domains/transcript-extras.ts";
 import { JOBS_SETTINGS } from "./domains/jobs.ts";
+import { CENTER_SETTINGS } from "./domains/center.ts";
 import { SESSION_SETTINGS } from "./domains/session.ts";
 import { SUBAGENTS_SETTINGS } from "./domains/subagents.ts";
 import { LIBRARY_SETTINGS } from "./domains/library.ts";
@@ -272,9 +271,7 @@ export const SETTINGS = createRegistry([
   ...STATUSLINE_SETTINGS,
   ...HEADER_SETTINGS,
   ...INTENT_SETTINGS,
-  ...TURNS_SETTINGS,
-  ...OUTLINE_SETTINGS,
-  ...PROGRESS_SETTINGS,
+  ...TRANSCRIPT_EXTRAS_SETTINGS,
   ...TODOS_SETTINGS,
   ...GOAL_SETTINGS,
   ...TOOLS_SETTINGS,
@@ -306,6 +303,7 @@ export const SETTINGS = createRegistry([
   ...APPROVALS_SETTINGS,
   ...ASK_SETTINGS,
   ...JOBS_SETTINGS,
+  ...CENTER_SETTINGS,
   ...SUBSCRIPTION_SETTINGS,
   ...LEFTOVERS_SETTINGS,
   ...QUEUE_SETTINGS,
