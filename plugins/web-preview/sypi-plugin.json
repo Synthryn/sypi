@@ -1,0 +1,143 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Web preview",
+  "toolTitles": {
+    "preview.screenshot": "Screenshot the preview"
+  },
+  "identity": {
+    "origin": "local:sypi-web-preview",
+    "id": "web-preview",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "preview",
+      "name": "preview",
+      "description": "Start the project's dev server and screenshot it at phone, tablet and desktop sizes. /preview [start | stop | restart | shot [viewport or width] [/page] | shots [/page]]"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "preview.screenshot",
+      "description": "Take a screenshot of a page of the project's running dev server (started with /preview) in a locally installed Chromium-family browser at a viewport width, for the person to look at. You cannot view the picture: it appears in the person's /preview panel with an Attach button, and its file is in paths. With no local browser and the browser package installed, the result tells you which browser tools to call instead. The call fails with a reason when the dev server is not running (unless the person allowed this tool to start it).",
+      "handler": {
+        "id": "preview.screenshot",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "The page on the dev server, starting with one slash (default: the path setting, usually /)"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 200,
+            "maximum": 3840,
+            "description": "Viewport width in pixels; a configured viewport of that width supplies the height (default: the defaultViewport setting)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 900
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "paths": {
+            "type": "array",
+            "maxItems": 1,
+            "items": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          },
+          "server": {
+            "type": "string",
+            "maxLength": 16
+          }
+        },
+        "required": ["status", "text", "url", "width", "height", "paths", "server"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "hostValues": ["dataDirectory"],
+  "requestedCapabilities": ["job.register", "presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

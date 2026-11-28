@@ -40,6 +40,7 @@ import * as plan from "./plan.mjs";
 import * as plane from "./plane.mjs";
 import * as pluginPanels from "./plugin-panels.mjs";
 import * as profilerScenario from "./profiler.mjs";
+import * as webPreviewScenario from "./web-preview.mjs";
 import * as readerFormats from "./reader-formats.mjs";
 import * as releaseNotes from "./release-notes.mjs";
 import * as researchScenario from "./research.mjs";
@@ -168,6 +169,11 @@ const SCENARIOS = {
   profiler: {
     run: profilerScenario.profiler,
     scripts: profilerScenario.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
+  "web-preview": {
+    run: webPreviewScenario.webPreview,
+    scripts: webPreviewScenario.scripts,
     runtimeArgs: ["--allow-files", "."],
   },
   "task-runner": {
