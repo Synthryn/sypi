@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import type { ActionRegistry } from "../../actions/registry.ts";
+import { Slot } from "../../slots/slot.tsx";
 import { GemMark } from "../../shell/gem-mark.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -61,6 +62,7 @@ export function EmptyState({
             </button>
           ))}
         </div>
+        <Slot id="empty.tip" />
         <KeyHints hints={text.hints} align="justify-center" />
       </div>
     </div>

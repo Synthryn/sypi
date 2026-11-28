@@ -19,6 +19,7 @@ export const FIXED_SLOTS = [
   "panes",
   "split",
   "toasts",
+  "empty.tip",
   "search",
   "stop",
   "session.dock",

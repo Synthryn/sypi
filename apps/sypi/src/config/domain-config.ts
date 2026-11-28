@@ -74,6 +74,7 @@ import { onboardingConfig, type OnboardingConfig } from "./domains/onboarding.ts
 import { profilesConfig, type ProfilesConfig } from "./domains/profiles.ts";
 import { planModeConfig, type PlanModeConfig } from "./domains/plan-mode.ts";
 import { toastsConfig, type ToastsConfig } from "./domains/toasts.ts";
+import { tourConfig, type TourConfig } from "./domains/tour.ts";
 import { zenConfig, type ZenConfig } from "./domains/zen.ts";
 import { splitConfig, type SplitConfig } from "./domains/split.ts";
 
@@ -147,6 +148,7 @@ export interface DomainConfig {
   readonly fork: ForkConfig;
   readonly planMode: PlanModeConfig;
   readonly toasts: ToastsConfig;
+  readonly tour: TourConfig;
   readonly zen: ZenConfig;
   readonly split: SplitConfig;
 }
@@ -225,6 +227,7 @@ export function domainConfigFrom(
     fork: forkConfig(get),
     planMode: planModeConfig(get),
     toasts: toastsConfig(get),
+    tour: tourConfig(get),
     zen: zenConfig(get),
     split: splitConfig(get),
   };

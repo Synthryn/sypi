@@ -32,6 +32,7 @@ import { skillsFeature } from "./features/skills/index.tsx";
 import { skillRoots } from "./features/composer/shell.ts";
 import { fileStorage } from "./features/stats/file-storage.ts";
 import { statsFeature } from "./features/stats/index.tsx";
+import { tourFeature } from "./features/tour/index.tsx";
 import { usageFeature } from "./features/usage/index.tsx";
 import type { RuntimeSession } from "./runtime/connect.ts";
 import type { RuntimeControl } from "./runtime/control.ts";
@@ -89,6 +90,7 @@ export function lateFeatures(deps: {
       admin: session.admin,
       auto: deps.onboard,
     }),
+    tourFeature({ settings, auto: deps.onboard }),
     memoryFeature({ source: session.memory }),
     extensionsFeature({
       source: session.extensions,
