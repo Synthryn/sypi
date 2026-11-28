@@ -90,7 +90,7 @@ describe.skipIf(!installed)("a real Postgres", () => {
       ["pets", "table"],
       ["reports.monthly", "table"],
     ]);
-    expect(card.rows[1][3]).toBe("id integer PK, name text, bio text, born date");
+    expect(card.rows[1]?.[3]).toBe("id integer PK, name text, bio text, born date");
   });
 
   it("describes a table: types, defaults, keys, indexes, foreign keys and checks", async () => {

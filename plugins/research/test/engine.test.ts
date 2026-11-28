@@ -65,7 +65,7 @@ afterEach(() => vi.useRealTimers());
 describe("research", () => {
   it("plans, researches in parallel up to the active limit, merges sources and cites the summary", async () => {
     const gate = Promise.withResolvers<void>();
-    const { children, seen, peak } = fake(async (role, task) => {
+    const { children, seen, peak } = fake(async (_role, task) => {
       if (task.startsWith(PLAN)) return plan("Scattering?", "Eyes?", "Sunsets?");
       if (task.startsWith(SUMMARY)) return "Short answer [1][2]; unsure [9].";
       // The first sub-question is the slowest: numbering must still follow sub-question order.

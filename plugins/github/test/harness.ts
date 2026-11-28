@@ -52,7 +52,7 @@ export const scope = {
   configRevision: "c1",
 };
 
-interface Node {
+export interface Node {
   kind: string;
   nodeId: string;
   text?: string;
@@ -94,9 +94,9 @@ if (reply.status >= 400) { process.stderr.write("gh: " + reply.status); process.
 
 export interface HarnessOptions {
   /** Package settings; the fake `gh` path is added unless `ghCommand` is given. */
-  settings?: Record<string, unknown> | null;
+  settings?: Record<string, unknown> | null | undefined;
   routes: Record<string, Reply>;
-  git?: { config?: string; head?: string };
+  git?: { config?: string; head?: string } | undefined;
   /** Whether the fake `gh` is signed in (default) or not. */
   gh?: "ready" | "signed-out";
 }

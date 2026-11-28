@@ -192,7 +192,7 @@ export function app(reply: Reply, setup: Setup = {}) {
     buttons: () => all().flatMap((node) => (node.kind === "button" ? [node.nodeId] : [])),
     texts: () => all().flatMap((node) => (node.kind === "text" ? [node.text] : [])),
     kinds: () => all().map((node) => node.kind),
-    nextConfig: (next: unknown) => {
+    nextConfig: (next: object | null) => {
       config = next;
       revision++;
     },

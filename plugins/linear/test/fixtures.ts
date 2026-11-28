@@ -6,7 +6,7 @@
 export const ME = { id: "u-me", name: "Jarod K", displayName: "jarod", email: "jarod@example.org" };
 export const ANA = { id: "u-ana", name: "Ana L", displayName: "ana", email: "ana@example.org" };
 
-const connection = (nodes: unknown[], more = false) => ({
+const connection = <T>(nodes: T[], more = false) => ({
   nodes,
   pageInfo: { hasNextPage: more, endCursor: more ? "cursor-1" : null },
 });

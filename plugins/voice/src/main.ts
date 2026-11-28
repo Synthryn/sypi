@@ -147,8 +147,10 @@ async function work(
   try {
     if (!frame.params.occurrenceId) throw new Error("Missing admitted occurrence");
     const call = { occurrenceId: frame.params.occurrenceId, scope: frame.params.scope };
-    if (frame.method === "plugin.view.action")
-      return reply({ status: "completed", output: await voice.action(frame.params) });
+    if (frame.method === "plugin.view.action") {
+      reply({ status: "completed", output: await voice.action(frame.params) });
+      return;
+    }
     const id = frame.params.handler.id;
     const output = HOOKS.includes(id)
       ? await handle(

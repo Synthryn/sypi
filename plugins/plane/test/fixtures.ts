@@ -20,7 +20,7 @@ export const ANA = {
   email: "ana@example.org",
 };
 
-const paged = (results: unknown[], more = false) => ({
+const paged = <T>(results: T[], more = false) => ({
   grouped_by: null,
   sub_grouped_by: null,
   total_count: results.length,

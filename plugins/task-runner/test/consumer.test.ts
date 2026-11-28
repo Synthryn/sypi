@@ -125,8 +125,8 @@ describe("the request hook", () => {
     await run.call("tasks.run", { name: "ok", background: true });
     await until(() => run.consumer.jobs.get("t1")?.status === "exited");
     const first = await run.hook("r1", ["base"]);
-    expect(first).toMatchObject({ status: "replaced" });
-    const lines = (first as { value: { instructions: string[] } }).value.instructions;
+    if (first.status !== "replaced") throw new Error("expected the instructions to be replaced");
+    const lines = first.value.instructions;
     expect(lines[0]).toBe("base");
     expect(lines[1]).toMatch(
       /^Background task t1 \(make ok\) exit 0 · [\d.]+ s\. Use tasks\.output with job t1/,

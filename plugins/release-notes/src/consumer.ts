@@ -44,8 +44,8 @@ interface Context {
   /** The text after `/release-notes`, or typed into the range box. */
   argument: string;
   config: Configuration;
-  drafted?: Drafted;
-  polish?: Polish;
+  drafted?: Drafted | undefined;
+  polish?: Polish | undefined;
   /** Digest of the changelog as the last preview read it (null = no file); Write is refused when it differs. */
   previewed: string | null;
 }
@@ -101,7 +101,7 @@ export class NotesConsumer {
   }
 
   /** What the panel shows now, and the host write that would put the notes into the changelog. */
-  private compose(context: Context): { view: View; write?: PluginHostEffectSpec } {
+  private compose(context: Context): { view: View; write?: PluginHostEffectSpec | undefined } {
     const { config, drafted } = context;
     const base = {
       status: context.status,

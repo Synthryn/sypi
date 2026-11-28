@@ -76,7 +76,7 @@ async function createItem(api: Plane, config: Configuration, args: Args): Promis
   };
 }
 
-async function updateItem(api: Plane, config: Configuration, args: Args): Promise<Staged> {
+async function updateItem(api: Plane, args: Args): Promise<Staged> {
   const identifier = (str(args, "identifier") ?? "").toUpperCase();
   const item = await api.complete((await api.itemByIdentifier(identifier)).item);
   const payload: Record<string, unknown> = {};
@@ -218,7 +218,7 @@ export function describeWrite(
     case "plane.item.create":
       return createItem(api, config, args);
     case "plane.item.update":
-      return updateItem(api, config, args);
+      return updateItem(api, args);
     case "plane.item.comment":
       return commentOn(api, config, args);
     case "plane.state.create":

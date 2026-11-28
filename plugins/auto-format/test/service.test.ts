@@ -335,10 +335,9 @@ describe("the format.run tool", () => {
         repo.root,
       );
       const result = (await there.invoke("occ", current, {})) as { rows: string[][] };
-      expect(result.rows.map((row) => row[0]).toSorted((a, b) => a.localeCompare(b))).toEqual([
-        "g/new.ts",
-        "g/tracked.ts",
-      ]);
+      expect(
+        result.rows.map((row) => row.at(0) ?? "").toSorted((a, b) => a.localeCompare(b)),
+      ).toEqual(["g/new.ts", "g/tracked.ts"]);
       expect(repo.read("g/tracked.ts")).toBe(TIDY);
     } finally {
       repo.remove();

@@ -86,7 +86,7 @@ export function fakeHost(options: Options = {}): FakeHost {
       case "child.await":
         return { result: { text: options.reflection ?? "" } };
       case "child.delegate":
-        children.push(effect.task);
+        if ("task" in effect) children.push(effect.task);
         if (options.reflection === undefined || options.reflection === null)
           throw new Error("no role");
         return { text: options.reflection };

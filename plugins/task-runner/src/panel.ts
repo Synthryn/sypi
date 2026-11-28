@@ -52,7 +52,7 @@ function runningNodes(jobs: readonly Job[], now: number): Node[] {
   });
 }
 
-function taskNodes(task: Task, config: Configuration, input: PanelInput): Node[] {
+function taskNodes(task: Task, input: PanelInput): Node[] {
   const last = lastRun(input.last(task.id), input.now);
   const facts = [task.name, clip(task.description, 70), last].filter((part) => part !== "");
   return [
@@ -124,7 +124,7 @@ export function panelChildren(input: PanelInput): Node[] {
         hidden++;
         continue;
       }
-      children.push(...taskNodes(task, config, input));
+      children.push(...taskNodes(task, input));
       budget -= 2;
     }
     const left = group.items.length - Math.min(group.items.length, config.tasksShown);

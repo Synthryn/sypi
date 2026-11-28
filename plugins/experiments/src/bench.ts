@@ -22,7 +22,7 @@ export interface BenchOptions {
   readonly env: NodeJS.ProcessEnv;
   readonly timeoutMs: number;
   readonly outputBytes: number;
-  readonly signal?: AbortSignal;
+  readonly signal?: AbortSignal | undefined;
   readonly clock?: () => number;
 }
 

@@ -37,7 +37,7 @@ describe("db.schema", () => {
       ["customers", "table"],
       ["orders", "table"],
     ]);
-    expect(card.rows[1][3]).toBe("id INTEGER PK, email TEXT, name TEXT, note TEXT");
+    expect(card.rows[1]?.[3]).toBe("id INTEGER PK, email TEXT, name TEXT, note TEXT");
     expect(card.summary).toBe("3 tables in shop");
   });
 

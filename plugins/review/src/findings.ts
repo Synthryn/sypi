@@ -14,7 +14,7 @@ export interface Finding {
   readonly line: number;
   readonly title: string;
   readonly explanation: string;
-  readonly suggestion?: Suggestion;
+  readonly suggestion?: Suggestion | undefined;
 }
 
 const FOCUS_HELP: Readonly<Record<Focus, string>> = {

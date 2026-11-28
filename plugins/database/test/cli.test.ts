@@ -167,7 +167,7 @@ describe("Postgres through psql", () => {
     const card = await call("db.execute", { sql: "UPDATE people SET active = true" });
     expect(card.summary).toBe("3 rows affected.");
     const args = lines(join(dir, "psql.args"));
-    expect(args.filter((arg, at) => args[at - 1] === "-c")).toEqual([
+    expect(args.filter((_, at) => args[at - 1] === "-c")).toEqual([
       "UPDATE people SET active = true",
     ]);
     expect(args).not.toContain("-q");

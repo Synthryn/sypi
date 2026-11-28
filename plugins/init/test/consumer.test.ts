@@ -48,7 +48,7 @@ const request = (async (method: string, params: Record<string, unknown>) => {
   if (method === "host.effect.admit") {
     const effect = params["effect"] as {
       kind: string;
-      delivery?: never;
+      delivery: (typeof published)[number];
       task?: string;
       path?: string;
       newText?: string;

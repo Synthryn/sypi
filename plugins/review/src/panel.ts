@@ -10,7 +10,7 @@ export interface Entry {
   readonly finding: Finding;
   state: "open" | "applied" | "dismissed";
   /** The code around the finding, once opened. */
-  context?: string;
+  context?: string | undefined;
 }
 
 export interface View {
