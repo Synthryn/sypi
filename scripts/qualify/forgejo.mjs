@@ -104,6 +104,8 @@ export async function forgejo({ run, out, model, log }) {
         "9",
         "\t",
         TOKEN,
+        // Past the repository-writes toggle (left on: the recipe's directory destination) to Connect.
+        "\t",
         "\t",
         "\r",
       ],
