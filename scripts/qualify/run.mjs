@@ -24,6 +24,7 @@ import * as fileExplorer from "./file-explorer.mjs";
 import * as forgejo from "./forgejo.mjs";
 import * as github from "./github.mjs";
 import * as httpClient from "./http-client.mjs";
+import * as envFiles from "./env-files.mjs";
 import * as i18n from "./i18n.mjs";
 import * as init from "./init.mjs";
 import * as cloud from "./cloud.mjs";
@@ -112,6 +113,7 @@ const SCENARIOS = {
   forgejo: { run: forgejo.forgejo, scripts: forgejo.scripts },
   github: { run: github.github, scripts: github.scripts },
   "http-client": { run: httpClient.httpClient, scripts: httpClient.scripts },
+  "env-files": { run: envFiles.envFiles, scripts: envFiles.scripts },
   i18n: { run: i18n.i18n, scripts: i18n.scripts },
   init: { run: init.initScenario, scripts: init.scripts },
   revert: {
