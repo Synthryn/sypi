@@ -66,6 +66,7 @@ import * as screenshotScenario from "./screenshot.mjs";
 import * as secretsScan from "./secrets-scan.mjs";
 import * as securityScan from "./security-scan.mjs";
 import * as shellHooks from "./shell-hooks.mjs";
+import * as scratchpadScenario from "./scratchpad.mjs";
 import * as snippetsScenario from "./snippets.mjs";
 import * as regexLab from "./regex-lab.mjs";
 import * as sshHosts from "./ssh-hosts.mjs";
@@ -184,6 +185,7 @@ const SCENARIOS = {
     scripts: shellHooks.scripts,
     runtimeArgs: ["--allow-files", "."],
   },
+  scratchpad: { run: scratchpadScenario.scratchpad, scripts: scratchpadScenario.scripts },
   snippets: {
     run: snippetsScenario.snippets,
     scripts: snippetsScenario.scripts,

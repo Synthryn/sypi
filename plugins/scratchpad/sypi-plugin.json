@@ -1,0 +1,233 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Scratchpad",
+  "toolTitles": {
+    "pad.read": "Read pad",
+    "pad.write": "Write pad"
+  },
+  "identity": {
+    "origin": "local:sypi-scratchpad",
+    "id": "scratchpad",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "pad",
+      "name": "pad",
+      "description": "Your notes for this workspace: named Markdown pads you edit, pin, attach to a message and the agent can read and write. /pad [name]"
+    },
+    {
+      "id": "pad-add",
+      "name": "pad-add",
+      "description": "Add the text a menu or button hands over (a message, a code block, your selection or clipboard) to your pinned pad, or the inbox pad"
+    }
+  ],
+  "menus": [
+    {
+      "id": "add-message",
+      "target": "message",
+      "label": "Add to pad",
+      "command": "pad-add"
+    },
+    {
+      "id": "add-code",
+      "target": "code",
+      "label": "Add to pad",
+      "command": "pad-add"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "pad.read",
+      "description": "Read the user's notes pad for this workspace by name (a unique part of the name works), or list the pads when no name is given. The user keeps working notes here; read the pad when they point you at it.",
+      "handler": {
+        "id": "pad.read",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 48
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["done", "failed"]
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 48
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "pads": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            }
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          }
+        },
+        "required": ["status", "summary", "name", "text", "truncated", "pads", "bytes"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "pad.write",
+      "description": "Write to one of the user's notes pads (it is created when new). mode append (the default) adds the text on a new line at the end; replace overwrites the whole pad, so read it first. Use it to keep working notes: decisions, open questions, a checklist (Markdown; - [ ] for a task). The user approves writes.",
+      "handler": {
+        "id": "pad.write",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 48,
+            "minLength": 1
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 8000,
+            "minLength": 1
+          },
+          "mode": {
+            "type": "string",
+            "maxLength": 8,
+            "enum": ["append", "replace"]
+          }
+        },
+        "required": ["name", "text"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["done", "failed"]
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 48
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "pads": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            }
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          }
+        },
+        "required": ["status", "summary", "name", "text", "truncated", "pads", "bytes"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "hostValues": ["dataDirectory"],
+  "requestedCapabilities": ["presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}
