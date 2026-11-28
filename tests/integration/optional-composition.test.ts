@@ -106,6 +106,14 @@ const ORDINARY: readonly string[] = [
   "features/notifications/channels.ts:init", // fetch RequestInit
   "features/notifications/index.tsx:notifications", // the client feature's own id
   "features/plan-mode/index.ts:plan", // the client feature's own id
+  "runtime/models.ts:cloud", // a provider sign-in flow kind
+  "runtime/models-peer.ts:cloud", // a provider sign-in flow kind
+  "features/models/login.ts:cloud", // a provider sign-in flow kind
+  "features/models/login-view.tsx:cloud", // a provider sign-in flow kind
+  "config/domains/settings-ui.ts:revert", // a settings-page verb
+  "features/changes-review/harness.tsx:revert", // a hunk action name
+  "features/changes-review/hunk-card.tsx:revert", // a hunk action name
+  "features/changes-review/view.tsx:revert", // a hunk action name
   "features/plan-mode/model.ts:review", // a plan phase
   "features/profiles/editor-model.ts:export", // a preview kind
   "features/profiles/editor-state.ts:export", // a preview kind
