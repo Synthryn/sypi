@@ -38,6 +38,7 @@ import * as outputStyles from "./output-styles.mjs";
 import * as plan from "./plan.mjs";
 import * as plane from "./plane.mjs";
 import * as pluginPanels from "./plugin-panels.mjs";
+import * as profilerScenario from "./profiler.mjs";
 import * as readerFormats from "./reader-formats.mjs";
 import * as releaseNotes from "./release-notes.mjs";
 import * as researchScenario from "./research.mjs";
@@ -162,6 +163,11 @@ const SCENARIOS = {
     modelEnv: { QUALIFY_SYSTEM_MARK: "Experiment loop active" },
   },
   terraform: { run: terraform.terraform, scripts: terraform.scripts },
+  profiler: {
+    run: profilerScenario.profiler,
+    scripts: profilerScenario.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
   "task-runner": {
     run: taskRunner.taskRunner,
     scripts: taskRunner.scripts,
