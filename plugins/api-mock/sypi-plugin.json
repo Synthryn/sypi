@@ -1,0 +1,280 @@
+{
+  "manifestVersion": 1,
+  "displayName": "API mock",
+  "toolTitles": {
+    "mock.start": "Start the mock API",
+    "mock.stop": "Stop the mock API",
+    "mock.requests": "Read the mock API's requests"
+  },
+  "identity": {
+    "origin": "local:sypi-api-mock",
+    "id": "api-mock",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "mock",
+      "name": "mock",
+      "description": "A local mock HTTP server from the workspace's OpenAPI or Swagger spec, with a log of every request it served. /mock [start [spec file] | stop | restart | clear]"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "mock.start",
+      "description": "Start a local mock HTTP server (a job in the Jobs tray) from an OpenAPI 3 / Swagger 2 spec of the workspace. Every operation answers with the spec's example, or a value made from its schema; latency, error injection and per-route overrides follow the person's settings. It listens on this machine only by default. Returns the base URL; call the API there (for example with an HTTP tool) and read what arrived with mock.requests. Send the header x-mock-status: <code> to get a documented non-default response.",
+      "handler": {
+        "id": "mock.start",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "spec": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Spec file relative to the workspace (default: the spec setting, else the first spec found)"
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535,
+            "description": "Port to listen on (default: the port setting; 0 picks a free one)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "refused"]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 24000
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "routes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "requests": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          }
+        },
+        "required": ["status", "text", "url", "running", "routes", "requests"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "mock.stop",
+      "description": "Stop the mock HTTP server started by mock.start or /mock start. The request log is kept until the next start.",
+      "handler": {
+        "id": "mock.stop",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "refused"]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 24000
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "routes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "requests": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          }
+        },
+        "required": ["status", "text", "url", "running", "routes", "requests"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "mock.requests",
+      "description": "The requests the mock server answered, newest first: id, method, path, status, time. With id, one request in full: headers (credentials hidden) and the request and response bodies. Read-only.",
+      "handler": {
+        "id": "mock.requests",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000,
+            "description": "A request's id: show its headers and bodies"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Only requests whose path contains this text"
+          },
+          "method": {
+            "type": "string",
+            "maxLength": 7,
+            "enum": ["GET", "PUT", "POST", "DELETE", "PATCH", "HEAD", "OPTIONS"],
+            "description": "Only requests with this method"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Rows to return (default 20)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "refused"]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 24000
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "routes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "requests": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          }
+        },
+        "required": ["status", "text", "url", "running", "routes", "requests"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "requestedCapabilities": ["job.register", "presentation.publish"],
+  "menus": [
+    {
+      "id": "mock-spec",
+      "target": "path",
+      "label": "Serve as a mock API",
+      "command": "mock"
+    }
+  ],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

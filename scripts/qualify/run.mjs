@@ -4,6 +4,7 @@
 // screenshots at checkpoints only. Build and pack first (`pnpm run build`; in the plugin:
 // `pnpm run build && pnpm run pack`).
 import { mkdirSync } from "node:fs";
+import * as apiMock from "./api-mock.mjs";
 import * as astSearch from "./ast-search.mjs";
 import * as checkpointsScenario from "./checkpoints.mjs";
 import * as autoFormat from "./auto-format.mjs";
@@ -185,6 +186,11 @@ const SCENARIOS = {
   profiler: {
     run: profilerScenario.profiler,
     scripts: profilerScenario.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
+  "api-mock": {
+    run: apiMock.apiMock,
+    scripts: apiMock.scripts,
     runtimeArgs: ["--allow-files", "."],
   },
   "web-preview": {

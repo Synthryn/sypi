@@ -1,0 +1,174 @@
+openapi: 3.0.3
+info:
+  title: Petstore
+  version: 1.2.0
+  description: A sample pet store
+servers:
+  - url: https://petstore.example.com/v1
+  - url: http://localhost:4010/v1
+tags:
+  - name: pets
+  - name: owners
+paths:
+  /pets:
+    get:
+      operationId: listPets
+      tags: [pets]
+      summary: List all pets
+      description: Returns a page of pets, newest first.
+      parameters:
+        - name: limit
+          in: query
+          description: How many items to return
+          schema:
+            type: integer
+            format: int32
+            default: 20
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/Status"
+        - name: X-Trace
+          in: header
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of pets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Pet"
+              example:
+                - id: 1
+                  name: Rex
+                  tag: dog
+        default:
+          description: Unexpected error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createPet
+      tags: [pets]
+      summary: Create a pet
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewPet"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pet"
+  /pets/{petId}:
+    parameters:
+      - name: petId
+        in: path
+        required: true
+        description: The id of the pet
+        schema:
+          type: integer
+          format: int64
+    get:
+      operationId: showPetById
+      tags: [pets]
+      summary: Info for a specific pet
+      responses:
+        "200":
+          description: The pet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pet"
+        "404":
+          description: Not found
+    delete:
+      tags: [pets]
+      deprecated: true
+      summary: Remove a pet
+      responses:
+        "204":
+          description: Removed
+  /owners/{ownerId}:
+    get:
+      operationId: showPetById
+      tags: [owners]
+      summary: Find an owner
+      responses:
+        "200":
+          description: The owner
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Owner"
+  /health:
+    get:
+      responses:
+        "200":
+          description: Alive
+  /ping:
+    get:
+      operationId: ping
+      tags: [pets]
+      summary: Reachability
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    NewPet:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: What the pet is called
+        tag:
+          type: string
+        owner:
+          $ref: "#/components/schemas/Owner"
+    Pet:
+      allOf:
+        - $ref: "#/components/schemas/NewPet"
+        - type: object
+          required: [id]
+          properties:
+            id:
+              type: integer
+              format: int64
+    Owner:
+      type: object
+      properties:
+        name:
+          type: string
+        pets:
+          type: array
+          items:
+            $ref: "#/components/schemas/Pet"
+    Status:
+      type: string
+      enum: [available, pending, sold]
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+    Orphan:
+      type: object
+      properties:
+        x:
+          $ref: "#/components/schemas/Missing"

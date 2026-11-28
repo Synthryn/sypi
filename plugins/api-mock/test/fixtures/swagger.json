@@ -1,0 +1,69 @@
+{
+  "swagger": "2.0",
+  "info": { "title": "Legacy shop", "version": "2.0" },
+  "host": "api.example.com",
+  "basePath": "/v2",
+  "schemes": ["https"],
+  "consumes": ["application/json"],
+  "produces": ["application/json"],
+  "securityDefinitions": {
+    "key": { "type": "apiKey", "in": "header", "name": "X-Shop-Key" }
+  },
+  "security": [{ "key": [] }],
+  "paths": {
+    "/orders": {
+      "post": {
+        "operationId": "placeOrder",
+        "tags": ["orders"],
+        "summary": "Place an order",
+        "parameters": [
+          {
+            "in": "body",
+            "name": "order",
+            "required": true,
+            "schema": { "$ref": "#/definitions/Order" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The order",
+            "schema": { "$ref": "#/definitions/Order" },
+            "examples": { "application/json": { "id": 7, "sku": "abc", "quantity": 2 } }
+          }
+        }
+      }
+    },
+    "/orders/{id}": {
+      "get": {
+        "operationId": "getOrder",
+        "tags": ["orders"],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "type": "integer" }],
+        "responses": {
+          "200": { "description": "The order", "schema": { "$ref": "#/definitions/Order" } }
+        }
+      }
+    },
+    "/upload": {
+      "post": {
+        "operationId": "upload",
+        "consumes": ["multipart/form-data"],
+        "parameters": [
+          { "name": "file", "in": "formData", "type": "file", "required": true },
+          { "name": "note", "in": "formData", "type": "string" }
+        ],
+        "responses": { "204": { "description": "Stored" } }
+      }
+    }
+  },
+  "definitions": {
+    "Order": {
+      "type": "object",
+      "required": ["sku"],
+      "properties": {
+        "id": { "type": "integer" },
+        "sku": { "type": "string" },
+        "quantity": { "type": "integer", "default": 1 }
+      }
+    }
+  }
+}
