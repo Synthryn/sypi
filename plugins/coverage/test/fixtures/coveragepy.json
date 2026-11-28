@@ -1,0 +1,28 @@
+{
+  "meta": { "version": "7.6.0", "branch_coverage": true },
+  "files": {
+    "src/calc.ts": {
+      "executed_lines": [2, 6, 9],
+      "missing_lines": [7],
+      "excluded_lines": [],
+      "summary": {
+        "covered_lines": 3,
+        "num_statements": 4,
+        "num_branches": 2,
+        "covered_branches": 1
+      }
+    },
+    "src/util.ts": {
+      "executed_lines": [2],
+      "missing_lines": [3, 4],
+      "excluded_lines": [],
+      "summary": {
+        "covered_lines": 1,
+        "num_statements": 3,
+        "num_branches": 0,
+        "covered_branches": 0
+      }
+    }
+  },
+  "totals": { "covered_lines": 4, "num_statements": 7 }
+}

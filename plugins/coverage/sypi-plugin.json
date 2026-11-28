@@ -1,0 +1,433 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Coverage",
+  "toolTitles": {
+    "coverage.report": "Coverage report",
+    "coverage.uncovered": "Uncovered lines"
+  },
+  "identity": {
+    "origin": "local:sypi-coverage",
+    "id": "coverage",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "coverage",
+      "name": "coverage",
+      "description": "Test coverage from your reports: totals, the files with the most uncovered lines, the lines a file's tests miss (shown as code), and coverage of the lines you changed. /coverage [run | report <path> | <file>]"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      },
+      "contributionId": "coverage.report",
+      "description": "Read the project's test coverage report (lcov, Cobertura XML, Istanbul json-summary or coverage-final.json, Go cover profile, coverage.py json), found in the usual places in the workspace or named with path. Returns the line, branch and function totals and the files with the most uncovered lines (or by lowest percentage or path), each with its uncovered line ranges, and, with diff, how much of the lines changed against the git base the tests run. Read-only; it never runs the tests (the person does that with /coverage run).",
+      "handler": {
+        "id": "coverage.report",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "Workspace-relative path of a report file (default: the newest report found in the usual places)"
+          },
+          "sort": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["uncovered", "percent", "path"],
+            "description": "Order of the files: most uncovered lines first, lowest percentage first, or by path (default: the sort setting)"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Files to list (default: the reportFiles setting)"
+          },
+          "diff": {
+            "type": "boolean",
+            "description": "Also work out diff coverage: the share of changed lines the tests run, with the changed lines that do not (default: the diff setting)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "refused"]
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "report": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "format": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "percent": {
+            "type": "string",
+            "maxLength": 8
+          },
+          "linesTotal": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "linesCovered": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "branchesTotal": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "branchesCovered": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "functionsTotal": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "functionsCovered": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "files": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "ranges": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "diffBase": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "diffPercent": {
+            "type": "string",
+            "maxLength": 8
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "status",
+          "summary",
+          "report",
+          "format",
+          "percent",
+          "linesTotal",
+          "linesCovered",
+          "branchesTotal",
+          "branchesCovered",
+          "functionsTotal",
+          "functionsCovered",
+          "files",
+          "columns",
+          "rows",
+          "ranges",
+          "diffBase",
+          "diffPercent",
+          "text",
+          "truncated",
+          "refused"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "kind": "tool",
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      },
+      "contributionId": "coverage.uncovered",
+      "description": "The lines of one file that the tests do not run, from the coverage report: the uncovered ranges plus the source around them with each missed line marked, so the next test can target exactly them. Read-only.",
+      "handler": {
+        "id": "coverage.uncovered",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "The file: its path in the report or the end of it, such as src/parse.ts"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "Workspace-relative path of a report file (default: the newest report found in the usual places)"
+          },
+          "context": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10,
+            "description": "Lines of source shown around each range (default: the contextLines setting)"
+          }
+        },
+        "required": ["file"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "refused"]
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "report": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "format": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "percent": {
+            "type": "string",
+            "maxLength": 8
+          },
+          "linesTotal": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "linesCovered": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "branchesTotal": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "branchesCovered": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "functionsTotal": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "functionsCovered": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "files": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "ranges": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "diffBase": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "diffPercent": {
+            "type": "string",
+            "maxLength": 8
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "status",
+          "summary",
+          "report",
+          "format",
+          "percent",
+          "linesTotal",
+          "linesCovered",
+          "branchesTotal",
+          "branchesCovered",
+          "functionsTotal",
+          "functionsCovered",
+          "files",
+          "columns",
+          "rows",
+          "ranges",
+          "diffBase",
+          "diffPercent",
+          "text",
+          "truncated",
+          "refused"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "menus": [
+    {
+      "id": "coverage-file",
+      "target": "path",
+      "label": "Show coverage for this file",
+      "command": "coverage"
+    }
+  ],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "requestedCapabilities": ["job.register", "presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

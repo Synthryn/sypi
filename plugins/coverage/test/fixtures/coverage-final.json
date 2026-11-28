@@ -1,0 +1,29 @@
+{
+  "/home/ci/work/app/src/calc.ts": {
+    "path": "/home/ci/work/app/src/calc.ts",
+    "statementMap": {
+      "0": { "start": { "line": 2, "column": 2 }, "end": { "line": 2, "column": 14 } },
+      "1": { "start": { "line": 6, "column": 2 }, "end": { "line": 8, "column": 3 } },
+      "2": { "start": { "line": 7, "column": 4 }, "end": { "line": 7, "column": 28 } },
+      "3": { "start": { "line": 9, "column": 2 }, "end": { "line": 9, "column": 14 } }
+    },
+    "s": { "0": 3, "1": 2, "2": 0, "3": 2 },
+    "branchMap": { "0": { "type": "if", "locations": [{}, {}] } },
+    "b": { "0": [0, 2] },
+    "fnMap": { "0": { "name": "add" }, "1": { "name": "div" } },
+    "f": { "0": 3, "1": 2 }
+  },
+  "/home/ci/work/app/src/util.ts": {
+    "path": "/home/ci/work/app/src/util.ts",
+    "statementMap": {
+      "0": { "start": { "line": 2, "column": 2 }, "end": { "line": 2, "column": 20 } },
+      "1": { "start": { "line": 3, "column": 2 }, "end": { "line": 3, "column": 22 } },
+      "2": { "start": { "line": 4, "column": 2 }, "end": { "line": 4, "column": 12 } }
+    },
+    "s": { "0": 1, "1": 0, "2": 0 },
+    "branchMap": {},
+    "b": {},
+    "fnMap": { "0": { "name": "clamp" } },
+    "f": { "0": 1 }
+  }
+}

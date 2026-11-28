@@ -1,0 +1,34 @@
+<?xml version="1.0" ?>
+<coverage line-rate="0.5714" branch-rate="0.5" version="1.9">
+  <sources>
+    <source>/home/ci/work/app</source>
+  </sources>
+  <packages>
+    <package name="src">
+      <classes>
+        <class name="calc" filename="src/calc.ts" line-rate="0.75">
+          <methods>
+            <method name="div" signature="">
+              <lines>
+                <line number="6" hits="2" branch="true" condition-coverage="50% (1/2)"/>
+              </lines>
+            </method>
+          </methods>
+          <lines>
+            <line number="2" hits="3"/>
+            <line number="6" hits="2" branch="true" condition-coverage="50% (1/2)"/>
+            <line number="7" hits="0"/>
+            <line number="9" hits="2"/>
+          </lines>
+        </class>
+        <class name="util" filename="src/util.ts" line-rate="0.33">
+          <lines>
+            <line number="2" hits="1"/>
+            <line number="3" hits="0"/>
+            <line number="4" hits="0"/>
+          </lines>
+        </class>
+      </classes>
+    </package>
+  </packages>
+</coverage>

@@ -10,6 +10,7 @@ import * as autoFormat from "./auto-format.mjs";
 import * as codeIntel from "./code-intel.mjs";
 import * as costGuardScenario from "./cost-guard.mjs";
 import * as containers from "./containers.mjs";
+import * as coverageScenario from "./coverage.mjs";
 import * as database from "./database.mjs";
 import * as debuggerScenario from "./debugger.mjs";
 import * as depUpdates from "./dep-updates.mjs";
@@ -78,6 +79,11 @@ const SCENARIOS = {
   "logs-search": {
     run: logsSearch.logsSearch,
     scripts: logsSearch.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
+  coverage: {
+    run: coverageScenario.coverage,
+    scripts: coverageScenario.scripts,
     runtimeArgs: ["--allow-files", "."],
   },
   "dep-updates": { run: depUpdates.depUpdates, scripts: depUpdates.scripts },
