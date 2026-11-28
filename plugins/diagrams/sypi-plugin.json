@@ -1,0 +1,107 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Diagrams",
+  "toolTitles": {
+    "diagram.render": "Draw diagram"
+  },
+  "identity": {
+    "origin": "local:sypi-diagrams",
+    "id": "diagrams",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": { "kind": "process", "command": "node", "args": ["dist/main.js"] },
+  "runtimes": [{ "kind": "node", "range": "^22.23.2", "managed": false }],
+  "commands": [],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "diagram.render",
+      "description": "Draw a diagram as a picture that is shown inline in the conversation (a chat reply cannot draw a fenced diagram block, so call this instead of writing one). Give Mermaid source (default; flowcharts, state diagrams and sequence diagrams are drawn by a built-in renderer; other Mermaid kinds need the user's mermaid-cli), Graphviz dot source (needs the user's installed dot) or PlantUML source starting with @startuml (needs the user's installed plantuml); the kind is detected from the source when omitted. Colours come from the user's theme. Nothing is downloaded and the source is not sent anywhere. The result lists the picture file in paths (absolute path of a PNG in the plugin's cache); a syntax error comes back as ok false with the line and reason so the source can be fixed and drawn again. Keep diagrams focused: tens of nodes, short labels.",
+      "handler": {
+        "id": "diagram.render",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40000,
+            "description": "Diagram source"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["mermaid", "dot", "plantuml"],
+            "description": "Source language; detected from the source when omitted"
+          }
+        },
+        "required": ["source"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string", "maxLength": 16 },
+          "ok": { "type": "boolean" },
+          "summary": { "type": "string", "maxLength": 600 },
+          "kind": { "type": "string", "maxLength": 16 },
+          "engine": { "type": "string", "maxLength": 16 },
+          "diagram": { "type": "string", "maxLength": 40 },
+          "width": { "type": "integer", "minimum": 0, "maximum": 100000 },
+          "height": { "type": "integer", "minimum": 0, "maximum": 100000 },
+          "cached": { "type": "boolean" },
+          "paths": {
+            "type": "array",
+            "maxItems": 1,
+            "items": { "type": "string", "maxLength": 1024 }
+          }
+        },
+        "required": [
+          "type",
+          "ok",
+          "summary",
+          "kind",
+          "engine",
+          "diagram",
+          "width",
+          "height",
+          "cached",
+          "paths"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [{ "event": "model.before_request", "activation": "enabled" }],
+  "ui": { "portable": true, "surfaces": [], "layouts": [] },
+  "state": { "schema": 1, "concurrentGenerationWrites": true },
+  "hostValues": ["dataDirectory", "userThemesDirectory"],
+  "requestedCapabilities": [],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [
+      {
+        "trigger": "Every model request while the guidance setting is on (default)",
+        "measurement": "One instruction of about 45 tokens telling the model to draw diagrams with the diagram tool instead of writing fenced diagram blocks"
+      }
+    ],
+    "modelCalls": { "beforeInvocation": "none", "afterInvocation": "none" },
+    "contextBytes": { "status": "estimated", "value": 220 },
+    "tokens": { "status": "estimated", "value": 45 }
+  }
+}

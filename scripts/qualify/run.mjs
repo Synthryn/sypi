@@ -9,6 +9,7 @@ import * as checkpointsScenario from "./checkpoints.mjs";
 import * as autoFormat from "./auto-format.mjs";
 import * as codeIntel from "./code-intel.mjs";
 import * as debuggerScenario from "./debugger.mjs";
+import * as diagramsScenario from "./diagrams.mjs";
 import * as editCard from "./edit-card.mjs";
 import * as evalKernel from "./eval-kernel.mjs";
 import * as failureCards from "./failure-cards.mjs";
@@ -47,6 +48,11 @@ const SCENARIOS = {
   },
   "code-intel": { run: codeIntel.codeIntel, scripts: codeIntel.scripts },
   debugger: { run: debuggerScenario.debuggerScenario, scripts: debuggerScenario.scripts },
+  diagrams: {
+    run: diagramsScenario.diagrams,
+    scripts: diagramsScenario.scripts,
+    modelEnv: { QUALIFY_SYSTEM_MARK: "diagram.render tool" },
+  },
   "failure-cards": {
     run: failureCards.failureCards,
     scripts: failureCards.scripts,
