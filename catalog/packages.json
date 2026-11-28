@@ -541,6 +541,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/b55d4f25363e778a50645af0386414cb88b3f2e3/plugins/cloud",
       "manifestSha256": "sha256:42789d5157e5fa499c6ba828459209092fa3554e8fbcd7f0c26a75c2ccddccf1",
       "artifactSha256": "sha256:10ac683f8123b601642a172773eaab98e76bed276a39022dce66860c674d3884"
+    },
+    {
+      "id": "coverage",
+      "origin": "local:sypi-coverage",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Coverage reports (lcov, cobertura, istanbul, go, coverage.py), uncovered lines, diff coverage, /coverage",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1917fbe936ad00769427107ba274465eb508a6fb/plugins/coverage",
+      "manifestSha256": "sha256:1176b08844081b3a0c6c42644cadeba6355fbe4066b4b418b2a7fff9e813038b",
+      "artifactSha256": "sha256:8376c39a8c8885e867f55ce8590da46f8315ad537081f6f99b6b7037565a389e"
     }
   ]
 }
