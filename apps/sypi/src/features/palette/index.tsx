@@ -25,6 +25,7 @@ import {
 import {
   SCOPE_IDS,
   capturedMessages,
+  clampLabel,
   excerpt,
   parseQuery,
   rank,
@@ -76,6 +77,8 @@ export function paletteSources(
   recent: readonly string[] = [],
 ): CommandPaletteSource[] {
   const palette = config.palette;
+  const clamp = (list: readonly CommandPaletteItem[]): readonly CommandPaletteItem[] =>
+    list.map((item) => ({ ...item, label: clampLabel(item.label, palette.labelLength) }));
   const lists = new Map<string, (text: string) => readonly CommandPaletteItem[]>();
   let remembered: CommandPaletteItem[] | undefined;
   /** The remembered entries that still exist, in order, each keyed `scope:id`. */
@@ -87,7 +90,7 @@ export function paletteSources(
             const found = lists
               .get(scope)?.("")
               .find((item) => item.id === id);
-            return found === undefined ? [] : [{ ...found, id: key }];
+            return found === undefined ? [] : clamp([{ ...found, id: key }]);
           })
           .slice(0, palette.recentsShown)
       : [];
@@ -105,7 +108,7 @@ export function paletteSources(
     items: (query) => {
       const { scope, text } = parseQuery(query, config);
       if (scope !== id && !(scope === undefined && open)) return [];
-      const list = items(text);
+      const list = clamp(items(text));
       if (scope !== undefined || text !== "") return list;
       // Entries listed under Recent are not repeated in their own group.
       const shown = new Set(rememberedItems().map((item) => item.id));

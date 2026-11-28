@@ -75,6 +75,15 @@ export const paletteMessageExcerpt = intSetting({
   ui: ui("Message excerpt length"),
 });
 
+export const paletteLabelLength = intSetting({
+  id: "palette.labelLength",
+  default: 120,
+  min: 20,
+  max: 240,
+  description: "Longest entry name the palette lists; a longer one is cut with an ellipsis.",
+  ui: ui("Entry name length"),
+});
+
 export const paletteRecents = boolSetting({
   id: "palette.recents",
   default: true,
@@ -145,6 +154,7 @@ export const PALETTE_SETTINGS = [
   paletteProfiles,
   paletteMessages,
   paletteMessageExcerpt,
+  paletteLabelLength,
   paletteTitle,
   palettePlaceholder,
   paletteMaxResults,
@@ -171,6 +181,7 @@ export type PaletteConfig = TextValues<typeof PALETTE_TEXT> & {
   readonly profiles: boolean;
   readonly messages: boolean;
   readonly messageExcerpt: number;
+  readonly labelLength: number;
 };
 
 export function paletteConfig(get: <T>(definition: SettingDefinition<T>) => T): PaletteConfig {
@@ -183,6 +194,7 @@ export function paletteConfig(get: <T>(definition: SettingDefinition<T>) => T): 
     profiles: get(paletteProfiles),
     messages: get(paletteMessages),
     messageExcerpt: get(paletteMessageExcerpt),
+    labelLength: get(paletteLabelLength),
     title: get(paletteTitle),
     placeholder: get(palettePlaceholder),
     maxResults: get(paletteMaxResults),

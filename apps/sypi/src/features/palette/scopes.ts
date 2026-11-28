@@ -131,3 +131,11 @@ export function excerpt(text: string, needle: string, size: number): string {
   const start = Math.max(0, at - Math.floor(size / 4));
   return line.slice(start, start + size);
 }
+
+/** `label` cut to `size` characters (ellipsis included) without splitting a surrogate pair. */
+export function clampLabel(label: string, size: number): string {
+  const line = label.replace(/\s+/gu, " ").trim();
+  if (line.length <= size) return line;
+  const head = line.slice(0, size - 1);
+  return `${/[\ud800-\udbff]$/u.test(head) ? head.slice(0, -1) : head}…`;
+}
