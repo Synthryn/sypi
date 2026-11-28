@@ -1,6 +1,6 @@
 import {
+  hostSender,
   decodePluginHostFrame,
-  type PluginHostEnvelope,
   type PluginHostMethod,
   type PluginHostMethodMap,
   type PluginHostRequest,
@@ -24,7 +24,7 @@ const pending = new Map<
   }
 >();
 const cancelled = new Set<string>();
-const send = (frame: PluginHostEnvelope) => process.stdout.write(`${JSON.stringify(frame)}\n`);
+const send = hostSender((line) => process.stdout.write(line));
 function request<M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
@@ -42,7 +42,13 @@ function request<M extends PluginHostMethod>(
       reject,
       timer,
     });
-    send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+    try {
+      send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+    } catch (error) {
+      clearTimeout(timer);
+      pending.delete(id);
+      reject(error);
+    }
   });
 }
 async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>) {

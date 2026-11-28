@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
+  hostSender,
   decodePluginHostFrame,
-  type PluginHostEnvelope,
   type PluginHostMethod,
   type PluginHostMethodMap,
   type PluginHostRequest,
@@ -11,7 +11,7 @@ import type { ContributionDescriptor, ContributionMode } from "sypi/sdk/contribu
 import { serveQuery } from "./sqlite.ts";
 import { runTool, type Context } from "./tools.ts";
 
-const send = (frame: PluginHostEnvelope) => process.stdout.write(`${JSON.stringify(frame)}\n`);
+const send = hostSender((line) => process.stdout.write(line));
 const fail = (error: unknown) => {
   process.stderr.write(`${String(error).slice(0, 1024)}\n`);
   process.exit(2);
@@ -48,7 +48,13 @@ function start(): void {
         reject(new Error("Host deadline"));
       }, 15000);
       pending.set(id, { method, resolve: (value) => resolve(value as never), reject, timer });
-      send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+      try {
+        send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+      } catch (error) {
+        clearTimeout(timer);
+        pending.delete(id);
+        reject(error);
+      }
     });
   const workspace = process.env["SYPI_PLUGIN_WORKSPACE"];
   const context: Context = {

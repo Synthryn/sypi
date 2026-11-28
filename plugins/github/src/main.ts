@@ -1,5 +1,6 @@
 import { createInterface } from "node:readline";
 import {
+  hostSender,
   decodePluginHostFrame,
   type PluginHostEnvelope,
   type PluginHostInstance,
@@ -33,7 +34,7 @@ let instance: PluginHostInstance | undefined;
 let consumer: GithubConsumer;
 let contributionMode: ContributionMode | undefined;
 const cancelled = new Set<string>();
-const send = (frame: PluginHostEnvelope) => process.stdout.write(`${JSON.stringify(frame)}\n`);
+const send = hostSender((line) => process.stdout.write(line));
 function request<M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
@@ -53,7 +54,13 @@ function request<M extends PluginHostMethod>(
     reject,
     timer,
   });
-  send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+  try {
+    send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+  } catch (error) {
+    clearTimeout(timer);
+    pending.delete(id);
+    reject(error);
+  }
   return promise;
 }
 const diagnostic = (error: unknown) => {

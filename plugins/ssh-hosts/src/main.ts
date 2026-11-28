@@ -1,6 +1,6 @@
 import {
+  hostSender,
   decodePluginHostFrame,
-  type PluginHostEnvelope,
   type PluginHostMethodMap,
   type PluginHostMethod,
   type PluginHostRequest,
@@ -21,7 +21,7 @@ const pending = new Map<
 >();
 let serial = 0;
 let instanceId: string | undefined;
-const send = (frame: PluginHostEnvelope) => process.stdout.write(`${JSON.stringify(frame)}\n`);
+const send = hostSender((line) => process.stdout.write(line));
 const request: Request = <M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
@@ -38,7 +38,13 @@ const request: Request = <M extends PluginHostMethod>(
       reject,
       timer,
     });
-    send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+    try {
+      send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+    } catch (error) {
+      clearTimeout(timer);
+      pending.delete(id);
+      reject(error);
+    }
   });
 const diagnostic = (error: unknown) => {
   const message = String(error).slice(0, 1024);

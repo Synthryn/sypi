@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import {
+  hostSender,
   decodePluginHostFrame,
-  type PluginHostEnvelope,
   type PluginHostMethod,
   type PluginHostMethodMap,
   type PluginHostRequest,
@@ -59,7 +59,7 @@ let instance: PluginHostInstance;
 let mode: ContributionMode | undefined;
 let view: { registrationId: string; revision: string };
 const presentationRevisions = new Map<string, string>();
-const send = (frame: PluginHostEnvelope) => process.stdout.write(`${JSON.stringify(frame)}\n`);
+const send = hostSender((line) => process.stdout.write(line));
 function request<M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
@@ -76,7 +76,13 @@ function request<M extends PluginHostMethod>(
     reject,
     timer,
   });
-  send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+  try {
+    send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+  } catch (error) {
+    clearTimeout(timer);
+    pending.delete(id);
+    reject(error);
+  }
   return promise;
 }
 async function effect(occurrenceId: string, spec: PluginHostEffectSpec) {

@@ -1,7 +1,7 @@
 import {
+  hostSender,
   decodePluginHostFrame,
   trackEffects,
-  type PluginHostEnvelope,
   type PluginHostMethod,
   type PluginHostMethodMap,
   type PluginHostRequest,
@@ -24,7 +24,7 @@ let contributionMode: ContributionMode | undefined;
 let consumer: GoalConsumer;
 let work = Promise.resolve();
 const cancelled = new Set<string>();
-const send = (frame: PluginHostEnvelope) => process.stdout.write(`${JSON.stringify(frame)}\n`);
+const send = hostSender((line) => process.stdout.write(line));
 // ES2022 does not include Promise.withResolvers.
 const request: Request = <M extends PluginHostMethod>(
   method: M,
@@ -42,7 +42,13 @@ const request: Request = <M extends PluginHostMethod>(
       reject,
       timer,
     });
-    send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+    try {
+      send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+    } catch (error) {
+      clearTimeout(timer);
+      pending.delete(id);
+      reject(error);
+    }
   });
 const tracker = trackEffects(request);
 const diagnostic = (error: unknown) => {

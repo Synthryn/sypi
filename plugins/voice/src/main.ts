@@ -1,5 +1,6 @@
 import { createInterface } from "node:readline";
 import {
+  hostSender,
   decodePluginHostFrame,
   trackEffects,
   type PluginHostEnvelope,
@@ -80,7 +81,7 @@ let instance: PluginHostInstance;
 let mode: ContributionMode | undefined;
 let voice: Voice;
 const speaker = new Speaker();
-const send = (frame: PluginHostEnvelope) => process.stdout.write(`${JSON.stringify(frame)}\n`);
+const send = hostSender((line) => process.stdout.write(line));
 function request<M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
@@ -97,7 +98,13 @@ function request<M extends PluginHostMethod>(
     reject,
     timer,
   });
-  send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+  try {
+    send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+  } catch (error) {
+    clearTimeout(timer);
+    pending.delete(id);
+    reject(error);
+  }
   return promise;
 }
 const tracker = trackEffects(request);

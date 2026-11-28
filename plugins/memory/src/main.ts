@@ -1,8 +1,8 @@
 import {
+  hostSender,
   decodePluginHostFrame,
   trackEffects,
   encodePluginHostFrame,
-  type PluginHostEnvelope,
   type PluginHostMethodMap,
   type PluginHostMethod,
   type PluginHostRequest,
@@ -34,12 +34,10 @@ const pending = new Map<
 let serial = 0;
 let instanceId: string | undefined;
 let hostLimits: PluginHostLimits | undefined;
-const send = (frame: PluginHostEnvelope) => {
-  const encoded = `${JSON.stringify(frame)}\n`;
-  if (Buffer.byteLength(encoded) > (hostLimits?.frameBytes ?? 65536))
-    throw new Error("Memory publication exceeds host frame envelope");
-  process.stdout.write(encoded);
-};
+const send = hostSender(
+  (line) => process.stdout.write(line),
+  () => hostLimits,
+);
 const request: Request = <M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
@@ -71,7 +69,13 @@ const request: Request = <M extends PluginHostMethod>(
       reject,
       timer,
     });
-    send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+    try {
+      send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+    } catch (error) {
+      clearTimeout(timer);
+      pending.delete(id);
+      reject(error);
+    }
   });
 const tracker = trackEffects(request);
 const diagnostic = (error: unknown) => {

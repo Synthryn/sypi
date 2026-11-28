@@ -1,6 +1,6 @@
 import {
+  hostSender,
   decodePluginHostFrame,
-  type PluginHostEnvelope,
   type PluginHostMethod,
   type PluginHostRequest,
 } from "sypi/sdk/host";
@@ -25,7 +25,7 @@ const pending = new Map<
 >();
 let serial = 0;
 let mode: ContributionMode | undefined;
-const send = (frame: PluginHostEnvelope) => process.stdout.write(`${JSON.stringify(frame)}\n`);
+const send = hostSender((line) => process.stdout.write(line));
 const request: Request = (method, params) =>
   new Promise((resolve, reject) => {
     // ES2022 does not expose Promise.withResolvers.
@@ -35,7 +35,13 @@ const request: Request = (method, params) =>
       reject(new Error("Host deadline; not retried"));
     }, 15000);
     pending.set(id, { method, resolve: (value) => resolve(value as never), reject, timer });
-    send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+    try {
+      send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
+    } catch (error) {
+      clearTimeout(timer);
+      pending.delete(id);
+      reject(error);
+    }
   });
 const cancelled = new Set<string>();
 let work = Promise.resolve();
