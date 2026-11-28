@@ -97,7 +97,7 @@ export function find(deps: Deps, name: string): { file?: string; candidates: str
   const wanted = name.replaceAll("\\", "/").replace(/^\.\//u, "").replace(/^\/+/u, "");
   if (deps.out.has(wanted)) return { file: wanted, candidates: [] };
   const ends = deps.files.filter((file) => file.endsWith(`/${wanted}`));
-  if (ends.length === 1) return { file: ends[0], candidates: [] };
+  if (ends.length === 1 && ends[0] !== undefined) return { file: ends[0], candidates: [] };
   const part = wanted.toLowerCase();
   const like =
     ends.length > 0 ? ends : deps.files.filter((file) => file.toLowerCase().includes(part));

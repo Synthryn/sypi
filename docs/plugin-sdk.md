@@ -776,7 +776,7 @@ Explicit command workloads have separate measured totals:
 | `/goal <text>`                                                   |              0 |          0 |
 | `/plan <text>` (starts plan mode)                                |              0 |          0 |
 | `/plan checklist <text>`                                         |              0 |          0 |
-| `/review review.txt` (one read and final structured answer)      |              2 |          1 |
+| `/plan-review review.txt` (one read and final structured answer) |              2 |          1 |
 | `/delegate review <task>` (one configured child, no child tools) |              1 |          0 |
 | `/memory-list`                                                   |              0 |          0 |
 | `/notifications` (inspect preferences)                           |              0 |          0 |

@@ -408,7 +408,7 @@ it.each(["allow-once", "always-workspace"] as const)(
           })();
       });
       try {
-        expect(await route.command("change.ts", "review")).toMatchObject({
+        expect(await route.command("change.ts", "plan-review")).toMatchObject({
           output: { status: "Model review retained (advisory, not approval)" },
         });
         const finished = await terminal;

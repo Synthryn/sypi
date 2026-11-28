@@ -18,7 +18,7 @@ import { check, checkInput } from "./tools.ts";
 
 export type { Registration, Request } from "./host.ts";
 const OFF = "docs-preview is turned off in its settings.";
-const USAGE = "Use /docs [filter or path], or /docs check";
+const USAGE = "Use /reader [filter or path], or /reader check";
 
 const blockAt = (doc: Doc, line: number) =>
   Math.max(
@@ -101,7 +101,7 @@ export class Consumer {
     );
   }
 
-  /** `/docs` resumes or lists; `/docs <words>` filters or, with one match, opens it; `/docs check` runs the link check. */
+  /** `/reader` resumes or lists; `/reader <words>` filters or, with one match, opens it; `/reader check` runs the link check. */
   async command(occurrenceId: string, scope: PluginHostScope, argument: unknown) {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     if (

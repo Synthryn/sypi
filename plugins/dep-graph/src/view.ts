@@ -16,10 +16,10 @@ import {
 
 /** The host frame is 64 KiB; a panel past this much is cut before it is sent. */
 const FRAME_BUDGET = 52_000;
-const USAGE = "Use /deps [file] [in|out|both] [depth]";
+const USAGE = "Use /imports [file] [in|out|both] [depth]";
 const DIRECTIONS: readonly string[] = ["in", "out", "both"];
 
-/** The `/deps` panel: the graph around a file, what breaks, cycles, the busiest files, orphans. */
+/** The `/imports` panel: the graph around a file, what breaks, cycles, the busiest files, orphans. */
 export class View {
   private readonly revisions = new Map<string, string>();
   private readonly states = new Map<string, State>();
@@ -130,7 +130,7 @@ export class View {
     this.revisions.set(key, revision);
   }
 
-  /** `/deps [file] [in|out|both] [depth]` sets what the panel follows and shows it. */
+  /** `/imports [file] [in|out|both] [depth]` sets what the panel follows and shows it. */
   async command(occurrenceId: string, scope: PluginHostScope, argument: unknown) {
     if (scope.profileId !== this.graph.host.instance.profileId) throw new Error("Profile mismatch");
     if (

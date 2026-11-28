@@ -42,15 +42,15 @@ Edit **Stages for new plans (JSON array)**, then **Save stages**. Defaults are O
 
 ## Advisory change review
 
-1. Create a plan, then invoke `/review change.ts,tests/change.test.ts` (public arguments `{ "text": "change.ts,tests/change.test.ts" }`). Use 1–16 unique workspace-relative names; commas in file names are unsupported.
+1. Create a plan, then invoke `/plan-review change.ts,tests/change.test.ts` (public arguments `{ "text": "change.ts,tests/change.test.ts" }`). Use 1–16 unique workspace-relative names; commas in file names are unsupported.
 2. The command submits a host-enforced read-only model turn using the profile's selected coding binding. Approve ordinary file-read consent when requested. No model-tool selection or second user message is needed.
 3. The package stores structured findings from the final assistant text: every requested file and stage must be supplied in order, with severity (`info`, `warning`, `error`), location and text. Invalid or oversized results are refused, not silently repaired.
 
-The panel's **Request change review** button only prepares a request. It cannot start model work; invoke `/review` to run it. A new request replaces that plan's previous review, without changing checklist completion.
+The panel's **Request change review** button only prepares a request. It cannot start model work; invoke `/plan-review` to run it. A new request replaces that plan's previous review, without changing checklist completion.
 
 The portable panel displays the request and structured results linked to its plan. Results retain the model-supplied file text; findings are advisory, not verified workspace provenance or independent command approval. Reopening a plan never calls a model or resumes a request. Change the coding provider/model in trusted profile settings, not plugin state.
 
-**Public API route:** `/review` uses `model.submit` with mandatory `admission: "read-only"`. The host queues the package-attributed turn, runs ordinary compaction preflight and records usage. Only core reads are offered; mutation, commands, MCP and package tools are denied. The model reads named files and returns JSON findings as final assistant text. This package uses no private runtime imports, filesystem, command or network access. Named-file sets are supported, not automatic diff capture. Provider quality, reading completeness, request count and token use remain model-dependent.
+**Public API route:** `/plan-review` uses `model.submit` with mandatory `admission: "read-only"`. The host queues the package-attributed turn, runs ordinary compaction preflight and records usage. Only core reads are offered; mutation, commands, MCP and package tools are denied. The model reads named files and returns JSON findings as final assistant text. This package uses no private runtime imports, filesystem, command or network access. Named-file sets are supported, not automatic diff capture. Provider quality, reading completeness, request count and token use remain model-dependent.
 
 ## Authority, limits and retention
 

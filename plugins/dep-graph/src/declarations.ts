@@ -2,9 +2,9 @@ import type { ContributionDescriptor } from "sypi/sdk/contributions";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 
 export const VIEW = "deps";
-export const COMMAND = "deps";
+export const COMMAND = "imports";
 export const TOOL = "deps.query";
-export const IDLE = "Use /deps to see which files import which.";
+export const IDLE = "Use /imports to see which files import which.";
 export const ACTION = { id: "deps-action", inputContract: "json-v1", outputContract: "json-v1" };
 
 /** The view is last: the plugin finds its registration by position. */

@@ -23,7 +23,7 @@
     },
     {
       "id": "review-command",
-      "name": "review",
+      "name": "plan-review",
       "description": "Request read-only model review of named files"
     }
   ],

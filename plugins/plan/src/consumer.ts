@@ -70,7 +70,7 @@ export const declarations: readonly ContributionDescriptor[] = [
   {
     kind: "command",
     contributionId: "review-command",
-    name: "review",
+    name: "plan-review",
     description: "Request read-only model review of named files",
     handler: { ...commandHandler, id: "review-command" },
     placement: { surface: "command-palette", position: 1 },
@@ -236,7 +236,7 @@ export class PlanConsumer {
               nodeId: "review-result",
               text: plan?.review
                 ? JSON.stringify(plan.review)
-                : "Use /review file1,file2 to run a read-only model review.",
+                : "Use /plan-review file1,file2 to run a read-only model review.",
             },
             {
               kind: "input",
@@ -334,11 +334,11 @@ export class PlanConsumer {
       activeReviewId: review.id,
       plans: context.state.plans.map((item) => (item.id === plan.id ? { ...item, review } : item)),
     });
-    context.status = "Review requested. Run /review with these files to submit model work.";
+    context.status = "Review requested. Run /plan-review with these files to submit model work.";
   }
   async reviewCommand(occurrenceId: string, scope: PluginHostScope, input: unknown) {
     if (typeof input !== "string" || Buffer.byteLength(input) > 4096)
-      throw new Error("Use /review file1,file2 after /plan");
+      throw new Error("Use /plan-review file1,file2 after /plan");
     await this.command(occurrenceId, scope);
     const context = this.contexts.get(this.key(scope));
     if (!context) throw new Error("Missing plan context");

@@ -4,7 +4,7 @@ import { app, cleanup, project } from "./helpers.ts";
 
 afterEach(cleanup);
 
-describe("/docs reader", () => {
+describe("/reader reader", () => {
   it("lists the docs with the README first, filters, and opens a document with its title", async () => {
     const run = app(project(DOCS));
     await run.command();

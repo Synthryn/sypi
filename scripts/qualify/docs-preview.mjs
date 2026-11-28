@@ -1,6 +1,6 @@
-// docs-preview end to end on the real runtime: /docs README.md draws the document as panel nodes (a
+// docs-preview end to end on the real runtime: /reader README.md draws the document as panel nodes (a
 // heading, numbered links, a table, a code block and the workspace's picture), a relative link opens the
-// other document at its heading and Back returns, /docs check lists the five broken links (missing file,
+// other document at its heading and Back returns, /reader check lists the five broken links (missing file,
 // wrong anchor, wrong case, missing picture, path outside the workspace) with a button that hands the fix
 // to the agent, and the model reads the same check through the read-only docs.check tool.
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -70,7 +70,7 @@ export const scripts = {
   },
 };
 
-/** The newest /docs panel as one JSON string. */
+/** The newest /reader panel as one JSON string. */
 async function panel({ plugins }) {
   const { snapshot } = await plugins.contributionSnapshot("qualify");
   const views = snapshot.deliveries.filter(
@@ -100,10 +100,10 @@ export async function docsPreview({ run, out, model, log }) {
     );
   const stop = autoApprove(client);
 
-  await pluginCommand(client, "docs", "README.md");
+  await pluginCommand(client, "reader", "README.md");
   let text = await panel(client);
   check(
-    "/docs README.md draws a heading, numbered links, a table, a code block and the picture",
+    "/reader README.md draws a heading, numbered links, a table, a code block and the picture",
     text.includes("◆ Demo project") &&
       text.includes("See the guide [1] and the install section [2]") &&
       text.includes('"kind":"table"') &&
@@ -129,10 +129,10 @@ export async function docsPreview({ run, out, model, log }) {
     (await panel(client)).includes('"label":"README.md"'),
   );
 
-  await pluginCommand(client, "docs", "check");
+  await pluginCommand(client, "reader", "check");
   text = await panel(client);
   check(
-    "/docs check counts five broken links and names each problem",
+    "/reader check counts five broken links and names each problem",
     text.includes("5 broken") &&
       text.includes("docs/nope.md not found") &&
       text.includes('no heading or id \\"nowhere\\"') &&

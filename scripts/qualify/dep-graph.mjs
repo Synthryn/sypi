@@ -1,5 +1,5 @@
 // dep-graph end to end on the real runtime with a workspace in all four languages: the model asks what
-// breaks when util.ts changes (reverse imports) and for the overview (a cycle, the most imported file); /deps
+// breaks when util.ts changes (reverse imports) and for the overview (a cycle, the most imported file); /imports
 // draws a PNG around a file in the plugin's data folder with the table and cycle list; choosing a direction
 // and typing a file change it; the columnWidth setting changes the picture's width.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -115,13 +115,13 @@ export async function depGraph({ run, out, model, log }) {
   );
   shot("dep-graph-1-transcript.png");
 
-  await pluginCommand(client, "deps", "core.ts");
+  await pluginCommand(client, "imports", "core.ts");
   const image = await until("the picture", () => find("image"));
   const file = image?.path ?? "";
   const bytes = existsSync(file) ? readFileSync(file) : Buffer.alloc(0);
   const width = bytes.length > 24 ? bytes.readUInt32BE(16) : 0;
   check(
-    "/deps draws a PNG in the plugin's data folder",
+    "/imports draws a PNG in the plugin's data folder",
     file.startsWith(join(run.state, "data", "dep-graph")) &&
       bytes.subarray(1, 4).toString() === "PNG",
   );
@@ -158,7 +158,7 @@ export async function depGraph({ run, out, model, log }) {
   );
 
   await configure({ columnWidth: 310 });
-  await pluginCommand(client, "deps", "core.ts both");
+  await pluginCommand(client, "imports", "core.ts both");
   check(
     "the columnWidth setting widens the picture",
     await until("a wider picture", async () => {

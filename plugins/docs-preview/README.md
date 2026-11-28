@@ -4,11 +4,11 @@ Reads the workspace's Markdown docs like a web page, and checks their links. `@s
 
 ## What it adds
 
-| Surface                       | What it does                                                                                                                                                                                                                                                      |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/docs [filter or path]`      | A panel. Without words it lists the docs (the README first, then `docs/**`) with a filter box; a document is opened by picking it. `/docs guide` opens the one document that matches, `/docs docs/guide.md#install` opens it at a heading, anything else filters. |
-| `/docs check`                 | The link check as a panel: totals, a table of broken links, a list to open each in the reader, and **Ask the agent to fix**.                                                                                                                                      |
-| `docs.check` (read-only tool) | The same check for the model: totals and one row (file, line, link, problem) for each broken link. `path` narrows it to a document or folder, `limit` caps the rows.                                                                                              |
+| Surface                       | What it does                                                                                                                                                                                                                                                          |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/reader [filter or path]`    | A panel. Without words it lists the docs (the README first, then `docs/**`) with a filter box; a document is opened by picking it. `/reader guide` opens the one document that matches, `/reader docs/guide.md#install` opens it at a heading, anything else filters. |
+| `/reader check`               | The link check as a panel: totals, a table of broken links, a list to open each in the reader, and **Ask the agent to fix**.                                                                                                                                          |
+| `docs.check` (read-only tool) | The same check for the model: totals and one row (file, line, link, problem) for each broken link. `path` narrows it to a document or folder, `limit` caps the rows.                                                                                                  |
 
 ## The reader
 

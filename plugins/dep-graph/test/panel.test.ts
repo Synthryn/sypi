@@ -22,7 +22,7 @@ const open = async (test: ReturnType<typeof app>, words = "") => {
 };
 const byId = (nodes: Node[], id: string) => nodes.find((node) => node.nodeId === id);
 const picture = (nodes: Node[]) => {
-  const path = (byId(nodes, "image") as { path?: string } | undefined)?.path ?? "";
+  const path = (byId(nodes, "image") as unknown as { path?: string } | undefined)?.path ?? "";
   return existsSync(path) ? decode(readFileSync(path)) : undefined;
 };
 const act = (test: ReturnType<typeof app>, nodeId: string, value: object) =>
@@ -38,7 +38,7 @@ function has(image: NonNullable<ReturnType<typeof picture>>, hex: string): boole
   return false;
 }
 
-describe("the /deps panel", () => {
+describe("the /imports panel", () => {
   it("draws the busiest file's neighbourhood, what breaks, the busiest table, cycles and orphans", async () => {
     const box = workspace(REPO);
     const test = app(box.dir, box.data);
@@ -49,33 +49,41 @@ describe("the /deps panel", () => {
     const image = picture(nodes);
     expect(image?.width).toBeGreaterThan(400);
     expect(
-      (byId(nodes, "image") as { path: string }).path.startsWith(join(box.data, "graph")),
+      (byId(nodes, "image") as unknown as { path: string }).path.startsWith(
+        join(box.data, "graph"),
+      ),
     ).toBe(true);
     const table = byId(nodes, "busiest") as unknown as { rows: string[][] };
     expect(table.rows[0]).toEqual(["src/core.ts", "2", "2"]);
-    expect((byId(nodes, "impact-lines") as { text: string }).text).toContain("src/main.ts");
-    expect((byId(nodes, "cycles-lines") as { text: string }).text).toContain(
+    expect((byId(nodes, "impact-lines") as unknown as { text: string }).text).toContain(
+      "src/main.ts",
+    );
+    expect((byId(nodes, "cycles-lines") as unknown as { text: string }).text).toContain(
       "src/core.ts -> src/store.ts -> src/core.ts",
     );
-    expect((byId(nodes, "orphan-lines") as { text: string }).text).toBe("src/lone.ts");
+    expect((byId(nodes, "orphan-lines") as unknown as { text: string }).text).toBe("src/lone.ts");
     expect(test.panel()?.requiredInteractions).toEqual(
       expect.arrayContaining(["image", "table", "code", "badges", "input", "choice"]),
     );
   });
 
-  it("focuses the file typed in /deps or the box, and says when it is not in the graph", async () => {
+  it("focuses the file typed in /imports or the box, and says when it is not in the graph", async () => {
     const box = workspace(REPO);
     const test = app(box.dir, box.data);
     let nodes = await open(test, "util.ts in 1");
-    expect((byId(nodes, "focus-note") as { text: string }).text).toContain(
+    expect((byId(nodes, "focus-note") as unknown as { text: string }).text).toContain(
       "src/util.ts: 2 files within 1 level",
     );
     await act(test, "file", { kind: "input", text: "store.ts" });
     nodes = flat(test.panel()?.root.children);
-    expect((byId(nodes, "focus-note") as { text: string }).text).toContain("src/store.ts");
+    expect((byId(nodes, "focus-note") as unknown as { text: string }).text).toContain(
+      "src/store.ts",
+    );
     await act(test, "file", { kind: "input", text: "nothing.ts" });
     nodes = flat(test.panel()?.root.children);
-    expect((byId(nodes, "notice") as { text: string }).text).toContain("not in the import graph");
+    expect((byId(nodes, "notice") as unknown as { text: string }).text).toContain(
+      "not in the import graph",
+    );
     await expect(open(test, "util.ts 99")).rejects.toThrow(/1 to 6/u);
   });
 
@@ -115,7 +123,7 @@ describe("the /deps panel", () => {
     test.set({ image: false });
     const plain = await open(test, "core.ts");
     expect(byId(plain, "image")).toBeUndefined();
-    expect((byId(plain, "lines") as { text: string }).text).toContain("Imported by");
+    expect((byId(plain, "lines") as unknown as { text: string }).text).toContain("Imported by");
   });
 
   it("keeps only the newest pictures in the data folder", async () => {
@@ -153,7 +161,7 @@ describe("the /deps panel", () => {
     expect(pick.options[1]?.label).toContain("src/util.ts");
     await act(test, "pick", { kind: "choice", optionId: pick.options[1]?.id });
     expect(
-      (byId(flat(test.panel()?.root.children), "focus-note") as { text: string }).text,
+      (byId(flat(test.panel()?.root.children), "focus-note") as unknown as { text: string }).text,
     ).toContain("src/util.ts");
   });
 
@@ -162,6 +170,8 @@ describe("the /deps panel", () => {
     const test = app(box.dir, box.data);
     expect(byId(await open(test), "none")).toBeDefined();
     test.set({ enabled: false });
-    expect((byId(await open(test), "notice") as { text: string }).text).toContain("turned off");
+    expect((byId(await open(test), "notice") as unknown as { text: string }).text).toContain(
+      "turned off",
+    );
   });
 });

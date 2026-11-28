@@ -1,7 +1,7 @@
 import type { ContributionDescriptor } from "sypi/sdk/contributions";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 
-export const COMMAND = "docs";
+export const COMMAND = "reader";
 export const VIEW = "docs";
 export const ACTION = { id: "docs-action", inputContract: "json-v1", outputContract: "json-v1" };
 
@@ -22,7 +22,7 @@ export const declarations: readonly ContributionDescriptor[] = [
     viewId: VIEW,
     placement: { surface: "session-panel", position: 0 },
     requiredInteractions: ["group", "text", "button"],
-    fallback: { kind: "text", text: "Use /docs to read the workspace's Markdown docs." },
+    fallback: { kind: "text", text: "Use /reader to read the workspace's Markdown docs." },
     root: {
       kind: "group",
       nodeId: "docs-panel",
@@ -31,7 +31,7 @@ export const declarations: readonly ContributionDescriptor[] = [
         {
           kind: "text",
           nodeId: "status",
-          text: "Use /docs to read the workspace's Markdown docs.",
+          text: "Use /reader to read the workspace's Markdown docs.",
         },
         { kind: "button", nodeId: "refresh", label: "Refresh" },
       ],
