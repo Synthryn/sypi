@@ -391,6 +391,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/212eec19ec6ce8c90b997423eac2bc45fdf90b33/plugins/output-styles",
       "manifestSha256": "sha256:2e05c5012cb209c73e5b0d936cb6ae8e67bac4295c7f1d68950786f70bbeca57",
       "artifactSha256": "sha256:3184a715b3efbdcdd1154ceaf09c578f0b94996ae4ea053bc9521e89f7a9197a"
+    },
+    {
+      "id": "containers",
+      "origin": "local:sypi-containers",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Containers over the installed docker, podman or nerdctl: list, inspect, logs (followed in the Jobs tray), stats, compose; every change asks",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dfe63acf822ed6f226e422ca87009f34c24bdbbd/plugins/containers",
+      "manifestSha256": "sha256:22a8842b683aafdaa8bb5361ae5dd26d31abc2f81b4dd37a13cb301d88ccc318",
+      "artifactSha256": "sha256:7761e1bf5e56ddd56be61cb6ee34a0458d06bd0d148300e4d1d84040b9ffdb37"
     }
   ]
 }
