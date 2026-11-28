@@ -371,6 +371,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/12765618a456a17d177e9f780814c223a41c97c0/plugins/database",
       "manifestSha256": "sha256:d5d39289e19f5387305308bf6b4f725e9239550a838552c0ae324db8986767d9",
       "artifactSha256": "sha256:cf021d2668060a371da413c6251023d625a8c1084c28bc0875eb9dc4ebcd4500"
+    },
+    {
+      "id": "cost-guard",
+      "origin": "local:sypi-cost-guard",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Per-session, daily and monthly spend and token budgets with warnings, a hard stop and a /budget panel",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/2c8e55ea59d0a0faa259d9d746073ac1662da637/plugins/cost-guard",
+      "manifestSha256": "sha256:d26fa8484deefc487c7f17af07da7d02201fae8600268ac7b344f3695c284873",
+      "artifactSha256": "sha256:9bb97a13042f43ffb97dd90a83681d07f36b48677fa1ee264764e6667e77d25f"
     }
   ]
 }
