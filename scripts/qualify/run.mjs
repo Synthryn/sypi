@@ -9,6 +9,7 @@ import * as checkpointsScenario from "./checkpoints.mjs";
 import * as autoFormat from "./auto-format.mjs";
 import * as codeIntel from "./code-intel.mjs";
 import * as costGuardScenario from "./cost-guard.mjs";
+import * as database from "./database.mjs";
 import * as debuggerScenario from "./debugger.mjs";
 import * as diagramsScenario from "./diagrams.mjs";
 import * as editCard from "./edit-card.mjs";
@@ -52,6 +53,7 @@ const SCENARIOS = {
   },
   "code-intel": { run: codeIntel.codeIntel, scripts: codeIntel.scripts },
   "cost-guard": { run: costGuardScenario.costGuard, scripts: costGuardScenario.scripts },
+  database: { run: database.database, scripts: database.scripts },
   debugger: { run: debuggerScenario.debuggerScenario, scripts: debuggerScenario.scripts },
   diagrams: {
     run: diagramsScenario.diagrams,
