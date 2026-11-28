@@ -69,7 +69,7 @@ it(
       for (const other of others)
         for (const path of sources)
           expect(readFileSync(path, "utf8"), path).not.toMatch(
-            new RegExp(`plugins/${other}/|sypi-${other}\\b`, "u"),
+            new RegExp(`plugins/${other}/|sypi-${other}(?![\\w-])`, "u"),
           );
       // The core imports and names no optional package; the host hands packages what they declare.
       const coupled = core

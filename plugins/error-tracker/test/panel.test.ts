@@ -52,7 +52,7 @@ describe("/errors", () => {
     await h.command("project");
     expect(h.panel()).toContain("api-gateway");
     const status = await h.command("project nope");
-    expect(String(status["status"])).toMatch(/No project “nope”/u);
+    expect(String((status as { status?: unknown }).status)).toMatch(/No project “nope”/u);
   });
 
   it("says when nothing is unresolved", async () => {
@@ -73,7 +73,7 @@ describe("/errors", () => {
   it("says it is not connected before any destination exists", async () => {
     const h = createHarness({ settings: null });
     harness = h;
-    expect(String((await h.command())["status"])).toMatch(/not connected/u);
+    expect(String(((await h.command()) as { status?: unknown }).status)).toMatch(/not connected/u);
   });
 });
 
