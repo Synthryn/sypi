@@ -3,6 +3,7 @@ import type { Journal, JournalScope } from "../storage/journal.ts";
 import {
   chatCompletionsUsageCalls,
   hasReportedCounts,
+  neutralUsage,
   parseReportedUsage,
   reportedUsage,
   settleProviderUsage,
@@ -62,4 +63,27 @@ it("reads receipts saved without a finish time and refuses a malformed one", () 
 it("a finish time alone is not a reported count", () => {
   const empty = reportedUsage("responses", 1, {});
   expect(hasReportedCounts({ ...empty, finishedAtMs: 5 })).toBe(false);
+});
+
+it("counts cached prompt tokens inside the input whatever the API's convention", () => {
+  const messages = neutralUsage({
+    request: 1,
+    provider: "messages",
+    inputTokens: 10,
+    outputTokens: 5,
+    cacheCreationInputTokens: 20,
+    cacheReadInputTokens: 70,
+  });
+  expect(messages).toMatchObject({ inputTokens: 100, outputTokens: 5, cachedInputTokens: 70 });
+  const responses = neutralUsage({
+    request: 1,
+    provider: "responses",
+    inputTokens: 100,
+    outputTokens: 5,
+    totalTokens: 105,
+    cachedInputTokens: 70,
+    reasoningOutputTokens: null,
+    costUsd: 0.5,
+  });
+  expect(responses).toMatchObject({ inputTokens: 100, cachedInputTokens: 70, costUsd: 0.5 });
 });

@@ -208,6 +208,34 @@ export interface UsageObservation {
   readonly resultSequence: string;
   readonly call: ClientTurnUsageCall;
 }
+/** One call's counts in provider-neutral names; input includes cached input whatever the API's convention. */
+export function neutralUsage(call: ClientTurnUsageCall) {
+  const record = call as unknown as Record<string, number | null | undefined>;
+  const pick = (...names: string[]) => {
+    for (const name of names) {
+      const value = record[name];
+      if (typeof value === "number") return value;
+    }
+    return null;
+  };
+  const plain = pick("inputTokens", "promptTokens");
+  // Messages-style APIs report cache reads and writes apart from the input they bill at full price.
+  const apart = typeof record["cacheReadInputTokens"] === "number";
+  const cacheRead = pick("cacheReadInputTokens");
+  return {
+    inputTokens:
+      apart && plain !== null
+        ? plain +
+          (cacheRead ?? 0) +
+          (pick("cacheCreationInputTokens", "cacheWriteInputTokens") ?? 0)
+        : plain,
+    outputTokens: pick("outputTokens", "completionTokens", "candidateTokens"),
+    cachedInputTokens:
+      cacheRead ?? pick("cachedInputTokens", "cachedPromptTokens", "cachedContentTokens"),
+    costUsd: typeof call.costUsd === "number" ? call.costUsd : null,
+    finishedAtMs: call.finishedAtMs ?? null,
+  };
+}
 export type RecordUsage = (observation: UsageObservation) => void | Promise<void>;
 export function reportedUsage(
   provider: UsageProvider,

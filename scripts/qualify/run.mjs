@@ -8,6 +8,7 @@ import * as astSearch from "./ast-search.mjs";
 import * as checkpointsScenario from "./checkpoints.mjs";
 import * as autoFormat from "./auto-format.mjs";
 import * as codeIntel from "./code-intel.mjs";
+import * as costGuardScenario from "./cost-guard.mjs";
 import * as debuggerScenario from "./debugger.mjs";
 import * as diagramsScenario from "./diagrams.mjs";
 import * as editCard from "./edit-card.mjs";
@@ -50,6 +51,7 @@ const SCENARIOS = {
     modelEnv: { QUALIFY_SYSTEM_MARK: "Auto-format ran" },
   },
   "code-intel": { run: codeIntel.codeIntel, scripts: codeIntel.scripts },
+  "cost-guard": { run: costGuardScenario.costGuard, scripts: costGuardScenario.scripts },
   debugger: { run: debuggerScenario.debuggerScenario, scripts: debuggerScenario.scripts },
   diagrams: {
     run: diagramsScenario.diagrams,

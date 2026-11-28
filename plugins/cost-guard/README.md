@@ -1,0 +1,42 @@
+# Cost guard (cost-guard)
+
+Counts what every model request costs and refuses the next one once a budget is used up. Nothing leaves the machine: the spend ledger is one small file in the package's private data folder.
+
+- **Limits** per session, per day and per month, in money, in tokens, or both. A day and a month are shared by every session of the profile.
+- **Warnings** at percentages you choose (default 80 and 95): a notification when a threshold is crossed (once per period and limit), and the status line shows the tightest limit with a glyph that changes from `●` to `▲` to `■`.
+- **Hard stop**: once a limit is reached the next model request is refused before it is sent, with a message that says how to continue. Turn `hardStop` off to only warn.
+- **`/budget`** opens a panel: remaining budget per limit as bars, and today's and this month's spend by model (cost, tokens, requests) as bars scaled to the biggest spender.
+- **Raise limit for this session** (a button in the panel, or `/budget raise`): adds `raiseAmount` and `raiseTokens` to every limit for that one session, so the stop lifts for it and no other.
+
+A request that is already running is never cut off: the count is exact after each finished provider call, so a limit can be passed by at most one request.
+
+## Where the cost comes from
+
+The runtime reports each finished call's token counts (input including cached input, output, cached) and, for providers that report it, the cost in US dollars. A reported cost always wins. Otherwise the cost is worked out from your `prices`; a model with neither is counted in tokens only and the panel says how many requests were unpriced. Token limits need no prices.
+
+## Package settings
+
+| Setting                                                          | Meaning                                                                                      | Default        |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------- |
+| `enabled`                                                        | Track usage and enforce limits at all                                                        | true           |
+| `hardStop`                                                       | Refuse the next request at 100% (false: warn only)                                           | true           |
+| `sessionLimit` `dailyLimit` `monthlyLimit`                       | Spend limits in the display currency; 0 = none                                               | 0              |
+| `sessionTokenLimit` `dailyTokenLimit` `monthlyTokenLimit`        | Token limits (input + output); 0 = none                                                      | 0              |
+| `warnThresholds`                                                 | Up to 8 whole percentages (1-99) that warn                                                   | [80, 95]       |
+| `notify`                                                         | Post a notification when a threshold is crossed                                              | true           |
+| `raiseAmount` `raiseTokens`                                      | Added to every limit of a session per raise                                                  | 5, 500000      |
+| `currencySymbol` `currencyRate` `currencyDecimals` `symbolAfter` | Display currency: symbol, units per US dollar, decimals, symbol after the number             | $, 1, 2, false |
+| `prices`                                                         | `[{ model, input, output, cachedInput? }]` in USD per million tokens; `model` may end in `*` | none           |
+| `utc`                                                            | Days and months follow UTC instead of local time                                             | false          |
+| `statusSegment`                                                  | Show the tightest limit in the status line                                                   | true           |
+| `segmentFormat` `segmentFormatNoLimit`                           | Status text: `{glyph} {scope} {used} {limit} {percent}`                                      | see below      |
+| `glyphOk` `glyphWarn` `glyphStop`                                | Glyph per level                                                                              | ● ▲ ■          |
+| `barWidth` `barFull` `barEmpty`                                  | Panel bars                                                                                   | 24, █, ░       |
+| `modelsShown`                                                    | Models listed per period in the panel (1-20)                                                 | 8              |
+| `retainDays`                                                     | Days of per-model history kept (31-400)                                                      | 62             |
+
+`segmentFormat` defaults to `{glyph} {scope} {used}/{limit} ({percent}%)`; `segmentFormatNoLimit` (no limit set) to `{scope} {used}`.
+
+## Limits
+
+Warnings and the stop level are shown by glyph and by the notification's severity; the portable status line has no colour of its own. Usage is counted from the runtime's `model.usage` events, so a provider that reports no usage counts nothing. Child runs spend against the session they run in.

@@ -366,3 +366,31 @@ it("approval and blockage observations require operation identity and exact outc
       expect(isPluginObserverInput(invalid)).toBe(false);
   }
 });
+
+it("a model usage event carries exactly one bounded usage record", () => {
+  const usage = {
+    modelId: "model-a",
+    inputTokens: 100,
+    outputTokens: null,
+    cachedInputTokens: 0,
+    costUsd: 0.25,
+    finishedAtMs: 1_700_000_000_000,
+  };
+  const event = {
+    phase: "model.usage",
+    context: { kind: "operation", scope },
+    eventId: "event",
+    revision: "7",
+    outcome: "completed",
+    relatedId: "effect",
+    subject: { kind: "none" },
+    usage,
+  };
+  expect(isPluginObserverInput(event)).toBe(true);
+  const { usage: _omitted, ...bare } = event;
+  expect(isPluginObserverInput(bare)).toBe(false);
+  expect(isPluginObserverInput({ ...event, phase: "model.completed" })).toBe(false);
+  expect(isPluginObserverInput({ ...event, usage: { ...usage, inputTokens: -1 } })).toBe(false);
+  expect(isPluginObserverInput({ ...event, usage: { ...usage, costUsd: Number.NaN } })).toBe(false);
+  expect(isPluginObserverInput({ ...event, usage: { ...usage, extra: 1 } })).toBe(false);
+});

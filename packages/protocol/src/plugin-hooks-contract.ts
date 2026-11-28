@@ -34,6 +34,7 @@ export type PluginObserverPhase =
   | "message.committed"
   | "model.requested"
   | "model.completed"
+  | "model.usage"
   | "tool.completed"
   | "tool.failed"
   | "config.changed"
@@ -69,6 +70,7 @@ const observerPhases: ReadonlySet<string> = new Set([
   "message.committed",
   "model.requested",
   "model.completed",
+  "model.usage",
   "tool.completed",
   "tool.failed",
   "config.changed",
@@ -219,6 +221,16 @@ export type PluginObserverSubject =
       readonly generation: PluginHostId;
       readonly transition: "activated" | "deactivated";
     };
+/** What one finished provider call reported, in provider-neutral counts; null when not reported. */
+export interface PluginModelUsage {
+  readonly modelId: string;
+  readonly inputTokens: number | null;
+  readonly outputTokens: number | null;
+  readonly cachedInputTokens: number | null;
+  /** Cost the provider itself reported, in US dollars. */
+  readonly costUsd: number | null;
+  readonly finishedAtMs: number | null;
+}
 export interface PluginObserverInput {
   readonly phase: PluginObserverPhase;
   readonly context: PluginObserverContext;
@@ -227,6 +239,8 @@ export interface PluginObserverInput {
   readonly outcome: "pending" | "completed" | "failed" | "cancelled" | "unknown";
   readonly relatedId: PluginHostId | null;
   readonly subject: PluginObserverSubject;
+  /** Present exactly on `model.usage`. */
+  readonly usage?: PluginModelUsage;
 }
 export type PluginTransformInput =
   | {
@@ -526,10 +540,37 @@ function subject(value: unknown): value is PluginObserverSubject {
         (value["transition"] === "activated" || value["transition"] === "deactivated")))
   );
 }
+function count(value: unknown): boolean {
+  return value === null || integer(value, 0, Number.MAX_SAFE_INTEGER);
+}
+function modelUsage(value: unknown): value is PluginModelUsage {
+  return (
+    object(value) &&
+    keys(value, [
+      "modelId",
+      "inputTokens",
+      "outputTokens",
+      "cachedInputTokens",
+      "costUsd",
+      "finishedAtMs",
+    ]) &&
+    text(value["modelId"], true) &&
+    count(value["inputTokens"]) &&
+    count(value["outputTokens"]) &&
+    count(value["cachedInputTokens"]) &&
+    count(value["finishedAtMs"]) &&
+    (value["costUsd"] === null ||
+      (typeof value["costUsd"] === "number" &&
+        Number.isFinite(value["costUsd"]) &&
+        value["costUsd"] >= 0))
+  );
+}
 function observer(value: unknown): value is PluginObserverInput {
+  const base = ["phase", "context", "eventId", "revision", "outcome", "relatedId", "subject"];
   if (
     !object(value) ||
-    !keys(value, ["phase", "context", "eventId", "revision", "outcome", "relatedId", "subject"]) ||
+    !keys(value, value["phase"] === "model.usage" ? [...base, "usage"] : base) ||
+    (value["phase"] === "model.usage" && !modelUsage(value["usage"])) ||
     !isPluginObserverPhase(value["phase"]) ||
     !context(value["context"]) ||
     !isPluginHostId(value["eventId"]) ||

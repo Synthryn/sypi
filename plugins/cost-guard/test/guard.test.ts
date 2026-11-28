@@ -1,0 +1,124 @@
+import { afterEach, expect, it } from "vitest";
+import { notices, rig, scopeOf, statusText } from "./harness.ts";
+
+const boxes: ReturnType<typeof rig>[] = [];
+const make = (...args: Parameters<typeof rig>) => {
+  const box = rig(...args);
+  boxes.push(box);
+  return box;
+};
+afterEach(() => boxes.splice(0).forEach((box) => box.remove()));
+
+const refused = async (box: ReturnType<typeof rig>, session?: string) => {
+  const out = await box.guard.hook("occ", box.request(session));
+  return out.status === "refused" ? out.message : undefined;
+};
+
+it("warns once per threshold and refuses the next request once the limit is reached", async () => {
+  const box = make({ sessionLimit: 10 });
+  await box.usage({ costUsd: 7 });
+  expect(notices(box)).toHaveLength(0);
+  await box.usage({ costUsd: 1.5 });
+  expect(notices(box).map((n) => n.severity)).toEqual(["warning"]);
+  expect(notices(box)[0]?.text).toContain("85% of the session spend limit");
+  await box.usage({ costUsd: 1 });
+  expect(notices(box)).toHaveLength(2);
+  expect(notices(box)[1]?.text).toContain("95%");
+  expect(await refused(box)).toBeUndefined();
+  await box.usage({ costUsd: 0.5 });
+  expect(notices(box).at(-1)?.severity).toBe("error");
+  const message = await refused(box);
+  expect(message).toContain("session spend limit is reached ($10.00 of $10.00)");
+  expect(message?.slice(0, 200)).toContain("nothing was sent");
+  expect(message?.slice(0, 200)).toContain("/budget raise");
+});
+
+it("counts a redelivered usage event once", async () => {
+  const box = make({ sessionLimit: 10 });
+  await box.usage({ costUsd: 6, id: "same" });
+  await box.usage({ costUsd: 6, id: "same" });
+  expect(box.ledger.session("session-1").usd).toBe(6);
+  expect(await refused(box)).toBeUndefined();
+});
+
+it("the warning thresholds are a setting", async () => {
+  const box = make({ sessionLimit: 10, warnThresholds: [50] });
+  await box.usage({ costUsd: 5 });
+  expect(notices(box)[0]?.text).toContain("50% of the session spend limit");
+  const quiet = make({ sessionLimit: 10, warnThresholds: [], notify: false });
+  await quiet.usage({ costUsd: 9.9 });
+  expect(notices(quiet)).toHaveLength(0);
+});
+
+it("a token limit stops the session even with no prices", async () => {
+  const box = make({ sessionTokenLimit: 1000 });
+  await box.usage({ input: 700, output: 300, model: "unknown-model" });
+  expect(await refused(box)).toContain("token limit is reached (1.0k tok of 1.0k tok)");
+  expect(box.ledger.session("session-1").unpriced).toBe(1);
+});
+
+it("the hard stop can be turned off: the warning still fires but nothing is refused", async () => {
+  const box = make({ sessionLimit: 1, hardStop: false });
+  await box.usage({ costUsd: 2 });
+  expect(await refused(box)).toBeUndefined();
+  expect(notices(box).at(-1)?.severity).toBe("warning");
+});
+
+it("a disabled guard counts nothing and refuses nothing", async () => {
+  const box = make({ sessionLimit: 1, enabled: false });
+  await box.usage({ costUsd: 5 });
+  expect(box.ledger.session("session-1").n).toBe(0);
+  expect(await refused(box)).toBeUndefined();
+});
+
+it("the daily limit spans sessions and rolls over at midnight; the monthly one at month end", async () => {
+  const box = make({ dailyLimit: 5, monthlyLimit: 8 });
+  await box.usage({ costUsd: 5, session: "a" });
+  expect(await refused(box, "b")).toContain("today spend limit");
+  box.advance(24 * 3600_000);
+  expect(await refused(box, "b")).toBeUndefined();
+  await box.usage({ costUsd: 3, session: "b" });
+  expect(await refused(box, "b")).toContain("this month spend limit");
+  box.advance(31 * 24 * 3600_000);
+  expect(await refused(box, "b")).toBeUndefined();
+});
+
+it("raising a session lifts its limits only", async () => {
+  const box = make({ sessionLimit: 5, dailyLimit: 6, raiseAmount: 3, raiseTokens: 0 });
+  await box.usage({ costUsd: 5, session: "a" });
+  await box.usage({ costUsd: 0.2, session: "b" });
+  expect(await refused(box, "a")).toContain("session spend limit");
+  const out = await box.guard.command("occ", scopeOf("a"), "raise");
+  expect(out.status).toContain("Raised every limit");
+  expect(await refused(box, "a")).toBeUndefined();
+  await box.usage({ costUsd: 2, session: "a" });
+  expect(await refused(box, "a")).toBeUndefined();
+  expect(await refused(box, "b")).toContain("today spend limit");
+});
+
+it("limits and the status line are in the display currency", async () => {
+  const box = make({ sessionLimit: 2, currencySymbol: "€", currencyRate: 0.5 });
+  await box.usage({ costUsd: 2 });
+  expect(statusText(box)).toBe("● session €1.00/€2.00 (50%)");
+  const after = make({
+    sessionLimit: 2,
+    currencySymbol: "kr",
+    symbolAfter: true,
+    currencyDecimals: 0,
+    currencyRate: 10,
+  });
+  await after.usage({ costUsd: 0.1 });
+  expect(statusText(after)).toBe("● session 1 kr/2 kr (50%)");
+});
+
+it("the status line shows the tightest limit with a glyph per level, or today's spend", async () => {
+  const box = make({ sessionLimit: 10, glyphWarn: "!", segmentFormat: "{glyph} {percent}%" });
+  await box.usage({ costUsd: 9 });
+  expect(statusText(box)).toBe("! 90%");
+  const free = make({});
+  await free.usage({ costUsd: 1.234 });
+  expect(statusText(free)).toBe("today $1.23");
+  const off = make({ statusSegment: false, sessionLimit: 10 });
+  await off.usage({ costUsd: 9 });
+  expect(statusText(off)).toBeUndefined();
+});

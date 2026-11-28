@@ -146,7 +146,7 @@ import {
   readSubmissionUsage,
   type UsageReceiptStore,
 } from "../storage/usage-receipts.ts";
-import type { UsageProvider, UsageObservation } from "../usage/reported.ts";
+import { neutralUsage, type UsageProvider, type UsageObservation } from "../usage/reported.ts";
 import { parseSavedSessionRequestPage, savedSessionRequests } from "../usage/saved-requests.ts";
 import { isConversationSearchQuery } from "../storage/conversation-search.ts";
 import { interleaveRounds } from "./round-entries.ts";
@@ -367,6 +367,7 @@ import type { EffectCapability, EffectBackendContext } from "../plugins/effects.
 import type {
   PluginObserverPhase,
   PluginObserverInput,
+  PluginModelUsage,
 } from "../../../protocol/src/plugin-hooks-contract.ts";
 import type {
   ContributionReference,
@@ -3349,6 +3350,7 @@ export async function startPrivateRuntimeApplication(
     outcome: PluginObserverInput["outcome"],
     relatedId: string | null = null,
     revision = admitted.admission.sequence,
+    usage?: PluginModelUsage,
   ): void {
     if (!pluginLifecycleActive || !options.pluginRoute?.events.hasConsumers) return;
     const { scope } = admitted.admission;
@@ -3374,6 +3376,7 @@ export async function startPrivateRuntimeApplication(
             operationId: scope.submissionId,
           },
         },
+        ...(usage ? { usage } : {}),
       },
     };
     options.pluginRoute.events.commit(value);
@@ -5298,6 +5301,16 @@ export async function startPrivateRuntimeApplication(
       },
       recordUsage: (observation: UsageObservation) => {
         usageReceipts?.record(observation);
+        const owner = pluginOwners.get(JSON.stringify(observation.scope));
+        if (owner)
+          pluginEvent(
+            owner,
+            "model.usage",
+            "completed",
+            observation.effectId,
+            observation.resultSequence,
+            { modelId: selection.selection.model, ...neutralUsage(observation.call) },
+          );
       },
       journal,
       maxModelRequests: requestBudget(

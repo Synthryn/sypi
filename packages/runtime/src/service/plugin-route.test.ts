@@ -691,8 +691,19 @@ it("application publishes captured session lifecycle and scoped run message and 
       "message.committed",
       "model.requested",
       "model.completed",
+      "model.usage",
       "message.committed",
       "run.settled",
+    ]);
+    const usage = operationCaptures.find(({ event }) => event.phase === "model.usage")?.event.usage;
+    expect(usage?.modelId).toEqual(expect.any(String));
+    expect(usage && Object.keys(usage).toSorted()).toEqual([
+      "cachedInputTokens",
+      "costUsd",
+      "finishedAtMs",
+      "inputTokens",
+      "modelId",
+      "outputTokens",
     ]);
     const origin = operationCaptures[0]?.origin;
     expect(origin?.submissionId).toBe("observed-submission");
