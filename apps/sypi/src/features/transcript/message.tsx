@@ -237,6 +237,7 @@ export function userMessage(
     return (
       <Frame role="user" turn={{ metas, id: messageId, live: false }}>
         <p className="break-words text-ink">{text}</p>
+        <Slot id="message.user.actions" props={{ messageId }} />
       </Frame>
     );
   };

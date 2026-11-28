@@ -170,6 +170,16 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "session.fork", title: "Fork session", slash: ["fork"] },
     { id: "session.fork.pick", title: "Fork from a message", slash: ["fork-from"] },
     { id: "session.tree", title: "Session tree", slash: ["tree"] },
+    {
+      id: "prompt.history.search",
+      title: "Search prompt history",
+      keys: ["ctrl+r"],
+      slash: ["recall"],
+    },
+    { id: "message.edit.last", title: "Edit last message", keys: ["alt+e"], slash: ["edit"] },
+    { id: "message.edit", title: "Edit a message", palette: false },
+    { id: "message.edit.cancel", title: "Cancel editing", slash: ["cancel-edit"] },
+    { id: "message.resend", title: "Resend edited message", palette: false },
     { id: "help.open", title: "Help", slash: ["help"] },
   ];
 }

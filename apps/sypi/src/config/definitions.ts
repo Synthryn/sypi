@@ -41,6 +41,7 @@ import { FAILURE_SETTINGS } from "./domains/failures.ts";
 import { CHANGES_SETTINGS } from "./domains/changes.ts";
 import { COPY_SETTINGS } from "./domains/copy.ts";
 import { FORK_SETTINGS } from "./domains/fork.ts";
+import { PROMPT_HISTORY_SETTINGS } from "./domains/prompt-history.ts";
 import { RECEIPTS_SETTINGS } from "./domains/receipts.ts";
 import { ORIGINALS_SETTINGS } from "./domains/originals.ts";
 import { INSTRUCTIONS_SETTINGS } from "./domains/instructions.ts";
@@ -329,6 +330,7 @@ export const SETTINGS = createRegistry([
   ...CHANGES_SETTINGS,
   ...COPY_SETTINGS,
   ...FORK_SETTINGS,
+  ...PROMPT_HISTORY_SETTINGS,
   ...RECEIPTS_SETTINGS,
   ...ORIGINALS_SETTINGS,
   ...INSTRUCTIONS_SETTINGS,

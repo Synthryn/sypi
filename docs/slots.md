@@ -12,11 +12,13 @@ the set of defaults, so there is nothing the client draws that cannot be changed
 | `header`                                                       | Title bar with the brand gem                                                                          |
 | `transcript`                                                   | The conversation feed                                                                                 |
 | `message.user`, `message.assistant`, `message.thinking`        | One message of each kind                                                                              |
+| `message.user.actions`                                         | The row under one of your messages (the Edit button); receives `{ messageId }`                        |
 | `tool.card.<kind>`                                             | A tool call: `read`, `search`, `edit`, `write`, `bash`, `mcp`, `web`, `skill`, `har`, `todo`, `other` |
 | `todos`                                                        | The plan above the composer                                                                           |
 | `intent`                                                       | What the agent is doing now                                                                           |
 | `approval`                                                     | The approvals dock                                                                                    |
 | `composer`, `composer.attachments`, `composer.attachments.har` | The message box and its attachment trays                                                              |
+| `composer.banner`                                              | The line inside the composer card above the input (the editing banner)                                |
 | `stop`                                                         | The stop line and banners over the composer (subscription pause)                                      |
 | `session.dock`                                                 | Dock for `/cd`, `/compact` and `/side`                                                                |
 | `statusline`                                                   | The status row                                                                                        |

@@ -4,12 +4,14 @@ import { buildCatalog } from "../../actions/catalog.ts";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { FeatureContext } from "../feature.ts";
 import { Slot } from "../../slots/slot.tsx";
-import { selectDraft } from "../../state/selectors.ts";
+import { selectDraft, selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { HarIntake } from "../har/intake.ts";
 import type { ImageIntake, PasteOutcome } from "../images/intake.ts";
 import { useReceiveFiles } from "../images/receive.ts";
+import { MESSAGE_EDIT_CANCEL, MESSAGE_RESEND } from "../prompt-history/ids.ts";
+import { userMessages } from "../prompt-history/model.ts";
 import {
   collapsePaste,
   diffEdit,
@@ -30,6 +32,7 @@ import {
   type ProviderKind,
   type ShellLine,
 } from "./providers.ts";
+import { CompletionList } from "./completion-list.tsx";
 import { skillRoots } from "./shell.ts";
 import type { ComposerSources } from "./sources.ts";
 
@@ -59,6 +62,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
 
   const sessionId = useStore(client, (state) => state.activeSessionId) ?? "";
   const draft = useStore(client, (state) => selectDraft(state, sessionId));
+  const editing = useStore(client, (state) => selectSessionUi(state, sessionId).editing);
   const running = useStore(client, (state) =>
     Object.values(state.entities.runs).some(
       (run) => run.sessionId === sessionId && run.status === "running",
@@ -173,20 +177,28 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     // Images alone are a prompt too: the runtime needs some text to send them with.
     const withImages = typed.trim() === "" && (intake?.drafts.get()[sessionId]?.length ?? 0) > 0;
     const text = withImages ? app.images.emptyPrompt : typed;
+    if (text.trim() === "" && editing !== undefined) {
+      setNotice(app.promptHistory.editEmpty);
+      return;
+    }
     if (text.trim() === "") {
       // Enter on an empty composer is how a stopped run is continued; the send action decides.
       await actions.run(COMPOSER_SEND);
       return;
     }
-    const shell = shellCommand(text, config);
-    const slash = config.slashEnabled ? parseSlash(text, config.slashPrefix) : undefined;
+    // An edited message is sent as typed: it is not a command.
+    const shell = editing === undefined ? shellCommand(text, config) : undefined;
+    const slash =
+      config.slashEnabled && editing === undefined
+        ? parseSlash(text, config.slashPrefix)
+        : undefined;
     const command = slash === undefined ? undefined : catalog.bySlash(slash.name);
     try {
       const result =
         shell !== undefined
           ? await runShell(shell)
           : command === undefined
-            ? await actions.run(COMPOSER_SEND, text)
+            ? await actions.run(editing === undefined ? COMPOSER_SEND : MESSAGE_RESEND, text)
             : await actions.run(command.id, slash?.argument === "" ? undefined : slash?.argument);
       if (!result.ok) {
         setNotice(result.reason);
@@ -208,6 +220,12 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
   };
 
   const recall = (step: -1 | 1): boolean => {
+    // A resumed session has no sent prompts of this run: its own messages are the history.
+    if (remembered.history.length === 0 && config.historySize > 0) {
+      remembered.history = userMessages(client.get(), sessionId)
+        .map((message) => message.text)
+        .slice(-config.historySize);
+    }
     const { history } = remembered;
     if (history.length === 0) return false;
     const at = remembered.position;
@@ -274,6 +292,12 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
         return;
       }
     }
+    const cancelKey = app.promptHistory.cancelKey;
+    if (editing !== undefined && cancelKey !== "" && matchesChord(event, cancelKey)) {
+      consume();
+      void actions.run(MESSAGE_EDIT_CANCEL);
+      return;
+    }
     if (event.key === "Enter") {
       if (plain) {
         consume();
@@ -286,7 +310,10 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
       }
       return;
     }
-    if (!plain || config.historySize === 0) return;
+    // Up and Down walk history from any line's edge, or (by setting) only while empty or already walking.
+    const walking =
+      app.promptHistory.walk === "edge" || draft === "" || remembered.position !== undefined;
+    if (!plain || config.historySize === 0 || editing !== undefined || !walking) return;
     const at = Math.min(cursor.current, draft.length);
     const columns = width > 0 ? width : Number.POSITIVE_INFINITY;
     // shortcut: wrapped lines count only by width, so Up/Down on a wrapped first/last row may still recall history
@@ -311,31 +338,11 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
 
   return (
     <div className={`flex flex-col ${pad}`}>
-      {open ? (
-        <div
-          className={`flex flex-col border border-border bg-raised ${theme.radius.card} ${theme.elevation.popover}`}
-        >
-          {matches.slice(first, first + config.completionRows).map((item, offset) => (
-            <div
-              key={item.key}
-              className={`flex flex-row items-center gap-2 px-2 rounded-md text-ink ${
-                first + offset === selected ? "bg-selected" : ""
-              }`}
-            >
-              <span className="font-bold">{item.label}</span>
-              {item.aliases.length > 0 ? (
-                <span className="text-subtle">{item.aliases.join(" ")}</span>
-              ) : null}
-              <span className="flex-1 text-subtle overflow-hidden whitespace-nowrap text-ellipsis">
-                {item.detail}
-              </span>
-            </div>
-          ))}
-        </div>
-      ) : null}
+      {open ? <CompletionList matches={matches} first={first} selected={selected} /> : null}
       <div
         className={`flex flex-col border border-border bg-raised ${theme.radius.card} ${padCard}`}
       >
+        <Slot id="composer.banner" />
         <div className="flex flex-row">
           <span className="text-accent">{theme.icons.prompt} </span>
           <div className="flex-1" style={{ height: `${rows}rem` }} ref={field}>

@@ -15,6 +15,7 @@ import { grantsFeature } from "./features/grants/index.tsx";
 import { instructionsFeature } from "./features/instructions/index.tsx";
 import { libraryFeature } from "./features/library/index.tsx";
 import { forkFeature } from "./features/fork/index.tsx";
+import { promptHistoryFeature } from "./features/prompt-history/index.tsx";
 import { mcpFeature } from "./features/mcp/index.tsx";
 import { memoryFeature } from "./features/memory/index.ts";
 import { leftoversFeature } from "./features/leftovers/index.ts";
@@ -125,6 +126,7 @@ export function lateFeatures(deps: {
       : [leftoversFeature({ source: session.leftovers }).feature]),
     libraryFeature({ control }),
     forkFeature({ control }),
+    promptHistoryFeature({ control }),
     usageFeature({ control }),
     statsFeature({ control, storage: fileStorage(join(home, "stats-ledger.json")) }),
     originalsFeature({ control }),

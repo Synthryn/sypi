@@ -1,0 +1,193 @@
+import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { Dialog, Modal, ModalOverlay, TextArea } from "sytui";
+import { buildCatalog } from "../../actions/catalog.ts";
+import type { SavedMessageHit } from "../../runtime/control.ts";
+import { useStore, type Store } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { matchesChord } from "../composer/model.ts";
+import { fill } from "../session-commands/model.ts";
+import { PROMPT_SEARCH } from "./ids.ts";
+import { keyName, loadedPrompts, rankPrompts, type Prompt } from "./model.ts";
+import type { Recall, SearchState } from "./recall.ts";
+
+/** How long typing pauses before the saved sessions are searched. */
+const SAVED_DELAY_MS = 150;
+
+const oneLine = (text: string): string => text.replace(/\s+/gu, " ").trim();
+
+const fromHit = (hit: SavedMessageHit): Prompt => ({
+  key: `${hit.submissionId}:${hit.sequence}`,
+  text: hit.excerpt,
+  sessionId: hit.sessionId,
+  saved: true,
+  submissionId: hit.submissionId,
+  sequence: hit.sequence,
+});
+
+/**
+ * Prompts of other sessions found in the saved messages for `query`; nothing while the search is
+ * not over every session, the query is empty or the runtime keeps no saved messages.
+ */
+function useSavedPrompts(recall: Recall, active: boolean, query: string): Prompt[] | "loading" {
+  const [found, setFound] = useState<{ query: string; prompts: Prompt[] } | undefined>(undefined);
+  const wanted = active && query.trim() !== "" ? query.trim() : undefined;
+  useEffect(() => {
+    const recorded = recall.recorded();
+    if (wanted === undefined || recorded === undefined) {
+      setFound(undefined);
+      return;
+    }
+    let live = true;
+    const search = async (): Promise<void> => {
+      let prompts: Prompt[] = [];
+      try {
+        const page = await recorded.search(wanted);
+        prompts = page.items.filter((hit) => hit.kind === "user").map(fromHit);
+      } catch {
+        // A failed search lists nothing from the saved sessions.
+      }
+      if (live) setFound({ query: wanted, prompts });
+    };
+    const timer = setTimeout(() => void search(), SAVED_DELAY_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [recall, wanted]);
+  if (wanted === undefined || recall.recorded() === undefined) return [];
+  return found?.query === wanted ? found.prompts : "loading";
+}
+
+/** The prompt search: a field, scope tabs, the matching prompts and a preview of the highlighted one. */
+export function SearchView({
+  state,
+  recall,
+}: {
+  readonly state: Store<SearchState | undefined>;
+  readonly recall: Recall;
+}): ReactElement | null {
+  const open = useStore(state, (value) => value);
+  const { config, theme, actions } = useEnvironment();
+  const ui = config.promptHistory;
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState(0);
+  const everySession = open?.scope === "all";
+  const sessionId = open?.sessionId ?? "";
+  const saved = useSavedPrompts(recall, everySession && ui.searchSaved, query);
+  const known = useStore(recall.client, (s) => s.entities);
+  const results = useMemo(() => {
+    const loaded = rankPrompts(
+      loadedPrompts(recall.client.get(), sessionId, everySession),
+      query,
+      ui.maxResults,
+    );
+    const listed = new Set(loaded.map((prompt) => oneLine(prompt.text)));
+    const more = saved === "loading" ? [] : saved.filter((p) => !listed.has(oneLine(p.text)));
+    return [...loaded, ...more].slice(0, ui.maxResults);
+    // `known` changes when the client's messages do.
+  }, [recall, sessionId, everySession, query, saved, ui.maxResults, known]);
+  if (open === undefined) return null;
+  const at = Math.min(picked, Math.max(0, results.length - 1));
+  const current = results[at];
+  const cycleKeys =
+    buildCatalog(actions.list(), config.actions).actions.find((a) => a.id === PROMPT_SEARCH)
+      ?.keys ?? [];
+  const choose = (prompt: Prompt | undefined): void => {
+    if (prompt !== undefined) void recall.insert(prompt);
+  };
+  const preview = (current?.text ?? "").split("\n").slice(0, ui.previewRows);
+  const tab = (scope: SearchState["scope"], label: string): ReactElement => (
+    <button
+      className={`px-2 ${theme.radius.control} ${open.scope === scope ? "bg-accent text-on-accent" : "bg-raised text-subtle"}`}
+      onClick={() => recall.setScope(scope)}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <ModalOverlay isOpen onOpenChange={(next) => !next && recall.close()}>
+      <Modal
+        className={`flex flex-col w-[${ui.width}ch] max-w-full border border-border bg-surface ${theme.radius.card}`}
+      >
+        <Dialog
+          aria-label={ui.searchTitle}
+          className={`flex flex-col gap-1 px-2 py-1 ${theme.typography.body} text-ink`}
+        >
+          <div className="flex flex-row items-center gap-2">
+            <span className={`${theme.typography.title} ${theme.typography.strong}`}>
+              {ui.searchTitle}
+            </span>
+            <div className="flex-1" />
+            {tab("session", ui.scopeSession)}
+            {tab("all", ui.scopeAll)}
+          </div>
+          <div
+            className={`px-2 bg-raised focus-within:ring-2 focus-within:ring-accent ${theme.radius.control}`}
+            style={{ height: "1rem" }}
+          >
+            <TextArea
+              autoFocus
+              className="h-full w-full text-ink"
+              placeholder={ui.searchPlaceholder}
+              value={query}
+              onChange={(value) => {
+                setQuery(value.replaceAll("\n", ""));
+                setPicked(0);
+              }}
+              onKeyDown={(event) => {
+                const consume = (): void => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                };
+                if (cycleKeys.some((chord) => matchesChord(event, chord))) {
+                  consume();
+                  recall.setScope(open.scope === "session" ? "all" : "session");
+                } else if (event.modifiers.length === 0 && event.key === "Enter") {
+                  consume();
+                  choose(current);
+                } else if (event.modifiers.length === 0 && event.key === "ArrowDown") {
+                  consume();
+                  setPicked(results.length === 0 ? 0 : (at + 1) % results.length);
+                } else if (event.modifiers.length === 0 && event.key === "ArrowUp") {
+                  consume();
+                  setPicked(results.length === 0 ? 0 : (at - 1 + results.length) % results.length);
+                }
+              }}
+            />
+          </div>
+          <div className="flex flex-col">
+            {results.length === 0 && (
+              <span className="px-2 text-subtle">
+                {saved === "loading" ? ui.loading : ui.empty}
+              </span>
+            )}
+            {results.map((prompt, index) => (
+              <button
+                key={prompt.key}
+                className={`flex flex-row items-center gap-2 px-2 text-ink ${theme.radius.control} ${index === at ? "bg-selected" : ""}`}
+                onClick={() => choose(prompt)}
+              >
+                <span className="flex-1 overflow-hidden whitespace-nowrap text-ellipsis">
+                  {oneLine(prompt.text)}
+                </span>
+                {prompt.saved && <span className="text-subtle">{ui.savedMark}</span>}
+              </button>
+            ))}
+            {saved === "loading" && results.length > 0 && (
+              <span className="px-2 text-subtle">{ui.loading}</span>
+            )}
+          </div>
+          {ui.previewRows > 0 && current !== undefined && (
+            <div className={`flex flex-col px-2 bg-raised ${theme.radius.control}`}>
+              <span className={`${theme.typography.chrome} text-subtle`}>{ui.previewHeading}</span>
+              <span className="break-words text-ink">{preview.join("\n")}</span>
+            </div>
+          )}
+          <span className={`${theme.typography.chrome} text-subtle`}>
+            {fill(ui.hints, { key: keyName(cycleKeys[0] ?? "") })}
+          </span>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}

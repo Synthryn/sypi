@@ -18,6 +18,17 @@ export interface SessionUi {
   readonly expanded: Readonly<Record<string, true>>;
   /** Open drawers by name. */
   readonly drawers: Readonly<Record<string, true>>;
+  /** The past message of the session being edited in the composer; `undefined` when none is. */
+  readonly editing: EditTarget | undefined;
+}
+
+/** A past user message put back in the composer: resending forks the session from just before it. */
+export interface EditTarget {
+  readonly messageId: string;
+  /** Its number among the session's user messages, from 1. */
+  readonly number: number;
+  /** What was in the composer before the edit began; put back on cancel. */
+  readonly stash: string;
 }
 
 export const EMPTY_SESSION_UI: SessionUi = {
@@ -25,6 +36,7 @@ export const EMPTY_SESSION_UI: SessionUi = {
   scrollAnchor: undefined,
   expanded: {},
   drawers: {},
+  editing: undefined,
 };
 
 export interface ClientState {
@@ -58,6 +70,7 @@ export interface ClientStore extends Store<ClientState> {
   setScrollAnchor(sessionId: string, anchor: ScrollAnchor | undefined): void;
   toggleExpanded(sessionId: string, id: string): void;
   setDrawer(sessionId: string, name: string, open: boolean): void;
+  setEditing(sessionId: string, editing: EditTarget | undefined): void;
 }
 
 function without<T>(record: Readonly<Record<string, T>>, key: string): Record<string, T> {
@@ -158,6 +171,8 @@ export function createClientStore(options: ClientStoreOptions = {}): ClientStore
         ...ui,
         expanded: toggle(ui.expanded, id, !(id in ui.expanded)),
       })),
+    setEditing: (sessionId, editing) =>
+      patchUi(sessionId, (ui) => (ui.editing === editing ? ui : { ...ui, editing })),
     setDrawer: (sessionId, name, open) =>
       patchUi(sessionId, (ui) => {
         const drawers = toggle(ui.drawers, name, open);
