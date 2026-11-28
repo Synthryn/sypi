@@ -311,6 +311,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1ded891fa90d8736edab90d52bb50297040fdbcf/plugins/test-runner",
       "manifestSha256": "sha256:e61013fc984c176d52cdfd7e5602978794ee8784c93556cb61c2aaeb210cdb70",
       "artifactSha256": "sha256:feb05eec39d6c9f339414ef519d3dd2802714e7c597a4f176fe1334c35d9dd65"
+    },
+    {
+      "id": "diagrams",
+      "origin": "local:sypi-diagrams",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Draw Mermaid, dot and PlantUML diagrams as themed inline pictures",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/5a01efdd2686148d5e0126692dedf7bb0cb24fb2/plugins/diagrams",
+      "manifestSha256": "sha256:09bfc4c03bfcb012d0e90d9efc0cd5abc91e9ef0daa99e6de207dc09444cdd76",
+      "artifactSha256": "sha256:d3da7067d71d8a5cd1994a277b99c7ab1e16faae7b7d5eedb2d2a5c5a715c150"
     }
   ]
 }
