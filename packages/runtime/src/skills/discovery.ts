@@ -1,7 +1,7 @@
 import { constants, type BigIntStats } from "node:fs";
 import { lstat, open, realpath, type FileHandle } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { parseDocument } from "yaml";
+import { yaml as loadYaml } from "./yaml-lazy.ts";
 
 // Discovery limits are SyPi implementation policy; they are not Skills-format requirements.
 export const MAX_SKILL_ROOTS = 32;
@@ -314,7 +314,7 @@ function boundedText(value: unknown, maxCodePoints: number): value is string {
 
 function parseSkillMetadata(yaml: string, id: string): SkillMetadata | undefined {
   try {
-    const document = parseDocument(yaml, {
+    const document = loadYaml().parseDocument(yaml, {
       version: "1.2",
       schema: "core",
       uniqueKeys: true,

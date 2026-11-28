@@ -4,10 +4,15 @@ import { bursts, CLIENT, percentile, ROOT, sample, scratch, sleep, stopRuntimes 
 
 const COMPOSER = "Message SyPi";
 const NODE = process.execPath;
+// What the launcher (the `bin` shebang and `pnpm run start`) passes to node.
+const NODE_FLAGS = ["--no-memory-reducer"];
 
 function launch(dirs, extra = [], env = {}) {
   const args = ["--state-directory", dirs.state, "--workspace", dirs.workspace, ...extra];
-  return startPty([NODE, CLIENT, ...args], { cwd: ROOT, env: { SYPI_HOME: dirs.home, ...env } });
+  return startPty([NODE, ...NODE_FLAGS, CLIENT, ...args], {
+    cwd: ROOT,
+    env: { SYPI_HOME: dirs.home, ...env },
+  });
 }
 
 /** Types one key per call and returns when its (unique, wide) character is drawn. */
@@ -75,10 +80,6 @@ export async function idle() {
     await pty.waitFor((text) => text.includes(COMPOSER), { timeoutMs: 30000 });
     await sleep(2500);
     const times = await echoes(pty, 60, 40);
-    // V8's memory reducer runs two full collections in a process about 10 s after typing stops
-    // (~0.1 s of CPU, once; a loaded machine delays it past 12 s). That is a one-off, not idle
-    // load, so the window opens after it. The runtime is started without the reducer.
-    await sleep(18000);
     const window = 10000;
     const before = sample(pty.pid, dirs.state);
     await sleep(window);

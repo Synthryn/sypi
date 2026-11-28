@@ -2,9 +2,9 @@ import { constants } from "node:fs";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
 import { parse as parseToml } from "smol-toml";
-import { isAlias, isCollection, isPair, parseAllDocuments, visit as visitYaml } from "yaml";
 import { parseMcpServerSetting, type McpServerSetting } from "../mcp/settings.ts";
 import { parseSkillInstructions } from "../skills/discovery.ts";
+import { yaml as loadYaml } from "../skills/yaml-lazy.ts";
 import { parsePortableCoreProfile, type PortableCoreProfile } from "./import-export.ts";
 import { redactStructured } from "../redaction/structured.ts";
 
@@ -304,6 +304,7 @@ export function parseSettings(source: string, extension: string): Record<string,
   if (extension === ".yml" || extension === ".yaml") {
     try {
       // Silent parsing suppresses the multiple-documents error, so require exactly one document.
+      const { isAlias, isCollection, isPair, parseAllDocuments, visit } = loadYaml();
       const documents = parseAllDocuments(source, {
         version: "1.2",
         schema: "core",
@@ -315,7 +316,7 @@ export function parseSettings(source: string, extension: string): Record<string,
         Array.isArray(documents) && documents.length === 1 ? documents[0] : undefined;
       if (!document || document.errors.length || document.warnings.length)
         throw new Error("syntax");
-      visitYaml(document, (_key, node, path) => {
+      visit(document, (_key, node, path) => {
         if (path.length > 64 || isAlias(node)) throw new Error("nesting or alias");
         if (isPair(node) && isCollection(node.key)) throw new Error("collection key");
       });

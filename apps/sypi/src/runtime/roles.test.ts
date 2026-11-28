@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { providerOf, setPluginProviders } from "./roles.ts";
+import { pluginProviders, providerOf, setPluginProviders } from "./roles.ts";
 
 afterEach(() => setPluginProviders([]));
 
@@ -10,6 +10,17 @@ const fills = (id: string, role: "goal-control" | "memory-store", enabled?: bool
 });
 
 describe("provider roles", () => {
+  it("does not notify when the listing changes nothing (listing and notifying would loop at idle)", () => {
+    setPluginProviders([fills("tracker", "goal-control")]);
+    let notified = 0;
+    const stop = pluginProviders.subscribe(() => notified++);
+    setPluginProviders([fills("tracker", "goal-control")]);
+    expect(notified).toBe(0);
+    setPluginProviders([fills("tracker", "memory-store")]);
+    expect(notified).toBe(1);
+    stop();
+  });
+
   it("resolves the installed package filling a role, and nothing for a role nobody fills", () => {
     setPluginProviders([fills("tracker", "goal-control")]);
     expect(providerOf("goal-control")).toMatchObject({

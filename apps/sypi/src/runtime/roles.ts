@@ -23,11 +23,12 @@ export function setPluginProviders(
     readonly provides?: readonly PluginManifestProvision[];
   }[],
 ): void {
-  pluginProviders.set(
-    installed.flatMap(({ id, enabled, provides }) =>
-      enabled === false ? [] : (provides ?? []).map((item) => ({ package: id, ...item })),
-    ),
+  const next = installed.flatMap(({ id, enabled, provides }) =>
+    enabled === false ? [] : (provides ?? []).map((item) => ({ package: id, ...item })),
   );
+  // Readers re-list the extensions when the providers change: an unchanged list must not notify,
+  // or listing and notifying chase each other and the client never goes idle.
+  if (JSON.stringify(next) !== JSON.stringify(pluginProviders.get())) pluginProviders.set(next);
 }
 
 /** The package that fills `role`: the first by package id when several do. */

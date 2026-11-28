@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env -S node --no-memory-reducer
 // The published entry. It sets up the process before the client's module graph loads (a static
 // import would load the graph first): React and its reconciler load their production builds (a
 // development build checks every render and is several times slower) unless the environment
@@ -12,6 +12,7 @@ import { setFlagsFromString } from "node:v8";
 import { sypiHome } from "./config/home.ts";
 
 setFlagsFromString("--no-lazy-feedback-allocation");
+setFlagsFromString("--no-memory-reducer"); // no heap-shrinking collections while idle
 process.env["NODE_ENV"] ??= "production";
 try {
   const cache = join(sypiHome(), "cache", "compile");
