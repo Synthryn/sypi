@@ -13,6 +13,7 @@ import * as costGuardScenario from "./cost-guard.mjs";
 import * as containers from "./containers.mjs";
 import * as coverageScenario from "./coverage.mjs";
 import * as database from "./database.mjs";
+import * as dbMigrations from "./db-migrations.mjs";
 import * as debuggerScenario from "./debugger.mjs";
 import * as depUpdates from "./dep-updates.mjs";
 import * as diagramsScenario from "./diagrams.mjs";
@@ -119,6 +120,7 @@ const SCENARIOS = {
     runtimeArgs: ["--allow-files", "."],
   },
   "dep-updates": { run: depUpdates.depUpdates, scripts: depUpdates.scripts },
+  "db-migrations": { run: dbMigrations.dbMigrations, scripts: dbMigrations.scripts },
   debugger: { run: debuggerScenario.debuggerScenario, scripts: debuggerScenario.scripts },
   diagrams: {
     run: diagramsScenario.diagrams,
