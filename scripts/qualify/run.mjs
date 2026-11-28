@@ -23,6 +23,7 @@ import * as httpClient from "./http-client.mjs";
 import * as init from "./init.mjs";
 import * as leftovers from "./leftovers.mjs";
 import * as notebook from "./notebook.mjs";
+import * as outputStyles from "./output-styles.mjs";
 import * as plan from "./plan.mjs";
 import * as plane from "./plane.mjs";
 import * as pluginPanels from "./plugin-panels.mjs";
@@ -95,6 +96,11 @@ const SCENARIOS = {
   notebook: { run: notebook.notebook, scripts: notebook.scripts },
   leftovers: { run: leftovers.leftovers, scripts: leftovers.scripts },
   "plugin-panels": { run: pluginPanels.pluginPanels, scripts: pluginPanels.scripts },
+  "output-styles": {
+    run: outputStyles.outputStyles,
+    scripts: outputStyles.scripts,
+    modelEnv: { QUALIFY_SYSTEM_MARK: "Response style" },
+  },
   plan: { run: plan.plan, scripts: plan.scripts },
   plane: { run: plane.plane, scripts: plane.scripts },
   stats: { run: stats.stats, scripts: stats.scripts },
