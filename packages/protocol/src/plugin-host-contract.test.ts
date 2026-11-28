@@ -169,6 +169,10 @@ it("host framing preserves split UTF8 and refuses noise, malformed numbers and d
       '{"jsonrpc":"2.0","id":"h:1","error":{"code":9007199254740993,"message":"no"}}\n',
       "invalid control frame",
     ],
+    [
+      '{"jsonrpc":"2.0","id":"h:1","result":{"output":{"rows":[{"cost":1.2}]}}}\n',
+      "$.result.output.rows[0].cost=1.2 is not a safe integer",
+    ],
     ["[]\n", "invalid plugin host frame"],
     ['{"jsonrpc":"2.0","id":null,"result":null}\n', "invalid plugin host frame"],
   ] as const)

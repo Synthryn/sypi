@@ -1498,6 +1498,26 @@ function validate(value: unknown, context: PluginHostDecodeContext): PluginHostE
   }
   return value as unknown as PluginHostEnvelope;
 }
+/** Host JSON carries safe integers only; names the first other number so a plugin author sees why the frame was refused. */
+function fractionPath(value: unknown, path: string): string | undefined {
+  if (typeof value === "number")
+    return Number.isSafeInteger(value) ? undefined : `${path}=${value}`;
+  if (typeof value !== "object" || value === null) return undefined;
+  for (const [key, item] of Object.entries(value)) {
+    const found = fractionPath(item, Array.isArray(value) ? `${path}[${key}]` : `${path}.${key}`);
+    if (found) return found;
+  }
+  return undefined;
+}
+function explainFraction(cause: unknown, parsed: unknown): unknown {
+  if (!(cause instanceof TypeError) || cause.message !== "invalid plugin host frame") return cause;
+  const found = fractionPath(parsed, "$");
+  return found
+    ? new TypeError(
+        `invalid plugin host frame: ${found} is not a safe integer (host JSON has no fractions; send text or integer units)`,
+      )
+    : cause;
+}
 export function decodePluginHostFrame(
   frame: Uint8Array,
   context: PluginHostDecodeContext,
@@ -1517,7 +1537,13 @@ export function decodePluginHostFrame(
       if (++depth > limits.nesting) return invalid();
     } else if (byte === 125 || byte === 93) depth--;
   }
-  const value = validate(parseControlFrame(frame).value, context);
+  const parsed = parseControlFrame(frame).value;
+  let value: PluginHostEnvelope;
+  try {
+    value = validate(parsed, context);
+  } catch (cause) {
+    throw explainFraction(cause, parsed);
+  }
   const method = "method" in value ? value.method : context.responseMethod;
   if (
     method &&

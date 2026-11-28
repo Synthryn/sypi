@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { isPluginHostJson } from "../../../packages/protocol/src/plugin-host-contract.ts";
 import { app, cleanup, engineOf, folder, refusal, shop, sqliteConnection } from "./helpers.ts";
 
 afterEach(cleanup);
@@ -89,6 +90,15 @@ describe("db.schema", () => {
 });
 
 describe("db.query", () => {
+  it("carries decimal cells as text, because host JSON has no fractions", async () => {
+    const { call } = start();
+    const card = await call("db.query", {
+      sql: "SELECT total / 4.0 AS quarter, 0.1 + 0.2 AS sum, 1e300 AS big FROM orders WHERE id = 3",
+    });
+    expect(card.rows).toEqual([["7.5", "0.30000000000000004", "1e+300"]]);
+    expect(isPluginHostJson(card)).toBe(true);
+  });
+
   it("returns rows as a table with the connection named", async () => {
     const { call } = start();
     const card = await call("db.query", { sql: "SELECT id, name FROM customers ORDER BY id" });
