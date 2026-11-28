@@ -38,6 +38,7 @@ import * as experiments from "./experiments.mjs";
 import * as leftovers from "./leftovers.mjs";
 import * as licenses from "./licenses.mjs";
 import * as linear from "./linear.mjs";
+import * as logTail from "./log-tail.mjs";
 import * as logsSearch from "./logs-search.mjs";
 import * as notebook from "./notebook.mjs";
 import * as openapiScenario from "./openapi.mjs";
@@ -97,6 +98,11 @@ const SCENARIOS = {
   openapi: {
     run: openapiScenario.openapi,
     scripts: openapiScenario.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
+  "log-tail": {
+    run: logTail.logTail,
+    scripts: logTail.scripts,
     runtimeArgs: ["--allow-files", "."],
   },
   "logs-search": {
