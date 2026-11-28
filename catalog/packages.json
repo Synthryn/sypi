@@ -241,6 +241,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/49c9bb5e1f1e0612e93d4825285dc6cabd4b0fac/plugins/shell-hooks",
       "manifestSha256": "sha256:0305630999e7fb5fc99691cbc714799f4b536e6ae003645c574b95bf8f7f3ce8",
       "artifactSha256": "sha256:7f87f0f00c23b677dc20694b4804a579183784a383e8d3ed42ccdcfe1f478c98"
+    },
+    {
+      "id": "auto-format",
+      "origin": "local:sypi-auto-format",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Run the project's formatter on files the agent edits and report the formatted diff to the model",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/535569d81351d0162bb56d750a7e3db9558534c3/plugins/auto-format",
+      "manifestSha256": "sha256:fa9b2b0f58491d6cde31c97a040f63eda2d3c7bb301544c3800f9b0dfa9ba827",
+      "artifactSha256": "sha256:a559b3ef5e97f7fde8c99612fd3aa70dcfb04e93d1262833a11203349ce2a9b2"
     }
   ]
 }
