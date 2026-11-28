@@ -261,6 +261,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9ce73f661eaf915873d15a42a3ae2ac1bb9aef9d/plugins/init",
       "manifestSha256": "sha256:d97f287f3f6fd054cb0c18f2348e8ab9a17afcd619e38b98bebfeabe4d3a65bb",
       "artifactSha256": "sha256:abde05fcd404b7a141872e66026dc49d39db0d4fe96675c378abb195f1690dfd"
+    },
+    {
+      "id": "notebook",
+      "origin": "local:sypi-notebook",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Read and edit Jupyter notebooks as In/Out cell cards with diff-previewed edits",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d6e2c0420ab8720204bfbe4373bea1daddf98e3a/plugins/notebook",
+      "manifestSha256": "sha256:eb1a9b79814d66428856388684b1596be77d4eeaf7d180e2630e41b6f1361c61",
+      "artifactSha256": "sha256:e3a66a8f72b5e857fc240f721be938e62609f2bf578b79cfa4c8b1c300b4f581"
     }
   ]
 }
