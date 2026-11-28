@@ -17,7 +17,8 @@ import { createStore } from "../../state/store.ts";
 import { tailwindThemeCss } from "../../theme/css.ts";
 import { buildCatalog } from "../../theme/registry.ts";
 import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
-import { FEATURES, installFeatures } from "../index.ts";
+import { FEATURES } from "../all.ts";
+import { installFeatures } from "../index.ts";
 import { settingsFeature, SETTINGS_OPEN } from "./index.tsx";
 
 const catalog = buildCatalog(BUILTIN_THEMES);

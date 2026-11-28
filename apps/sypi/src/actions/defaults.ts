@@ -243,14 +243,25 @@ export function defaultCatalog(
   return buildCatalog(defaultMeta(config.keys), overrides);
 }
 
-/** The global keymap entries: every bound action whose chords are not scoped to one region (session-wide keys are global). */
+type KeyBinding = { id: string; title: string; keys: readonly string[] };
+const bindingsOf = new WeakMap<SypiConfig, readonly KeyBinding[]>();
+
+/**
+ * The global keymap entries: every bound action whose chords are not scoped to one region
+ * (session-wide keys are global). A start asks for them several times with one config object
+ * (launch check, keymap, mount, each render), so the default overrides' answer is kept per config.
+ */
 export function keyBindings(
   config: SypiConfig,
   overrides: ActionOverrides = config.actions,
-): { id: string; title: string; keys: readonly string[] }[] {
-  return defaultCatalog(config, overrides)
+): readonly KeyBinding[] {
+  const kept = overrides === config.actions ? bindingsOf.get(config) : undefined;
+  if (kept !== undefined) return kept;
+  const bindings = defaultCatalog(config, overrides)
     .actions.filter(
       (a) => a.keys.length > 0 && (a.keyScope === undefined || a.keyScope === "session"),
     )
     .map((a) => ({ id: a.id, title: a.title, keys: a.keys }));
+  if (overrides === config.actions) bindingsOf.set(config, bindings);
+  return bindings;
 }

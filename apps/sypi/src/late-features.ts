@@ -1,6 +1,9 @@
 import { join } from "node:path";
 import type { Settings } from "./config/settings.ts";
 import type { SypiConfig } from "./config/schema.ts";
+import { DEFERRED } from "./features/deferred.ts";
+import { createContextMenuFeature } from "./features/context-menu/index.tsx";
+import { createPaletteFeature } from "./features/palette/index.tsx";
 import { changesReviewFeature } from "./features/changes-review/index.tsx";
 import { destinationsFeature } from "./features/destinations/index.tsx";
 import { forgeSetupFeature } from "./features/forge-setup/index.tsx";
@@ -57,6 +60,8 @@ export function lateFeatures(deps: {
   readonly session: RuntimeSession;
   readonly control: RuntimeControl;
   readonly config: Store<SypiConfig>;
+  /** The palette lists these profiles. */
+  readonly profiles: () => readonly string[];
   /** Open onboarding on install when it was never finished; false for fixtures and scripted runs. */
   readonly onboard: boolean;
   /** The runtime's state folder (absent for fixtures): packages keep their own files under `data/`. */
@@ -64,6 +69,11 @@ export function lateFeatures(deps: {
 }): Feature[] {
   const { settings, catalog, home, session, control, config } = deps;
   return [
+    ...DEFERRED.map((feature) => {
+      if (feature.id === "palette") return createPaletteFeature({ profiles: deps.profiles, home });
+      if (feature.id === "context-menu") return createContextMenuFeature({ home });
+      return feature;
+    }),
     goalFeature({ control }),
     pluginNoticesFeature({ control }),
     changesReviewFeature({ control }),

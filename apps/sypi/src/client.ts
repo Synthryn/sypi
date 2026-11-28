@@ -25,13 +25,11 @@ import {
 } from "./runtime/pending.ts";
 import type { RuntimeSession } from "./runtime/connect.ts";
 import { systemEntryText } from "./features/session-commands/marker.ts";
-import { FEATURES, installFeatures } from "./features/index.ts";
+import { FIRST_SCREEN, installFeatures } from "./features/index.ts";
 import { approvalsFeature } from "./features/approvals/index.ts";
 import { agentToolFeatures } from "./features/agent-tools/index.ts";
 import { subscriptionFeature } from "./features/subscription/index.ts";
 import { ProfileStore } from "./features/profiles/store.ts";
-import { createPaletteFeature } from "./features/palette/index.tsx";
-import { createContextMenuFeature } from "./features/context-menu/index.tsx";
 import { createTranscriptFeature } from "./features/transcript/index.ts";
 import { createComposerFeature, withMentions } from "./features/composer/index.ts";
 import { followRuntimePolicy } from "./runtime/policy.ts";
@@ -253,13 +251,9 @@ async function main(): Promise<void> {
     const slots = createSlotRegistry();
     const context = { slots, client, app: store, config: configStore, actions };
     const uninstall = installFeatures(context, [
-      ...FEATURES.map((feature) => {
+      ...FIRST_SCREEN.map((feature) => {
         if (feature.id === "composer") return composer;
         if (feature.id === "transcript") return createTranscriptFeature({ runtime: () => control });
-        if (feature.id === "palette") {
-          return createPaletteFeature({ profiles: () => profileStore.list(), home });
-        }
-        if (feature.id === "context-menu") return createContextMenuFeature({ home });
         return feature;
       }),
       imagesFeature(intake),
@@ -296,6 +290,7 @@ async function main(): Promise<void> {
           session,
           control,
           config: configStore,
+          profiles: () => profileStore.list(),
           onboard: fixture === undefined,
           ...(fixture === undefined ? { stateDirectory: stateDirectoryFor(args) } : {}),
         }),

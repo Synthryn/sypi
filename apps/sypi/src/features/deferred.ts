@@ -1,0 +1,32 @@
+import { cheatsheetFeature } from "./cheatsheet/index.tsx";
+import { changes } from "./changes/index.tsx";
+import { contextMenuFeature } from "./context-menu/index.tsx";
+import type { Feature } from "./feature.ts";
+import { messageActionsFeature } from "./message-actions/index.tsx";
+import { outline } from "./outline/index.tsx";
+import { notificationCenter } from "./notification-center/index.tsx";
+import { notificationsFeature } from "./notifications/index.tsx";
+import { paletteFeature } from "./palette/index.tsx";
+import { panesFeature } from "./panes/index.tsx";
+import { promptsFeature } from "./prompts/index.tsx";
+import { toastsFeature } from "./toasts/index.tsx";
+import { zenFeature } from "../shell/zen.ts";
+
+/**
+ * Built-in features that draw nothing on the first screen (panels, menus, the palette, toasts):
+ * they install after it is drawn, with the late features.
+ */
+export const DEFERRED: readonly Feature[] = [
+  outline,
+  changes,
+  contextMenuFeature,
+  messageActionsFeature,
+  paletteFeature,
+  cheatsheetFeature,
+  notificationsFeature,
+  promptsFeature,
+  panesFeature,
+  toastsFeature,
+  notificationCenter,
+  zenFeature,
+];
