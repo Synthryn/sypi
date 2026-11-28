@@ -42,6 +42,7 @@ import * as outputStyles from "./output-styles.mjs";
 import * as plan from "./plan.mjs";
 import * as plane from "./plane.mjs";
 import * as pluginPanels from "./plugin-panels.mjs";
+import * as gitGraph from "./git-graph.mjs";
 import * as profilerScenario from "./profiler.mjs";
 import * as webPreviewScenario from "./web-preview.mjs";
 import * as readerFormats from "./reader-formats.mjs";
@@ -176,6 +177,11 @@ const SCENARIOS = {
     modelEnv: { QUALIFY_SYSTEM_MARK: "Experiment loop active" },
   },
   terraform: { run: terraform.terraform, scripts: terraform.scripts },
+  "git-graph": {
+    run: gitGraph.gitGraph,
+    scripts: gitGraph.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
   profiler: {
     run: profilerScenario.profiler,
     scripts: profilerScenario.scripts,

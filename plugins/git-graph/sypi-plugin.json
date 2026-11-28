@@ -1,0 +1,196 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Git graph",
+  "toolTitles": {
+    "git.graph": "Commit graph",
+    "git.graph.apply": "Change the repository"
+  },
+  "identity": {
+    "origin": "local:sypi-git-graph",
+    "id": "git-graph",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "graph",
+      "name": "graph",
+      "description": "Visual commit history: branch lanes, commit details with per-file diffs, new branch, checkout, cherry-pick and revert. /graph [range] [author:<name>] [path:<file>] | show <commit> | checkout|cherry-pick|revert <commit>"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "git.graph",
+      "description": "Show the commit graph of the repository: one line per commit with its branch lane, short hash, refs (branches, tags, HEAD), subject, author and age, newest first. Read-only. range is a branch, tag, commit or a..b range (default: every branch); limit is how many commits (default from the settings); author keeps commits whose author contains the text; path keeps commits that touch that workspace-relative path.",
+      "handler": {
+        "id": "git.graph",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "range": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "author": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 512
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 56000
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 500
+          },
+          "more": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["text", "count", "more", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "git.graph.apply",
+      "description": "Change the repository from a commit: checkout (a local branch name, or a commit to detach at), cherry-pick (apply the commit on top of HEAD) or revert (commit its inverse). It moves HEAD or adds a commit, so each call needs the person's approval. A conflict stops the operation and, by the settings, aborts it so the tree is left as it was. It runs as a background job (Jobs tray). Returns whether it worked and git's output.",
+      "handler": {
+        "id": "git.graph.apply",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["checkout", "cherry-pick", "revert"]
+          },
+          "commit": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": ["action", "commit"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "commit": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "aborted": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 6000
+          }
+        },
+        "required": ["job", "action", "commit", "ok", "exitCode", "aborted", "text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "hostValues": ["dataDirectory"],
+  "requestedCapabilities": ["child.delegate", "job.register", "presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}
