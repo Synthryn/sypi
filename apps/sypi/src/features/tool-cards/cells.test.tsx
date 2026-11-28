@@ -68,6 +68,7 @@ describe("a notebook-shaped result", () => {
     ])
       expect(frame, text).toContain(text);
     expect(frame).not.toContain('"cells"');
+    expect(frame.split("NameError: boom").length - 1, "error said once").toBe(1);
     expect(frame.indexOf("In [4]")).toBeLessThan(frame.indexOf("Out [4]"));
     expect(frame.indexOf("Out [4]")).toBeLessThan(frame.indexOf("total is 2"));
     expect(frame).toContain("1 picture(s) below");
