@@ -47,6 +47,7 @@ import * as plan from "./plan.mjs";
 import * as plane from "./plane.mjs";
 import * as pluginPanels from "./plugin-panels.mjs";
 import * as depGraph from "./dep-graph.mjs";
+import * as bundleSize from "./bundle-size.mjs";
 import * as gitGraph from "./git-graph.mjs";
 import * as profilerScenario from "./profiler.mjs";
 import * as benchmarksScenario from "./benchmarks.mjs";
@@ -208,6 +209,11 @@ const SCENARIOS = {
   "dep-graph": {
     run: depGraph.depGraph,
     scripts: depGraph.scripts,
+    runtimeArgs: ["--allow-files", "."],
+  },
+  "bundle-size": {
+    run: bundleSize.bundleSize,
+    scripts: bundleSize.scripts,
     runtimeArgs: ["--allow-files", "."],
   },
   "git-graph": {
