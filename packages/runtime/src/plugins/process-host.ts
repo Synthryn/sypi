@@ -32,6 +32,7 @@ import type { PluginGenerationRegistry, GenerationLease } from "./generations.ts
 import { pluginStateWriterIdentity } from "./state-migration.ts";
 import type { PluginJobRegistry } from "./host-services.ts";
 import { sessionRegistryDirectory } from "../commands/session-registry.ts";
+import { viewViolation } from "./view-violation.ts";
 import { parseControlFrame } from "../../../protocol/src/session-contract.ts";
 import {
   startOwnedSession,
@@ -64,6 +65,8 @@ export interface ProcessPluginHostInput {
   /** Masks the secrets the package read in what it publishes back. */
   readonly scrub?: <T extends PluginHostJson>(value: T) => T;
   readonly contributionMode?: ContributionMode;
+  /** Called when the package's published view is refused or accepted again, so readers re-list it. */
+  readonly viewProblemChanged?: () => void;
   readonly generations?: PluginGenerationRegistry;
   readonly events?: PluginEventPublisher;
   readonly contributions?: {
@@ -147,6 +150,8 @@ export class ProcessPluginHost {
   private fenced = false;
   private shutdownSent = false;
   private failure: string | undefined;
+  /** Why the package's last view was refused; its earlier view stays until a valid one replaces it. */
+  private viewFailure: string | undefined;
   private readonly callbackGuard = new PluginCallbackGuard();
   private unlisten: (() => void) | undefined;
   readonly stateDirectory: string;
@@ -358,6 +363,10 @@ export class ProcessPluginHost {
         // The framer needs the correlated result schema; inspect only a bounded strict frame first.
         const value = parseControlFrame(raw).value as { id?: string };
         const method = value?.id ? this.correlations.get(value.id) : undefined;
+        if (this.contributionMode && this.judgeView(value, this.contributionMode)) {
+          this.lastTraffic = Math.floor(performance.now());
+          continue;
+        }
         const [frame] = this.framer.push(raw, {
           direction: "plugin-to-host",
           limits: this.limits,
@@ -465,6 +474,30 @@ export class ProcessPluginHost {
     } catch (error) {
       this.fail(error);
     }
+  }
+  /** A view that breaks the frame contract is refused alone: the package stays up with its earlier view. */
+  private judgeView(frame: { id?: string }, mode: ContributionMode): boolean {
+    const violation = viewViolation(frame, mode);
+    if (violation === undefined) return false;
+    const problem = violation ?? undefined;
+    if (problem !== this.viewFailure) {
+      this.viewFailure = problem;
+      this.input.viewProblemChanged?.();
+    }
+    if (violation === null || !frame.id) return false;
+    this.write(
+      {
+        jsonrpc: "2.0",
+        id: frame.id,
+        error: {
+          code: -32000,
+          message: `view refused: ${problem ?? ""}`,
+          data: { kind: "not-authorized" },
+        },
+      },
+      "host.effect.admit",
+    );
+    return true;
   }
   private async effectRequest(request: PluginHostRequest): Promise<void> {
     const control =
@@ -950,9 +983,14 @@ export class ProcessPluginHost {
     this.input.effects?.fenceInstance(instanceId);
     this.input.events?.closeConnection(instanceId, "disabled");
   }
-  removalStatus(): { failure: string | undefined; pendingEffects: number } {
+  removalStatus(): {
+    failure: string | undefined;
+    viewProblem: string | undefined;
+    pendingEffects: number;
+  } {
     return {
       failure: this.failure,
+      viewProblem: this.viewFailure,
       pendingEffects: this.input.effects?.pendingInstance(this.input.instance.instanceId) ?? 0,
     };
   }

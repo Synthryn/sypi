@@ -169,7 +169,10 @@ export function peerExtensions(
                 ? "the runtime could not start it"
                 : item.state === "removal-incomplete"
                   ? `removal is incomplete: ${item.remaining.join(", ")}`
-                  : undefined;
+                  : // A running package lists the views the runtime refused from it.
+                    item.state === "active" && item.remaining.length > 0
+                    ? item.remaining.join("; ")
+                    : undefined;
           return {
             ...detailsOf(item.binding.manifest, entry?.description ?? identity.origin),
             surfaces: surfacesOf(records, identity.origin, identity.id),

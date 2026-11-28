@@ -66,6 +66,8 @@ export interface ApprovalDetail {
   readonly scope: string;
   /** The change a file edit or write would make, for the panel to draw; absent when it could not be worked out. */
   readonly diff?: ApprovalDiff;
+  /** Folders a file write would create first, as the runtime lists them (`.sypi/`). */
+  readonly createsFolders?: readonly string[];
   /** What the runtime offers to allow for good beyond the exact request; absent for none. */
   readonly patterns?: readonly ApprovalPattern[];
   /** The runtime can allow exactly this request again for the rest of the session. */

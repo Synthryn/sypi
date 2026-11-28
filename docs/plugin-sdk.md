@@ -335,7 +335,11 @@ The package lists `badges` in `optionalInteractions` when it negotiates; an empt
 A portable view's `root` tree is made of nodes. Beside `text`, `group`, `input`, `choice` and
 `button`, these kinds draw read-only content in the host's own look. A view's
 `requiredInteractions` must list exactly the kinds its tree uses (at most 11 kinds; each node id is
-unique, at most 128 nodes, nesting at most 16).
+unique, at most 128 nodes, nesting at most 16, at most 32 children a group). A view that breaks
+these limits (or any other frame contract) is refused alone: the publish fails with `not-authorized`
+and a message naming the offending node id and its path, the package keeps running with the view it
+had, and the extensions manager shows the reason on the package's card and as a toast
+(`extensionOps.problemToast`) until a valid view replaces it.
 
 | Kind       | Fields                                                                                                                                               | Drawn as                                                                                                                                                                                                             |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -903,6 +907,6 @@ the capability declared. `expectedDigest` is the SHA-256 (hex) of the file as th
 `newText` is the whole file (at most 24 KiB; the file at most 1 MiB). The path must resolve inside the
 workspace without a link out of it; the file is replaced by a temporary file renamed over it. Missing
 parent folders are created (each inside the workspace, never through a link out of it or over a file),
-and the approval lists them as `createsFolders` (for example `[".sypi/"]`); a denied write creates none.
+and the approval lists them as `createsFolders` (for example `[".sypi/"]`; the dock says "Creates folder .sypi/", in the words of `approvals.createsFolder`); a denied write creates none.
 Failures are `outside-workspace`, `file-changed`, `patch-does-not-match-once`, `file-too-large`,
 `not-a-regular-file` and `folder-missing` (a parent that is not a directory), each with no effect.

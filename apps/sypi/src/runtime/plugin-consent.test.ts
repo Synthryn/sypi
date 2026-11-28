@@ -122,6 +122,23 @@ describe("package consent requests", () => {
     expect(detail?.diff?.patch.split("\n").slice(3)).toEqual([" keep", "-old line", "+new line"]);
   });
 
+  it("carries the folders a write creates as a field, not a raw key line", () => {
+    const { consent, ask } = setup();
+    ask({
+      ...approval("w2"),
+      operation: JSON.stringify({
+        kind: "workspace.write",
+        path: ".sypi/a.md",
+        expectedDigest: null,
+        newText: "x",
+        createsFolders: [".sypi/"],
+      }),
+    });
+    const detail = consent.waiting()["w2"];
+    expect(detail?.createsFolders).toEqual([".sypi/"]);
+    expect(detail?.arguments).toBe("path: .sypi/a.md");
+  });
+
   it("shows no diff when the arguments state no change", () => {
     const { consent, ask } = setup();
     ask(approval("c1"));

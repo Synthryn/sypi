@@ -3,6 +3,7 @@ import type { ExtensionsSource } from "../../runtime/extensions.ts";
 import type { PluginProfileSource } from "../../runtime/plugin-profile.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
 import type { Feature } from "../feature.ts";
+import { showToast } from "../toasts/hub.ts";
 import { createContributions } from "./contributions.ts";
 import { setPluginMenus } from "../context-menu/plugin-items.ts";
 import { setPluginProviders } from "../../runtime/roles.ts";
@@ -27,7 +28,7 @@ export function extensionsFeature(deps: {
 }): Feature {
   return {
     id: "extensions",
-    install({ slots, actions, config }) {
+    install({ slots, actions, config, app }) {
       const extensions = createExtensions(
         deps.source,
         () => config.get().extensions,
@@ -44,10 +45,24 @@ export function extensionsFeature(deps: {
       const panel = profile === undefined ? {} : { profile, views: deps.profile?.views };
       const contributions = createContributions({ slots });
       let lastInstalled = extensions.state.get().installed;
+      const toasted = new Map<string, string>();
       const stop = extensions.state.subscribe(() => {
         const { installed } = extensions.state.get();
         if (installed === lastInstalled) return;
         lastInstalled = installed;
+        // A problem the runtime newly reports (a view it refused, a package that stopped) is said once.
+        for (const { id, name, problem } of installed) {
+          if (problem === toasted.get(id)) continue;
+          if (problem === undefined) toasted.delete(id);
+          else {
+            toasted.set(id, problem);
+            const text = config
+              .get()
+              .extensionOps.problemToast.replace("{name}", name)
+              .replace("{problem}", problem);
+            if (text !== "") showToast(app, { tone: "warning", source: "plugin", from: id, text });
+          }
+        }
         contributions.sync(installed);
         setPluginNames(installed);
         setPluginMenus(installed);

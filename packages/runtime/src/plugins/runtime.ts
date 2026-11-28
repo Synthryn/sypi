@@ -780,6 +780,7 @@ export function createPluginRuntime(input: {
             events,
             generations,
             contributionMode: portableContributionMode,
+            viewProblemChanged: () => presentation.touch(),
             contributions: {
               registry,
               eligible: () =>
@@ -1263,8 +1264,12 @@ export function createPluginRuntime(input: {
         if (endedHosts.has(target.host)) return [status.failure ?? "host process stopped"];
         return status.failure ? [status.failure] : [];
       });
+      // An active package may report a refused view: it stays up with its earlier view.
       return selected.length && !remaining.length
-        ? { state: "active", remaining: [] }
+        ? {
+            state: "active",
+            remaining: selected.flatMap((target) => target.host.removalStatus().viewProblem ?? []),
+          }
         : { state: "failed", remaining: remaining.length ? remaining : ["no active host"] };
     },
     async disable(origin, id) {

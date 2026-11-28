@@ -167,6 +167,12 @@ export const approvalsDiffCut = text(
   "Note under a change preview the runtime cut short.",
   "Preview cut label",
 );
+export const approvalsCreatesFolder = text(
+  "createsFolder",
+  "Creates folder {folders}",
+  "Line shown when a file write would first create folders; {folders} lists them.",
+  "Creates folder label",
+);
 
 export const APPROVALS_SETTINGS = [
   approvalsEnabled,
@@ -195,6 +201,7 @@ export const APPROVALS_SETTINGS = [
   approvalsAlwaysProgram,
   approvalsWaiting,
   approvalsDiffCut,
+  approvalsCreatesFolder,
 ] as const;
 
 export interface ApprovalsConfig {
@@ -224,6 +231,7 @@ export interface ApprovalsConfig {
   readonly alwaysProgram: string;
   readonly waiting: string;
   readonly diffCut: string;
+  readonly createsFolder: string;
 }
 
 export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T): ApprovalsConfig {
@@ -254,5 +262,6 @@ export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     alwaysProgram: get(approvalsAlwaysProgram),
     waiting: get(approvalsWaiting),
     diffCut: get(approvalsDiffCut),
+    createsFolder: get(approvalsCreatesFolder),
   };
 }

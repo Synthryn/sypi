@@ -120,6 +120,11 @@ export function ApprovalDock({
         {detail !== undefined && change === undefined && (
           <span className="text-subtle shrink-0">{`${settings.scopeLabel}: ${detail.scope}`}</span>
         )}
+        {detail?.createsFolders !== undefined && (
+          <span className="text-warning shrink-0">
+            {settings.createsFolder.replace("{folders}", detail.createsFolders.join(", "))}
+          </span>
+        )}
         <div ref={approvals.scrollBox} className="flex flex-col min-h-0 shrink overflow-y-auto">
           {shown.length > 0 && (
             <div

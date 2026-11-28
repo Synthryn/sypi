@@ -40,7 +40,7 @@ function operationLines(operation: string): string[] {
       !["kind", "toolId", "revision", "arguments", "description", "everyCall"].includes(key) &&
       !(
         effect["kind"] === "workspace.write" &&
-        ["oldText", "newText", "expectedDigest"].includes(key)
+        ["oldText", "newText", "expectedDigest", "createsFolders"].includes(key)
       ),
   );
   return [...Object.entries(args), ...fields].map(([key, value]) => `${key}: ${show(value)}`);
@@ -83,6 +83,13 @@ function changeOf(approval: PluginApproval): ApprovalDiff | undefined {
 export function describePluginApproval(approval: PluginApproval): ApprovalDetail {
   const { selector } = approval;
   const diff = changeOf(approval);
+  const effect = parseEffect(approval.operation);
+  const folders =
+    isRecord(effect) &&
+    effect["kind"] === "workspace.write" &&
+    Array.isArray(effect["createsFolders"])
+      ? effect["createsFolders"].filter((f): f is string => typeof f === "string")
+      : [];
   return {
     tool: `${selector.packageId}: ${selector.targetId}`,
     arguments: operationLines(approval.operation).join("\n"),
@@ -91,6 +98,7 @@ export function describePluginApproval(approval: PluginApproval): ApprovalDetail
       : `${selector.capability} for ${selector.packageId}`,
     ...(everyCall(approval) ? { everyCall: true as const } : { session: true as const }),
     ...(diff === undefined ? {} : { diff }),
+    ...(folders.length === 0 ? {} : { createsFolders: folders }),
   };
 }
 

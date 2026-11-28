@@ -180,6 +180,11 @@ const labels = labelSettings("extensionOps", "Extensions", "Extension updates an
   toolOff: ["Tool off text", "off", "Shown for a tool the profile does not offer."],
   toolOnButton: ["Tool on button", "Offer", "Button that offers a tool to the model."],
   toolOffButton: ["Tool off button", "Withdraw", "Button that stops offering a tool to the model."],
+  problemToast: [
+    "Problem toast text",
+    "{name}: {problem}",
+    "Shown as a toast when the runtime reports a new problem with a package, such as a refused view; {name} and {problem} fill in. Empty shows nothing.",
+  ],
   toolsFull: [
     "Tool limit text",
     "A profile offers at most {limit} tools",

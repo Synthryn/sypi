@@ -115,6 +115,16 @@ describe("how much of the dock the diff gets", () => {
       await t.view.unmount();
     }
   });
+
+  it("says which folders a write creates, in the user's words, beside the diff", async () => {
+    const t = await mount({ approvals: { createsFolder: "Makes {folders}" } });
+    try {
+      await t.ask("a1", { ...withDiff("", "x\n"), createsFolders: [".sypi/"] });
+      expect(t.view.frame()).toContain("Makes .sypi/");
+    } finally {
+      await t.view.unmount();
+    }
+  });
 });
 
 const open = () =>

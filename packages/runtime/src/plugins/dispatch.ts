@@ -1159,6 +1159,10 @@ export class PluginPresentationBackend implements EffectBackend {
     this.now = now;
     registry.subscribe(() => this.retire());
   }
+  /** Tells readers something about the published views changed that is not a delivery (a refused view). */
+  touch(): void {
+    for (const listener of this.listeners) queueMicrotask(listener);
+  }
   retire(): void {
     if (this.records.size === 0) return;
     const records = this.registry.discover();
