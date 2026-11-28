@@ -36,6 +36,7 @@ import * as researchScenario from "./research.mjs";
 import * as review from "./review.mjs";
 import * as securityScan from "./security-scan.mjs";
 import * as shellHooks from "./shell-hooks.mjs";
+import * as snippetsScenario from "./snippets.mjs";
 import * as sshHosts from "./ssh-hosts.mjs";
 import * as stats from "./stats.mjs";
 import * as streamRules from "./stream-rules.mjs";
@@ -98,6 +99,11 @@ const SCENARIOS = {
     run: shellHooks.shellHooks,
     scripts: shellHooks.scripts,
     runtimeArgs: ["--allow-files", "."],
+  },
+  snippets: {
+    run: snippetsScenario.snippets,
+    scripts: snippetsScenario.scripts,
+    runtimeArgs: ["--allow-files", ".", "--allow-file-writes", "."],
   },
   "ssh-hosts": { run: sshHosts.sshHosts, scripts: sshHosts.scripts },
   "edit-card": {
