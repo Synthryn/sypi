@@ -761,6 +761,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/fc4ddee3a6f0fecd511c58acb3bcc42414b48a30/plugins/db-migrations",
       "manifestSha256": "sha256:28da20fe382f9dca486a8246e4aeaa713dc18b531dbbed117f394e303ceb318c",
       "artifactSha256": "sha256:1546d34e9a00c67b9616e9750ebfa48cd7a34310941ebed70753842b86d9113f"
+    },
+    {
+      "id": "a11y-audit",
+      "origin": "local:sypi-a11y-audit",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Audit local pages or HTML files for accessibility issues in headless Chrome, grouped by impact, /a11y",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/c09a13c0010ae4e509eaa11f45188c3fb52fbf39/plugins/a11y-audit",
+      "manifestSha256": "sha256:64332297f3ead1c65f76713fbaced3e1cd5b0c45249d3ac39114d1e3c423c2d2",
+      "artifactSha256": "sha256:d6ea4ef8685002a6a6a68e6b2aa31f2b34e95923c35574379de1dcf25c6987c1"
     }
   ]
 }
