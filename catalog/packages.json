@@ -501,6 +501,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/bcdb7fef6e85992e804b810d77dc8a8c0a4dbb7b/plugins/logs-search",
       "manifestSha256": "sha256:168afc090f96fed81638470ac80ea783da421dc5d7831d360742bcf411e9a1fc",
       "artifactSha256": "sha256:43c0830d404b2bf4b2d01d45e892887dc96c9ed78b47cd937b6142294b064aaf"
+    },
+    {
+      "id": "i18n",
+      "origin": "local:sypi-i18n",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Translation completeness: missing, unused and mismatched keys per locale, /i18n panel and approved sync (copy or translate)",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ba5014c7f01c3be86541cc8c9de28b779a276d3f/plugins/i18n",
+      "manifestSha256": "sha256:24fd9b79da2369c68c0197e351fff6db51ee5332d306af023201453fb13ee489",
+      "artifactSha256": "sha256:18e4d8fe49d0bfb09a10bd940bb01152c046c03b9876576431f8e892de47f0d9"
     }
   ]
 }
