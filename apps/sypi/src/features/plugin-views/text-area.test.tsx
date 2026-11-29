@@ -54,7 +54,7 @@ describe("a package's multi-line text field", () => {
     await m.view.user.keyboard("{End}{Enter}two");
     await m.settle();
     expect(fake.actions).toEqual([]);
-    await m.view.user.type(CTRL_ENTER);
+    await m.view.user.keyboard("{Control>}s{/Control}");
     await m.settle();
     expect(fake.actions.map(({ nodeId, value }) => [nodeId, value])).toEqual([
       ["body", { kind: "input", text: "one\ntwo" }],
