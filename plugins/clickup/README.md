@@ -42,7 +42,7 @@ to UTC+11. Due dates are read in the zone ClickUp reports for your account.
 
 ## Paging and size
 
-Responses are capped at 16 KiB by the host. ClickUp pages task lists by `page` (0, 1, …), 100 to a page, with no way to ask
+The package asks the host for its largest response cap, 48 KiB. ClickUp pages task lists by `page` (0, 1, …), 100 to a page, with no way to ask
 for fewer or for a smaller task, and a real task answer is a few KiB, so a page is often **cut** by the cap. The package
 drops a row the host cut in half, and the panel and tool say the answer was cut (the cut also loses ClickUp's last-page flag,
 so **Next** stays on offer). Lists are ordered by due date, so the most urgent come first; to reach the rest, narrow in

@@ -283,5 +283,6 @@
       "value": 0
     }
   },
-  "guidedSetup": "http-api"
+  "guidedSetup": "http-api",
+  "maxResponseBytes": 49152
 }
