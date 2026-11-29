@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   inMemoryExtensions,
   type ExtensionDetails,
@@ -92,8 +92,11 @@ describe("a problem the runtime reports with a package", () => {
     });
     expect(m.view.frame()).not.toContain("Heads up");
     r.refuse('node id "same" is used twice (at root.children[1])');
-    await m.settle();
-    expect(m.view.frame()).toContain('Heads up, Clock: node id "same"');
+    // The toast slides in from the edge, so wait for it to land before reading its text.
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(m.view.frame()).toContain('Heads up, Clock: node id "same"');
+    });
   });
 
   it("says nothing in a toast when the wording is emptied", async () => {
