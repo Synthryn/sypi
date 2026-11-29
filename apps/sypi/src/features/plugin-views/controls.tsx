@@ -7,6 +7,7 @@ import { Icon } from "../../ui/icon.tsx";
 import { ListRow, Segmented } from "../../ui/list.tsx";
 import { Chip, type Tone } from "../../ui/surfaces.tsx";
 import { Reveal } from "../ui.tsx";
+import { FillButtons } from "./button-run.tsx";
 import { moveCursor, nextCursor } from "./tree-keys.ts";
 
 export type ButtonTone = "primary" | "secondary" | "danger";
@@ -38,6 +39,7 @@ export function ViewButton({
   readonly onClick: () => void;
 }): ReactElement {
   const reveal = useContext(Reveal);
+  const fills = useContext(FillButtons);
   const { config } = useEnvironment();
   const [armed, setArmed] = useState(false);
   const glyph = iconOf(icon);
@@ -51,7 +53,7 @@ export function ViewButton({
       disabled={disabled}
       {...(glyph === undefined ? {} : { icon: glyph })}
       {...(handle === undefined ? {} : { handle })}
-      className="shrink-0"
+      className={fills ? "w-full" : "max-w-full"}
       onFocus={(event) => reveal(event.target)}
       onBlur={() => setArmed(false)}
       onPress={() => {

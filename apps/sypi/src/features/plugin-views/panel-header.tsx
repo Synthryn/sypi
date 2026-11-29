@@ -28,7 +28,7 @@ export function PanelHeader({
       {frameStart !== "" && <span className={theme.typography.footnote}>{frameStart}</span>}
     </>
   );
-  const side = `flex flex-row items-center flex-1 min-w-0 ${gap}`;
+  const side = `flex flex-row flex-nowrap items-center flex-1 min-w-0 ${gap}`;
   return (
     <div className={`flex flex-row items-center ${gap}`}>
       {onToggle === undefined ? (

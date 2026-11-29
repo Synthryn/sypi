@@ -1,17 +1,32 @@
 import type { ReactElement, ReactNode } from "react";
-import { TextArea } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, Card, Field, Row, fill } from "../extensions/kit.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
+import { Btn, Card, Field, fill } from "../extensions/kit.tsx";
 import { editMasked } from "../mcp/model.ts";
 import { SheetPage } from "../sheet-page.tsx";
 import type { HttpSetup } from "./model.ts";
+
+/** Columns of the window the sheet, the form and its card take beside a field. */
+const FIELD_RESERVE = 12;
 
 function Labeled({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
     <div className="flex flex-col">
       <span className="text-subtle">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+/** The form's buttons: one row on a wide window, full-width rows (the commit last) on a phone, never a lone wrapped button. */
+function Actions({ children }: { readonly children: ReactNode }): ReactElement {
+  const { config, theme } = useEnvironment();
+  const { touch } = useMetrics();
+  const { gap } = theme.spacing[config.density];
+  return (
+    <div className={`flex ${touch ? "flex-col" : "flex-row flex-wrap items-center"} ${gap}`}>
       {children}
     </div>
   );
@@ -32,9 +47,10 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
       {state.notice !== undefined && (
         <span className="text-success break-words">{state.notice}</span>
       )}
-      <Card spaced>
+      <Card roomy spaced>
         <Labeled label={labels.urlLabel}>
           <Field
+            reserve={FIELD_RESERVE}
             autoFocus
             placeholder={labels.urlPlaceholder}
             value={state.form.url}
@@ -43,6 +59,7 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
         </Labeled>
         <Labeled label={labels.nameLabel}>
           <Field
+            reserve={FIELD_RESERVE}
             placeholder={labels.namePlaceholder}
             value={state.form.name}
             onChange={(name) => setup.patchForm({ name })}
@@ -51,6 +68,7 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
         {state.form.scheme === "basic" && (
           <Labeled label={labels.userLabel}>
             <Field
+              reserve={FIELD_RESERVE}
               placeholder={labels.userPlaceholder}
               value={state.form.username}
               onChange={(username) => setup.patchForm({ username })}
@@ -58,24 +76,17 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
           </Labeled>
         )}
         <Labeled label={labels.tokenLabel}>
-          <div
-            className={`flex-1 px-2 bg-raised focus-within:ring-2 focus-within:ring-accent ${theme.radius.control}`}
-            style={{ height: "1rem" }}
-          >
-            <TextArea
-              className="h-full w-full text-ink"
-              placeholder={labels.tokenPlaceholder}
-              value={mask.repeat(graphemes(state.form.token).length)}
-              onChange={(display) =>
-                setup.patchForm({
-                  token: editMasked(state.form.token, display.replaceAll("\n", ""), mask),
-                })
-              }
-            />
-          </div>
+          <Field
+            reserve={FIELD_RESERVE}
+            placeholder={labels.tokenPlaceholder}
+            value={mask.repeat(graphemes(state.form.token).length)}
+            onChange={(display) =>
+              setup.patchForm({ token: editMasked(state.form.token, display, mask) })
+            }
+          />
         </Labeled>
         <span className="text-subtle break-words">{labels.tokenRisk}</span>
-        <Row>
+        <Actions>
           {state.targets.length > 1 && (
             <Btn
               label={
@@ -96,7 +107,7 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
             label={labels.connectLabel}
             onClick={() => void setup.connect()}
           />
-        </Row>
+        </Actions>
       </Card>
     </div>
   );

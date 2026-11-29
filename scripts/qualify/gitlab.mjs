@@ -16,6 +16,7 @@ import {
   findAction,
   installPlugin,
   pluginCommand,
+  SIZES,
   sendMessage,
   sleep,
   spawnHelper,
@@ -159,11 +160,7 @@ export async function gitlab({ run, out, model, log }) {
     );
     await sleep(2000);
     // The same surfaces at phone and small-terminal sizes, then in the light theme.
-    const sizes = {
-      "150x44": { cols: 150, rows: 44 },
-      "80x24": { cols: 80, rows: 24 },
-      "45x60": { cols: 45, rows: 60 },
-    };
+    const sizes = SIZES;
     const shots = (name) => {
       for (const [size, box] of Object.entries(sizes))
         shot(`gitlab-${name}-${size}.png`, { ...box, settle: 2.5, cellsOnly: true, timeout: 40 });

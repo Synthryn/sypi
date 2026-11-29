@@ -16,6 +16,8 @@ import { parseIntent, runIntent } from "./intents.ts";
 import { PanelHeader } from "./panel-header.tsx";
 import { useRefocus } from "./use-refocus.ts";
 import { ChoiceControl, InputControl, ViewButton, iconOf, type ButtonTone } from "./controls.tsx";
+import { ButtonRun } from "./button-run.tsx";
+import { graphemes } from "../../text/graphemes.ts";
 import { TextNode } from "./text-node.tsx";
 import { TextAreaControl } from "./text-area.tsx";
 import { Grid } from "./grid.tsx";
@@ -101,7 +103,14 @@ function Group({
     ) : (
       runsOf(shown).map((run) =>
         run[0]?.kind === "button" ? (
-          <div key={run[0].nodeId} className={`flex flex-row flex-wrap items-center ${gap}`}>
+          <ButtonRun
+            key={run[0].nodeId}
+            sizes={run.map((button) =>
+              button.kind === "button"
+                ? graphemes(button.label).length + (iconOf(button.icon) === undefined ? 0 : 2)
+                : 0,
+            )}
+          >
             {run.map((button, at) => {
               const tone: ButtonTone = isDestructive(
                 button.kind === "button" ? button.label : "",
@@ -117,7 +126,7 @@ function Group({
                 </Fragment>
               );
             })}
-          </div>
+          </ButtonRun>
         ) : (
           run.map((child) => (
             <Nodes

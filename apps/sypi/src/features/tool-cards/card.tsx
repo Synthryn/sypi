@@ -115,7 +115,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   return (
     <div {...target} className={`flex flex-col w-full bg-raised ${theme.radius.card} ${padCard}`}>
       <button
-        className={`flex flex-row items-center ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem]`}
+        className={`flex flex-row flex-nowrap items-center ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem]`}
         onClick={() => client.toggleExpanded(sessionId, toolCallId)}
       >
         <Chevron open={open} closed={t.closedGlyph} opened={t.openGlyph} />

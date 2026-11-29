@@ -54,6 +54,16 @@ const ellipsize = (text: string, width: number): string => {
   return chars.length <= width ? text : `${chars.slice(0, Math.max(0, width - 1)).join("")}\u2026`;
 };
 
+/** Rows a field is allowed to grow to; beyond them the box shows the tail of the value. */
+const MAX_FIELD_LINES = 4;
+
+/** Rows `text` takes in a box `width` cells wide (the caret takes a cell after the last character). */
+export const fieldLines = (text: string, width: number): number =>
+  Math.min(
+    MAX_FIELD_LINES,
+    Math.max(1, Math.ceil((graphemes(text).length + 1) / Math.max(1, width))),
+  );
+
 /**
  * A one-line text field: line breaks are dropped, so Enter never adds one. `reserve` is the columns
  * of the window taken by what sits around the field; the placeholder is cut with an ellipsis to fit.
@@ -80,6 +90,9 @@ export function Field({
   const { touch, buttonRows } = useMetrics();
   // As tall as the buttons beside it on a touch window; the padding sits inside the field, so a tap there focuses it.
   const rows = touch ? buttonRows : 1;
+  const width = columns - reserve - FIELD_CHROME - 1;
+  // The box wraps a long value and shows only its last line: grow it so the whole value shows.
+  const lines = fieldLines(value, width);
   const onKeyDown = (event: {
     key: string;
     modifiers: readonly string[];
@@ -105,13 +118,13 @@ export function Field({
   return (
     <div
       className={`flex flex-row flex-1 min-w-0 items-center gap-2 px-2 bg-surface focus-within:ring-2 focus-within:ring-ring ${theme.radius.control}`}
-      style={{ height: `${rows}rem` }}
+      style={{ height: `${rows + lines - 1}rem` }}
     >
       <span className="shrink-0 text-subtle">{theme.icons.prompt}</span>
       <TextArea
         autoFocus={autoFocus}
         className={`flex-1 min-w-0 h-full ${rows > 1 ? py(1) : ""} text-ink`}
-        placeholder={ellipsize(placeholder, columns - reserve - FIELD_CHROME - 1)}
+        placeholder={ellipsize(placeholder, width)}
         value={value}
         // A handler changes how Escape leaves a field, so only a field that has something to do (a
         // default action, or a page to leave) takes keys.
@@ -155,6 +168,24 @@ export function Row({ children }: { readonly children: ReactNode }): ReactElemen
       {children}
     </div>
   );
+}
+
+/** Columns a card takes from the window on each side: its own padding. */
+const CARD_SIDE = 2;
+
+/**
+ * Whether the label and the chips of `texts` sit on one row of a card in a window `columns` wide
+ * (chip = text plus a column of padding each side, one column between parts). A row that would
+ * wrap leaves a lone chip on its second line, so the caller draws plain text instead.
+ */
+export function chipsFit(
+  label: string,
+  texts: readonly string[],
+  columns: number,
+  page: number,
+): boolean {
+  const used = graphemes(label).length + texts.reduce((sum, t) => sum + graphemes(t).length + 3, 0);
+  return used <= columns - 2 * (page + CARD_SIDE);
 }
 
 /** A section's name, one row above its content. */

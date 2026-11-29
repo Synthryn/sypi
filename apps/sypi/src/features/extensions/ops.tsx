@@ -38,7 +38,7 @@ export function UpdateProgress({
     <div className="flex flex-col">
       <Row>
         <span
-          className={`${progress.state === "refused" ? "text-danger" : "text-subtle"} break-words`}
+          className={`${progress.state === "refused" ? "text-danger" : "text-subtle"} break-words flex-1 min-w-0`}
         >
           {fill(headline, { name: extension.name, version: extension.version })}
         </span>

@@ -4,7 +4,7 @@ import type { InstalledExtension } from "../../runtime/extensions.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Extensions } from "./model.ts";
-import { Btn, Button, Card, fill, Field, Heading, Row } from "./kit.tsx";
+import { Btn, Button, Card, chipsFit, fill, Field, Heading, Row } from "./kit.tsx";
 import { BundleGrid, BundleOutcomeNote, BundleReviewSheet } from "./bundle-views.tsx";
 import { missingPlugins, type Bundles } from "./bundles.ts";
 import { graphemes } from "../../text/graphemes.ts";
@@ -36,10 +36,14 @@ function ExtensionCard({
   const { config, theme } = useEnvironment();
   const labels = config.extensions;
   const { permissions } = extension;
+  const { columns } = useRenderContext().viewport;
+  const { page } = useMetrics();
   return (
     <Card roomy>
       <Row>
-        <span className={`${theme.typography.strong} text-ink`}>{extension.name}</span>
+        <span className={`${theme.typography.strong} text-ink truncate min-w-0`}>
+          {extension.name}
+        </span>
         <Chip text={fill(labels.versionLabel, { version: extension.version })} />
         <Chip
           tone={extension.enabled ? "success" : "neutral"}
@@ -51,12 +55,18 @@ function ExtensionCard({
         <span className="text-warning break-words">{extension.problem}</span>
       )}
       {permissions.mode !== "inherit-profile" && permissions.capabilities.length > 0 ? (
-        <Row>
-          <span className="text-subtle">{labels.permissionsLabel}</span>
-          {permissions.capabilities.map((capability) => (
-            <Chip key={capability} text={capability} />
-          ))}
-        </Row>
+        chipsFit(labels.permissionsLabel, permissions.capabilities, columns, page) ? (
+          <Row>
+            <span className="text-subtle">{labels.permissionsLabel}</span>
+            {permissions.capabilities.map((capability) => (
+              <Chip key={capability} text={capability} />
+            ))}
+          </Row>
+        ) : (
+          <span className="text-subtle break-words">
+            {`${labels.permissionsLabel} ${permissions.capabilities.join(" · ")}`}
+          </span>
+        )
       ) : (
         <span className="text-subtle break-words">
           {permissions.mode === "inherit-profile" ? labels.inheritLabel : labels.noPermissionsLabel}

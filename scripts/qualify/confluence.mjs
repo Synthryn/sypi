@@ -13,6 +13,7 @@ import {
   findAction,
   installPlugin,
   pluginCommand,
+  SIZES,
   sendMessage,
   sleep,
   spawnHelper,
@@ -142,7 +143,7 @@ export async function confluence({ run, out, model, log }) {
     await sleep(1500);
     shot("confluence-7-posted.png", { settle: 2.5, cellsOnly: true, timeout: 25 });
     // The same surfaces at desktop and phone sizes, then in the light theme.
-    const sizes = { "150x44": { cols: 150, rows: 44 }, "45x60": { cols: 45, rows: 60 } };
+    const sizes = SIZES;
     const shots = (name) => {
       for (const [size, box] of Object.entries(sizes))
         shot(`confluence-${name}-${size}.png`, {

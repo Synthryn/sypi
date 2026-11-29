@@ -11,6 +11,7 @@ import {
   findAction,
   installPlugin,
   pluginCommand,
+  SIZES,
   sendMessage,
   sleep,
   spawnHelper,
@@ -127,6 +128,17 @@ export async function slack({ run, out, model, log }) {
     await turn;
     await sleep(1500);
     shot("slack-6-posted.png", { settle: 2.5, cellsOnly: true, timeout: 25 });
+    // The panel at every size, then in the light theme.
+    const shots = (name) => {
+      for (const [size, box] of Object.entries(SIZES))
+        shot(`slack-${name}-${size}.png`, { ...box, settle: 2.5, cellsOnly: true, timeout: 40 });
+    };
+    await pluginCommand(client, "slack");
+    await sleep(2500);
+    shots("7-panel");
+    const settings = join(run.home, "config", "settings.toml");
+    writeFileSync(settings, `${readFileSync(settings, "utf8")}[theme]\nid = "paper"\n`);
+    shots("8-panel-paper");
     const served = readFileSync(requests, "utf8");
     log(`approvals: ${JSON.stringify(client.approvals)}`);
     log(`fake server log:\n${served}`);

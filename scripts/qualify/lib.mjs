@@ -13,6 +13,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const dist = (file) => import(pathToFileURL(join(ROOT, "dist", file)).href);
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+/** The responsive matrix a scenario captures its main surfaces at: desktop, small terminal, landscape and portrait phones. */
+export const SIZES = {
+  "150x44": { cols: 150, rows: 44 },
+  "80x24": { cols: 80, rows: 24 },
+  "60x40": { cols: 60, rows: 40 },
+  "45x60": { cols: 45, rows: 60 },
+  "40x60": { cols: 40, rows: 60 },
+};
 const SHOT = join(homedir(), ".omp/agent/skills/virtual-kitty-shot");
 /** Environment a headless client run gets: no inherited colour switches, no host credentials. */
 const CLEAN = new Set(["NO_COLOR", "CI", "FORCE_COLOR"]);
@@ -74,8 +82,8 @@ export async function startRuntime(root, extraArgs = []) {
   return run;
 }
 
-/** Peer + plugin client on the runtime's private socket; every plugin approval is allowed once. */
-export async function connect(state) {
+/** Peer + plugin client on the runtime's private socket; every plugin approval is allowed once unless `approve` is false. */
+export async function connect(state, { approve = true } = {}) {
   const { connectPrivateLocalService } = await dist("packages/client/src/local-connection.js");
   const { createRemoteProfilePeer } = await dist("packages/client/src/remote-profile-peer.js");
   const { createPluginClient } = await dist("packages/client/src/plugin-client.js");
@@ -102,6 +110,8 @@ export async function connect(state) {
   const peer = createRemoteProfilePeer(connection);
   const approvals = [];
   peer.onPluginApproval((approval) => {
+    // A capture of the approval dock leaves the answer to the client on screen.
+    if (!approve) return;
     const label = `${approval.selector?.capability} ${approval.selector?.targetId}`;
     const t0 = Date.now();
     approvals.push(`seen ${t0} ${label}`);

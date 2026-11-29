@@ -82,10 +82,10 @@ export function Button(props: ButtonProps): ReactElement {
         `${fill(squeeze(defaultClassName ?? ""), sunk && variant === "secondary")} items-center justify-center min-w-[${metrics.minColumns}ch] ${theme.typography.chrome} ${className}`
       }
     >
-      <div className="flex flex-row items-center justify-center gap-2">
+      <div className="flex flex-row items-center justify-center gap-2 min-w-0">
         {icon === undefined ? null : <Icon name={icon} />}
         {props.lead === undefined ? null : <span>{props.lead}</span>}
-        {iconOnly ? null : <span>{label}</span>}
+        {iconOnly ? null : <span className="min-w-0 truncate">{label}</span>}
       </div>
     </Pressable>
   );
