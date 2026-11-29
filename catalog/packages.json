@@ -831,6 +831,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/2b249ad2e0322d14bc97e7d6d54c8764dae08b05/plugins/status-styles",
       "manifestSha256": "sha256:ec9c8d31a31dd439804eebc4a9691a6d94a5688585082fc64181829a41a2be82",
       "artifactSha256": "sha256:64832600f9292cf9b4d8ea6bb454ecb84198ae3d158087e454fe55c61672b53e"
+    },
+    {
+      "id": "code-tour",
+      "origin": "local:sypi-code-tour",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Guided codebase walkthroughs: play, record and agent-drafted tours with stale-step detection.",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9e2bec3f821f2e9c4c5cc7c9e7310aae6da4a3d0/plugins/code-tour",
+      "manifestSha256": "sha256:2434c8f6b271f433127b407d50508664b6fd5b1b37ed52225a1b418eb48014b0",
+      "artifactSha256": "sha256:7baef512dec8a501047cc2ea8d8c826dfc4f3bf896658f9c37d6d80d45a9e1b0"
     }
   ]
 }
