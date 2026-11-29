@@ -124,7 +124,7 @@ export function MemorySheet({ memory }: { readonly memory: Memory }): ReactEleme
       <Modal className="w-full h-full bg-canvas">
         <Dialog aria-label={labels.title} className="flex flex-col h-full w-full">
           <div className={`flex flex-row items-center ${gap} px-2`}>
-            <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+            <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>
               {labels.title}
             </span>
             <span className="text-subtle">

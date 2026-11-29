@@ -61,7 +61,7 @@ export function SheetPage({
           </div>
           {/* After the body in focus order, so a sheet opens with its own controls focused. */}
           <div className={`order-2 flex flex-row items-center ${px(page)} bg-surface ${gap}`}>
-            <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+            <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>
               {title}
             </span>
             <div className="flex-1" />

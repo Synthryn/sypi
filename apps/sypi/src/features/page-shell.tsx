@@ -101,7 +101,7 @@ export function PageShell(props: PageShellProps): ReactElement {
     <Refocus.Provider value={() => field.current?.focus()}>
       <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
         <div className={`flex flex-row items-center ${px(page)} ${gap}`}>
-          <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+          <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>
             {props.title}
           </span>
           {props.prompt !== undefined && <span className="text-accent">{props.prompt}</span>}

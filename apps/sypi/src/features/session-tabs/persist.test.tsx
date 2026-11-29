@@ -66,7 +66,7 @@ describe("tabs between runs", () => {
 
 describe("overflow", () => {
   async function many(columns: number) {
-    const h = await mountTabs({ columns });
+    const h = await mountTabs({ columns, settings: { sessionTabs: { collapseBelow: 0 } } });
     t = h;
     for (let n = 1; n <= 8; n++) h.open(`s${n}`, "Default", `task ${n} to do`);
     await h.m.settle();

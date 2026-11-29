@@ -7,6 +7,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { useTicker } from "../ticker.ts";
+import { CompactTabs } from "./compact.tsx";
 import type { Tabs } from "./controller.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { markOf, tabTitle, visibleRange, type Mark } from "./model.ts";
@@ -61,6 +62,25 @@ export function TabStrip({
   // A close or new button is a tap target: at least the minimum width, and a column of padding either side.
   const small = (label: string): number =>
     Math.max(metrics.minColumns, graphemes(label).length + BUTTON_PAD);
+  const glyph = (mark: Mark | undefined): string => {
+    if (mark === undefined) return " ";
+    if (mark !== "running") return settings.dot;
+    const frames = settings.spinner;
+    if (frames.length === 0) return " ";
+    return frames[config.progress.reduceMotion ? 0 : frame % frames.length] ?? " ";
+  };
+  if (columns < settings.collapseBelow) {
+    const lines = state.tabs.map((tab, index) => {
+      const mark = marks[index];
+      return {
+        tab,
+        title: titles[index] ?? "",
+        glyph: glyph(mark),
+        tone: mark === undefined ? "" : MARK_TEXT[mark],
+      };
+    });
+    return <CompactTabs tabs={tabs} lines={lines} shown={shown} />;
+  }
   const widths = titles.map(
     (title) =>
       BUTTON_PAD +
@@ -70,6 +90,7 @@ export function TabStrip({
   );
   const newCells = settings.showNew ? small(settings.newLabel) + 1 : 0;
   // Dense on a desktop window, a full tap target on touch.
+  const { radius } = theme;
   const tall = `min-h-[${metrics.touch ? metrics.buttonRows : 1}rem] items-center justify-center`;
   const target = (label: string): string =>
     `flex flex-row shrink-0 ${tall} min-w-[${small(label)}ch] ${radius.control}`;
@@ -80,14 +101,6 @@ export function TabStrip({
     state.first,
     state.follow ? at : -1,
   );
-  const { radius } = theme;
-  const glyph = (mark: Mark | undefined): string => {
-    if (mark === undefined) return " ";
-    if (mark !== "running") return settings.dot;
-    const frames = settings.spinner;
-    if (frames.length === 0) return " ";
-    return frames[config.progress.reduceMotion ? 0 : frame % frames.length] ?? " ";
-  };
   const arrow = (text: string, enabled: boolean, to: number): ReactElement => (
     <button
       tabIndex={-1}

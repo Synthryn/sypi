@@ -155,3 +155,47 @@ describe("switching and closing", () => {
     expect(frame.indexOf("write the docs")).toBeLessThan(frame.indexOf("fix the build"));
   });
 });
+
+describe("the tab strip on a narrow window", () => {
+  async function four(settings: Record<string, Record<string, unknown>> = {}) {
+    const h = await mountTabs({ settings, columns: 40, rows: 40 });
+    t = h;
+    for (const [id, text] of [
+      ["s1", "fix the build"],
+      ["s2", "write the docs"],
+      ["s3", "review the pull"],
+      ["s4", "ship it"],
+    ] as const)
+      h.open(id, "Default", text);
+    await h.m.settle();
+    return h;
+  }
+
+  it("shows the shown tab in full with the count instead of squeezing every title", async () => {
+    const h = await four();
+    expect(h.text()).toContain("ship it");
+    expect(h.text()).not.toContain("fix the build");
+    expect(h.text()).toContain("4");
+  });
+
+  it("opens every tab in a sheet; choosing one switches", async () => {
+    const h = await four();
+    await h.click("ship it");
+    await h.m.settle();
+    for (const title of ["fix the build", "write the docs", "review the pull"])
+      expect(h.text()).toContain(title);
+    await h.click("write the docs");
+    await h.m.settle();
+    expect(h.shown()).toBe("s2");
+    expect(h.text()).not.toContain("review the pull");
+  });
+
+  it("keeps the keys, and the breakpoint setting brings back the strip", async () => {
+    const h = await four();
+    await h.m.actions.run(tabsGoto(1));
+    expect(h.shown()).toBe("s1");
+    await h.m.view.unmount();
+    const strip = await four({ sessionTabs: { collapseBelow: 0 } });
+    expect(strip.text()).toContain("\u2039");
+  });
+});

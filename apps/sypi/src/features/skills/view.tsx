@@ -79,7 +79,7 @@ export function SkillsManager({
   return (
     <div className={`flex flex-col ${theme.spacing[config.density].gap} px-2`}>
       <Row>
-        <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+        <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>
           {labels.title}
         </span>
         <div className="flex-1" />

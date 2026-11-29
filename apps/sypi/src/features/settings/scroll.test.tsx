@@ -22,7 +22,7 @@ describe("settings page scrolling", () => {
   });
 
   it("scrolls with the wheel over the list", async () => {
-    const m = await mountSettings();
+    const m = await mountSettings({}, [], { still: true });
     await m.open();
     const rows = m.view.getByText(/The active theme/u);
     for (let at = 0; at < 300 && !m.frame().includes(lastText); at += 1) {

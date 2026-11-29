@@ -43,6 +43,7 @@ export async function mountTabs(
   options: {
     readonly settings?: Record<string, Record<string, unknown>>;
     readonly columns?: number;
+    readonly rows?: number;
     readonly storage?: TabsStorage;
     readonly config?: Store<SypiConfig>;
   } = {},
@@ -57,7 +58,7 @@ export async function mountTabs(
     {
       settings: options.settings ?? {},
       columns: options.columns ?? 100,
-      rows: 8,
+      rows: options.rows ?? 8,
       ...(options.config === undefined ? {} : { config: options.config }),
       before: ({ actions }) => {
         for (const meta of tabActionMeta()) actions.register({ ...meta, run: () => undefined });

@@ -53,6 +53,15 @@ const maxTabs = intSetting({
   description: "Most tabs kept open; opening another closes the oldest idle one.",
   ui: ui("Most tabs"),
 });
+const collapseBelow = intSetting({
+  id: "sessionTabs.collapseBelow",
+  default: 60,
+  min: 0,
+  max: 200,
+  description:
+    "Windows narrower than this many columns show the current tab and a menu of all tabs instead of the strip; 0 always draws the strip.",
+  ui: ui("Tab menu below"),
+});
 const showClose = boolSetting({
   id: "sessionTabs.showClose",
   default: true,
@@ -92,6 +101,11 @@ const TEXT = textTable(
       "The name of the plus button that starts a new session in a new tab.",
     ],
     closeLabel: ["\u00D7", "Close", "The close button of a tab."],
+    menuLabel: [
+      "Tabs",
+      "Tabs menu label",
+      "The name of the button and sheet that list every open tab on a narrow window.",
+    ],
     scrollLeft: ["\u2039", "Scroll left", "Shown when tabs are hidden on the left."],
     scrollRight: ["\u203A", "Scroll right", "Shown when tabs are hidden on the right."],
     dot: ["\u25CF", "Attention dot", "Marks a background tab that needs you or has news."],
@@ -115,6 +129,7 @@ export const SESSION_TABS_SETTINGS = [
   titleFrom,
   maxTitle,
   maxTabs,
+  collapseBelow,
   showClose,
   showNew,
   spinner,
@@ -129,6 +144,7 @@ export type SessionTabsConfig = TextValues<typeof TEXT> & {
   readonly titleFrom: "message" | "session";
   readonly maxTitle: number;
   readonly maxTabs: number;
+  readonly collapseBelow: number;
   readonly showClose: boolean;
   readonly showNew: boolean;
   readonly spinner: readonly string[];
@@ -146,6 +162,7 @@ export function sessionTabsConfig(
     titleFrom: get(titleFrom),
     maxTitle: get(maxTitle),
     maxTabs: get(maxTabs),
+    collapseBelow: get(collapseBelow),
     showClose: get(showClose),
     showNew: get(showNew),
     spinner: graphemes(get(spinner)),

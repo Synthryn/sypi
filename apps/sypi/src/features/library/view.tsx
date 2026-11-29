@@ -203,7 +203,7 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
   return (
     <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
       <div className={`flex flex-row items-center gap-2 ${pad}`}>
-        <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+        <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>
           {ui.title}
         </span>
         {saved !== undefined && (

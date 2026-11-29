@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountShell } from "../../shell/testing.tsx";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,9 +10,16 @@ import { launchFeature } from "./index.tsx";
 import { look } from "./timeline.ts";
 
 const stops: (() => Promise<void>)[] = [];
+/** Milliseconds the animation clock is ahead of the real one: a test moves it, never waits for it. */
+let ahead = 0;
+const realNow = performance.now.bind(performance);
+beforeEach(() => {
+  ahead = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => realNow() + ahead);
+});
 afterEach(async () => {
   for (const stop of stops.splice(0)) await stop();
-  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 async function open(
@@ -43,18 +50,20 @@ const shown = (frame: string): boolean =>
     .slice(5)
     .some((line) => line.includes("SyPi"));
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const gone = (t: { settle: () => Promise<unknown>; view: { frame: () => string } }) =>
+  vi.waitFor(async () => {
+    await t.settle();
+    expect(shown(t.view.frame())).toBe(false);
+  }, 5000);
 
 describe("the intro", () => {
   it("plays on the first launch, remembers it, and goes away on its own", async () => {
-    const { t, settings } = await open({ mode: "first", durationMs: 200 });
-    await wait(40);
+    const { t, settings } = await open({ mode: "first", durationMs: 6000 });
     await t.settle();
     expect(shown(t.view.frame())).toBe(true);
     expect(settings.handle(launchPlayed).effective().value).toBe(true);
-    await wait(400);
-    await t.settle();
-    expect(shown(t.view.frame())).toBe(false);
+    ahead = 60_000;
+    await gone(t);
   });
 
   it("does not play again once it has played, unless it is set to every launch", async () => {
@@ -62,21 +71,18 @@ describe("the intro", () => {
     await played.t.settle();
     expect(shown(played.t.view.frame())).toBe(false);
     const every = await open({ mode: "every", played: true, durationMs: 2000 });
-    await wait(40);
     await every.t.settle();
     expect(shown(every.t.view.frame())).toBe(true);
   });
 
   it("never plays when it is off or motion is reduced, and then is not marked as played", async () => {
     const off = await open({ mode: "off", durationMs: 2000 });
-    await wait(40);
     await off.t.settle();
     expect(shown(off.t.view.frame())).toBe(false);
     const reduced = await open(
       { mode: "first", durationMs: 2000 },
       { progress: { reduceMotion: true } },
     );
-    await wait(40);
     await reduced.t.settle();
     expect(shown(reduced.t.view.frame())).toBe(false);
     expect(reduced.settings.handle(launchPlayed).effective().value).toBe(false);

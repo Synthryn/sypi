@@ -27,7 +27,7 @@ export function Card({
   );
 }
 
-/** A section's name with an optional footnote and a trailing action, one row above its content. */
+/** A section's name (one row, bold, so a trailing icon button sits on its line) with an optional footnote and action. */
 export function SectionHeader({
   title,
   note,
@@ -40,7 +40,9 @@ export function SectionHeader({
   const { theme } = useEnvironment();
   return (
     <div className={`flex flex-row items-center ${gap(1)}`}>
-      <span className={`${theme.typography.headline} text-ink truncate`}>{title}</span>
+      <span className={`${theme.typography.body} ${theme.typography.strong} text-ink truncate`}>
+        {title}
+      </span>
       {note === undefined ? null : (
         <span className={`flex-1 truncate ${theme.typography.footnote}`}>{note}</span>
       )}

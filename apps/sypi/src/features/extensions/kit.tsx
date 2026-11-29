@@ -1,11 +1,12 @@
 import { useContext, type ReactElement, type ReactNode } from "react";
-import { TextArea } from "sytui";
+import { TextArea, useRenderContext } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Reveal } from "../ui.tsx";
 import { Button as Pressable, type ButtonProps } from "../../ui/button.tsx";
 import { Card as Surface, SectionHeader } from "../../ui/surfaces.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { gapY, py } from "../../ui/space.ts";
+import { graphemes } from "../../text/graphemes.ts";
 
 /** The kit's button that scrolls its page to itself when Tab gives it the focus. */
 export function Button(props: ButtonProps): ReactElement {
@@ -41,19 +42,34 @@ export function Btn({
   );
 }
 
-/** A one-line text field: line breaks are dropped, so Enter never adds one. */
+/** Cells the field's own prompt, padding and gap take from its width. */
+const FIELD_CHROME = 4;
+
+/** `text` cut to `width` cells with an ellipsis, or whole when it fits. */
+const ellipsize = (text: string, width: number): string => {
+  const chars = graphemes(text);
+  return chars.length <= width ? text : `${chars.slice(0, Math.max(0, width - 1)).join("")}\u2026`;
+};
+
+/**
+ * A one-line text field: line breaks are dropped, so Enter never adds one. `reserve` is the columns
+ * of the window taken by what sits around the field; the placeholder is cut with an ellipsis to fit.
+ */
 export function Field({
   value,
   onChange,
   placeholder,
   autoFocus = false,
+  reserve = 0,
 }: {
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly placeholder: string;
   readonly autoFocus?: boolean;
+  readonly reserve?: number;
 }): ReactElement {
   const { theme } = useEnvironment();
+  const { columns } = useRenderContext().viewport;
   const { touch, buttonRows } = useMetrics();
   // As tall as the buttons beside it on a touch window; the padding sits inside the field, so a tap there focuses it.
   const rows = touch ? buttonRows : 1;
@@ -66,7 +82,7 @@ export function Field({
       <TextArea
         autoFocus={autoFocus}
         className={`flex-1 min-w-0 h-full ${rows > 1 ? py(1) : ""} text-ink`}
-        placeholder={placeholder}
+        placeholder={ellipsize(placeholder, columns - reserve - FIELD_CHROME - 1)}
         value={value}
         onChange={(next) => onChange(next.replaceAll("\n", ""))}
       />

@@ -7,6 +7,7 @@ import type { Extensions } from "./model.ts";
 import { Btn, Button, Card, fill, Field, Heading, Row } from "./kit.tsx";
 import { BundleGrid, BundleOutcomeNote, BundleReviewSheet } from "./bundle-views.tsx";
 import { missingPlugins, type Bundles } from "./bundles.ts";
+import { graphemes } from "../../text/graphemes.ts";
 import { SheetPage } from "../sheet-page.tsx";
 import { Segmented } from "../../ui/list.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
@@ -159,7 +160,7 @@ export function ExtensionsManager({
     void bundles?.load();
   }, [extensions, bundles]);
   const { gap } = theme.spacing[config.density];
-  const { page } = useMetrics();
+  const { page, minColumns } = useMetrics();
   const offers = state.offers.filter(
     (offer) => !state.installed.some((item) => item.id === offer.id),
   );
@@ -199,6 +200,9 @@ export function ExtensionsManager({
             <Field
               autoFocus={autoFocus && !chosen}
               placeholder={labels.pathPlaceholder}
+              reserve={
+                2 * page + 1 + Math.max(minColumns, graphemes(labels.reviewLabel).length + 4)
+              }
               value={state.path}
               onChange={extensions.setPath}
             />

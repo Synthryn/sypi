@@ -37,7 +37,7 @@ export async function mountSettings(
   files: { global?: string; project?: string; other?: string } = {},
   /** Features that add a panel to a tab, installed after the page. */
   also: readonly Feature[] = [],
-  size: { readonly columns?: number; readonly rows?: number } = {},
+  size: { readonly columns?: number; readonly rows?: number; readonly still?: boolean } = {},
 ) {
   const root = mkdtempSync(join(tmpdir(), "sypi-settings-"));
   const home = join(root, "home");
@@ -52,13 +52,17 @@ export async function mountSettings(
   if (files.project !== undefined) writeFileSync(fileOf("project"), files.project);
   if (files.other !== undefined) writeFileSync(join(home, "config", "other.toml"), files.other);
   const settings = new Settings({ registry: SETTINGS, home, workspace, pollMs: 50 });
+  // `still`: no opening animation, so a test never meets the page mid-move.
+  const { still, ...viewport } = size;
+  const motion = SETTINGS.get("progress.reduceMotion");
+  if (still === true && motion !== undefined) settings.set(motion, true, "live");
   const config = createStore(configFrom(settings, home));
   const mounted = await mountFeature(
     together(settingsFeature({ settings, catalog: buildCatalog(BUILTIN_THEMES) }), also),
     ["transcript", "composer"],
     {
       config,
-      ...size,
+      ...viewport,
       before: ({ slots }) => {
         slots.declare("transcript", () => <span>TRANSCRIPT</span>);
         slots.declare("composer", () => <span>COMPOSER</span>);

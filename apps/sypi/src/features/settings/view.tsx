@@ -342,7 +342,7 @@ export function SettingsView({
       >
         <div className={`flex flex-row items-center ${gapOf(2)} ${pad} ${tall ? "pt-[16px]" : ""}`}>
           <span
-            className={`${narrow ? "flex-1" : ""} ${theme.typography.title} ${theme.typography.strong} text-ink`}
+            className={`${narrow ? "flex-1" : ""} ${theme.typography.body} ${theme.typography.strong} text-ink`}
           >
             {ui.title}
           </span>
