@@ -271,7 +271,7 @@ export async function describeBatch(api: Todoist, args: Args, base: string): Pro
         const why = error instanceof Error ? error.message : String(error);
         // Tasks before the failure exist: the model and the user must check Todoist before retrying the rest.
         throw new TodoistError(
-          `created ${done} of ${count}; stopped at “${clip(String(bodies[done]?.["content"] ?? ""), 60)}”: ${why}`,
+          `created ${done} of ${count}; stopped at “${clip(textOf(bodies[done]?.["content"]), 60)}”: ${why}`,
           done > 0 || (error instanceof TodoistError && error.effects === "unknown")
             ? "unknown"
             : "none",
@@ -301,3 +301,5 @@ export function describeWrite(
     return describeDone(api, id, action === "complete", base);
   throw new TodoistError(`action is one of ${ACTIONS.join(", ")}`);
 }
+
+const textOf = (value: unknown): string => (typeof value === "string" ? value : "");
