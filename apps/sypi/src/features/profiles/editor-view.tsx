@@ -5,8 +5,11 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { EditorPage } from "./editor-model.ts";
 import { linkText, type Row, type Target } from "./editor-rows.ts";
-import { hintRows, KeyHints } from "../key-hints.tsx";
-import { Button, Card, Chip, Refocus } from "../ui.tsx";
+import { HintLine } from "../hint-line.tsx";
+import { Refocus } from "../ui.tsx";
+import { Button } from "../../ui/button.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
+import { Card, Chip } from "../../ui/surfaces.tsx";
 import { Tabs } from "./tabs.tsx";
 import { SourcesSheet } from "./sources-view.tsx";
 import { PreviewPanel } from "./transfer-view.tsx";
@@ -154,13 +157,17 @@ export function RuntimeProfilesView({
     text.scanLabel,
     text.closeLabel,
   ];
-  const footer = Math.ceil(
+  const metrics = useMetrics();
+  const lines = Math.ceil(
     buttons.reduce((sum, label) => sum + label.length + 8, 0) / Math.max(1, columns),
   );
+  // Compact buttons are a row each, a phone's are three; Use is the one regular button.
+  const footer = lines * (metrics.touch ? 3 : 1) + (metrics.touch ? 0 : 2);
   const showHints = !typing && state.preview === undefined;
-  const hintLines = !showHints ? 0 : hintRows(text.hints, columns - 2, config.layout.hintsOneRow);
+  const hintLines = showHints && columns >= config.responsive.narrowColumns ? 1 : 0;
   const chrome =
-    2 +
+    1 +
+    metrics.buttonRows +
     state.profiles.length +
     (columns < config.layout.compactHeaderColumns ? 1 : 3) +
     footer +
@@ -195,7 +202,7 @@ export function RuntimeProfilesView({
   return (
     <Refocus.Provider value={refocus}>
       <div className={`flex flex-col flex-1 min-h-0 ${theme.typography.body}`}>
-        <div className="flex flex-row items-center gap-2 px-2 bg-surface">
+        <div className="flex flex-row items-center gap-2 px-2">
           <Tabs current="runtime" onSelect={(tab) => tab === "client" && onClient()} />
           {!typing && (
             <div className="flex-1" style={{ height: "1rem" }}>
@@ -232,8 +239,8 @@ export function RuntimeProfilesView({
                 {state.profiles.filter((p) => p.name === profile.name).length > 1 && (
                   <span className="text-subtle">{profile.id}</span>
                 )}
-                {dirty && <Chip tone="warning">{text.dirtyMark}</Chip>}
-                {profile.id === state.active && <Chip tone="success">{text.activeMark}</Chip>}
+                {dirty && <Chip tone="warning" text={text.dirtyMark} />}
+                {profile.id === state.active && <Chip tone="success" text={text.activeMark} />}
               </div>
             );
           })}
@@ -263,27 +270,47 @@ export function RuntimeProfilesView({
           <span className="px-2 bg-surface text-warning break-words">{state.notice}</span>
         )}
         {showHints && (
-          <div className="px-2">
-            <KeyHints hints={text.hints} />
+          <div className="flex flex-col px-2">
+            <HintLine hints={text.hints} align="text-left" />
           </div>
         )}
-        <div className="flex flex-row flex-wrap gap-x-2 px-2 bg-surface">
-          <Button kind="primary" onClick={() => void page.use()}>
-            {text.useLabel}
-          </Button>
-          <Button onClick={() => page.startInput("new")}>{text.newLabel}</Button>
-          <Button onClick={() => page.startInput("copy")}>{text.copyLabel}</Button>
-          <Button onClick={() => void page.save()}>{text.saveLabel}</Button>
-          <Button onClick={() => void page.discard()}>{text.discardLabel}</Button>
-          <Button kind="danger" onClick={() => void page.requestDelete()}>
-            {text.deleteLabel}
-          </Button>
-          <Button onClick={() => void page.startExport()}>{text.exportLabel}</Button>
-          <Button onClick={() => page.startInput("import")}>{text.importLabel}</Button>
-          <Button onClick={() => void page.openSources()}>{text.scanLabel}</Button>
-          <Button kind="ghost" onClick={() => page.close()}>
-            {text.closeLabel}
-          </Button>
+        <div className="flex flex-row flex-wrap items-center gap-x-2 px-2">
+          <Button variant="primary" label={text.useLabel} onPress={press(() => page.use())} />
+          <Button
+            size="compact"
+            label={text.newLabel}
+            onPress={press(() => page.startInput("new"))}
+          />
+          <Button
+            size="compact"
+            label={text.copyLabel}
+            onPress={press(() => page.startInput("copy"))}
+          />
+          <Button size="compact" label={text.saveLabel} onPress={press(() => page.save())} />
+          <Button size="compact" label={text.discardLabel} onPress={press(() => page.discard())} />
+          <Button
+            size="compact"
+            variant="destructive"
+            label={text.deleteLabel}
+            onPress={press(() => page.requestDelete())}
+          />
+          <Button
+            size="compact"
+            label={text.exportLabel}
+            onPress={press(() => page.startExport())}
+          />
+          <Button
+            size="compact"
+            label={text.importLabel}
+            onPress={press(() => page.startInput("import"))}
+          />
+          <Button size="compact" label={text.scanLabel} onPress={press(() => page.openSources())} />
+          <Button
+            size="compact"
+            variant="quiet"
+            label={text.closeLabel}
+            onPress={() => page.close()}
+          />
         </div>
       </div>
     </Refocus.Provider>

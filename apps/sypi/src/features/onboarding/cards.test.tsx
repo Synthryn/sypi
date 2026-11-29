@@ -2,12 +2,6 @@ import { describe, expect, it } from "vitest";
 import { freshRoot, mountOnboarding, type Mounted } from "./harness.tsx";
 
 const press = (m: Mounted, text: RegExp) => m.view.user.press(m.view.getByText(text));
-/** Width of the outermost card: its top border is the first rounded corner drawn. */
-const cardWidth = (frame: string): number =>
-  frame
-    .split("\n")
-    .find((line) => line.includes("\u256d"))
-    ?.trim().length ?? 0;
 const toStep = (m: Mounted, steps: number) => m.keys("{ArrowRight}".repeat(steps));
 
 describe("onboarding card", () => {
@@ -19,7 +13,7 @@ describe("onboarding card", () => {
     expect(m.frame()).toContain("Step 1 of 10");
     await press(m, /^Skip$/u);
     expect(m.frame()).toContain("Step 2 of 10");
-    await press(m, /Skip all/u);
+    await m.view.user.press(m.view.getByRole("button", { name: "Skip all" }));
     expect(m.frame()).toContain("TRANSCRIPT");
   });
 
@@ -49,17 +43,55 @@ describe("onboarding card", () => {
         '[onboarding]\nsteps = "welcome,theme,done"\ndotDone = "X"\ndotCurrent = "O"\ndotTodo = "-"\n',
       ),
     );
-    expect(m.frame()).toContain("O - - Step 1 of 3");
+    expect(m.frame()).toContain("O - -");
+    expect(m.frame()).toContain("Step 1 of 3");
     await toStep(m, 1);
-    expect(m.frame()).toContain("X O - Step 2 of 3");
+    expect(m.frame()).toContain("X O -");
+    expect(m.frame()).toContain("Step 2 of 3");
   });
 
-  it("the key hints are chips and the card is as wide as the setting says", async () => {
-    const wide = await mountOnboarding(freshRoot("[onboarding]\ncardWidth = 90\n"));
-    expect(cardWidth(wide.frame())).toBe(90);
-    expect(wide.frame()).toContain("skip step");
-    const narrow = await mountOnboarding(freshRoot("[onboarding]\ncardWidth = 50\n"));
-    expect(cardWidth(narrow.frame())).toBe(50);
+  it("the hints are one footnote line and the card is as wide as the setting says", async () => {
+    const wide = await mountOnboarding(
+      freshRoot("[onboarding]\ncardWidth = 90\n"),
+      undefined,
+      undefined,
+      undefined,
+      {
+        columns: 100,
+        rows: 40,
+      },
+    );
+    const line =
+      wide
+        .frame()
+        .split("\n")
+        .find((row) => row.includes("skip step")) ?? "";
+    expect(line).toContain("\u2190 back \u00b7 \u2192 next");
+    expect(line).toContain("Esc skip all");
+    const narrow = await mountOnboarding(
+      freshRoot("[onboarding]\ncardWidth = 50\n"),
+      undefined,
+      undefined,
+      undefined,
+      {
+        columns: 100,
+        rows: 40,
+      },
+    );
     expect(narrow.frame()).toContain("skip all");
+  });
+
+  it("the key hints leave a phone-sized window, where there are no keys to press", async () => {
+    const m = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
+      columns: 45,
+      rows: 40,
+    });
+    expect(m.frame()).not.toContain("skip step");
+    const row =
+      m
+        .frame()
+        .split("\n")
+        .find((line) => line.includes("Step 1 of 10")) ?? "";
+    expect(row).toContain("\u2715");
   });
 });

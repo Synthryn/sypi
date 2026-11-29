@@ -4,15 +4,17 @@ import { defaultCatalog } from "../../actions/defaults.ts";
 import { useStore } from "../../state/store.ts";
 import { GemMark } from "../../shell/gem-mark.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Card } from "../../ui/surfaces.tsx";
+import { gapY } from "../../ui/space.ts";
 import { revealIn } from "../extensions/reveal.ts";
-import { KeyHints } from "../key-hints.tsx";
+import { HintLine } from "../hint-line.tsx";
 import { wrapRows } from "../page-shell.tsx";
 import { Reveal } from "../ui.tsx";
 import { fill } from "../session-commands/model.ts";
 import { BundlesStep } from "./bundles-step.tsx";
 import { GrantsBody, ImportPreview } from "./bodies.tsx";
 import type { OnboardingPage } from "./page.ts";
-import { Btn, OptionCard, Refocus, StepDots } from "./parts.tsx";
+import { Btn, OptionCard, Panel, Refocus, StepDots } from "./parts.tsx";
 
 interface KeyEvent {
   readonly key: string;
@@ -108,12 +110,15 @@ export function OnboardingView({
   const keys = defaultCatalog(config).actions.filter((a) =>
     config.onboarding.keyActions.includes(a.id),
   );
-  const { gap, padCard } = theme.spacing[config.density];
+  const { gap } = theme.spacing[config.density];
   const importing = id === "import";
+  // A short window spends its rows on the step, not on gaps and the hint line.
+  const tight = screenRows < config.onboarding.bundleCompactBelow;
+  const space = gapY(tight ? 0 : 1);
   const keyField = (
     <TextArea
       ref={field}
-      className={`h-full w-full text-ink ${importing ? "" : "caret-surface"}`}
+      className={`h-full w-full text-ink ${importing ? "" : "caret-raised"}`}
       placeholder={importing ? (text["importPlaceholder"] ?? "") : ""}
       value={importing ? flow.path : ""}
       onChange={(value) => importing && page.setPath(value.replaceAll("\n", ""))}
@@ -125,42 +130,43 @@ export function OnboardingView({
       <div
         className={`flex flex-col flex-1 min-h-0 items-center justify-center px-1 bg-canvas text-ink ${theme.typography.body}`}
       >
-        <div
-          className={`flex flex-col min-h-0 w-[${config.onboarding.cardWidth}ch] max-w-full border border-border bg-surface ${theme.radius.dialog} ${padCard}`}
-        >
-          <div className="flex flex-row flex-wrap items-center gap-x-2 pb-1">
-            <div className="flex flex-row flex-1 items-center gap-2">
-              <StepDots step={step} total={steps.length} />
-              <span className={`text-subtle ${theme.typography.chrome}`}>
-                {fill(text["stepCount"] ?? "", { n: step + 1, total: steps.length })}
-              </span>
-            </div>
-            <Btn kind="ghost" onPress={() => page.skipAll()}>
-              {text["skipAll"]}
-            </Btn>
+        <Card className={`min-h-0 w-[${config.onboarding.cardWidth}ch] max-w-full ${space}`}>
+          <div className="flex flex-row items-center gap-2">
+            <span className={`flex-1 truncate ${theme.typography.footnote}`}>
+              {fill(text["stepCount"] ?? "", { n: step + 1, total: steps.length })}
+            </span>
+            <Btn
+              icon="close"
+              variant="quiet"
+              size="compact"
+              label={text["skipAll"] ?? ""}
+              shortcut="Esc"
+              onPress={() => page.skipAll()}
+            />
           </div>
-          {id === "welcome" && (
-            <div className="flex flex-row justify-center">
-              <GemMark />
-            </div>
-          )}
-          <div className="flex flex-col pb-1">
+          <div className="flex flex-row justify-center">
+            <StepDots step={step} total={steps.length} />
+          </div>
+          <div className="flex flex-col items-center">
+            {id === "welcome" && <GemMark />}
             <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
               {text[`${id}Title`] ?? id}
             </span>
-            <span className="text-subtle break-words">{text[`${id}Body`] ?? ""}</span>
+            <span className="text-subtle text-center break-words">{text[`${id}Body`] ?? ""}</span>
           </div>
           <Reveal.Provider value={(target) => revealIn(body.current, target)}>
-            <div ref={body} className="flex flex-col shrink min-h-0 overflow-y-auto pb-1">
+            <div ref={body} className={`flex flex-col shrink min-h-0 overflow-y-auto ${space}`}>
               {action !== undefined && actionKey !== undefined && (
-                <div className="flex flex-row">
-                  <Btn kind="primary" onPress={() => void page.act(action)}>
-                    {text[id === "provider" ? "providerButton" : "modelButton"]}
-                  </Btn>
+                <div className="flex flex-row justify-center">
+                  <Btn
+                    variant="primary"
+                    label={text[id === "provider" ? "providerButton" : "modelButton"] ?? ""}
+                    onPress={() => void page.act(action)}
+                  />
                 </div>
               )}
               {id === "provider" && signedIn !== undefined && (
-                <span className="text-success">{signedIn}</span>
+                <span className="text-success text-center">{signedIn}</span>
               )}
               {id === "theme" && (
                 <div className={`flex flex-row flex-wrap ${gap}`}>
@@ -174,17 +180,22 @@ export function OnboardingView({
                   ))}
                 </div>
               )}
-              {id === "keys" &&
-                keys.map((a) => (
-                  <div key={a.id} className="flex flex-row items-center gap-2">
-                    <span className="flex-1 text-ink">{a.title}</span>
-                    <span className={`px-1 bg-raised text-ink ${theme.radius.control}`}>
-                      {a.keys[0] ?? `/${a.slash[0] ?? ""}`}
-                    </span>
-                  </div>
-                ))}
+              {id === "keys" && (
+                <Panel>
+                  {keys.map((a) => (
+                    <div key={a.id} className="flex flex-row items-center gap-2">
+                      <span className="flex-1 truncate text-ink">{a.title}</span>
+                      <span className={`px-1 bg-raised text-ink ${theme.radius.control}`}>
+                        {a.keys[0] ?? `/${a.slash[0] ?? ""}`}
+                      </span>
+                    </div>
+                  ))}
+                </Panel>
+              )}
               {id === "starter" && (
-                <div className={`flex ${compact ? "flex-row flex-wrap" : "flex-col"}`}>
+                <div
+                  className={`flex ${compact ? "flex-row flex-wrap" : "flex-col"} ${gapY(compact ? 0 : 1)}`}
+                >
                   {starters.map((starter, at) => (
                     <OptionCard
                       key={starter}
@@ -212,42 +223,33 @@ export function OnboardingView({
               {importing && <ImportPreview page={page} flow={flow} />}
               {importing && flow.preview === undefined && flow.path !== "" && (
                 <div className="flex flex-row">
-                  <Btn kind="secondary" onPress={() => void page.previewImport()}>
-                    {text["importPreview"]}
-                  </Btn>
+                  <Btn
+                    label={text["importPreview"] ?? ""}
+                    onPress={() => void page.previewImport()}
+                  />
                 </div>
               )}
             </div>
           </Reveal.Provider>
           {notice !== undefined && <span className="text-warning">{notice}</span>}
-          {!importing && (
-            <div className="pb-1">
-              <KeyHints hints={text["hints"] ?? ""} />
-            </div>
-          )}
-          <div className={`flex flex-row flex-wrap items-center justify-end ${gap}`}>
-            <div
-              className={
-                importing
-                  ? `w-full border border-border bg-raised px-2 ${theme.radius.control}`
-                  : ""
-              }
-              style={{ width: importing ? undefined : "1rem", height: importing ? "3rem" : "1rem" }}
-            >
-              {keyField}
-            </div>
-            <div className="flex-1" />
-            <Btn kind="ghost" onPress={() => page.back()}>
-              {text["back"]}
-            </Btn>
-            <Btn kind="secondary" onPress={() => page.skipStep()}>
-              {text["skip"]}
-            </Btn>
-            <Btn kind="primary" onPress={() => void page.next()}>
-              {last ? text["finish"] : text["next"]}
-            </Btn>
+          <div
+            className={importing ? `w-full px-2 bg-surface ${theme.radius.control}` : "absolute"}
+            style={{ width: importing ? undefined : "1rem", height: importing ? "3rem" : "1rem" }}
+          >
+            {keyField}
           </div>
-        </div>
+          {!importing && !tight && <HintLine hints={text["hints"] ?? ""} width={cardColumns - 4} />}
+          <div className="flex flex-row items-center gap-2">
+            <Btn label={text["back"] ?? ""} onPress={() => page.back()} />
+            <div className="flex-1" />
+            <Btn variant="quiet" label={text["skip"] ?? ""} onPress={() => page.skipStep()} />
+            <Btn
+              variant="primary"
+              label={(last ? text["finish"] : text["next"]) ?? ""}
+              onPress={() => void page.next()}
+            />
+          </div>
+        </Card>
       </div>
     </Refocus.Provider>
   );

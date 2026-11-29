@@ -50,7 +50,7 @@ function Sample({
         <span className="flex-1 min-w-0 break-words">{text.previewAssistant}</span>
       </div>
       <span className="px-2 text-subtle">{text.previewThinking}</span>
-      <div className={`flex flex-col px-2 bg-surface border border-border ${radius.card}`}>
+      <div className={`flex flex-col px-2 bg-surface ${radius.card}`}>
         <div className="flex flex-row gap-2">
           <span className="text-accent">{icons.tool}</span>
           <span className="flex-1 min-w-0">{text.previewTool}</span>

@@ -7,9 +7,10 @@ import type { AppStore } from "../../state/app-state.ts";
 import { useSlots } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { KeyHints } from "../key-hints.tsx";
+import { HintLine } from "../hint-line.tsx";
 import { fill } from "../session-commands/model.ts";
-import { Button, Refocus } from "../ui.tsx";
+import { Button } from "../../ui/button.tsx";
+import { Refocus } from "../ui.tsx";
 import { actionLabel, fillActions, type Tour } from "./model.ts";
 import { regionRect, type TourRegion } from "./regions.ts";
 
@@ -109,6 +110,11 @@ export function TourView({
       ? 1
       : config.tour.composerRows + (spot.inset === "approval" ? layout.dockMinRows : 0);
 
+  const press = (run: () => void) => (): void => {
+    run();
+    field.current?.focus();
+  };
+
   const onKeyDown = (event: {
     readonly key: string;
     readonly modifiers: readonly string[];
@@ -153,7 +159,7 @@ export function TourView({
 
   const card = (
     <div
-      className={`flex flex-col border border-accent bg-surface ${theme.radius.dialog} ${padCard} ${gap}`}
+      className={`flex flex-col bg-raised ${theme.elevation.modal} ${theme.radius.dialog} ${padCard} ${gap}`}
       style={{ width: `${cardColumns}ch` }}
     >
       <div className="flex flex-row items-center">
@@ -171,7 +177,7 @@ export function TourView({
           <span className={`px-1 bg-raised text-ink ${theme.radius.control}`}>{key}</span>
         </div>
       )}
-      <KeyHints hints={text["hints"] ?? ""} inset={columns - cardColumns + 4} />
+      <HintLine hints={text["hints"] ?? ""} width={cardColumns - 4} align="text-left" />
       <div className={`flex flex-row flex-wrap items-center justify-end ${gap}`}>
         <div style={{ width: "1rem", height: "1rem" }}>
           <TextArea
@@ -181,15 +187,13 @@ export function TourView({
           />
         </div>
         <div className="flex-1" />
-        <Button kind="ghost" onClick={() => tour.back()}>
-          {text["back"]}
-        </Button>
-        <Button kind="secondary" onClick={() => tour.close()}>
-          {text["skip"]}
-        </Button>
-        <Button kind="primary" onClick={() => tour.next()}>
-          {last ? text["finish"] : text["next"]}
-        </Button>
+        <Button label={text["back"] ?? ""} onPress={press(() => tour.back())} />
+        <Button variant="quiet" label={text["skip"] ?? ""} onPress={press(() => tour.close())} />
+        <Button
+          variant="primary"
+          label={(last ? text["finish"] : text["next"]) ?? ""}
+          onPress={press(() => tour.next())}
+        />
       </div>
     </div>
   );

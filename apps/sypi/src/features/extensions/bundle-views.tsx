@@ -3,9 +3,10 @@ import { Dialog, Modal, ModalOverlay, type DirectHandle } from "sytui";
 import type { ExtensionBundle } from "../../runtime/extensions.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Button, Chip, Refocus, Reveal } from "../ui.tsx";
+import { Chip } from "../../ui/surfaces.tsx";
+import { Refocus, Reveal } from "../ui.tsx";
 import { bundleCoverage, type BundleOutcome, type Bundles } from "./bundles.ts";
-import { fill, Heading, Row } from "./kit.tsx";
+import { Button, fill, Heading, Row } from "./kit.tsx";
 import { ReviewBody } from "./review.tsx";
 
 /** The glyph a bundle's icon name maps to, from the text settings an icon pack restyles. */
@@ -44,16 +45,13 @@ function BundleCard({
     if (focused && node.current !== null) reveal(node.current);
   }, [focused, reveal]);
   const { done, total } = bundleCoverage(bundle, installed);
-  const ring = chosen
-    ? "border-accent bg-raised"
-    : focused
-      ? "border-ink bg-surface"
-      : "border-border bg-surface";
+  const ring = chosen ? "bg-selected" : "bg-surface";
+  const ringed = focused ? "ring-2 ring-ring" : "";
   const marker =
     done === total ? (
-      <Chip tone="success">{text["bundleInstalled"]}</Chip>
+      <Chip tone="success" text={text["bundleInstalled"] ?? ""} />
     ) : done > 0 ? (
-      <Chip tone="warning">{fill(text["bundlePartial"] ?? "", { done, total })}</Chip>
+      <Chip tone="warning" text={fill(text["bundlePartial"] ?? "", { done, total })} />
     ) : (
       <span className={chosen ? "text-accent" : "text-subtle"}>
         {chosen ? text["optionOn"] : text["optionOff"]}
@@ -70,7 +68,7 @@ function BundleCard({
   return (
     <div
       ref={node}
-      className={`flex flex-col flex-1 min-w-0 px-2 ${compact ? "" : "py-1"} border ${ring} ${theme.radius.card}`}
+      className={`flex flex-col flex-1 min-w-0 px-2 ${compact ? "" : "py-[16px]"} ${ring} ${ringed} ${theme.radius.card}`}
       onClick={() => {
         bundles.toggle(bundle.id);
         refocus();
@@ -109,17 +107,21 @@ function BundleCard({
           <span className="text-warning break-words">
             {fill(text["bundleRemoveQuestion"] ?? "", { title: bundle.title })}
           </span>
-          <Button kind="danger" onClick={() => void bundles.remove(bundle.id)}>
-            {text["bundleRemoveYes"]}
-          </Button>
-          <Button onClick={bundles.cancelRemove}>{text["bundleBack"]}</Button>
+          <Button
+            variant="destructive"
+            label={text["bundleRemoveYes"] ?? ""}
+            onPress={() => void bundles.remove(bundle.id)}
+          />
+          <Button label={text["bundleBack"] ?? ""} onPress={bundles.cancelRemove} />
         </Row>
       ) : (
         removable && (
           <Row>
-            <Button kind="danger" onClick={() => void bundles.remove(bundle.id)}>
-              {text["bundleRemove"]}
-            </Button>
+            <Button
+              variant="destructive"
+              label={text["bundleRemove"] ?? ""}
+              onPress={() => void bundles.remove(bundle.id)}
+            />
           </Row>
         )
       )}
@@ -143,7 +145,7 @@ export function BundleOutcomeNote({ outcome }: { readonly outcome: BundleOutcome
           counts,
         )}
       </span>
-      {failing && <Heading>{text["bundleFailedHeading"]}</Heading>}
+      {failing && <Heading>{text["bundleFailedHeading"] ?? ""}</Heading>}
       {outcome.failed.map(({ id, reason }) => (
         <span key={id} className="text-warning break-words">
           {fill(text["bundleFailedLine"] ?? "", { id, reason })}
@@ -230,7 +232,7 @@ export function BundleReviewBody({ bundles }: { readonly bundles: Bundles }): Re
       <span className="text-subtle break-words">{text["bundleReviewNote"]}</span>
       {review.failures.length > 0 && (
         <div className="flex flex-col">
-          <Heading>{text["bundleFailedHeading"]}</Heading>
+          <Heading>{text["bundleFailedHeading"] ?? ""}</Heading>
           {review.failures.map(({ id, reason }) => (
             <span key={id} className="text-warning break-words">
               {fill(text["bundleFailedLine"] ?? "", { id, reason })}
@@ -241,13 +243,14 @@ export function BundleReviewBody({ bundles }: { readonly bundles: Bundles }): Re
       {review.reviews.map((item) => (
         <div
           key={item.token}
-          className={`flex flex-col gap-1 px-2 py-1 border border-border bg-raised ${theme.radius.card}`}
+          className={`flex flex-col gap-1 px-2 py-[16px] bg-raised ${theme.radius.card}`}
         >
           <Row>
             <span className={`${theme.typography.strong} text-ink`}>{item.details.name}</span>
-            <Chip tone="accent">
-              {fill(labels.versionLabel, { version: item.details.version })}
-            </Chip>
+            <Chip
+              tone="accent"
+              text={fill(labels.versionLabel, { version: item.details.version })}
+            />
           </Row>
           <ReviewBody details={item.details} review={item} />
         </div>
@@ -267,7 +270,7 @@ export function BundleReviewSheet({ bundles }: { readonly bundles: Bundles }): R
   return (
     <ModalOverlay isOpen onOpenChange={(next) => !next && bundles.cancelReview()}>
       <Modal
-        className={`flex flex-col w-[${config.extensions.reviewWidth}ch] max-w-full max-h-full border border-border bg-surface ${theme.radius.dialog}`}
+        className={`flex flex-col w-[${config.extensions.reviewWidth}ch] max-w-full max-h-full bg-surface ${theme.radius.dialog}`}
       >
         <Dialog
           aria-label={text["bundlesTitle"] ?? ""}
@@ -300,13 +303,14 @@ export function BundleReviewButtons({
   return (
     <Row>
       {count > 0 && (
-        <Button kind="primary" disabled={busy} onClick={() => void bundles.installReviewed()}>
-          {fill(text["bundleInstallAll"] ?? "", { count })}
-        </Button>
+        <Button
+          variant="primary"
+          disabled={busy}
+          label={fill(text["bundleInstallAll"] ?? "", { count })}
+          onPress={() => void bundles.installReviewed()}
+        />
       )}
-      <Button disabled={busy} onClick={bundles.cancelReview}>
-        {text["bundleBack"]}
-      </Button>
+      <Button disabled={busy} label={text["bundleBack"] ?? ""} onPress={bundles.cancelReview} />
     </Row>
   );
 }

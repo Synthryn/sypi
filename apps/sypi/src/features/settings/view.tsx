@@ -1,13 +1,17 @@
 import { useEffect, useRef, type ReactElement, type RefObject } from "react";
-import { TextArea, useFocusManagerRef, type DirectHandle } from "sytui";
+import { useFocusManagerRef, useRenderContext, type DirectHandle } from "sytui";
 import type { SettingDefinition } from "../../config/registry.ts";
 import { Slot } from "../../slots/slot.tsx";
-import { useNarrow } from "../../shell/responsive.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
-import { KeyHints } from "../key-hints.tsx";
-import { Button, Card, Chip, Refocus } from "../ui.tsx";
+import { HintLine } from "../hint-line.tsx";
+import { PageField } from "../page-field.tsx";
+import { Refocus } from "../ui.tsx";
+import { Button, IconButton } from "../../ui/button.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
+import { gap as gapOf, gapY, px } from "../../ui/space.ts";
+import { Card, Chip, SectionHeader } from "../../ui/surfaces.tsx";
 import { describeSource, shownValue, show, slug } from "./model.ts";
 import { pressed } from "./panels/chords.ts";
 import type { Panels } from "./panels/index.tsx";
@@ -65,7 +69,7 @@ function SettingRow({
   ].join("  |  ");
   return (
     <div
-      className={`flex flex-col px-1 ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
+      className={`flex flex-col px-2 ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
       {...(selected ? { ref: rowRef } : {})}
       onClick={() => page.select(definition.id)}
     >
@@ -73,61 +77,52 @@ function SettingRow({
         <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
         <span className={`${theme.typography.strong} text-ink`}>{definition.ui.label}</span>
         <span className="flex-1" />
-        {pending !== undefined && <Chip tone="warning">{ui.unsaved}</Chip>}
-        {!definition.hot && <Chip tone="warning">{ui.restart}</Chip>}
+        {pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}
+        {!definition.hot && <Chip tone="warning" text={ui.restart} />}
         <ValueChip value={value} selected={selected} />
       </div>
-      <span className={`pl-3 text-subtle ${theme.typography.chrome}`}>
+      <span className={`pl-3 ${theme.typography.footnote}`}>
         {ui.descriptions ? definition.description : definition.id}
       </span>
-      {selected && <span className={`pl-3 text-subtle ${theme.typography.chrome}`}>{detail}</span>}
+      {selected && <span className={`pl-3 ${theme.typography.footnote}`}>{detail}</span>}
     </div>
   );
 }
 
-function Tabs({ page }: { readonly page: SettingsPage }): ReactElement {
-  const { config, theme } = useEnvironment();
-  const { tab, query } = useStore(page.state, (s) => ({ tab: s.tab, query: s.query }), shallow);
-  const count = page.visible().length;
-  const narrow = useNarrow();
-  if (narrow && query.trim() === "") {
-    // Fourteen tabs would take five rows: one row steps through them instead.
-    const at = page.tabs.indexOf(tab);
-    return (
-      <div className="flex flex-row items-center gap-x-2 px-2">
-        <Button tab={false} onClick={() => page.nextTab(-1)}>
-          {"\u2039"}
-        </Button>
-        <span className={`flex-1 text-center ${theme.typography.strong} text-accent`}>
-          {`${tab}  ${at + 1}/${page.tabs.length}`}
-        </span>
-        <Button tab={false} onClick={() => page.nextTab(1)}>
-          {"\u203a"}
-        </Button>
-      </div>
-    );
-  }
+/** Fourteen tabs would take five rows on a phone: one row steps through them instead. */
+function TabStepper({ page }: { readonly page: SettingsPage }): ReactElement {
+  const { theme } = useEnvironment();
+  const { page: padding } = useMetrics();
+  const tab = useStore(page.state, (s) => s.tab);
+  const at = page.tabs.indexOf(tab);
   return (
-    <div className="flex flex-row flex-wrap gap-x-1 px-2">
-      {query.trim() === "" ? (
-        page.tabs.map((name) => (
-          <button
-            key={name}
-            className={`px-2 ${theme.radius.control} ${name === tab ? "bg-accent text-on-accent" : "text-subtle"}`}
-            onClick={() => page.nextTab(page.tabs.indexOf(name) - page.tabs.indexOf(tab))}
-          >
-            {name}
-          </button>
-        ))
-      ) : (
-        <span className="text-subtle">{`${count} / ${page.definitions.length}  ${config.settingsUi.placeholder}`}</span>
-      )}
+    <div className={`flex flex-row items-center ${gapOf(1)} ${px(padding)}`}>
+      <Button variant="quiet" tabStop={false} label={"\u2039"} onPress={() => page.nextTab(-1)} />
+      <span className={`flex-1 text-center ${theme.typography.headline} text-ink`}>
+        {`${tab}  ${at + 1}/${page.tabs.length}`}
+      </span>
+      <Button variant="quiet" tabStop={false} label={"\u203a"} onPress={() => page.nextTab(1)} />
     </div>
   );
 }
 
-function shallow<T extends object>(a: T, b: T): boolean {
-  return Object.entries(a).every(([key, value]) => Object.is(value, b[key as keyof T]));
+/** The tabs as a list down the left of a wide window; the open tab is filled. */
+function Sidebar({ page }: { readonly page: SettingsPage }): ReactElement {
+  const { theme } = useEnvironment();
+  const tab = useStore(page.state, (s) => s.tab);
+  return (
+    <div className="flex flex-col shrink-0 overflow-y-auto" style={{ width: "22ch" }}>
+      {page.tabs.map((name) => (
+        <div
+          key={name}
+          className={`flex flex-row items-center px-2 truncate ${theme.radius.control} ${name === tab ? "bg-selected text-ink font-semibold" : "text-subtle"}`}
+          onClick={() => page.nextTab(page.tabs.indexOf(name) - page.tabs.indexOf(tab))}
+        >
+          {name}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /** The full-screen Settings page: tabs, search, one row per setting, explicit Save. */
@@ -248,102 +243,133 @@ export function SettingsView({
     return all;
   }, []);
   const selected = page.selectedDefinition(state);
-  const { gap } = theme.spacing[config.density];
+  const metrics = useMetrics();
+  const narrow = useRenderContext().viewport.columns < config.responsive.narrowColumns;
+  const searching = state.query.trim() !== "";
+  const pad = px(metrics.page);
+  const tall = useRenderContext().viewport.rows >= 30;
 
+  const content =
+    Active !== undefined ? (
+      <Active />
+    ) : (
+      <div
+        key={state.tab}
+        ref={body}
+        className={`flex flex-col flex-1 min-w-0 min-h-0 ${narrow ? pad : "pr-2"} overflow-y-auto`}
+      >
+        <div className={`flex flex-col shrink-0 ${gapY(1)}`}>
+          {state.query === "" && (
+            <div
+              ref={section}
+              className={`flex flex-col ${gapY(1)}`}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape" || event.modifiers.length > 0) return;
+                event.preventDefault();
+                event.stopPropagation();
+                field.current?.focus();
+              }}
+            >
+              <Slot id={`settings.section.${slug(state.tab)}`} props={{ tab: state.tab }} />
+            </div>
+          )}
+          {list.length === 0 && <span className="text-subtle">{ui.noMatches}</span>}
+          {groups.map((group) => {
+            const definition = group[0];
+            if (definition === undefined) return null;
+            return (
+              <Card key={definition.id}>
+                <SectionHeader
+                  title={
+                    state.query === ""
+                      ? definition.ui.group
+                      : `${definition.ui.tab} / ${definition.ui.group}`
+                  }
+                />
+                {group.map((item) => (
+                  <SettingRow
+                    key={item.id}
+                    page={page}
+                    definition={item}
+                    selected={item === selected}
+                    rowRef={selectedRow}
+                  />
+                ))}
+              </Card>
+            );
+          })}
+        </div>
+      </div>
+    );
+
+  const search = (
+    <PageField
+      fieldRef={field}
+      fieldKey={editing ? "edit" : "search"}
+      icon={editing ? "prompt" : "search"}
+      placeholder={editing ? "" : ui.placeholder}
+      rows={editing ? 4 : undefined}
+      value={state.panel !== undefined ? "" : editing ? (state.editing ?? "") : state.query}
+      onChange={(value) => {
+        if (state.panel !== undefined) return;
+        if (editing) page.setEditText(value);
+        else page.setQuery(value);
+      }}
+      onKeyDown={onKeyDown}
+    />
+  );
+  const closeButton = (
+    <IconButton
+      icon="close"
+      variant="quiet"
+      tabStop={false}
+      label={ui.close}
+      shortcut="Esc"
+      onPress={() => page.close()}
+    />
+  );
   return (
     <Refocus.Provider value={() => field.current?.focus()}>
-      <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
-        <div className={`flex flex-row items-center px-2 bg-surface ${gap}`}>
-          <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+      <div
+        className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${gapY(1)} ${theme.typography.body}`}
+      >
+        <div className={`flex flex-row items-center ${gapOf(2)} ${pad} ${tall ? "pt-[16px]" : ""}`}>
+          <span
+            className={`${narrow ? "flex-1" : ""} ${theme.typography.title} ${theme.typography.strong} text-ink`}
+          >
             {ui.title}
           </span>
-          <div
-            className={`flex-1 px-2 bg-raised ${theme.radius.control}`}
-            style={{ height: `${editing ? 4 : 1}rem` }}
-          >
-            <TextArea
-              key={editing ? "edit" : "search"}
-              ref={field}
-              className="h-full w-full text-ink"
-              placeholder={editing ? "" : ui.placeholder}
-              value={state.panel !== undefined ? "" : editing ? (state.editing ?? "") : state.query}
-              onChange={(value) => {
-                if (state.panel !== undefined) return;
-                if (editing) page.setEditText(value);
-                else page.setQuery(value);
-              }}
-              onKeyDown={onKeyDown}
-            />
-          </div>
-          <Button onClick={() => page.close()}>{ui.close}</Button>
+          {narrow ? null : search}
+          {closeButton}
         </div>
-        {editing && error !== undefined && <span className="px-2 text-danger">{error}</span>}
-        <Tabs page={page} />
-        {Active !== undefined ? (
-          <Active />
-        ) : (
-          <div
-            key={state.tab}
-            ref={body}
-            className="flex flex-col flex-1 min-h-0 px-2 overflow-y-auto"
-          >
-            <div className={`flex flex-col shrink-0 ${gap}`}>
-              {state.query === "" && (
-                <div
-                  ref={section}
-                  className="flex flex-col"
-                  onKeyDown={(event) => {
-                    if (event.key !== "Escape" || event.modifiers.length > 0) return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    field.current?.focus();
-                  }}
-                >
-                  <Slot id={`settings.section.${slug(state.tab)}`} props={{ tab: state.tab }} />
-                </div>
-              )}
-              {list.length === 0 && <span className="text-subtle">{ui.noMatches}</span>}
-              {groups.map((group) => {
-                const definition = group[0];
-                if (definition === undefined) return null;
-                return (
-                  <Card
-                    key={definition.id}
-                    heading={
-                      state.query === ""
-                        ? definition.ui.group
-                        : `${definition.ui.tab} / ${definition.ui.group}`
-                    }
-                  >
-                    {group.map((item) => (
-                      <SettingRow
-                        key={item.id}
-                        page={page}
-                        definition={item}
-                        selected={item === selected}
-                        rowRef={selectedRow}
-                      />
-                    ))}
-                  </Card>
-                );
-              })}
-            </div>
-          </div>
+        {narrow && <div className={`flex flex-row ${pad}`}>{search}</div>}
+        {editing && error !== undefined && <span className={`${pad} text-danger`}>{error}</span>}
+        {searching && state.panel === undefined && (
+          <span className={`${pad} ${theme.typography.footnote}`}>
+            {`${list.length} / ${page.definitions.length}  ${ui.placeholder}`}
+          </span>
         )}
-        <div className="flex flex-col px-2 bg-surface">
+        {narrow && !searching && <TabStepper page={page} />}
+        {!narrow && !searching ? (
+          <div className={`flex flex-row flex-1 min-h-0 ${gapOf(2)} ${pad}`}>
+            <Sidebar page={page} />
+            {content}
+          </div>
+        ) : (
+          content
+        )}
+        <div className={`flex flex-col ${pad}`}>
           {state.confirmDiscard ? (
             <span className="text-warning">{ui.discard}</span>
           ) : state.notice !== undefined ? (
-            <span className="text-subtle">{state.notice}</span>
+            <span className={theme.typography.footnote}>{state.notice}</span>
           ) : (
-            <KeyHints hints={ui.hints} />
+            shownPanel === undefined && <HintLine hints={ui.hints} align="text-left" />
           )}
-          <div className={`flex flex-row justify-end ${gap}`}>
-            <Button kind="primary" onClick={() => page.save()}>
-              {ui.save}
-            </Button>
-            <Button onClick={() => page.revert()}>{ui.revert}</Button>
-            <Button onClick={() => page.resetSelected()}>{ui.reset}</Button>
+          <div className={`flex flex-row items-center justify-end ${gapOf(1)}`}>
+            <Button label={ui.reset} onPress={() => page.resetSelected()} />
+            <Button label={ui.revert} onPress={() => page.revert()} />
+            <Button variant="primary" label={ui.save} onPress={() => page.save()} />
           </div>
         </div>
       </div>

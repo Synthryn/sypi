@@ -1,7 +1,19 @@
 import type { ReactElement, ReactNode } from "react";
 import { TextArea } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Button, Card } from "../ui.tsx";
+import { RevealOnFocus } from "../reveal-on-focus.tsx";
+import { Button as Pressable, type ButtonProps } from "../../ui/button.tsx";
+import { Card as Surface, SectionHeader } from "../../ui/surfaces.tsx";
+import { gapY } from "../../ui/space.ts";
+
+/** The kit's button that scrolls its page to itself when Tab gives it the focus. */
+export function Button(props: ButtonProps): ReactElement {
+  return (
+    <RevealOnFocus>
+      <Pressable {...props} />
+    </RevealOnFocus>
+  );
+}
 
 /** A button in the manager panels' shared look; `accent` marks the one that commits. */
 export function Btn({
@@ -21,13 +33,13 @@ export function Btn({
 }): ReactElement {
   return (
     <Button
-      kind={accent ? "primary" : "secondary"}
+      variant={accent ? "primary" : "secondary"}
+      size="compact"
+      label={label}
       disabled={disabled}
       autoFocus={autoFocus}
-      onClick={onClick}
-    >
-      {label}
-    </Button>
+      onPress={onClick}
+    />
   );
 }
 
@@ -46,12 +58,13 @@ export function Field({
   const { theme } = useEnvironment();
   return (
     <div
-      className={`flex-1 px-2 bg-raised focus-within:ring-2 focus-within:ring-accent ${theme.radius.control}`}
+      className={`flex flex-row flex-1 min-w-0 items-center gap-2 px-2 bg-surface focus-within:ring-2 focus-within:ring-ring ${theme.radius.control}`}
       style={{ height: "1rem" }}
     >
+      <span className="shrink-0 text-subtle">{theme.icons.prompt}</span>
       <TextArea
         autoFocus={autoFocus}
-        className="h-full w-full text-ink"
+        className="flex-1 min-w-0 h-[1rem] text-ink"
         placeholder={placeholder}
         value={value}
         onChange={(next) => onChange(next.replaceAll("\n", ""))}
@@ -60,7 +73,30 @@ export function Field({
   );
 }
 
-export { Card };
+/**
+ * A raised card of the manager with an optional heading; `spaced` puts a row between its parts and
+ * `roomy` gives it the page's padding (a row above and below) where the dense form would crowd it.
+ */
+export function Card({
+  heading,
+  spaced = false,
+  roomy = false,
+  children,
+}: {
+  readonly heading?: string | undefined;
+  readonly spaced?: boolean;
+  readonly roomy?: boolean;
+  readonly children: ReactNode;
+}): ReactElement {
+  return (
+    <Surface compact={!roomy}>
+      <div className={`flex flex-col ${gapY(spaced ? 1 : 0)}`}>
+        {heading === undefined ? null : <SectionHeader title={heading} />}
+        {children}
+      </div>
+    </Surface>
+  );
+}
 
 /** A row of buttons or inline parts. */
 export function Row({ children }: { readonly children: ReactNode }): ReactElement {
@@ -72,9 +108,9 @@ export function Row({ children }: { readonly children: ReactNode }): ReactElemen
   );
 }
 
-export function Heading({ children }: { readonly children: ReactNode }): ReactElement {
-  const { theme } = useEnvironment();
-  return <span className={`${theme.typography.strong} text-ink`}>{children}</span>;
+/** A section's name, one row above its content. */
+export function Heading({ children }: { readonly children: string }): ReactElement {
+  return <SectionHeader title={children} />;
 }
 
 /** `text` with each `{name}` replaced by its value. */

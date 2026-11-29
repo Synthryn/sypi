@@ -1,23 +1,25 @@
 import { useContext, type ReactElement, type ReactNode } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Button, Refocus, type ButtonKind } from "../ui.tsx";
+import { Button, type ButtonProps } from "../../ui/button.tsx";
+import { RevealOnFocus } from "../reveal-on-focus.tsx";
+import { Refocus } from "../ui.tsx";
 
 export { Refocus };
 
-/** A button of the flow: primary, secondary or a quiet ghost; pressing it runs `onPress`, then refocuses. */
-export function Btn({
-  kind,
-  onPress,
-  children,
-}: {
-  readonly kind: ButtonKind;
-  readonly onPress: () => void;
-  readonly children: ReactNode;
-}): ReactElement {
+/** A regular button of the flow; pressing it runs `onPress`, then gives the focus back to the key field. */
+export function Btn({ onPress, ...rest }: ButtonProps): ReactElement {
+  const refocus = useContext(Refocus);
   return (
-    <Button kind={kind} onClick={onPress}>
-      {children}
-    </Button>
+    <RevealOnFocus>
+      <Button
+        size="regular"
+        {...rest}
+        onPress={() => {
+          onPress();
+          refocus();
+        }}
+      />
+    </RevealOnFocus>
   );
 }
 
@@ -57,10 +59,10 @@ export function OptionCard({
   const { config, theme } = useEnvironment();
   const refocus = useContext(Refocus);
   const text = config.onboarding.text;
-  const ring = chosen ? "border-accent bg-raised" : "border-border bg-surface";
+  const look = chosen ? "bg-selected" : "bg-surface";
   return (
     <div
-      className={`flex flex-row items-start gap-2 px-2 border text-left ${ring} ${theme.radius.card}`}
+      className={`flex flex-row items-start gap-2 px-2 py-[16px] text-left ${look} ${theme.radius.card}`}
       onClick={() => {
         onPress();
         refocus();
@@ -91,7 +93,7 @@ export function Panel({
 }): ReactElement {
   const { theme } = useEnvironment();
   return (
-    <div className={`flex flex-col px-2 border border-border bg-raised ${theme.radius.card}`}>
+    <div className={`flex flex-col px-2 py-[16px] bg-surface ${theme.radius.card}`}>
       {heading !== undefined && (
         <span className={`${theme.typography.strong} text-accent`}>{heading}</span>
       )}

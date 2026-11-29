@@ -34,9 +34,11 @@ export function GrantsBody({
           </span>
           {!flow.confirmed && (
             <div className="flex flex-row">
-              <Btn kind="primary" onPress={() => void page.confirmStarter()}>
-                {text["grantsConfirm"]}
-              </Btn>
+              <Btn
+                variant="primary"
+                label={text["grantsConfirm"] ?? ""}
+                onPress={() => void page.confirmStarter()}
+              />
             </div>
           )}
         </Panel>
@@ -85,12 +87,12 @@ export function ImportPreview({
         ),
       )}
       <div className="flex flex-row gap-2">
-        <Btn kind="primary" onPress={() => void page.confirmImport()}>
-          {text["importConfirm"]}
-        </Btn>
-        <Btn kind="secondary" onPress={() => page.cancelImport()}>
-          {text["importCancel"]}
-        </Btn>
+        <Btn
+          variant="primary"
+          label={text["importConfirm"] ?? ""}
+          onPress={() => void page.confirmImport()}
+        />
+        <Btn label={text["importCancel"] ?? ""} onPress={() => page.cancelImport()} />
       </div>
     </>
   );

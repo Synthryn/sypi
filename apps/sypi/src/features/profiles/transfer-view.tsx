@@ -3,6 +3,7 @@ import type { ProfileEditorConfig } from "../../config/domains/profile-editor.ts
 import type { ProfileTransferWarning } from "../../runtime/profile-transfer.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../session-commands/model.ts";
+import { Button } from "../../ui/button.tsx";
 import type { EditorPage, Preview } from "./editor-model.ts";
 
 const WARNING_TEXT: Readonly<Record<ProfileTransferWarning, keyof ProfileEditorConfig>> = {
@@ -57,7 +58,6 @@ export function PreviewPanel({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.profileEditor;
-  const button = `px-2 bg-raised text-ink ${theme.radius.control}`;
   const warnings = preview.view.warnings.map((warning) => warningText(warning, text));
   return (
     <div className="flex flex-col flex-1 min-h-0 px-2 overflow-y-auto">
@@ -96,18 +96,19 @@ export function PreviewPanel({
       )}
       <div className="flex flex-row gap-2">
         {preview.kind === "export" && !preview.reviewed && (
-          <button className={button} onClick={() => page.reviewExport()}>
-            {text.reviewLabel}
-          </button>
+          <Button variant="primary" label={text.reviewLabel} onPress={() => page.reviewExport()} />
         )}
         {preview.kind === "import" && (
-          <button className={button} onClick={() => void page.confirmImport()}>
-            {text.confirmImport}
-          </button>
+          <Button
+            variant="primary"
+            label={text.confirmImport}
+            onPress={() => void page.confirmImport()}
+          />
         )}
-        <button className={button} onClick={() => page.closePreview()}>
-          {preview.kind === "import" ? text.cancelImport : text.closePreview}
-        </button>
+        <Button
+          label={preview.kind === "import" ? text.cancelImport : text.closePreview}
+          onPress={() => page.closePreview()}
+        />
       </div>
     </div>
   );

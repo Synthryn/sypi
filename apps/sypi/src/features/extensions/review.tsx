@@ -4,7 +4,7 @@ import type { PluginHostValue } from "../../../../../packages/protocol/src/schem
 import type { ExtensionsConfig } from "../../config/domains/extensions.ts";
 import type { ExtensionDetails, ExtensionReview } from "../../runtime/extensions.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Chip } from "../ui.tsx";
+import { Chip } from "../../ui/surfaces.tsx";
 import type { Extensions } from "./model.ts";
 import { Btn, fill, Heading, Row } from "./kit.tsx";
 
@@ -29,9 +29,7 @@ function Permissions({
       ) : (
         <Row>
           {permissions.capabilities.map((capability) => (
-            <Chip key={capability} tone="warning">
-              {capability}
-            </Chip>
+            <Chip key={capability} tone="warning" text={capability} />
           ))}
         </Row>
       )}
@@ -186,14 +184,17 @@ export function ReviewSheet({
             <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
               {details.name}
             </span>
-            <Chip tone="accent">
-              {review.installedVersion === undefined
-                ? version
-                : fill(labels.upgradeLabel, {
-                    from: fill(labels.versionLabel, { version: review.installedVersion }),
-                    to: version,
-                  })}
-            </Chip>
+            <Chip
+              tone="accent"
+              text={
+                review.installedVersion === undefined
+                  ? version
+                  : fill(labels.upgradeLabel, {
+                      from: fill(labels.versionLabel, { version: review.installedVersion }),
+                      to: version,
+                    })
+              }
+            />
             <span className="text-subtle">{labels.reviewTitle}</span>
           </Row>
           <div className="flex flex-col min-h-0 overflow-y-auto">

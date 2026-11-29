@@ -4,11 +4,13 @@ import type { InstalledExtension } from "../../runtime/extensions.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Extensions } from "./model.ts";
-import { Btn, Card, fill, Field, Heading, Row } from "./kit.tsx";
+import { Btn, Button, Card, fill, Field, Heading, Row } from "./kit.tsx";
 import { BundleGrid, BundleOutcomeNote, BundleReviewSheet } from "./bundle-views.tsx";
 import { missingPlugins, type Bundles } from "./bundles.ts";
 import { SheetPage } from "../sheet-page.tsx";
-import { Button, Chip, EmptyState } from "../ui.tsx";
+import { Segmented } from "../../ui/list.tsx";
+import { Chip } from "../../ui/surfaces.tsx";
+import { EmptyState } from "../ui.tsx";
 import { ReviewSheet } from "./review.tsx";
 import { DataDisclosure, PluginProfilePanel, UpdateProgress } from "./ops.tsx";
 import type { PluginProfile } from "./profile.ts";
@@ -32,13 +34,14 @@ function ExtensionCard({
   const labels = config.extensions;
   const { permissions } = extension;
   return (
-    <Card>
+    <Card roomy>
       <Row>
         <span className={`${theme.typography.strong} text-ink`}>{extension.name}</span>
-        <Chip>{fill(labels.versionLabel, { version: extension.version })}</Chip>
-        <Chip tone={extension.enabled ? "success" : "neutral"}>
-          {extension.enabled ? labels.enabledLabel : labels.disabledLabel}
-        </Chip>
+        <Chip text={fill(labels.versionLabel, { version: extension.version })} />
+        <Chip
+          tone={extension.enabled ? "success" : "neutral"}
+          text={extension.enabled ? labels.enabledLabel : labels.disabledLabel}
+        />
       </Row>
       <span className="text-subtle break-words">{extension.description}</span>
       {extension.problem !== undefined && (
@@ -48,7 +51,7 @@ function ExtensionCard({
         <Row>
           <span className="text-subtle">{labels.permissionsLabel}</span>
           {permissions.capabilities.map((capability) => (
-            <Chip key={capability}>{capability}</Chip>
+            <Chip key={capability} text={capability} />
           ))}
         </Row>
       ) : (
@@ -107,12 +110,16 @@ function ExtensionCard({
             label={labels.updateLabel}
             onClick={() => void extensions.reviewUpdate(extension.id)}
           />
-          <Button kind="danger" onClick={() => void extensions.remove(extension.id)}>
-            {labels.removeLabel}
-          </Button>
-          <Button kind="danger" onClick={() => void extensions.removeWithData(extension.id)}>
-            {config.extensionOps.removeDeleteLabel}
-          </Button>
+          <Button
+            variant="destructive"
+            label={labels.removeLabel}
+            onPress={() => void extensions.remove(extension.id)}
+          />
+          <Button
+            variant="destructive"
+            label={config.extensionOps.removeDeleteLabel}
+            onPress={() => void extensions.removeWithData(extension.id)}
+          />
         </Row>
       )}
     </Card>
@@ -173,7 +180,6 @@ export function ExtensionsManager({
             <ReviewSheet extensions={extensions} review={state.review} />
           )}
           <Row>
-            <span className="text-accent">{theme.icons.prompt}</span>
             <Field
               autoFocus={autoFocus}
               placeholder={labels.pathPlaceholder}
@@ -216,10 +222,10 @@ export function ExtensionsManager({
             <>
               <Heading>{labels.catalogHeading}</Heading>
               {offers.map((offer) => (
-                <Card key={offer.id}>
+                <Card roomy key={offer.id}>
                   <Row>
                     <span className={`${theme.typography.strong} text-ink`}>{offer.id}</span>
-                    <Chip>{fill(labels.versionLabel, { version: offer.version })}</Chip>
+                    <Chip text={fill(labels.versionLabel, { version: offer.version })} />
                     <div className="flex-1" />
                     <Btn
                       label={labels.catalogReviewLabel}
@@ -253,16 +259,21 @@ function ManagerTabs({
   readonly onTab: (tab: "extensions" | "bundles") => void;
 }): ReactElement | null {
   const { config } = useEnvironment();
+  const labels = config.extensions;
   const offered = useStore(bundles.state, (s) => s.bundles.length > 0);
   if (!offered && tab === "extensions") return null;
   return (
-    <Row>
-      {(["extensions", "bundles"] as const).map((id) => (
-        <Button key={id} kind={tab === id ? "soft" : "ghost"} onClick={() => onTab(id)}>
-          {config.onboarding.text[`${id}Tab`]}
-        </Button>
-      ))}
-    </Row>
+    <div className="flex flex-row">
+      <Segmented
+        label={labels.title}
+        value={tab}
+        onChange={(id) => onTab(id as "extensions" | "bundles")}
+        segments={(["extensions", "bundles"] as const).map((id) => ({
+          id,
+          label: config.onboarding.text[`${id}Tab`] ?? id,
+        }))}
+      />
+    </div>
   );
 }
 
@@ -278,9 +289,12 @@ function BundlesPanel({ bundles }: { readonly bundles: Bundles }): ReactElement 
       {state.outcome !== undefined && <BundleOutcomeNote outcome={state.outcome} />}
       {state.chosen.length > 0 && (
         <Row>
-          <Button kind="primary" disabled={state.busy} onClick={() => void bundles.reviewChosen()}>
-            {fill(text["bundleReview"] ?? "", { count })}
-          </Button>
+          <Button
+            variant="primary"
+            disabled={state.busy}
+            label={fill(text["bundleReview"] ?? "", { count })}
+            onPress={() => void bundles.reviewChosen()}
+          />
         </Row>
       )}
       <BundleGrid bundles={bundles} available={columns - 8} removable />

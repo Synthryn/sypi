@@ -4,8 +4,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { gapY } from "../../ui/space.ts";
-import { Card as Raised } from "../../ui/surfaces.tsx";
-import { Chip } from "../ui.tsx";
+import { Card as Raised, Chip } from "../../ui/surfaces.tsx";
 import { fill } from "../session-commands/model.ts";
 import type { SessionRow } from "./data.ts";
 import type { WorkspaceInfo } from "./workspace.ts";
@@ -45,6 +44,7 @@ export function metaLine(row: SessionRow, parts: readonly string[], now: number,
 }
 
 /** A dashboard card: the kit's raised surface, its heading one row above the content. */
+/** A raised card of the dashboard: its name above its content, one row apart. */
 export function Card({
   heading,
   children,
@@ -177,15 +177,20 @@ export function WorkspaceCard({
             <Sub>{words.noRepo}</Sub>
           ) : (
             <>
-              <Chip tone="accent">{fill(words.branch, { branch: info.branch })}</Chip>
-              <Chip tone={info.changed === 0 ? "success" : "warning"}>
-                {info.changed === 0
-                  ? words.clean
-                  : fill(words.dirty, { count: String(info.changed ?? 0) })}
-              </Chip>
+              <Chip tone="accent" text={fill(words.branch, { branch: info.branch })} />
+              <Chip
+                tone={info.changed === 0 ? "success" : "warning"}
+                text={
+                  info.changed === 0
+                    ? words.clean
+                    : fill(words.dirty, { count: String(info.changed ?? 0) })
+                }
+              />
             </>
           )}
-          {info.project !== undefined && <Chip>{fill(words.project, { type: info.project })}</Chip>}
+          {info.project !== undefined && (
+            <Chip text={fill(words.project, { type: info.project })} />
+          )}
         </div>
       )}
     </Card>

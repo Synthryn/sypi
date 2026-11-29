@@ -5,7 +5,10 @@ import { createStore, useStore, type Store } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { PageShell } from "../page-shell.tsx";
 import { fill } from "../session-commands/model.ts";
-import { Card, Chip, Labelled, type ChipTone } from "../ui.tsx";
+import { Labelled } from "../ui.tsx";
+import { Card, Chip, SectionHeader, type Tone } from "../../ui/surfaces.tsx";
+import { gapY, px } from "../../ui/space.ts";
+import { useMetrics } from "../../ui/metrics.ts";
 
 export interface UsagePage {
   readonly open: boolean;
@@ -25,7 +28,7 @@ export const createUsagePage = (): Store<UsagePage> =>
     error: undefined,
   });
 
-const TAG_TONE: Readonly<Record<Certainty, ChipTone>> = {
+const TAG_TONE: Readonly<Record<Certainty, Tone>> = {
   known: "success",
   estimated: "warning",
   unavailable: "neutral",
@@ -53,7 +56,7 @@ function Row({
       <span className={`${theme.typography.strong} text-ink`}>
         {measured.value === null ? ui.missing : format(measured.value)}
       </span>
-      <Chip tone={TAG_TONE[measured.certainty]}>{ui[measured.certainty]}</Chip>
+      <Chip tone={TAG_TONE[measured.certainty]} text={ui[measured.certainty]} />
       <span className="flex-1 text-subtle">{measured.source}</span>
     </Labelled>
   );
@@ -92,7 +95,8 @@ function Sections({ page, ui }: { readonly page: UsagePage; readonly ui: UsageCo
   const used = context === undefined ? undefined : share(context);
   return (
     <>
-      <Card heading={ui.sessionHeading}>
+      <Card>
+        <SectionHeader title={ui.sessionHeading} />
         {usage === null && <span className="text-subtle">{ui.unsupported}</span>}
         {usage === undefined && <span className="text-subtle">{ui.noSession}</span>}
         {usage !== null && usage !== undefined && (
@@ -109,7 +113,8 @@ function Sections({ page, ui }: { readonly page: UsagePage; readonly ui: UsageCo
           </>
         )}
       </Card>
-      <Card heading={ui.contextHeading}>
+      <Card>
+        <SectionHeader title={ui.contextHeading} />
         {context === undefined || used === undefined ? (
           <span className="text-subtle">{ui.noContext}</span>
         ) : (
@@ -145,6 +150,7 @@ export function UsageView({ page }: { readonly page: Store<UsagePage> }): ReactE
   const { config } = useEnvironment();
   const ui = config.usage;
   const state = useStore(page, (s) => s);
+  const metrics = useMetrics();
   const close = (): void => page.set((s) => ({ ...s, open: false }));
   return (
     <PageShell
@@ -161,7 +167,7 @@ export function UsageView({ page }: { readonly page: Store<UsagePage> }): ReactE
       {state.loading ? (
         <span className="px-2 text-subtle">{ui.loading}</span>
       ) : (
-        <div className="flex flex-col gap-1 px-2 py-1">
+        <div className={`flex flex-col ${gapY(1)} ${px(metrics.page)} py-[16px]`}>
           <Sections page={state} ui={ui} />
         </div>
       )}

@@ -16,7 +16,7 @@ import { useStore } from "../../state/store.ts";
 import { useMetrics } from "../../ui/metrics.ts";
 import { py } from "../../ui/space.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { KeyHints } from "../key-hints.tsx";
+import { HintLine } from "../hint-line.tsx";
 import { ModelButton, Suggestions, type HomeProps } from "../transcript/empty.tsx";
 import { actionLabel, fillActions } from "../tour/model.ts";
 import { Button } from "../../ui/button.tsx";
@@ -51,6 +51,7 @@ function TipCard({ data, actions }: Pick<HomeViewProps, "data" | "actions">): Re
             iconOnly={false}
             onPress={() => setAt((n) => n + 1)}
           />
+          <Button variant="quiet" label={ui.text.nextTip} onPress={() => setAt((n) => n + 1)} />
         </div>
       )}
     </Card>
@@ -196,7 +197,7 @@ export function HomeView(props: HomeViewProps): ReactElement {
           </div>
         )}
         {ui.show.pluginCards && <PluginCards />}
-        <KeyHints hints={text.hints} align="justify-start" />
+        <HintLine hints={text.hints} align="text-left" />
       </div>
     </div>
   );

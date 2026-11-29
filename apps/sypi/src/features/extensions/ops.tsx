@@ -172,7 +172,7 @@ export function PluginProfilePanel({
     return slot === undefined ? ops.layoutUnplaced : fill(ops.layoutPlaced, { slot: slot.slot });
   };
   return (
-    <Card>
+    <Card roomy>
       <Heading>{ops.orderHeading}</Heading>
       {state.error !== undefined && <span className="text-danger break-words">{state.error}</span>}
       {state.conflicts.length === 0 ? (

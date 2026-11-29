@@ -78,8 +78,7 @@ describe("saved request list", () => {
     await m.open();
     await m.keys("r");
     expect(m.lines().filter((line) => line.includes("sub-x"))).toHaveLength(1);
-    expect(m.frame()).toMatch(/Esc\s+close/u);
-    expect(m.frame()).toContain("Close");
+    expect(m.view.getByRole("button", { name: "Close" })).toBeDefined();
   });
 
   it("selects with the arrow keys and opens the chosen request", async () => {
@@ -319,7 +318,7 @@ describe("saved request receipts", () => {
     await m.keys("{Escape}");
     expect(m.frame()).toContain("sub-1");
     expect(m.frame()).not.toContain("Inspect call");
-    await m.view.user.press(m.view.getByText("Close"));
+    await m.view.user.press(m.view.getByRole("button", { name: "Close" }));
     await m.settle();
     expect(m.frame()).toContain("TRANSCRIPT");
   });

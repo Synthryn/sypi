@@ -4,8 +4,11 @@ import { regionsFor } from "../shell/regions.ts";
 import { Slot } from "../slots/slot.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import { revealIn } from "./extensions/reveal.ts";
-import { KeyHints } from "./key-hints.tsx";
-import { Button, Reveal } from "./ui.tsx";
+import { IconButton } from "../ui/button.tsx";
+import { useMetrics } from "../ui/metrics.ts";
+import { px } from "../ui/space.ts";
+import { HintLine } from "./hint-line.tsx";
+import { Reveal } from "./ui.tsx";
 
 /**
  * A full-screen sheet drawn like the pages (Usage, Stats, Settings): the shell's header and
@@ -30,6 +33,7 @@ export function SheetPage({
   const { columns, rows } = useRenderContext().viewport;
   const { gap } = theme.spacing[config.density];
   const body = useRef<DirectHandle>(null);
+  const { page } = useMetrics();
   const shell = regionsFor(config.layout, columns, rows);
   return (
     <ModalOverlay isOpen onOpenChange={(next) => !next && onClose()}>
@@ -49,22 +53,27 @@ export function SheetPage({
               <div className="flex flex-col py-1">{children}</div>
             </div>
           </Reveal.Provider>
-          <div className="order-4 px-2 bg-surface">
-            <KeyHints hints={config.sheets.hints} />
+          <div className={`order-4 flex flex-col ${px(page)} bg-surface`}>
+            <HintLine hints={config.sheets.hints} align="text-left" />
           </div>
           <div className="order-5 flex flex-col">
             <Slot id="statusline" />
           </div>
           {/* After the body in focus order, so a sheet opens with its own controls focused. */}
-          <div className={`order-2 flex flex-row items-center px-2 bg-surface ${gap}`}>
+          <div className={`order-2 flex flex-row items-center ${px(page)} bg-surface ${gap}`}>
             <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
               {title}
             </span>
             <div className="flex-1" />
             {closeLabel !== "" && (
-              <Button tab={false} onClick={onClose}>
-                {closeLabel}
-              </Button>
+              <IconButton
+                icon="close"
+                variant="quiet"
+                tabStop={false}
+                label={closeLabel}
+                shortcut="Esc"
+                onPress={onClose}
+              />
             )}
           </div>
         </Dialog>

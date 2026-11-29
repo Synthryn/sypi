@@ -47,7 +47,8 @@ describe("settings page scrolling", () => {
   });
 });
 
-const mount = () => mountSettings({}, [destinationsFeature({ source: inMemoryDestinations() })]);
+const mount = () =>
+  mountSettings({}, [destinationsFeature({ source: inMemoryDestinations() })], { rows: 50 });
 
 describe("a panel on the page's tab", () => {
   it("sits above the settings of its tab, so it is on screen without scrolling", async () => {

@@ -71,6 +71,19 @@ const hintText = textSetting({
     "The hint under the composer; {send} and {newline} become the keys bound to those actions. Empty shows none.",
   ui: ui("Composer hint"),
 });
+const pageHints = boolSetting({
+  id: "ui.pageHints",
+  default: true,
+  description:
+    "Show the one quiet line of key hints at the foot of a page or dialog (Settings, onboarding, library); off hides it. A narrow window never shows it.",
+  ui: ui("Show page hints"),
+});
+const hintSeparator = textSetting({
+  id: "ui.hintSeparator",
+  default: "  \u00b7  ",
+  description: "What stands between the keys of a page's hint line.",
+  ui: ui("Hint separator"),
+});
 const attachLabel = textSetting({
   id: "ui.attachLabel",
   default: "Attach",
@@ -126,6 +139,8 @@ export const UI_SETTINGS = [
   labels,
   hints,
   hintText,
+  pageHints,
+  hintSeparator,
   attachLabel,
   modelLabel,
   motionScale,
@@ -145,6 +160,8 @@ export interface UiConfig {
   readonly labels: "primary" | "all" | "none";
   readonly hints: boolean;
   readonly hintText: string;
+  readonly pageHints: boolean;
+  readonly hintSeparator: string;
   readonly attachLabel: string;
   readonly modelLabel: string;
   readonly motionScale: number;
@@ -166,6 +183,8 @@ export function uiConfig(get: <T>(definition: SettingDefinition<T>) => T): UiCon
     labels: get(labels),
     hints: get(hints),
     hintText: get(hintText),
+    pageHints: get(pageHints),
+    hintSeparator: get(hintSeparator),
     attachLabel: get(attachLabel),
     modelLabel: get(modelLabel),
     motionScale: get(motionScale),

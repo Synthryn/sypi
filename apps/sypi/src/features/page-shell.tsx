@@ -1,8 +1,11 @@
 import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
 import { TextArea, type DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
-import { KeyHints } from "./key-hints.tsx";
-import { Button, Refocus } from "./ui.tsx";
+import { IconButton } from "../ui/button.tsx";
+import { useMetrics } from "../ui/metrics.ts";
+import { px } from "../ui/space.ts";
+import { HintLine } from "./hint-line.tsx";
+import { Refocus } from "./ui.tsx";
 
 export interface PageKey {
   readonly key: string;
@@ -89,6 +92,7 @@ export interface PageShellProps {
 export function PageShell(props: PageShellProps): ReactElement {
   const { config, theme } = useEnvironment();
   const { gap } = theme.spacing[config.density];
+  const { page } = useMetrics();
   const field = useRef<DirectHandle>(null);
   const editing = props.field !== undefined;
   // The page replaced the composer: the field takes its focus, again after a mode switch.
@@ -96,7 +100,7 @@ export function PageShell(props: PageShellProps): ReactElement {
   return (
     <Refocus.Provider value={() => field.current?.focus()}>
       <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
-        <div className={`flex flex-row items-center px-2 bg-surface ${gap}`}>
+        <div className={`flex flex-row items-center ${px(page)} ${gap}`}>
           <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
             {props.title}
           </span>
@@ -116,13 +120,23 @@ export function PageShell(props: PageShellProps): ReactElement {
             />
           </div>
           {props.close !== undefined && props.close.label !== "" && (
-            <Button onClick={props.close.run}>{props.close.label}</Button>
+            <IconButton
+              icon="close"
+              variant="quiet"
+              size="compact"
+              tabStop={false}
+              label={props.close.label}
+              shortcut="Esc"
+              onPress={props.close.run}
+            />
           )}
         </div>
         <div className="flex flex-col flex-1 min-h-0">{props.children}</div>
-        {props.notice !== undefined && <span className="px-2 text-danger">{props.notice}</span>}
-        <div className="px-2 bg-surface">
-          <KeyHints hints={props.hints} />
+        {props.notice !== undefined && (
+          <span className={`${px(page)} text-danger`}>{props.notice}</span>
+        )}
+        <div className={`flex flex-col ${px(page)}`}>
+          <HintLine hints={props.hints} align="text-left" />
         </div>
       </div>
     </Refocus.Provider>

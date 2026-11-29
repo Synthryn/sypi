@@ -70,6 +70,7 @@ export async function mountProfiles(admin = testAdmin(), options: { columns?: nu
     {
       config,
       ...(options.columns === undefined ? {} : { columns: options.columns }),
+      rows: 40,
       before: ({ slots }) => {
         slots.declare("transcript", () => <span>{`TITLE=${config.get().labels.title}`}</span>);
         slots.declare("composer", () => <span>COMPOSER</span>);

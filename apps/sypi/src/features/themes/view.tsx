@@ -13,8 +13,13 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { MINIMUM_TEXT_CONTRAST } from "../../theme/derive.ts";
 import { matchesChord } from "../composer/model.ts";
 import { fill } from "../session-commands/model.ts";
-import { KeyHints } from "../key-hints.tsx";
-import { Button, Refocus } from "../ui.tsx";
+import { HintLine } from "../hint-line.tsx";
+import { Refocus } from "../ui.tsx";
+import { Button } from "../../ui/button.tsx";
+import { ListRow, Segmented } from "../../ui/list.tsx";
+import { SheetFrame } from "../../ui/sheet.tsx";
+import { Card, Toolbar } from "../../ui/surfaces.tsx";
+import { gapY } from "../../ui/space.ts";
 import { FLAT, GROUPS, failing, pairsOf, warned } from "./model.ts";
 import { Preview } from "./preview.tsx";
 import type { Studio } from "./studio.ts";
@@ -41,7 +46,7 @@ function Field({
         {label}
       </span>
       <div
-        className={`flex-1 min-w-0 px-2 bg-raised ${theme.radius.control}`}
+        className={`flex-1 min-w-0 px-2 bg-surface focus-within:ring-2 focus-within:ring-ring ${theme.radius.control}`}
         style={{ height: "1rem" }}
       >
         <TextArea
@@ -98,21 +103,20 @@ function Editor({
   };
   return (
     <Refocus.Provider value={() => hexField.current?.focus()}>
-      <div className="flex flex-col gap-1 min-w-0" style={{ flexBasis: "44ch", flexGrow: 1 }}>
+      <div
+        className={`flex flex-col ${gapY(1)} min-w-0`}
+        style={{ flexBasis: "44ch", flexGrow: 1 }}
+      >
         <span className={`text-subtle ${CLIP}`}>
           {fill(text.baseLabel, { base: draft.extends ?? draft.name })}
         </span>
-        <div className="flex flex-row flex-wrap gap-1">
-          {GROUPS.map((g) => (
-            <span
-              key={g.id}
-              tabIndex={-1} // out of the focus order, or the dialog opens on a tab instead of the colour field
-              className={`px-1 ${chrome.radius.control} ${g.id === group?.id ? "bg-selected text-accent font-semibold" : "text-subtle"}`}
-              onClick={() => studio.select(FLAT.findIndex((e) => e.group === g.id))}
-            >
-              {text[g.title]}
-            </span>
-          ))}
+        <div className="flex flex-row">
+          <Segmented
+            label={text.title}
+            value={group?.id ?? ""}
+            onChange={(id) => studio.select(FLAT.findIndex((e) => e.group === id))}
+            segments={GROUPS.map((g) => ({ id: g.id, label: text[g.title] }))}
+          />
         </div>
         <div className="flex flex-col">
           {group?.entries.map((entry) => {
@@ -157,13 +161,13 @@ function Editor({
         {!state.hexValid && (
           <span className="text-danger">{fill(text.invalidColour, { value: state.hex })}</span>
         )}
-        <div className="flex flex-row flex-wrap gap-1">
-          <Button onClick={() => studio.nudge("lighten")}>{text.lighten}</Button>
-          <Button onClick={() => studio.nudge("darken")}>{text.darken}</Button>
-          <Button onClick={() => studio.nudge("hueDown")}>{text.hueDown}</Button>
-          <Button onClick={() => studio.nudge("hueUp")}>{text.hueUp}</Button>
-          <Button onClick={() => studio.reset()}>{text.reset}</Button>
-        </div>
+        <Toolbar label={text.colourLabel}>
+          <Button size="compact" label={text.lighten} onPress={() => studio.nudge("lighten")} />
+          <Button size="compact" label={text.darken} onPress={() => studio.nudge("darken")} />
+          <Button size="compact" label={text.hueDown} onPress={() => studio.nudge("hueDown")} />
+          <Button size="compact" label={text.hueUp} onPress={() => studio.nudge("hueUp")} />
+          <Button size="compact" label={text.reset} onPress={() => studio.reset()} />
+        </Toolbar>
         <div className="flex flex-col">
           {pairs.length === 0 && <span className="text-subtle">{text.noPairs}</span>}
           {pairs.map((pair) => (
@@ -191,23 +195,24 @@ function Editor({
           onChange={(file) => studio.setFile(file)}
           onKeyDown={submit(() => studio.exportFile())}
         />
-        <div className="flex flex-row flex-wrap gap-1">
-          <Button onClick={() => studio.derive()}>{text.derive}</Button>
-          <Button onClick={() => studio.flipScheme()}>
-            {fill(text.scheme, {
+        <Toolbar label={text.title}>
+          <Button size="compact" label={text.derive} onPress={() => studio.derive()} />
+          <Button
+            size="compact"
+            label={fill(text.scheme, {
               scheme: theme.scheme === "dark" ? text.schemeDark : text.schemeLight,
             })}
-          </Button>
-          <Button onClick={() => studio.exportFile()}>{text.export}</Button>
-          <Button onClick={() => studio.importFile()}>{text.import}</Button>
-          <Button kind="primary" onClick={() => studio.save()}>
-            {text.save}
-          </Button>
-          <Button kind="danger" onClick={() => studio.remove()}>
-            {state.confirmRemove ? text.confirmRemove : text.remove}
-          </Button>
-          <Button onClick={() => studio.close()}>{text.close}</Button>
-        </div>
+            onPress={() => studio.flipScheme()}
+          />
+          <Button size="compact" label={text.export} onPress={() => studio.exportFile()} />
+          <Button size="compact" label={text.import} onPress={() => studio.importFile()} />
+          <Button
+            size="compact"
+            variant="destructive"
+            label={state.confirmRemove ? text.confirmRemove : text.remove}
+            onPress={() => studio.remove()}
+          />
+        </Toolbar>
       </div>
     </Refocus.Provider>
   );
@@ -227,45 +232,48 @@ export function StudioView({ studio }: { readonly studio: Studio }): ReactElemen
   const row = FLAT[state.selected];
   return (
     <ModalOverlay isOpen initialFocus={hexField} onOpenChange={(next) => !next && studio.close()}>
-      <Modal className={`bg-surface border border-border ${chrome.radius.dialog}`}>
+      <Modal className={`bg-raised ${chrome.radius.dialog}`}>
         <Dialog
           aria-label={text.title}
-          className={`flex flex-col gap-1 px-3 py-1 ${chrome.typography.body}`}
+          className={chrome.typography.body}
           style={{ width: `${width}ch` }}
         >
-          <div className="flex flex-row gap-2 items-center">
-            <span
-              className={`flex-1 ${chrome.typography.title} ${chrome.typography.strong} text-ink`}
-            >
-              {text.title}
-            </span>
-            <span className={count === 0 ? "text-success" : "text-warning"}>
-              {count === 0 ? text.contrastOk : fill(text.contrastCount, { n: count })}
-            </span>
-          </div>
-          <div
-            className={`flex ${side ? "flex-row" : "flex-col"} gap-2 overflow-y-auto`}
-            style={{ maxHeight: `${Math.max(6, rows - 8)}rem` }}
-          >
-            <Editor studio={studio} hexField={hexField} />
-            {state.theme !== undefined && (
-              <div
-                className="flex flex-col gap-1 min-w-0"
-                style={{ flexBasis: "44ch", flexGrow: 1 }}
-              >
-                <span className={`${chrome.typography.strong} text-accent`}>
-                  {text.previewTitle}
+          <SheetFrame
+            title={text.title}
+            onClose={() => studio.close()}
+            footer={
+              <>
+                <span className={count === 0 ? "flex-1 text-success" : "flex-1 text-warning"}>
+                  {count === 0 ? text.contrastOk : fill(text.contrastCount, { n: count })}
                 </span>
-                <Preview theme={state.theme} selected={row?.role ?? "canvas"} />
-              </div>
+                <Button variant="primary" label={text.save} onPress={() => studio.save()} />
+              </>
+            }
+          >
+            <div
+              className={`flex ${side ? "flex-row" : "flex-col"} gap-2 overflow-y-auto`}
+              style={{ maxHeight: `${Math.max(6, rows - 14)}rem` }}
+            >
+              <Editor studio={studio} hexField={hexField} />
+              {state.theme !== undefined && (
+                <div
+                  className={`flex flex-col ${gapY(1)} min-w-0`}
+                  style={{ flexBasis: "44ch", flexGrow: 1 }}
+                >
+                  <span className={`${chrome.typography.headline} text-ink`}>
+                    {text.previewTitle}
+                  </span>
+                  <Preview theme={state.theme} selected={row?.role ?? "canvas"} />
+                </div>
+              )}
+            </div>
+            {state.notice !== undefined && (
+              <span className={state.notice.ok ? "text-success" : "text-danger"}>
+                {state.notice.text}
+              </span>
             )}
-          </div>
-          {state.notice !== undefined && (
-            <span className={state.notice.ok ? "text-success" : "text-danger"}>
-              {state.notice.text}
-            </span>
-          )}
-          {text.hint !== "" && <KeyHints hints={text.hint} />}
+            <HintLine hints={text.hint} align="text-left" />
+          </SheetFrame>
         </Dialog>
       </Modal>
     </ModalOverlay>
@@ -276,8 +284,8 @@ export function StudioView({ studio }: { readonly studio: Studio }): ReactElemen
 export function StudioButton({ studio }: { readonly studio: Studio }): ReactElement {
   const { config } = useEnvironment();
   return (
-    <div className="flex flex-row px-2">
-      <Button onClick={() => studio.open()}>{config.studio.text.title}</Button>
-    </div>
+    <Card compact>
+      <ListRow icon="settings" title={config.studio.text.title} onPress={() => studio.open()} />
+    </Card>
   );
 }

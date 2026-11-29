@@ -1,7 +1,8 @@
 import type { ReactElement } from "react";
 import { useNarrow } from "../../../shell/responsive.ts";
 import { useEnvironment } from "../../../theme/context.tsx";
-import { PanelButton } from "./frame.tsx";
+import { ListRow } from "../../../ui/list.tsx";
+import { Card } from "../../../ui/surfaces.tsx";
 import { createKeymapPanel } from "./keymap.tsx";
 import { createStatuslinePanel } from "./statusline.tsx";
 import { createThemesPanel } from "./themes.tsx";
@@ -40,16 +41,18 @@ export function PanelButtons({
   const { config } = useEnvironment();
   const narrow = useNarrow();
   return (
-    <div className="flex flex-row flex-wrap gap-x-2 px-2">
+    <Card compact>
       {panels.all
         .filter((panel) => panel.tab === tab)
         .map((panel) => (
-          <PanelButton
+          <ListRow
             key={panel.id}
-            label={narrow ? panel.title(config) : `${panel.title(config)} (${panel.chord(config)})`}
-            onClick={() => panels.open(panel)}
+            icon="panels"
+            title={panel.title(config)}
+            {...(narrow ? {} : { shortcut: panel.chord(config) })}
+            onPress={() => panels.open(panel)}
           />
         ))}
-    </div>
+    </Card>
   );
 }

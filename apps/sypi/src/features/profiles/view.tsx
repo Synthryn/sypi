@@ -6,6 +6,8 @@ import { show } from "../settings/model.ts";
 import { fill } from "../session-commands/model.ts";
 import type { ProfilesPage } from "./page.ts";
 import type { ProfileStore } from "./store.ts";
+import { Button } from "../../ui/button.tsx";
+import { Refocus } from "../ui.tsx";
 import { Tabs } from "./tabs.tsx";
 
 interface KeyEvent {
@@ -79,117 +81,131 @@ export function ProfilesView({
     }
   };
 
-  const button = "px-2 bg-raised text-ink " + theme.radius.control;
   return (
-    <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
-      <div className="flex flex-row gap-2 px-2 bg-surface">
-        <Tabs current="client" onSelect={(tab) => tab === "runtime" && onRuntime()} />
-      </div>
-      <div className="flex flex-row gap-2 px-2 bg-surface">
-        <span className={`${theme.typography.title} ${theme.typography.strong}`}>{text.title}</span>
-        <span className="text-accent">{theme.icons.prompt}</span>
-        <div className="flex-1" style={{ height: "1rem" }}>
-          <TextArea
-            key={creating ? "name" : "keys"}
-            ref={field}
-            autoFocus
-            className="h-full w-full text-ink"
-            placeholder={creating ? text.namePlaceholder : ""}
-            value={state.creating ?? ""}
-            onChange={(value) => creating && page.setName(value)}
-            onKeyDown={onKeyDown}
+    <Refocus.Provider value={() => field.current?.focus()}>
+      <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
+        <div className="flex flex-row gap-2 px-2">
+          <Tabs current="client" onSelect={(tab) => tab === "runtime" && onRuntime()} />
+        </div>
+        <div className="flex flex-row items-center gap-2 px-2">
+          <span className={`${theme.typography.title} ${theme.typography.strong}`}>
+            {text.title}
+          </span>
+          <span className="text-accent">{theme.icons.prompt}</span>
+          <div className="flex-1" style={{ height: "1rem" }}>
+            <TextArea
+              key={creating ? "name" : "keys"}
+              ref={field}
+              autoFocus
+              className="h-full w-full text-ink"
+              placeholder={creating ? text.namePlaceholder : ""}
+              value={state.creating ?? ""}
+              onChange={(value) => creating && page.setName(value)}
+              onKeyDown={onKeyDown}
+            />
+          </div>
+        </div>
+        {!creating && <span className="px-2 text-subtle break-words">{text.hints}</span>}
+        {creating && (
+          <span className="px-2 text-subtle">
+            {state.selected === ""
+              ? text.newLabel
+              : fill(text.inheritsLabel, { parent: state.selected })}
+          </span>
+        )}
+        <div className="flex flex-col px-2">
+          {page.names().map((name) => (
+            <div
+              key={name}
+              className={`flex flex-row gap-2 ${name === state.selected ? "bg-raised" : ""}`}
+              onClick={() => page.state.set((s) => ({ ...s, selected: name, row: 0 }))}
+            >
+              <span className="text-accent">
+                {name === state.selected && state.focus === "profiles" ? theme.icons.prompt : " "}
+              </span>
+              <span
+                className={`${theme.typography.strong} ${name === state.selected ? "text-accent" : "text-ink"}`}
+              >
+                {label(name)}
+              </span>
+              <span className="text-subtle flex-1">{name === "" ? "" : chainOf(name)}</span>
+              {name === active && <span className="text-success">{text.activeMark}</span>}
+            </div>
+          ))}
+        </div>
+        <div className="flex flex-col flex-1 min-h-0 px-2">
+          {rows.length === 0 && <span className="text-subtle">{text.noRows}</span>}
+          {rows.map((row, index) => {
+            const selected = state.focus === "rows" && index === state.row;
+            return (
+              <div key={row.id} className="flex flex-col">
+                <div
+                  className={`flex flex-row gap-2 ${selected ? "bg-raised" : ""}`}
+                  onClick={() => page.state.set((s) => ({ ...s, focus: "rows", row: index }))}
+                >
+                  <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
+                  <span className="text-ink">{row.id}</span>
+                  <span className="text-ink flex-1">{show(row.value)}</span>
+                  <span className={row.conflict === undefined ? "text-subtle" : "text-warning"}>
+                    {text[row.link]}
+                  </span>
+                </div>
+                {row.conflict !== undefined && (
+                  <div className="flex flex-row gap-2 pl-4">
+                    <span className="text-warning flex-1">
+                      {fill(text.conflict, {
+                        parent: show(row.conflict.parent),
+                        frozen: show(row.conflict.frozen),
+                      })}
+                    </span>
+                    <Button
+                      size="compact"
+                      label={text.keepLabel}
+                      onPress={() => {
+                        page.link("freeze");
+                        field.current?.focus();
+                      }}
+                    />
+                    <Button
+                      size="compact"
+                      label={text.takeLabel}
+                      onPress={() => {
+                        page.link("follow");
+                        field.current?.focus();
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className="flex flex-row flex-wrap gap-x-2 px-2 bg-surface">
+          <span className="flex-1 text-subtle">{state.notice ?? ""}</span>
+          <Button
+            variant="primary"
+            label={text.switchLabel}
+            onPress={() => {
+              page.switchTo();
+              field.current?.focus();
+            }}
+          />
+          <Button
+            size="compact"
+            label={text.newLabel}
+            onPress={() => {
+              page.startCreate();
+              field.current?.focus();
+            }}
+          />
+          <Button
+            size="compact"
+            variant="quiet"
+            label={text.closeLabel}
+            onPress={() => page.close()}
           />
         </div>
       </div>
-      {!creating && <span className="px-2 text-subtle break-words">{text.hints}</span>}
-      {creating && (
-        <span className="px-2 text-subtle">
-          {state.selected === ""
-            ? text.newLabel
-            : fill(text.inheritsLabel, { parent: state.selected })}
-        </span>
-      )}
-      <div className="flex flex-col px-2">
-        {page.names().map((name) => (
-          <div
-            key={name}
-            className={`flex flex-row gap-2 ${name === state.selected ? "bg-raised" : ""}`}
-            onClick={() => page.state.set((s) => ({ ...s, selected: name, row: 0 }))}
-          >
-            <span className="text-accent">
-              {name === state.selected && state.focus === "profiles" ? theme.icons.prompt : " "}
-            </span>
-            <span
-              className={`${theme.typography.strong} ${name === state.selected ? "text-accent" : "text-ink"}`}
-            >
-              {label(name)}
-            </span>
-            <span className="text-subtle flex-1">{name === "" ? "" : chainOf(name)}</span>
-            {name === active && <span className="text-success">{text.activeMark}</span>}
-          </div>
-        ))}
-      </div>
-      <div className="flex flex-col flex-1 min-h-0 px-2">
-        {rows.length === 0 && <span className="text-subtle">{text.noRows}</span>}
-        {rows.map((row, index) => {
-          const selected = state.focus === "rows" && index === state.row;
-          return (
-            <div key={row.id} className="flex flex-col">
-              <div
-                className={`flex flex-row gap-2 ${selected ? "bg-raised" : ""}`}
-                onClick={() => page.state.set((s) => ({ ...s, focus: "rows", row: index }))}
-              >
-                <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
-                <span className="text-ink">{row.id}</span>
-                <span className="text-ink flex-1">{show(row.value)}</span>
-                <span className={row.conflict === undefined ? "text-subtle" : "text-warning"}>
-                  {text[row.link]}
-                </span>
-              </div>
-              {row.conflict !== undefined && (
-                <div className="flex flex-row gap-2 pl-4">
-                  <span className="text-warning flex-1">
-                    {fill(text.conflict, {
-                      parent: show(row.conflict.parent),
-                      frozen: show(row.conflict.frozen),
-                    })}
-                  </span>
-                  <button
-                    className={button}
-                    onClick={() => {
-                      page.link("freeze");
-                      field.current?.focus();
-                    }}
-                  >
-                    {text.keepLabel}
-                  </button>
-                  <button
-                    className={button}
-                    onClick={() => {
-                      page.link("follow");
-                      field.current?.focus();
-                    }}
-                  >
-                    {text.takeLabel}
-                  </button>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <div className="flex flex-row flex-wrap gap-x-2 px-2 bg-surface">
-        <span className="flex-1 text-subtle">{state.notice ?? ""}</span>
-        <button className={button} onClick={() => page.startCreate()}>
-          {text.newLabel}
-        </button>
-        <button className={button} onClick={() => page.switchTo()}>
-          {text.switchLabel}
-        </button>
-        <button className={button} onClick={() => page.close()}>
-          {text.closeLabel}
-        </button>
-      </div>
-    </div>
+    </Refocus.Provider>
   );
 }

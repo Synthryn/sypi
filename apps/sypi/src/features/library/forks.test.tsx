@@ -31,6 +31,7 @@ async function mount(
   } as unknown as RuntimeControl;
   const m = await mountFeature(libraryFeature({ control }), ["transcript"], {
     settings,
+    rows: 60,
     before: ({ slots }) => slots.declare("transcript", () => <span>TRANSCRIPT</span>),
   });
   unmounts.push(() => m.view.unmount());

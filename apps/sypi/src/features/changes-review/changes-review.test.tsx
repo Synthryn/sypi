@@ -115,7 +115,7 @@ describe("review page", () => {
     await m.keys("{Escape}");
     expect(m.flat()).toContain("TRANSCRIPT");
     await m.open();
-    await m.view.user.press(m.view.getByText("Close"));
+    await m.view.user.press(m.view.getByRole("button", { name: "Close" }));
     await m.settle();
     expect(m.flat()).toContain("TRANSCRIPT");
   });

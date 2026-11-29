@@ -191,7 +191,7 @@ export const onboardingSkip = text(
 );
 export const onboardingSkipAll = text(
   "skipAll",
-  "Skip all (Esc)",
+  "Skip all",
   "Skip all button",
   "Leaves the flow and never shows it again.",
 );

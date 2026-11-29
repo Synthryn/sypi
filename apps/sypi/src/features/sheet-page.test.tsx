@@ -34,7 +34,7 @@ describe("a full-screen sheet", () => {
   it("is a page: the shell header and status line around a titled, closable body with hints", async () => {
     const m = await openGrants();
     const frame = m.view.frame().replaceAll(/[ ]{2,}/gu, " ");
-    for (const text of ["SHELL-HEADER", "Permissions", "Close", "Esc close", "SHELL-STATUS"])
+    for (const text of ["SHELL-HEADER", "Permissions", "Esc close", "SHELL-STATUS"])
       expect(frame).toContain(text);
     expect(frame.indexOf("SHELL-HEADER")).toBeLessThan(frame.indexOf("Permissions"));
     expect(frame.indexOf("Permissions")).toBeLessThan(frame.indexOf("SHELL-STATUS"));

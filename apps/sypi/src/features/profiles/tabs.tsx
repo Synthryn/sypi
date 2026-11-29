@@ -1,5 +1,7 @@
-import type { ReactElement } from "react";
+import { useContext, type ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Button } from "../../ui/button.tsx";
+import { Refocus } from "../ui.tsx";
 
 /** The two panes of the Profiles page: the runtime's profiles (primary) and how client settings inherit. */
 export function Tabs({
@@ -9,16 +11,19 @@ export function Tabs({
   readonly current: "runtime" | "client";
   readonly onSelect: (tab: "runtime" | "client") => void;
 }): ReactElement {
-  const { config, theme } = useEnvironment();
+  const { config } = useEnvironment();
   const text = config.profileEditor;
+  const refocus = useContext(Refocus);
   const one = (tab: "runtime" | "client", label: string): ReactElement => (
-    <button
-      className={`px-3 ${theme.radius.control} ${current === tab ? "bg-accent text-on-accent" : "bg-raised text-ink"}`}
-      tabIndex={-1}
-      onClick={() => onSelect(tab)}
-    >
-      {label}
-    </button>
+    <Button
+      variant={current === tab ? "secondary" : "quiet"}
+      tabStop={false}
+      label={label}
+      onPress={() => {
+        onSelect(tab);
+        refocus();
+      }}
+    />
   );
   return (
     <>

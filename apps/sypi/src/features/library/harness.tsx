@@ -122,6 +122,7 @@ export async function mountLibrary(
   const control = { library: library ?? undefined } as unknown as RuntimeControl;
   const m = await mountFeature(libraryFeature({ control }), ["transcript", "composer"], {
     settings,
+    rows: 40,
     before: ({ slots }) => {
       slots.declare("transcript", () => <span>TRANSCRIPT</span>);
       slots.declare("composer", () => <span>COMPOSER</span>);

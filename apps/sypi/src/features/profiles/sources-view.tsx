@@ -3,7 +3,7 @@ import { useRenderContext } from "sytui";
 import type { ExternalItem, ExternalSource } from "../../runtime/profile-transfer.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../session-commands/model.ts";
-import { Button } from "../ui.tsx";
+import { Button } from "../../ui/button.tsx";
 import type { EditorPage } from "./editor-model.ts";
 import type { Sheet } from "./sources-model.ts";
 import { List } from "./transfer-view.tsx";
@@ -110,10 +110,12 @@ export function SourcesSheet({
       <span className="text-subtle">{fill(t.chosenCount, { count: sheet.checked.length })}</span>
       <span className="text-subtle">{t.keys}</span>
       <div className="flex flex-row gap-2">
-        <Button kind="primary" onClick={() => void page.confirmSources()}>
-          {t.importLabel}
-        </Button>
-        <Button onClick={() => page.closePreview()}>{t.cancelLabel}</Button>
+        <Button
+          variant="primary"
+          label={t.importLabel}
+          onPress={() => void page.confirmSources()}
+        />
+        <Button label={t.cancelLabel} onPress={() => page.closePreview()} />
       </div>
     </div>
   );

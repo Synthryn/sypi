@@ -22,6 +22,6 @@ describe("profile editor key hints", () => {
     await openPage(m);
     m.settings.set(SETTINGS.get("layout.hintsOneRow") as never, false);
     await m.settle();
-    expect(m.frame().replaceAll(/\s+/gu, " ")).toContain("v client settings Esc close");
+    expect(m.frame().replaceAll(/\s+/gu, " ")).toContain("v client settings \u00b7 Esc close");
   });
 });

@@ -8,6 +8,8 @@ import {
 } from "react";
 import type { DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
+import { Button as KitButton } from "../ui/button.tsx";
+import { Card as Surface } from "../ui/surfaces.tsx";
 
 /** Gives a page's key field the focus back, so keys keep working after a click on a button. */
 export const Refocus = createContext<() => void>(() => undefined);
@@ -159,24 +161,27 @@ export function EmptyState({
   readonly text: string;
   readonly action?: { readonly label: string; readonly run: () => void } | undefined;
 }): ReactElement {
-  const { config, theme } = useEnvironment();
-  const { gap } = theme.spacing[config.density];
+  const { theme } = useEnvironment();
   return (
-    <div
-      className={`flex flex-row items-center border border-border bg-surface px-3 ${gap} ${theme.radius.card}`}
-    >
-      <span className={`px-2 shrink-0 bg-raised text-accent ${theme.radius.control}`}>
-        {theme.icons.info}
-      </span>
-      <div className="flex flex-col flex-1 min-w-0">
-        <span className={`${theme.typography.strong} text-ink`}>{title}</span>
-        <span className="text-subtle break-words">{text}</span>
+    <Surface compact>
+      <div className="flex flex-row items-center gap-4">
+        <span className={`shrink-0 text-accent ${theme.typography.headline}`}>
+          {theme.icons.info}
+        </span>
+        <div className="flex flex-col flex-1 min-w-0">
+          <span className={`${theme.typography.strong} text-ink`}>{title}</span>
+          <span className="text-subtle break-words">{text}</span>
+        </div>
+        {action !== undefined && action.label !== "" && (
+          <KitButton
+            autoFocus
+            size="compact"
+            variant="primary"
+            label={action.label}
+            onPress={action.run}
+          />
+        )}
       </div>
-      {action !== undefined && action.label !== "" && (
-        <Button autoFocus kind="primary" onClick={action.run}>
-          {action.label}
-        </Button>
-      )}
-    </div>
+    </Surface>
   );
 }

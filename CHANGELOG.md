@@ -24,6 +24,17 @@
   rows and cards, with tap targets of at least the minimum size on touch. The split view covers a window narrower than
   `split.minColumns` as a drawer with a close icon.
 
+### Pages on the design kit
+
+- Settings, onboarding, the extension manager (Extensions and Bundles tabs), the session library, the profile editor, the
+  theme studio, usage, the home dashboard and the first-run tour use the kit: sections are headers over raised cards, tabs
+  are a segmented control, row actions are icon buttons, primary actions are regular three-row buttons and sheets get a
+  title with a close icon. Settings keeps its tabs in a sidebar on a wide window and steps through them on a narrow one;
+  onboarding is one centred card with the mark and title together, a short step counter, a single footnote hint line
+  instead of keycap chips, and regular buttons.
+- A page's hint line (`ui.pageHints`, `ui.hintSeparator`) is one quiet footnote that keeps Esc and Enter when it is short
+  of room and never shows on a phone-sized window; `layout.hintsOneRow` off lets it wrap.
+
 ### Plugin bundles
 
 - `catalog/bundles.json` groups official packages into quick-start bundles (Coding, Agent, Web, DevOps and cloud, Data,

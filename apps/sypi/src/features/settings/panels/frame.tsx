@@ -1,7 +1,9 @@
 import type { ReactElement, ReactNode } from "react";
 import { useEnvironment } from "../../../theme/context.tsx";
-import { KeyHints } from "../../key-hints.tsx";
-import { Button } from "../../ui.tsx";
+import { Button } from "../../../ui/button.tsx";
+import { useMetrics } from "../../../ui/metrics.ts";
+import { px } from "../../../ui/space.ts";
+import { HintLine } from "../../hint-line.tsx";
 
 /** Title, body and key hints shared by the editor panels. */
 export function PanelFrame({
@@ -14,15 +16,14 @@ export function PanelFrame({
   readonly children: ReactNode;
 }): ReactElement {
   const { theme } = useEnvironment();
+  const { page } = useMetrics();
   return (
     <div className="flex flex-col flex-1 min-h-0">
-      <span className={`px-2 ${theme.typography.title} ${theme.typography.strong} text-ink`}>
-        {title}
-      </span>
-      <div className="flex flex-col flex-1 min-h-0">{children}</div>
+      <span className={`${px(page)} ${theme.typography.headline} text-ink`}>{title}</span>
+      <div className={`flex flex-col flex-1 min-h-0 ${px(page)}`}>{children}</div>
       {hint !== "" && (
-        <div className="px-2">
-          <KeyHints hints={hint} />
+        <div className={`flex flex-col ${px(page)}`}>
+          <HintLine hints={hint} align="text-left" />
         </div>
       )}
     </div>
@@ -47,9 +48,8 @@ export function PanelRow({
       className={`flex flex-row gap-2 px-2 ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
       onClick={onClick}
     >
-      <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
-      <span className="flex-1 text-ink">{text}</span>
-      <span className="text-subtle">{note}</span>
+      <span className="flex-1 truncate text-ink">{text}</span>
+      <span className={`shrink-0 ${theme.typography.footnote}`}>{note}</span>
     </div>
   );
 }
@@ -61,5 +61,5 @@ export function PanelButton({
   readonly label: string;
   readonly onClick: () => void;
 }): ReactElement {
-  return <Button onClick={onClick}>{label}</Button>;
+  return <Button label={label} onPress={onClick} />;
 }
