@@ -171,6 +171,19 @@ describe("the panel's height", () => {
     expect(m.view.frame()).toContain("row 20");
   });
 
+  it("folds when its name is tapped, not only its chevron", async () => {
+    const { m } = await mount(panel(text("t", "the body"), button("run", "Run")), {
+      columns: 45,
+      rows: 60,
+    });
+    await m.view.user.press(m.view.getByText(/jobs/iu));
+    await m.settle();
+    expect(m.view.frame()).not.toContain("the body");
+    await m.view.user.press(m.view.getByText(/jobs/iu));
+    await m.settle();
+    expect(m.view.frame()).toContain("the body");
+  });
+
   it("folds to its header and opens again", async () => {
     const { m } = await mount(panel(text("t", "the body"), button("run", "Run")));
     expect(m.view.frame()).toContain("the body");

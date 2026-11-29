@@ -1,12 +1,15 @@
 import { useContext, type ReactElement, type ReactNode } from "react";
 import { TextArea, useRenderContext } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Reveal } from "../ui.tsx";
+import { Leave, Reveal } from "../ui.tsx";
+import { matchesChord } from "../composer/model.ts";
 import { Button as Pressable, type ButtonProps } from "../../ui/button.tsx";
 import { Card as Surface, SectionHeader } from "../../ui/surfaces.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { gapY, py } from "../../ui/space.ts";
 import { graphemes } from "../../text/graphemes.ts";
+
+const PALETTE_OPEN = "palette.open";
 
 /** The kit's button that scrolls its page to itself when Tab gives it the focus. */
 export function Button(props: ButtonProps): ReactElement {
@@ -71,11 +74,34 @@ export function Field({
   readonly autoFocus?: boolean;
   readonly reserve?: number;
 }): ReactElement {
-  const { theme } = useEnvironment();
+  const { theme, actions } = useEnvironment();
+  const leave = useContext(Leave);
   const { columns } = useRenderContext().viewport;
   const { touch, buttonRows } = useMetrics();
   // As tall as the buttons beside it on a touch window; the padding sits inside the field, so a tap there focuses it.
   const rows = touch ? buttonRows : 1;
+  const onKeyDown = (event: {
+    key: string;
+    modifiers: readonly string[];
+    preventDefault(): void;
+    stopPropagation(): void;
+  }): void => {
+    if (event.modifiers.length > 0) {
+      // The field reads chords as cursor moves; the palette's must still open it.
+      const keys = actions.get(PALETTE_OPEN)?.keys ?? [];
+      if (!keys.some((chord) => matchesChord(event, chord))) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void actions.run(PALETTE_OPEN);
+    } else if (event.key === "Escape" && leave !== undefined) {
+      event.preventDefault();
+      event.stopPropagation();
+      leave();
+    } else if (event.key === "Enter" && onSubmit !== undefined) {
+      event.preventDefault();
+      onSubmit();
+    }
+  };
   return (
     <div
       className={`flex flex-row flex-1 min-w-0 items-center gap-2 px-2 bg-surface focus-within:ring-2 focus-within:ring-ring ${theme.radius.control}`}
@@ -87,20 +113,9 @@ export function Field({
         className={`flex-1 min-w-0 h-full ${rows > 1 ? py(1) : ""} text-ink`}
         placeholder={ellipsize(placeholder, columns - reserve - FIELD_CHROME - 1)}
         value={value}
-        // Only a field with a default action takes keys: any onKeyDown changes how Escape leaves it.
-        {...(onSubmit === undefined
-          ? {}
-          : {
-              onKeyDown: (event: {
-                key: string;
-                modifiers: readonly unknown[];
-                preventDefault(): void;
-              }) => {
-                if (event.key !== "Enter" || event.modifiers.length > 0) return;
-                event.preventDefault();
-                onSubmit();
-              },
-            })}
+        // A handler changes how Escape leaves a field, so only a field that has something to do (a
+        // default action, or a page to leave) takes keys.
+        {...(onSubmit === undefined && leave === undefined ? {} : { onKeyDown })}
         onChange={(next) => onChange(next.replaceAll("\n", ""))}
       />
     </div>

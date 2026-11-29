@@ -19,14 +19,26 @@ export function PanelHeader({
   const { config, theme } = useEnvironment();
   const { gap } = theme.spacing[config.density];
   const { frameStart, collapseLabel, expandLabel } = config.pluginViews;
-  return (
-    <div className={`flex flex-row items-center ${gap}`}>
+  const who = (
+    <>
       <Chip text={maker} icon="tool" tone="info" />
       {title !== "" && !sameTitle(title, maker) && (
         <span className={`${theme.typography.strong} text-ink truncate`}>{title}</span>
       )}
       {frameStart !== "" && <span className={theme.typography.footnote}>{frameStart}</span>}
-      <div className="flex-1" />
+    </>
+  );
+  const side = `flex flex-row items-center flex-1 min-w-0 ${gap}`;
+  return (
+    <div className={`flex flex-row items-center ${gap}`}>
+      {onToggle === undefined ? (
+        <div className={side}>{who}</div>
+      ) : (
+        // The whole left side folds as well as the chevron: a thumb need not find the small glyph.
+        <button tabIndex={-1} className={side} onClick={onToggle}>
+          {who}
+        </button>
+      )}
       {onToggle !== undefined && (
         // Keyboard users scroll the panel and Tab through its controls; folding is for a tap.
         <IconButton

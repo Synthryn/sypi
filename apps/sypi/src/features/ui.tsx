@@ -18,6 +18,9 @@ export const Refocus = createContext<() => void>(() => undefined);
 /** Scrolls a scrolling page so a button that just took the focus (Tab) is on screen. */
 export const Reveal = createContext<(target: DirectHandle) => void>(() => undefined);
 
+/** What a page's text field does on Escape: close the page. A field outside a page has none. */
+export const Leave = createContext<(() => void) | undefined>(undefined);
+
 export type ButtonKind = "primary" | "soft" | "secondary" | "ghost" | "danger";
 
 const BUTTON_LOOK: Readonly<Record<ButtonKind, string>> = {

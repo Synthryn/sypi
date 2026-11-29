@@ -5,8 +5,8 @@ const group = "Package text areas";
 const labels = labelSettings("pluginViews", "Plugins", group, {
   textAreaHint: [
     "Text area hint",
-    "{key} sends · Tab leaves",
-    "Shown under a package's multi-line text field; {key} is the key that sends it. Empty hides the hint.",
+    "Buttons see this text · {key} sends",
+    "Shown under a package's multi-line text field; {key} is the key that sends it on its own (a button beside the field sends it too). Empty hides the hint.",
   ],
 });
 

@@ -1,0 +1,36 @@
+import { afterEach, expect, it } from "vitest";
+import { inMemoryExtensions } from "../../runtime/extensions.ts";
+import { paletteFeature } from "../palette/index.tsx";
+import { mountShell } from "../../shell/testing.tsx";
+import { EXTENSIONS_OPEN, extensionsFeature } from "./index.tsx";
+
+let mounted: Awaited<ReturnType<typeof mountShell>> | undefined;
+afterEach(async () => {
+  await mounted?.stop();
+  mounted = undefined;
+});
+
+async function open() {
+  mounted = await mountShell([
+    paletteFeature,
+    extensionsFeature({ source: inMemoryExtensions({}, []) }),
+  ]);
+  await mounted.actions.run(EXTENSIONS_OPEN);
+  await mounted.settle();
+  return mounted;
+}
+
+it("Escape closes the Extensions page while its path field has the focus", async () => {
+  const m = await open();
+  expect(m.view.frame()).toContain("Path to an extension folder");
+  await m.view.user.keyboard("{Escape}");
+  await m.settle();
+  expect(m.view.frame()).not.toContain("Path to an extension folder");
+});
+
+it("Escape closes the page after text was typed in the path field", async () => {
+  const m = await open();
+  await m.view.user.keyboard("/ext/a{Escape}");
+  await m.settle();
+  expect(m.view.frame()).not.toContain("Path to an extension folder");
+});

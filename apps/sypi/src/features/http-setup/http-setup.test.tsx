@@ -271,4 +271,11 @@ describe("guided HTTP API setup", () => {
     await press(m, /Connect$/u);
     expect(m.editor.saved("main")?.packages.map((p) => p.packageId)).toEqual(["other-client"]);
   });
+
+  it("Escape closes the form while its first field has the focus", async () => {
+    const m = await mount();
+    expect(m.view.frame()).toContain("Connect an HTTP API");
+    await type(m, "{Escape}");
+    expect(m.view.frame()).not.toContain("Connect an HTTP API");
+  });
 });

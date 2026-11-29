@@ -6,10 +6,11 @@ export const transcriptClass = (rows: number): string =>
 
 /**
  * A panel that keeps `min` rows and grows to `max` rows before it scrolls. A panel that scrolls
- * its own body (so its buttons stay in reach) passes `scroll` false and is only bounded here.
+ * its own body (so its buttons stay in reach) passes `scroll` false and is only bounded here. One
+ * that `keep`s its height never gives rows back: the others around it yield instead.
  */
-export const cappedClass = (min: number, max: number, scroll = true): string =>
-  `flex flex-col shrink min-h-[${min}rem] empty:min-h-0 ${scroll ? "overflow-y-auto" : ""} max-h-[${max}rem]`;
+export const cappedClass = (min: number, max: number, scroll = true, keep = false): string =>
+  `flex flex-col ${keep ? "shrink-0" : "shrink"} min-h-[${min}rem] empty:min-h-0 ${scroll ? "overflow-y-auto" : ""} max-h-[${max}rem]`;
 
 export const sidebarClass = (width: number): string =>
   `flex flex-col shrink-0 min-h-0 overflow-y-auto border-border bg-surface w-[${width}ch]`;
@@ -39,7 +40,7 @@ export function layoutClasses(
     cappedClass(askMinRows, askMaxRows, false),
     cappedClass(1, pluginMaxRows),
     ...Array.from({ length: Math.max(0, pluginMaxRows - 3) }, (_, i) => cappedClass(1, i + 3)),
-    cappedClass(layout.dockMinRows, layout.dockMaxRows, false),
+    cappedClass(layout.dockMinRows, layout.dockMaxRows, false, true),
     sidebarClass(layout.leftSidebarWidth),
     sidebarClass(layout.rightSidebarWidth),
   ];

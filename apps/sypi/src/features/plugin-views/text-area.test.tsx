@@ -35,6 +35,7 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}, row
   const m = await mountFeature(pluginViewsFeature({ views: fake.views }), ["plugin.views"], {
     settings,
     columns: 90,
+    rows: 60,
   });
   release(m);
   unmount = () => m.view.unmount();
@@ -86,7 +87,7 @@ describe("a package's multi-line text field", () => {
     await m.view.user.type(CTRL_ENTER);
     await m.settle();
     expect(fake.actions).toEqual([]);
-    expect(m.view.frame()).not.toContain("Tab leaves");
+    expect(m.view.frame()).not.toContain("Buttons see");
   });
 
   it("the hint names the chosen key and its wording is a setting", async () => {
@@ -109,5 +110,38 @@ describe("a package's multi-line text field", () => {
     await m.view.user.keyboard("{Enter}");
     await m.settle();
     expect(fake.actions.map(({ nodeId }) => nodeId)).toEqual(["after"]);
+  });
+
+  it("a button beside the field sends what was typed first, once", async () => {
+    const { m, fake } = await mount();
+    await m.view.user.keyboard("{End}{Enter}two");
+    await m.settle();
+    await m.view.user.press(m.view.getByRole("button", { name: /After/u }));
+    // A package that never answers the field leaves the button waiting a moment for a new view.
+    await new Promise((done) => setTimeout(done, 600));
+    await m.settle();
+    expect(fake.actions.map(({ nodeId, value }) => [nodeId, value])).toEqual([
+      ["body", { kind: "input", text: "one\ntwo" }],
+      ["after", { kind: "press" }],
+    ]);
+  });
+
+  it("a package that answers the field with a new view still gets the press, on the new handle", async () => {
+    const { m, fake } = await mount();
+    const send = fake.views.action.bind(fake.views);
+    (fake.views as { action: typeof send }).action = (request) => {
+      const sent = send(request);
+      if (request.nodeId === "body")
+        fake.set({ deliveries: [delivery({ root: notes(3), kind: "form", revision: "2" })] });
+      return sent;
+    };
+    await m.view.user.keyboard("{End}{Enter}two");
+    await m.settle();
+    await m.view.user.press(m.view.getByRole("button", { name: /After/u }));
+    await m.settle();
+    expect(fake.actions.map(({ nodeId, actionId }) => [nodeId, actionId])).toEqual([
+      ["body", "action-body-1"],
+      ["after", "action-after-2"],
+    ]);
   });
 });

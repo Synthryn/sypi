@@ -217,7 +217,7 @@ export function PortableView({
             handle={refocus.handle(node.nodeId)}
             onClick={() => {
               refocus.remember(node.nodeId);
-              void model.dispatch(deliveryId, node.nodeId, { kind: "press" });
+              void model.press(deliveryId, node.nodeId);
             }}
           />
         ) : (

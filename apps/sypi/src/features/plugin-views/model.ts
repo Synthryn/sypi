@@ -1,6 +1,7 @@
 import {
   matchPublicAction,
   type PublicActionValue,
+  type PublicClientNode,
   type PublicParams,
 } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import type { PluginViewsConfig } from "../../config/domains/plugin-views.ts";
@@ -28,6 +29,8 @@ export interface PluginViewsModel {
     nodeId: string,
     value: PublicActionValue,
   ) => Promise<boolean>;
+  /** Presses the button `nodeId`, first sending the multi-line fields typed into and not yet sent. */
+  readonly press: (deliveryId: string, nodeId: string) => Promise<boolean>;
   /** Shows `text` under the view shown as `deliveryId`. */
   readonly say: (deliveryId: string, text: string) => void;
   /** Whether the view was already there when this run began: history, not live interface. */
@@ -37,6 +40,37 @@ export interface PluginViewsModel {
   readonly dispose: () => void;
   /** The folder holding each package's own data folder, when known: where its pictures may live. */
   readonly dataRoot?: string;
+}
+
+/** The multi-line fields of a view whose typed text differs from what the package published. */
+function editedAreas(
+  root: PublicClientNode,
+  deliveryId: string,
+  state: ViewsState,
+): readonly { readonly nodeId: string; readonly text: string }[] {
+  const found: { nodeId: string; text: string }[] = [];
+  const visit = (node: PublicClientNode): void => {
+    if (node.kind === "group") node.children.forEach(visit);
+    if (node.kind !== "input" || node.multiline !== true) return;
+    const text = state.fields[`${deliveryId}/${node.nodeId}`];
+    if (text !== undefined && text !== node.value) found.push({ nodeId: node.nodeId, text });
+  };
+  visit(root);
+  return found;
+}
+
+/** How long a button waits for the package's new view after sending it a field; most answer at once. */
+const REPLACEMENT_WAIT_MS = 400;
+
+/** Resolves on the next change `subscribe` reports, or after the wait when none comes. */
+async function nextChange(subscribe: (listener: () => void) => () => void): Promise<void> {
+  const stops: (() => void)[] = [];
+  const changed = new Promise<void>((resolve) => {
+    stops.push(subscribe(() => resolve()));
+  });
+  const waited = new Promise<void>((resolve) => setTimeout(resolve, REPLACEMENT_WAIT_MS));
+  await Promise.race([changed, waited]);
+  for (const stop of stops) stop();
 }
 
 /** What identifies one drawn view: a replacement has another revision, so everything of it resets. */
@@ -139,6 +173,25 @@ export function createPluginViews(
       const result = await views.action(request);
       if (!result.ok) say(deliveryId, labels.unknownText);
       return result.ok;
+    },
+    async press(deliveryId, nodeId) {
+      const found = state.get().deliveries.find((d) => d.deliveryId === deliveryId)?.delivery;
+      if (found !== undefined && found.kind !== "notification") {
+        // A multi-line field is only sent by its own key; a button beside it must still see what was typed.
+        for (const edit of editedAreas(found.view.root, deliveryId, state.get())) {
+          const now = state.get();
+          const live = now.deliveries
+            .find((d) => d.deliveryId === deliveryId)
+            ?.binding?.actions.find((a) => a.nodeId === edit.nodeId)?.handle;
+          if (!live || now.used.includes(live.actionId)) continue;
+          // The package answers a field with a new view whose buttons carry new handles: press those.
+          const replaced = nextChange((listener) => views.subscribe(listener));
+          if (!(await this.dispatch(deliveryId, edit.nodeId, { kind: "input", text: edit.text })))
+            return false;
+          await replaced;
+        }
+      }
+      return this.dispatch(deliveryId, nodeId, { kind: "press" });
     },
     dispose() {
       disposed = true;

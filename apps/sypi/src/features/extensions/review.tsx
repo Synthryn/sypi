@@ -1,5 +1,6 @@
-import type { ReactElement } from "react";
-import { Dialog, Modal, ModalOverlay } from "sytui";
+import { useRef, type ReactElement } from "react";
+import { Dialog, Modal, ModalOverlay, type DirectHandle } from "sytui";
+import { scrollKey } from "../modal-sheet.tsx";
 import type { PluginHostValue } from "../../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { ExtensionsConfig } from "../../config/domains/extensions.ts";
 import type { ExtensionDetails, ExtensionReview } from "../../runtime/extensions.ts";
@@ -172,6 +173,7 @@ export function ReviewSheet({
   const { details } = review;
   const { gap, pad } = theme.spacing[config.density];
   const version = fill(labels.versionLabel, { version: details.version });
+  const body = useRef<DirectHandle>(null);
   return (
     <ModalOverlay isOpen onOpenChange={(next) => !next && extensions.cancelReview()}>
       {/* The sheet floats over the page: its buttons never scroll the page behind it. */}
@@ -181,40 +183,49 @@ export function ReviewSheet({
         >
           <Dialog
             aria-label={labels.reviewTitle}
-            className={`flex flex-col min-h-0 ${gap} ${pad} ${theme.typography.body}`}
+            className={`flex flex-col min-h-0 ${pad} ${theme.typography.body}`}
           >
-            <Row>
-              <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-                {details.name}
-              </span>
-              <Chip
-                tone="accent"
-                text={
-                  review.installedVersion === undefined
-                    ? version
-                    : fill(labels.upgradeLabel, {
-                        from: fill(labels.versionLabel, { version: review.installedVersion }),
-                        to: version,
-                      })
-                }
-              />
-              <span className="text-subtle">{labels.reviewTitle}</span>
-            </Row>
-            <div className="flex flex-col min-h-0 overflow-y-auto">
-              <div className={`flex flex-col shrink-0 ${gap}`}>
-                <ReviewBody details={details} review={review} />
+            <div
+              className={`flex flex-col min-h-0 ${gap}`}
+              onKeyDown={(event) => {
+                // Focus sits on Install, so the page keys scroll the list the person is reading.
+                if (event.modifiers.length === 0 && scrollKey(body.current, event.key))
+                  event.preventDefault();
+              }}
+            >
+              <Row>
+                <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+                  {details.name}
+                </span>
+                <Chip
+                  tone="accent"
+                  text={
+                    review.installedVersion === undefined
+                      ? version
+                      : fill(labels.upgradeLabel, {
+                          from: fill(labels.versionLabel, { version: review.installedVersion }),
+                          to: version,
+                        })
+                  }
+                />
+                <span className="text-subtle">{labels.reviewTitle}</span>
+              </Row>
+              <div ref={body} className="flex flex-col min-h-0 overflow-y-auto">
+                <div className={`flex flex-col shrink-0 ${gap}`}>
+                  <ReviewBody details={details} review={review} />
+                </div>
               </div>
+              <Row>
+                <Btn
+                  accent
+                  label={
+                    review.installedVersion === undefined ? labels.installLabel : labels.updateLabel
+                  }
+                  onClick={() => void extensions.install()}
+                />
+                <Btn label={labels.cancelLabel} onClick={extensions.cancelReview} />
+              </Row>
             </div>
-            <Row>
-              <Btn
-                accent
-                label={
-                  review.installedVersion === undefined ? labels.installLabel : labels.updateLabel
-                }
-                onClick={() => void extensions.install()}
-              />
-              <Btn label={labels.cancelLabel} onClick={extensions.cancelReview} />
-            </Row>
           </Dialog>
         </Modal>
       </Reveal.Provider>

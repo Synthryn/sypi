@@ -44,19 +44,22 @@ function Capped({
   min,
   max,
   scroll = true,
+  keep = false,
   region,
   children,
 }: {
   min: number;
   max: number;
   scroll?: boolean;
+  /** Never gives rows back: the panels around it yield first. */
+  keep?: boolean;
   region?: TourRegion;
   children: ReactNode;
 }): ReactElement {
   return (
     <div
       {...(region === undefined ? {} : { ref: regionRef(region) })}
-      className={cappedClass(min, max, scroll)}
+      className={cappedClass(min, max, scroll, keep)}
     >
       {children}
     </div>
@@ -161,6 +164,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
               min={layout.dockMinRows}
               max={layout.dockMaxRows}
               scroll={false}
+              keep
               region="approvals"
             >
               <Slot id="approval" />
