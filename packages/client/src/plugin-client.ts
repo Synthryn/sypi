@@ -62,6 +62,18 @@ export interface PluginContributionClient {
 const MAX_SNAPSHOT_READS = 3;
 const MAX_SNAPSHOT_PAGES = 64;
 
+/** The runtime's refusal a reply to `id` carries, if it is one; its message says what to do. */
+function refusalOf(frame: Uint8Array, id: string): Error | undefined {
+  try {
+    const envelope = parseRpcEnvelope(frame);
+    if (envelope.kind === "response" && envelope.id === id && "error" in envelope)
+      return new Error(envelope.error.message);
+  } catch {
+    // Not an envelope: the schema failure stands.
+  }
+  return undefined;
+}
+
 /** Uses the already authenticated private connection; never imports executable plugin code. */
 export function createPluginClient(
   connection: PrivateLocalConnection,
@@ -79,7 +91,13 @@ export function createPluginClient(
   ): Promise<PublicResult<M>> {
     const id = randomUUID();
     const frame = encodePublicRequest(method, id, params, undefined, context);
-    return parsePublicResult(method, await connection.sendFrame(frame), id, undefined, context);
+    const reply = await connection.sendFrame(frame);
+    try {
+      return parsePublicResult(method, reply, id, undefined, context);
+    } catch (cause) {
+      // A refusal (a stale configuration, a gone attachment) has no result: report it as itself.
+      throw refusalOf(reply, id) ?? cause;
+    }
   }
   const management = pluginManagementMethods(async (method: string, params: ControlObject) => {
     const id = randomUUID();
@@ -158,7 +176,10 @@ export function createPluginClient(
       onError: (error: unknown) => void,
     ) {
       let subscriptionId: string | undefined;
-      const remove = connection.onFrame((frame) => {
+      // The runtime may speak (a repair above all) before the subscribe reply is read; those
+      // frames are held and handled once the subscription is known, never dropped.
+      const early: Uint8Array[] = [];
+      const handle = (frame: Uint8Array): void => {
         try {
           const envelope = parseRpcEnvelope(frame);
           if (
@@ -174,10 +195,15 @@ export function createPluginClient(
         } catch (error) {
           onError(error);
         }
+      };
+      const remove = connection.onFrame((frame) => {
+        if (subscriptionId === undefined) early.push(frame);
+        else handle(frame);
       });
       try {
         const subscribed = await request("client.session.subscribe", params);
         subscriptionId = subscribed.subscriptionId;
+        for (const frame of early.splice(0)) handle(frame);
         // Subscribe first so the initial replacement cannot miss a registry transition.
         listener(await readSnapshot(params.attachmentId));
         return async () => {

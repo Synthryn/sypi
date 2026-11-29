@@ -275,3 +275,91 @@ it("plugin client advertises renderer support on every attachment snapshot", asy
     { attachmentId: "rich-attachment", richKinds: ["table"], page: 1 },
   ]);
 });
+
+it("plugin client reports the runtime's refusal as itself, not as a contract failure", async () => {
+  const connection: PrivateLocalConnection = {
+    async sendFrame(frame) {
+      const call = parseRpcEnvelope(frame);
+      if (call.kind !== "request") throw new Error("request required");
+      return encodeRpcResponse(call.id, {
+        error: { code: -32008, message: "configuration changed" },
+      });
+    },
+    onFrame: () => () => {},
+    async close() {},
+  };
+  const client = createPluginClient(connection, portableContributionMode);
+  await expect(
+    client.invokePluginCommand({
+      attachmentId: "attachment",
+      command: { registrationId: "command", expectedRevision: "revision" },
+      profileId: "profile",
+      expectedConfigRevision: "stale",
+      submissionId: "submission",
+      arguments: {},
+    }),
+  ).rejects.toThrow("configuration changed");
+});
+
+it("plugin client acts on a repair that arrives before the subscribe reply is read", async () => {
+  const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+  const replacement = {
+    snapshot: {
+      identity,
+      cursor: { streamId: "stream", sequence: "0" },
+      registryRevision: "registry",
+      configRevision: "config",
+      records: [],
+      deliveries: [],
+    },
+    viewBindings: [],
+  };
+  const context = {
+    protocol: { major: 1, minor: 1 },
+    features: ["plugin.contributions.v1"],
+    contributionMode: portableContributionMode,
+  };
+  const listeners = new Set<(frame: Uint8Array) => void>();
+  const connection: PrivateLocalConnection = {
+    async sendFrame(frame) {
+      const call = parseRpcEnvelope(frame);
+      if (call.kind !== "request") throw new Error("request required");
+      if (call.method === "client.session.subscribe") {
+        // The registry moved right after the runtime subscribed us: its repair overtakes the reply.
+        const repair = encodePublicNotification({
+          jsonrpc: "2.0",
+          method: "runtime.session.repair",
+          params: { subscriptionId: "subscription", identity, reason: "item-too-large" },
+        });
+        for (const listener of listeners) listener(repair);
+        return encodePublicResult(call.method, String(call.id), {
+          subscriptionId: "subscription",
+          identity,
+          cursor: "0",
+        });
+      }
+      return encodePublicResult(
+        "client.contributions.snapshot",
+        String(call.id),
+        replacement,
+        undefined,
+        context,
+      );
+    },
+    onFrame(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    async close() {},
+  };
+  const client = createPluginClient(connection, portableContributionMode);
+  const errors: unknown[] = [];
+  await client.subscribeContributions(
+    { attachmentId: "attachment", identity, afterCursor: "0" },
+    () => {},
+    (error) => errors.push(error),
+  );
+  expect(errors).toEqual([new Error("contribution subscription requires repair")]);
+});
