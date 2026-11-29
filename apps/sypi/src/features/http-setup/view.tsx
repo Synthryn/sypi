@@ -22,6 +22,7 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
   const labels = config.httpSetup;
   const state = useStore(setup.state, (s) => s);
   const mask = config.pluginCredentials.maskGlyph;
+  const target = state.targets.find((t) => `${t.origin} ${t.id}` === state.target);
   return (
     <div
       className={`flex flex-col ${theme.spacing[config.density].gap} px-2 py-1 ${theme.typography.body}`}
@@ -75,6 +76,16 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
         </Labeled>
         <span className="text-subtle break-words">{labels.tokenRisk}</span>
         <Row>
+          {state.targets.length > 1 && (
+            <Btn
+              label={
+                target === undefined
+                  ? labels.chooseTarget
+                  : fill(labels.targetLabel, { name: target.name })
+              }
+              onClick={setup.nextTarget}
+            />
+          )}
           <Btn
             label={fill(labels.schemeLabel, { scheme: state.form.scheme })}
             onClick={setup.nextScheme}

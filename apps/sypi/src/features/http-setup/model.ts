@@ -21,8 +21,19 @@ export interface HttpForm {
   readonly scheme: CredentialScheme;
 }
 
+/** An enabled package that offers the guided HTTP API setup. */
+export interface HttpTarget {
+  readonly origin: string;
+  readonly id: string;
+  readonly name: string;
+}
+
 export interface HttpSetupState {
   readonly open: boolean;
+  /** The packages the destinations can be added to; loaded when the sheet opens. */
+  readonly targets: readonly HttpTarget[];
+  /** The chosen package (`origin id`); unset until chosen when more than one is offered. */
+  readonly target: string | undefined;
   readonly busy: boolean;
   readonly form: HttpForm;
   readonly notice: string | undefined;
@@ -36,6 +47,8 @@ export interface HttpSetup {
   readonly patchForm: (change: Partial<HttpForm>) => void;
   /** Switch to the next way of sending the token. */
   readonly nextScheme: () => void;
+  /** Switch to the next package the destinations are added to. */
+  readonly nextTarget: () => void;
   /** Create the destinations, add them to the package settings of the active profile, store the token. */
   readonly connect: () => Promise<void>;
 }
@@ -46,6 +59,8 @@ const PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\
 const LOOPBACK_HOST = /^(localhost|127\.|\[?::1\]?$)/u;
 
 class Refused extends Error {}
+
+const keyOf = (t: HttpTarget): string => `${t.origin} ${t.id}`;
 
 interface Listed {
   readonly destinationId: string;
@@ -66,6 +81,8 @@ export function createHttpSetup(
 ): HttpSetup {
   const start = (): HttpSetupState => ({
     open: false,
+    targets: [],
+    target: undefined,
     busy: false,
     form: { url: "", name: "", token: "", username: "", scheme: config().defaultScheme },
     notice: undefined,
@@ -74,14 +91,38 @@ export function createHttpSetup(
   const state = createStore<HttpSetupState>(start());
   const patch = (next: Partial<HttpSetupState>): void => state.set((s) => ({ ...s, ...next }));
 
-  async function run(): Promise<string> {
-    const c = config();
+  async function offeredTargets(): Promise<readonly HttpTarget[]> {
     const offered = await deps.extensions.list();
     if (!offered.ok) throw new Refused(offered.reason);
-    const target = offered.installed.find(
-      (item) => item.enabled && item.guidedSetup === "http-api" && item.origin !== undefined,
+    return offered.installed.flatMap((item) =>
+      item.enabled && item.guidedSetup === "http-api" && item.origin !== undefined
+        ? [{ origin: item.origin, id: item.id, name: item.displayName ?? item.name }]
+        : [],
     );
-    if (target?.origin === undefined) throw new Refused(c.noPackage);
+  }
+
+  async function load(): Promise<void> {
+    try {
+      const targets = await offeredTargets();
+      const kept = state.get().target;
+      const target = targets.some((t) => keyOf(t) === kept)
+        ? kept
+        : targets.length === 1 && targets[0] !== undefined
+          ? keyOf(targets[0])
+          : undefined;
+      patch({ targets, target });
+    } catch (error) {
+      patch({ error: fill(config().failed, { reason: (error as Error).message }) });
+    }
+  }
+
+  async function run(): Promise<string> {
+    const c = config();
+    const targets = await offeredTargets();
+    if (targets.length === 0) throw new Refused(c.noPackage);
+    // Never guess between packages: settings and destinations go only to the one the person chose.
+    const target = targets.find((t) => keyOf(t) === state.get().target);
+    if (target === undefined) throw new Refused(c.needTarget);
     const { form } = state.get();
     const url = URL.canParse(form.url.trim()) ? new URL(form.url.trim()) : undefined;
     if (
@@ -162,7 +203,10 @@ export function createHttpSetup(
 
   return {
     state,
-    open: () => patch({ open: true }),
+    open() {
+      patch({ open: true });
+      void load();
+    },
     close: () => patch({ open: false, error: undefined }),
     patchForm: (change) => patch({ form: { ...state.get().form, ...change } }),
     nextScheme() {
@@ -170,6 +214,13 @@ export function createHttpSetup(
       const next =
         CREDENTIAL_SCHEMES[(CREDENTIAL_SCHEMES.indexOf(scheme) + 1) % CREDENTIAL_SCHEMES.length];
       patch({ form: { ...state.get().form, scheme: next ?? scheme } });
+    },
+    nextTarget() {
+      const { targets, target } = state.get();
+      if (targets.length === 0) return;
+      const at = targets.findIndex((t) => keyOf(t) === target);
+      const next = targets[(at + 1) % targets.length];
+      if (next !== undefined) patch({ target: keyOf(next) });
     },
     async connect() {
       if (state.get().busy) return;

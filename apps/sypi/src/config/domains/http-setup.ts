@@ -61,6 +61,21 @@ const labels = labelSettings("httpSetup", "Destinations", "HTTP API setup", {
     "Install and turn on an HTTP client package first",
     "Shown when no installed package supports the guided HTTP API setup.",
   ],
+  targetLabel: [
+    "Package button",
+    "For: {name}",
+    "Picks the package the destinations and settings go to; {name} is the package.",
+  ],
+  chooseTarget: [
+    "Choose package button",
+    "For: choose a package",
+    "Shown on the package button while more than one package is offered and none is chosen.",
+  ],
+  needTarget: [
+    "Package error",
+    "Choose which package these destinations are for",
+    "Shown when Connect is pressed before a package is chosen.",
+  ],
   failed: ["Failure text", "{reason}", "Shown when a step is refused; {reason} is its words."],
 });
 

@@ -243,4 +243,34 @@ describe("guided HTTP API setup", () => {
     expect(await listed(m)).toEqual([]);
     expect(m.sent).toEqual([]);
   });
+
+  it("with two packages offering the setup, writes nothing until one is chosen, then only to it", async () => {
+    const second: ExtensionDetails = {
+      ...PLAIN,
+      id: "other-client",
+      name: "Other client",
+      origin: "local:other-client",
+      guidedSetup: "http-api",
+    };
+    const extensions = inMemoryExtensions({
+      "/a": { ...PLAIN, guidedSetup: "http-api" },
+      "/b": second,
+    });
+    for (const path of ["/a", "/b"]) {
+      const review = await extensions.review({ kind: "path", path });
+      if (review.ok) await extensions.install(review.review.token);
+    }
+    const m = await mount({}, extensions);
+    await fill(m, ["https://api.example.invalid/", "x", "key"]);
+    await press(m, /Connect$/u);
+    expect(m.view.frame()).toContain("Choose which package these destinations are for");
+    expect(await listed(m)).toEqual([]);
+    expect(m.sent).toEqual([]);
+    await press(m, /For: choose a package/u);
+    expect(m.view.frame()).toContain("For: Any client");
+    await press(m, /For: Any client/u);
+    expect(m.view.frame()).toContain("For: Other client");
+    await press(m, /Connect$/u);
+    expect(m.editor.saved("main")?.packages.map((p) => p.packageId)).toEqual(["other-client"]);
+  });
 });
