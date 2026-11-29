@@ -1,0 +1,316 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Airtable",
+  "toolTitles": {
+    "airtable_read": "Read Airtable",
+    "airtable_update": "Update Airtable"
+  },
+  "identity": {
+    "origin": "local:sypi-airtable",
+    "id": "airtable",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "airtable",
+      "name": "airtable",
+      "aliases": ["at"],
+      "description": "Open your Airtable bases, tables and records; search, create, change or delete a record once you approve: /airtable [bases|app id [table id [record id]]|search <words>|#number]",
+      "icon": "database"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "airtable_read",
+      "description": "Read Airtable (read-only). kind bases: the bases the token reaches. kind tables with base: its tables with their fields and types. kind records with base and table: a page of records (search words, or a filterByFormula, narrow them; fields picks the columns). kind record with base, table and id: one record with every field. A list returns next_offset when more exist: pass it back as offset for the next page. Also draws what it read in the Airtable panel.",
+      "handler": {
+        "id": "airtable_read",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["bases", "tables", "records", "record"]
+          },
+          "base": {
+            "type": "string",
+            "pattern": "^app[A-Za-z0-9]{8,24}$",
+            "description": "A base id (the Id column of bases). Needed for tables, records and record."
+          },
+          "table": {
+            "type": "string",
+            "pattern": "^tbl[A-Za-z0-9]{8,24}$",
+            "description": "A table id (the Id column of tables). Needed for records and record."
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^rec[A-Za-z0-9]{8,24}$",
+            "description": "A record id (the Id column of records). Needed for record."
+          },
+          "search": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Words to find, case-insensitive, in the table fields (records only)."
+          },
+          "formula": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "An Airtable filterByFormula of your own (records only; not with search)."
+          },
+          "fields": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "description": "Names of the fields to return for records. Default: the first six."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 25,
+            "description": "Rows of a list. Default: the package setting."
+          },
+          "offset": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._/~=-]{1,1024}$",
+            "description": "The next_offset of the previous page of the same list."
+          }
+        },
+        "required": ["kind"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 24,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 400
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 400
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "next_offset": {
+            "type": "string",
+            "maxLength": 1100
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "meta",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "next_offset",
+          "notes"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "airtable_update",
+      "description": "Propose a change in Airtable: create a record, change fields of a record, or delete a record. The call waits for the user to press Approve or Discard on a card in the Airtable panel that shows the exact request line and JSON body; nothing is sent otherwise. Field values are text: numbers, yes/no for checkboxes, comma-separated lists for multiple selects and record links are converted by the field type.",
+      "handler": {
+        "id": "airtable_update",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["create", "update", "delete"]
+          },
+          "base": {
+            "type": "string",
+            "pattern": "^app[A-Za-z0-9]{8,24}$",
+            "description": "The base id."
+          },
+          "table": {
+            "type": "string",
+            "pattern": "^tbl[A-Za-z0-9]{8,24}$",
+            "description": "The table id."
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^rec[A-Za-z0-9]{8,24}$",
+            "description": "The record id, for update and delete."
+          },
+          "fields": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 8000
+                }
+              },
+              "required": ["name", "value"],
+              "additionalProperties": false
+            },
+            "description": "The fields to set, for create and update: each {name, value}."
+          }
+        },
+        "required": ["action", "base", "table"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["posted", "discarded", "failed", "expired"]
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": ["status", "action", "target", "preview", "note"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "requestedCapabilities": ["network.request", "presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  },
+  "guidedSetup": "http-api"
+}

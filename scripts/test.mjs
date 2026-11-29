@@ -176,6 +176,7 @@ function configFor(pathFromRoot) {
       "plugins/asana/test/",
       "plugins/clickup/test/",
       "plugins/todoist/test/",
+      "plugins/airtable/test/",
       "plugins/confluence/test/",
       "plugins/deploy/test/",
       "plugins/jira/test/",

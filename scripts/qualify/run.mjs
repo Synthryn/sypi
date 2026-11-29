@@ -53,6 +53,7 @@ import * as incidentsScenario from "./incidents.mjs";
 import * as asanaScenario from "./asana.mjs";
 import * as clickupScenario from "./clickup.mjs";
 import * as todoistScenario from "./todoist.mjs";
+import * as airtableScenario from "./airtable.mjs";
 import * as localModels from "./local-models.mjs";
 import * as logTail from "./log-tail.mjs";
 import * as logsSearch from "./logs-search.mjs";
@@ -235,6 +236,7 @@ const SCENARIOS = {
   asana: { run: asanaScenario.asana, scripts: asanaScenario.scripts },
   clickup: { run: clickupScenario.clickup, scripts: clickupScenario.scripts },
   todoist: { run: todoistScenario.todoist, scripts: todoistScenario.scripts },
+  airtable: { run: airtableScenario.airtable, scripts: airtableScenario.scripts },
   stats: { run: stats.stats, scripts: stats.scripts },
   "stream-rules": { run: streamRules.streamRules, scripts: streamRules.scripts },
   experiments: {
