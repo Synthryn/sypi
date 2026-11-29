@@ -286,6 +286,20 @@ describe("a draft written in the panel", () => {
     expect(h.panel()).toContain("Release roadmap");
   });
 
+  it("takes the form away while its preview waits, so the card is not pushed off a scrolled dock, and gives it back on Discard", async () => {
+    const h = createHarness();
+    await h.command(PAGE);
+    await h.press("append");
+    await h.type("c-body", "Keep me");
+    await h.press("stage");
+    expect(h.panelIds()).toContain("approve-w1");
+    expect(h.panelIds()).not.toContain("c-body");
+    expect(h.panelIds()).not.toContain("stage");
+    expect(h.panel()).toContain("Your draft is kept");
+    await h.press("discard-w1");
+    expect(h.panelNodes("input").find((n) => n.nodeId === "c-body")?.value).toBe("Keep me");
+  });
+
   it("creates a child page from New subpage with the page's space already filled in", async () => {
     const h = createHarness();
     await h.command(PAGE);

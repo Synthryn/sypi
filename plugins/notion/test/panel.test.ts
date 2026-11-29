@@ -314,6 +314,10 @@ describe("drafting from the panel", () => {
     await open(h);
     await h.type("c-body", "keep me");
     await h.press("stage");
+    // The form leaves while its card waits, so the card is not pushed off a scrolled dock.
+    expect(h.panelIds()).toContain("approve-w1");
+    expect(h.panelIds()).not.toContain("c-body");
+    expect(h.panel()).toContain("Your draft is kept");
     await h.press("discard-w1");
     expect(h.writes()).toEqual([]);
     expect(h.panelNodes("input").find((node) => node.nodeId === "c-body")?.value).toBe("keep me");

@@ -348,7 +348,13 @@ export function panelChildren(view: View): Node[] {
   if (view.waiting.length > 2)
     head.push(text("more-waiting", `${view.waiting.length - 2} more changes wait for an answer.`));
   const body: Node[] = [];
-  if (view.compose) body.push(composeNode(view.compose));
+  // A draft that was just previewed leaves the view: the form's height would keep the card off screen in a scrolled
+  // dock. The draft stays in the session and comes back when the card is answered.
+  if (view.compose && view.waiting.length > 0)
+    body.push(
+      text("compose-held", "Your draft is kept; it returns when you answer the card above."),
+    );
+  else if (view.compose) body.push(composeNode(view.compose));
   else if (view.opened) body.push(pageNode(view.opened, view.drawn));
   else {
     body.push(

@@ -350,7 +350,13 @@ export function panelChildren(view: View): Node[] {
         button(`discard-${entry.id}`, "Discard", "close"),
       ]),
     );
-  if (view.compose) nodes.push(composeNode(view.compose));
+  // A draft that was just previewed leaves the view: the form's height would keep the card off screen in a scrolled
+  // dock. The draft stays in the session and comes back when the card is answered.
+  if (view.compose && view.waiting.length > 0)
+    nodes.push(
+      text("compose-held", "Your draft is kept; it returns when you answer the card above."),
+    );
+  else if (view.compose) nodes.push(composeNode(view.compose));
   else if (view.opened)
     nodes.push(
       view.opened.kind === "page"
