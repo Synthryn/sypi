@@ -871,6 +871,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9a432c296dfd06139ebb212f7e58f0c164b701db/plugins/deploy",
       "manifestSha256": "sha256:3b0d2252fa76e06ef5461c030deb45f5cdde1862cba9d106008e8ac48095b54b",
       "artifactSha256": "sha256:d6d8cbeb31093f0af3a36a7de6803301243f9d0863cd537d11b6cac0dfd08dee"
+    },
+    {
+      "id": "jira",
+      "origin": "local:sypi-jira",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Jira Cloud and Data Center: my issues, JQL search, issue detail, transitions, comments and approved writes.",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/7173f5473b49b9f24de81c4457b5f60a3ac6412e/plugins/jira",
+      "manifestSha256": "sha256:5fcd6cd2def000cbeccc2afb5f4322fb754c13ec8eacc1421d6f30d9436b7d0d",
+      "artifactSha256": "sha256:1b28535257170efb4bcd68b048ea7a46da8587a7580b57178eef51e8888315c2"
     }
   ]
 }
