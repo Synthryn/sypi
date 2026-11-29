@@ -15,7 +15,7 @@ export interface Probes {
 const run = (file: string, args: string[], cwd?: string) =>
   new Promise<string | null>((resolve) =>
     execFile(file, args, { cwd, timeout: 1500, maxBuffer: 1 << 20 }, (error, out) =>
-      resolve(error ? null : String(out)),
+      resolve(error ? null : out),
     ),
   );
 

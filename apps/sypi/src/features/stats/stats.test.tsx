@@ -1,3 +1,4 @@
+import { graphemes } from "../../text/graphemes.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import { testConfig } from "../../testing/settings.ts";
@@ -82,7 +83,7 @@ describe("stats page", () => {
     expect(frame).not.toContain("Provider");
     expect(frame).toContain("Tokens");
     for (const text of frame.split("\n"))
-      expect([...text.trimEnd()].length).toBeLessThanOrEqual(40);
+      expect(graphemes(text.trimEnd()).length).toBeLessThanOrEqual(40);
   });
 
   it("totals the chosen range and the keys switch between ranges", async () => {

@@ -81,7 +81,7 @@ http
         req.method,
         req.url,
         `authorization=${auth === undefined ? "-" : `${auth.slice(0, 11)}...`}`,
-        `version=${req.headers["notion-version"] ?? "-"}`,
+        `version=${String(req.headers["notion-version"] ?? "-")}`,
         JSON.stringify(body),
       );
       const [status, reply] = answer(req.method ?? "GET", req.url ?? "/", body);
