@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+import { checkManifest } from "../../manifest-contract.ts";
+import { declarations } from "../src/declarations.ts";
+import manifest from "../sypi-plugin.json" with { type: "json" };
+import { placeholderValid } from "./harness.ts";
+
+describe("what the host is told", () => {
+  it("is a manifest the host accepts, with every declaration valid and no command or alias taken", () => {
+    expect(() => checkManifest(manifest as never, declarations)).not.toThrow();
+  });
+
+  it("registers a placeholder view the host accepts", () => {
+    expect(placeholderValid()).toBe(true);
+  });
+
+  it("names a read-only tool, and a writing one that asks on every call", () => {
+    expect(manifest.tools.map((tool) => [tool.contributionId, tool.consent])).toEqual([
+      ["asana_read", { family: "plugin", capability: "tool.invoke", readOnly: true }],
+      ["asana_update", { family: "plugin", capability: "tool.invoke", everyCall: true }],
+    ]);
+    expect(Object.keys(manifest.toolTitles).toSorted()).toEqual(["asana_read", "asana_update"]);
+  });
+
+  it("asks for the network and the panel only, and offers the guided HTTP setup", () => {
+    expect(manifest.requestedCapabilities).toEqual(["network.request", "presentation.publish"]);
+    expect(manifest.guidedSetup).toBe("http-api");
+    expect(manifest.commands).toHaveLength(1);
+    expect(manifest.commands[0]).toMatchObject({ name: "asana" });
+  });
+});

@@ -1,0 +1,281 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Asana",
+  "toolTitles": {
+    "asana_read": "Read Asana",
+    "asana_update": "Update Asana"
+  },
+  "identity": {
+    "origin": "local:sypi-asana",
+    "id": "asana",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "asana",
+      "name": "asana",
+      "description": "Open your Asana tasks and projects; complete a task, comment or create one once you approve: /asana [projects|task id|project <id>|#number]",
+      "icon": "todos"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "asana_read",
+      "description": "Read Asana (read-only). kind tasks: my incomplete tasks with due dates. kind projects: the workspace's projects. kind project_tasks with id: that project's incomplete tasks. kind task with id: one task (notes, due date, assignee, projects, subtasks and comments). A list returns next_offset when more exist: pass it back as offset for the next page. Also draws what it read in the Asana panel.",
+      "handler": {
+        "id": "asana_read",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["tasks", "projects", "project_tasks", "task"]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,32}$",
+            "description": "A task or project id (the Id column of a list). Needed for project_tasks and task."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 25,
+            "description": "Rows of a list. Default: the package setting."
+          },
+          "offset": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._~=-]{1,1024}$",
+            "description": "The next_offset of the previous page of the same list."
+          }
+        },
+        "required": ["kind"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 24,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 400
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 400
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "next_offset": {
+            "type": "string",
+            "maxLength": 1100
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "meta",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "next_offset",
+          "notes"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "asana_update",
+      "description": "Propose a change in Asana: complete or reopen a task, comment on it, or create a task assigned to me. The call waits for the user to press Approve or Discard on a card in the Asana panel that shows exactly the request body; nothing is sent otherwise.",
+      "handler": {
+        "id": "asana_update",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["complete", "uncomplete", "comment", "create"]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,32}$",
+            "description": "The task id (the Id column of asana_read). Needed for complete, uncomplete and comment."
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 8000,
+            "description": "The comment text for action comment."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "The title of the new task, for action create."
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 8000,
+            "description": "The description of the new task (optional)."
+          },
+          "due_on": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "Due date of the new task, YYYY-MM-DD (optional)."
+          },
+          "project": {
+            "type": "string",
+            "pattern": "^[0-9]{1,32}$",
+            "description": "A project id to put the new task in (optional)."
+          }
+        },
+        "required": ["action"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["posted", "discarded", "failed", "expired"]
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": ["status", "action", "target", "preview", "note"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "requestedCapabilities": ["network.request", "presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  },
+  "guidedSetup": "http-api"
+}

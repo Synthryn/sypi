@@ -49,6 +49,7 @@ import * as confluenceScenario from "./confluence.mjs";
 import * as discordScenario from "./discord.mjs";
 import * as gitlabScenario from "./gitlab.mjs";
 import * as incidentsScenario from "./incidents.mjs";
+import * as asanaScenario from "./asana.mjs";
 import * as localModels from "./local-models.mjs";
 import * as logTail from "./log-tail.mjs";
 import * as logsSearch from "./logs-search.mjs";
@@ -227,6 +228,7 @@ const SCENARIOS = {
   discord: { run: discordScenario.discord, scripts: discordScenario.scripts },
   gitlab: { run: gitlabScenario.gitlab, scripts: gitlabScenario.scripts },
   incidents: { run: incidentsScenario.incidents, scripts: incidentsScenario.scripts },
+  asana: { run: asanaScenario.asana, scripts: asanaScenario.scripts },
   stats: { run: stats.stats, scripts: stats.scripts },
   "stream-rules": { run: streamRules.streamRules, scripts: streamRules.scripts },
   experiments: {

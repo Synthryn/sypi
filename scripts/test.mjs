@@ -172,6 +172,7 @@ function configFor(pathFromRoot) {
       "plugins/notion/test/",
       "plugins/gitlab/test/",
       "plugins/incidents/test/",
+      "plugins/asana/test/",
       "plugins/confluence/test/",
       "plugins/deploy/test/",
       "plugins/jira/test/",
