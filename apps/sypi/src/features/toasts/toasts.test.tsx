@@ -175,3 +175,25 @@ describe("toasts", () => {
     expect(parseToast("{not json")).toBeUndefined();
   });
 });
+
+describe("toast countdown bar", () => {
+  const bar = "\u2581";
+  async function shown(settings: Record<string, Record<string, unknown>>) {
+    mounted = await mountFeature(toastsFeature, ["toasts"], { settings, columns: 100, rows: 20 });
+    showToast(mounted.app, { text: "timed toast" });
+    await mounted.settle();
+    return mounted.view.frame();
+  }
+
+  it("draws a bar for a toast that times out", async () => {
+    expect(await shown({})).toContain(bar);
+  });
+
+  it.each([
+    ["reduced motion", { progress: { reduceMotion: true } }],
+    ["the setting off", { toasts: { countdown: false } }],
+    ["a toast that stays", { toasts: { durationMs: 0 } }],
+  ])("draws none with %s", async (_name, settings) => {
+    expect(await shown(settings)).not.toContain(bar);
+  });
+});

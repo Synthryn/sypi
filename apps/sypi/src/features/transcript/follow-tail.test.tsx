@@ -37,7 +37,9 @@ const say = (i: number, role: "user" | "assistant", filler = "") =>
   ] as const;
 
 async function mount(messages: number) {
-  const t = await mountFeature(transcriptFeature, ["transcript", "todos"]);
+  const t = await mountFeature(transcriptFeature, ["transcript", "todos"], {
+    settings: { progress: { smoothJump: false } },
+  });
   todos.install({ ...t, slots: t.slots });
   t.client.switchSession("s1");
   for (let i = 0; i < messages; i++) t.emit(...say(i, "user"));
@@ -123,7 +125,7 @@ describe("follow tail", () => {
     const t = await mount(40);
     await t.view.user.scroll(t.view.getByText("last line 39"), -60);
     await t.settle();
-    await t.view.findByText("Jump to live");
+    await t.view.findByText(/Jump to live/u);
     t.emit(...say(40, "user"));
     await t.settle();
     expect(t.view.frame()).toContain("last line 40");
@@ -136,7 +138,7 @@ describe("follow tail", () => {
     await t.settle();
     await t.view.user.scroll(t.view.getByText("last line 40"), -60);
     await t.settle();
-    await t.view.findByText("Jump to live");
+    await t.view.findByText(/Jump to live/u);
     const grow = (i: number) =>
       t.emit({
         sessionId: "s1",
@@ -148,12 +150,26 @@ describe("follow tail", () => {
       });
     grow(0);
     await t.settle();
-    const press = t.view.user.press(t.view.getByText("Jump to live"));
+    const press = t.view.user.press(t.view.getByText(/Jump to live/u));
     grow(1);
     await press;
     grow(2);
     await t.settle();
     expect(t.view.frame()).toContain("more 2");
+    expect(t.view.frame()).not.toContain("Jump to live");
+  });
+
+  it("counts a message that arrives below while the feed is scrolled up, and clears on return", async () => {
+    const t = await mount(40);
+    await t.view.user.scroll(t.view.getByText("last line 39"), -60);
+    await t.settle();
+    await t.view.findByText(/Jump to live/u);
+    expect(t.view.frame()).not.toMatch(/Jump to live\s+\d/u);
+    t.emit(...say(40, "assistant"));
+    await t.settle();
+    expect(t.view.frame()).toMatch(/Jump to live\s+1/u);
+    await t.actions.run("transcript.jumpTail");
+    await t.settle();
     expect(t.view.frame()).not.toContain("Jump to live");
   });
 });

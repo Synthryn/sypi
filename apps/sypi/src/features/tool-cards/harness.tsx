@@ -37,7 +37,8 @@ export async function mount(
   columns?: number,
 ) {
   const m = await mountFeature(toolCards, ["stop"], {
-    settings,
+    // Cards open at once here; the height animation has its own test.
+    settings: { ...settings, progress: { cardMotion: false, ...settings["progress"] } },
     graphics,
     ...(rows === undefined ? {} : { rows }),
     ...(columns === undefined ? {} : { columns }),

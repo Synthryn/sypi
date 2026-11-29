@@ -1,4 +1,4 @@
-import { useContext, type ReactElement } from "react";
+import { useContext, useState, type ReactElement } from "react";
 import {
   Button,
   Toast,
@@ -11,7 +11,9 @@ import {
 import { useEnvironment } from "../../theme/context.tsx";
 import { Appear } from "../../ui/appear.tsx";
 import { Button as KitButton } from "../../ui/button.tsx";
+import { lerpCells, useMotion } from "../../ui/motion.ts";
 import { useMetrics } from "../../ui/metrics.ts";
+import { useCountdown } from "./countdown.ts";
 import type { ToastButton, ToastRequest, ToastTone } from "./hub.ts";
 
 const TONE: Readonly<Record<ToastTone, { readonly look: string; readonly text: string }>> = {
@@ -30,6 +32,19 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
   const { columns } = useRenderContext().viewport;
   const width = Math.min(config.toasts.width, columns - 2);
   const tone = request.tone ?? "info";
+  // The toast comes in from the edge it is stacked against; centred stacks only rise.
+  const slide = useMotion(1, "standard", "out", config.toasts.slide ? 0 : 1);
+  const edge = config.toasts.placement.endsWith("end")
+    ? 1
+    : config.toasts.placement.endsWith("start")
+      ? -1
+      : 0;
+  const [held, setHeld] = useState(false);
+  // The text column: the card less its padding, the gap and the close button.
+  const bar = width - (metrics.touch ? 10 : 8);
+  const timed =
+    (request.durationMs ?? 0) > 0 && config.toasts.countdown && !config.progress.reduceMotion;
+  const lit = useCountdown(request.durationMs ?? 0, bar, held, !timed);
   const { gap } = theme.spacing[config.density];
   const act = (): void => {
     if (request.actionId !== undefined) void actions.run(request.actionId, request.argument);
@@ -53,16 +68,24 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
   return (
     <Toast
       toast={toast}
-      style={{ width: `${width}ch`, maxWidth: "100%" }}
-      className={`flex flex-row items-start px-4 ${metrics.touch ? "py-0" : "py-[16px]"} ${gap} ${TONE[tone].look} ${theme.radius.card} ${theme.elevation.popover} ${theme.typography.body}`}
+      style={{
+        width: `${width}ch`,
+        maxWidth: "100%",
+        ...(edge === 0 || slide >= 1 ? {} : { left: `${edge * lerpCells(12, 0, slide)}ch` }),
+      }}
+      className={`relative flex flex-row items-start px-4 ${metrics.touch ? "py-0" : "py-[16px]"} ${gap} ${TONE[tone].look} ${theme.radius.card} ${theme.elevation.popover} ${theme.typography.body}`}
     >
       <Appear size="micro" rise={1} className="w-full">
-        <div className={`flex flex-row items-start gap-2 w-full`}>
+        <div
+          className="flex flex-row items-start gap-2 w-full"
+          onHoverStart={() => setHeld(true)}
+          onHoverEnd={() => setHeld(false)}
+        >
           <div className={`flex flex-col flex-1 min-w-0 ${metrics.touch ? "py-[16px]" : ""}`}>
             {request.actionId === undefined ? (
-              <div className={`flex flex-row flex-1 min-w-0 ${gap}`}>{body}</div>
+              <div className={`flex flex-row min-w-0 ${gap}`}>{body}</div>
             ) : (
-              <button className={`flex flex-row flex-1 min-w-0 text-left ${gap}`} onClick={act}>
+              <button className={`flex flex-row min-w-0 text-left ${gap}`} onClick={act}>
                 {body}
               </button>
             )}
@@ -81,6 +104,7 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
                 ))}
               </div>
             )}
+            {timed && <span className={`${TONE[tone].text}`}>{"\u2581".repeat(lit)}</span>}
           </div>
           <Button
             slot="close"

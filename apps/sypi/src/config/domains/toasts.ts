@@ -56,6 +56,19 @@ export const toastsWidth = intSetting({
   description: "Width of a toast in columns (never wider than the window).",
   ui: ui("Width"),
 });
+export const toastsSlide = boolSetting({
+  id: "toasts.slide",
+  default: true,
+  description:
+    "A toast slides in from the edge it is stacked against. Reduce motion makes it instant.",
+  ui: ui("Slide in"),
+});
+export const toastsCountdown = boolSetting({
+  id: "toasts.countdown",
+  default: true,
+  description: "A thin bar along the bottom of a toast shrinks as its time runs out.",
+  ui: ui("Countdown bar"),
+});
 const TEXT = textTable(
   "toasts",
   { tab: "Interface", group: "Toast text" },
@@ -92,6 +105,8 @@ export const TOASTS_SETTINGS = [
   toastsDuration,
   toastsStickyErrors,
   toastsWidth,
+  toastsSlide,
+  toastsCountdown,
   ...Object.values(TEXT),
 ];
 
@@ -102,6 +117,8 @@ export type ToastsConfig = TextValues<typeof TEXT> & {
   readonly durationMs: number;
   readonly stickyErrors: boolean;
   readonly width: number;
+  readonly slide: boolean;
+  readonly countdown: boolean;
 };
 
 export function toastsConfig(get: <T>(definition: SettingDefinition<T>) => T): ToastsConfig {
@@ -113,5 +130,7 @@ export function toastsConfig(get: <T>(definition: SettingDefinition<T>) => T): T
     durationMs: get(toastsDuration),
     stickyErrors: get(toastsStickyErrors),
     width: get(toastsWidth),
+    slide: get(toastsSlide),
+    countdown: get(toastsCountdown),
   };
 }

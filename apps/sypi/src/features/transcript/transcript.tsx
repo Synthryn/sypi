@@ -6,9 +6,11 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessageIds } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { buttonClass } from "../ui.tsx";
+import { durationMs } from "../../ui/motion.ts";
 import { EmptyState } from "./empty.tsx";
 import { createGrouper, type Group } from "./groups.ts";
+import { JumpPill } from "./jump-pill.tsx";
+import { glideToTail, unreadSince } from "./jump.ts";
 import { MessageItem } from "./message.tsx";
 import type { HistoryPaging } from "./paging.ts";
 
@@ -48,9 +50,20 @@ function Feed({
   const groupsRef = useRef(groups);
   groupsRef.current = groups;
   const first = useRef(0);
+  const jumpMsRef = useRef(0);
   const savedAnchor = useRef(client.get().ui[sessionId]?.scrollAnchor);
   const [atTail, setAtTail] = useState(savedAnchor.current === undefined);
   const atTailRef = useRef(atTail);
+  // How many messages there were when the live end was last in view: the pill counts past it
+  // (messages, not groups: a long turn is one group that keeps growing).
+  const total = useStore(client, (s) => selectMessageIds(s, sessionId).length);
+  const atLeave = useRef(total);
+  if (atTail) atLeave.current = total;
+  const glide = useRef<() => void>(() => undefined);
+  jumpMsRef.current = config.progress.smoothJump ? durationMs(theme, config, "standard") : 0;
+  // Messages already on screen when the feed opened (or seen once) do not fade in again.
+  const shown = useRef<Set<string> | undefined>(undefined);
+  shown.current ??= new Set(ids);
 
   const remember = useCallback(() => {
     const messageId = idsRef.current[first.current];
@@ -61,7 +74,12 @@ function Feed({
   }, [client, sessionId]);
 
   useEffect(() => {
-    control.jump = () => handle.current?.jumpToTail();
+    control.jump = () => {
+      // Asking for the live end: a page of older history still on its way is no longer wanted.
+      paging?.cancel();
+      glide.current();
+      if (handle.current !== null) glide.current = glideToTail(handle.current, jumpMsRef.current);
+    };
     control.reveal = (id) => {
       const at = groupsRef.current.findIndex((group) => group.includes(id));
       if (at >= 0) handle.current?.scrollToIndex(at, "start");
@@ -81,13 +99,14 @@ function Feed({
     const index = idsRef.current.indexOf(savedAnchor.current?.messageId ?? "");
     if (index >= 0) handle.current?.scrollToIndex(index, "start");
     return () => {
+      glide.current();
       control.jump = () => undefined;
       control.reveal = () => undefined;
       control.turn = () => undefined;
       control.scroll = () => undefined;
       control.top = () => undefined;
     };
-  }, [control]);
+  }, [control, paging]);
 
   // Sending a message is asking to see the answer: follow again, wherever the feed was left.
   const newest = ids.at(-1);
@@ -110,7 +129,11 @@ function Feed({
         ref={handle}
         items={ids}
         getKey={(id) => id}
-        renderItem={(id, at) => <MessageItem client={client} messageId={id} group={groups[at]} />}
+        renderItem={(id, at) => {
+          const fresh = !(shown.current?.has(id) ?? true);
+          shown.current?.add(id);
+          return <MessageItem client={client} messageId={id} group={groups[at]} fresh={fresh} />;
+        }}
         initialPosition={savedAnchor.current === undefined ? "tail" : "head"}
         onTailChange={(tail) => {
           // Back at the live end: a page still on its way is no longer wanted.
@@ -128,12 +151,7 @@ function Feed({
         aria-label="Transcript"
       />
       {!atTail && (
-        <button
-          className={`absolute bottom-0 right-3 z-10 ${buttonClass("primary", theme.radius.control)} ${theme.typography.body}`}
-          onClick={() => control.jump()}
-        >
-          {config.transcript.jumpLabel}
-        </button>
+        <JumpPill unread={unreadSince(total, atLeave.current)} onPress={() => control.jump()} />
       )}
     </div>
   );

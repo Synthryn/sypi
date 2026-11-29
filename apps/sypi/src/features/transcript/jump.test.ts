@@ -1,0 +1,56 @@
+import type { VirtualFeedHandle } from "sytui";
+import { describe, expect, it } from "vitest";
+import { glideToTail, pillText, unreadSince } from "./jump.ts";
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function handle() {
+  const log = { moved: 0, jumps: 0 };
+  const feed = {
+    jumpToTail: () => void (log.jumps += 1),
+    scrollBy: (delta: number) => void (log.moved += delta),
+    scrollToIndex: () => undefined,
+    isAtTail: () => false,
+  } satisfies VirtualFeedHandle;
+  return { feed, log };
+}
+
+describe("jump pill state", () => {
+  it("counts what arrived since the live end was left, never below zero", () => {
+    expect(unreadSince(12, 10)).toBe(2);
+    expect(unreadSince(10, 10)).toBe(0);
+    expect(unreadSince(8, 10)).toBe(0);
+  });
+
+  it("shows the count only when there is one, and caps it", () => {
+    expect(pillText("Jump to live", 0)).toBe("\u2193 Jump to live");
+    expect(pillText("Jump to live", 3)).toBe("\u2193 Jump to live  3");
+    expect(pillText("Jump to live", 240)).toBe("\u2193 Jump to live  99+");
+  });
+});
+
+describe("gliding to the live end", () => {
+  it("is the plain jump at 0 ms (reduced motion)", () => {
+    const { feed, log } = handle();
+    glideToTail(feed, 0);
+    expect(log).toEqual({ moved: 0, jumps: 1 });
+  });
+
+  it("scrolls in eased steps within one viewport, then lands with the jump", async () => {
+    const { feed, log } = handle();
+    glideToTail(feed, 60);
+    expect(log.jumps).toBe(0);
+    await sleep(160);
+    expect(log.jumps).toBe(1);
+    expect(log.moved).toBeGreaterThan(0);
+    expect(log.moved).toBeLessThanOrEqual(1);
+  });
+
+  it("stops when cancelled: no jump, no more steps", async () => {
+    const { feed, log } = handle();
+    const cancel = glideToTail(feed, 60);
+    cancel();
+    await sleep(120);
+    expect(log).toEqual({ moved: 0, jumps: 0 });
+  });
+});

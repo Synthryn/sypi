@@ -7,6 +7,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
+import { Chevron, Collapse } from "../../ui/collapse.tsx";
 import { hasPicture } from "../images/results.tsx";
 import { formatElapsed } from "../intent/model.ts";
 import { useContextTarget } from "../context-menu/target.ts";
@@ -117,7 +118,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
         className={`flex flex-row items-center ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem]`}
         onClick={() => client.toggleExpanded(sessionId, toolCallId)}
       >
-        <span className="text-subtle">{open ? t.openGlyph : t.closedGlyph}</span>
+        <Chevron open={open} closed={t.closedGlyph} opened={t.openGlyph} />
         {t.icons[kind] !== "" && <span className="text-accent">{t.icons[kind]}</span>}
         <span
           className={`min-w-0 truncate ${summary === "" ? "flex-1" : ""} ${theme.typography.strong} text-ink`}
@@ -140,37 +141,38 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           {status.glyph}
         </span>
       </button>
-      {open &&
-        waiting &&
-        kind === "edit" && (
-          // Nothing to copy or open yet: the change is in the approval panel.
-          <span className="text-subtle">{config.approvals.waiting}</span>
-        )}
-      {open && !(waiting && kind === "edit") && (
-        <Body
-          client={client}
-          sessionId={sessionId}
-          cardId={toolCallId}
-          kind={kind}
-          call={parsed}
-          output={waiting ? config.approvals.waiting : call.output}
-          exitCode={call.exitCode}
-        />
-      )}
-      {open && ((editable && !waiting) || (!waiting && call.original !== undefined)) && (
-        <div className="flex flex-row flex-wrap items-center gap-x-2">
-          {editable && (
-            <Button
-              label={editorLabel}
-              variant="quiet"
-              size="compact"
-              iconOnly={false}
-              onPress={() => void actions.run("panes.nvim.open", file)}
-            />
+      <Collapse open={open}>
+        {waiting &&
+          kind === "edit" && (
+            // Nothing to copy or open yet: the change is in the approval panel.
+            <span className="text-subtle">{config.approvals.waiting}</span>
           )}
-          {!waiting && call.original !== undefined && <OriginalButton original={call.original} />}
-        </div>
-      )}
+        {!(waiting && kind === "edit") && (
+          <Body
+            client={client}
+            sessionId={sessionId}
+            cardId={toolCallId}
+            kind={kind}
+            call={parsed}
+            output={waiting ? config.approvals.waiting : call.output}
+            exitCode={call.exitCode}
+          />
+        )}
+        {((editable && !waiting) || (!waiting && call.original !== undefined)) && (
+          <div className="flex flex-row flex-wrap items-center gap-x-2">
+            {editable && (
+              <Button
+                label={editorLabel}
+                variant="quiet"
+                size="compact"
+                iconOnly={false}
+                onPress={() => void actions.run("panes.nvim.open", file)}
+              />
+            )}
+            {!waiting && call.original !== undefined && <OriginalButton original={call.original} />}
+          </div>
+        )}
+      </Collapse>
     </div>
   );
 }

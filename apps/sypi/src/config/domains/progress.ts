@@ -1,4 +1,10 @@
-import { boolSetting, choiceSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Progress", label });
 
@@ -41,7 +47,52 @@ const tickMs = intSetting({
   ui: ui("Counter interval"),
 });
 
-export const PROGRESS_SETTINGS = [reduceMotion, livePulse, pulseMs, smoothElapsed, tickMs] as const;
+const typingMark = boolSetting({
+  id: "progress.typingMark",
+  default: true,
+  description:
+    "While a reply streams, its small mark breathes with the live reply's step. Follows Live reply: off holds it still.",
+  ui: ui("Typing mark"),
+});
+const messageFade = boolSetting({
+  id: "progress.messageFade",
+  default: true,
+  description:
+    "A message that arrives while you watch fades in. Only on terminals that draw text as cells: pixel text cannot be dimmed, so it appears at once there.",
+  ui: ui("Fade in new messages"),
+});
+const cardMotion = boolSetting({
+  id: "progress.cardMotion",
+  default: true,
+  description: "A tool card opens and closes with a short height animation and a turning marker.",
+  ui: ui("Animate tool cards"),
+});
+const chevronMid = textSetting({
+  id: "progress.chevronMidGlyph",
+  default: "\u25e2",
+  empty: true,
+  description: "The marker a tool card shows between its closed and open markers while it moves.",
+  ui: ui("Card turning marker"),
+});
+const smoothJump = boolSetting({
+  id: "progress.smoothJump",
+  default: true,
+  description: "Jump to live glides to the end of the conversation instead of cutting there.",
+  ui: ui("Smooth jump to live"),
+});
+
+export const PROGRESS_SETTINGS = [
+  reduceMotion,
+  livePulse,
+  pulseMs,
+  smoothElapsed,
+  tickMs,
+  typingMark,
+  messageFade,
+  cardMotion,
+  chevronMid,
+  smoothJump,
+] as const;
 
 export interface ProgressConfig {
   readonly reduceMotion: boolean;
@@ -49,6 +100,11 @@ export interface ProgressConfig {
   readonly pulseMs: number;
   readonly smoothElapsed: boolean;
   readonly tickMs: number;
+  readonly typingMark: boolean;
+  readonly messageFade: boolean;
+  readonly cardMotion: boolean;
+  readonly chevronMidGlyph: string;
+  readonly smoothJump: boolean;
 }
 
 export function progressConfig(get: <T>(definition: SettingDefinition<T>) => T): ProgressConfig {
@@ -58,5 +114,10 @@ export function progressConfig(get: <T>(definition: SettingDefinition<T>) => T):
     pulseMs: get(pulseMs),
     smoothElapsed: get(smoothElapsed),
     tickMs: get(tickMs),
+    typingMark: get(typingMark),
+    messageFade: get(messageFade),
+    cardMotion: get(cardMotion),
+    chevronMidGlyph: get(chevronMid),
+    smoothJump: get(smoothJump),
   };
 }

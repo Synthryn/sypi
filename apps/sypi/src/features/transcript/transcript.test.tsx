@@ -71,7 +71,8 @@ async function mount(
   } = {},
 ) {
   const client = createClientStore({ schedule: () => () => undefined });
-  const config = createStore(testConfig(settings));
+  // The jump is instant here; the glide has its own test.
+  const config = createStore(testConfig({ ...settings, progress: { smoothJump: false } }));
   const slots = createSlotRegistry();
   const actions = createActionRegistry();
   const undo = installFeatures(
@@ -240,12 +241,12 @@ describe("transcript feature", () => {
       await t.view.user.scroll(t.view.getByText("note 39"), -60);
       await t.settle();
       expect(t.view.frame()).not.toContain("note 39");
-      await t.view.findByText("Jump to live");
+      await t.view.findByText(/Jump to live/u);
       expect(t.client.get().ui[S]?.scrollAnchor?.messageId).toBeDefined();
       t.client.push(...message("late", "assistant", "late arrival"));
       await t.settle();
       expect(t.view.frame()).not.toContain("late arrival");
-      await t.view.user.press(t.view.getByText("Jump to live"));
+      await t.view.user.press(t.view.getByText(/Jump to live/u));
       await t.settle();
       expect(t.view.frame()).toContain("late arrival");
       expect(t.view.frame()).not.toContain("Jump to live");
@@ -290,7 +291,7 @@ describe("transcript feature", () => {
     try {
       await t.view.user.scroll(t.view.getByText("note 39"), -60);
       await t.settle();
-      await t.view.findByText("Jump to live");
+      await t.view.findByText(/Jump to live/u);
       await t.actions.run("transcript.jumpTail");
       await t.settle();
       expect(t.view.frame()).toContain("note 39");

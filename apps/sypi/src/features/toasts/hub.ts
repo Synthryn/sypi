@@ -77,7 +77,8 @@ export function createToastHub(
       if (held || !now.enabled) return;
       const sticky = request.tone === "danger" && now.stickyErrors;
       const ms = request.durationMs ?? (sticky ? 0 : now.durationMs);
-      queue.add(request, ms > 0 ? { timeout: ms } : {});
+      // The resolved time travels with the toast: its countdown bar needs it.
+      queue.add({ ...request, durationMs: ms }, ms > 0 ? { timeout: ms } : {});
       for (const stale of queue.visibleToasts.slice(now.max)) queue.close(stale.key);
     },
   };

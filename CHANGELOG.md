@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Motion polish
+
+- The "Jump to live" pill floats above the composer, shows how many messages arrived while you were scrolled up, and
+  glides to the end (Settings: Smooth jump to live).
+- A streaming reply's small mark breathes on the live pulse (Typing mark); a message that arrives while you watch fades
+  in on cell terminals (Fade in new messages; pixel text cannot be dimmed, so it appears at once there).
+- Tool cards open and close with a short height animation and a turning marker (Animate tool cards).
+- Suggestion cards on the landing are raised under the pointer and tinted while pressed.
+- Toasts slide in from the edge they are stacked against and show a thin countdown bar (Slide in, Countdown bar).
+- Reduce motion makes all of these instant.
+
 ### Phone width (40 columns)
 
 - Onboarding's theme step lists the themes one per row on a narrow window instead of wrapping chips with one left alone.

@@ -44,6 +44,9 @@ export function ModelButton({ app, actions }: Omit<HomeProps, "client">): ReactE
   );
 }
 
+/** A suggestion card: surface at rest, raised under the pointer, tinted while pressed. */
+const CARD = "w-full bg-surface data-[hovered]:bg-raised data-[pressed]:bg-selected";
+
 /** Rows the suggestions need for `count` buttons in rows of `perRow`, one blank row between rows. */
 const rowsFor = (count: number, perRow: number, buttonRows: number): number => {
   const lines = Math.ceil(count / perRow);
@@ -93,8 +96,8 @@ export function Suggestions({
           label={prompt}
           icon="prompt"
           iconOnly={false}
-          variant="secondary"
-          className="w-full"
+          variant="quiet"
+          className={CARD}
           onPress={() => {
             client.setDraft(sessionId, prompt);
             if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");

@@ -1,13 +1,7 @@
 import { memo, type ReactElement, type ReactNode } from "react";
-import { Markdown } from "sytui";
 import { Slot } from "../../slots/slot.tsx";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
-import {
-  selectBlock,
-  selectMessage,
-  selectSessionUi,
-  selectToolCall,
-} from "../../state/selectors.ts";
+import { selectBlock, selectMessage, selectToolCall } from "../../state/selectors.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useTicker } from "../ticker.ts";
 import { MessageMarkdown } from "./code-toolbar.tsx";
@@ -23,6 +17,7 @@ import { useBarState } from "./bar-state.ts";
 import { MarkedText } from "../find-bar/marked.tsx";
 import { useFound } from "../find-bar/marks.ts";
 import { BUBBLE_WIDTH, PADDING_Y } from "./bubble-style.ts";
+import { useFadeIn } from "./fade.ts";
 import { useContextTarget } from "../context-menu/target.ts";
 
 /** What the message slots receive: the entity to draw. */
@@ -48,6 +43,8 @@ interface MessageItemProps {
   readonly messageId: string;
   /** The messages drawn in this bubble, leader first; absent or one entry for a message alone. */
   readonly group?: Group | undefined;
+  /** Arrived while the feed was open: it fades in where text can be dimmed. */
+  readonly fresh?: boolean;
 }
 
 /** True while this message is the newest of its session and a run of that session is still going. */
@@ -88,7 +85,9 @@ function Frame({
   const live = turn?.live === true && livePulse !== "off" && !reduceMotion;
   const beat = useTicker(live, pulseMs);
   const label = `${theme.typography.chrome} ${theme.typography.strong} text-subtle`;
-  const tone = role === "user" ? "text-ink" : "text-accent";
+  // The reply's mark breathes while it streams, on the beat the live pulse already keeps.
+  const dim = live && config.progress.typingMark && beat % 2 === 1;
+  const tone = role === "user" ? "text-ink" : dim ? "text-subtle" : "text-accent";
   const marker = (
     <span className={`${tone}${continued ? " invisible" : ""}`}>{theme.icons[role]}</span>
   );
@@ -140,7 +139,9 @@ function Frame({
   );
   const side = user ? "justify-end" : "justify-start";
   const mark = (
-    <span className={`${theme.typography.chrome} text-accent${continued ? " invisible" : ""}`}>
+    <span
+      className={`${theme.typography.chrome} ${dim ? "text-subtle" : "text-accent"}${continued ? " invisible" : ""}`}
+    >
       {theme.icons.assistant}
     </span>
   );
@@ -310,45 +311,6 @@ export function assistantMessage(
   };
 }
 
-/** First non-empty line of a thinking block: the collapsed summary. */
-const summaryOf = (text: string): string =>
-  text
-    .split("\n")
-    .find((line) => line.trim() !== "")
-    ?.trim() ?? "";
-
-export function thinkingBlock(client: ClientStore): (props: ThinkingProps) => ReactElement {
-  return function ThinkingBlock({ blockId }) {
-    const { theme, config } = useEnvironment();
-    const t = config.transcript;
-    const block = useStore(client, (s) => selectBlock(s, blockId));
-    const sessionId = useStore(client, (s) => selectMessage(s, block?.messageId ?? "")?.sessionId);
-    const toggled = useStore(
-      client,
-      (s) => sessionId !== undefined && blockId in selectSessionUi(s, sessionId).expanded,
-    );
-    if (block === undefined || sessionId === undefined) return <></>;
-    const open = t.thinkingCollapsed === toggled;
-    return (
-      <div className="flex flex-col">
-        <button
-          className={`flex flex-row gap-1 ${theme.typography.chrome} text-subtle`}
-          onClick={() => client.toggleExpanded(sessionId, blockId)}
-        >
-          <span>{open ? t.thinkingOpenGlyph : t.thinkingClosedGlyph}</span>
-          <span className="italic">{t.thinkingLabel}</span>
-          {!open && <span className="truncate">{summaryOf(block.text)}</span>}
-        </button>
-        {open && (
-          <div className="text-subtle">
-            <Markdown source={block.text} streaming={false} />
-          </div>
-        )}
-      </div>
-    );
-  };
-}
-
 function SystemText({ client, messageId }: MessageItemProps): ReactElement {
   const text = useStore(client, (s) => joinBlocks(s, messageId));
   return <span className="text-subtle">{text}</span>;
@@ -358,8 +320,10 @@ export const MessageItem = memo(function MessageItem({
   client,
   messageId,
   group,
+  fresh = false,
 }: MessageItemProps): ReactElement {
   const { config } = useEnvironment();
+  const fade = useFadeIn(fresh);
   const role = useStore(client, (s) => selectMessage(s, messageId)?.role);
   const hidden = useStore(client, (s) => isPackageReply(s, messageId));
   const live = useStore(client, (s) => isStreaming(s, group?.at(-1) ?? messageId));
@@ -376,6 +340,7 @@ export const MessageItem = memo(function MessageItem({
   return (
     <div
       {...(slot === undefined ? {} : props)}
+      style={fade}
       className={`${group?.continues === true ? "" : (SPACING_CLASS[config.transcript.spacing] ?? "")} ${GUTTER_CLASS[config.transcript.gutter] ?? ""}`}
     >
       {slot === undefined ? (
