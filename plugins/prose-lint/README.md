@@ -21,8 +21,8 @@ for a file or text.
 
 ## The panel
 
-A badge row (`✖` errors, `▲` warnings, `ℹ` notes, the word count), a table of findings (icon, line and
-column, rule, message, suggestion), the rules in force, and two fields: **a file in the workspace** and
+A badge row (`✖` errors, `▲` warnings, `●` notes, the word count), a table of findings (icon, line and
+column, then rule, message and suggestion in one column that fits a phone), the rules in force, and two fields: **a file in the workspace** and
 **pasted text**. For a file:
 
 - **Apply a suggestion to the file** lists the findings that have one; picking one writes only that

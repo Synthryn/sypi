@@ -3,7 +3,7 @@ import { SEGMENTS } from "./config.ts";
 import { PANEL_VIEW } from "./publish.ts";
 
 export const IDLE =
-  "Use /status-style to preview status line layouts (Minimal, Developer, Full, Powerline-like) and apply one; /focus start starts a focus timer.";
+  "Use /status-style to preview status line layouts (Minimal, Developer, Full, Powerline-like) and apply one; /focus-timer start starts a focus timer.";
 export const ACTION = {
   id: "status-styles-action",
   inputContract: "json-v1",
@@ -14,8 +14,8 @@ export const OBSERVER = {
   inputContract: "observer-v1",
   outputContract: "observed-v1",
 };
-export const HOOK = "status-styles-model";
-export const COMMANDS = { style: "status-style", focus: "focus" } as const;
+export const HOOK = "status-styles-request-hook";
+export const COMMANDS = { style: "status-style", focus: "focus-timer" } as const;
 export const segmentContribution = (id: string) => `status-styles-${id}`;
 
 const command = (id: string, description: string): ContributionDescriptor => ({
@@ -31,9 +31,9 @@ const command = (id: string, description: string): ContributionDescriptor => ({
 export const declarations: readonly ContributionDescriptor[] = [
   command(
     COMMANDS.style,
-    "Preview status line presets (Minimal, Developer, Full, Powerline-like) with live values and apply one",
+    "Preview status line presets (Minimal, Developer, Full, Powerline-like) with live values and apply one; /focus-timer start [minutes] and /focus-timer stop run a focus timer",
   ),
-  command(COMMANDS.focus, "Focus timer: /focus start [minutes], /focus stop"),
+  command(COMMANDS.focus, "Focus timer: /focus-timer start [minutes], /focus-timer stop"),
   {
     kind: "transforming-hook",
     contributionId: HOOK,

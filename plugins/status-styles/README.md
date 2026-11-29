@@ -49,7 +49,7 @@ file changed in between is refused. Other keys and tables in the file are left a
 exactly the segments the preset lists (kept in the package's data folder); **Use package settings** drops
 that choice. A preset names SyPi's own segments too, so it may reorder `mode`, `plan` and the rest.
 
-## `/focus` (alias `/pomodoro`)
+## `/focus-timer` (alias `/pomodoro`)
 
-`/focus start [minutes]`, `/focus stop`; `/focus` alone shows the time left or starts a session. The timer is an
+`/focus-timer start [minutes]`, `/focus-timer stop`; `/focus-timer` alone shows the time left or starts a session. The timer is an
 end time per session, so it needs no process; the status shows `focus done` for ten minutes after it ends.

@@ -79,16 +79,21 @@ export function tableNode(
 ): Node {
   const head = columns.slice(0, 8);
   const body = rows.slice(0, 64).map((row) => head.map((_, at) => clip(row[at] ?? "", 300)));
-  if (drawn.table)
-    return {
-      kind: "table",
+  if (drawn.table) {
+    const table = {
+      kind: "table" as const,
       nodeId,
+      // The host refuses an empty column label.
       columns: head.map((label, at) => ({
-        label,
+        label: label === "" ? " " : label,
         align: right.includes(at) ? ("right" as const) : ("left" as const),
       })),
       rows: body,
     };
+    // The host refuses a table over 16 KiB (and with it the whole view): keep the first rows.
+    while (table.rows.length > 1 && JSON.stringify(table).length > 15000) table.rows.pop();
+    return table;
+  }
   const widths = head.map((label, at) =>
     Math.min(40, Math.max(label.length, ...body.map((row) => (row[at] ?? "").length))),
   );

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { afterEach, expect, it } from "vitest";
-import { interactionsOf } from "../src/nodes.ts";
+import { isPublicClientNode } from "sypi/sdk/protocol";
+import { interactionsOf, tableNode } from "../src/nodes.ts";
 import { app, cleanup, folder } from "./helpers.ts";
 
 afterEach(cleanup);
@@ -8,6 +9,7 @@ afterEach(cleanup);
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 const DOC = "# Title\n\nThis is is a very fast tool. In order to run it, type the command.\n";
 const rowsOf = (t: ReturnType<typeof app>) => (t.node("findings") as { rows: string[][] }).rows;
+const ruleOf = (row: string[]) => row[2]?.split(":")[0];
 
 it("opens idle without a reply, then checks the last assistant reply", async () => {
   const t = app(folder());
@@ -18,7 +20,7 @@ it("opens idle without a reply, then checks the last assistant reply", async () 
   t.reply("The report was written. It is very good good.");
   await t.open();
   expect(t.node("source")).toMatchObject({ text: expect.stringContaining("Last reply") });
-  expect(rowsOf(t).map((row) => row[2])).toEqual(["passive", "weasel", "repeated-word"]);
+  expect(rowsOf(t).map((row) => ruleOf(row))).toEqual(["passive", "weasel", "repeated-word"]);
 });
 
 it("shows severity icons, line numbers and the suggestion per finding", async () => {
@@ -26,25 +28,19 @@ it("shows severity icons, line numbers and the suggestion per finding", async ()
   await t.open("file README.md");
   expect(t.node("findings")).toMatchObject({
     kind: "table",
-    columns: [
-      { label: "" },
-      { label: "Line" },
-      { label: "Rule" },
-      { label: "Finding" },
-      { label: "Suggestion" },
-    ],
+    columns: [{ label: " " }, { label: "Line" }, { label: "Finding" }],
   });
-  expect(rowsOf(t).map((row) => [row[0], row[1], row[2], row[4]])).toEqual([
+  expect(rowsOf(t).map((row) => [row[0], row[1], ruleOf(row), row[2]?.split(" → ")[1]])).toEqual([
     ["✖", "3:6", "repeated-word", "(remove)"],
     ["▲", "3:14", "weasel", "(remove)"],
-    ["ℹ", "3:30", "wordy", "To"],
+    ["●", "3:30", "wordy", "To"],
   ]);
   expect(t.node("summary")).toMatchObject({
     kind: "badges",
     items: [
       { label: "✖ 1 error", tone: "danger" },
       { label: "▲ 1 warning", tone: "warning" },
-      { label: "ℹ 1 note", tone: "info" },
+      { label: "● 1 note", tone: "info" },
       { label: "16 words", tone: "neutral" },
     ],
   });
@@ -66,7 +62,7 @@ it("a bare path opens the file; other words are checked as a pasted selection", 
   });
   await t.open("It was clearly clearly seen.");
   expect(t.node("source")).toMatchObject({ text: expect.stringContaining("Selection") });
-  expect(rowsOf(t).map((row) => row[2])).toEqual(["repeated-word", "weasel", "weasel"]);
+  expect(rowsOf(t).map((row) => ruleOf(row))).toEqual(["repeated-word", "weasel", "weasel"]);
 });
 
 it("typing into the file and text fields switches the source and re-checks", async () => {
@@ -145,9 +141,9 @@ it("settings: rules, labels, tableRows and the glossary and dictionary files sha
   };
   const t = app(folder(files), { rules: ["terminology", "spelling"], runLabel: "Again" });
   await t.open("a.md");
-  expect(rowsOf(t).map((row) => [row[2], row[3]])).toEqual([
-    ["terminology", "Use “sign in” instead of “Log in” (project glossary)."],
-    ["spelling", expect.stringMatching(/^Unknown word “teh”\. Did you mean .*“the”/u)],
+  expect(rowsOf(t).map((row) => row[2])).toEqual([
+    "terminology: Use “sign in” instead of “Log in” (project glossary). → Sign in",
+    expect.stringMatching(/^spelling: Unknown word “teh”\. Did you mean .*“the”/u),
   ]);
   expect(t.buttons()).toContain("Again");
   expect(t.texts().join("\n")).toContain("Rules: terminology, spelling");
@@ -178,4 +174,12 @@ it("without table and badge support the panel falls back to aligned text", async
 it("rejects settings it does not know", async () => {
   const t = app(folder(), { surprise: 1 });
   await expect(t.open("a")).rejects.toThrow(/Invalid prose-lint configuration/u);
+});
+
+it("trims a table the host would refuse for size, keeping the first rows", () => {
+  const rows = Array.from({ length: 64 }, (_, at) => [String(at), "x".repeat(300)]);
+  const node = tableNode("t", ["#", "Text"], rows, { table: true, badges: true, diff: true });
+  expect(isPublicClientNode(node)).toBe(true);
+  expect(node.kind === "table" && node.rows[0]?.[0]).toBe("0");
+  expect(JSON.stringify(node).length).toBeLessThan(16384);
 });

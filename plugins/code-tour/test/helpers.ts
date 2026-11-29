@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { isPublicClientNode } from "sypi/sdk/protocol";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { PluginHostInstance, PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
@@ -58,6 +59,9 @@ export function app(root: string, config: unknown = null, drawn: Drawn = ALL, ap
       return { configRevision: "rev", configuration: config };
     if (method === "host.effect.admit") {
       last = params["effect"] as Record<string, unknown>;
+      const published = (last["delivery"] as { view?: { root: unknown } } | undefined)?.view;
+      if (published && !isPublicClientNode(published.root))
+        throw new Error(`The host would refuse this tree: ${JSON.stringify(published.root)}`);
       return { actionId: "a", actionRevision: "r", remainingMs: params["remainingMs"] };
     }
     if (method === "host.effect.execute") {

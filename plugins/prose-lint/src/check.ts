@@ -114,7 +114,7 @@ export const summaryOf = (checked: Checked) =>
     ? `${checked.label}: no findings in ${plural(checked.words, "word")}.`
     : `${checked.label}: ${plural(checked.total, "finding")} (${checked.counts.error} errors, ${checked.counts.warning} warnings, ${checked.counts.info} notes) in ${plural(checked.words, "word")}.`;
 
-export const ICON = { error: "✖", warning: "▲", info: "ℹ" } as const;
+export const ICON = { error: "✖", warning: "▲", info: "●" } as const;
 
 /** What a person copies: a plain-text report. */
 export function reportOf(checked: Checked): string {

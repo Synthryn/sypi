@@ -1,4 +1,6 @@
 import { expect, it } from "vitest";
+import manifest from "../sypi-plugin.json" with { type: "json" };
+import { declarations } from "../src/declarations.ts";
 import { PRESETS, patchToml, preview } from "../src/presets.ts";
 
 const preset = (id: string) => {
@@ -45,4 +47,22 @@ it("patching creates the table, or replaces only its own keys", () => {
 it("patching appends a table to a file without one", () => {
   const out = patchToml('[theme]\nname = "x"\n', preset("minimal"));
   expect(out.startsWith('[theme]\nname = "x"\n\n[statusline]\n')).toBe(true);
+});
+
+it("registers only what the reviewed manifest declares, or the host refuses the package", () => {
+  const commands = declarations.flatMap((item) => (item.kind === "command" ? [item] : []));
+  expect(commands.map((item) => [item.contributionId, item.name, item.description])).toEqual(
+    manifest.commands.map((item) => [item.id, item.name, item.description]),
+  );
+  const views = declarations.flatMap((item) =>
+    item.kind === "view" ? [item.placement.surface] : [],
+  );
+  expect(views.every((surface) => manifest.ui.surfaces.includes(surface))).toBe(true);
+  const phases = declarations.flatMap((item) => ("phase" in item ? [item.phase] : []));
+  expect(phases.every((phase) => manifest.hooks.some((hook) => hook.event === phase))).toBe(true);
+});
+
+it("gives every contribution its own id (a segment named like the hook froze the package out)", () => {
+  const ids = declarations.map((item) => item.contributionId);
+  expect(new Set(ids).size).toBe(ids.length);
 });

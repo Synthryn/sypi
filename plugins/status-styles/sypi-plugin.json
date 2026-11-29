@@ -26,14 +26,14 @@
     {
       "id": "status-style",
       "name": "status-style",
-      "description": "Preview status line presets (Minimal, Developer, Full, Powerline-like) with live values and apply one; /focus start [minutes] and /focus stop run a focus timer",
+      "description": "Preview status line presets (Minimal, Developer, Full, Powerline-like) with live values and apply one; /focus-timer start [minutes] and /focus-timer stop run a focus timer",
       "icon": "status",
       "aliases": ["statusline-presets"]
     },
     {
-      "id": "focus",
-      "name": "focus",
-      "description": "Focus timer: /focus start [minutes], /focus stop",
+      "id": "focus-timer",
+      "name": "focus-timer",
+      "description": "Focus timer: /focus-timer start [minutes], /focus-timer stop",
       "icon": "clock",
       "aliases": ["pomodoro"]
     }

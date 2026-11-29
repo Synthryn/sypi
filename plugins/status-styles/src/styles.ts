@@ -174,7 +174,7 @@ export class Styles {
             ? `Focus: ${Math.ceil(state.remainingMs / 60_000)} min left.`
             : state.kind === "done"
               ? "Focus session finished."
-              : `No focus session. Start one for ${config.focusMinutes} min, or run /focus start <minutes>.`,
+              : `No focus session. Start one for ${config.focusMinutes} min, or run /focus-timer start <minutes>.`,
         shown: this.on(config),
         overridden: this.enabled.get() !== undefined,
       }),
@@ -227,7 +227,7 @@ export class Styles {
     return this.show(occurrenceId, scope, await this.host.settings(occurrenceId, scope), "");
   }
 
-  /** `/focus`, `/focus start [minutes]`, `/focus stop`. */
+  /** `/focus-timer`, `/focus-timer start [minutes]`, `/focus-timer stop`. */
   async focusCommand(occurrenceId: string, scope: PluginHostScope, said: string) {
     const config = await this.host.settings(occurrenceId, scope);
     const [word = "", amount, extra] = said.trim().toLowerCase().split(/\s+/u);
@@ -247,9 +247,9 @@ export class Styles {
         word === "" && state.kind === "running"
           ? `Focus: ${Math.ceil(state.remainingMs / 60_000)} min left.`
           : this.startFocus(scope.sessionId, config, minutes);
-    } else throw new Error("Use /focus start [minutes (1-180)] or /focus stop");
-    await this.refresh(occurrenceId, scope, config, ["focus"]);
-    return { status };
+    } else throw new Error("Use /focus-timer start [minutes (1-180)] or /focus-timer stop");
+    // The host shows nothing for a command's status, so the answer goes to the panel.
+    return this.show(occurrenceId, scope, config, status);
   }
 
   /** A press in the panel. */

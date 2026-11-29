@@ -51,18 +51,13 @@ function results(state: PanelState, checked: Checked): Node[] {
   badges.push({ label: plural(checked.words, "word"), tone: "neutral" });
   nodes.push(badgesNode("summary", badges, drawn));
   if (checked.findings.length > 0) {
-    const rows = checked.findings
-      .slice(0, config.tableRows)
-      .map((finding) => [
-        ICON[finding.severity],
-        `${finding.line}:${finding.column}`,
-        finding.rule,
-        finding.message,
-        finding.edit === undefined ? "" : shown(finding.edit.text),
-      ]);
-    nodes.push(
-      tableNode("findings", ["", "Line", "Rule", "Finding", "Suggestion"], rows, drawn, [1]),
-    );
+    const rows = checked.findings.slice(0, config.tableRows).map((finding) => [
+      ICON[finding.severity],
+      `${finding.line}:${finding.column}`,
+      // Three columns so the last one has room on a phone-width terminal.
+      `${finding.rule}: ${finding.message}${finding.edit === undefined ? "" : ` → ${shown(finding.edit.text)}`}`,
+    ]);
+    nodes.push(tableNode("findings", ["", "Line", "Finding"], rows, drawn, [1]));
     const unlisted = checked.total - rows.length;
     if (unlisted > 0)
       nodes.push(
