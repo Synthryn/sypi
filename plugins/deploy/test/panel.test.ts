@@ -108,6 +108,7 @@ it("the detail offers the actions of its provider, a copy button for the URL and
       provider,
     ).toEqual(expected[provider]);
     expect(t.buttons().some((id) => id.startsWith("client:copy:https://"))).toBe(true);
+    expect(t.buttons().some((id) => id.startsWith("client:open:https://"))).toBe(true);
   }
 });
 

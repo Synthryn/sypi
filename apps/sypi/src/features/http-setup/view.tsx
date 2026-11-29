@@ -47,6 +47,15 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
             onChange={(name) => setup.patchForm({ name })}
           />
         </Labeled>
+        {state.form.scheme === "basic" && (
+          <Labeled label={labels.userLabel}>
+            <Field
+              placeholder={labels.userPlaceholder}
+              value={state.form.username}
+              onChange={(username) => setup.patchForm({ username })}
+            />
+          </Labeled>
+        )}
         <Labeled label={labels.tokenLabel}>
           <div
             className={`flex-1 px-2 bg-raised focus-within:ring-2 focus-within:ring-accent ${theme.radius.control}`}

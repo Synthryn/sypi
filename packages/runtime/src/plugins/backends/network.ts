@@ -97,16 +97,20 @@ export class NetworkRequestBackend implements EffectBackend {
   private readonly resolver: NetworkResolver;
   /** Workspace that `bodyFile` and `saveTo` paths must lie in; without one, file transfer is refused. */
   private readonly saveRoot: string | undefined;
+  /** A package's manifest-declared default response cap, by origin and id. */
+  private readonly responseBytes: ((origin: string, id: string) => number | undefined) | undefined;
   constructor(
     destinations: PrivateNetworkDestinations,
     credentials: NetworkCredentialResolver,
     resolver: NetworkResolver = (hostname) => lookup(hostname, { all: true, verbatim: true }),
     saveRoot?: string,
+    responseBytes?: (origin: string, id: string) => number | undefined,
   ) {
     this.destinations = destinations;
     this.credentials = credentials;
     this.resolver = resolver;
     this.saveRoot = saveRoot;
+    this.responseBytes = responseBytes;
   }
   async prepare(effect: PluginHostEffectSpec, context: EffectBackendContext) {
     if (effect.kind !== "network.request") throw new EffectRefusal("unavailable");
@@ -118,6 +122,7 @@ export class NetworkRequestBackend implements EffectBackend {
     const secrets = new Set<string>();
     let bodyFile: string | undefined;
     let saveTo: string | undefined;
+    let packageResponseBytes: number | undefined;
     const controller = new AbortController();
     const stop = () => controller.abort();
     context.signal.addEventListener("abort", stop, { once: true });
@@ -158,6 +163,10 @@ export class NetworkRequestBackend implements EffectBackend {
         throw new EffectRefusal("not-authorized");
       destination = this.destinations.resolve(request.destinationId, request.destinationRevision);
       const base = new URL(destination.url);
+      if (this.responseBytes) {
+        const { package: pkg } = context.occurrence.instance;
+        packageResponseBytes = this.responseBytes(pkg.origin, pkg.id);
+      }
       const url = new URL(request.url ?? destination.url);
       if (Buffer.byteLength(url.href) > 4096) throw new EffectRefusal("not-authorized");
       if (
@@ -418,7 +427,9 @@ export class NetworkRequestBackend implements EffectBackend {
                 const chunks: Buffer[] = [];
                 const responseLimit =
                   request.method === "GET"
-                    ? (destination.maxResponseBytes ?? DEFAULT_RESPONSE_BYTES)
+                    ? (destination.maxResponseBytes ??
+                      packageResponseBytes ??
+                      DEFAULT_RESPONSE_BYTES)
                     : RESPONSE_BYTES;
                 let size = 0;
                 const complete = () => {

@@ -31,6 +31,7 @@ it("opens with cards: title, description, badges, the exact line it adds, needs,
   });
   expect(t.node("card:0:repo")).toMatchObject({ text: "https://github.com/acme/weather-mcp" });
   expect(buttons(t)).toContain("install:0");
+  expect(buttons(t)).toContain("client:open:https://github.com/acme/weather-mcp");
   expect(interactionsOf(t.panels.at(-1) ?? [])).toEqual(
     expect.arrayContaining(["badges", "choice", "input", "button"]),
   );
@@ -51,7 +52,7 @@ it("search and category fields re-list; a blocked server shows why instead of In
   await t.type("search", "acme");
   expect(t.titles()).toEqual(["Weather", "Needs path", "Templated"]);
   expect(t.node("card:1:blocked")).toMatchObject({ text: "Needs a value for folder." });
-  expect(buttons(t)).toEqual(["install:0"]);
+  expect(buttons(t).filter((id) => id.startsWith("install:"))).toEqual(["install:0"]);
   await t.choose("category", "files");
   expect(t.titles()).toEqual(["Needs path"]);
   expect(t.node("category")).toMatchObject({ selectedId: "files" });

@@ -3,9 +3,12 @@ import type { PluginViewsConfig } from "../../config/domains/plugin-views.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectDraft } from "../../state/selectors.ts";
 import { fill } from "../extensions/kit.tsx";
+import { parseOpenableUrl } from "../../../../../packages/protocol/src/open-url.ts";
 import type { ClipboardText } from "../tool-cards/copy.ts";
 import { displayNameOf, pluginNames } from "../tool-cards/plugin-names.ts";
 import { commandActionId } from "./commands.ts";
+import { openLink } from "../context-menu/open.ts";
+import { remoteTerminal } from "../plugin-url/remote.ts";
 import { withOrigin } from "../toasts/parse.ts";
 import { payloadRef } from "./payloads.ts";
 
@@ -18,7 +21,15 @@ const FOCUS_ACTION = "composer.focus";
 const TOAST_ACTION = "toast.show";
 
 export type Intent = {
-  readonly verb: "insert" | "copy" | "edit" | "toast" | "attach" | "clipboard" | "selection";
+  readonly verb:
+    | "insert"
+    | "copy"
+    | "edit"
+    | "toast"
+    | "attach"
+    | "clipboard"
+    | "selection"
+    | "open";
   readonly text: string;
   readonly nodeId: string;
 };
@@ -27,7 +38,9 @@ export type Intent = {
  * A package button whose id reads `client:<verb>:<text>` asks for something only the client can do,
  * and only of this fixed kind: put text in the unsent message (`insert`), copy it (`copy`), open
  * a file in the editor pane (`edit`), show it as a toast (`toast`) or attach the picture at an
- * absolute path to the unsent message (`attach`). The text of `insert` and `copy` may name a long
+ * absolute path to the unsent message (`attach`). `open` opens an https address (http on loopback)
+ * in the browser once the person agreed to its origin for that package (a second press); over SSH it
+ * copies the address instead. The text of `insert` and `copy` may name a long
  * text the view holds (`payload:<id>`, see payloads.ts). `clipboard` and `selection` hand the
  * clipboard's or the selection's text to the package's own command named after the verb, once the
  * person agrees. Nothing here reaches the package as a press or sends anything.
@@ -47,7 +60,8 @@ export function parseIntent(nodeId: string): Intent | undefined {
       verb !== "toast" &&
       verb !== "attach" &&
       verb !== "clipboard" &&
-      verb !== "selection")
+      verb !== "selection" &&
+      verb !== "open")
   )
     return undefined;
   return { verb, text, nodeId };
@@ -67,12 +81,17 @@ export async function runIntent(
     readonly readText: (target: "clipboard" | "primary") => Promise<ClipboardText>;
     /** The button waiting for a second press as consent; shared by the buttons of one view. */
     readonly pending: { current: string | undefined };
+    /** Test seams: the system opener and the remote-terminal check. */
+    readonly open?: (url: string) => Promise<void>;
+    readonly remote?: () => boolean;
   },
 ): Promise<string> {
   const { client, actions, copy, labels } = deps;
   const shared = intent.verb === "clipboard" || intent.verb === "selection";
-  if (!shared || deps.pending.current !== intent.nodeId) deps.pending.current = undefined;
+  if (!(shared || intent.verb === "open") || deps.pending.current !== intent.nodeId)
+    deps.pending.current = undefined;
   if (shared) return shareText(intent, deps);
+  if (intent.verb === "open") return openAddress(intent, deps);
   const ref =
     intent.verb === "insert" || intent.verb === "copy" ? payloadRef(intent.text) : undefined;
   const held = ref === undefined ? undefined : deps.payloads.get(ref);
@@ -104,6 +123,36 @@ export async function runIntent(
   // Typing carries on where the text was put.
   if (actions.get(FOCUS_ACTION) !== undefined) void actions.run(FOCUS_ACTION);
   return labels.insertedText;
+}
+
+/** Origins the person agreed to open for a package, until the client closes. */
+const agreedOrigins = new Set<string>();
+
+/** Opens the address in the browser, or copies it over SSH, after the person agreed to its origin. */
+async function openAddress(intent: Intent, deps: Parameters<typeof runIntent>[1]): Promise<string> {
+  const { labels, copy } = deps;
+  const url = parseOpenableUrl(intent.text);
+  if (url === undefined) return labels.intentRefusedText;
+  const agreement = `${deps.packageId}\u0000${url.origin}`;
+  if (!agreedOrigins.has(agreement) && deps.pending.current !== intent.nodeId) {
+    deps.pending.current = intent.nodeId;
+    return fill(labels.openAskText, {
+      package: displayNameOf(pluginNames.get(), deps.packageId),
+      origin: url.origin,
+    });
+  }
+  deps.pending.current = undefined;
+  agreedOrigins.add(agreement);
+  if (!(deps.remote?.() ?? remoteTerminal())) {
+    try {
+      await (deps.open ?? openLink)(url.href);
+      return fill(labels.openStartedText, { origin: url.origin });
+    } catch {
+      // No opener on this machine: the address is shown and copied below.
+    }
+  }
+  copy(url.href);
+  return fill(labels.openCopiedText, { url: url.href });
 }
 
 /** Reads the clipboard or the selection once the person agreed, and runs the package's command with its text. */

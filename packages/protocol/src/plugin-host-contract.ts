@@ -169,6 +169,14 @@ export interface PluginHostWorkspaceOpen {
   readonly line?: number;
 }
 /**
+ * Opens an https address (http only for loopback) in the person's browser once they approve its origin;
+ * on a remote session the client shows the address and copies it instead.
+ */
+export interface PluginHostUrlOpen {
+  readonly kind: "url.open";
+  readonly url: string;
+}
+/**
  * Writes a workspace file once the person approves it in the usual approval dock. `expectedDigest`
  * is the SHA-256 (hex) of the file as the package last read it, or null when it must not exist yet.
  * With `oldText` the one place it occurs is replaced by `newText`; without it `newText` is the file.
@@ -218,6 +226,7 @@ export type PluginHostEffectSpec =
   | { readonly kind: "desktop.submit"; readonly title: string; readonly body: string }
   | PluginHostJobRegister
   | PluginHostWorkspaceOpen
+  | PluginHostUrlOpen
   | PluginHostWorkspaceWrite
   | PluginHostSecretRead
   | {
@@ -740,18 +749,28 @@ const error: Guard = (value) =>
     { code: integer(Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER), message: label },
     { data: (data) => shape(data, { kind: errorKind }) },
   );
-function json(value: unknown, limits: PluginHostLimits, depth: number): boolean {
+function json(
+  value: unknown,
+  limits: PluginHostLimits,
+  depth: number,
+  stringBytes = 16384,
+): boolean {
   if (value === null || typeof value === "boolean") return true;
-  if (typeof value === "string") return text(value, 16384);
+  if (typeof value === "string") return text(value, stringBytes);
   if (typeof value === "number") return Number.isSafeInteger(value);
   if (depth > limits.nesting) return false;
   if (Array.isArray(value))
-    return list(value, (item) => json(item, limits, depth + 1), limits.collectionEntries);
+    return list(
+      value,
+      (item) => json(item, limits, depth + 1, stringBytes),
+      limits.collectionEntries,
+    );
   return (
     object(value) &&
     Object.keys(value).length <= limits.collectionEntries &&
     Object.entries(value).every(
-      ([key, item]) => text(key, limits.identifierBytes) && json(item, limits, depth + 1),
+      ([key, item]) =>
+        text(key, limits.identifierBytes) && json(item, limits, depth + 1, stringBytes),
     )
   );
 }
@@ -765,6 +784,12 @@ const occurrence = { instanceId: isPluginHostId, occurrenceId: isPluginHostId };
 const actionReference = { ...occurrence, actionId: isPluginHostId };
 const nullableId: Guard = (value) => value === null || isPluginHostId(value);
 const hostJson: Guard = (value) => json(value, PLUGIN_HOST_BOOTSTRAP_LIMITS, 1);
+/**
+ * An effect's result may carry a response body up to a frame's size (a network GET, at most 48 KiB):
+ * strings are bounded only by the frame, not by the 16 KiB every other host value keeps.
+ */
+const effectResultJson: Guard = (value) =>
+  json(value, PLUGIN_HOST_BOOTSTRAP_LIMITS, 1, PLUGIN_HOST_BOOTSTRAP_LIMITS.frameBytes);
 const sequence: Guard = (value) => text(value, 128, 1) && /^(0|[1-9][0-9]*)$/u.test(value);
 const actionValue: Guard = (value) =>
   shape(value, { kind: oneOf("press") }) ||
@@ -815,6 +840,7 @@ function effectSpec(value: unknown, mode?: ContributionMode): boolean {
       { kind: oneOf("workspace.open"), path: (item) => text(item, 4096, 1) },
       { line: integer(1, 10_000_000) },
     ) ||
+    shape(value, { kind: oneOf("url.open"), url: (item) => text(item, 2048, 1) }) ||
     shape(
       value,
       {
@@ -1026,7 +1052,7 @@ function routeResults(context: PluginHostDecodeContext): Record<string, Guard> {
         ...actionReference,
         status: oneOf("completed", "refused", "failed", "cancelled", "unknown"),
         effects,
-        value: hostJson,
+        value: effectResultJson,
         reason: nullableId,
       }),
     "host.effect.cancel": (value) =>

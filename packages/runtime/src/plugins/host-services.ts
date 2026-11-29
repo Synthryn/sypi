@@ -8,6 +8,7 @@ import type {
 } from "../../../protocol/src/plugin-host-contract.ts";
 import type { PluginSecretSetting } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import type { PluginSecrets } from "./backends/plugin-secrets.ts";
+import { parseOpenableUrl } from "../../../protocol/src/open-url.ts";
 import { EffectRefusal, type EffectBackend } from "./effects.ts";
 
 /** The session a package's call belongs to. */
@@ -45,6 +46,11 @@ export interface PluginHostServices {
     readonly identity: PluginSessionIdentity;
     readonly path: string;
     readonly line?: number;
+  }) => boolean;
+  /** Asks the attached clients to open an address in the person's browser; false when no client could. */
+  readonly openUrl?: (request: {
+    readonly identity: PluginSessionIdentity;
+    readonly url: string;
   }) => boolean;
   readonly secrets?: PluginSecrets;
 }
@@ -182,6 +188,33 @@ export function createSecretBackend(secrets: PluginSecrets, lookup: SecretLookup
           if (value !== undefined) lookup.scrubber.remember(pkg.origin, pkg.id, value);
           return Promise.resolve({ secret: value ?? null });
         },
+        release() {},
+      };
+    },
+  };
+}
+
+/** The address a package may ask to open (see `parseOpenableUrl`); a refusal otherwise. */
+export function openableUrl(text: string): URL {
+  const url = parseOpenableUrl(text);
+  if (url === undefined) throw new EffectRefusal("not-authorized");
+  return url;
+}
+
+/** `url.open`: asks the clients to open the address the person approved; a remote client shows it instead. */
+export function createUrlOpenBackend(services: PluginHostServices): EffectBackend {
+  return {
+    capMs: 5000,
+    async prepare(effect, context) {
+      if (effect.kind !== "url.open") throw new EffectRefusal("unavailable");
+      const identity = context.occurrence.identity;
+      if (!identity) throw new EffectRefusal("not-authorized");
+      const url = openableUrl(effect.url).href;
+      return {
+        dispatch: () =>
+          Promise.resolve({
+            status: services.openUrl?.({ identity, url }) ? "requested" : "unavailable",
+          }),
         release() {},
       };
     },

@@ -24,6 +24,7 @@ import {
 import {
   createJobBackend,
   createSecretBackend,
+  createUrlOpenBackend,
   PluginJobRegistry,
   PluginSecretScrubber,
   type PluginSessionIdentity,
@@ -288,5 +289,42 @@ describe("workspace files", () => {
       status: "failed",
       reason: "file-missing",
     });
+  });
+});
+
+const open = (url: string) => ({ kind: "url.open", url }) as const;
+
+describe("url.open", () => {
+  it("hands an https address to the clients and says so when nobody can show it", async () => {
+    const opened: unknown[] = [];
+    const backend = createUrlOpenBackend({ openUrl: (request) => (opened.push(request), true) });
+    expect(await run(backend, open("https://github.com/o/r/pull/1?x=1#y"))).toMatchObject({
+      value: { status: "requested" },
+    });
+    expect(opened).toEqual([{ identity, url: "https://github.com/o/r/pull/1?x=1#y" }]);
+    expect(await run(createUrlOpenBackend({}), open("https://github.com/"))).toMatchObject({
+      value: { status: "unavailable" },
+    });
+  });
+
+  it("allows http only on loopback and refuses other schemes, credentials and bad addresses", async () => {
+    const opened: unknown[] = [];
+    const backend = createUrlOpenBackend({ openUrl: (request) => (opened.push(request), true) });
+    for (const url of ["http://localhost:3000/a", "http://127.0.0.1/", "http://[::1]:8080/"])
+      expect(await run(backend, open(url))).toMatchObject({ status: "completed" });
+    for (const url of [
+      "http://example.com/",
+      "file:///etc/passwd",
+      "javascript:alert(1)",
+      "ftp://example.com/",
+      "https://user:pass@example.com/",
+      "not a url",
+      "/relative",
+    ])
+      expect(await run(backend, open(url))).toMatchObject({
+        status: "refused",
+        reason: "not-authorized",
+      });
+    expect(opened).toHaveLength(3);
   });
 });

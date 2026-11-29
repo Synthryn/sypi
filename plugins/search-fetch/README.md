@@ -70,7 +70,7 @@ The tool's optional `engine` argument uses one configured engine only. Every res
   Brave Search and Kagi are not offered: they need their own header (`X-Subscription-Token`,
   `Authorization: Bot`), and the host only sends `Authorization: Bearer`/`token` from a stored
   credential.
-- **Size cap:** GET destinations default to 4096 bytes. Raise `maxResponseBytes` to 49152 for
+- **Size cap:** GET destinations default to 16384 bytes. Raise `maxResponseBytes` to 49152 for
   DuckDuckGo (a results page is about 35 KB) and SearXNG; a cut JSON response is rejected (and the
   next engine tried), a cut DuckDuckGo page yields the complete results it still contains.
   POST responses are capped by the host at 16 KiB, far above Tavily's and Exa's few results.
@@ -129,7 +129,7 @@ No cookies, ambient credentials or plugin-provided authorization headers are sen
 Host-configured credential-bearing bodies are withheld by default, as for POST.
 Credential-bearing content-type headers are not exposed.
 
-GET response text is capped per destination (default 4096, up to 49152 UTF-8 bytes via
+GET response text is capped per destination (default 16384, up to 49152 UTF-8 bytes via
 `maxResponseBytes`); `truncated: true` conservatively means the cap was reached, even if the
 response was exactly that size. The host
 reports source URL and content type; unsupported compression is refused. The tool

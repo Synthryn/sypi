@@ -54,8 +54,16 @@ it("a destination token is stored by the user only, never read back, and cleared
     expect(await peer.networkCredentialStored("forgejo")).toBe(true);
     expect(await peer.networkCredentialStored("other")).toBe(false);
     expect(await peer.setNetworkCredential("forgejo", SECRET, "plain")).toBe(true);
-    await expect(peer.setNetworkCredential("forgejo", SECRET, "basic" as never)).rejects.toThrow(
+    await expect(peer.setNetworkCredential("forgejo", SECRET, "digest" as never)).rejects.toThrow(
       "invalid network credential",
+    );
+    // Basic takes `user:token`: a bare token, an empty user or an empty token is refused.
+    for (const bad of [SECRET, ":tok", "me@example.com:"])
+      await expect(peer.setNetworkCredential("forgejo", bad, "basic")).rejects.toThrow(
+        "invalid network credential",
+      );
+    expect(await peer.setNetworkCredential("forgejo", `me@example.com:${SECRET}`, "basic")).toBe(
+      true,
     );
     await expect(peer.setNetworkCredential("forgejo", "has space", "token")).rejects.toThrow(
       "invalid network credential",

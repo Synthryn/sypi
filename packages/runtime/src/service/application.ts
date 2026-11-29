@@ -2929,7 +2929,7 @@ export async function startPrivateRuntimeApplication(
   const networkSecrets = new NetworkSecrets(stateDirectory, workspaceDirectory);
   const pluginSecrets = new PluginSecrets(stateDirectory, workspaceDirectory);
   /** What packages get beyond their own state that belongs to a session: its job table and the clients' editor. */
-  function pluginSessionServices(): Pick<PluginHostServices, "jobs" | "openFile"> {
+  function pluginSessionServices(): Pick<PluginHostServices, "jobs" | "openFile" | "openUrl"> {
     const sessionOf = (identity: PluginSessionIdentity) =>
       [...sessions.values()].find(
         (candidate) =>
@@ -2963,6 +2963,10 @@ export async function startPrivateRuntimeApplication(
           path,
           ...(line === undefined ? {} : { line }),
         });
+      },
+      openUrl: ({ identity, url }) => {
+        if (!sessionOf(identity)) return false;
+        return notify(fanout, "runtime.plugin.url.open", { sessionId: identity.sessionId, url });
       },
     };
   }
@@ -6875,7 +6879,8 @@ export async function startPrivateRuntimeApplication(
             (set &&
               (typeof params["value"] !== "string" ||
                 !/^[\x21-\x7e]{1,8192}$/u.test(params["value"]) ||
-                !(NETWORK_SECRET_SCHEMES as readonly unknown[]).includes(params["scheme"])))
+                !(NETWORK_SECRET_SCHEMES as readonly unknown[]).includes(params["scheme"]) ||
+                (params["scheme"] === "basic" && !/^[^:]+:./u.test(params["value"]))))
           )
             return rpcError(call, -32602, "invalid network credential");
           if (set)

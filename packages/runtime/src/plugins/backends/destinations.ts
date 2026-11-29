@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { PLUGIN_RESPONSE_BYTES } from "../../../../protocol/src/schemas/plugin-manifest.ts";
 import {
   openPrivateSubdirectory,
   readPrivateJson,
@@ -17,7 +18,7 @@ export interface NetworkDestination {
   readonly loopbackDevelopment: boolean;
   readonly credentialReference: string | null;
   readonly returnCredentialedResponseBody?: boolean;
-  /** Cap on a GET response body; defaults to DEFAULT_RESPONSE_BYTES, never above MAX_RESPONSE_BYTES. */
+  /** Cap on a GET response body; defaults to the package's manifest cap, else DEFAULT_RESPONSE_BYTES, never above MAX_RESPONSE_BYTES. */
   readonly maxResponseBytes?: number;
   /** Allows workspace-file uploads and saved responses up to this size (MIN to MAX_FILE_BYTES). */
   readonly maxFileBytes?: number;
@@ -26,11 +27,12 @@ export interface NetworkDestination {
 const LIMIT = 64 * 1024;
 /**
  * A response travels to the plugin inside one host frame, which the protocol caps at 64 KiB, so the
- * body cap stays below that. The default keeps what existing packages were built for; a destination
- * for structured API responses raises it with `maxResponseBytes`.
+ * body cap stays below that: 16 KiB by default (the largest string every plugin SDK build accepts), at most 48 KiB. A
+ * package's manifest `maxResponseBytes` or a destination's `maxResponseBytes` changes it within
+ * that bound; memory is bounded by the cap because the transfer stops there.
  */
-export const DEFAULT_RESPONSE_BYTES = 4096;
-export const MAX_RESPONSE_BYTES = 48 * 1024;
+export const DEFAULT_RESPONSE_BYTES = 16 * 1024;
+export const MAX_RESPONSE_BYTES = PLUGIN_RESPONSE_BYTES.max;
 /** Files move through disk, not through a host frame, so the cap is only a sanity limit. */
 export const MIN_FILE_BYTES = 1024;
 export const MAX_FILE_BYTES = 64 * 1024 * 1024;

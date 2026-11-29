@@ -121,6 +121,8 @@ export interface RuntimeControl {
   fork?: ForkControl | undefined;
   /** Called when a package asks to show a workspace file in the editor pane (an absolute path); returns the unsubscribe. */
   onPluginOpenFile?: (listener: (request: PluginOpenFile) => void) => () => void;
+  /** Called when a package asks to open an address in the person's browser (consent already given); returns the unsubscribe. */
+  onPluginOpenUrl?: (listener: (url: string) => void) => () => void;
   /** Called when a plugin command the runtime admitted failed or was refused; returns the unsubscribe. */
   onPluginFailure?: (listener: (failure: PluginFailure) => void) => () => void;
   /** Called when a plugin command the runtime admitted did its work; returns the unsubscribe. */

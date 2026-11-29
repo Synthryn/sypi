@@ -48,7 +48,7 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
             {
               url: "https://example.org/a",
               title: "Found",
-              content: req.url.includes("q=large") ? "x".repeat(10000) : "An excerpt",
+              content: req.url.includes("q=large") ? "x".repeat(40000) : "An excerpt",
             },
           ],
         }),
@@ -58,7 +58,7 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
       res.end("not followed");
     } else if (req.url === "/large") {
       res.setHeader("content-type", "text/plain");
-      res.end("x".repeat(10000));
+      res.end("x".repeat(40000));
     } else if (req.url === "/disconnect") {
       req.socket.destroy();
     } else if (req.url === "/hostile") {
@@ -439,7 +439,7 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
     expect(await fetch.invoke({ url: `${url}redirect` })).toMatchObject({ status: "unknown" });
     expect(await fetch.invoke({ url: `${url}large` })).toMatchObject({
       status: "completed",
-      output: { text: "x".repeat(4096), truncated: true },
+      output: { text: "x".repeat(12000), truncated: true },
     });
     expect(await fetch.invoke({ url: "http://127.0.0.2/private" })).toMatchObject({
       status: "failed",

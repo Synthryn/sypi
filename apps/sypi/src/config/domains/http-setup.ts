@@ -18,6 +18,17 @@ const labels = labelSettings("httpSetup", "Destinations", "HTTP API setup", {
   namePlaceholder: ["Name hint", "Short name for this API (optional)", "Hint in the name field."],
   tokenLabel: ["Token label", "Token (optional)", "Caption above the token field."],
   tokenPlaceholder: ["Token hint", "Leave empty for an open API", "Hint in the token field."],
+  userLabel: [
+    "User label",
+    "Email or user name (scheme basic)",
+    "Caption above the user field, shown when the token is sent as basic.",
+  ],
+  userPlaceholder: ["User hint", "you@example.com", "Hint in the user field."],
+  needUser: [
+    "User error",
+    "Basic needs the email or user name (without a colon) and a token",
+    "Shown when the basic scheme lacks one of them.",
+  ],
   tokenRisk: [
     "Token notice",
     "The host adds the token to each request; the package never sees it. Responses from the address are handed to the package.",
@@ -73,7 +84,7 @@ export const httpSetupResponseBytes = intSetting({
 export const httpSetupScheme = choiceSetting({
   id: "httpSetup.defaultScheme",
   default: "Bearer",
-  options: ["token", "Bearer", "plain", "X-API-Key"] as const,
+  options: ["token", "Bearer", "plain", "X-API-Key", "basic"] as const,
   description: "How the token is sent until the person switches it in the form.",
   ui: { tab: "Destinations", group: "HTTP API setup", label: "Token scheme" },
 });
@@ -88,7 +99,7 @@ export const HTTP_SETUP_SETTINGS = [
 export type HttpSetupConfig = ReturnType<typeof labels.read> & {
   readonly destinationPrefix: string;
   readonly maxResponseBytes: number;
-  readonly defaultScheme: "token" | "Bearer" | "plain" | "X-API-Key";
+  readonly defaultScheme: "token" | "Bearer" | "plain" | "X-API-Key" | "basic";
 };
 
 export function httpSetupConfig(get: <T>(definition: SettingDefinition<T>) => T): HttpSetupConfig {

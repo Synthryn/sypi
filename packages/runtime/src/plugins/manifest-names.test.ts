@@ -129,3 +129,14 @@ it("carries secret settings to the disclosed manifest and refuses malformed or r
   ])
     expect((await disclose({ secretSettings: bad })).status).not.toBe("disclosed");
 });
+
+it("carries a declared response cap to the disclosed manifest and refuses one outside the host bounds", async () => {
+  for (const maxResponseBytes of [1024, 49152]) {
+    const result = await disclose({ maxResponseBytes });
+    expect(result.status).toBe("disclosed");
+    const manifest = result.status === "disclosed" ? result.manifests[0] : undefined;
+    expect(manifest?.maxResponseBytes).toBe(maxResponseBytes);
+  }
+  for (const bad of [0, 1023, 49153, 262144, 4096.5, "32768", null])
+    expect((await disclose({ maxResponseBytes: bad })).status).not.toBe("disclosed");
+});

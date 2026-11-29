@@ -59,8 +59,8 @@ export const MINE = "assignee = currentUser() AND statusCategory != Done ORDER B
 export const SETUP =
   "Jira is not connected. Run the palette action “Connect an HTTP API” with your site address " +
   "(https://your-site.atlassian.net, or your Data Center address) and the token: for Data Center a personal access token " +
-  "with the `Bearer` scheme; for Jira Cloud the `plain` scheme with `Basic ` followed by the base64 of `email:api-token` " +
-  "(printf 'you@example.org:TOKEN' | base64). Or list consented destinations under \"destinations\" in the package settings.";
+  "with the `Bearer` scheme; for Jira Cloud the `basic` scheme: type your email and the API token separately " +
+  '(the host sends them as Basic authentication). Or list consented destinations under "destinations" in the package settings.';
 
 const DEFAULTS: Omit<Configuration, "destinations" | "site" | "flavor"> = {
   project: "",

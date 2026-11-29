@@ -18,6 +18,7 @@ import {
   PLUGIN_ROLES,
   PLUGIN_MENU_TARGETS,
   PLUGIN_HOST_VALUES,
+  PLUGIN_RESPONSE_BYTES,
   type PluginGuidedSetup,
   type PluginHostValue,
   type PluginManifest,
@@ -477,6 +478,7 @@ function parseManifest(value: ControlValue): PluginManifest {
       "guidedSetup",
       "provides",
       "secretSettings",
+      "maxResponseBytes",
       "displayName",
       "toolTitles",
       "menus",
@@ -589,6 +591,16 @@ function parseManifest(value: ControlValue): PluginManifest {
 
   const guidedSetup = fields["guidedSetup"];
   if (guidedSetup !== undefined && !PLUGIN_GUIDED_SETUPS.some((known) => known === guidedSetup))
+    reject("invalid-metadata");
+
+  const maxResponseBytes = fields["maxResponseBytes"];
+  if (
+    maxResponseBytes !== undefined &&
+    (typeof maxResponseBytes !== "number" ||
+      !Number.isSafeInteger(maxResponseBytes) ||
+      maxResponseBytes < PLUGIN_RESPONSE_BYTES.min ||
+      maxResponseBytes > PLUGIN_RESPONSE_BYTES.max)
+  )
     reject("invalid-metadata");
 
   const permissionMode = fields["permissionMode"];
@@ -715,6 +727,7 @@ function parseManifest(value: ControlValue): PluginManifest {
     ...(Object.hasOwn(fields, "hostValues") ? { hostValues: hostValues.filter(isHostValue) } : {}),
     ...(guidedSetup === undefined ? {} : { guidedSetup: guidedSetup as PluginGuidedSetup }),
     ...(secretSettings === undefined ? {} : { secretSettings }),
+    ...(maxResponseBytes === undefined ? {} : { maxResponseBytes: maxResponseBytes as number }),
     ...(displayName === undefined ? {} : { displayName }),
     ...(Object.hasOwn(fields, "toolTitles") ? { toolTitles } : {}),
     ...(Object.hasOwn(fields, "menus") ? { menus } : {}),

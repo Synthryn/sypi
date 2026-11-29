@@ -39,7 +39,7 @@ import {
 import { promptControl } from "./prompts.ts";
 import { createResync } from "./resync.ts";
 import { createPluginConsent } from "./plugin-consent.ts";
-import { openFileFeed } from "./open-file.ts";
+import { pluginOpenFeed } from "./open-file.ts";
 import { wireExtensions } from "./extensions-wire.ts";
 import { createSubagentSource } from "./subagents.ts";
 import { peerQueue } from "./queue-peer.ts";
@@ -189,7 +189,7 @@ export async function connectRuntime(
     }
     session.setConnection("connected");
     const contextListeners = new Set<() => void>();
-    const openFiles = openFileFeed(() => session.snapshot?.projection.identity.sessionId);
+    const opens = pluginOpenFeed(() => session.snapshot?.projection.identity.sessionId);
     apply(opened, openCommand);
     void loadPauses(subscription, () => request("client.subscription.state", {}));
     void followQueue(request, session.snapshot?.queue, queue);
@@ -216,8 +216,8 @@ export async function connectRuntime(
         if (pauses !== undefined) subscription.pauses.set(pauses);
       } else if (envelope.method.startsWith("runtime.context.")) {
         for (const listener of contextListeners) listener();
-      } else if (envelope.method === "runtime.plugin.workspace.open") {
-        openFiles.receive(params);
+      } else if (envelope.method.startsWith("runtime.plugin.")) {
+        opens.receive(envelope.method, params);
       }
     });
     const stopOnDisconnect = connection.onDisconnect?.(() => session.setConnection("disconnected"));
@@ -293,7 +293,7 @@ export async function connectRuntime(
         contextListeners.add(listener);
         return () => void contextListeners.delete(listener);
       },
-      onPluginOpenFile: (listener) => openFiles.subscribe(listener),
+      ...opens.control,
       async compact(compaction): Promise<ControlResult> {
         const profileId = session.snapshot?.profile.id;
         if (profileId === undefined) return { ok: false, reason: "no profile is open" };

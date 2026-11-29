@@ -73,12 +73,23 @@ destination ID/revision and exact URL, or explicitly grant a same-origin directo
 `urlPrefix` (any method; the user creates it, and each write still needs consent). Plugins cannot create these entries. No redirect is
 followed, no transport retry is made, private addresses require explicit permission,
 and DNS is validated/pinned. GET results report `sourceUrl`, `contentType` and
-`truncated`; bodies are capped at 4096 UTF-8 bytes and the occurrence deadline
-bounds all work. Reaching the cap conservatively reports truncation. Credentialed
+`truncated`; bodies are capped at 16 KiB by default and the occurrence deadline
+bounds all work (see below for raising or lowering the cap). Reaching the cap conservatively reports truncation. Credentialed
 bodies remain withheld by default and credentialed content-type headers are hidden.
 A stored destination token is sent as `Authorization: token <value>` or `Bearer <value>`, as the bare
-`Authorization: <value>` (scheme `plain`, for services whose personal API keys take no prefix), or, for
-services that read an API-key header, as `X-API-Key: <value>` (scheme `X-API-Key`).
+`Authorization: <value>` (scheme `plain`, for services whose personal API keys take no prefix), as
+`Authorization: Basic base64(user:token)` (scheme `basic`: the guided HTTP API setup asks for the email or user
+name and the token separately, for example Jira Cloud; the pair is stored as one secret `user:token` and the user
+name may not contain a colon), or, for services that read an API-key header, as `X-API-Key: <value>` (scheme `X-API-Key`).
+
+**Response cap.** A GET body reaches the package inside one host frame (64 KiB), so the cap has a hard
+maximum of 48 KiB (49152 bytes) and defaults to 16 KiB. The first of these that is set applies:
+the destination's `maxResponseBytes` (1024 to 49152, set by the person), the manifest's `maxResponseBytes`
+(the package's own default, the same bounds; a manifest outside them is refused), else 16 KiB. The transfer
+stops at the cap, so memory is bounded by it; `truncated: true` tells the package the body was cut. A
+service whose answers are larger belongs behind its own paging parameters (streaming is not offered).
+Host strings are at most 16 KiB, except a network result's body, which may use the frame: a package built
+with an SDK older than this change refuses a longer body (the call fails), so rebuild it before raising its cap.
 See the [optional web package](../plugins/search-fetch/README.md) for installation
 and provider configuration. Alpha v1 includes search/HTTP retrieval, not a browser
 engine or custom browser-control adapter; browser MCPs remain independent third-party choices.
@@ -179,6 +190,7 @@ A manifest (`plugin-manifest.json`) is a closed object: an unknown key refuses i
 | `impact`                | yes      | Self-reported static prompt, conditional prompt, model calls, context bytes and tokens; review metadata only                                       |
 | `hostValues`            | no       | Values the host hands the process at start: `userThemesDirectory`, `sshAgentSocket`, `packageSettings`, `dataDirectory`                            |
 | `secretSettings`        | no       | Secrets the person enters in Settings: `{id, label, keyed}` (at most 16; [Host APIs](#host-apis-jobs-secrets-and-files))                           |
+| `maxResponseBytes`      | no       | The package's default cap on a network GET body, 1024 to 49152 (default 16384); a destination's own cap wins                                       |
 | `guidedSetup`           | no       | `"git-host"`, `"git-host-api"`, `"git-host-api-directory"` or `"work-tracker"`: the client's guided setup for that recipe writes into this package |
 | `displayName`           | no       | How people read the package (at most 64 characters)                                                                                                |
 | `toolTitles`            | no       | Tool contribution id to a human title (at most 64 characters)                                                                                      |
@@ -971,3 +983,15 @@ parent folders are created (each inside the workspace, never through a link out 
 and the approval lists them as `createsFolders` (for example `[".sypi/"]`; the dock says "Creates folder .sypi/", in the words of `approvals.createsFolder`); a denied write creates none.
 Failures are `outside-workspace`, `file-changed`, `patch-does-not-match-once`, `file-too-large`,
 `not-a-regular-file` and `folder-missing` (a parent that is not a directory), each with no effect.
+
+### Open an address (`url.open`)
+
+`{kind: "url.open", url}` opens an address in the person's browser (value `{status: "requested"}`, or
+`"unavailable"` when no client could). The address must be `https:` (`http:` only on `localhost`,
+`127.x.x.x` or `[::1]`), carry no user name or password and be at most 2048 characters; anything else is
+refused with `not-authorized` before the person is asked. Like a network effect it needs the person's
+consent, per destination **origin** (`https://vercel.com`): the approval dock names the address, and a saved
+or session grant covers that origin for the package, not other origins. A local client hands the address to
+`open` (macOS) or `xdg-open`; a client reached over SSH or mosh never starts a browser on the remote
+machine: it shows the address in a toast and copies it to the terminal's clipboard instead. See the
+[deploy package](../plugins/deploy/README.md) for an Open button.

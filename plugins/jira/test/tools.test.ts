@@ -221,7 +221,7 @@ describe("failure handling", () => {
       },
     ]);
     await expect(search(h)).rejects.toThrow(
-      /HTTP 401: Basic authentication.*plain.*Basic.*Bearer/su,
+      /HTTP 401: Basic authentication.*basic.*email.*Bearer/su,
     );
   });
 

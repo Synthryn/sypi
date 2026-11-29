@@ -662,6 +662,26 @@ it("effect replies correlate direction instance and action within complete frame
   ).toThrow("invalid plugin host frame");
 });
 
+it("an effect result carries a response body past the 16 KiB every other host string keeps, up to the frame", () => {
+  const context: PluginHostDecodeContext = {
+    ...routeContext,
+    direction: "host-to-plugin",
+    responseMethod: "host.effect.execute",
+    responseId: "p:effect",
+    responseParams: { ...action, actionRevision: "revision", remainingMs: 10 },
+  };
+  const reply = (value: unknown) => ({
+    jsonrpc: "2.0",
+    id: "p:effect",
+    result: { ...action, status: "completed", effects: "known", value, reason: null },
+  });
+  const body = reply({ statusCode: 200, body: "x".repeat(48 * 1024) });
+  expect(decodePluginHostFrame(frame(body), context)).toEqual(body);
+  expect(() => decodePluginHostFrame(frame(reply("x".repeat(65536))), context)).toThrow(
+    "invalid plugin host frame",
+  );
+});
+
 it("generic effects and event closure reject nested shape and identity substitutions", () => {
   const context = routeContext;
   for (const effect of [
@@ -670,6 +690,7 @@ it("generic effects and event closure reject nested shape and identity substitut
     { kind: "desktop.submit", title: "Title", body: "Body" },
     { kind: "job.register", jobId: "t1", title: "npm test", stoppable: true },
     { kind: "workspace.open", path: "src/a.ts", line: 12 },
+    { kind: "url.open", url: "https://vercel.com/team/app" },
     {
       kind: "workspace.write",
       path: "AGENTS.md",
@@ -967,6 +988,10 @@ it("workspace.write refuses a malformed digest and an empty oldText", () => {
     { kind: "workspace.write", path: "a", expectedDigest: "ABC", newText: "" },
     { kind: "workspace.write", path: "a", expectedDigest: null, oldText: "", newText: "" },
     { kind: "workspace.write", path: "a", newText: "" },
+    { kind: "url.open", url: "" },
+    { kind: "url.open", url: "https://example.com/", extra: true },
+    { kind: "url.open" },
+    { kind: "url.open", url: `https://example.com/${"a".repeat(2048)}` },
     { kind: "job.register", jobId: "t1", title: "", stoppable: false },
   ])
     expect(() => decodePluginHostFrame(frame(request(effect)), routeContext)).toThrow(

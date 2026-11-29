@@ -62,6 +62,10 @@ export function withWorkspaceSwitch(options: {
   const fire = (): void => {
     for (const listener of listeners) listener();
   };
+  const openUrlListeners = new Set<(url: string) => void>();
+  const fireOpenUrl = (url: string): void => {
+    for (const listener of openUrlListeners) listener(url);
+  };
   const openFileListeners = new Set<(request: PluginOpenFile) => void>();
   const fireOpenFile = (request: PluginOpenFile): void => {
     for (const listener of openFileListeners) listener(request);
@@ -78,6 +82,7 @@ export function withWorkspaceSwitch(options: {
   let unsubscribeFailures = current.control.onPluginFailure?.(fireFailure);
   let unsubscribeDone = current.control.onPluginDone?.(fireDone);
   let unsubscribeOpenFile = current.control.onPluginOpenFile?.(fireOpenFile);
+  let unsubscribeOpenUrl = current.control.onPluginOpenUrl?.(fireOpenUrl);
   // The pauses and agents shown always mirror the runtime currently attached.
   const pauses = createStore(current.subscription.pauses.get());
   const agents = createStore(current.subagents.agents.get());
@@ -136,6 +141,7 @@ export function withWorkspaceSwitch(options: {
     unsubscribeFailures?.();
     unsubscribeDone?.();
     unsubscribeOpenFile?.();
+    unsubscribeOpenUrl?.();
     unsubscribeExtensions?.();
     current = next;
     runtimes++;
@@ -144,6 +150,7 @@ export function withWorkspaceSwitch(options: {
     unsubscribeFailures = next.control.onPluginFailure?.(fireFailure);
     unsubscribeDone = next.control.onPluginDone?.(fireDone);
     unsubscribeOpenFile = next.control.onPluginOpenFile?.(fireOpenFile);
+    unsubscribeOpenUrl = next.control.onPluginOpenUrl?.(fireOpenUrl);
     unsubscribeExtensions = next.extensions.onChanged?.(() => fireAll(extensionListeners));
     unsubscribeViews = next.pluginViews?.subscribe(() => fireAll(viewListeners));
     // What the sources list belongs to the new runtime: whoever shows it reads again.
@@ -198,6 +205,12 @@ export function withWorkspaceSwitch(options: {
         return (listener: () => void) => {
           listeners.add(listener);
           return () => void listeners.delete(listener);
+        };
+      }
+      if (key === "onPluginOpenUrl") {
+        return (listener: (url: string) => void) => {
+          openUrlListeners.add(listener);
+          return () => void openUrlListeners.delete(listener);
         };
       }
       if (key === "onPluginOpenFile") {
@@ -270,6 +283,7 @@ export function withWorkspaceSwitch(options: {
       unsubscribeFailures?.();
       unsubscribeDone?.();
       unsubscribeOpenFile?.();
+      unsubscribeOpenUrl?.();
       unsubscribeExtensions?.();
       unsubscribeViews?.();
       return current.close();

@@ -46,6 +46,8 @@ import { createOpenBackend, createWriteBackend } from "./backends/workspace-file
 import {
   createJobBackend,
   createSecretBackend,
+  createUrlOpenBackend,
+  openableUrl,
   type PluginHostServices,
   type PluginJobRegistry,
   type SecretLookup,
@@ -121,7 +123,9 @@ export function pluginConsentPreparation(
               ? effect.registrationId
               : effect.kind === "workspace.write"
                 ? effect.path
-                : effect.kind,
+                : effect.kind === "url.open"
+                  ? openableUrl(effect.url).origin
+                  : effect.kind,
       destinationId: effect.kind === "network.request" ? effect.destinationId : "none",
       revision:
         effect.kind === "tool.invoke"
@@ -1352,6 +1356,8 @@ export async function createPluginEffectLedger(input: {
     readonly services: PluginHostServices;
     readonly jobs: PluginJobRegistry | undefined;
     readonly secrets: SecretLookup;
+    /** A package's manifest `maxResponseBytes`, when it declares one. */
+    readonly responseBytes?: (origin: string, packageId: string) => number | undefined;
   };
 }): Promise<PluginEffectLedger> {
   const scrubbed = (backend: EffectBackend): EffectBackend => {
@@ -1381,6 +1387,7 @@ export async function createPluginEffectLedger(input: {
       "state.compare-exchange": state,
       "desktop.submit": scrubbed(createDesktopBackend()),
       "workspace.open": createOpenBackend(input.workspaceDirectory, input.host?.services ?? {}),
+      "url.open": createUrlOpenBackend(input.host?.services ?? {}),
       "workspace.write": createWriteBackend(input.workspaceDirectory),
       ...(input.host?.jobs ? { "job.register": createJobBackend(input.host.jobs) } : {}),
       ...(input.host?.services.secrets
@@ -1391,6 +1398,7 @@ export async function createPluginEffectLedger(input: {
         input.credentials,
         undefined,
         input.workspaceDirectory,
+        input.host?.responseBytes,
       ),
       "presentation.publish": scrubbed(input.presentation),
       ...(input.turns

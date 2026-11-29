@@ -18,6 +18,10 @@ it("each scheme becomes the header its service reads", () => {
     expect(secrets.header("api")).toEqual({ Authorization: "Bearer abc" });
     expect(secrets.header("tracker")).toEqual({ "X-API-Key": "plane_api_1" });
     expect(secrets.header("linear")).toEqual({ Authorization: "lin_api_1" });
+    secrets.set("jira", "me@example.com:api-token", "basic");
+    expect(secrets.header("jira")).toEqual({
+      Authorization: `Basic ${Buffer.from("me@example.com:api-token").toString("base64")}`,
+    });
     secrets.set("tracker", "plane_api_2", "token");
     expect(secrets.header("tracker")).toEqual({ Authorization: "token plane_api_2" });
   } finally {

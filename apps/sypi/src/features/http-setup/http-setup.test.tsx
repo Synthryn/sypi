@@ -57,7 +57,7 @@ async function mount(
   const m = await mountFeature(
     httpSetupFeature({ destinations, editor, extensions: extensions ?? (await installed()) }),
     ["palette"],
-    { settings, columns: 110 },
+    { settings, columns: 110, rows: 34 },
   );
   unmount = () => m.view.unmount();
   await m.actions.run(HTTP_SETUP_OPEN);
@@ -207,6 +207,7 @@ describe("guided HTTP API setup", () => {
     await press(m, /Token sent as/u);
     await press(m, /Token sent as/u);
     await press(m, /Token sent as/u);
+    await press(m, /Token sent as/u);
     await press(m, /Connect$/u);
     expect(m.sent).toEqual([["http-x", "key", "plain"]]);
   });
@@ -218,9 +219,28 @@ describe("guided HTTP API setup", () => {
     expect(m.view.frame()).toContain("Token sent as: X-API-Key");
     await fill(m, ["https://api.example.invalid/", "x", "key"]);
     await press(m, /Token sent as/u);
+    await press(m, /Token sent as/u);
     expect(m.view.frame()).toContain("Token sent as: token");
     await press(m, /Link it/u);
     expect((await listed(m)).map((row) => row.id).toSorted()[0]).toBe("api-x-delete");
     expect(m.sent).toEqual([["api-x", "key", "token"]]);
+  });
+
+  it("basic asks for the email or user name beside the token and stores them as one secret", async () => {
+    const m = await mount({ httpSetup: { defaultScheme: "basic" } });
+    expect(m.view.frame()).toContain("Email or user name");
+    await fill(m, ["https://jira.example.invalid/rest/api/3", "jira", "me@example.com", "api-tok"]);
+    await press(m, /Connect$/u);
+    expect(m.sent).toEqual([["http-jira", "me@example.com:api-tok", "basic"]]);
+    expect(m.view.frame()).not.toContain("api-tok");
+  });
+
+  it("basic without a user name refuses, writing nothing", async () => {
+    const m = await mount({ httpSetup: { defaultScheme: "basic" } });
+    await fill(m, ["https://jira.example.invalid/", "jira", "", "api-tok"]);
+    await press(m, /Connect$/u);
+    expect(m.view.frame()).toContain("Basic needs the email or user name");
+    expect(await listed(m)).toEqual([]);
+    expect(m.sent).toEqual([]);
   });
 });

@@ -4,9 +4,10 @@ import { CredentialStore, type CredentialBinding } from "../../providers/_shared
 
 /**
  * `token` and `Bearer` make an Authorization header with that prefix; `plain` sends the bare secret as
- * the Authorization value; `X-API-Key` sends the bare secret in that header.
+ * the Authorization value; `X-API-Key` sends the bare secret in that header; `basic` takes the secret
+ * `user:token` and sends `Authorization: Basic base64(user:token)` (Jira Cloud: email and API token).
  */
-export const NETWORK_SECRET_SCHEMES = ["token", "Bearer", "plain", "X-API-Key"] as const;
+export const NETWORK_SECRET_SCHEMES = ["token", "Bearer", "plain", "X-API-Key", "basic"] as const;
 export type NetworkSecretScheme = (typeof NETWORK_SECRET_SCHEMES)[number];
 
 /**
@@ -44,12 +45,12 @@ export class NetworkSecrets {
     if (!record) return undefined;
     if (record.secret.type !== "api-key") throw new Error("Invalid network credential type");
     const { model } = record.binding;
-    return model === "X-API-Key"
-      ? { "X-API-Key": record.secret.apiKey }
-      : {
-          Authorization:
-            model === "plain" ? record.secret.apiKey : `${model} ${record.secret.apiKey}`,
-        };
+    if (model === "X-API-Key") return { "X-API-Key": record.secret.apiKey };
+    if (model === "basic")
+      return { Authorization: `Basic ${Buffer.from(record.secret.apiKey).toString("base64")}` };
+    return {
+      Authorization: model === "plain" ? record.secret.apiKey : `${model} ${record.secret.apiKey}`,
+    };
   }
   has(reference: string): boolean {
     return this.#record(reference) !== undefined;

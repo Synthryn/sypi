@@ -39,7 +39,7 @@ export class JiraError extends Error {
 }
 
 const STATUS_HINT: Readonly<Record<number, string>> = {
-  401: "Jira refused the request as unauthenticated; the token is missing, wrong or revoked (Cloud: scheme plain with `Basic ` + base64 of email:api-token; Data Center: scheme Bearer with a personal access token).",
+  401: "Jira refused the request as unauthenticated; the token is missing, wrong or revoked (Cloud: scheme `basic` with your email and an API token; Data Center: scheme Bearer with a personal access token).",
   403: "Jira denied access; the account lacks permission for this (or a CAPTCHA lock needs a browser login).",
   404: "Not found: the issue or project does not exist or is not visible to this account.",
   429: "Jira's rate limit was reached; wait a minute.",

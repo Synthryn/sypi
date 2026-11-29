@@ -54,7 +54,13 @@ function card(state: PanelState, server: Server, at: number): Node {
   ];
   if (server.launch) children.push(text(`${id}:runs`, `Adds: ${launchText(server.launch)}`));
   if (server.needs.length > 0) children.push(text(`${id}:needs`, `Needs: ${needText(server)}`));
-  if (server.repository !== "") children.push(text(`${id}:repo`, server.repository));
+  if (server.repository !== "") {
+    children.push(text(`${id}:repo`, server.repository));
+    const open = `client:open:${server.repository}`;
+    // A node id is at most 256 bytes; a longer address simply has no button.
+    if (server.repository.startsWith("https://") && Buffer.byteLength(open) <= 256)
+      children.push(button(open, "Open"));
+  }
   if (server.launch) children.push(button(`install:${at}`, "Install"));
   else children.push(text(`${id}:blocked`, server.blocked));
   return { kind: "group", nodeId: id, label: server.title, children };

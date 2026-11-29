@@ -16,6 +16,8 @@ export interface HttpForm {
   readonly name: string;
   /** The token as typed (the view draws a mask). */
   readonly token: string;
+  /** The email or user name sent with the token when the scheme is basic. */
+  readonly username: string;
   readonly scheme: CredentialScheme;
 }
 
@@ -65,7 +67,7 @@ export function createHttpSetup(
   const start = (): HttpSetupState => ({
     open: false,
     busy: false,
-    form: { url: "", name: "", token: "", scheme: config().defaultScheme },
+    form: { url: "", name: "", token: "", username: "", scheme: config().defaultScheme },
     notice: undefined,
     error: undefined,
   });
@@ -95,6 +97,9 @@ export function createHttpSetup(
     const name = form.name.trim() || url.hostname.replace(/[^A-Za-z0-9]+/gu, "-").slice(0, 40);
     if (!NAME.test(name)) throw new Refused(c.badName);
     const token = form.token.trim();
+    const username = form.username.trim();
+    if (token !== "" && form.scheme === "basic" && (username === "" || username.includes(":")))
+      throw new Refused(c.needUser);
     const prefix = `${c.destinationPrefix}-${name}`;
     const reference = token === "" ? null : prefix;
     const drafts: DestinationDraft[] = METHODS.map((method) => ({
@@ -143,7 +148,8 @@ export function createHttpSetup(
     const saved = await deps.editor.save(profile);
     if (!saved.ok) throw new Refused(saved.reason);
     if (reference !== null) {
-      const stored = await deps.destinations.setCredential?.(reference, token, form.scheme);
+      const secret = form.scheme === "basic" ? `${username}:${token}` : token;
+      const stored = await deps.destinations.setCredential?.(reference, secret, form.scheme);
       if (stored === undefined || !stored.ok)
         throw new Refused(stored?.reason ?? "this runtime does not keep plugin tokens");
     }
@@ -170,7 +176,7 @@ export function createHttpSetup(
       patch({ busy: true, error: undefined, notice: undefined });
       try {
         const notice = await run();
-        patch({ busy: false, notice, form: { ...state.get().form, token: "" } });
+        patch({ busy: false, notice, form: { ...state.get().form, token: "", username: "" } });
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         patch({ busy: false, error: fill(config().failed, { reason }) });

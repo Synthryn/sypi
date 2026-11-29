@@ -92,6 +92,7 @@ const effectCapabilities: readonly EffectCapability[] = [
   "network.request",
   "job.register",
   "workspace.open",
+  "url.open",
   "workspace.write",
   "secret.read",
   "model.submit",
@@ -279,6 +280,14 @@ export function createPluginRuntime(input: {
         services: input.services ?? {},
         jobs,
         secrets: { scrubber, declared: declaredSecret },
+        responseBytes: (origin, packageId) =>
+          generations
+            .current()
+            .graph.packages.find(
+              ({ review }) =>
+                review.manifest.identity.origin === origin &&
+                review.manifest.identity.id === packageId,
+            )?.review.manifest.maxResponseBytes,
       },
       mode: portableContributionMode,
       generations,
@@ -325,7 +334,9 @@ export function createPluginRuntime(input: {
                   (shown) =>
                     shown.kind === "workspace.write"
                       ? describeWrite(input.workspaceDirectory, shown)
-                      : undefined,
+                      : shown.kind === "url.open"
+                        ? `Open ${shown.url} in your browser`
+                        : undefined,
                 )(...args);
               },
             }

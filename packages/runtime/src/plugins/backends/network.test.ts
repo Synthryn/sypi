@@ -560,7 +560,7 @@ it("GET requires exact destination authority, pins private consent, refuses redi
     if (req.url === "/redirect") {
       res.writeHead(302, { location: "http://127.0.0.2/secret" });
       res.end("not followed");
-    } else if (req.url === "/large") res.end("x".repeat(10000));
+    } else if (req.url === "/large") res.end("x".repeat(40000));
     else res.end("permitted");
   });
   const backend = new NetworkRequestBackend(s.store, s.credential, s.resolver);
@@ -598,7 +598,7 @@ it("GET requires exact destination authority, pins private consent, refuses redi
       bodyWithheld: expect.stringContaining("redirect refused"),
     });
     const large = await dispatch(`${s.input.url}large`, prefix.revision);
-    expect(large).toMatchObject({ body: "x".repeat(4096), truncated: true });
+    expect(large).toMatchObject({ body: "x".repeat(16384), truncated: true });
     await expect(dispatch("http://other.test/", prefix.revision)).rejects.toBeInstanceOf(
       EffectRefusal,
     );
@@ -670,10 +670,25 @@ it("a destination raises its own GET body cap, bounded by a hard maximum and by 
   const s = await setup((req, res) => {
     res.setHeader("content-type", "text/plain");
     // Control characters are the worst case for JSON escaping (six bytes each).
-    res.end(req.url === "/controls" ? "\u0001".repeat(40000) : "x".repeat(20000));
+    res.end(
+      req.url === "/controls"
+        ? "\u0001".repeat(40000)
+        : "x".repeat(req.url === "/huge" ? 60000 : 20000),
+    );
   });
-  const backend = new NetworkRequestBackend(s.store, s.credential, s.resolver);
-  const get = async (maxResponseBytes: number | undefined, path: string) => {
+  const backend = new NetworkRequestBackend(
+    s.store,
+    s.credential,
+    s.resolver,
+    undefined,
+    (origin, id) => (origin === "local" && id === "capped" ? 8192 : undefined),
+  );
+  const asPackage = (id: string) =>
+    ({
+      ...s.context,
+      occurrence: { instance: { package: { origin: "local", id } } },
+    }) as unknown as EffectBackendContext;
+  const get = async (maxResponseBytes: number | undefined, path: string, id = "other") => {
     const destination = s.store.setFromUser({
       ...s.input,
       method: "GET",
@@ -688,7 +703,7 @@ it("a destination raises its own GET body cap, bounded by a hard maximum and by 
         url: `${s.input.url}${path}`,
         destinationRevision: destination.revision,
       },
-      s.context,
+      asPackage(id),
     );
     try {
       return (await slot.dispatch()) as { body: string; truncated: boolean };
@@ -697,8 +712,21 @@ it("a destination raises its own GET body cap, bounded by a hard maximum and by 
     }
   };
   try {
-    expect(await get(undefined, "x")).toMatchObject({ body: "x".repeat(4096), truncated: true });
-    expect(await get(8192, "x")).toMatchObject({ body: "x".repeat(8192), truncated: true });
+    expect(await get(undefined, "x")).toMatchObject({ body: "x".repeat(16384), truncated: true });
+    expect(await get(undefined, "huge")).toMatchObject({
+      body: "x".repeat(16384),
+      truncated: true,
+    });
+    expect(await get(4096, "x")).toMatchObject({ body: "x".repeat(4096), truncated: true });
+    // A manifest-declared cap replaces the default; the destination's own cap still wins.
+    expect(await get(undefined, "x", "capped")).toMatchObject({
+      body: "x".repeat(8192),
+      truncated: true,
+    });
+    expect(await get(16384, "x", "capped")).toMatchObject({
+      body: "x".repeat(16384),
+      truncated: true,
+    });
     expect(await get(32768, "x")).toMatchObject({ body: "x".repeat(20000), truncated: false });
     const escaped = await get(MAX_RESPONSE_BYTES, "controls");
     expect(escaped.truncated).toBe(true);

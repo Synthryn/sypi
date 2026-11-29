@@ -27,6 +27,21 @@ const labels = labelSettings("pluginViews", "Plugins", "Package buttons", {
     "Sent to {package}",
     "Shown after your clipboard or selected text went to the package's command.",
   ],
+  openAskText: [
+    "Open address consent text",
+    "{package} asks to open {origin} in your browser. Press the button again to allow it; this site stays allowed for the package until you close SyPi.",
+    "Shown when a package button opens an address of a site you have not allowed it yet; {package} is the package's name, {origin} the site.",
+  ],
+  openStartedText: [
+    "Address opened text",
+    "Opening {origin} in your browser",
+    "Shown after a package button handed an address to your browser; {origin} is the site.",
+  ],
+  openCopiedText: [
+    "Address copied text",
+    "No browser to open here. Copied the address: {url}",
+    "Shown instead when the client runs over SSH or the system browser could not start; {url} is the address.",
+  ],
 });
 
 const read = (id: string, label: string, description: string) =>

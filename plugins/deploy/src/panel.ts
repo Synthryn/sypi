@@ -117,6 +117,9 @@ function detail(view: View, d: Deployment): Node {
     nodes.push(text("detail-url", d.url));
     const copy = `client:copy:${d.url}`;
     if (Buffer.byteLength(copy) <= ID_BYTES) nodes.push(button(copy, "Copy URL"));
+    const open = `client:open:${d.url}`;
+    if (d.url.startsWith("https://") && Buffer.byteLength(open) <= ID_BYTES)
+      nodes.push(button(open, "Open"));
   }
   if (view.staged) {
     nodes.push(

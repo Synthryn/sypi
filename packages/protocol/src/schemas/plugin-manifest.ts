@@ -151,6 +151,9 @@ export interface PluginSecretSetting {
   readonly keyed: boolean;
 }
 
+/** Bounds of a package's declared default network response cap, in bytes: one host frame carries at most the maximum. */
+export const PLUGIN_RESPONSE_BYTES = { min: 1024, max: 48 * 1024 } as const;
+
 /** What a context menu item of a package can be offered on; the target's text is the command's argument. */
 export const PLUGIN_MENU_TARGETS = ["message", "code", "path", "link"] as const;
 export type PluginMenuTarget = (typeof PLUGIN_MENU_TARGETS)[number];
@@ -205,6 +208,8 @@ export interface PluginManifest {
   readonly provides?: readonly PluginManifestProvision[];
   /** Secrets the package asks the person to enter in Settings; absent means none. */
   readonly secretSettings?: readonly PluginSecretSetting[];
+  /** The package's default cap on a GET response body, within `PLUGIN_RESPONSE_BYTES`; a destination's own cap wins. */
+  readonly maxResponseBytes?: number;
   /** How the package is named where people read it (a panel header, a tool card); absent means its id. */
   readonly displayName?: string;
   /** Human titles for tools by contribution id, e.g. `ssh.exec` -> "Run on host". */

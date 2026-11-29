@@ -68,18 +68,21 @@ Fly has no API to move a release, so its actions run the Fly CLI (no shell; the 
 token. Fly deployments have no branch or commit; the panel shows the release description, and the log is the
 app's newest lines rather than a release's.
 
-## The host caps a response at 4 KiB
+## The host caps a response
 
-A network response reaches a package cut at 4096 bytes. The package keeps every row that arrived whole and
+A GET response reaches a package cut at the host's cap (16 KiB by default; a destination's `maxResponseBytes`
+or a manifest `maxResponseBytes` change it, at most 48 KiB). The package keeps every row that arrived whole and
 drops the half-read last one; the panel then says that some deployments or older log lines are missing (the
-tools set `truncated`). That is why `limit` defaults to 5 (at most 10) and logs ask the provider for a small
-page (Vercel 50 events, Cloudflare 60 lines). A destination that withholds credentialed response bodies is
-reported in words; allow credentialed bodies for these destinations.
+tools set `truncated`). `limit` still defaults to 5 (at most 10) and logs still ask the provider for a small
+page (Vercel 50 events, Cloudflare 60 lines), which keeps a result well inside the cap. A destination that
+withholds credentialed response bodies is reported in words; allow credentialed bodies for these destinations.
 
 ## Open URL
 
-The detail shows the deployment's URL and a **Copy URL** button (a client-run button). SyPi has no host effect
-that opens a browser, so there is no Open button.
+The detail shows the deployment's URL with a **Copy URL** and an **Open** button (client-run buttons, no host
+effect: `client:open:<url>`). The first press asks you to allow the site (for example `https://vercel.com`) for
+this package; after that Open hands the address to your browser. Over SSH there is no browser to start on your
+side, so the address is copied instead. Only `https` addresses (and `http` on `localhost`) are opened.
 
 ## Settings
 

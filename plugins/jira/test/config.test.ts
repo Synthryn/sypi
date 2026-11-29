@@ -12,7 +12,8 @@ describe("package settings", () => {
     expect(configuration({ destinations: [] })).toBeNull();
     expect(SETUP).toContain("Connect an HTTP API");
     expect(SETUP).toContain("Bearer");
-    expect(SETUP).toContain("Basic");
+    expect(SETUP).toContain("`basic`");
+    expect(SETUP).not.toContain("base64");
   });
 
   it("starts from defaults for every choice", () => {

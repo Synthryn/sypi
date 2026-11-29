@@ -25,10 +25,10 @@ Palette action **Connect an HTTP API** with your site address (`https://your-sit
 address including its context path, such as `https://jira.example.org/jira`) and the token. SyPi keeps the token and
 sends it only in the `Authorization` header of requests to the destinations the setup creates; the package never sees it.
 
-| Jira                 | Scheme   | Token to enter                                                                                                                                                                 |
-| -------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Data Center / Server | `Bearer` | a **personal access token** (profile → Personal Access Tokens)                                                                                                                 |
-| Cloud                | `plain`  | `Basic ` followed by the base64 of `your-email:api-token` (create the token at id.atlassian.com → Security → API tokens), made with `printf 'you@example.org:TOKEN' \| base64` |
+| Jira                 | Scheme   | What to enter                                                                                                                                               |
+| -------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Data Center / Server | `Bearer` | a **personal access token** (profile → Personal Access Tokens)                                                                                              |
+| Cloud                | `basic`  | your **email** and an **API token** (id.atlassian.com → Security → API tokens), typed in the setup's two fields; the host sends `Basic base64(email:token)` |
 
 The setup writes one destination per method at the address; the package uses GET (reads) and POST (comment,
 transition, create). Every request is also put to you by the host (destination, revision and method), as for any
