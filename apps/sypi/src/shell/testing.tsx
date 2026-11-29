@@ -60,6 +60,7 @@ export async function mountShell(
     client,
     actions,
     slots,
+    config: configStore,
     settle,
     change,
     stop: async () => {

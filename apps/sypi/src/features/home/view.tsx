@@ -15,13 +15,13 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { KeyHints } from "../key-hints.tsx";
-import { ModelButton, Suggestions } from "../transcript/empty.tsx";
+import { ModelButton, Suggestions, type HomeProps } from "../transcript/empty.tsx";
 import { actionLabel, fillActions } from "../tour/model.ts";
 import { Button, Card } from "../ui.tsx";
 import { ActionsCard, SessionsCard, Sub, UsageCard, WorkspaceCard } from "./cards.tsx";
 import type { HomeData } from "./data.ts";
 
-export interface HomeViewProps {
+export interface HomeViewProps extends Pick<HomeProps, "landing"> {
   readonly data: HomeData;
   readonly client: ClientStore;
   readonly app: AppStore;
@@ -79,7 +79,7 @@ const side = <T extends { readonly at: number }>(list: readonly T[], left: boole
  * first paint and fills in as it arrives.
  */
 export function HomeView(props: HomeViewProps): ReactElement {
-  const { data, client, app, actions, now, focus } = props;
+  const { data, client, app, actions, now, focus, landing = false } = props;
   const { config, theme } = useEnvironment();
   const text = config.emptyState;
   const ui = text.home;
@@ -87,6 +87,7 @@ export function HomeView(props: HomeViewProps): ReactElement {
   const { columns } = useRenderContext().viewport;
   const state = useStore(data.state, (s) => s);
   const directory = useStore(app, (s) => s.runtime?.workspace);
+  const model = useStore(app, (s) => s.runtime?.model);
   const root = useRef<DirectHandle>(null);
   const everything = useFocusManagerRef(root);
   const left = useRef<DirectHandle>(null);
@@ -141,7 +142,11 @@ export function HomeView(props: HomeViewProps): ReactElement {
     ui.show.usage && <UsageCard heading={ui.text.usageTitle} usage={state.usage} words={ui.text} />,
     ui.show.tips && <TipCard data={data} actions={actions} />,
   ].flatMap((card, at) => (card === false ? [] : [{ at, card }]));
-  const stacked = columns < ui.stackBelow;
+  // Under the centred composer the dashboard is as wide as the composer and sits in a window of
+  // its own: it needs no heading, and it stacks by the width it has.
+  const width = landing ? Math.min(ui.width, config.hero.composerWidth) : ui.width;
+  const stacked = Math.min(columns, width) < ui.stackBelow;
+
   const column = (list: typeof shown, ref: typeof left) => (
     <div ref={ref} className={`flex flex-col flex-1 min-w-0 ${gap}`}>
       {list.map(({ at, card }) => (
@@ -152,19 +157,27 @@ export function HomeView(props: HomeViewProps): ReactElement {
     </div>
   );
   return (
-    <div ref={root} className={`flex flex-1 flex-col items-center overflow-y-auto ${pad}`}>
-      <div className={`flex flex-col w-[${ui.width}ch] max-w-full ${padCard} ${gap}`}>
-        <div className={`flex flex-row flex-wrap items-center ${gap}`}>
-          <GemMark />
-          <div className="flex flex-col flex-1 min-w-0">
-            <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-              {text.title}
-            </span>
-            <Sub>{ui.text.subtitle}</Sub>
+    <div ref={root} className={`flex flex-1 min-h-0 flex-col items-center overflow-y-auto ${pad}`}>
+      <div className={`flex flex-col max-w-full ${padCard} ${gap}`} style={{ width: `${width}ch` }}>
+        {landing ? (
+          model === undefined && <ModelButton app={app} actions={actions} />
+        ) : (
+          <div className={`flex flex-row flex-wrap items-center ${gap}`}>
+            <GemMark />
+            <div className="flex flex-col flex-1 min-w-0">
+              <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+                {text.title}
+              </span>
+              <Sub>{ui.text.subtitle}</Sub>
+            </div>
+            <ModelButton app={app} actions={actions} />
           </div>
-          <ModelButton app={app} actions={actions} />
-        </div>
-        <Suggestions client={client} actions={actions} align="justify-start" />
+        )}
+        <Suggestions
+          client={client}
+          actions={actions}
+          align={landing ? "justify-center" : "justify-start"}
+        />
         {stacked ? (
           column(shown, left)
         ) : (

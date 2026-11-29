@@ -9,6 +9,17 @@
   name back on exit; notices can use tmux, herdr and cmux's own message. `/workspace-layout` opens editor and git
   beside the agent. Every part is `multiplexers.*` (auto, on, off), falling back to the embedded pane.
 
+### An empty session opens on a landing
+
+- The mountain artwork sits above a centred composer, with the home dashboard under it. On a graphics terminal the
+  artwork is a picture recoloured from the theme (sun in the accent, lines in the text colours); on other terminals it
+  is braille cells scaled to the room, and it is left out where there is too little (`hero.*`: `enabled`, `art`, `file`
+  for your own picture or text art, `render`, `tint`, `fill`, `maxColumns`, `maxRows`, `minRows`, `detail`, `composerWidth`,
+  `below`, `belowShare`).
+- Sending the first message is one motion: the artwork fades out, the composer glides to its place at the bottom and
+  widens, and the conversation comes in above it (`hero.transition`, `hero.durationMs`, `hero.easing`, `hero.reverse`
+  for the way back to a new session). Reduced motion and `hero.transition = false` switch at once.
+
 ### Original outputs page reads like a page
 
 - "Show original" opens a header (tool, file, status, partial/pinned/retention chips, Pin, Raw), the request as

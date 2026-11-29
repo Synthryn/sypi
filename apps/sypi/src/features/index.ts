@@ -1,5 +1,6 @@
 import { composerFeature } from "./composer/index.ts";
 import type { Feature, FeatureContext } from "./feature.ts";
+import { hero } from "./hero/index.ts";
 import { intent } from "./intent/index.tsx";
 import { statusline } from "./statusline/index.tsx";
 import { todos } from "./todos/index.tsx";
@@ -16,6 +17,7 @@ export const FIRST_SCREEN: readonly Feature[] = [
   intent,
   todos,
   composerFeature,
+  hero,
   toolCards,
 ];
 

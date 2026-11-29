@@ -11,6 +11,7 @@ import { GemMark } from "./gem-mark.tsx";
 import { panesBeside } from "./responsive.ts";
 import { Drawer, PanelsButton, useDrawn, useWindowWidth } from "./sidebars.tsx";
 import { regionRef, type TourRegion } from "../features/tour/regions.ts";
+import { conversationOpacity, stageLayout, useStaged } from "./stage.ts";
 
 function Header({ app }: { readonly app: AppStore }): ReactElement {
   const { theme, config, actions } = useEnvironment();
@@ -113,7 +114,7 @@ function Capped({
  * mode takes the chrome away and holds the conversation and composer to a readable width.
  */
 export function Shell({ app }: { readonly app: AppStore }): ReactElement {
-  const { theme, config } = useEnvironment();
+  const { theme, config, graphics } = useEnvironment();
   const { columns, rows } = useRenderContext().viewport;
   const { layout } = config;
   const zen = useStore(app, (state) => state.zen === true);
@@ -138,6 +139,9 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
       (show.right && rightDrawn ? layout.rightSidebarWidth : 0),
   };
   const split = { ...panes, visible: !zen && !covered };
+  // The landing of an empty conversation: the composer sits above `below` rows instead of at the bottom.
+  const stage = useStaged(app);
+  const staged = stage === undefined ? undefined : stageLayout(stage, columns, rows);
   return (
     <div className={`flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}>
       {!zen && <Slot id="tabs" />}
@@ -154,9 +158,30 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
             {show.drawer !== undefined && <Drawer side={show.drawer} />}
             <div
               ref={regionRef("transcript")}
-              className={`${transcriptClass(layout.minTranscriptRows)} ${show.drawer === undefined ? "" : "hidden"}`}
+              className={`${transcriptClass(layout.minTranscriptRows)} relative ${show.drawer === undefined ? "" : "hidden"}`}
+              {...(staged === undefined
+                ? {}
+                : {
+                    style: {
+                      minHeight: `${Math.max(layout.minTranscriptRows, rows >= layout.condenseRows ? (stage?.artRows ?? 0) : 0)}rem`,
+                    },
+                  })}
             >
-              <Slot id="transcript" />
+              <div
+                className="flex flex-col flex-1 min-h-0"
+                {...(staged === undefined
+                  ? {}
+                  : {
+                      style: { opacity: conversationOpacity(staged.conversationOpacity, graphics) },
+                    })}
+              >
+                <Slot id="transcript" />
+              </div>
+              {staged !== undefined && (
+                <div className="absolute inset-0 flex flex-col justify-end items-center">
+                  <Slot id="hero" props={{ opacity: staged.artOpacity }} />
+                </div>
+              )}
             </div>
             {todos && (
               <Capped min={1} max={layout.todoMaxRows}>
@@ -180,9 +205,25 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
             >
               <Slot id="approval" />
             </Capped>
-            <div ref={regionRef("composer")} className="flex flex-col">
+            <div
+              ref={regionRef("composer")}
+              className={`flex flex-col ${staged === undefined ? "" : "self-center w-full"}`}
+              {...(staged === undefined
+                ? {}
+                : { style: { maxWidth: `${staged.composerWidth}ch` } })}
+            >
               <Slot id="composer" />
             </div>
+            {staged !== undefined && (
+              <div
+                className="flex flex-col shrink min-h-0 overflow-hidden"
+                style={{ height: `${staged.belowRows}rem` }}
+              >
+                {stage?.below === true && (
+                  <Slot id="hero.below" props={{ opacity: staged.artOpacity }} />
+                )}
+              </div>
+            )}
           </div>
         </div>
         <Slot id="split" props={split} />

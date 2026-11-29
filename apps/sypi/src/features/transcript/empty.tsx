@@ -4,6 +4,7 @@ import { Slot } from "../../slots/slot.tsx";
 import { GemMark } from "../../shell/gem-mark.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
+import { useStaged } from "../../shell/stage.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { KeyHints } from "../key-hints.tsx";
@@ -13,6 +14,8 @@ export interface HomeProps {
   readonly client: ClientStore;
   readonly app: AppStore;
   readonly actions: ActionRegistry;
+  /** Drawn under the centred composer of the landing: no heading of its own, as wide as the composer. */
+  readonly landing?: boolean;
 }
 
 /** The model the session runs on, or the button that opens the picker while none is chosen. */
@@ -66,24 +69,29 @@ export function Suggestions({
 }
 
 /** The transcript before the first message: the `home` surface (a home dashboard replaces its default). */
-export function EmptyState(props: HomeProps): ReactElement {
-  return <Slot id="home" props={props} />;
+export function EmptyState(props: HomeProps): ReactElement | null {
+  // On the landing the shell draws it under the composer (`hero.below`).
+  return useStaged(props.app) !== undefined ? null : <Slot id="home" props={props} />;
 }
 
 /** The default `home` surface: a welcome card with the model, suggestions and key hints. */
-export function WelcomeCard({ client, app, actions }: HomeProps): ReactElement {
+export function WelcomeCard({ client, app, actions, landing }: HomeProps): ReactElement {
   const { theme, config } = useEnvironment();
   const text = config.emptyState;
   const { pad, padCard, gap } = theme.spacing[config.density];
   return (
-    <div className={`flex flex-1 flex-col items-center justify-center ${pad}`}>
+    <div
+      className={`flex flex-1 flex-col items-center ${landing === true ? "" : "justify-center"} ${pad}`}
+    >
       <div
-        className={`flex flex-col items-center w-[${text.width}ch] max-w-full border border-border bg-surface ${theme.radius.card} ${padCard} ${gap}`}
+        className={`flex flex-col items-center ${landing === true ? "w-full" : `w-[${text.width}ch] border border-border bg-surface ${theme.radius.card} ${padCard}`} max-w-full ${gap}`}
       >
-        <GemMark />
-        <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-          {text.title}
-        </span>
+        {landing !== true && <GemMark />}
+        {landing !== true && (
+          <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+            {text.title}
+          </span>
+        )}
         <span className={`${theme.typography.body} text-subtle text-center`}>
           {config.labels.emptyTranscript}
         </span>

@@ -21,6 +21,23 @@ export interface ContextUsage {
 /** Where the plan package's plan mode stands for the status line; absent while it is off. */
 export type PlanPhase = "planning" | "review" | "approved";
 
+/**
+ * The landing of an empty conversation, mid-motion or at rest: `progress` is 0 on the landing
+ * (artwork above a centred composer) and 1 on the conversation (composer docked). Absent when the
+ * conversation is showing and nothing moves. Kept by the hero feature, read by the shell.
+ */
+export interface Stage {
+  readonly progress: number;
+  /** Width of the centred composer, in columns. */
+  readonly composerWidth: number;
+  /** Share of the window height left under the composer on the landing, in percent. */
+  readonly belowShare: number;
+  /** What sits under the composer on the landing. */
+  readonly below: boolean;
+  /** Rows the artwork needs above the composer; the space under the composer gives way for them. */
+  readonly artRows: number;
+}
+
 export interface AppState {
   readonly themeId: string;
   readonly runtime: RuntimeStatus | undefined;
@@ -39,6 +56,8 @@ export interface AppState {
    * shows it (as a drawer over the conversation where the width has no room beside it).
    */
   readonly sidebars?: { readonly left?: boolean; readonly right?: boolean };
+  /** The landing motion; see {@link Stage}. */
+  readonly stage?: Stage | undefined;
   /** The plan package's plan mode, kept by the plan-mode feature. */
   readonly planMode?: PlanPhase | undefined;
 }

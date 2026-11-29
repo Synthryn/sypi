@@ -25,6 +25,8 @@ export const FIXED_SLOTS = [
   "toasts",
   "empty.tip",
   "home",
+  "hero",
+  "hero.below",
   "search",
   "stop",
   "session.dock",
