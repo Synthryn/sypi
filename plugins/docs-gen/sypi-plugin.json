@@ -1,0 +1,354 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Documentation generator",
+  "toolTitles": {
+    "docs_gen_missing": "List undocumented exports",
+    "docs_gen_apply": "Propose doc comments"
+  },
+  "identity": {
+    "origin": "local:sypi-docs-gen",
+    "id": "docs-gen",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "docs-gen",
+      "name": "docs-gen",
+      "description": "Draft documentation from the repository: /docs-gen readme, /docs-gen api <path> (doc comments for exported symbols that lack them: TypeScript, JavaScript, Python, Go, Rust), /docs-gen changelog-entry (from the staged diff), /docs-gen explain <path> (architecture overview of a folder). Each draft is a diff you approve per file",
+      "icon": "markdown",
+      "aliases": ["gendocs", "document"]
+    }
+  ],
+  "menus": [
+    {
+      "id": "draft-docs",
+      "target": "path",
+      "label": "Draft docs",
+      "command": "docs-gen",
+      "prefill": "api"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "docs_gen_missing",
+      "description": "List the exported symbols (functions, classes, types, constants) that have no doc comment in a source file or under a folder: TypeScript and JavaScript (export declarations), Python (public def and class), Go (capitalised names), Rust (pub items). Each result has the file, line, name, kind and signature. Read-only: nothing is written. Use it to find what to document, write the descriptions, then call docs_gen_apply.",
+      "handler": {
+        "id": "docs_gen_missing",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 400,
+            "description": "A source file or a folder inside the workspace (default: the whole workspace)"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Most symbols to return (the user's maxSymbols setting caps it)"
+          }
+        },
+        "additionalProperties": false,
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "error": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "files": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "symbols": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "maxLength": 400
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000000
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "function",
+                    "method",
+                    "class",
+                    "interface",
+                    "type",
+                    "enum",
+                    "struct",
+                    "trait",
+                    "const",
+                    "var",
+                    "module"
+                  ]
+                },
+                "language": {
+                  "type": "string",
+                  "enum": ["typescript", "javascript", "python", "go", "rust"]
+                },
+                "signature": {
+                  "type": "string",
+                  "maxLength": 120
+                }
+              },
+              "required": ["path", "line", "name", "kind", "language", "signature"],
+              "additionalProperties": false
+            }
+          },
+          "advice": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": [
+          "type",
+          "ok",
+          "summary",
+          "error",
+          "files",
+          "total",
+          "truncated",
+          "symbols",
+          "advice"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "docs_gen_apply",
+      "description": "Propose doc comments for undocumented exported symbols of ONE source file. Give each symbol's name (and its line when a name repeats), a one-sentence summary, and optionally a description per parameter and for the return value. The plugin renders them in the user's configured style (TSDoc/JSDoc, Google/NumPy docstrings, godoc, rustdoc), inserts them above the declarations, and asks the host to write the file: the user sees the diff and approves or declines, so nothing is written without consent. Symbols that already have docs are left alone. Find the symbols with docs_gen_missing first.",
+      "handler": {
+        "id": "docs_gen_apply",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 400,
+            "description": "The source file inside the workspace"
+          },
+          "entries": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "symbol": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "The symbol's name, as docs_gen_missing returned it"
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000000,
+                  "description": "The declaration's line, to pick one of several symbols with the same name"
+                },
+                "summary": {
+                  "type": "string",
+                  "maxLength": 600,
+                  "description": "What the symbol is or does, in one or two sentences"
+                },
+                "params": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "description": {
+                        "type": "string",
+                        "maxLength": 300
+                      }
+                    },
+                    "required": ["name", "description"],
+                    "additionalProperties": false
+                  }
+                },
+                "returns": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "description": "What the function returns"
+                }
+              },
+              "required": ["symbol", "summary"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": ["path", "entries"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "error": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "status": {
+            "type": "string",
+            "enum": ["written", "declined", "failed", "none"]
+          },
+          "applied": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "unmatched": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          "advice": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": [
+          "type",
+          "ok",
+          "summary",
+          "error",
+          "path",
+          "status",
+          "applied",
+          "unmatched",
+          "advice"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "requestedCapabilities": ["presentation.publish", "workspace.write"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}
