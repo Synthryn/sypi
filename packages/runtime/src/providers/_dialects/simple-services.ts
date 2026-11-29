@@ -81,6 +81,46 @@ export const SIMPLE_CHAT_SERVICES = {
     endpoint: "https://coding.dashscope.aliyuncs.com/v1/chat/completions",
     reasoningFields: ["reasoning_content"],
   },
+  chutes: {
+    endpoint: "https://llm.chutes.ai/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  inception: {
+    endpoint: "https://api.inceptionlabs.ai/v1/chat/completions",
+    reasoningFields: [],
+  },
+  zenmux: {
+    endpoint: "https://zenmux.ai/api/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  xiaomi: {
+    endpoint: "https://api.xiaomimimo.com/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  "zhipu-coding-plan": {
+    endpoint: "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  synthetic: {
+    endpoint: "https://api.synthetic.new/openai/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  sambanova: {
+    endpoint: "https://api.sambanova.ai/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  hyperbolic: {
+    endpoint: "https://api.hyperbolic.xyz/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  nebius: {
+    endpoint: "https://api.tokenfactory.nebius.com/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  parasail: {
+    endpoint: "https://api.parasail.io/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
   devin: {
     endpoint: "https://server.codeium.com/exa.api_server_pb.ApiServerService/GetChatMessage",
     reasoningFields: ["reasoning_content"],

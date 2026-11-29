@@ -34,13 +34,16 @@ GitLab Duo (Claude).
 not allow third-party sign-in to it and accounts have been suspended for it; the registry says to
 use a Gemini API key or Vertex AI instead).
 
-**Chat Completions family (38 providers):** `xai` xAI, `deepseek` DeepSeek, `groq` Groq,
+**Chat Completions family (49 providers):** `xai` xAI, `deepseek` DeepSeek, `groq` Groq,
 `cerebras` Cerebras, `fireworks` Fireworks, `together` Together AI, `mistral` Mistral, `nvidia`
 NVIDIA, `novita` Novita, `moonshot` Moonshot (Kimi), `siliconflow` and `siliconflow-cn`
 SiliconFlow, `venice` Venice, `baseten` Baseten, `huggingface` Hugging Face Inference,
 `minimax` MiniMax, `qianfan` Baidu Qianfan, `aimlapi` AIML API, `nanogpt` NanoGPT, `coreweave`
 CoreWeave Serverless Inference, `aiand` ai&, `wafer-serverless` Wafer Serverless, `ollama` Ollama,
-`ollama-cloud` Ollama Cloud, `lm-studio` LM Studio, `vllm` vLLM, `kilo` Kilo Gateway,
+`ollama-cloud` Ollama Cloud, `lm-studio` LM Studio, `vllm` vLLM, `llama-cpp` llama.cpp server,
+`chutes` Chutes, `inception` Inception Mercury, `zenmux` ZenMux, `xiaomi` Xiaomi MiMo,
+`zhipu-coding-plan` Zhipu Coding Plan, `synthetic` Synthetic, `sambanova` SambaNova, `hyperbolic`
+Hyperbolic, `nebius` Nebius Token Factory, `parasail` Parasail, `kilo` Kilo Gateway,
 `opencode-zen` OpenCode Zen, `opencode-go` OpenCode Go, `litellm` LiteLLM proxy,
 `github-copilot` GitHub Copilot, `github-copilot-enterprise` GitHub Copilot Enterprise,
 `kimi-code` Kimi Code, `devin` Devin, `cursor` Cursor, `qwen-portal` Qwen Portal,

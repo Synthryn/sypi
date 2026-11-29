@@ -45,6 +45,17 @@ const EXPECTED_IDS = [
   "ollama-cloud",
   "lm-studio",
   "vllm",
+  "chutes",
+  "inception",
+  "zenmux",
+  "xiaomi",
+  "zhipu-coding-plan",
+  "synthetic",
+  "sambanova",
+  "hyperbolic",
+  "nebius",
+  "parasail",
+  "llama-cpp",
   "kilo",
   "opencode-zen",
   "opencode-go",
@@ -222,7 +233,7 @@ describe("chat provider registry", () => {
     const keyless = CHAT_PROVIDERS.filter((entry) => entry.auth.key === "none");
     expect(keyless.length).toBeGreaterThan(0);
     for (const provider of keyless) expect(provider.auth.envKeys).toEqual([]);
-    expect(CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required")).toHaveLength(34);
+    expect(CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required")).toHaveLength(44);
   });
 });
 

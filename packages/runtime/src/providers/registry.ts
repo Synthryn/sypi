@@ -6,6 +6,17 @@ import type { CredentialBinding } from "./_shared/credentials.ts";
 import type { DeviceFlow } from "./_shared/device-flow.ts";
 import type { HostTransport } from "./_shared/host-transport.ts";
 import type { NativeProviderDescriptor } from "./_shared/native-provider.ts";
+import { chutesProvider } from "./chutes/index.ts";
+import { inceptionProvider } from "./inception/index.ts";
+import { zenmuxProvider } from "./zenmux/index.ts";
+import { xiaomiProvider } from "./xiaomi/index.ts";
+import { zhipuCodingPlanProvider } from "./zhipu-coding-plan/index.ts";
+import { syntheticProvider } from "./synthetic/index.ts";
+import { sambanovaProvider } from "./sambanova/index.ts";
+import { hyperbolicProvider } from "./hyperbolic/index.ts";
+import { nebiusProvider } from "./nebius/index.ts";
+import { parasailProvider } from "./parasail/index.ts";
+import { llamaCppProvider } from "./llama-cpp/index.ts";
 import { aiandProvider } from "./aiand/index.ts";
 import { aimlapiProvider } from "./aimlapi/index.ts";
 import { anthropicApiProvider } from "./anthropic/api.ts";
@@ -166,6 +177,17 @@ export const CHAT_PROVIDERS: readonly ChatProviderDescriptor[] = [
   ollamaCloudProvider,
   lmStudioProvider,
   vllmProvider,
+  chutesProvider,
+  inceptionProvider,
+  zenmuxProvider,
+  xiaomiProvider,
+  zhipuCodingPlanProvider,
+  syntheticProvider,
+  sambanovaProvider,
+  hyperbolicProvider,
+  nebiusProvider,
+  parasailProvider,
+  llamaCppProvider,
   kiloProvider,
   opencodeZenProvider,
   opencodeGoProvider,
