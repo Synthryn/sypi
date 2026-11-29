@@ -1,0 +1,248 @@
+{
+  "manifestVersion": 1,
+  "displayName": "PagerDuty Incidents",
+  "toolTitles": {
+    "incidents_read": "Read incidents",
+    "incidents_update": "Update an incident"
+  },
+  "identity": {
+    "origin": "local:sypi-incidents",
+    "id": "incidents",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "incidents",
+      "name": "incidents",
+      "description": "Open PagerDuty incidents and who is on call; acknowledge, resolve or add a note once you approve: /incidents [triggered|resolved|oncall] [incident id|#number]",
+      "icon": "inbox",
+      "aliases": ["pd"]
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "incidents_read",
+      "description": "Read PagerDuty incidents (read-only). With id: one incident (status, urgency, priority, service, assignees, escalation policy, timeline and latest notes). kind incidents without id: a table of incidents (default open: triggered and acknowledged, most urgent first; or status triggered, acknowledged, resolved). kind oncall: who is on call now by escalation policy. Also draws what it read in the incidents panel.",
+      "handler": {
+        "id": "incidents_read",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["incidents", "oncall"]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{3,32}$",
+            "description": "An incident id such as Q2K8F1AB3C4D5 (the Id column of a list). Needs kind incidents."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["open", "triggered", "acknowledged", "resolved"],
+            "description": "For a list of incidents. Default open (triggered and acknowledged)."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 25,
+            "description": "Rows of a list. Default: the package setting."
+          }
+        },
+        "required": ["kind"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 24,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 400
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 400
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": ["type", "summary", "meta", "columns", "rows", "text", "truncated", "notes"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "incidents_update",
+      "description": "Propose a change to an incident: acknowledge it, resolve it, or add a note. The call waits for the user to press Approve or Discard on a card in the incidents panel that shows exactly what will be sent; nothing is sent otherwise.",
+      "handler": {
+        "id": "incidents_update",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{3,32}$",
+            "description": "The incident id (the Id column of incidents_read)."
+          },
+          "action": {
+            "type": "string",
+            "enum": ["acknowledge", "resolve", "note"]
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 8000,
+            "description": "The note text for action note; required then, ignored otherwise."
+          }
+        },
+        "required": ["id", "action"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["posted", "discarded", "failed", "expired"]
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": ["status", "action", "target", "preview", "note"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "requestedCapabilities": ["network.request", "presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  },
+  "guidedSetup": "http-api"
+}
