@@ -278,7 +278,7 @@ export function createServer(site = SITE) {
       const text = (body["body"] as { value?: string } | undefined)?.value ?? "";
       created.push({
         spaceId: String(body["spaceId"]),
-        ...(body["parentId"] ? { parentId: String(body["parentId"]) } : {}),
+        ...(typeof body["parentId"] === "string" ? { parentId: body["parentId"] } : {}),
         title: String(body["title"]),
         storage: text,
       });

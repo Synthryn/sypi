@@ -104,7 +104,7 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
                 ))}
               </div>
             )}
-            {timed && <span className={`${TONE[tone].text}`}>{"\u2581".repeat(lit)}</span>}
+            {timed && <span className={TONE[tone].text}>{"\u2581".repeat(lit)}</span>}
           </div>
           <Button
             slot="close"

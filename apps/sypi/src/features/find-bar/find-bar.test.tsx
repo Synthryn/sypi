@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UiEvent } from "../../state/events.ts";
 import type { Feature } from "../feature.ts";
 import { configWith, mountFeature } from "../testing.tsx";
@@ -150,9 +150,12 @@ describe("find bar", () => {
     await t.settle();
     expect(t.view.frame()).not.toContain("reply 29");
     await t.view.user.keyboard("{Escape}");
-    await t.settle();
+    // Returning to the old position glides, so wait for it to land.
+    await vi.waitFor(async () => {
+      await t.settle();
+      expect(t.view.frame()).toContain("reply 29");
+    });
     expect(t.view.frame()).not.toContain("kiwi");
-    expect(t.view.frame()).toContain("reply 29");
   });
 
   it("the options change what matches", async () => {
