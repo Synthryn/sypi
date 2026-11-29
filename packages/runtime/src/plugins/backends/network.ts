@@ -218,7 +218,7 @@ export class NetworkRequestBackend implements EffectBackend {
         );
         for (const [name, value] of Object.entries(secret)) {
           secrets.add(value);
-          const authorization = /^(Bearer|Basic|token)\s+(.+)$/iu.exec(value);
+          const authorization = /^(Bearer|Basic|Bot|token)\s+(.+)$/iu.exec(value);
           const token = authorization?.[2];
           if (token) {
             secrets.add(token);

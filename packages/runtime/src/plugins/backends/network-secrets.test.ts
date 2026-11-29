@@ -12,10 +12,12 @@ it("each scheme becomes the header its service reads", () => {
     expect(secrets.header("missing")).toBeUndefined();
     secrets.set("git", "abc", "token");
     secrets.set("api", "abc", "Bearer");
+    secrets.set("discord", "abc", "Bot");
     secrets.set("tracker", "plane_api_1", "X-API-Key");
     secrets.set("linear", "lin_api_1", "plain");
     expect(secrets.header("git")).toEqual({ Authorization: "token abc" });
     expect(secrets.header("api")).toEqual({ Authorization: "Bearer abc" });
+    expect(secrets.header("discord")).toEqual({ Authorization: "Bot abc" });
     expect(secrets.header("tracker")).toEqual({ "X-API-Key": "plane_api_1" });
     expect(secrets.header("linear")).toEqual({ Authorization: "lin_api_1" });
     secrets.set("jira", "me@example.com:api-token", "basic");

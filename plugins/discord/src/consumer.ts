@@ -1,0 +1,397 @@
+import type {
+  PluginHostInstance,
+  PluginHostJson,
+  PluginHostMethodMap,
+  PluginHostScope,
+} from "sypi/sdk/host";
+import { Discord, DiscordError, SNOWFLAKE } from "./api.ts";
+import type { Configuration } from "./config.ts";
+import { VIEW, root } from "./declarations.ts";
+import { viewDelivery } from "./delivery.ts";
+import { coverage, Host } from "./host.ts";
+import { record } from "./models.ts";
+import { COMPOSE_BYTES, IDLE, interactionsOf, panelChildren } from "./panel.ts";
+import type { Session, WriteOutcome } from "./session.ts";
+import { clip, label, readTool, type Args } from "./tools.ts";
+import { describePost } from "./writes.ts";
+
+/** Time kept back from a tool call's deadline to answer the model after the wait. */
+const APPROVAL_MARGIN_MS = 3000;
+const USAGE =
+  "Use /discord, /discord #channel, /discord post #channel text, /discord reply #channel message-id text, /discord share [#channel] text or /discord code [#channel] text. Discord does not let bots search.";
+const WRITES = ["discord_post"];
+type Json = PluginHostJson;
+
+/** A channel word: #name or an id. */
+const isChannel = (word: string) => word.startsWith("#") || SNOWFLAKE.test(word);
+
+export class Consumer {
+  private readonly sessions = new Map<string, Session>();
+  private readonly revisions = new Map<string, string>();
+  private queue: Promise<unknown> = Promise.resolve();
+  private serial = 0;
+  constructor(
+    private readonly host: Host,
+    private readonly view: { registrationId: string; revision: string },
+  ) {}
+
+  private get instance(): PluginHostInstance {
+    return this.host.instance;
+  }
+  private session(scope: PluginHostScope): Session {
+    let found = this.sessions.get(scope.sessionId);
+    if (!found) {
+      found = {
+        notice: "",
+        channels: undefined,
+        opened: undefined,
+        draft: undefined,
+        compose: "",
+        pending: new Map(),
+      };
+      this.sessions.set(scope.sessionId, found);
+    }
+    return found;
+  }
+  private api(occurrenceId: string, config: Configuration): Discord {
+    return new Discord(
+      (request) => this.host.send(occurrenceId, config, request),
+      config.retryWaitSeconds * 1000,
+    );
+  }
+
+  /** The panel for this session, one publication at a time (each needs the revision the last one made). */
+  private publish(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    session: Session,
+    config: Configuration,
+  ) {
+    const run = this.queue.then(() => this.publishNow(occurrenceId, scope, session, config));
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+  private async publishNow(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    session: Session,
+    config: Configuration,
+  ) {
+    const children = panelChildren({
+      notice: session.notice,
+      channels: session.channels,
+      opened: session.opened,
+      draft: session.draft,
+      compose: session.compose,
+      waiting: [...session.pending.entries()].map(([id, entry]) => ({
+        id,
+        action: entry.staged.action,
+        target: entry.staged.target,
+        text: entry.staged.text,
+      })),
+      config,
+    });
+    const key = JSON.stringify([scope.operationId, scope.runId]);
+    const delivery = viewDelivery(this.instance, scope, VIEW, {
+      requiredInteractions: interactionsOf(children),
+      fallback: { kind: "text", text: clip(session.notice || IDLE, 1024) },
+      root: { ...root, children } as never,
+    });
+    const result = await this.host.effect(occurrenceId, {
+      kind: "presentation.publish",
+      registrationId: this.view.registrationId,
+      expectedRevision: this.revisions.get(key) ?? this.view.revision,
+      delivery,
+    });
+    if (result.status !== "completed")
+      throw new DiscordError(`presentation.publish: ${result.status}`);
+    const revision = record(result.value)["revision"];
+    if (typeof revision !== "string") throw new Error("Invalid presentation response");
+    this.revisions.set(key, revision);
+  }
+  /** The panel is a convenience: a failure to draw it never fails the tool that asked. */
+  private async show(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    session: Session,
+    config: Configuration,
+  ) {
+    await this.publish(occurrenceId, scope, session, config).catch(report);
+  }
+
+  /** Runs a tool or the /discord command; the host has already admitted this occurrence. */
+  async invoke(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    handlerId: string,
+    input: PluginHostJson,
+    remainingMs = 60000,
+  ): Promise<Json> {
+    if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
+    if (handlerId === "discord") return this.command(occurrenceId, scope, input);
+    const args = toolArguments(input);
+    const config = await this.host.required(occurrenceId, scope);
+    const api = this.api(occurrenceId, config);
+    const session = this.session(scope);
+    if (WRITES.includes(handlerId))
+      return this.stage(occurrenceId, scope, args, api, config, remainingMs);
+    const result = await readTool(args, api, config);
+    if (result.opened) session.opened = result.opened;
+    await this.show(occurrenceId, scope, session, config);
+    return result.output as Json;
+  }
+
+  /** Reads a channel or a thread (a channel of its own) into the panel. */
+  private async open(api: Discord, config: Configuration, session: Session, channel: string) {
+    session.opened = (await readTool({ channel, limit: config.panelMessages }, api, config)).opened;
+  }
+
+  /** `/discord` lists channels; `#name` reads one; `post`, `reply`, `share` and `code` do what they say. */
+  private async command(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    input: PluginHostJson,
+  ): Promise<Json> {
+    const said = record(record(input)["arguments"])["text"];
+    if (said !== undefined && said !== null && (typeof said !== "string" || said.length > 14_000))
+      throw new Error(USAGE);
+    const session = this.session(scope);
+    const config = await this.host.settings(occurrenceId, scope);
+    if (!config) {
+      session.notice =
+        "Discord is not connected. Run the palette action “Connect an HTTP API” with https://discord.com/api/v10, your bot token and the Bot scheme.";
+      return { status: session.notice };
+    }
+    const api = this.api(occurrenceId, config);
+    const words = (typeof said === "string" ? said : "").trim();
+    const [first = "", ...rest] = words.split(/\s+/u);
+    // What follows the first `count` words, as typed: a shared code block keeps its lines and indentation.
+    const after = (count: number) => words.replace(new RegExp(`^(?:\\S+\\s+){${count}}`, "u"), "");
+    try {
+      if (first === "" || first === "refresh") {
+        session.channels = await api.channels();
+        session.opened = undefined;
+        session.notice = "";
+      } else if (isChannel(first) || first === "open") {
+        const channel = first === "open" ? rest[0] : first;
+        if (!channel) throw new DiscordError(USAGE);
+        await this.open(api, config, session, channel);
+        session.notice = "";
+      } else if (first === "search")
+        throw new DiscordError(
+          "Discord does not let bots search messages. Read a channel with /discord #channel instead.",
+        );
+      else if (first === "post" && rest[0] && rest.length > 1)
+        await this.propose(session, api, config, { channel: rest[0], text: after(2) });
+      else if (
+        first === "reply" &&
+        rest[0] &&
+        rest[1] &&
+        SNOWFLAKE.test(rest[1]) &&
+        rest.length > 2
+      )
+        await this.propose(session, api, config, {
+          channel: rest[0],
+          reply_to: rest[1],
+          text: after(3),
+        });
+      else if ((first === "share" || first === "code") && rest.length > 0) {
+        const code = first === "code";
+        const channel = rest[0] && isChannel(rest[0]) && rest.length > 1 ? rest[0] : undefined;
+        const body = after(channel ? 2 : 1);
+        if (channel)
+          await this.propose(
+            session,
+            api,
+            config,
+            code ? { channel, text: "", code: body } : { channel, text: body },
+          );
+        else {
+          session.draft = { text: body, code };
+          session.channels = await api.channels();
+          session.notice = "";
+        }
+      } else throw new DiscordError(USAGE);
+    } catch (error) {
+      session.notice = error instanceof Error ? error.message : String(error);
+    }
+    await this.publish(occurrenceId, scope, session, config);
+    return { status: clip(session.notice || "shown", 256) };
+  }
+
+  /** Stages a message the panel proposes itself; nothing is sent until Post. */
+  private async propose(session: Session, api: Discord, config: Configuration, args: Args) {
+    const staged = await describePost(args, api, config);
+    this.covered(config);
+    session.pending.set(`w${++this.serial}`, { staged, config, decide: undefined });
+    session.draft = undefined;
+    session.notice = "";
+  }
+
+  /** Nothing leaves this process from discord_post until the user presses Post. */
+  private async stage(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    args: Args,
+    api: Discord,
+    config: Configuration,
+    remainingMs: number,
+  ): Promise<Json> {
+    const staged = await describePost(args, api, config);
+    this.covered(config);
+    const session = this.session(scope);
+    const id = `w${++this.serial}`;
+    // The tool call waits for the user: the run is still active, so the host can consent to the
+    // request that Post triggers. Nothing is sent unless Post is pressed before the deadline.
+    const { promise: decided, resolve } = Promise.withResolvers<WriteOutcome>();
+    session.pending.set(id, { staged, config, decide: resolve });
+    await this.publish(occurrenceId, scope, session, config);
+    const timer = setTimeout(
+      () =>
+        resolve({
+          status: "expired",
+          message: "The user did not answer in time; nothing was sent.",
+        }),
+      Math.max(0, remainingMs - APPROVAL_MARGIN_MS),
+    );
+    const outcome = await decided;
+    clearTimeout(timer);
+    if (outcome.status === "expired" && session.pending.delete(id)) {
+      session.notice = `Expired: ${staged.action}. Nothing was sent.`;
+      await this.publish(occurrenceId, scope, session, config).catch(report);
+    }
+    return {
+      status: outcome.status,
+      action: clip(staged.action, 128),
+      target: clip(staged.target, 512),
+      preview: staged.text.slice(0, 4000),
+      note: outcome.message.slice(0, 500),
+    };
+  }
+  /** A proposal no destination covers is refused up front, not after the user pressed Post. */
+  private covered(config: Configuration) {
+    if (!Host.destination(config, "POST", `${config.endpoint}/channels/0/messages`))
+      throw new DiscordError(coverage(config, "POST"));
+  }
+
+  /** A press in the panel. Post sends exactly the previewed message; Discard drops it. */
+  async action(params: PluginHostMethodMap["plugin.view.action"]["params"]): Promise<Json> {
+    const { occurrenceId, scope, nodeId } = params;
+    if (!occurrenceId) throw new Error("Missing admitted occurrence");
+    if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
+    const session = this.session(scope);
+    // The message field sends its text when the person submits it (ctrl+enter, or the arrow beside it).
+    const typed = params.value.kind === "input" ? params.value.text : undefined;
+    if (typed !== undefined && (nodeId !== "compose" || Buffer.byteLength(typed) > COMPOSE_BYTES))
+      throw new Error("Unsupported Discord field");
+    if (typed === undefined && params.value.kind !== "press")
+      throw new Error("Unsupported Discord action");
+    const config = await this.host.required(occurrenceId, scope);
+    const api = this.api(occurrenceId, config);
+    const [kind = "", first = ""] = nodeId.split(":");
+    const approval = /^(approve|discard)-(w\d+)$/u.exec(nodeId);
+    const opened = session.opened;
+    let settle: (() => void) | undefined;
+    try {
+      if (typed !== undefined) {
+        if (!opened?.channelId) throw new DiscordError("Open a channel first.");
+        session.compose = typed;
+        await this.propose(session, api, config, {
+          channel: opened.channelId,
+          text: typed,
+        });
+        // The text is now on the card; a refused proposal leaves it in the field.
+        session.compose = "";
+      } else if (approval?.[2])
+        settle = await this.decide(occurrenceId, session, approval[1] === "approve", approval[2]);
+      else if (nodeId === "refresh") {
+        session.channels = await api.channels();
+        session.notice = "";
+      } else if (nodeId === "close") session.opened = undefined;
+      else if (nodeId === "draft-clear") session.draft = undefined;
+      else if (nodeId === "reload" && opened)
+        await this.open(api, config, session, opened.channelId);
+      else if (nodeId === "back" && opened?.parentId)
+        await this.open(api, config, session, opened.parentId);
+      else if (kind === "open" && first) await this.open(api, config, session, first);
+      else if (kind === "thread" && opened?.channelId) {
+        const line = opened.lines[Number(first)];
+        if (!line?.thread) throw new DiscordError("That message is no longer shown.");
+        await this.open(api, config, session, line.thread);
+      } else if (kind === "share" && session.draft) {
+        const { text, code } = session.draft;
+        await this.propose(
+          session,
+          api,
+          config,
+          code ? { channel: first, text: "", code: text } : { channel: first, text },
+        );
+      } else if (kind === "client")
+        // The client runs these itself; one that reaches the package means that setting is off.
+        session.notice =
+          "Your client does not run package buttons for the message: turn on Plugins > Buttons that fill the message.";
+      else throw new DiscordError("That action is no longer available.");
+    } catch (error) {
+      session.notice = error instanceof Error ? error.message : String(error);
+    }
+    try {
+      await this.publish(occurrenceId, scope, session, config);
+    } finally {
+      // The waiting tool call is released only once the panel shows the result.
+      settle?.();
+    }
+    return { status: clip(session.notice || "ok", 256) };
+  }
+
+  /** Sends or drops a pending message; returns what releases the tool call waiting on it. */
+  private async decide(
+    occurrenceId: string,
+    session: Session,
+    post: boolean,
+    id: string,
+  ): Promise<() => void> {
+    const pending = session.pending.get(id);
+    if (!pending) throw new DiscordError("Nothing to approve.");
+    session.pending.delete(id);
+    let outcome: WriteOutcome;
+    if (!post)
+      outcome = { status: "discarded", message: "The user discarded it; nothing was sent." };
+    else {
+      try {
+        const api = this.api(occurrenceId, pending.config);
+        const { staged } = pending;
+        const done = await api.post(staged.channel.id, staged.text, staged.replyTo);
+        outcome = {
+          status: "posted",
+          message: `sent to ${label(staged.channel)}${done.id ? ` as ${done.id}` : ""}`,
+        };
+        // What the panel shows of that channel is stale after a message to it.
+        const shown = session.opened;
+        if (shown && shown.channelId === staged.channel.id)
+          await this.open(api, pending.config, session, shown.channelId).catch(() => undefined);
+      } catch (error) {
+        outcome = {
+          status: "failed",
+          message: `Not confirmed: ${error instanceof Error ? error.message : String(error)}`,
+        };
+      }
+    }
+    const word = {
+      posted: "Done",
+      discarded: "Discarded",
+      failed: "Not confirmed",
+      expired: "Expired",
+    }[outcome.status];
+    session.notice = `${word}: ${pending.staged.action} (${outcome.message})`;
+    return () => pending.decide?.(outcome);
+  }
+}
+
+const report = (error: unknown) =>
+  void process.stderr.write(`discord: ${String(error).slice(0, 300)}\n`);
+
+function toolArguments(input: PluginHostJson): Args {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new DiscordError("Invalid input");
+  return input as Args;
+}

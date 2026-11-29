@@ -76,7 +76,7 @@ and DNS is validated/pinned. GET results report `sourceUrl`, `contentType` and
 `truncated`; bodies are capped at 16 KiB by default and the occurrence deadline
 bounds all work (see below for raising or lowering the cap). Reaching the cap conservatively reports truncation. Credentialed
 bodies remain withheld by default and credentialed content-type headers are hidden.
-A stored destination token is sent as `Authorization: token <value>` or `Bearer <value>`, as the bare
+A stored destination token is sent as `Authorization: token <value>`, `Bearer <value>` or `Bot <value>` (Discord bots), as the bare
 `Authorization: <value>` (scheme `plain`, for services whose personal API keys take no prefix), as
 `Authorization: Basic base64(user:token)` (scheme `basic`: the guided HTTP API setup asks for the email or user
 name and the token separately, for example Jira Cloud; the pair is stored as one secret `user:token` and the user
@@ -257,7 +257,7 @@ folder prefix (`writes` entries are `{destinationId, destinationRevision, url, m
 API key stored as an `X-API-Key` credential. For `http-api` the settings are
 `{destinations}`, entries `{destinationId, destinationRevision, method, url}`: one URL-prefix destination
 per method (GET, POST, PUT, PATCH, DELETE) at the address the person types, with an optional token stored
-as a `token`, `Bearer`, `plain` or `X-API-Key` credential; running it again for another address adds that address's
+as a `token`, `Bearer`, `Bot`, `plain` or `X-API-Key` credential; running it again for another address adds that address's
 destinations and keeps the rest of the package settings.
 
 A manifest may add `displayName` (1 to 64 characters, no leading or trailing space), how people read

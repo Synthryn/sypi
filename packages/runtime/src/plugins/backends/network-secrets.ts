@@ -3,11 +3,18 @@ import { join } from "node:path";
 import { CredentialStore, type CredentialBinding } from "../../providers/_shared/credentials.ts";
 
 /**
- * `token` and `Bearer` make an Authorization header with that prefix; `plain` sends the bare secret as
+ * `token`, `Bearer` and `Bot` (Discord bots) make an Authorization header with that prefix; `plain` sends the bare secret as
  * the Authorization value; `X-API-Key` sends the bare secret in that header; `basic` takes the secret
  * `user:token` and sends `Authorization: Basic base64(user:token)` (Jira Cloud: email and API token).
  */
-export const NETWORK_SECRET_SCHEMES = ["token", "Bearer", "plain", "X-API-Key", "basic"] as const;
+export const NETWORK_SECRET_SCHEMES = [
+  "token",
+  "Bearer",
+  "Bot",
+  "plain",
+  "X-API-Key",
+  "basic",
+] as const;
 export type NetworkSecretScheme = (typeof NETWORK_SECRET_SCHEMES)[number];
 
 /**

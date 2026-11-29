@@ -50,7 +50,7 @@ export const pluginCredentialsMaskGlyph = textSetting({
 export const pluginCredentialsScheme = choiceSetting({
   id: "pluginCredentials.defaultScheme",
   default: "token",
-  options: ["token", "Bearer", "plain", "X-API-Key", "basic"] as const,
+  options: ["token", "Bearer", "Bot", "plain", "X-API-Key", "basic"] as const,
   description:
     "How a new token is sent: in the authorization header with a prefix, as the bare authorization value (plain), or bare in an X-API-Key header.",
   ui: { tab: "Destinations", group: "Plugin tokens", label: "Token scheme" },
@@ -64,7 +64,7 @@ export const PLUGIN_CREDENTIALS_SETTINGS = [
 
 export type PluginCredentialsConfig = ReturnType<typeof labels.read> & {
   readonly maskGlyph: string;
-  readonly defaultScheme: "token" | "Bearer" | "plain" | "X-API-Key" | "basic";
+  readonly defaultScheme: "token" | "Bearer" | "Bot" | "plain" | "X-API-Key" | "basic";
 };
 
 export function pluginCredentialsConfig(
