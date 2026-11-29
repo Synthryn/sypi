@@ -299,6 +299,39 @@ it("response size and deadline are bounded", async () => {
   }
 });
 
+it("a 'Token token=' credential redacts the bare key reflected in a response", async () => {
+  const key = "pd-key+private";
+  const s = await setup((req, res) => {
+    res.end(JSON.stringify({ header: req.headers.authorization, key, public: "ok" }));
+  });
+  try {
+    const destination = s.store.setFromUser({
+      ...s.input,
+      credentialReference: "profile-token",
+      returnCredentialedResponseBody: true,
+    });
+    const backend = new NetworkRequestBackend(
+      s.store,
+      async () => ({ Authorization: `Token token=${key}` }),
+      s.resolver,
+    );
+    const slot = await backend.prepare(
+      { ...s.effect, destinationRevision: destination.revision },
+      s.context,
+    );
+    try {
+      expect(await slot.dispatch()).toEqual({
+        statusCode: 200,
+        body: JSON.stringify({ header: "[redacted]", key: "[redacted]", public: "ok" }),
+      });
+    } finally {
+      slot.release();
+    }
+  } finally {
+    await s.close();
+  }
+});
+
 it("TLS verification cannot be disabled by the environment and accepts a configured CA", async () => {
   let deliveries = 0;
   const s = await setup(
