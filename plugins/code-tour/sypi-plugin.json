@@ -1,0 +1,180 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Code tour",
+  "toolTitles": {
+    "code_tour_write": "Write code tour"
+  },
+  "identity": {
+    "origin": "local:sypi-code-tour",
+    "id": "code-tour",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "tour-code",
+      "name": "tour-code",
+      "description": "Guided codebase walkthroughs: /tour-code lists tours, /tour-code <name> plays one, /tour-code new <topic> asks the agent to write one, /tour-code record <file>:<lines> [title] adds a step",
+      "icon": "book",
+      "aliases": ["walkthrough", "ct"]
+    }
+  ],
+  "menus": [
+    {
+      "id": "record-step",
+      "target": "path",
+      "label": "Add to code tour",
+      "command": "tour-code",
+      "prefill": "record"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "code_tour_write",
+      "description": "Save a guided code tour the user can play with /tour-code: a titled list of steps, each pointing at a file and a line range with a short title and a markdown note that explains what the reader sees there. Read the code first: every step must name a real file and lines that exist, or nothing is saved and the stale steps come back so you can fix them. Aim for 5 to 10 steps in reading order, one idea each. The user approves the write of .sypi/tours/<id>.json (or the folder they set); an existing tour is only replaced with replace true.",
+      "handler": {
+        "id": "code_tour_write",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "The tour's title"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 600,
+            "description": "One or two sentences on what the tour covers"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "File name without .json, letters digits and dashes; made from the title when absent"
+          },
+          "replace": {
+            "type": "boolean",
+            "description": "Overwrite the tour when one with this id exists"
+          },
+          "steps": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 40,
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400,
+                  "description": "Path of an existing workspace file, relative to the workspace"
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10000000,
+                  "description": "First highlighted line (1-based)"
+                },
+                "endLine": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10000000,
+                  "description": "Last highlighted line; the line itself when absent"
+                },
+                "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+                "note": {
+                  "type": "string",
+                  "maxLength": 4000,
+                  "description": "Markdown explaining the code"
+                }
+              },
+              "required": ["file", "line", "title"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["title", "steps"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string", "maxLength": 16 },
+          "ok": { "type": "boolean" },
+          "summary": { "type": "string", "maxLength": 500 },
+          "path": { "type": "string", "maxLength": 200 },
+          "stale": {
+            "type": "array",
+            "maxItems": 40,
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": { "type": "integer", "minimum": 1, "maximum": 40 },
+                "reason": { "type": "string", "maxLength": 200 }
+              },
+              "required": ["step", "reason"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["type", "ok", "summary", "path", "stale"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "requestedCapabilities": ["presentation.publish", "workspace.write", "workspace.open"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

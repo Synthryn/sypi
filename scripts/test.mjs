@@ -138,6 +138,7 @@ function configFor(pathFromRoot) {
       "plugins/dep-graph/test/",
       "plugins/benchmarks/test/",
       "plugins/regex-lab/test/",
+      "plugins/code-tour/test/",
       "plugins/prose-lint/test/",
       "plugins/secrets-scan/test/",
       "plugins/api-mock/test/",
