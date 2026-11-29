@@ -71,7 +71,7 @@ function tasksOutput(view: TaskList, now: number): { [key: string]: Json } {
 function projectsOutput(view: ProjectList): { [key: string]: Json } {
   return {
     type: "asana.projects",
-    summary: clip(`${plural(view.projects.length, "project")}`, 500),
+    summary: clip(plural(view.projects.length, "project"), 500),
     meta: [],
     columns: ["Id", "Name", "Owner", "Colour"],
     rows: view.projects

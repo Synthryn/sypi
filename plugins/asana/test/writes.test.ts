@@ -95,8 +95,10 @@ describe("asana_update", () => {
     };
     expect(h.panel()).toContain("Approve: Create “Draft the changelog”");
     expect(h.panel()).toContain(`in Launch · POST ${BASE}/tasks`);
-    for (const line of Object.entries(body).filter(([, value]) => typeof value === "string"))
-      expect(h.panel()).toContain(`"${line[0]}": "${line[1]}"`);
+    const strings = Object.entries(body).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    );
+    for (const [key, value] of strings) expect(h.panel()).toContain(`"${key}": "${value}"`);
     expect(sentWrites(h)).toHaveLength(0);
     await h.press(approve);
     expect(((await call) as unknown as Outcome).note).toBe(
