@@ -851,6 +851,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/70c833ce908851fa83ed90921e8079a5d6ebf061/plugins/mcp-market",
       "manifestSha256": "sha256:1a70112ab8a55e6c832dbc944feacca993893ee94e0f88d322c35f493f95f5b2",
       "artifactSha256": "sha256:de55cf40acb7b9721dec7eee027d0ee1fba38f0e151895dd3ac94f86894677d6"
+    },
+    {
+      "id": "docs-gen",
+      "origin": "local:sypi-docs-gen",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Documentation generator: README sections, doc comments for TS/JS, Python, Go and Rust, changelog entries and folder overviews, previewed as diffs.",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e2e0697c32b6ceca81ae1c49801b5b9eb5d178e6/plugins/docs-gen",
+      "manifestSha256": "sha256:88ccbc83e0cfa2697f528a254c34d8a8fa5ebaeb75ca9636fe138c9ca753bf86",
+      "artifactSha256": "sha256:fc0e923b10960858c231e7d407dc56c7610360e57225c75e0cbbb67bfa22e9b2"
     }
   ]
 }
