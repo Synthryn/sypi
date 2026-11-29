@@ -811,6 +811,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/2409ba80730a252ad7e18936d204eda6e9a2bfb0/plugins/data-explorer",
       "manifestSha256": "sha256:837564a4b40aba153e017b081e828d629c261ed68c8959fbdee54a939540f37e",
       "artifactSha256": "sha256:ab14f51f88e8758c9866bd6a093c462bc0db866a99774464afb19c0f0f974f45"
+    },
+    {
+      "id": "prose-lint",
+      "origin": "local:sypi-prose-lint",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Writing assistant: /prose checks docs, commits and replies for clarity, terms and spelling; prose_check tool.",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f7ae5afd418b478c182146e09cfd3cb295aff812/plugins/prose-lint",
+      "manifestSha256": "sha256:a28fc704644b8efefe7ea16067dd979f3d3d65798424e7fc73bd24226eb5aa8e",
+      "artifactSha256": "sha256:db7632fb6aae69bc180dfc32637823c5318be59be8cb0b7b7b63fe044b18f767"
     }
   ]
 }
