@@ -801,6 +801,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d06bd7ae4751b460a495e10c96fdd7f7722a70a2/plugins/search-replace",
       "manifestSha256": "sha256:ced6fd9b096a40a06cc1e3d7080d0de1a39b88d2521dc53c529c16fd57b9c127",
       "artifactSha256": "sha256:c63527927b5357f6ae43698aa88a61bfe6d54fd9b647490965566bae847fa76a"
+    },
+    {
+      "id": "data-explorer",
+      "origin": "local:sypi-data-explorer",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Explore CSV, JSON, JSONL and SQLite as sortable, filterable tables with column stats, JSON path queries and exports, /data",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/9d883220606713b2dd9ba742ec0ae498e09901ce/plugins/data-explorer",
+      "manifestSha256": "sha256:ff0d958621b5b0b4acfda923183afc1ff20f3aa02bd885d2fb4eda877c25c2c0",
+      "artifactSha256": "sha256:2fa010b531b2dfb16d16baf541755e94454793227ccd68b9b5a3f5ba20e59356"
     }
   ]
 }
