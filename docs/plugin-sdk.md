@@ -364,7 +364,7 @@ the negotiated frame limit bounds further. Without `multiline` the node is exact
 package that never sets it is unchanged, and a client that predates the field refuses the tree
 rather than drawing it as one line.
 
-The key that sends a text area is the setting `pluginViews.submitKey` (`ctrl+enter` by default,
+The key that sends a text area is the setting `pluginViews.submitKey` (`ctrl+s` by default, `ctrl+enter`,
 `alt+enter`, `shift+enter`, `ctrl+s` or `never`, which leaves only the Apply button). The Enter
 chords need a terminal that reports modified Enter (the enhanced keyboard protocol); `ctrl+s` works
 in every terminal, and the Apply button always does. The hint under the field is the setting `pluginViews.textAreaHint`.

@@ -12,7 +12,7 @@ const labels = labelSettings("pluginViews", "Plugins", group, {
 
 export const pluginViewsSubmitKey = choiceSetting({
   id: "pluginViews.submitKey",
-  default: "ctrl+enter",
+  default: "ctrl+s",
   options: ["ctrl+enter", "alt+enter", "shift+enter", "ctrl+s", "never"] as const,
   description:
     "The key that sends a package's multi-line text field (Enter always starts a new line); Ctrl+S works in every terminal, while the Enter chords need one that reports modified Enter. Never leaves only the Apply button.",
