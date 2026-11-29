@@ -179,3 +179,116 @@ describe("a package's one-line field", () => {
     ]);
   });
 });
+
+describe("a form of a one-line and a multi-line field", () => {
+  it("carries both values to Save when the package republishes on every change", async () => {
+    const fake = fakeViews();
+    let revision = 1;
+    const values = { name: "", notes: "" };
+    const form = (): PublicClientNode => ({
+      kind: "group",
+      nodeId: "root",
+      label: "Pad",
+      children: [
+        { kind: "input", nodeId: "name", label: "Name", value: values.name, maxBytes: 100 },
+        {
+          kind: "input",
+          nodeId: "notes",
+          label: "Notes",
+          value: values.notes,
+          maxBytes: 1000,
+          multiline: true,
+          rows: 3,
+        },
+        { kind: "button", nodeId: "save", label: "Save" },
+      ],
+    });
+    // A republished view is a new delivery with new handles, as the runtime makes it.
+    const publish = (): void => {
+      revision += 1;
+      fake.set({
+        deliveries: [
+          delivery({
+            deliveryId: `d${revision}`,
+            root: form(),
+            kind: "form",
+            revision: String(revision),
+          }),
+        ],
+      });
+    };
+    fake.set({ deliveries: [delivery({ root: form(), kind: "form" })] });
+    const release = holdBack(fake);
+    const m = await mountFeature(pluginViewsFeature({ views: fake.views }), ["plugin.views"], {
+      columns: 90,
+      rows: 60,
+    });
+    release(m);
+    unmount = () => m.view.unmount();
+    const send = fake.views.action.bind(fake.views);
+    (fake.views as { action: typeof send }).action = async (request) => {
+      const sent = await send(request);
+      if (request.value.kind === "input") {
+        if (request.nodeId === "name" || request.nodeId === "notes")
+          values[request.nodeId] = request.value.text;
+        // The package republishes after every change, as an async runtime would.
+        setTimeout(publish, 20);
+      }
+      return sent;
+    };
+    await m.settle();
+    await m.view.user.press(m.view.getByText("Name"));
+    await m.view.user.keyboard("ld-pad{Tab}{Tab}");
+    await m.view.user.keyboard("line one");
+    await m.settle();
+    await m.view.user.press(m.view.getByRole("button", { name: /Save/u }));
+    await new Promise((done) => setTimeout(done, 700));
+    await m.settle();
+    expect(fake.actions.map(({ nodeId, value }) => [nodeId, value])).toEqual([
+      ["name", { kind: "input", text: "ld-pad" }],
+      ["notes", { kind: "input", text: "line one" }],
+      ["save", { kind: "press" }],
+    ]);
+    // Every send used the handle of the view that was current then.
+    expect(fake.actions.map(({ actionId }) => actionId)).toEqual([
+      "action-name-1",
+      "action-notes-2",
+      "action-save-3",
+    ]);
+  });
+
+  it("keeps typed text when the package publishes the view again with the field unchanged", async () => {
+    const fake = fakeViews();
+    const root: PublicClientNode = {
+      kind: "group",
+      nodeId: "root",
+      label: "Pad",
+      children: [
+        { kind: "input", nodeId: "notes", label: "Notes", value: "", maxBytes: 100 },
+        { kind: "button", nodeId: "save", label: "Save" },
+      ],
+    };
+    fake.set({ deliveries: [delivery({ root, kind: "form" })] });
+    const release = holdBack(fake);
+    const m = await mountFeature(pluginViewsFeature({ views: fake.views }), ["plugin.views"], {
+      columns: 90,
+      rows: 60,
+    });
+    release(m);
+    unmount = () => m.view.unmount();
+    await m.settle();
+    await m.view.user.press(m.view.getByRole("textbox"));
+    await m.view.user.keyboard("kept");
+    await m.settle();
+    fake.set({ deliveries: [delivery({ deliveryId: "d2", root, kind: "form", revision: "2" })] });
+    await m.settle();
+    expect(m.view.frame()).toContain("kept");
+    await m.view.user.press(m.view.getByRole("button", { name: /Save/u }));
+    await new Promise((done) => setTimeout(done, 600));
+    await m.settle();
+    expect(fake.actions.map(({ nodeId, value }) => [nodeId, value])).toEqual([
+      ["notes", { kind: "input", text: "kept" }],
+      ["save", { kind: "press" }],
+    ]);
+  });
+});

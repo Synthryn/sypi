@@ -42,42 +42,94 @@ export interface PluginViewsModel {
   readonly dataRoot?: string;
 }
 
+/** The text fields of a view by node id, each with what the package published in it. */
+function publishedInputs(
+  node: PublicClientNode,
+  into = new Map<string, string>(),
+): Map<string, string> {
+  if (node.kind === "group") for (const child of node.children) publishedInputs(child, into);
+  else if (node.kind === "input") into.set(node.nodeId, node.value);
+  return into;
+}
+
 /** The text fields of a view whose typed text differs from what the package published. */
 function editedFields(
   root: PublicClientNode,
   deliveryId: string,
   state: ViewsState,
 ): readonly { readonly nodeId: string; readonly text: string }[] {
-  const found: { nodeId: string; text: string }[] = [];
-  const visit = (node: PublicClientNode): void => {
-    if (node.kind === "group") node.children.forEach(visit);
-    if (node.kind !== "input") return;
-    const text = state.fields[`${deliveryId}/${node.nodeId}`];
-    if (text !== undefined && text !== node.value) found.push({ nodeId: node.nodeId, text });
-  };
-  visit(root);
-  return found;
+  return [...publishedInputs(root)].flatMap(([nodeId, published]) => {
+    const text = state.fields[`${deliveryId}/${nodeId}`];
+    return text !== undefined && text !== published ? [{ nodeId, text }] : [];
+  });
 }
 
 /** How long a button waits for the package's new view after sending it a field; most answer at once. */
 const REPLACEMENT_WAIT_MS = 400;
 
-/** Resolves on the next change `subscribe` reports, or after the wait when none comes. */
-async function nextChange(subscribe: (listener: () => void) => () => void): Promise<void> {
+/** Resolves once a change `subscribe` reports leaves `done` true, or after the wait when none does. */
+async function changedUntil(
+  subscribe: (listener: () => void) => () => void,
+  done: () => boolean,
+): Promise<void> {
   const stops: (() => void)[] = [];
-  const changed = new Promise<void>((resolve) => {
-    stops.push(subscribe(() => resolve()));
+  await new Promise<void>((resolve) => {
+    stops.push(
+      subscribe(() => {
+        if (done()) resolve();
+      }),
+    );
+    const timer = setTimeout(resolve, REPLACEMENT_WAIT_MS);
+    stops.push(() => clearTimeout(timer));
   });
-  const waited = new Promise<void>((resolve) => setTimeout(resolve, REPLACEMENT_WAIT_MS));
-  await Promise.race([changed, waited]);
   for (const stop of stops) stop();
 }
+
+/** The view a delivery draws; a notice is its own view. */
+const viewOf = ({ deliveryId, delivery }: ViewDelivery): string =>
+  delivery.kind === "notification"
+    ? deliveryId
+    : `${delivery.view.scope.pluginId}/${delivery.view.scope.viewId}`;
+
+/** The newest delivery of `view`: a package publishing again gives its view another delivery. */
+const newestOf = (all: readonly ViewDelivery[], view: ViewDelivery): ViewDelivery | undefined =>
+  all.findLast((d) => viewOf(d) === viewOf(view));
 
 /** What identifies one drawn view: a replacement has another revision, so everything of it resets. */
 const identityOf = (delivery: ViewDelivery): string =>
   delivery.delivery.kind === "notification"
     ? delivery.deliveryId
     : `${delivery.deliveryId}/${delivery.delivery.view.scope.viewRevision}`;
+
+/** Text typed into the fields of a view that its package published again, where the field is as it was. */
+function carriedFields(
+  before: ViewsState,
+  deliveries: readonly ViewDelivery[],
+): Record<string, string> {
+  const carried: Record<string, string> = {};
+  const known = new Set(before.deliveries.map(identityOf));
+  for (const old of before.deliveries) {
+    const next = newestOf(deliveries, old);
+    if (
+      old.delivery.kind === "notification" ||
+      next?.delivery.kind === undefined ||
+      next.delivery.kind === "notification" ||
+      known.has(identityOf(next))
+    )
+      continue;
+    const published = publishedInputs(next.delivery.view.root);
+    for (const [nodeId, was] of publishedInputs(old.delivery.view.root)) {
+      const text = before.fields[`${old.deliveryId}/${nodeId}`];
+      const handle = old.binding?.actions.find((a) => a.nodeId === nodeId)?.handle;
+      // Text already sent is not waiting for a button: the package published what it made of it.
+      const unsent =
+        handle !== undefined && handle !== null && !before.used.includes(handle.actionId);
+      if (text !== undefined && unsent && published.get(nodeId) === was)
+        carried[`${next.deliveryId}/${nodeId}`] = text;
+    }
+  }
+  return carried;
+}
 
 export function createPluginViews(
   views: PluginViews,
@@ -109,14 +161,18 @@ export function createPluginViews(
     );
     state.set({
       deliveries,
-      // A replaced view is a new view: its fields start from what the package published.
-      fields: Object.fromEntries(
-        Object.entries(before.fields).filter(([key]) =>
-          before.deliveries.some(
-            (d) => key.startsWith(`${d.deliveryId}/`) && survivesDelivery(identityOf(d)),
+      // A replaced view is a new view: its fields start from what the package published, except
+      // those it published unchanged, which keep the text typed into them.
+      fields: {
+        ...Object.fromEntries(
+          Object.entries(before.fields).filter(([key]) =>
+            before.deliveries.some(
+              (d) => key.startsWith(`${d.deliveryId}/`) && survivesDelivery(identityOf(d)),
+            ),
           ),
         ),
-      ),
+        ...carriedFields(before, deliveries),
+      },
       used: before.used.filter((id) => handles.has(id)),
       status: Object.fromEntries(
         Object.entries(before.status).filter(([id]) =>
@@ -175,23 +231,30 @@ export function createPluginViews(
       return result.ok;
     },
     async press(deliveryId, nodeId) {
-      const found = state.get().deliveries.find((d) => d.deliveryId === deliveryId)?.delivery;
-      if (found !== undefined && found.kind !== "notification") {
-        // A field is only sent by its own key; a button beside it must still see what was typed.
-        for (const edit of editedFields(found.view.root, deliveryId, state.get())) {
-          const now = state.get();
-          const live = now.deliveries
-            .find((d) => d.deliveryId === deliveryId)
-            ?.binding?.actions.find((a) => a.nodeId === edit.nodeId)?.handle;
-          if (!live || now.used.includes(live.actionId)) continue;
-          // The package answers a field with a new view whose buttons carry new handles: press those.
-          const replaced = nextChange((listener) => views.subscribe(listener));
-          if (!(await this.dispatch(deliveryId, edit.nodeId, { kind: "input", text: edit.text })))
-            return false;
-          await replaced;
-        }
+      const shown = state.get().deliveries.find((d) => d.deliveryId === deliveryId);
+      if (shown === undefined || shown.delivery.kind === "notification")
+        return this.dispatch(deliveryId, nodeId, { kind: "press" });
+      // A field is only sent by its own key; a button beside it must still see what was typed.
+      // The edits are read once, before anything is sent: a package that answers each field with a
+      // new view (new delivery, new handles, typed text reset) cannot take the rest away.
+      const newest = (): ViewDelivery | undefined => newestOf(state.get().deliveries, shown);
+      for (const edit of editedFields(shown.delivery.view.root, deliveryId, state.get())) {
+        const now = newest();
+        const live = now?.binding?.actions.find((a) => a.nodeId === edit.nodeId)?.handle;
+        if (now === undefined || !live || state.get().used.includes(live.actionId)) continue;
+        const sentFrom = identityOf(now);
+        const replaced = changedUntil(
+          (listener) => views.subscribe(listener),
+          () => {
+            const next = newest();
+            return next !== undefined && identityOf(next) !== sentFrom;
+          },
+        );
+        if (!(await this.dispatch(now.deliveryId, edit.nodeId, { kind: "input", text: edit.text })))
+          return false;
+        await replaced;
       }
-      return this.dispatch(deliveryId, nodeId, { kind: "press" });
+      return this.dispatch(newest()?.deliveryId ?? deliveryId, nodeId, { kind: "press" });
     },
     dispose() {
       disposed = true;
