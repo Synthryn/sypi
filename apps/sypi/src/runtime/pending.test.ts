@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createClientStore } from "../state/client-store.ts";
 import { lateRuntime } from "../testing/late-session.ts";
+import { inMemoryExtensions } from "./extensions.ts";
 import { adoptSession, CONNECTING_SESSION } from "./pending.ts";
 import type { RuntimePolicy } from "./connect.ts";
 
@@ -47,6 +48,21 @@ describe("a session whose runtime attaches after the screen was drawn", () => {
     t.fail(new Error("the runtime did not start"));
     expect(await sending).toEqual({ ok: false, reason: "the runtime did not start" });
     expect(t.sent).toEqual([]);
+  });
+
+  it("holds an extensions request made before the attach and answers it from the runtime", async () => {
+    const t = lateRuntime("/w");
+    const listing = t.switched.extensions.list();
+    Object.assign(t.real, { extensions: inMemoryExtensions({}) });
+    await t.attach();
+    expect(await listing).toEqual({ ok: true, installed: [], offers: [], bundles: [] });
+  });
+
+  it("answers an extensions request with the reason when the attach fails", async () => {
+    const t = lateRuntime("/w");
+    const listing = t.switched.extensions.list();
+    t.fail(new Error("the runtime did not start"));
+    expect(await listing).toEqual({ ok: false, reason: "the runtime did not start" });
   });
 
   it("refuses to leave the runtime it has not reached yet", async () => {

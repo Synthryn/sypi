@@ -162,3 +162,49 @@ it("new sessions keep one host per package and the plugin approvals of their pro
     }
   });
 }, 120000);
+
+const crash = (host: ProcessPluginHost) =>
+  (host as unknown as { session: { stop(): Promise<unknown> } }).session.stop();
+
+it("a plugin whose process died is started again, and stays retryable after repeated crashes", async () => {
+  await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
+    const hostsStarted: ProcessPluginHost[] = [];
+    const real = ProcessPluginHost.start.bind(ProcessPluginHost);
+    const started = vi.spyOn(ProcessPluginHost, "start").mockImplementation(async (...args) => {
+      const host = await real(...args);
+      hostsStarted.push(host);
+      return host;
+    });
+    try {
+      await management.approve(
+        "user",
+        (await management.review("user", artifactPath, sha256)).reviewId,
+      );
+      expect(commands(runtime, "profile").length).toBeGreaterThan(0);
+      const initial = hostsStarted.length;
+      // The process dies on its own: the command comes back without anyone restarting the runtime.
+      await crash(hostsStarted[0] as ProcessPluginHost);
+      await vi.waitFor(() => expect(commands(runtime, "profile").length).toBeGreaterThan(0), {
+        timeout: 10000,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(hostsStarted.length).toBe(initial + 1);
+      // Once the automatic budget is spent the failure is visible, and a refresh retries it.
+      for (let round = 0; round < 6; round++) {
+        await crash(hostsStarted[hostsStarted.length - 1] as ProcessPluginHost);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+      expect(management.list().packages[0]).toMatchObject({
+        state: "failed",
+        remaining: [expect.stringContaining("stopped")],
+      });
+      await runtime.refresh({ retainUnchangedHosts: true });
+      expect(commands(runtime, "profile").length).toBeGreaterThan(0);
+      expect(management.list().packages[0]).toMatchObject({ state: "active" });
+      const last = hostsStarted[hostsStarted.length - 1] as ProcessPluginHost;
+      expect(last.removalStatus().failure).toBeUndefined();
+    } finally {
+      started.mockRestore();
+    }
+  });
+}, 60000);

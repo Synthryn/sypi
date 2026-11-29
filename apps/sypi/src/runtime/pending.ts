@@ -1,7 +1,7 @@
 import type { RuntimeSession } from "./connect.ts";
 import { failure, type ControlResult } from "./control.ts";
 import { unavailableDestinations } from "./destinations.ts";
-import { unavailableExtensions } from "./extensions.ts";
+import type { ExtensionsSource } from "./extensions.ts";
 import { unavailableGrants } from "./grants.ts";
 import { unavailableMcp } from "./mcp.ts";
 import { unavailableMemory } from "./memory.ts";
@@ -14,6 +14,26 @@ import { createQueueSource } from "./queue.ts";
 import { createSubagentSource } from "./subagents.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { createSubscriptionSource } from "./subscription.ts";
+
+/** The extension manager of the runtime that is still starting: each call waits for it instead of refusing. */
+function extensionsWhenReady(ready: Promise<RuntimeSession>): ExtensionsSource {
+  const when = <T extends ControlResult | { ok: false; reason: string }>(
+    run: (real: ExtensionsSource) => Promise<T>,
+  ) =>
+    ready.then(
+      (real) => run(real.extensions),
+      (error: unknown) => failure(error),
+    );
+  return {
+    list: () => when((e) => e.list()),
+    review: (target) => when((e) => e.review(target)),
+    install: (token) => when((e) => e.install(token)),
+    setEnabled: (id, enabled) => when((e) => e.setEnabled(id, enabled)),
+    remove: (id, options) => when((e) => e.remove(id, options)),
+    settleUpdate: (id, mode) =>
+      when((e) => e.settleUpdate?.(id, mode) ?? Promise.resolve(failure("not available"))),
+  };
+}
 
 /** The stand-in session and the wait for the requests made through it. */
 export interface PendingSession {
@@ -53,7 +73,7 @@ export function pendingSession(workspace: string, ready: Promise<RuntimeSession>
     exit: noWorkQuit(),
     memory: unavailableMemory(),
     mcp: unavailableMcp(),
-    extensions: unavailableExtensions(),
+    extensions: extensionsWhenReady(ready),
     skills: () => unavailableSkills(),
     models: unavailableModels(),
     admin: {

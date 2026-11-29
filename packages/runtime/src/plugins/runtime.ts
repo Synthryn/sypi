@@ -195,6 +195,15 @@ export function createPluginRuntime(input: {
   const events = new PluginEventPublisher();
   const hosts = new Map<string, { host: ProcessPluginHost; instance: PluginHostInstance }>();
   const endedHosts = new WeakSet<ProcessPluginHost>();
+  // A process that died on its own is started again; one that keeps dying stops being restarted
+  // and says so until a refresh (a profile change, enabling it again) retries it.
+  const CRASH_BUDGET = 3;
+  const CRASH_WINDOW_MS = 60_000;
+  const crashes = new Map<string, number[]>();
+  const crashHalts = new Map<string, string>();
+  const crashed = new Set<string>();
+  let recovering: Promise<void> | undefined;
+  let closed = false;
   const disabled = new Set<string>();
   const quiescing = new Set<string>();
   const disableFailures = new Map<string, string[]>();
@@ -398,6 +407,48 @@ export function createPluginRuntime(input: {
     });
   };
   const retainedWriterPackages = new Map<string, Set<string>>();
+  const noteExit = (host: ProcessPluginHost, instance: PluginHostInstance) => {
+    const reason = host.removalStatus().failure;
+    const key = packageKey(instance.package.origin, instance.package.id);
+    // A host we shut down ourselves has no failure; the rest died.
+    if (closed || reason === undefined || crashHalts.has(key)) return;
+    const now = Date.now();
+    const recent = [...(crashes.get(key) ?? []).filter((at) => now - at < CRASH_WINDOW_MS), now];
+    crashes.set(key, recent);
+    if (recent.length > CRASH_BUDGET) {
+      crashHalts.set(
+        key,
+        `stopped ${recent.length - 1} times within a minute (${reason}); enable it again to retry`,
+      );
+      return;
+    }
+    crashed.add(key);
+    recovering ??= recover().finally(() => {
+      recovering = undefined;
+    });
+  };
+  const recover = async () => {
+    for (let attempt = 1; attempt <= 5 && crashed.size; attempt++) {
+      // Let a shutdown we started finish removing its host before judging which ones died.
+      await new Promise((wake) => setTimeout(wake, 50 * attempt));
+      if (closed) return;
+      const keys = [...crashed].filter((key) => !disabled.has(key) && !removing.has(key));
+      crashed.clear();
+      if (!keys.length) return;
+      try {
+        await api.refresh({ retainUnchangedHosts: true, automatic: true });
+      } catch (error) {
+        // A busy activation or a failed start: try again, then say why it stayed down.
+        for (const key of keys) crashed.add(key);
+        if (attempt === 5)
+          for (const key of keys)
+            crashHalts.set(
+              key,
+              `could not be restarted: ${String(error)}; enable it again to retry`,
+            );
+      }
+    }
+  };
   const replacesWriters = (
     graph: GraphRevision,
     identity: { origin: string; id: string },
@@ -831,6 +882,7 @@ export function createPluginRuntime(input: {
         void host.completed.then(() => {
           endedHosts.add(host);
           jobs?.closeInstance(binding.instance.instanceId);
+          noteExit(host, binding.instance);
           return undefined;
         });
         removal.bind({ host, instance: binding.instance });
@@ -1250,6 +1302,9 @@ export function createPluginRuntime(input: {
           .map(({ failure }) => failure),
       ];
       if (failures.length) return { state: "failed", remaining: failures };
+      const halted = crashHalts.get(packageKey(origin, id));
+      if (halted && !disabled.has(packageKey(origin, id)))
+        return { state: "failed", remaining: [halted] };
       if (disabled.has(packageKey(origin, id))) return { state: "disabled", remaining: [] };
       const selected = [...hosts.values()].filter(
         ({ instance }) =>
@@ -1432,14 +1487,19 @@ export function createPluginRuntime(input: {
       return result;
     },
   };
-  return {
+  const api = {
     dispatcher,
     events,
     generations,
     host,
     destinations,
     contributions: { presentation, mode: portableContributionMode },
-    async refresh({ retainUnchangedHosts = false } = {}) {
+    async refresh({
+      retainUnchangedHosts = false,
+      automatic = false,
+    }: { retainUnchangedHosts?: boolean; automatic?: boolean } = {}) {
+      // Anything but the automatic restart (which keeps its halts) is a fresh start.
+      if (!automatic) crashHalts.clear();
       const graph = store.currentGraphRevisionForAdmission();
       if (!graph.packages.length) return;
       const profiles = input.profiles();
@@ -1552,9 +1612,11 @@ export function createPluginRuntime(input: {
       }
     },
     async close() {
+      closed = true;
       await Promise.all([...hosts.values()].map((target) => target.host.shutdown("drained")));
       await Promise.all(retirements.values());
       if (authorityDatabase?.isOpen) authorityDatabase.close();
     },
   };
+  return api;
 }
