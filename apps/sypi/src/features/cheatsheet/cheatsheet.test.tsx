@@ -18,7 +18,8 @@ async function mount(
 ) {
   const opened: string[] = [];
   const m = await mountFeature(cheatsheetFeature, ["palette"], {
-    settings,
+    // Transitions would move a button between finding it and pressing it.
+    settings: { ...settings, progress: { reduceMotion: true } },
     columns: size.columns ?? 140,
     rows: size.rows ?? 40,
     before: ({ actions }) => {
@@ -165,7 +166,7 @@ describe("shortcut sheet", () => {
   it("opens Settings on the Keys tab from its rebind button", async () => {
     const m = await mount();
     await m.open();
-    await m.view.user.press(m.view.getByText("Rebind keys in Settings"));
+    await m.view.user.press(m.view.getByRole("button", { name: "Rebind keys in Settings" }));
     await m.settle();
     expect(m.opened).toEqual(["keys.quit"]);
     expect(m.view.frame()).not.toContain("Rebind keys in Settings");
@@ -180,6 +181,7 @@ const area = (title: string, count: number) => ({
     title: "x",
     keys: [],
     slash: [],
+    icon: undefined,
   })),
 });
 

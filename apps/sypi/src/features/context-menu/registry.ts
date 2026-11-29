@@ -1,4 +1,5 @@
 import type { SypiConfig } from "../../config/schema.ts";
+import type { IconId } from "../../theme/tokens.ts";
 
 /**
  * Something a menu can be opened on: a message, a tool card, a code block, a path, a link, or a
@@ -24,6 +25,8 @@ export interface MenuEntry<P = never> {
   readonly target: string;
   /** The text of the item. An empty label leaves the item out. */
   readonly label: (target: TargetRef<P>, services: MenuServices) => string;
+  /** The icon before the item's text; none leaves the column out unless another item has one. */
+  readonly icon?: IconId;
   /** Items of one group sit together; a rule separates groups. Default `"main"`. */
   readonly group?: string;
   /** Smaller first within the target. Default 0. */
@@ -45,6 +48,7 @@ export interface ResolvedItem {
   readonly key: string;
   readonly id: string;
   readonly label: string;
+  readonly icon?: IconId;
   readonly group: string;
   /** The caption of the item's group, when it has one. */
   readonly heading?: string;
@@ -123,6 +127,7 @@ export function createRegistry(): ContextMenuRegistry {
             key: `${entry.id}#${at}`,
             id: entry.id,
             label,
+            ...(entry.icon === undefined ? {} : { icon: entry.icon }),
             group: `${at}:${entry.group ?? "main"}`,
             ...(heading === "" ? {} : { heading }),
             run: () => entry.run(target, services),

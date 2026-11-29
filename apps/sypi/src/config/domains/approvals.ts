@@ -172,6 +172,13 @@ export const approvalsDiffCut = text(
   "Note under a change preview the runtime cut short.",
   "Preview cut label",
 );
+export const approvalsMore = text(
+  "moreLabel",
+  "More answers",
+  "Name of the menu button that holds the other answers (for the session, always, by change).",
+  "More answers label",
+  false,
+);
 export const approvalsCreatesFolder = text(
   "createsFolder",
   "Creates folder {folders}",
@@ -207,6 +214,7 @@ export const APPROVALS_SETTINGS = [
   approvalsWaiting,
   approvalsDiffCut,
   approvalsCreatesFolder,
+  approvalsMore,
   ...APPROVAL_REVIEW_SETTINGS,
 ] as const;
 
@@ -232,6 +240,7 @@ export interface ApprovalsConfig extends ApprovalReviewConfig {
   readonly expand: string;
   readonly collapse: string;
   readonly sending: string;
+  readonly moreLabel: string;
   readonly failed: string;
   readonly alwaysPositions: string;
   readonly alwaysProgram: string;
@@ -264,6 +273,7 @@ export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     expand: get(approvalsExpand),
     collapse: get(approvalsCollapse),
     sending: get(approvalsSending),
+    moreLabel: get(approvalsMore),
     failed: get(approvalsFailed),
     alwaysPositions: get(approvalsAlwaysPositions),
     alwaysProgram: get(approvalsAlwaysProgram),

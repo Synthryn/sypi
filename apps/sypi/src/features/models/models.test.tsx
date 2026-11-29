@@ -194,7 +194,11 @@ describe("model picker", () => {
     const m = await open(source);
     expect(m.frame()).not.toContain("very-long-model-identifier");
     await m.keys("very-long-model-identifier-2026-11-22-preview");
-    expect(m.frame()).toContain("provider-family/very-long-model-identifier-2026-11-22-preview");
+    // The name wraps in its column beside the details, whole and in order.
+    const frame = m.frame();
+    for (const part of ["provider-family/very-long-", "model-identifier-2026-11-22-", "preview"]) {
+      expect(frame).toContain(part);
+    }
     await m.keys("{Enter}");
     expect(source.selected[0]?.entry.key).toBe("credential-groq/m77");
   });

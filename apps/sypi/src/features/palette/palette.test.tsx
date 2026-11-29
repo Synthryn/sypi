@@ -45,6 +45,25 @@ describe("command palette", () => {
     expect(m.view.frame()).not.toContain("Choose model");
   });
 
+  it("is as wide as palette.width says, centred", async () => {
+    const closeAt = async (width: number) => {
+      const m = await mount({ palette: { width } });
+      await m.actions.run(PALETTE_OPEN);
+      await m.settle();
+      const row =
+        m.view
+          .frame()
+          .split("\n")
+          .find((line) => line.includes("Command palette")) ?? "";
+      await unmount?.();
+      return row.lastIndexOf("\u2715");
+    };
+    const narrow = await closeAt(50);
+    const wide = await closeAt(80);
+    // Centred: each edge moves half of the 30 columns the width grew by.
+    expect(wide - narrow).toBe(15);
+  });
+
   it("opens from the help command, which lists every command", async () => {
     const m = await mount();
     await m.actions.run("help.open");

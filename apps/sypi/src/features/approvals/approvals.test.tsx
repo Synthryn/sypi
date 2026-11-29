@@ -4,6 +4,15 @@ import { maskForDisplay } from "../../redaction.ts";
 import type { ApprovalDetail } from "../../state/entities.ts";
 import { COMMAND, mount } from "./harness.tsx";
 
+type Mounted = Awaited<ReturnType<typeof mount>>;
+/** Opens the menu that holds the answers beyond Allow once and Deny. */
+const openMore = (t: Mounted) =>
+  t.view.user.press(t.view.getByRole("button", { name: "More answers" }));
+const pickMore = async (t: Mounted, name: RegExp) => {
+  await openMore(t);
+  await t.view.user.press(t.view.getByRole("menuitem", { name }));
+};
+
 describe("approval dock", () => {
   it("is absent until an approval waits, then shows the exact tool, redacted arguments and scope", async () => {
     const t = await mount();
@@ -39,7 +48,7 @@ describe("approval dock", () => {
       await t.ask("a1");
       await t.view.user.press(t.view.getByText(/Allow once/u));
       await t.view.user.press(t.view.getByText(/^Deny/u));
-      await t.view.user.press(t.view.getByText(/Always allow/u));
+      await pickMore(t, /Always allow/u);
       expect(t.control.answers).toEqual([
         ["a1", "once"],
         ["a1", "deny"],
@@ -116,8 +125,8 @@ describe("session grant", () => {
       await t.ask("c1", COMMAND);
       expect(t.view.frame()).toContain("command: npm test");
       expect(t.view.frame()).toContain("directory: /work/project");
-      expect(t.view.frame()).toContain("Allow for session");
-      await t.view.user.press(t.view.getByText(/Allow for session/u));
+      expect(t.view.frame()).not.toContain("Allow for session");
+      await pickMore(t, /Allow for session/u);
       await t.actions.run("approval.allowSession");
       expect(t.control.answers).toEqual([
         ["c1", "session"],
@@ -144,7 +153,9 @@ describe("session grant", () => {
     const t = await mount();
     try {
       await t.ask("c1", COMMAND);
-      for (const label of ["Allow once", "Allow for session", "Always allow", "Deny"])
+      for (const label of ["Allow once", "Deny"]) expect(t.view.frame()).toContain(label);
+      await openMore(t);
+      for (const label of ["Allow for session", "Always allow"])
         expect(t.view.frame()).toContain(label);
     } finally {
       await t.view.unmount();
@@ -178,9 +189,11 @@ describe("session grant", () => {
     const t = await mount({ approvals: { showKeys: false, session: "For this run" } });
     try {
       await t.ask("a1");
+      await openMore(t);
       expect(t.view.frame()).not.toContain("For this run");
       await t.resolve("a1");
       await t.ask("c1", COMMAND);
+      await openMore(t);
       expect(t.view.frame()).toContain("For this run");
     } finally {
       await t.view.unmount();
@@ -220,6 +233,7 @@ describe("pattern grants", () => {
     const t = await mount({ approvals: { showKeys: false } });
     try {
       await t.ask("c1", PATTERNS);
+      await openMore(t);
       // Long texts wrap inside the box: compare what it says, not where the lines break.
       const frame = t.view
         .frame()
@@ -228,8 +242,10 @@ describe("pattern grants", () => {
       expect(frame).toContain("git add <src/*>, in the workspace folder");
       expect(frame).toContain("npm with any arguments, in the workspace folder");
       expect(frame).toContain("High risk: any arguments may execute arbitrary code.");
-      await t.view.user.press(t.view.getByText(/Always allow this program here/u));
-      await t.view.user.press(t.view.getByText(/Always allow these arguments/u));
+      await t.view.user.press(
+        t.view.getByRole("menuitem", { name: /Always allow this program here/u }),
+      );
+      await pickMore(t, /Always allow these arguments/u);
       expect(t.control.patterns).toEqual(["program-in-folder:0", "positions:0"]);
     } finally {
       await t.view.unmount();
@@ -249,8 +265,9 @@ describe("pattern grants", () => {
     try {
       await t.ask("c1", tall);
       const frame = t.view.frame();
-      for (const label of ["Allow once", "Deny", "Always allow this program here"])
-        expect(frame).toContain(label);
+      for (const label of ["Allow once", "Deny"]) expect(frame).toContain(label);
+      await openMore(t);
+      expect(t.view.frame()).toContain("Always allow this program here");
       expect(frame).not.toContain("argument 29");
     } finally {
       await t.view.unmount();
@@ -261,9 +278,11 @@ describe("pattern grants", () => {
     const t = await mount({ approvals: { showKeys: false, alwaysProgram: "Trust program" } });
     try {
       await t.ask("c1", COMMAND);
+      await openMore(t);
       expect(t.view.frame()).not.toContain("Trust program");
       await t.resolve("c1");
       await t.ask("c2", PATTERNS);
+      await openMore(t);
       expect(t.view.frame()).toContain("Trust program");
     } finally {
       await t.view.unmount();

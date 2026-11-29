@@ -8,18 +8,22 @@ import {
   type ToastQueue,
 } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Appear } from "../../ui/appear.tsx";
+import { Button as KitButton } from "../../ui/button.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
 import type { ToastButton, ToastRequest, ToastTone } from "./hub.ts";
 
 const TONE: Readonly<Record<ToastTone, { readonly look: string; readonly text: string }>> = {
-  info: { look: "border-info bg-info-soft", text: "text-info" },
-  success: { look: "border-success bg-success-soft", text: "text-success" },
-  warning: { look: "border-warning bg-warning-soft", text: "text-warning" },
-  danger: { look: "border-danger bg-danger-soft", text: "text-danger" },
+  info: { look: "bg-info-soft", text: "text-info" },
+  success: { look: "bg-success-soft", text: "text-success" },
+  warning: { look: "bg-warning-soft", text: "text-warning" },
+  danger: { look: "bg-danger-soft", text: "text-danger" },
 };
 
 function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"] }): ReactElement {
   const { theme, config, actions } = useEnvironment();
   const state = useContext(ToastStateContext);
+  const metrics = useMetrics();
   const request = toast.content;
   const tone = request.tone ?? "info";
   const { gap } = theme.spacing[config.density];
@@ -46,33 +50,43 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
     <Toast
       toast={toast}
       style={{ width: `${config.toasts.width}ch`, maxWidth: "100%" }}
-      className={`flex flex-row items-start px-3 py-1 border ${gap} ${TONE[tone].look} ${theme.radius.card} ${theme.typography.body}`}
+      className={`flex flex-row items-start px-4 py-[16px] ${gap} ${TONE[tone].look} ${theme.radius.card} ${theme.elevation.popover} ${theme.typography.body}`}
     >
-      <div className="flex flex-col flex-1 min-w-0">
-        {request.actionId === undefined ? (
-          <div className={`flex flex-row flex-1 min-w-0 ${gap}`}>{body}</div>
-        ) : (
-          <button className={`flex flex-row flex-1 min-w-0 text-left ${gap}`} onClick={act}>
-            {body}
-          </button>
-        )}
-        {request.buttons !== undefined && request.buttons.length > 0 && (
-          <div className={`flex flex-row ${gap}`}>
-            {request.buttons.map((item) => (
-              <button
-                key={`${item.actionId}:${item.label}`}
-                className={`px-2 bg-raised text-accent ${theme.radius.control}`}
-                onClick={() => press(item)}
-              >
-                {item.label}
+      <Appear size="micro" rise={1}>
+        <div className="flex flex-row items-start w-full gap-2">
+          <div className="flex flex-col flex-1 min-w-0">
+            {request.actionId === undefined ? (
+              <div className={`flex flex-row flex-1 min-w-0 ${gap}`}>{body}</div>
+            ) : (
+              <button className={`flex flex-row flex-1 min-w-0 text-left ${gap}`} onClick={act}>
+                {body}
               </button>
-            ))}
+            )}
+            {request.buttons !== undefined && request.buttons.length > 0 && (
+              <div className={`flex flex-row ${gap}`}>
+                {request.buttons.map((item) => (
+                  <KitButton
+                    key={`${item.actionId}:${item.label}`}
+                    label={item.label}
+                    variant="secondary"
+                    size="compact"
+                    iconOnly={false}
+                    tabStop={false}
+                    onPress={() => press(item)}
+                  />
+                ))}
+              </div>
+            )}
           </div>
-        )}
-      </div>
-      <Button slot="close" aria-label={config.toasts.dismiss} className="shrink-0 text-subtle">
-        {config.toasts.closeGlyph}
-      </Button>
+          <Button
+            slot="close"
+            aria-label={config.toasts.dismiss}
+            className={`shrink-0 text-subtle ${metrics.touch ? "px-2 py-[16px]" : "px-1"}`}
+          >
+            {config.toasts.closeGlyph}
+          </Button>
+        </div>
+      </Appear>
     </Toast>
   );
 }

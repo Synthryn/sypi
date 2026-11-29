@@ -73,7 +73,10 @@ export async function mount(
   rows = 16,
   columns = 80,
 ) {
-  const config = createStore(testConfig(settings));
+  // Transitions would move a button between finding it and pressing it.
+  const config = createStore(
+    testConfig({ ...settings, progress: { reduceMotion: true, ...settings["progress"] } }),
+  );
   const client = createClientStore({ schedule: () => () => undefined });
   const control = new FakeControl();
   const { feature, approvals } = approvalsFeature({ client, control });

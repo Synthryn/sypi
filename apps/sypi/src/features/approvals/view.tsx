@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { Menu, MenuItem, MenuTrigger, Popover, useRenderContext } from "sytui";
 import { defaultCatalog } from "../../actions/defaults.ts";
 import type { ApprovalChoice } from "../../runtime/control.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
-import { columnGap } from "../../shell/responsive.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
   APPROVAL_ACTIONS,
@@ -16,7 +15,10 @@ import {
 } from "./model.ts";
 import { maskForDisplay, maskPatchForDisplay } from "../../redaction.ts";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
-import { Button, Chip, type ButtonKind } from "../ui.tsx";
+import { Appear } from "../../ui/appear.tsx";
+import { Button, IconButton } from "../../ui/button.tsx";
+import { Chip } from "../../ui/surfaces.tsx";
+import { Icon } from "../../ui/icon.tsx";
 import { planReview } from "./review.ts";
 import { ReviewButtons, ReviewKeys, ReviewList } from "./review-view.tsx";
 
@@ -96,12 +98,6 @@ export function ApprovalDock({
       (choice !== "always" || detail?.everyCall !== true),
   );
 
-  const kinds: Readonly<Record<ApprovalChoice, ButtonKind>> = {
-    once: "primary",
-    session: "secondary",
-    always: "secondary",
-    deny: "danger",
-  };
   const patterns = reviewing
     ? []
     : (detail?.patterns ?? []).filter((pattern) => pattern.mode !== "exact");
@@ -113,144 +109,201 @@ export function ApprovalDock({
   );
   const cut = rowsNeeded > settings.codeRows;
   const clipped = cut && expandedId !== current.id;
+  const chordLabel = (choice: ApprovalChoice): string => {
+    const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
+    return settings.showKeys && !narrow && chord !== undefined
+      ? `${label[choice]} (${chord})`
+      : label[choice];
+  };
+  // The answers beyond Allow and Deny sit in a menu: for the session, always, by change, a grant.
+  const more: {
+    readonly id: string;
+    readonly text: string;
+    readonly note?: string;
+    readonly run: () => void;
+  }[] = [
+    ...choices
+      .filter(([choice]) => choice !== "once" && choice !== "deny")
+      .map(([choice]) => ({
+        id: choice,
+        text: chordLabel(choice),
+        run: () => void approvals.decide(current.id, choice),
+      })),
+    ...(plan === undefined
+      ? []
+      : [{ id: "review", text: settings.reviewByChange, run: () => setWholeId(undefined) }]),
+    ...patterns.map((pattern) => ({
+      id: `pattern:${pattern.id}`,
+      text: pattern.mode === "positions" ? settings.alwaysPositions : settings.alwaysProgram,
+      note: `${settings.scopeLabel}: ${pattern.scope} ${pattern.risk}`,
+      run: () => void approvals.decide(current.id, "always", pattern.id),
+    })),
+  ];
   // The panel scrolls inside its height limit; the answers stay below the scrolling part, in reach.
   return (
     <div className={`flex flex-col px-1 min-h-0 shrink max-h-[${config.layout.dockMaxRows}rem]`}>
-      <div
-        className={`flex flex-col min-h-0 shrink border border-warning bg-surface px-3 py-0 ${theme.radius.card} ${theme.typography.body}`}
-      >
-        <div className={`flex flex-row items-center shrink-0 ${gap}`}>
-          <Chip tone="warning">{settings.title}</Chip>
-          <span className={`${theme.typography.strong} text-ink`}>
-            {detail?.tool ?? current.prompt}
-          </span>
-          {change === undefined ? (
-            <span className="flex-1" />
-          ) : (
-            <span className={`flex-1 min-w-0 truncate text-subtle ${theme.typography.mono}`}>
-              {file}
+      <Appear size="micro" rise={1} className="min-h-0 shrink">
+        <div
+          className={`flex flex-col min-h-0 shrink bg-raised px-4 py-0 ${theme.radius.card} ${theme.typography.body}`}
+        >
+          <div className={`flex flex-row items-center shrink-0 ${gap}`}>
+            <Icon name="warning" className="text-warning" />
+            <span className={`${theme.typography.strong} text-ink`}>
+              {detail?.tool ?? current.prompt}
+            </span>
+            {change !== undefined && !narrow ? (
+              <span className={`flex-1 min-w-0 truncate text-subtle ${theme.typography.mono}`}>
+                {file}
+              </span>
+            ) : (
+              <span className={`flex-1 min-w-0 truncate ${theme.typography.footnote}`}>
+                {settings.title}
+              </span>
+            )}
+            {change !== undefined && (
+              <>
+                <span className="text-success">{`+${change.added}`}</span>
+                <span className="text-danger">{`-${change.removed}`}</span>
+              </>
+            )}
+            {queued > 0 && <Chip text={withCount(settings.queue, queued)} />}
+          </div>
+          {change !== undefined
+            ? narrow && (
+                <span className={`truncate shrink-0 text-subtle ${theme.typography.mono}`}>
+                  {file}
+                </span>
+              )
+            : detail !== undefined && (
+                <span className={`shrink-0 ${theme.typography.callout}`}>
+                  {`${settings.scopeLabel}: ${detail.scope}`}
+                </span>
+              )}
+          {detail?.createsFolders !== undefined && (
+            <span className="text-warning shrink-0">
+              {settings.createsFolder.replace("{folders}", detail.createsFolders.join(", "))}
             </span>
           )}
-          {change !== undefined && (
-            <>
-              <span className="text-success">{`+${change.added}`}</span>
-              <span className="text-danger">{`-${change.removed}`}</span>
-            </>
-          )}
-          {queued > 0 && <Chip>{withCount(settings.queue, queued)}</Chip>}
-        </div>
-        {detail !== undefined && change === undefined && (
-          <span className="text-subtle shrink-0">{`${settings.scopeLabel}: ${detail.scope}`}</span>
-        )}
-        {detail?.createsFolders !== undefined && (
-          <span className="text-warning shrink-0">
-            {settings.createsFolder.replace("{folders}", detail.createsFolders.join(", "))}
-          </span>
-        )}
-        <div ref={approvals.scrollBox} className="flex flex-col min-h-0 shrink overflow-y-auto">
-          {shown.length > 0 && (
-            <div
-              className={`flex flex-col px-2 bg-canvas overflow-y-auto ${theme.radius.control} ${clipped ? `max-h-[${settings.codeRows}rem]` : ""}`}
-            >
-              {shown.map((line, index) => (
-                <span key={index} className={`${theme.typography.mono} text-ink break-words`}>
-                  {line}
-                </span>
-              ))}
-            </div>
-          )}
-          {reviewing && plan !== undefined ? (
-            <ReviewList hunks={plan.hunks} masked={plan.masked} approvals={approvals} />
-          ) : (
-            change !== undefined && (
-              <div className="flex flex-col shrink-0">
-                <div className="flex flex-col bg-canvas">
-                  <DiffBody diff={diffShown.slice(2).join("\n")} bare />
-                </div>
-                {change.truncated && <span className="text-subtle">{settings.diffCut}</span>}
-                {diffCut && (
-                  <button
-                    className={`self-start text-accent ${theme.typography.chrome}`}
-                    onClick={() =>
-                      setDiffOpenId(diffOpenId === current.id ? undefined : current.id)
-                    }
-                  >
-                    {diffOpenId === current.id ? settings.collapse : settings.expand}
-                  </button>
-                )}
+          <div ref={approvals.scrollBox} className="flex flex-col min-h-0 shrink overflow-y-auto">
+            {shown.length > 0 && (
+              <div
+                className={`flex flex-col px-2 bg-canvas overflow-y-auto ${theme.radius.control} ${clipped ? `max-h-[${settings.codeRows}rem]` : ""}`}
+              >
+                {shown.map((line, index) => (
+                  <span key={index} className={`${theme.typography.mono} text-ink break-words`}>
+                    {line}
+                  </span>
+                ))}
               </div>
-            )
-          )}
-          {cut && (
-            <button
-              className={`self-start text-accent ${theme.typography.chrome}`}
-              onClick={() => setExpandedId(clipped ? current.id : undefined)}
-            >
-              {clipped ? settings.expand : settings.collapse}
-            </button>
-          )}
-          {hidden > 0 && (
-            <span className="text-subtle">{withCount(settings.overflow, hidden)}</span>
-          )}
-          {sending && <span className="text-subtle">{settings.sending}</span>}
-          {failure !== undefined && (
-            <span className="text-danger">{`${settings.failed}: ${failure}`}</span>
-          )}
-        </div>
-        {reviewing && plan !== undefined ? (
-          <>
-            <ReviewKeys
-              approvalId={current.id}
-              masked={plan.masked}
-              approvals={approvals}
-              onLeave={leave}
-            />
-            <ReviewButtons
-              approvalId={current.id}
-              total={plan.hunks.length}
-              approvals={approvals}
-              onLeave={leave}
-            />
-          </>
-        ) : (
-          <div
-            className={`flex flex-row flex-wrap items-center shrink-0 ${change === undefined ? "pt-1" : ""} ${columnGap(gap)}`}
-          >
-            {choices.map(([choice]) => {
-              const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
-              return (
+            )}
+            {reviewing && plan !== undefined ? (
+              <ReviewList hunks={plan.hunks} masked={plan.masked} approvals={approvals} />
+            ) : (
+              change !== undefined && (
+                <div className="flex flex-col shrink-0">
+                  <div className="flex flex-col bg-canvas">
+                    <DiffBody diff={diffShown.slice(2).join("\n")} bare />
+                  </div>
+                  {change.truncated && <span className="text-subtle">{settings.diffCut}</span>}
+                  {diffCut && (
+                    <div className="flex flex-row">
+                      <Button
+                        label={diffOpenId === current.id ? settings.collapse : settings.expand}
+                        variant="quiet"
+                        size="compact"
+                        iconOnly={false}
+                        onPress={() =>
+                          setDiffOpenId(diffOpenId === current.id ? undefined : current.id)
+                        }
+                      />
+                    </div>
+                  )}
+                </div>
+              )
+            )}
+            {cut && (
+              <div className="flex flex-row">
                 <Button
-                  key={choice}
-                  kind={kinds[choice]}
-                  onClick={() => void approvals.decide(current.id, choice)}
-                >
-                  {settings.showKeys && !narrow && chord !== undefined
-                    ? `${label[choice]} (${chord})`
-                    : label[choice]}
-                </Button>
-              );
-            })}
-            {plan !== undefined && (
-              <Button kind="ghost" onClick={() => setWholeId(undefined)}>
-                {settings.reviewByChange}
-              </Button>
+                  label={clipped ? settings.expand : settings.collapse}
+                  variant="quiet"
+                  size="compact"
+                  iconOnly={false}
+                  onPress={() => setExpandedId(clipped ? current.id : undefined)}
+                />
+              </div>
+            )}
+            {hidden > 0 && (
+              <span className="text-subtle">{withCount(settings.overflow, hidden)}</span>
+            )}
+            {sending && <span className="text-subtle">{settings.sending}</span>}
+            {failure !== undefined && (
+              <span className="text-danger">{`${settings.failed}: ${failure}`}</span>
             )}
           </div>
-        )}
-        {patterns.map((pattern) => (
-          <div key={pattern.id} className={`flex flex-row items-start shrink-0 pt-1 ${gap}`}>
-            <Button onClick={() => void approvals.decide(current.id, "always", pattern.id)}>
-              {pattern.mode === "positions" ? settings.alwaysPositions : settings.alwaysProgram}
-            </Button>
-            <p className="flex-1 min-w-0 text-subtle break-words">
-              {`${settings.scopeLabel}: ${pattern.scope} `}
-              <span className={pattern.highRisk ? "text-warning" : "text-subtle"}>
-                {pattern.risk}
-              </span>
-            </p>
-          </div>
-        ))}
-      </div>
+          {reviewing && plan !== undefined ? (
+            <>
+              <ReviewKeys
+                approvalId={current.id}
+                masked={plan.masked}
+                approvals={approvals}
+                onLeave={leave}
+              />
+              <ReviewButtons
+                approvalId={current.id}
+                total={plan.hunks.length}
+                approvals={approvals}
+                onLeave={leave}
+              />
+            </>
+          ) : (
+            <div className="flex flex-row items-center shrink-0 gap-2">
+              <Button
+                label={chordLabel("once")}
+                variant="primary"
+                size="compact"
+                iconOnly={false}
+                onPress={() => void approvals.decide(current.id, "once")}
+              />
+              <Button
+                label={chordLabel("deny")}
+                variant="destructive"
+                size="compact"
+                iconOnly={false}
+                onPress={() => void approvals.decide(current.id, "deny")}
+              />
+              {more.length > 0 && (
+                <MenuTrigger>
+                  <IconButton icon="more" label={settings.moreLabel} onPress={() => undefined} />
+                  <Popover
+                    placement="top end"
+                    className={`flex flex-col bg-raised ${theme.radius.card} ${theme.elevation.popover} px-1`}
+                  >
+                    <Menu
+                      aria-label={settings.moreLabel}
+                      className="flex flex-col"
+                      onAction={(key) => more.find((item) => item.id === key)?.run()}
+                    >
+                      {more.map((item) => (
+                        <MenuItem
+                          key={item.id}
+                          id={item.id}
+                          textValue={item.text}
+                          className={`flex flex-col px-2 ${theme.radius.control} text-ink data-[hovered]:bg-surface data-[focus-visible]:bg-selected ${narrow ? "py-[16px]" : ""}`}
+                        >
+                          <span>{item.text}</span>
+                          {item.note === undefined ? null : (
+                            <span className={theme.typography.footnote}>{item.note}</span>
+                          )}
+                        </MenuItem>
+                      ))}
+                    </Menu>
+                  </Popover>
+                </MenuTrigger>
+              )}
+            </div>
+          )}
+        </div>
+      </Appear>
     </div>
   );
 }

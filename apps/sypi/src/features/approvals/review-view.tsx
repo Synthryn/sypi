@@ -1,13 +1,13 @@
 import { useEffect, useRef, type ReactElement } from "react";
 import { TextArea, type DirectHandle } from "sytui";
 import type { ShownHunk } from "../../../../../packages/runtime/src/service/approval-hunks.ts";
-import { columnGap } from "../../shell/responsive.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { KeyHints } from "../key-hints.tsx";
 import { fill } from "../session-commands/model.ts";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
-import { Button, Chip } from "../ui.tsx";
+import { Button } from "../../ui/button.tsx";
+import { Chip } from "../../ui/surfaces.tsx";
 import type { Approvals } from "./model.ts";
 
 interface KeyEvent {
@@ -122,10 +122,10 @@ export function ReviewList({
               </span>
               <span className="text-success">{`+${hunk.added}`}</span>
               <span className="text-danger">{`-${hunk.removed}`}</span>
-              {rewritten && <Chip tone="accent">{settings.reviewEdited}</Chip>}
+              {rewritten && <Chip tone="accent" text={settings.reviewEdited} />}
               {masked.includes(at) && <span className="text-subtle">{settings.reviewMasked}</span>}
             </button>
-            <div className={`flex flex-col bg-canvas ${kept ? "" : "opacity-60"}`}>
+            <div className="flex flex-col bg-canvas">
               <DiffBody diff={patchOf(hunk)} bare />
             </div>
             {kept && here && state.editing && (
@@ -230,24 +230,34 @@ export function ReviewButtons({
   readonly approvals: Approvals;
   readonly onLeave: () => void;
 }): ReactElement {
-  const { config, theme } = useEnvironment();
+  const { config } = useEnvironment();
   const settings = config.approvals;
-  const { gap } = theme.spacing[config.density];
   const state = useStore(approvals.review.state, (value) => value);
   const kept = state.kept.filter(Boolean).length;
   return (
-    <div className={`flex flex-row flex-wrap items-center shrink-0 ${columnGap(gap)}`}>
+    <div className="flex flex-row items-center shrink-0 gap-2">
       <Button
-        kind="primary"
+        label={fill(settings.reviewApply, { kept: String(kept), total: String(total) })}
+        variant="primary"
+        size="compact"
+        iconOnly={false}
         disabled={kept === 0}
-        onClick={() => void approvals.decide(approvalId, "once")}
-      >
-        {fill(settings.reviewApply, { kept: String(kept), total: String(total) })}
-      </Button>
-      <Button kind="danger" onClick={() => void approvals.decide(approvalId, "deny")}>
-        {settings.deny}
-      </Button>
-      <Button onClick={onLeave}>{settings.reviewWhole}</Button>
+        onPress={() => void approvals.decide(approvalId, "once")}
+      />
+      <Button
+        label={settings.deny}
+        variant="destructive"
+        size="compact"
+        iconOnly={false}
+        onPress={() => void approvals.decide(approvalId, "deny")}
+      />
+      <Button
+        label={settings.reviewWhole}
+        variant="quiet"
+        size="compact"
+        iconOnly={false}
+        onPress={onLeave}
+      />
     </div>
   );
 }

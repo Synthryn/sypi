@@ -24,9 +24,10 @@ describe("the approval dock on a narrow window", () => {
     expect(await frameAt(80, { responsive: { narrowColumns: 100 } })).not.toContain("(alt+o)");
   });
 
-  it("wraps the answer buttons with no blank row between the rows", async () => {
+  it("keeps Allow and Deny side by side on one row, with the rest in a menu", async () => {
     const lines = (await frameAt(40)).split("\n");
-    const once = lines.findIndex((line) => line.includes("Allow once"));
-    expect(lines[once + 1]).toContain("Deny");
+    const once = lines.find((line) => line.includes("Allow once"));
+    expect(once).toContain("Deny");
+    expect(once).toContain("\u2026");
   });
 });

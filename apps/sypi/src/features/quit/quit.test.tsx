@@ -40,7 +40,9 @@ async function mount(options: Options = {}) {
   };
   const exits: string[] = [];
   const { feature, control } = quitFeature({ source, exit: () => exits.push("exit") });
-  const m = await mountFeature(feature, ["palette"]);
+  const m = await mountFeature(feature, ["palette"], {
+    settings: { progress: { reduceMotion: true } },
+  });
   mounted = m;
   const run = async (id: string) => {
     await m.actions.run(id);
@@ -129,18 +131,19 @@ describe("quitting", () => {
   it("is as wide in columns as the setting says, and never wider than the window", async () => {
     const t = await mount();
     await t.run("app.quit");
+    // The title row spans the sheet less its padding: two columns at each side and the close icon a column of its own.
     const width = () => {
-      const top =
+      const row =
         t.view
           .frame()
           .split("\n")
-          .find((line) => line.includes("\u256d")) ?? "";
-      return top.lastIndexOf("\u256e") - top.indexOf("\u256d") + 1;
+          .find((line) => line.includes("Quit with work running?")) ?? "";
+      return row.lastIndexOf("\u2715") - row.indexOf("Quit with work running?") + 1 + 5;
     };
-    expect(width()).toBe(64 + 2); // the border is outside the dialog
+    expect(width()).toBe(64);
     t.config.set(configWith({ quit: { dialogWidth: 40 } }));
     await t.settle();
-    expect(width()).toBe(40 + 2);
+    expect(width()).toBe(40);
     t.config.set(configWith({ quit: { dialogWidth: 200 } }));
     await t.settle();
     expect(width()).toBeLessThan(100); // the window is 100 columns wide

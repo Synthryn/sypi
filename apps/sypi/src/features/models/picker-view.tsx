@@ -1,16 +1,13 @@
 import { useMemo, type ReactElement } from "react";
-import { CommandPalette, Dialog, Modal, ModalOverlay } from "sytui";
-import { useNarrow } from "../../shell/responsive.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Button } from "../../ui/button.tsx";
+import { ModalSheet } from "../modal-sheet.tsx";
+import { PaletteSheet } from "../palette/sheet.tsx";
 import { destinationName, levelSources, pickerSources } from "./model.ts";
-import { LIST_CLASSES } from "../palette/classes.ts";
 import { fill } from "../session-commands/model.ts";
 
 import type { Picker } from "./picker.ts";
-
-const modalClass = (cells: number): string =>
-  `flex flex-col w-[${cells}ch] max-w-full border border-border rounded-lg bg-card text-foreground`;
 
 /** The model picker: a searchable list, then a reasoning level for a model that takes one. */
 export function PickerView({
@@ -21,8 +18,7 @@ export function PickerView({
   /** Opens the sign-in for the provider entry `id`. */
   readonly signIn: (id: string) => void;
 }): ReactElement | null {
-  const { config, theme } = useEnvironment();
-  const narrow = useNarrow();
+  const { config } = useEnvironment();
   const text = config.models;
   const state = useStore(picker.state, (s) => s);
   const { listing, pending, signedOut, recent } = state;
@@ -34,19 +30,14 @@ export function PickerView({
   );
   if (state.stage === "notice") {
     return (
-      <ModalOverlay isOpen onOpenChange={(next) => !next && picker.close()}>
-        <Modal className={`bg-surface ${theme.radius.card}`}>
-          <Dialog aria-label={text.pickerTitle} className="flex flex-col gap-1 p-2">
-            <span className="text-danger">{state.notice}</span>
-            <button
-              className={`px-2 bg-raised text-ink ${theme.radius.control}`}
-              onClick={() => picker.close()}
-            >
-              {text.closeButton}
-            </button>
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
+      <ModalSheet
+        label={text.pickerTitle}
+        title={text.pickerTitle}
+        onClose={() => picker.close()}
+        width={60}
+      >
+        <span className="text-danger break-words">{state.notice}</span>
+      </ModalSheet>
     );
   }
   if (state.stage === "destination" && pending !== undefined && state.from !== undefined) {
@@ -55,41 +46,42 @@ export function PickerView({
       to: destinationName(pending, state.accounts, text),
     });
     return (
-      <ModalOverlay isOpen onOpenChange={(next) => !next && picker.declineDestination()}>
-        <Modal className={`bg-surface ${theme.radius.card}`}>
-          <Dialog aria-label={text.destinationTitle} className="flex flex-col gap-1 p-2">
-            <span className="text-warning">{text.destinationTitle}</span>
-            <span className="text-ink break-words">{notice}</span>
-            <div className="flex flex-row gap-2">
-              <button
-                className={`px-2 bg-raised text-ink ${theme.radius.control}`}
-                onClick={() => void picker.confirmDestination()}
-              >
-                {text.destinationConfirm}
-              </button>
-              <button
-                className={`px-2 bg-raised text-ink ${theme.radius.control}`}
-                onClick={() => picker.declineDestination()}
-              >
-                {text.destinationCancel}
-              </button>
-            </div>
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
+      <ModalSheet
+        label={text.destinationTitle}
+        title={text.destinationTitle}
+        onClose={() => picker.declineDestination()}
+        width={60}
+        footer={
+          <>
+            <Button
+              label={text.destinationCancel}
+              variant="quiet"
+              iconOnly={false}
+              onPress={() => picker.declineDestination()}
+            />
+            <Button
+              label={text.destinationConfirm}
+              variant="primary"
+              iconOnly={false}
+              onPress={() => void picker.confirmDestination()}
+            />
+          </>
+        }
+      >
+        <span className="text-ink break-words">{notice}</span>
+      </ModalSheet>
     );
   }
   if (state.stage === "levels" && pending !== undefined) {
     return (
-      <CommandPalette
+      <PaletteSheet
         key="levels"
-        isOpen
         closeOnAction={false}
-        onOpenChange={(next) => !next && picker.close()}
+        onClose={() => picker.close()}
         title={text.reasoningTitle}
         placeholder={text.reasoningPlaceholder}
         emptyLabel={text.emptyLabel}
-        classes={LIST_CLASSES}
+        width={text.pickerWidth}
         sources={levelSources(pending, text)}
         onAction={(item) => void picker.chooseLevel(item.id)}
       />
@@ -97,28 +89,16 @@ export function PickerView({
   }
   if (state.stage !== "models" || listing === undefined) return null;
   return (
-    <CommandPalette
+    <PaletteSheet
       key="models"
-      isOpen
       closeOnAction={false}
-      onOpenChange={(next) => !next && picker.close()}
+      onClose={() => picker.close()}
       title={text.pickerTitle}
       placeholder={text.pickerPlaceholder}
       emptyLabel={text.emptyLabel}
-      loadingLabel={text.loadingLabel}
       maxResults={text.maxResults}
-      classes={{
-        ...LIST_CLASSES,
-        modal: modalClass(text.pickerWidth),
-        // Narrow: the details sit under the name instead of in a column of their own.
-        ...(narrow
-          ? { item: (LIST_CLASSES.item ?? "").replace("flex-row items-center gap-2", "flex-col") }
-          : {}),
-        label: narrow ? "min-w-0 truncate" : "flex flex-row flex-1",
-        description: narrow
-          ? "min-w-0 truncate text-muted-foreground"
-          : `shrink-0 w-[${text.detailsWidth}ch] overflow-hidden whitespace-nowrap text-ellipsis text-muted-foreground`,
-      }}
+      width={text.pickerWidth}
+      detailsWidth={text.detailsWidth}
       sources={sources}
       onAction={(item, source) => {
         if (source.id === "signin") {

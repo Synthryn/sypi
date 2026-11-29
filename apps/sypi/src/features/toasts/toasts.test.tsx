@@ -15,7 +15,8 @@ async function mountWith(
   settings: Record<string, Record<string, unknown>> = {},
 ) {
   mounted = await mountFeature(toastsFeature, ["probe", "toasts"], {
-    settings,
+    // Transitions would move a button between finding it and pressing it.
+    settings: { ...settings, progress: { reduceMotion: true } },
     columns: 100,
     rows: 20,
     ...(probe === undefined ? {} : { before: ({ slots }) => probe(slots) }),

@@ -1,5 +1,8 @@
 import type { ReactElement } from "react";
 import { Header, Menu, MenuItem, MenuSection, Popover } from "sytui";
+import { Icon } from "../../ui/icon.tsx";
+import { Appear } from "../../ui/appear.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -9,7 +12,7 @@ import type { ContextMenus } from "./controller.ts";
 import type { ResolvedItem } from "./registry.ts";
 
 const ITEM =
-  "flex flex-row items-center w-full px-2 rounded-md text-foreground data-[hovered]:bg-muted data-[focus-visible]:bg-selected";
+  "flex flex-row items-center w-full px-2 text-ink data-[hovered]:bg-surface data-[focus-visible]:bg-selected";
 
 /** Items of one target and group, in drawing order. */
 function sections(items: readonly ResolvedItem[]): readonly (readonly ResolvedItem[])[] {
@@ -36,6 +39,7 @@ export function ContextMenuView({
   const open = useStore(menus.open, (state) => state);
   const { config, theme } = useEnvironment();
   const copy = useCopy();
+  const metrics = useMetrics();
   if (open === undefined) return null;
   const ui = config.contextMenu;
   const items = menus.registry.resolve(open.targets, { config, copy });
@@ -47,7 +51,9 @@ export function ContextMenuView({
     void runItem(client, config, item);
   };
   const rect = open.trigger.getRect();
-  const { gap } = theme.spacing[config.density];
+  // A touch window gets rows as tall as a tap target; the icon column exists only if an item has an icon.
+  const tall = metrics.touch ? "py-[16px]" : "";
+  const icons = items.some((item) => item.icon !== undefined);
   return (
     <Popover
       isOpen
@@ -58,37 +64,47 @@ export function ContextMenuView({
       placement="bottom start"
       crossOffset={rect === null ? 0 : open.column - rect.column}
       offset={rect === null ? 0 : open.row + 1 - (rect.row + rect.height)}
+      className={`flex flex-col bg-raised ${theme.radius.card} ${theme.elevation.popover} px-1`}
       style={{ width: `${ui.width}ch`, maxWidth: "100%" }}
       aria-label={ui.ariaLabel}
     >
-      <Menu
-        aria-label={ui.ariaLabel}
-        onAction={choose}
-        className="flex flex-col w-full"
-        renderEmptyState={() => <span className="px-3 text-subtle">{ui.empty}</span>}
-      >
-        {sections(items).map((group, at) => (
-          <MenuSection
-            key={group[0]?.group ?? at}
-            aria-label={group[0]?.heading ?? group[0]?.group ?? ""}
-            className={`flex flex-col w-full ${at === 0 ? "" : "pt-1"}`}
-          >
-            {group[0]?.heading === undefined ? null : (
-              <Header className="px-2 text-subtle truncate">{group[0].heading}</Header>
-            )}
-            {group.map((item) => (
-              <MenuItem
-                key={item.key}
-                id={item.key}
-                textValue={item.label}
-                className={`${ITEM} ${gap}`}
-              >
-                <span className="truncate">{item.label}</span>
-              </MenuItem>
-            ))}
-          </MenuSection>
-        ))}
-      </Menu>
+      <Appear size="micro" rise={1}>
+        <Menu
+          aria-label={ui.ariaLabel}
+          onAction={choose}
+          className="flex flex-col w-full"
+          renderEmptyState={() => <span className="px-3 text-subtle">{ui.empty}</span>}
+        >
+          {sections(items).map((group, at) => (
+            <MenuSection
+              key={group[0]?.group ?? at}
+              aria-label={group[0]?.heading ?? group[0]?.group ?? ""}
+              className={`flex flex-col w-full ${at === 0 ? "" : "pt-1"}`}
+            >
+              {group[0]?.heading === undefined ? null : (
+                <Header className={`px-2 truncate ${theme.typography.footnote}`}>
+                  {group[0].heading}
+                </Header>
+              )}
+              {group.map((item) => (
+                <MenuItem
+                  key={item.key}
+                  id={item.key}
+                  textValue={item.label}
+                  className={`${ITEM} ${tall} ${theme.radius.control} gap-2`}
+                >
+                  {icons && (
+                    <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">
+                      {item.icon === undefined ? null : <Icon name={item.icon} />}
+                    </div>
+                  )}
+                  <span className="truncate">{item.label}</span>
+                </MenuItem>
+              ))}
+            </MenuSection>
+          ))}
+        </Menu>
+      </Appear>
     </Popover>
   );
 }

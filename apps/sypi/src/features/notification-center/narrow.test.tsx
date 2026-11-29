@@ -30,27 +30,29 @@ async function opened(columns: number) {
   });
   await t.actions.run("center.open");
   await t.settle();
-  return t.view.frame();
+  return t;
 }
 
 describe("the notification center on a narrow window", () => {
-  it("wraps its filter and action buttons instead of cutting them", async () => {
-    const frame = await opened(40);
-    for (const word of ["Source: All sources", "Severity: All severities", "Mark all read"]) {
+  it("stacks its filters and keeps every action as an icon button", async () => {
+    const t = await opened(40);
+    const frame = t.view.frame();
+    for (const word of ["Source: All sources", "Severity: All severities"]) {
       expect(frame).toContain(word);
     }
-    expect(frame).toContain("Do not disturb");
-    expect(frame).toContain("Close");
+    for (const name of ["Mark all read", "Clear", "Do not disturb", "Close"]) {
+      expect(t.view.getByRole("button", { name })).toBeDefined();
+    }
   });
 
   it("puts the source and the time under the message", async () => {
-    const lines = (await opened(40)).split("\n");
+    const lines = (await opened(40)).view.frame().split("\n");
     const at = lines.findIndex((line) => line.includes("The agent is done."));
     expect(lines[at + 1]).toMatch(/\d{1,2}:\d{2}/u);
   });
 
   it("keeps them beside the message on a wide window", async () => {
-    const lines = (await opened(120)).split("\n");
+    const lines = (await opened(120)).view.frame().split("\n");
     expect(lines.find((line) => line.includes("Run finished"))).toMatch(/\d{1,2}:\d{2}/u);
   });
 });

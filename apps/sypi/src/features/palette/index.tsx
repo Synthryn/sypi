@@ -1,5 +1,4 @@
 import { join } from "node:path";
-import { CommandPalette, type CommandPaletteItem, type CommandPaletteSource } from "sytui";
 import type { ReactElement } from "react";
 import { defaultCatalog } from "../../actions/defaults.ts";
 import type { ActionRegistry } from "../../actions/registry.ts";
@@ -12,7 +11,9 @@ import type { Feature } from "../feature.ts";
 import { SESSION_RESUME } from "../library/index.tsx";
 import { fill } from "../todos/model.ts";
 import { REVEAL_ACTION } from "../transcript/index.ts";
-import { LIST_CLASSES } from "./classes.ts";
+import { formatChord } from "../../ui/shortcut.ts";
+import { actionIcon } from "../action-icon.ts";
+import { PaletteSheet, type PaletteItem, type PaletteSource } from "./sheet.tsx";
 import {
   createRecents,
   fileStorage,
@@ -56,9 +57,10 @@ export interface RecentUse {
   record(scope: string, id: string): void;
 }
 
-const SETTING_ITEMS: readonly CommandPaletteItem[] = SETTINGS.definitions.map((definition) => ({
+const SETTING_ITEMS: readonly PaletteItem[] = SETTINGS.definitions.map((definition) => ({
   id: definition.id,
   label: definition.ui.label,
+  icon: "settings",
   description: `${definition.ui.tab} / ${definition.ui.group}`,
   keywords: `${definition.id} ${definition.description}`,
 }));
@@ -75,14 +77,14 @@ export function paletteSources(
   client: ClientStore,
   deps: PaletteDeps = {},
   recent: readonly string[] = [],
-): CommandPaletteSource[] {
+): PaletteSource[] {
   const palette = config.palette;
-  const clamp = (list: readonly CommandPaletteItem[]): readonly CommandPaletteItem[] =>
+  const clamp = (list: readonly PaletteItem[]): readonly PaletteItem[] =>
     list.map((item) => ({ ...item, label: clampLabel(item.label, palette.labelLength) }));
-  const lists = new Map<string, (text: string) => readonly CommandPaletteItem[]>();
-  let remembered: CommandPaletteItem[] | undefined;
+  const lists = new Map<string, (text: string) => readonly PaletteItem[]>();
+  let remembered: PaletteItem[] | undefined;
   /** The remembered entries that still exist, in order, each keyed `scope:id`. */
-  const rememberedItems = (): readonly CommandPaletteItem[] => {
+  const rememberedItems = (): readonly PaletteItem[] => {
     remembered ??= palette.recents
       ? recent
           .flatMap((key) => {
@@ -100,9 +102,9 @@ export function paletteSources(
   const source = (
     id: ScopeId,
     title: string,
-    items: (text: string) => readonly CommandPaletteItem[],
+    items: (text: string) => readonly PaletteItem[],
     open = true,
-  ): CommandPaletteSource => ({
+  ): PaletteSource => ({
     id,
     title,
     items: (query) => {
@@ -118,13 +120,13 @@ export function paletteSources(
   const register = (
     id: ScopeId,
     title: string,
-    items: (text: string) => readonly CommandPaletteItem[],
+    items: (text: string) => readonly PaletteItem[],
     open = true,
-  ): CommandPaletteSource => {
+  ): PaletteSource => {
     lists.set(id, items);
     return source(id, title, items, open);
   };
-  const sources: CommandPaletteSource[] = [
+  const sources: PaletteSource[] = [
     {
       id: RECENT,
       title: palette.recentsTitle,
@@ -140,10 +142,12 @@ export function paletteSources(
           .list()
           .filter((action) => action.palette !== false && action.id !== PALETTE_OPEN)
           .map((action) => {
-            const shortcut = chords.get(action.id)?.[0] ?? action.keys?.[0];
+            const key = chords.get(action.id)?.[0] ?? action.keys?.[0];
+            const shortcut = key === undefined ? undefined : formatChord(key);
             return {
               id: action.id,
               label: action.title,
+              icon: actionIcon(action.icon),
               ...(shortcut === undefined ? {} : { shortcut }),
               ...(action.slash === undefined ? {} : { keywords: action.slash.join(" ") }),
               ...(action.owner === undefined || action.owner === "core"
@@ -162,6 +166,7 @@ export function paletteSources(
           Object.values(client.get().entities.sessions).map((session) => ({
             id: session.id,
             label: session.title === "" ? session.id : session.title,
+            icon: "session" as const,
             keywords: session.id,
           })),
           text,
@@ -177,7 +182,7 @@ export function paletteSources(
     sources.push(
       register("profiles", palette.profilesTitle, (text) =>
         rank(
-          names().map((name) => ({ id: name, label: name })),
+          names().map((name) => ({ id: name, label: name, icon: "user" as const })),
           text,
         ),
       ),
@@ -190,7 +195,7 @@ export function paletteSources(
         palette.messagesTitle,
         (text) => {
           const needle = text.toLowerCase();
-          const items: CommandPaletteItem[] = [];
+          const items: PaletteItem[] = [];
           // The list shows at most `maxResults`, so excerpts are made for those only.
           for (const message of capturedMessages(client.get())) {
             if (items.length >= palette.maxResults) break;
@@ -198,6 +203,7 @@ export function paletteSources(
             items.push({
               id: message.id,
               label: excerpt(message.text, text, palette.messageExcerpt),
+              icon: "assistant",
             });
           }
           return items;
@@ -211,8 +217,8 @@ export function paletteSources(
 
 /** Runs what a chosen entry stands for, and remembers it. */
 export function choose(
-  item: CommandPaletteItem,
-  source: CommandPaletteSource,
+  item: PaletteItem,
+  source: PaletteSource,
   actions: ActionRegistry,
   client: ClientStore,
   use?: RecentUse,
@@ -257,14 +263,14 @@ function Palette({
     .filter((word) => word !== "")
     .join(" ");
   return (
-    <CommandPalette
-      isOpen
-      onOpenChange={(next) => open.set(next)}
+    <PaletteSheet
       title={config.palette.title}
       placeholder={config.palette.placeholder}
       maxResults={config.palette.maxResults}
       emptyLabel={config.palette.emptyLabel}
       hints={fill(config.palette.hints, { scopes })}
+      width={config.palette.width}
+      onClose={() => open.set(false)}
       sources={paletteSources(
         config,
         actions,
@@ -272,7 +278,6 @@ function Palette({
         deps,
         recents.top(profile(), config.palette.recentsKept, policy),
       )}
-      classes={LIST_CLASSES}
       onAction={(item, source) =>
         choose(
           item,

@@ -19,7 +19,8 @@ type Mounted = Awaited<ReturnType<typeof mountFeature>>;
 let mounted: Mounted | undefined;
 async function mount(settings: Record<string, Record<string, unknown>> = {}) {
   mounted = await mountFeature(stack, ["statusline", "toasts", "palette"], {
-    settings,
+    // Transitions would move a button between finding it and pressing it.
+    settings: { ...settings, progress: { reduceMotion: true } },
     rows: 50,
     columns: 120,
   });
@@ -108,13 +109,13 @@ describe("notification center", () => {
     showToast(t.app, { tone: "danger", text: "boom happened" });
     showToast(t.app, { text: "fyi only" });
     await open(t);
-    await t.view.user.press(t.view.getByText(/Source: All sources/u));
+    await t.view.user.press(t.view.getByRole("button", { name: /Source: All sources/u }));
     expect(t.view.frame()).toContain("Source: Run");
     expect(t.view.frame()).toContain("The agent is done.");
     expect(t.view.frame()).not.toContain("boom happened");
-    await t.view.user.press(t.view.getByText(/Source: Run/u));
-    await t.view.user.press(t.view.getByText(/Source: Approval/u));
-    await t.view.user.press(t.view.getByText(/Severity: All severities/u));
+    await t.view.user.press(t.view.getByRole("button", { name: /Source: Run/u }));
+    await t.view.user.press(t.view.getByRole("button", { name: /Source: Approval/u }));
+    await t.view.user.press(t.view.getByRole("button", { name: /Severity: All severities/u }));
     expect(t.view.frame()).toContain("Severity: danger");
     expect(t.view.frame()).toContain("Nothing here yet");
   });
@@ -124,14 +125,14 @@ describe("notification center", () => {
     showToast(t.app, { text: "one" });
     await open(t);
     expect(t.view.frame()).toContain("1 new");
-    await t.view.user.press(t.view.getByText("Mark all read"));
+    await t.view.user.press(t.view.getByRole("button", { name: "Mark all read" }));
     await t.settle();
     expect(t.view.frame()).not.toContain("1 new");
-    await t.view.user.press(t.view.getByText("Clear"));
+    await t.view.user.press(t.view.getByRole("button", { name: "Clear" }));
     expect(t.view.frame()).toContain("Nothing here yet");
     showToast(t.app, { text: "two" });
     await t.settle();
-    await t.view.user.press(t.view.getByText("Close"));
+    await t.view.user.press(t.view.getByRole("button", { name: "Close" }));
     await t.settle();
     expect(t.view.frame()).not.toContain("1 new");
   });
@@ -140,7 +141,7 @@ describe("notification center", () => {
     const t = await mount({ center: { readOnClose: false } });
     showToast(t.app, { text: "two" });
     await open(t);
-    await t.view.user.press(t.view.getByText("Close"));
+    await t.view.user.press(t.view.getByRole("button", { name: "Close" }));
     await t.settle();
     expect(t.view.frame()).toContain("1 new");
   });
@@ -156,7 +157,7 @@ describe("notification center", () => {
     expect(t.view.frame()).not.toContain("held back");
     await open(t);
     expect(t.view.frame()).toContain("held back");
-    await t.view.user.press(t.view.getByText("Close"));
+    await t.view.user.press(t.view.getByRole("button", { name: "Close" }));
     await t.actions.run("center.dnd");
     showToast(t.app, { text: "back again" });
     await t.settle();

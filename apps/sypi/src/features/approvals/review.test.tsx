@@ -112,7 +112,9 @@ describe("reviewing an edit change by change", () => {
     try {
       await t.view.user.press(t.view.getByText("Review as a whole"));
       await t.view.findByText(/Allow once/u);
+      await t.view.user.press(t.view.getByRole("button", { name: "More answers" }));
       expect(t.view.frame()).toContain("Review change by change");
+      await t.view.user.keyboard("{Escape}");
       await t.view.user.press(t.view.getByText(/Allow once/u));
       expect(t.control.answers).toEqual([["a1", "once"]]);
       expect(t.control.reviews).toEqual([undefined]);

@@ -54,6 +54,14 @@ export const paletteSettingsTitle = textSetting({
   ui: ui("Settings heading"),
 });
 
+export const paletteWidth = intSetting({
+  id: "palette.width",
+  default: 72,
+  min: 30,
+  max: 200,
+  description: "Columns wide the command palette is, as far as the window allows.",
+  ui: ui("Width"),
+});
 export const paletteProfiles = boolSetting({
   id: "palette.profiles",
   default: true,
@@ -163,12 +171,14 @@ export const PALETTE_SETTINGS = [
   paletteCommandsTitle,
   paletteSessionsTitle,
   paletteSettingsTitle,
+  paletteWidth,
 ] as const;
 
 export type PaletteConfig = TextValues<typeof PALETTE_TEXT> & {
   readonly title: string;
   readonly placeholder: string;
   readonly maxResults: number;
+  readonly width: number;
   readonly sessions: boolean;
   readonly settings: boolean;
   readonly commandsTitle: string;
@@ -198,6 +208,7 @@ export function paletteConfig(get: <T>(definition: SettingDefinition<T>) => T): 
     title: get(paletteTitle),
     placeholder: get(palettePlaceholder),
     maxResults: get(paletteMaxResults),
+    width: get(paletteWidth),
     sessions: get(paletteSessions),
     settings: get(paletteSettings),
     commandsTitle: get(paletteCommandsTitle),

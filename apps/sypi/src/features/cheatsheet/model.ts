@@ -26,6 +26,8 @@ export interface Entry {
   readonly keys: readonly string[];
   /** Slash names with the prefix (`/new`). */
   readonly slash: readonly string[];
+  /** The action's icon id, when it names one. */
+  readonly icon: string | undefined;
 }
 
 export interface Section {
@@ -77,6 +79,7 @@ export function sections(
         ...(action.id === CHEATSHEET_OPEN && sheet.questionMark ? ["?"] : []),
       ],
       slash: action.slash.map((name) => `${slashPrefix}${name}`),
+      icon: action.icon,
     },
   }));
   return AREAS.flatMap((area) => {

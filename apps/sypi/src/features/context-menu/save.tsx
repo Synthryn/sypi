@@ -1,15 +1,15 @@
 import { relative } from "node:path";
 import type { ReactElement } from "react";
-import { Dialog, Modal, ModalOverlay } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { postNotice } from "../../state/notice.ts";
 import { useStore, type Store } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Field, Row } from "../extensions/kit.tsx";
+import { Field } from "../extensions/kit.tsx";
 import { fill } from "../session-commands/model.ts";
-import { Button } from "../ui.tsx";
+import { Button } from "../../ui/button.tsx";
+import { ModalSheet } from "../modal-sheet.tsx";
 import { saveCode } from "./save-file.ts";
 
 /** The save-to-file sheet: the code, the name being typed, and what the last try said. */
@@ -68,49 +68,52 @@ async function save(
 export function SaveView(deps: Deps): ReactElement | null {
   const { sheet } = deps;
   const current = useStore(sheet, (value) => value);
-  const { config, theme } = useEnvironment();
+  const { config } = useEnvironment();
   if (current === undefined) return null;
   const ui = config.contextMenu;
   const close = (): void => sheet.set(undefined);
-  const { gap } = theme.spacing[config.density];
   const run = (): void => void save(deps, { saved: ui.saved, outside: ui.saveOutside });
+  const overwrite = current.exists !== undefined;
   return (
-    <ModalOverlay isOpen onOpenChange={(next) => !next && close()}>
-      <Modal className={`w-[64ch] max-w-full bg-surface ${theme.radius.card}`}>
-        <Dialog aria-label={ui.saveTitle} className={`flex flex-col px-3 py-1 ${gap}`}>
-          <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-            {ui.saveTitle}
-          </span>
-          <div
-            className="flex flex-row"
-            onKeyDown={(event: { readonly key: string; stopPropagation(): void }) => {
-              if (event.key !== "Enter") return;
-              event.stopPropagation();
-              run();
-            }}
-          >
-            <Field
-              autoFocus
-              value={current.name}
-              placeholder={ui.savePlaceholder}
-              onChange={(name) =>
-                sheet.set({ ...current, name, exists: undefined, problem: undefined })
-              }
-            />
-          </div>
-          {current.problem !== undefined && (
-            <span className="text-danger break-words">{current.problem}</span>
-          )}
-          <Row>
-            <Button kind={current.exists === undefined ? "primary" : "danger"} onClick={run}>
-              {current.exists === undefined
-                ? ui.saveConfirm
-                : fill(ui.saveOverwrite, { path: current.exists })}
-            </Button>
-            <Button onClick={close}>{ui.saveCancel}</Button>
-          </Row>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <ModalSheet
+      label={ui.saveTitle}
+      title={ui.saveTitle}
+      onClose={close}
+      width={64}
+      footer={
+        <>
+          <Button label={ui.saveCancel} variant="quiet" iconOnly={false} onPress={close} />
+          <Button
+            label={
+              overwrite ? fill(ui.saveOverwrite, { path: current.exists ?? "" }) : ui.saveConfirm
+            }
+            variant={overwrite ? "destructive" : "primary"}
+            iconOnly={false}
+            onPress={run}
+          />
+        </>
+      }
+    >
+      <div
+        className="flex flex-col gap-1"
+        onKeyDown={(event: { readonly key: string; stopPropagation(): void }) => {
+          if (event.key !== "Enter") return;
+          event.stopPropagation();
+          run();
+        }}
+      >
+        <Field
+          autoFocus
+          value={current.name}
+          placeholder={ui.savePlaceholder}
+          onChange={(name) =>
+            sheet.set({ ...current, name, exists: undefined, problem: undefined })
+          }
+        />
+        {current.problem !== undefined && (
+          <span className="text-danger break-words">{current.problem}</span>
+        )}
+      </div>
+    </ModalSheet>
   );
 }

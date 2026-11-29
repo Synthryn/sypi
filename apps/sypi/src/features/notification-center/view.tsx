@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
-import { Dialog, Modal, ModalOverlay, TextArea, useRenderContext, type DirectHandle } from "sytui";
+import { useRef, useState, type ReactElement } from "react";
+import { useRenderContext, type DirectHandle } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { useStore, type Store } from "../../state/store.ts";
 import { Prose } from "../../text/prose.tsx";
@@ -7,7 +7,9 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../todos/model.ts";
 import type { ToastTone } from "../toasts/hub.ts";
 import { useNarrow } from "../../shell/responsive.ts";
-import { Button } from "../ui.tsx";
+import { Button } from "../../ui/button.tsx";
+import { SearchField } from "../../ui/list.tsx";
+import { ModalSheet, scrollKey } from "../modal-sheet.tsx";
 import {
   applyFilter,
   clock,
@@ -66,20 +68,27 @@ function Row({
           )}
           <Prose text={entry.text} className="text-ink" />
         </div>
-        {!narrow && <span className="shrink-0 text-subtle">{`${who}  ${clock(entry.at)}`}</span>}
+        {!narrow && (
+          <span
+            className={`shrink-0 ${theme.typography.footnote}`}
+          >{`${who}  ${clock(entry.at)}`}</span>
+        )}
       </div>
-      {narrow && <span className="pl-4 text-subtle">{`${who}  ${clock(entry.at)}`}</span>}
+      {narrow && (
+        <span className={`pl-4 ${theme.typography.footnote}`}>{`${who}  ${clock(entry.at)}`}</span>
+      )}
       {entry.actions.length > 0 && (
         <div className="flex flex-row flex-wrap gap-1 pl-4">
           {entry.actions.map((item) => (
             <Button
               key={`${item.actionId}:${item.label}`}
-              kind="ghost"
-              tab={false}
-              onClick={() => run(item.actionId, item.argument)}
-            >
-              {item.label}
-            </Button>
+              label={item.label}
+              variant="quiet"
+              size="compact"
+              iconOnly={false}
+              tabStop={false}
+              onPress={() => run(item.actionId, item.argument)}
+            />
           ))}
         </div>
       )}
@@ -92,6 +101,7 @@ export function CenterPanel(props: PanelProps): ReactElement {
   const { theme, config } = useEnvironment();
   const words = config.center;
   const { columns, rows } = useRenderContext().viewport;
+  const narrow = useNarrow();
   const entries = useStore(props.history, (value) => value);
   const manual = useStore(props.dnd, (value) => value);
   const [filter, setFilter] = useState<Filter>({
@@ -99,110 +109,99 @@ export function CenterPanel(props: PanelProps): ReactElement {
     severity: undefined,
     query: "",
   });
-  const field = useRef<DirectHandle>(null);
   const body = useRef<DirectHandle>(null);
-  useEffect(() => field.current?.focus(), []);
   const shown = applyFilter(entries, filter);
   const listed = shown.slice(0, words.rows);
   const days = groupByDay(listed, Date.now(), words);
-  const width = Math.min(words.width, columns - 4);
+  const width = Math.min(words.width, columns - 2);
   const run = (actionId: string, argument: string | undefined): void => {
     props.close();
     if (props.actions.get(actionId) !== undefined) void props.actions.run(actionId, argument);
   };
-  const scroll = (key: string): void => {
-    const box = body.current;
-    const at = box?.getScroll();
-    const rect = box?.getRect();
-    if (!box || !at || !rect) return;
-    const page = Math.max(1, rect.height - 1);
-    const step =
-      key === "ArrowDown" ? 1 : key === "ArrowUp" ? -1 : key === "PageDown" ? page : -page;
-    box.scrollTo(Math.max(0, at.offset.row + step), { smooth: false });
-  };
   const held = quiet(manual, words, new Date());
+  const filters = (
+    <div className={`flex ${narrow ? "flex-col" : "flex-row"} gap-1`}>
+      <Button
+        label={`${words.sourceLabel}: ${filter.source === undefined ? words.allSources : sourceName(words, filter.source)}`}
+        variant="quiet"
+        iconOnly={false}
+        tabStop={false}
+        onPress={() => setFilter((now) => ({ ...now, source: cycle(SOURCES, now.source) }))}
+      />
+      <Button
+        label={`${words.severityLabel}: ${filter.severity === undefined ? words.allSeverities : filter.severity}`}
+        variant="quiet"
+        iconOnly={false}
+        tabStop={false}
+        onPress={() => setFilter((now) => ({ ...now, severity: cycle(SEVERITIES, now.severity) }))}
+      />
+      {held && <span className="text-warning">{words.dndBadge}</span>}
+    </div>
+  );
+  const footer = (
+    <>
+      <Button label={words.markRead} icon="success" onPress={props.markRead} />
+      <Button
+        label={words.clear}
+        icon="danger"
+        onPress={() => props.clear(shown.map((entry) => entry.id))}
+      />
+      <Button
+        label={`${words.dndButton}${manual ? " \u2713" : ""}`}
+        icon="mode"
+        variant={manual ? "primary" : "secondary"}
+        onPress={props.toggleDnd}
+      />
+    </>
+  );
   return (
-    <ModalOverlay isOpen onOpenChange={(next) => !next && props.close()}>
-      <Modal className={`bg-surface border border-border ${theme.radius.dialog}`}>
-        <Dialog
-          aria-label={words.title}
-          className={`flex flex-col gap-1 px-3 py-1 ${theme.typography.body}`}
-          style={{ width: `${width}ch` }}
+    <ModalSheet
+      label={words.title}
+      title={words.title}
+      onClose={props.close}
+      width={width}
+      footer={footer}
+    >
+      <div
+        className="flex flex-col gap-1"
+        onKeyDown={(event) => {
+          if (scrollKey(body.current, event.key)) event.preventDefault();
+          else if (event.key === "Enter") event.preventDefault();
+        }}
+      >
+        <SearchField
+          label={words.search}
+          placeholder={words.search}
+          value={filter.query}
+          onChange={(query) => setFilter((now) => ({ ...now, query }))}
+          autoFocus
+          // Esc closes the sheet at once; the field would clear its text first.
+          onKeyDown={(event) => {
+            if (event.key === "Escape") props.close();
+          }}
+        />
+        {filters}
+        <div
+          ref={body}
+          className="flex flex-col gap-1 overflow-y-auto"
+          style={{ maxHeight: `${Math.max(4, rows - (narrow ? 20 : 16))}rem` }}
         >
-          <div className="flex flex-row gap-2">
-            <span
-              className={`flex-1 ${theme.typography.title} ${theme.typography.strong} text-ink`}
-            >
-              {words.title}
+          {days.length === 0 && <span className="text-subtle">{words.empty}</span>}
+          {days.map((day) => (
+            <div key={day.label} className="flex flex-col">
+              <span className={`${theme.typography.headline} text-ink`}>{day.label}</span>
+              {day.entries.map((entry) => (
+                <Row key={entry.id} entry={entry} run={run} />
+              ))}
+            </div>
+          ))}
+          {shown.length > listed.length && (
+            <span className="text-subtle">
+              {fill(words.older, { n: shown.length - listed.length })}
             </span>
-            {held && <span className="text-warning">{words.dndBadge}</span>}
-          </div>
-          <div className={`px-2 bg-raised ${theme.radius.control}`} style={{ height: "1rem" }}>
-            <TextArea
-              ref={field}
-              className="h-full w-full text-ink"
-              placeholder={words.search}
-              value={filter.query}
-              onChange={(query) => setFilter((now) => ({ ...now, query }))}
-              onKeyDown={(event) => {
-                const key = event.key;
-                if (key === "Escape") props.close();
-                else if (key === "Enter") event.preventDefault();
-                else if (["ArrowDown", "ArrowUp", "PageDown", "PageUp"].includes(key)) {
-                  event.preventDefault();
-                  scroll(key);
-                }
-              }}
-            />
-          </div>
-          <div className="flex flex-row flex-wrap gap-x-2">
-            <Button
-              tab={false}
-              onClick={() => setFilter((now) => ({ ...now, source: cycle(SOURCES, now.source) }))}
-            >
-              {`${words.sourceLabel}: ${filter.source === undefined ? words.allSources : sourceName(words, filter.source)}`}
-            </Button>
-            <Button
-              tab={false}
-              onClick={() =>
-                setFilter((now) => ({ ...now, severity: cycle(SEVERITIES, now.severity) }))
-              }
-            >
-              {`${words.severityLabel}: ${filter.severity === undefined ? words.allSeverities : filter.severity}`}
-            </Button>
-          </div>
-          <div
-            ref={body}
-            className="flex flex-col gap-1 overflow-y-auto"
-            style={{ maxHeight: `${Math.max(4, rows - 11)}rem` }}
-          >
-            {days.length === 0 && <span className="text-subtle">{words.empty}</span>}
-            {days.map((day) => (
-              <div key={day.label} className="flex flex-col">
-                <span className={`text-accent ${theme.typography.strong}`}>{day.label}</span>
-                {day.entries.map((entry) => (
-                  <Row key={entry.id} entry={entry} run={run} />
-                ))}
-              </div>
-            ))}
-            {shown.length > listed.length && (
-              <span className="text-subtle">
-                {fill(words.older, { n: shown.length - listed.length })}
-              </span>
-            )}
-          </div>
-          <div className="flex flex-row flex-wrap gap-x-2">
-            <Button onClick={props.markRead}>{words.markRead}</Button>
-            <Button onClick={() => props.clear(shown.map((entry) => entry.id))}>
-              {words.clear}
-            </Button>
-            <Button onClick={props.toggleDnd}>
-              {`${words.dndButton}${manual ? " \u2713" : ""}`}
-            </Button>
-            <Button onClick={props.close}>{words.close}</Button>
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+          )}
+        </div>
+      </div>
+    </ModalSheet>
   );
 }

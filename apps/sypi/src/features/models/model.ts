@@ -1,4 +1,4 @@
-import type { CommandPaletteItem, CommandPaletteSource } from "sytui";
+import type { PaletteItem, PaletteSource } from "../palette/sheet.tsx";
 import type { ModelsConfig } from "../../config/domains/models.ts";
 import type { ModelEntry, ModelListing, ProviderEntry } from "../../runtime/models.ts";
 import { fill } from "../session-commands/model.ts";
@@ -52,11 +52,11 @@ export function pickerSources(input: {
   readonly signedOut: readonly ProviderEntry[];
   readonly recent: readonly string[];
   readonly config: ModelsConfig;
-}): CommandPaletteSource[] {
+}): PaletteSource[] {
   const { listing, signedOut, recent, config } = input;
   const favourite = (entry: ModelEntry): boolean =>
     config.favourites.includes(entry.model) || config.favourites.includes(entry.name);
-  const item = (entry: ModelEntry, group?: string): CommandPaletteItem => {
+  const item = (entry: ModelEntry, group?: string): PaletteItem => {
     const badges = badgesOf(entry, config, {
       current: entry.key === listing.current,
       favourite: favourite(entry),
@@ -67,6 +67,7 @@ export function pickerSources(input: {
         : `${entry.providerLabel}: ${entry.name}`;
     return {
       id: entry.key,
+      icon: "gem",
       label,
       ...(group === undefined ? {} : { group }),
       description: (badges.length > 0 ? badges : [config.noCapabilities]).join(
@@ -77,7 +78,7 @@ export function pickerSources(input: {
   };
   const byKey = new Map(listing.models.map((entry) => [entry.key, entry]));
   const recents = recent.slice(0, config.recentCount).flatMap((key) => byKey.get(key) ?? []);
-  const sources: CommandPaletteSource[] = [
+  const sources: PaletteSource[] = [
     {
       id: "favourites",
       title: config.groupFavourites,
@@ -101,6 +102,7 @@ export function pickerSources(input: {
       items: listing.failures.map((failure, at) => ({
         id: String(at),
         label: failure.provider,
+        icon: "warning",
         description: failure.reason,
         isDisabled: true,
       })),
@@ -110,6 +112,7 @@ export function pickerSources(input: {
       title: config.groupSignIn,
       items: signedOut.map((provider) => ({
         id: signInId(provider),
+        icon: "user",
         label: fill(config.signInItem, { provider: provider.label }),
         keywords: provider.id,
       })),
@@ -128,8 +131,8 @@ export type LevelChoice =
   | { readonly kind: "effort"; readonly level: string }
   | { readonly kind: "thinking"; readonly mode: "on" | "off" };
 
-export function levelSources(entry: ModelEntry, config: ModelsConfig): CommandPaletteSource[] {
-  const items: CommandPaletteItem[] = [
+export function levelSources(entry: ModelEntry, config: ModelsConfig): PaletteSource[] {
+  const items: PaletteItem[] = [
     { id: "default", label: config.levelDefault },
     ...entry.efforts.map((level) => ({ id: `effort:${level}`, label: level })),
     ...entry.thinking.map((mode) => ({

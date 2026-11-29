@@ -133,8 +133,8 @@ const open = () =>
     layout: { dockMaxRows: 16 },
   });
 
-// A drawn diff row ends before the panel border.
-const row = (n: number) => new RegExp(`row ${n} +\u2502`, "u");
+// A drawn diff row ends its line, so `row 1` never matches `row 15`.
+const row = (n: number) => new RegExp(`row ${n} *$`, "mu");
 
 describe("scrolling the dock with the keys", () => {
   const long = withDiff("", `${numbered(40, "row")}\n`);

@@ -27,13 +27,15 @@ async function opened(columns: number) {
 }
 
 describe("the find bar on a narrow window", () => {
-  it("keeps the field visible with its own row and the options under it", async () => {
+  it("keeps the field visible on its own row and the options under it", async () => {
     const lines = await opened(40);
     const field = lines.findIndex((line) => line.includes("Find in conversation"));
     expect(field).toBeGreaterThan(-1);
     expect(lines[field]).toContain("\u2715");
-    expect(lines[field + 1]).toContain("Aa");
-    expect(lines[field + 1]).toContain("\u2193");
+    // Tap targets are three rows tall here, so the options sit a few rows below the field.
+    const options = lines.findIndex((line, at) => at > field && line.includes("Aa"));
+    expect(options).toBeGreaterThan(field);
+    expect(lines[options]).toContain("\u2193");
   });
 
   it("keeps everything on one row on a wide window", async () => {

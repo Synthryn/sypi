@@ -6,6 +6,7 @@ import {
   SearchField as Field,
   ToggleButton,
   ToggleButtonGroup,
+  type KeyboardEvent,
 } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
@@ -88,6 +89,7 @@ export function SearchField({
   label,
   placeholder,
   autoFocus,
+  onKeyDown,
 }: {
   readonly value: string;
   readonly onChange: (value: string) => void;
@@ -96,6 +98,8 @@ export function SearchField({
   readonly label: string;
   readonly placeholder?: string;
   readonly autoFocus?: boolean;
+  /** Sees every key before the field does (Esc to close a sheet instead of clearing the text). */
+  readonly onKeyDown?: (event: KeyboardEvent) => void;
 }): ReactElement {
   return (
     <Field
@@ -104,6 +108,7 @@ export function SearchField({
       onChange={onChange}
       {...(onSubmit === undefined ? {} : { onSubmit })}
       autoFocus={autoFocus === true}
+      {...(onKeyDown === undefined ? {} : { onKeyDown })}
       className="flex flex-col w-full"
     >
       <Group>
