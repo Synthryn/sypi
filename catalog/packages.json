@@ -961,6 +961,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/3ca6a207f40dde7ddf2b7039eba23163e3b2648c/plugins/asana",
       "manifestSha256": "sha256:99b8d7ce569344f166566397bef0483c8144ee3ff8c8523efed68027730cc010",
       "artifactSha256": "sha256:51ba9e1a307463c0d88810ce452bba9e0cfe7d62370378ff5dced78702b69d6b"
+    },
+    {
+      "id": "bitbucket",
+      "origin": "local:sypi-bitbucket",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Bitbucket Cloud: repos, pull requests, pipelines, approved writes",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e26f23a7f16f823ceb9181de25779fa6375a7888/plugins/bitbucket",
+      "manifestSha256": "sha256:2650872de9cb71c6a5e7add9c81d2fbc6ac03d893c1d5023ad6f61ce31cc61d7",
+      "artifactSha256": "sha256:6235cb22019618a48ac58454b2e141d09db06a7ed0a841b7f9b3988fbafdf405"
     }
   ]
 }
