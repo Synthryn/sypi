@@ -51,7 +51,6 @@ function TipCard({ data, actions }: Pick<HomeViewProps, "data" | "actions">): Re
             iconOnly={false}
             onPress={() => setAt((n) => n + 1)}
           />
-          <Button variant="quiet" label={ui.text.nextTip} onPress={() => setAt((n) => n + 1)} />
         </div>
       )}
     </Card>

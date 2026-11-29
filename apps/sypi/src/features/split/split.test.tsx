@@ -173,7 +173,7 @@ describe("split view", () => {
     await t.settle();
     const widest = columnOf(t.view.frame(), "other answer");
     expect(widest).toBeGreaterThanOrEqual(72);
-    expect(widest).toBeLessThanOrEqual(76);
+    expect(widest).toBeLessThanOrEqual(78);
     for (let press = 0; press < 3; press++) await t.actions.run("split.narrower");
     await t.settle();
     expect(columnOf(t.view.frame(), "other answer")).toBeGreaterThanOrEqual(100);

@@ -62,7 +62,9 @@ describe("the message menu", () => {
     await choose(m, "Quote in composer");
     expect(selectDraft(m.client.get(), "s1")).toBe("> first line\n> second line\n\n");
     expect(m.calls["composer.focus"]).toHaveLength(1);
-    m.config.set(configWith({ contextMenu: { quotePrefix: "| " } }));
+    m.config.set(
+      configWith({ contextMenu: { quotePrefix: "| " }, progress: { reduceMotion: true } }),
+    );
     m.client.setDraft("s1", "");
     await openOn(m, "first line");
     await choose(m, "Quote in composer");

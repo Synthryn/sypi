@@ -70,7 +70,10 @@ export async function mountMenu(
   const m = await mountFeature(everything, ["transcript", "palette"], {
     columns: 100,
     rows: options.rows ?? 40,
-    ...(options.settings === undefined ? {} : { settings: options.settings }),
+    settings: {
+      ...options.settings,
+      progress: { reduceMotion: true, ...options.settings?.["progress"] },
+    },
     before({ actions }) {
       for (const id of [
         "session.send",

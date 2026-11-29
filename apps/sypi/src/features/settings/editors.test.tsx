@@ -59,9 +59,9 @@ describe("status line editor", () => {
     const preview = m
       .frame()
       .split("\n")
-      .filter((line) => line.includes("project"));
+      .filter((line) => line.includes("/work/proj"));
     // the preview line follows the staged layout, the live bar still the saved one
-    expect(preview.map((line) => line.indexOf("Default") > line.indexOf("project"))).toEqual([
+    expect(preview.map((line) => line.indexOf("Default") > line.indexOf("/work/proj"))).toEqual([
       true,
       false,
     ]);
