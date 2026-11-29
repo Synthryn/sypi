@@ -88,7 +88,8 @@ describe("plugin sidebar modules", () => {
     const narrow = regionsFor(configWith({}).layout, 40, 40);
     expect([narrow.left, narrow.right]).toEqual([false, false]);
     await press(m, /^Expand$/u);
-    expect(m.view.frame()).toContain("ALPHA BODY");
+    // The fold is an icon button: its tooltip may cover the body in the frame, so the name shows the state.
+    expect(() => m.view.getByRole("button", { name: /^Collapse$/u })).not.toThrow();
   });
 
   it("draws a layout placed at the top as a home dashboard card, in no sidebar", async () => {
@@ -131,7 +132,7 @@ describe("plugin sidebar modules", () => {
     m.config.set(configWith({ pluginViews: { defaultExpanded: false } }));
     await m.settle();
     expect(m.view.frame()).not.toContain("BETA BODY");
-    expect(m.view.frame()).toContain("Expand");
+    expect(m.view.frame().match(/\u203a/gu)).toHaveLength(2);
   });
 
   it("a layout whose components are not all registered is not drawn", async () => {

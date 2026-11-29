@@ -94,6 +94,8 @@ export function Modules({
                 label={module.expanded ? labels.collapseLabel : labels.expandLabel}
                 variant="quiet"
                 size="compact"
+                icon={module.expanded ? "chevronDown" : "chevronRight"}
+                iconOnly
                 onPress={() => toggle(module.key)}
               />
             }

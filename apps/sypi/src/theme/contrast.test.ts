@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { CHOICES } from "../features/approvals/model.ts";
 import { DIFF_CLASSES } from "../features/tool-cards/diff-body.tsx";
 import { contrast, flatten } from "./color.ts";
-import { auditContrast, resolveTheme } from "./derive.ts";
+import { auditContrast, MINIMUM_LAYER_STEP, resolveTheme } from "./derive.ts";
 import { buildCatalog } from "./registry.ts";
 import { BUILTIN_THEMES } from "./themes/builtin.ts";
-import type { ThemeSpec } from "./tokens.ts";
+import { BASE_DESIGN, type ThemeSpec } from "./tokens.ts";
 
 const AA = 4.5;
 const catalog = buildCatalog(BUILTIN_THEMES);
@@ -84,6 +84,37 @@ describe("theme token derivation", () => {
       }
     },
   );
+
+  it.each(catalog.themes.map((theme) => [theme.id, theme] as const))(
+    "%s: canvas, surface and raised are visibly distinct layers and the focus ring reads as a graphic",
+    (_id, theme) => {
+      const c = theme.colors;
+      expect(contrast(c.surface, c.canvas)).toBeGreaterThanOrEqual(MINIMUM_LAYER_STEP);
+      expect(contrast(c.raised, c.surface)).toBeGreaterThanOrEqual(MINIMUM_LAYER_STEP);
+      // Graphics (the focus ring) need 3:1 on every layer (WCAG 1.4.11).
+      for (const ground of [c.canvas, c.surface, c.raised]) {
+        expect(contrast(c.focus, ground)).toBeGreaterThanOrEqual(3);
+      }
+    },
+  );
+
+  it("derives a raised layer one visible step above a surface that authors none", () => {
+    const base = {
+      id: "t",
+      name: "T",
+      colors: { canvas: "#101010", surface: "#181818", accent: "#f16a46" },
+    };
+    const theme = resolveTheme("t", new Map([["t", base]]));
+    expect(contrast(theme.colors.raised, theme.colors.surface)).toBeGreaterThanOrEqual(
+      MINIMUM_LAYER_STEP,
+    );
+  });
+
+  it("keeps every elevation blur within what SyTUI's shadow renderer accepts (max 64)", () => {
+    for (const shadow of Object.values(BASE_DESIGN.elevation)) {
+      expect(shadow).toMatch(/^shadow-(sm|md|lg|xl)$/u);
+    }
+  });
 
   it("derives the colour scheme from the canvas when no theme states one", () => {
     expect(catalog.get("midnight")?.scheme).toBe("dark");

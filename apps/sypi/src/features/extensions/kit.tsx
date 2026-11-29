@@ -1,18 +1,15 @@
-import type { ReactElement, ReactNode } from "react";
+import { useContext, type ReactElement, type ReactNode } from "react";
 import { TextArea } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
-import { RevealOnFocus } from "../reveal-on-focus.tsx";
+import { Reveal } from "../ui.tsx";
 import { Button as Pressable, type ButtonProps } from "../../ui/button.tsx";
 import { Card as Surface, SectionHeader } from "../../ui/surfaces.tsx";
 import { gapY } from "../../ui/space.ts";
 
 /** The kit's button that scrolls its page to itself when Tab gives it the focus. */
 export function Button(props: ButtonProps): ReactElement {
-  return (
-    <RevealOnFocus>
-      <Pressable {...props} />
-    </RevealOnFocus>
-  );
+  const reveal = useContext(Reveal);
+  return <Pressable onFocus={(event) => reveal(event.target)} {...props} />;
 }
 
 /** A button in the manager panels' shared look; `accent` marks the one that commits. */

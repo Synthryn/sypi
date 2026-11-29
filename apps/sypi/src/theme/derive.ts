@@ -27,6 +27,9 @@ const SEMANTIC_HUES = {
   info: "#58a6ff",
 } as const;
 
+/** Adjacent layers (canvas, surface, raised) must differ by at least this contrast ratio to read as layers. */
+export const MINIMUM_LAYER_STEP = 1.15;
+
 /** The body text colour a theme gets when it states none. */
 export const INK = { dark: "#ededed", light: "#1d1b18" } as const;
 
@@ -37,6 +40,19 @@ function selectedTint(accent: string, ground: string, texts: readonly string[]):
     if (texts.every((text) => contrast(text, tint) >= MINIMUM_TEXT_CONTRAST)) return tint;
   }
   return ground;
+}
+
+/** A layer above `surface`: the faintest wash of `ink` that is still a visible step. */
+function layerAbove(ink: string, surface: string): string {
+  let layer = mix(ink, surface, 0.05);
+  for (
+    let alpha = 0.05;
+    alpha <= 0.3 && contrast(layer, surface) < MINIMUM_LAYER_STEP;
+    alpha += 0.01
+  ) {
+    layer = mix(ink, surface, alpha);
+  }
+  return layer;
 }
 
 /** The specs from `id` back to its root, root first; throws on a missing parent or a cycle. */
@@ -78,7 +94,7 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
     layers.findLast((spec) => spec.scheme !== undefined)?.scheme ??
     (contrast(canvas, "#ffffff") > contrast(canvas, "#000000") ? "dark" : "light");
   const ink = authored.ink ?? INK[scheme];
-  const raised = authored.raised ?? mix(ink, surface, 0.05);
+  const raised = authored.raised ?? layerAbove(ink, surface);
   const grounds = [canvas, surface, raised].map((c) => flatten(c, canvas));
   const subtle =
     authored.subtle ?? ensureContrast(mix(ink, surface, 0.62), grounds, MINIMUM_TEXT_CONTRAST);
@@ -91,7 +107,7 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
     mist: authored.mist ?? withAlpha(ink, 0.05),
     focus: authored.focus ?? accent,
     onAccent: authored.onAccent ?? readableOn(accent, "#ffffff", "#111111"),
-    selected: authored.selected ?? selectedTint(accent, surface, [ink, subtle]),
+    selected: authored.selected ?? selectedTint(accent, raised, [ink, subtle]),
   };
   for (const [role, hue] of Object.entries(SEMANTIC_HUES)) {
     const color =

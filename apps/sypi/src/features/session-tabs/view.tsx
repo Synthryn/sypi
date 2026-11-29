@@ -4,6 +4,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { shallowEqualArray } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Icon } from "../../ui/icon.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { useTicker } from "../ticker.ts";
 import type { Tabs } from "./controller.ts";
@@ -28,7 +29,7 @@ const MARK_CELLS = 2;
 
 /**
  * The open sessions as a strip of tabs: title, a marker (spinner while the session runs, a dot for
- * an approval waiting or a run that ended in the background), a close button, and a new-tab button.
+ * an approval waiting or a run that ended in the background), a close button, and a new-tab icon button.
  * Too many tabs scroll behind two arrows; the shown tab is kept in sight.
  */
 export function TabStrip({
@@ -140,10 +141,11 @@ export function TabStrip({
       {settings.showNew && (
         <button
           tabIndex={-1}
+          aria-label={settings.newLabel}
           className={`${target(settings.newLabel)} text-subtle hover:bg-raised hover:text-ink`}
           onClick={() => void tabs.create()}
         >
-          {settings.newLabel}
+          <Icon name="plus" />
         </button>
       )}
     </div>

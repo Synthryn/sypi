@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from "react";
 import { Toolbar as Strip } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
+import { OnCardProvider } from "./ground.ts";
 import { Icon } from "./icon.tsx";
 import { useMetrics } from "./metrics.ts";
 import { gap, px, py } from "./space.ts";
@@ -21,7 +22,7 @@ export function Card({
     <div
       className={`flex flex-col bg-raised ${theme.radius.card} ${compact ? `${px(1)} ${py(0)}` : `${px(2)} ${py(1)}`} ${className}`}
     >
-      {children}
+      <OnCardProvider value>{children}</OnCardProvider>
     </div>
   );
 }

@@ -1,25 +1,24 @@
 import { useContext, type ReactElement, type ReactNode } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button, type ButtonProps } from "../../ui/button.tsx";
-import { RevealOnFocus } from "../reveal-on-focus.tsx";
-import { Refocus } from "../ui.tsx";
+import { Refocus, Reveal } from "../ui.tsx";
 
 export { Refocus };
 
 /** A regular button of the flow; pressing it runs `onPress`, then gives the focus back to the key field. */
 export function Btn({ onPress, ...rest }: ButtonProps): ReactElement {
   const refocus = useContext(Refocus);
+  const reveal = useContext(Reveal);
   return (
-    <RevealOnFocus>
-      <Button
-        size="regular"
-        {...rest}
-        onPress={() => {
-          onPress();
-          refocus();
-        }}
-      />
-    </RevealOnFocus>
+    <Button
+      size="regular"
+      onFocus={(event) => reveal(event.target)}
+      {...rest}
+      onPress={() => {
+        onPress();
+        refocus();
+      }}
+    />
   );
 }
 

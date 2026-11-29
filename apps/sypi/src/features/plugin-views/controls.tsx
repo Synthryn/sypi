@@ -35,17 +35,15 @@ export function ViewButton({
   const reveal = useContext(Reveal);
   const glyph = iconOf(icon);
   return (
-    <div className="flex shrink-0" onFocus={(event) => reveal(event.target)}>
-      <Button
-        label={label}
-        variant={VARIANT[tone]}
-        disabled={disabled}
-        {...(glyph === undefined ? {} : { icon: glyph })}
-        // A secondary button's own fill is the card's: sunk to the canvas colour it stays visible on a card.
-        {...(tone === "secondary" ? { className: "bg-canvas" } : {})}
-        onPress={onClick}
-      />
-    </div>
+    <Button
+      label={label}
+      variant={VARIANT[tone]}
+      disabled={disabled}
+      {...(glyph === undefined ? {} : { icon: glyph })}
+      className="shrink-0"
+      onFocus={(event) => reveal(event.target)}
+      onPress={onClick}
+    />
   );
 }
 

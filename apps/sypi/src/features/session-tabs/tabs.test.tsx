@@ -31,7 +31,7 @@ describe("the tab strip", () => {
     await h.m.settle();
     expect(h.text()).toContain("fix the build");
     expect(h.text()).toContain("write the docs");
-    expect(h.text()).toContain("+");
+    expect(h.text()).toContain("\u271a");
   });
 
   it("the auto-hide setting keeps the strip with one session", async () => {
@@ -57,12 +57,11 @@ describe("the tab strip", () => {
   });
 
   it("the label settings change what is drawn", async () => {
-    const h = await two({ sessionTabs: { newLabel: "NEW", closeLabel: "X", showClose: true } });
-    expect(h.text()).toContain("NEW");
+    const h = await two({ sessionTabs: { closeLabel: "X", showClose: true } });
     expect(h.text().match(/X/gu)).toHaveLength(2);
     await h.m.view.unmount();
     const bare = await two({ sessionTabs: { showNew: false, showClose: false } });
-    expect(bare.text()).not.toContain("+");
+    expect(bare.text()).not.toContain("\u271a");
     expect(bare.text()).not.toContain("\u00D7");
   });
 });
@@ -142,7 +141,7 @@ describe("switching and closing", () => {
 
   it("the plus button starts a new session in a new tab", async () => {
     const h = await two();
-    await h.click("+");
+    await h.click("\u271a");
     expect(h.shown()).toBe("new-1");
     await h.m.settle();
     expect(h.text()).toContain("New session");

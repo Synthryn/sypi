@@ -86,7 +86,11 @@ const TEXT = textTable(
   "sessionTabs",
   { tab: "Text", group: "Session tabs" },
   {
-    newLabel: ["+", "New tab", "The button that starts a new session in a new tab."],
+    newLabel: [
+      "New tab",
+      "New tab label",
+      "The name of the plus button that starts a new session in a new tab.",
+    ],
     closeLabel: ["\u00D7", "Close", "The close button of a tab."],
     scrollLeft: ["\u2039", "Scroll left", "Shown when tabs are hidden on the left."],
     scrollRight: ["\u203A", "Scroll right", "Shown when tabs are hidden on the right."],

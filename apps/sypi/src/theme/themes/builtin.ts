@@ -1,6 +1,7 @@
 import type { ThemeSpec } from "../tokens.ts";
 
-/** Synthryn Dark and Paper author all nine appearance roles (plan 6.1); the rest derive the rest. */
+/** Synthryn Dark and Paper author all nine appearance roles (plan 6.1); the rest derive the rest.
+ * Every theme keeps canvas, surface and raised at least `MINIMUM_LAYER_STEP` apart in luminance. */
 export const BUILTIN_THEMES: readonly ThemeSpec[] = [
   {
     id: "synthryn",
@@ -8,10 +9,10 @@ export const BUILTIN_THEMES: readonly ThemeSpec[] = [
     scheme: "dark",
     colors: {
       canvas: "#191919",
-      surface: "#232323",
-      raised: "#2c2c2c",
+      surface: "#272727",
+      raised: "#323232",
       ink: "#ededed",
-      subtle: "#9a9a9a",
+      subtle: "#a0a0a0",
       border: "#ffffff1a",
       accent: "#f16a46",
       focus: "#a6a0f5",
@@ -24,11 +25,11 @@ export const BUILTIN_THEMES: readonly ThemeSpec[] = [
     extends: "synthryn",
     scheme: "light",
     colors: {
-      canvas: "#f5f2ec",
-      surface: "#fffdfa",
+      canvas: "#e1dacc",
+      surface: "#f0eadf",
       raised: "#ffffff",
       ink: "#1d1b18",
-      subtle: "#6d675e",
+      subtle: "#5e584f",
       border: "#1d1b181a",
       accent: "#b8482b",
       focus: "#6659b8",
@@ -38,7 +39,7 @@ export const BUILTIN_THEMES: readonly ThemeSpec[] = [
   {
     id: "midnight",
     name: "Midnight",
-    colors: { canvas: "#191b22", surface: "#222630", accent: "#625ac5", focus: "#a6afbe" },
+    colors: { canvas: "#191b22", surface: "#242832", accent: "#625ac5", focus: "#a6afbe" },
   },
   {
     id: "mono",
@@ -48,12 +49,12 @@ export const BUILTIN_THEMES: readonly ThemeSpec[] = [
   {
     id: "forest",
     name: "Forest",
-    colors: { canvas: "#18211d", surface: "#202d25", accent: "#d4a06b", focus: "#a9cc9f" },
+    colors: { canvas: "#18211d", surface: "#212e26", accent: "#d4a06b", focus: "#a9cc9f" },
   },
   {
     id: "ember",
     name: "Ember",
-    colors: { canvas: "#211b19", surface: "#2d2521", accent: "#efa77a", focus: "#dfb597" },
+    colors: { canvas: "#211b19", surface: "#2f2723", accent: "#efa77a", focus: "#dfb597" },
   },
   {
     id: "slate",
