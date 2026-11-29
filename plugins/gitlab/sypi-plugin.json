@@ -1,0 +1,282 @@
+{
+  "manifestVersion": 1,
+  "displayName": "GitLab",
+  "toolTitles": {
+    "gitlab_read": "Read GitLab",
+    "gitlab_comment": "Comment on GitLab"
+  },
+  "identity": {
+    "origin": "local:sypi-gitlab",
+    "id": "gitlab",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "gitlab",
+      "name": "gitlab",
+      "description": "GitLab merge requests, issues and pipelines of this project; comment and retry a failed job once you approve: /gitlab [mrs|issues|pipelines] [state] [group/name] [!12|#7|number]",
+      "icon": "branch",
+      "aliases": ["gl"]
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "gitlab_read",
+      "description": "Read GitLab (read-only). With a number: one merge request (state, branches, diff stats, pipeline status, description, latest comments), one issue (description, latest comments) or one pipeline (its jobs). Without a number: a table of merge requests, issues or pipelines. Also draws what it read in the GitLab panel.",
+      "handler": {
+        "id": "gitlab_read",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["merge_request", "issue", "pipeline"]
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 2100,
+            "pattern": "^(?:[0-9]{1,12}|[A-Za-z0-9_.-]{1,100}(?:/[A-Za-z0-9_.-]{1,100}){1,19})$",
+            "description": "group/name (subgroups allowed) or the numeric project id. Default: the project of this checkout's origin remote when it is on the connected GitLab, else the package setting."
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000,
+            "description": "The merge request or issue number (the !12 or #7 of the project), or the pipeline id."
+          },
+          "state": {
+            "type": "string",
+            "enum": ["opened", "closed", "merged", "all"],
+            "description": "For a list of merge requests or issues. Default opened."
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "For a list of pipelines: only this status, e.g. failed."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "description": "Rows of a list. Default: the package setting."
+          }
+        },
+        "required": ["kind"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 2100
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 24,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 400
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 400
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "required": [
+          "type",
+          "project",
+          "summary",
+          "meta",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "notes"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "gitlab_comment",
+      "description": "Propose a comment on a merge request or an issue. The call waits for the user to press Post or Discard on a card in the GitLab panel that shows the exact text; nothing is sent otherwise.",
+      "handler": {
+        "id": "gitlab_comment",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["merge_request", "issue"]
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 2100,
+            "pattern": "^(?:[0-9]{1,12}|[A-Za-z0-9_.-]{1,100}(?:/[A-Za-z0-9_.-]{1,100}){1,19})$",
+            "description": "group/name (subgroups allowed) or the numeric project id. Default: the project of this checkout's origin remote when it is on the connected GitLab, else the package setting."
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000,
+            "description": "The merge request or issue number."
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000,
+            "description": "The comment, Markdown."
+          }
+        },
+        "required": ["kind", "number", "body"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["posted", "discarded", "failed", "expired"]
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": ["status", "action", "target", "preview", "note"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "requestedCapabilities": ["network.request", "presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  },
+  "guidedSetup": "http-api"
+}
