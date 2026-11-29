@@ -2221,7 +2221,9 @@ export async function startPrivateRuntimeApplication(
   try {
     journal = await openJournal(join(stateDirectory, "journal.sqlite"));
   } catch (error) {
-    throw new Error("could not open the private runtime journal", { cause: error });
+    // The cause names the reason (an unsupported SQLite build means the wrong Node binary).
+    const reason = error instanceof Error ? `: ${error.message}` : "";
+    throw new Error(`could not open the private runtime journal${reason}`, { cause: error });
   }
   const runTools = new RunTools({
     todos: new TodoStore(join(stateDirectory, "todos")),
