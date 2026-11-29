@@ -24,6 +24,7 @@ import { instructionsFeature } from "./features/instructions/index.tsx";
 import { libraryFeature } from "./features/library/index.tsx";
 import { createSessionTabsFeature } from "./features/session-tabs/index.tsx";
 import { forkFeature } from "./features/fork/index.tsx";
+import { projectsFeature } from "./features/projects/index.tsx";
 import { promptHistoryFeature } from "./features/prompt-history/index.tsx";
 import { mcpFeature } from "./features/mcp/index.tsx";
 import { memoryFeature } from "./features/memory/index.ts";
@@ -156,6 +157,7 @@ export function lateFeatures(deps: {
     usageFeature({ control }),
     lazyStats({ control, home }),
     homeFeature({ control, home }),
+    projectsFeature({ home }),
     lazyOriginals({ control }),
     instructionsFeature({ control }),
     lazySplit({ control }),

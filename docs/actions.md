@@ -33,6 +33,7 @@ Type `/` at the start of a prompt for the command list. Typing narrows it (fuzzy
 | `/tree`                    | `session.tree`         | The session family of the current session as a tree; Enter opens one                                                       |
 | `/settings`                | `settings.open`        | The settings page (Ctrl+,)                                                                                                 |
 | `/cd <dir>`, `/move <dir>` | `workspace.cd`         | Move the session to another working directory                                                                              |
+| `/projects`, `/p`, `/open` | `projects.open`        | Projects switcher: recent folders, pin, search, open here or in a new tab (Alt+P)                                          |
 | `/side <q>`, `/btw <q>`    | `session.side`         | Ask a side question without disturbing the conversation                                                                    |
 | `/compact`                 | `session.compact`      | Compact the conversation context                                                                                           |
 | `/help`                    | `help.open`            | Help                                                                                                                       |

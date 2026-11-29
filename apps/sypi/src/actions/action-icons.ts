@@ -106,6 +106,7 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "cheatsheet.open": "keyboard",
   "contextmenu.open": "more",
   "pins.open": "pin",
+  "projects.open": "workspace",
   "home.focus": "home",
   "changes.review": "branch",
   "goal.run": "chart",

@@ -1,3 +1,4 @@
+import { PROJECTS_SETTINGS } from "./projects.ts";
 import { homeConfig, HOME_SETTINGS, type HomeConfig } from "./home.ts";
 import { intSetting, textSetting, type SettingDefinition } from "../registry.ts";
 
@@ -82,6 +83,7 @@ export const EMPTY_STATE_SETTINGS = [
   emptyStateHints,
   emptyStateWidth,
   ...HOME_SETTINGS,
+  ...PROJECTS_SETTINGS,
 ] as const;
 
 export interface EmptyStateConfig {

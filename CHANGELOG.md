@@ -11,6 +11,14 @@
 - A possible MCP prompt command (`/extensions`) typed while the prompt mappings load now waits for them and then runs,
   instead of being refused with "MCP prompt mappings loading"; a second Enter while it waits does nothing.
 
+### Projects switcher
+
+- `/projects` (`/p`, `/open`, Alt+P, palette) lists the folders SyPi has been opened in: pinned first, then newest, with git
+  branch, session count and age. Search, Enter opens one with `/cd`, a new-tab button starts a session first, pin and
+  remove from the list. On a phone each row has one `more` button that opens the three as large targets. A compact
+  projects card on the home dashboard lists the next few. Settings `projects.listSize`, `projects.card`,
+  `projects.cardSize`, `projects.width` and the words; the list is `<home>/projects.json`.
+
 ### Message actions as icons
 
 - The bar under a message is compact icon buttons (copy, markdown, retry, fork, quote, pin; tooltip and accessible name

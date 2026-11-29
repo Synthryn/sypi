@@ -62,6 +62,9 @@ function TipCard({ data, actions }: Pick<HomeViewProps, "data" | "actions">): Re
   );
 }
 
+/** The projects card has its own place among the cards, not at the end with the plugin ones. */
+const PROJECTS_CARD = "home.card.projects";
+
 /** Cards that installed packages and slot packs add to the dashboard. */
 function PluginCards(): ReactElement {
   const slots = useSlots();
@@ -71,9 +74,12 @@ function PluginCards(): ReactElement {
   );
   return (
     <>
-      {slots.contributedUnder("home.card.").map((id) => (
-        <Slot key={id} id={id} />
-      ))}
+      {slots
+        .contributedUnder("home.card.")
+        .filter((id) => id !== PROJECTS_CARD)
+        .map((id) => (
+          <Slot key={id} id={id} />
+        ))}
     </>
   );
 }
@@ -83,7 +89,7 @@ const LANDING_PAD_ROWS = 2;
 
 /** Sessions and the tip read down the left; the rest down the right. */
 const side = <T extends { readonly at: number }>(list: readonly T[], left: boolean): T[] =>
-  list.filter(({ at }) => (at <= 1 || at === 5) === left);
+  list.filter(({ at }) => (at <= 2 || at === 6) === left);
 
 /**
  * The home dashboard of an empty conversation: a heading with the model and starting points, then
@@ -149,6 +155,7 @@ export function HomeView(props: HomeViewProps): ReactElement {
       !(landing && state.sessions !== undefined && recent.length === 0) &&
       sessionCard(ui.text.sessionsTitle, recent),
     ui.show.pinned && pinned.length > 0 && sessionCard(ui.text.pinnedTitle, pinned),
+    config.projects.card && <Slot id={PROJECTS_CARD} />,
     // A phone's landing is the suggestions; the rest is a tap on the menu away.
     ui.show.actions && buttons.length > 0 && !(landing && touch) && (
       <ActionsCard heading={ui.text.actionsTitle} buttons={buttons} />
