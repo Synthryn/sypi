@@ -15,6 +15,8 @@ export interface ButtonProps {
   readonly label: string;
   readonly onPress: () => void;
   readonly icon?: IconId;
+  /** A mark drawn before the words (a checkbox glyph) in a run of its own, so it cannot change the words' font. */
+  readonly lead?: string;
   readonly variant?: ButtonVariant;
   /** Regular is three rows, compact one; the default follows `ui.buttonSize` and the window. */
   readonly size?: "regular" | "compact" | undefined;
@@ -82,6 +84,7 @@ export function Button(props: ButtonProps): ReactElement {
     >
       <div className="flex flex-row items-center justify-center gap-2">
         {icon === undefined ? null : <Icon name={icon} />}
+        {props.lead === undefined ? null : <span>{props.lead}</span>}
         {iconOnly ? null : <span>{label}</span>}
       </div>
     </Pressable>

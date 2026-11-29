@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode } from "react";
 import { Toolbar as Strip } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
-import { OnCardProvider } from "./ground.ts";
+import { OnCardProvider, useOnCard } from "./ground.ts";
 import { Icon } from "./icon.tsx";
 import { useMetrics } from "./metrics.ts";
 import { gap, px, py } from "./space.ts";
@@ -74,9 +74,11 @@ export function Chip({
   readonly tone?: Tone;
 }): ReactElement {
   const { theme } = useEnvironment();
+  // On a card the neutral fill is the card's own: it takes the canvas fill so the chip shows.
+  const sunk = useOnCard() && tone === "neutral";
   return (
     <div
-      className={`flex flex-row items-center shrink min-w-0 ${gap(1)} ${px(1)} ${TONE[tone]} ${theme.radius.control} ${theme.typography.chrome}`}
+      className={`flex flex-row items-center shrink min-w-0 max-w-full ${gap(1)} ${px(1)} ${sunk ? "bg-canvas text-subtle" : TONE[tone]} ${theme.radius.control} ${theme.typography.chrome}`}
     >
       {icon === undefined ? null : <Icon name={icon} />}
       <span className="min-w-0 truncate">{text}</span>

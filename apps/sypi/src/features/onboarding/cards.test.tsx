@@ -37,6 +37,25 @@ describe("onboarding card", () => {
     expect(m.app.get().themeId).toBe("paper");
   });
 
+  it("the theme chips stack as a list on a phone, none stranded alone on a wrapped row", async () => {
+    const m = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
+      columns: 40,
+      rows: 60,
+    });
+    await toStep(m, 7);
+    const themes = ["synthryn", "paper", "midnight", "mono", "forest", "ember", "slate"];
+    const rows = m.frame().split("\n");
+    const shown = themes.filter((theme) => rows.some((row) => row.includes(theme)));
+    expect(shown.length).toBeGreaterThanOrEqual(3);
+    for (const theme of shown) {
+      const line = rows.find((row) => row.includes(theme)) ?? "";
+      expect(
+        themes.filter((other) => line.includes(other)),
+        theme,
+      ).toEqual([theme]);
+    }
+  });
+
   it("shows where you are as progress dots, in the markers the settings name", async () => {
     const m = await mountOnboarding(
       freshRoot(

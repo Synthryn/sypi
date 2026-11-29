@@ -26,9 +26,11 @@ export function QuitDialog({ control }: { readonly control: QuitControl }): Reac
     variant: ButtonVariant,
     autoFocus = false,
     size: "regular" | "compact" = "regular",
+    lead?: string,
   ): ReactElement => (
     <Button
       label={label}
+      {...(lead === undefined ? {} : { lead })}
       variant={variant}
       size={size}
       iconOnly={false}
@@ -68,11 +70,12 @@ export function QuitDialog({ control }: { readonly control: QuitControl }): Reac
             {button(words.backgroundLabel, () => void control.answer("continue"), "primary", true)}
             {button(words.stopLabel, () => void control.answer("stop"), "destructive")}
             {button(
-              `${ui.remember ? words.markOn : words.markOff} ${words.rememberLabel}`,
+              words.rememberLabel,
               () => control.toggleRemember(),
               "quiet",
               false,
               "compact",
+              ui.remember ? words.markOn : words.markOff,
             )}
           </>
         ) : (

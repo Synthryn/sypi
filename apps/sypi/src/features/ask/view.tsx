@@ -247,7 +247,11 @@ function AskCard({
       <div className={`flex flex-row items-center justify-end shrink-0 ${gap}`}>
         {!text && (
           <div style={{ width: "1rem", height: "1rem" }}>
-            <TextArea ref={keys} className="h-full w-full text-ink" onKeyDown={onChoiceKey} />
+            <TextArea
+              ref={keys}
+              className="h-full w-full text-ink caret-surface"
+              onKeyDown={onChoiceKey}
+            />
           </div>
         )}
         <div className="flex-1" />

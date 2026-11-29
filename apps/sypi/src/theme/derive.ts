@@ -110,12 +110,18 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
     selected: authored.selected ?? selectedTint(accent, raised, [ink, subtle]),
   };
   for (const [role, hue] of Object.entries(SEMANTIC_HUES)) {
-    const color =
-      authored[role as keyof typeof SEMANTIC_HUES] ??
-      ensureContrast(hue, grounds, MINIMUM_TEXT_CONTRAST);
     const soft = `${role}Soft` as ColorRole;
+    const tinted = (color: string): string => authored[soft] ?? mix(color, surface, 0.14);
+    let color = authored[role as keyof typeof SEMANTIC_HUES] ?? hue;
+    if (authored[role as keyof typeof SEMANTIC_HUES] === undefined) {
+      // The word on its own tinted chip must read too: the tint follows the colour, so settle twice.
+      for (let pass = 0; pass < 3; pass += 1) {
+        const chip = flatten(tinted(color), canvas);
+        color = ensureContrast(color, [...grounds, chip], MINIMUM_TEXT_CONTRAST);
+      }
+    }
     colors[role as ColorRole] = color;
-    colors[soft] = authored[soft] ?? mix(color, surface, 0.14);
+    colors[soft] = tinted(color);
   }
   const complete = Object.fromEntries(COLOR_ROLES.map((role) => [role, colors[role] as string]));
   const density = (d: Density) =>
@@ -169,8 +175,8 @@ export function contrastPairs(theme: Theme): ContrastPair[] {
   }
   pairs.push(["onAccent", "accent"]);
   for (const text of ["ink", "subtle"] as const) pairs.push([text, "selected"]);
-  for (const soft of ["successSoft", "warningSoft", "dangerSoft", "infoSoft"] as const) {
-    pairs.push(["ink", soft]);
+  for (const role of ["success", "warning", "danger", "info"] as const) {
+    pairs.push(["ink", `${role}Soft`], [role, `${role}Soft`]);
   }
   return pairs
     .filter(([text, ground]) => isHexColor(flat(text)) && isHexColor(flat(ground)))

@@ -14,12 +14,15 @@ import { BUILTIN_THEMES } from "../theme/themes/builtin.ts";
 
 const catalog = buildCatalog(BUILTIN_THEMES);
 
-async function mountWith(settings: Record<string, Record<string, unknown>> = {}) {
+async function mountWith(
+  settings: Record<string, Record<string, unknown>> = {},
+  size = { columns: 100, model: "gpt-6.1-sol" },
+) {
   const config = testConfig(settings);
   const configStore = createStore<SypiConfig>(config);
   const store = createAppStore({
     themeId: config.theme.id,
-    runtime: { profile: "Review work", workspace: "/work", model: "gpt-6.1-sol" },
+    runtime: { profile: "Review work", workspace: "/work", model: size.model },
   });
   const actions = createActionRegistry();
   registerDefaultActions(actions, { store, catalog, exit: () => undefined });
@@ -35,7 +38,7 @@ async function mountWith(settings: Record<string, Record<string, unknown>> = {})
     />
   );
   const view = await render(app, {
-    columns: 100,
+    columns: size.columns,
     rows: 30,
     tailwind: { theme: tailwindThemeCss(first) },
   });
@@ -54,6 +57,17 @@ const markRow = (frame: string): number =>
   frame.split("\n").findIndex((line) => line.includes("SyPi"));
 
 describe("the header", () => {
+  it("cuts a model name too long for a phone with an ellipsis", async () => {
+    const t = await mountWith({}, { columns: 40, model: "private-fixture-model-with-a-long-name" });
+    try {
+      const row = t.view.frame().split("\n")[1] ?? "";
+      expect(row).toContain("\u2026");
+      expect(row).not.toContain("long-name");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
   it("names the session and the model, each only while its setting is on", async () => {
     const t = await mount();
     try {

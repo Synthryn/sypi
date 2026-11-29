@@ -82,6 +82,8 @@ describe("stats page", () => {
     expect(frame).not.toContain("Last 30 days");
     expect(frame).not.toContain("Provider");
     expect(frame).toContain("Tokens");
+    // The figures sit two to a row.
+    expect(frame.split("\n").find((text) => text.includes("Requests"))).toContain("Input");
     for (const text of frame.split("\n"))
       expect(graphemes(text.trimEnd()).length).toBeLessThanOrEqual(40);
   });

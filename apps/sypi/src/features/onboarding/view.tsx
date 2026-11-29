@@ -95,6 +95,8 @@ export function OnboardingView({
 
   const { rows: screenRows, columns } = useRenderContext().viewport;
   const cardColumns = Math.min(config.onboarding.cardWidth, columns - 2);
+  // Chips wrapped on a phone strand the last one alone: the themes stack as a list there.
+  const narrow = columns < config.responsive.narrowColumns;
   const starters = page.starters();
   // A starter list that does not fit shows only the chosen card's description.
   const chrome =
@@ -169,7 +171,9 @@ export function OnboardingView({
                 <span className="text-success text-center">{signedIn}</span>
               )}
               {id === "theme" && (
-                <div className={`flex flex-row flex-wrap ${gap}`}>
+                <div
+                  className={narrow ? `flex flex-col ${gapY(1)}` : `flex flex-row flex-wrap ${gap}`}
+                >
                   {page.themes().map((name) => (
                     <OptionCard
                       key={name}

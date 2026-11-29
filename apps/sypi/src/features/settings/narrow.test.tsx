@@ -11,6 +11,16 @@ describe("the settings page on a narrow window", () => {
     expect(frame).not.toContain("Behaviour");
   });
 
+  it("stacks a setting's label above its value on a phone", async () => {
+    const m = await mountSettings({}, [], { columns: 40, rows: 40 });
+    await m.open();
+    const lines = m.frame().split("\n");
+    const label = lines.findIndex((l) => l.includes("Theme") && !l.includes("Themes"));
+    expect(label).toBeGreaterThan(-1);
+    expect(lines[label]).not.toContain("synthryn");
+    expect(lines.slice(label + 1, label + 3).join("\n")).toContain("synthryn");
+  });
+
   it("moves to the next tab from its button", async () => {
     const m = await mountSettings({}, [], { columns: 40, rows: 30 });
     await m.open();
@@ -27,7 +37,7 @@ describe("the settings page on a narrow window", () => {
   });
 
   it("names the editors without their chords", async () => {
-    const m = await mountSettings({}, [], { columns: 40, rows: 30 });
+    const m = await mountSettings({}, [], { columns: 40, rows: 50 });
     await m.open();
     expect(m.frame()).toContain("Status line");
     expect(m.frame()).not.toMatch(/Status line \(/u);

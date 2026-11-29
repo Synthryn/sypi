@@ -42,23 +42,11 @@ function chartOf(
   }
 }
 
-function Figure({
-  label,
-  value,
-  width,
-}: {
-  readonly label: string;
-  readonly value: string;
-  /** Cells of the column on a narrow window, so the figures line up two to a row. */
-  readonly width?: number | undefined;
-}) {
+function Figure({ label, value }: { readonly label: string; readonly value: string }) {
   return (
-    <div
-      className="flex flex-row gap-1 shrink-0"
-      {...(width === undefined ? {} : { style: { width: `${width}rem` } })}
-    >
+    <div className="flex flex-row flex-1 min-w-0 gap-1">
       <span className="text-subtle">{label}</span>
-      <span className="text-ink">{value}</span>
+      <span className="min-w-0 truncate text-ink">{value}</span>
     </div>
   );
 }
@@ -66,30 +54,35 @@ function Figure({
 function Summary({ report, ui }: { readonly report: StatsReport; readonly ui: StatsConfig }) {
   const { columns } = useRenderContext().viewport;
   const { config } = useEnvironment();
-  const { page } = useMetrics();
-  const width =
-    columns < config.responsive.narrowColumns
-      ? Math.floor((columns - 2 * page) / 2) - 1
-      : undefined;
+  const narrow = columns < config.responsive.narrowColumns;
   const cost =
     report.cost === null
       ? ui.missing
       : report.costPartial
         ? fill(ui.partialCost, { value: formatCost(report.cost, ui) })
         : formatCost(report.cost, ui);
+  const figures: readonly (readonly [string, string])[] = [
+    [ui.requests, formatTokens(report.requests, ui)],
+    [ui.input, formatTokens(report.input, ui)],
+    [ui.output, formatTokens(report.output, ui)],
+    [ui.cost, cost],
+    [ui.cacheHit, report.cacheHit === null ? ui.missing : formatShare(report.cacheHit)],
+    [ui.sessions, String(report.sessions)],
+    [ui.messages, formatTokens(report.messages, ui)],
+  ];
+  // A phone shows them two to a row, each pair sharing the width, rather than wrapping ragged.
+  const rows = narrow
+    ? figures.flatMap((_, at) => (at % 2 === 0 ? [figures.slice(at, at + 2)] : []))
+    : [figures];
   return (
-    <div className="flex flex-row flex-wrap gap-x-2">
-      <Figure width={width} label={ui.requests} value={formatTokens(report.requests, ui)} />
-      <Figure width={width} label={ui.input} value={formatTokens(report.input, ui)} />
-      <Figure width={width} label={ui.output} value={formatTokens(report.output, ui)} />
-      <Figure width={width} label={ui.cost} value={cost} />
-      <Figure
-        width={width}
-        label={ui.cacheHit}
-        value={report.cacheHit === null ? ui.missing : formatShare(report.cacheHit)}
-      />
-      <Figure width={width} label={ui.sessions} value={String(report.sessions)} />
-      <Figure width={width} label={ui.messages} value={formatTokens(report.messages, ui)} />
+    <div className="flex flex-col">
+      {rows.map((row) => (
+        <div key={row[0]?.[0] ?? ""} className="flex flex-row gap-x-2">
+          {row.map(([label, value]) => (
+            <Figure key={label} label={label} value={value} />
+          ))}
+        </div>
+      ))}
     </div>
   );
 }

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Phone width (40 columns)
+
+- Onboarding's theme step lists the themes one per row on a narrow window instead of wrapping chips with one left alone.
+- A chip (the header's model name) is cut with an ellipsis when it does not fit, instead of being clipped.
+- Settings rows stack the label above its value and badges on a narrow window; the stats figures sit two to a row.
+- The quit dialog's "remember" mark no longer turns its label monospace; the pages' hidden key field no longer shows a
+  caret box on light themes.
+- A theme's derived success, warning, danger and info colours now read (AA) on their own tinted chips too.
+
 ### Plugin panels
 
 - A plugin panel keeps the keyboard on the button you pressed when it republishes (the same button, else the nearest one)

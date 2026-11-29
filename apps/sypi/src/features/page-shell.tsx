@@ -109,7 +109,7 @@ export function PageShell(props: PageShellProps): ReactElement {
             <TextArea
               key={editing ? "edit" : "keys"}
               ref={field}
-              className={`h-full w-full text-ink ${editing ? "" : "caret-surface"}`}
+              className={`h-full w-full text-ink ${editing ? "" : "caret-canvas"}`}
               value={props.field?.value ?? ""}
               onChange={(value) => props.field?.onChange(value)}
               onKeyDown={(event) => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement, type RefObject } from "react";
+import { useEffect, useRef, type ReactElement } from "react";
 import { useFocusManagerRef, useRenderContext, type DirectHandle } from "sytui";
 import type { SettingDefinition } from "../../config/registry.ts";
 import { Slot } from "../../slots/slot.tsx";
@@ -11,8 +11,9 @@ import { Refocus } from "../ui.tsx";
 import { Button, IconButton } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { gap as gapOf, gapY, px } from "../../ui/space.ts";
-import { Card, Chip, SectionHeader } from "../../ui/surfaces.tsx";
-import { describeSource, shownValue, show, slug } from "./model.ts";
+import { Card, SectionHeader } from "../../ui/surfaces.tsx";
+import { slug } from "./model.ts";
+import { SettingRow } from "./row.tsx";
 import { pressed } from "./panels/chords.ts";
 import type { Panels } from "./panels/index.tsx";
 import type { SettingsPage } from "./state.ts";
@@ -26,71 +27,6 @@ interface KeyEvent {
 
 /** Columns the compact Reset, Revert and Save buttons need, with their gaps. */
 const ACTIONS_WIDE = 36;
-
-function ValueChip({
-  value,
-  selected,
-}: {
-  readonly value: unknown;
-  readonly selected: boolean;
-}): ReactElement {
-  const { theme } = useEnvironment();
-  const tone =
-    value === true
-      ? "bg-success-soft text-success"
-      : selected
-        ? "bg-accent text-on-accent"
-        : "bg-raised text-ink";
-  return (
-    <span className={`min-w-0 truncate px-2 ${theme.radius.control} ${tone}`}>{show(value)}</span>
-  );
-}
-
-function SettingRow({
-  page,
-  definition,
-  selected,
-  rowRef,
-}: {
-  readonly page: SettingsPage;
-  readonly definition: SettingDefinition;
-  readonly selected: boolean;
-  /** Set on the selected row, for the page to scroll it into view. */
-  readonly rowRef: RefObject<DirectHandle | null>;
-}): ReactElement {
-  const { config, theme } = useEnvironment();
-  const ui = config.settingsUi;
-  const pending = useStore(page.state, (s) => s.pending[definition.id]);
-  const effective = page.settings.effective(definition);
-  const value = shownValue(effective, pending);
-  const where = pending === undefined ? describeSource(effective.source) : pending.scope;
-  const detail = [
-    definition.id,
-    `${ui.setIn} ${where}`,
-    ...(ui.defaults ? [`${ui.defaultLabel} ${show(definition.default)}`] : []),
-    ...(definition.type === "integer" ? [`${definition.min}..${definition.max}`] : []),
-  ].join("  |  ");
-  return (
-    <div
-      className={`flex flex-col px-2 ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
-      {...(selected ? { ref: rowRef } : {})}
-      onClick={() => page.select(definition.id)}
-    >
-      <div className="flex flex-row flex-wrap items-center gap-x-2">
-        <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
-        <span className={`${theme.typography.strong} text-ink`}>{definition.ui.label}</span>
-        <span className="flex-1" />
-        {pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}
-        {!definition.hot && <Chip tone="warning" text={ui.restart} />}
-        <ValueChip value={value} selected={selected} />
-      </div>
-      <span className={`pl-3 ${theme.typography.footnote}`}>
-        {ui.descriptions ? definition.description : definition.id}
-      </span>
-      {selected && <span className={`pl-3 ${theme.typography.footnote}`}>{detail}</span>}
-    </div>
-  );
-}
 
 /** Fourteen tabs would take five rows on a phone: one row steps through them instead. */
 function TabStepper({ page }: { readonly page: SettingsPage }): ReactElement {
