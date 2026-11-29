@@ -24,7 +24,7 @@ import { Card, Chip, SectionHeader } from "../../ui/surfaces.tsx";
 import { ScrollBox } from "./scroll-box.tsx";
 import type { PluginViewsModel } from "./model.ts";
 import { ImageRoots, RichNode } from "./rich-nodes.tsx";
-import { isPayloadNode, payloadsOf } from "./payloads.ts";
+import { isHiddenNode, payloadsOf } from "./payloads.ts";
 import { blocksOf, isDestructive, isDocked, newestPerView, tableOf } from "./text.ts";
 
 /** `control` draws one live control; `tone` is the look the host chose for a button. */
@@ -50,7 +50,7 @@ export function Nodes({
 }): ReactElement {
   switch (node.kind) {
     case "text":
-      return isPayloadNode(node) ? <></> : <TextNode text={node.text} />;
+      return isHiddenNode(node) ? <></> : <TextNode text={node.text} />;
     case "group":
       return <Group node={node} control={control} depth={depth} untitled={untitled} />;
     case "diff":
@@ -138,7 +138,7 @@ function Group({
   const { config, theme } = useEnvironment();
   const { gap } = theme.spacing[config.density];
   const views = config.pluginViews;
-  const shown = node.children.filter((child) => !isPayloadNode(child));
+  const shown = node.children.filter((child) => !isHiddenNode(child));
   const texts = shown.flatMap((child) => (child.kind === "text" ? [child.text] : []));
   const cells = texts.length === shown.length ? tableOf(texts) : undefined;
   const body =

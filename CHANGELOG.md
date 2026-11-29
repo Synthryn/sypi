@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Scheduled prompts and reminders
+
+- New official package `@sypi/scheduler`: `/schedule` (`/cron`, `/remind`) adds `every weekday 9:00 run: summarize open
+PRs`, `in 20m remind me to check the deploy`, `at 5pm ...`, `every 2h ...` or a cron expression; the panel lists,
+  pauses, resumes and deletes schedules with their next run and last result. A due prompt runs read-only as a job in the
+  Jobs tray; a reminder is a notification. Schedules are kept in the package's data folder.
+- New client "wake at" for plugins (`wake:<ms>:<command>` text node, docs/plugin-sdk.md): one shared timer for the earliest
+  wake, none while nothing is scheduled, kept in `<state>/wakes.json` across restarts.
+
 ### Phone polish
 
 - Edit sits on the footnote row beside the timestamp, so your bubble hugs its text. The fork icon is `Ψ` (it renders

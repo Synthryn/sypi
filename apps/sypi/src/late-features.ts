@@ -36,6 +36,7 @@ import { onboardingFeature } from "./features/onboarding/index.tsx";
 import { pluginNoticesFeature } from "./features/plugin-notices/index.ts";
 import { pluginStatusFeature } from "./features/plugin-status/index.ts";
 import { pluginViewsFeature } from "./features/plugin-views/index.tsx";
+import { pluginWakeFeature } from "./features/plugin-wake/index.ts";
 import { planModeFeature } from "./features/plan-mode/index.ts";
 import { profilesFeature } from "./features/profiles/index.tsx";
 import { settingsFeature } from "./features/settings/index.tsx";
@@ -138,6 +139,12 @@ export function lateFeatures(deps: {
               : { dataRoot: join(deps.stateDirectory, "data") }),
           }),
           pluginStatusFeature({ views: session.pluginViews }),
+          pluginWakeFeature({
+            views: session.pluginViews,
+            ...(deps.stateDirectory === undefined
+              ? {}
+              : { file: join(deps.stateDirectory, "wakes.json") }),
+          }),
           planModeFeature({ views: session.pluginViews }),
         ]),
     skillsFeature({

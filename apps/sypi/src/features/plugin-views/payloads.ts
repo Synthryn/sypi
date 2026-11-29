@@ -6,6 +6,14 @@ const PREFIX = "payload:";
 export const isPayloadNode = (node: PublicClientNode): boolean =>
   node.kind === "text" && node.nodeId.startsWith(PREFIX);
 
+/** A text node whose id starts `wake:` asks the client to run a package command later (see plugin-wake). */
+export const isWakeNode = (node: PublicClientNode): boolean =>
+  node.kind === "text" && node.nodeId.startsWith("wake:");
+
+/** Whether a text node is data for the client rather than something to draw. */
+export const isHiddenNode = (node: PublicClientNode): boolean =>
+  isPayloadNode(node) || isWakeNode(node);
+
 /**
  * The texts a view holds for its buttons, by the id after `payload:`; at most `limit` of them, each
  * at most `maxBytes` long (a longer one is left out, so its button is refused rather than cut short).

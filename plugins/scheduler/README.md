@@ -1,0 +1,52 @@
+# Scheduler (optional)
+
+`@sypi/scheduler` is separately installed; core neither imports nor bundles it. It runs prompts and shows
+reminders at times you choose: once (`in 20m`, `at 9am`, `2026-12-24 8:00`) or repeatedly (`every 2h`,
+`every weekday 9:00`, or a cron expression). It adds no prompt text and makes no model call until a scheduled
+prompt is due.
+
+## `/schedule` (aliases `/cron`, `/remind`)
+
+| You type                                                          | What happens                                                  |
+| ----------------------------------------------------------------- | ------------------------------------------------------------- |
+| `/schedule`, `/schedule list`                                     | Opens the panel                                               |
+| `/schedule every weekday 9:00 run: summarize open PRs`            | Asks the agent (read-only) at 9:00 on weekdays                |
+| `/schedule in 20m remind me to check the deploy`                  | Shows a reminder notification in 20 minutes                   |
+| `/schedule 0 9 * * 1-5 run: ...`, `cron */15 * * * * remind: ...` | The same with a five-field cron expression                    |
+| `/schedule pause 2`, `resume 2`, `delete 2`                       | Pauses, resumes or deletes schedule #2                        |
+| `/schedule fire`, `/schedule fire 2`                              | Runs what is due now, or schedule #2 now (what the wake runs) |
+
+What to do is `run: <prompt>` (or `run <prompt>`) or `remind me to <text>` (`remind: <text>`).
+
+### When
+
+Times are local. `in 1h30m`, `in 2 hours`; `at 9am`, `at 17:30`, `today at 17:00`, `tomorrow 14:30`
+(a clock time that has passed today means tomorrow); `2026-12-24 8:00`; `every 30m`, `every 2 hours`
+(at least a minute), `hourly`; `every day|daily|weekday|weekend [at] 9:00` (9:00 when no time is given),
+`every mon,thu 17:30`; cron `minute hour day month weekday` with lists, ranges, steps and `jan`/`mon`
+names (when both day and weekday are set, either one matches). One-time schedules are done once they fire.
+
+## The panel
+
+A field to add a schedule, and one group per schedule: what it does, **Next** (time and how far away), **Last**
+(how it went, the host job it was, and its answer; **Copy result** copies it), and buttons for pause or resume, **Run now**
+(puts `/schedule fire <n>` in the message box: a view cannot start a model turn, only a command can) and delete. At most
+12 schedules.
+
+## How it runs
+
+- The package publishes the time of the earliest schedule as a `wake:` node (docs/plugin-sdk.md, "Wake at"). The client
+  keeps one timer for it, nothing while no schedule is waiting, and runs `/schedule fire` when it is due. There is no polling.
+- A due prompt is a job in the Jobs tray (`/jobs`): `model.submit` with `admission: read-only`, so the agent can read but
+  not edit, write or run commands; its answer is the job's output and the schedule's last result. One prompt runs per
+  call; a second that is due runs right after. A prompt that takes more than two minutes fails.
+- A due reminder is a notification (`/inbox` keeps it).
+- Schedules, their numbers and last results are in `schedules.json` in the package's data folder; a file that does not
+  parse is set aside as `schedules.json.bad`.
+
+## Limits
+
+- Runs only while SyPi is open with a client attached; a schedule that came due while it was closed runs once on start
+  (when the first `/schedule` command is available), then follows its pattern.
+- Daylight-saving changes can move a cron time by an hour that day.
+- Prompts are at most 1500 characters.

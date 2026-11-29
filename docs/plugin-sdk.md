@@ -928,6 +928,24 @@ Once ended a job ignores later reports. With `stoppable`, the tray's stop sends 
 `plugin.job.stop {instanceId, jobId}` and the job reads cancelled at once; a job without it cannot be
 stopped from the tray. When the package process ends its running jobs end as failed.
 
+### Wake at (`wake:` node)
+
+A package cannot run timers of its own that reach the session, and the client keeps no polling timer. The client
+offers one shared "wake at" instead. A package publishes a view that holds a text node whose id is
+`wake:<epoch milliseconds>:<command>` (the command's `name`, lower case, at most 64 characters) and whose text is the
+argument (at most 200 characters). The node is not drawn. The client keeps ONE timer, set for the earliest wake over every
+package and view, and no timer at all while no view asks for one. When the time comes the client runs
+`/<command> <text>` of that package as the person's own command (the way a typed slash command runs), and that wake is
+spent: the package publishes again, with its next wake or with none, and that publication is the new request. A view
+with no `wake:` node cancels the one it had; each view of a package has its own wake.
+
+- The client writes the wake it holds to `<state>/wakes.json`, so a wake survives a restart. One that is overdue runs as
+  soon as the package's command is available again, and once only.
+- The command runs with the person's attachment, so it can use `model.submit` and the other effects of a user command. It
+  runs only while a client is attached: nothing wakes SyPi when it is closed, and a laptop's sleep delays the timer.
+- The scheduler package (`/schedule`, `plugins/scheduler`) is the user: it publishes `wake:<time>:schedule` with the text
+  `fire`, and `/schedule fire` runs what is due.
+
 ### Secrets (`secret.read`)
 
 A manifest `secretSettings: [{id, label, keyed}]` declares secrets. The person enters them in
