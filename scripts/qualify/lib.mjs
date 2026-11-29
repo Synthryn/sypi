@@ -127,13 +127,17 @@ export async function connect(state, { approve = true } = {}) {
   const identity = replayEventProjection(new TextEncoder().encode(opened.frame), []).projection
     .identity;
   const plugins = createPluginClient(connection, portableContributionMode);
-  await plugins.subscribeContributions(
-    { attachmentId: "qualify", identity, afterCursor: "0" },
-    () => {},
-    (error) => {
-      throw error;
-    },
-  );
+  // A scenario that publishes many panel revisions outruns the subscription, which then asks to be repaired: subscribe again.
+  const subscribe = () =>
+    plugins.subscribeContributions(
+      { attachmentId: "qualify", identity, afterCursor: "0" },
+      () => {},
+      (error) => {
+        if (!String(error).includes("requires repair")) throw error;
+        void subscribe();
+      },
+    );
+  await subscribe();
   return {
     connection,
     peer,

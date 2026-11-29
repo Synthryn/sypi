@@ -174,6 +174,7 @@ function configFor(pathFromRoot) {
       "plugins/bitbucket/test/",
       "plugins/incidents/test/",
       "plugins/asana/test/",
+      "plugins/todoist/test/",
       "plugins/confluence/test/",
       "plugins/deploy/test/",
       "plugins/jira/test/",
