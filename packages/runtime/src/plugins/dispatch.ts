@@ -1304,6 +1304,20 @@ export class PluginPresentationBackend implements EffectBackend {
       dispatch: async (): Promise<PluginHostJson> => {
         const record = check();
         if (occurrence.hook) this.admitHookPublish(effect.registrationId, occurrence);
+        // Clients draw a view's newest delivery only; an earlier operation's copy of the same
+        // view would stay live and grow every replacement until it no longer fits one frame.
+        if (delivery.kind !== "notification")
+          for (const [other, { presentation }] of this.records)
+            if (
+              other !== key &&
+              presentation.registrationId === effect.registrationId &&
+              presentation.occurrence.instance.instanceId === occurrence.instance.instanceId &&
+              presentation.delivery.kind !== "notification" &&
+              presentation.delivery.view.scope.viewId === delivery.view.scope.viewId &&
+              JSON.stringify(presentation.occurrence.identity) ===
+                JSON.stringify(occurrence.identity)
+            )
+              this.records.delete(other);
         if (!this.records.has(key) && this.records.size >= 128)
           this.evict(effect.registrationId, occurrence);
         const deliveryId = randomUUID();

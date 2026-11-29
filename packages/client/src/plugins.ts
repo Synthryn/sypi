@@ -51,6 +51,7 @@ export interface PluginManagementPeer {
     scope: "profile" | "project" | "global",
     enabled: boolean | null,
   ): Promise<InstalledPlugins>;
+  restartPlugin(origin: string, packageId: string): Promise<InstalledPlugins>;
 }
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -419,6 +420,10 @@ export function pluginManagementMethods(
       return installed(
         await call("client.plugins.enabled.set", { origin, packageId, scope, enabled }),
       );
+    },
+    async restartPlugin(origin, packageId) {
+      requireIds(origin, packageId);
+      return installed(await call("client.plugins.restart", { origin, packageId }));
     },
     updatePlugin(artifactPath, sha256) {
       return this.reviewPlugin(artifactPath, sha256);

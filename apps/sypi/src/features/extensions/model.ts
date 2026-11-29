@@ -56,6 +56,8 @@ export interface Extensions {
   readonly cancelReview: () => void;
   readonly install: () => Promise<void>;
   readonly setEnabled: (id: string, enabled: boolean) => Promise<void>;
+  /** Starts a stopped extension again; its reason stays until it runs. */
+  readonly restart: (id: string) => Promise<void>;
   /** Removes `id`, after a yes when `confirmRemove` is on. */
   readonly remove: (id: string) => Promise<void>;
   /** Removes `id` and deletes its stored data; always asks, whatever `confirmRemove` says. */
@@ -177,6 +179,15 @@ export function createExtensions(
       patch({ switching: id });
       try {
         await change(source.setEnabled(id, enabled));
+      } finally {
+        patch({ switching: undefined });
+      }
+    },
+    async restart(id) {
+      if (state.get().switching !== undefined || source.restart === undefined) return;
+      patch({ switching: id });
+      try {
+        await change(source.restart(id));
       } finally {
         patch({ switching: undefined });
       }

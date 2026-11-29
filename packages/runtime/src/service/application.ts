@@ -5856,6 +5856,7 @@ export async function startPrivateRuntimeApplication(
       "client.plugins.review",
       "client.plugins.approve",
       "client.plugins.enabled.set",
+      "client.plugins.restart",
       "client.network.destinations.list",
       "client.network.destinations.set",
       "client.network.destinations.remove",
@@ -7010,6 +7011,26 @@ export async function startPrivateRuntimeApplication(
               return rpcError(call, -32006, error.message);
             throw error;
           }
+          portable?.changed();
+          return response(call, installedForProfile());
+        }
+        case "client.plugins.restart": {
+          const params = objectParams(call.params, ["origin", "packageId"]);
+          if (!params || !identifier(params["origin"]) || !identifier(params["packageId"]))
+            return rpcError(call, -32602, "invalid plugin restart");
+          if (!options.pluginManagement || !managedPlugins)
+            return rpcError(call, -32601, "plugin activation unavailable");
+          if (
+            !options.pluginManagement
+              .list()
+              .packages.some(
+                ({ binding }) =>
+                  binding.manifest.identity.origin === params["origin"] &&
+                  binding.manifest.identity.id === params["packageId"],
+              )
+          )
+            return rpcError(call, -32602, "package not installed");
+          await managedPlugins.restart(params["origin"], params["packageId"]);
           portable?.changed();
           return response(call, installedForProfile());
         }

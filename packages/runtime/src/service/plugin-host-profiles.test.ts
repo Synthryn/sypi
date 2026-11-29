@@ -208,3 +208,57 @@ it("a plugin whose process died is started again, and stays retryable after repe
     }
   });
 }, 60000);
+
+it("a crash restart leaves other halted packages down until they are restarted themselves", async () => {
+  await managedFixture(
+    async ({ management, runtime, profiles, artifactPath, sha256, replacement }) => {
+      profiles.splice(1);
+      profiles[0]?.packages.push({ origin: "fixture", packageId: "second", enabled: true });
+      const latest = new Map<string, ProcessPluginHost>();
+      const real = ProcessPluginHost.start.bind(ProcessPluginHost);
+      const started = vi.spyOn(ProcessPluginHost, "start").mockImplementation(async (...args) => {
+        const host = await real(...args);
+        latest.set(args[0].instance.package.id, host);
+        return host;
+      });
+      const state = (id: string) =>
+        management.list().packages.find(({ binding }) => binding.manifest.identity.id === id)
+          ?.state;
+      const halt = async (id: string) => {
+        for (let round = 0; round < 6; round++) {
+          await crash(latest.get(id) as ProcessPluginHost);
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        }
+        expect(state(id)).toBe("failed");
+      };
+      try {
+        await management.approve(
+          "user",
+          (await management.review("user", artifactPath, sha256)).reviewId,
+        );
+        const second = replacement("second");
+        await management.approve(
+          "user",
+          (await management.review("user", second.artifactPath, second.sha256)).reviewId,
+        );
+        await halt("managed");
+        const halted = latest.get("managed");
+        // A different package's crash restarts that package only.
+        const before = latest.get("second");
+        await crash(before as ProcessPluginHost);
+        await vi.waitFor(() => expect(latest.get("second")).not.toBe(before), { timeout: 10000 });
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        expect(latest.get("managed")).toBe(halted);
+        expect(state("managed")).toBe("failed");
+        expect(state("second")).toBe("active");
+        await halt("second");
+        // Restarting one clears its halt and keeps the other one's reason.
+        await runtime.restart("fixture", "managed");
+        expect(state("managed")).toBe("active");
+        expect(state("second")).toBe("failed");
+      } finally {
+        started.mockRestore();
+      }
+    },
+  );
+}, 60000);

@@ -202,6 +202,7 @@ export function createPluginRuntime(input: {
   const crashes = new Map<string, number[]>();
   const crashHalts = new Map<string, string>();
   const crashed = new Set<string>();
+  const restarting = new Set<string>();
   let recovering: Promise<void> | undefined;
   let closed = false;
   const disabled = new Set<string>();
@@ -418,7 +419,7 @@ export function createPluginRuntime(input: {
     if (recent.length > CRASH_BUDGET) {
       crashHalts.set(
         key,
-        `stopped ${recent.length - 1} times within a minute (${reason}); enable it again to retry`,
+        `stopped ${recent.length - 1} times within a minute (${reason}); restart it to retry`,
       );
       return;
     }
@@ -442,10 +443,7 @@ export function createPluginRuntime(input: {
         for (const key of keys) crashed.add(key);
         if (attempt === 5)
           for (const key of keys)
-            crashHalts.set(
-              key,
-              `could not be restarted: ${String(error)}; enable it again to retry`,
-            );
+            crashHalts.set(key, `could not be restarted: ${String(error)}; restart it to retry`);
       }
     }
   };
@@ -615,6 +613,7 @@ export function createPluginRuntime(input: {
     resources: ActivationResources,
     retainAll = true,
     restoring = false,
+    skipHalted = false,
   ) => {
     if (migrationCleanupFailure) throw migrationCleanupFailure;
     const selectedGraph = store.currentGraphRevisionForAdmission();
@@ -677,6 +676,16 @@ export function createPluginRuntime(input: {
               review.manifest.entry.kind === "process" &&
               !disabled.has(
                 packageKey(review.manifest.identity.origin, review.manifest.identity.id),
+              ) &&
+              // A crash restart keeps every other halted package down until someone restarts it.
+              !(
+                skipHalted &&
+                !restarting.has(
+                  packageKey(review.manifest.identity.origin, review.manifest.identity.id),
+                ) &&
+                crashHalts.has(
+                  packageKey(review.manifest.identity.origin, review.manifest.identity.id),
+                )
               ),
           )
           .flatMap(({ review }) =>
@@ -1506,7 +1515,12 @@ export function createPluginRuntime(input: {
       const selected = [...hosts.values()].filter(({ instance }) => generations.selects(instance));
       const expected = graph.packages.flatMap(({ review }) =>
         review.manifest.entry.kind !== "process" ||
-        disabled.has(packageKey(review.manifest.identity.origin, review.manifest.identity.id))
+        disabled.has(packageKey(review.manifest.identity.origin, review.manifest.identity.id)) ||
+        (automatic &&
+          !restarting.has(
+            packageKey(review.manifest.identity.origin, review.manifest.identity.id),
+          ) &&
+          crashHalts.has(packageKey(review.manifest.identity.origin, review.manifest.identity.id)))
           ? []
           : profiles.flatMap((profile) =>
               (input.hosted?.(profile.profileId) ?? true) &&
@@ -1549,7 +1563,7 @@ export function createPluginRuntime(input: {
       const retainAll = retainUnchangedHosts || !bindingsUnchanged;
       const result = await activateLocalGraph(store, {
         ...host.activation,
-        ready: (candidate, resources) => ready(candidate, resources, retainAll),
+        ready: (candidate, resources) => ready(candidate, resources, retainAll, false, automatic),
         generations: {
           registry: generations,
           bindings: (candidate) => generations.preparedBindings(candidate.revision),
@@ -1561,6 +1575,18 @@ export function createPluginRuntime(input: {
       });
       store.acknowledge(result.transactionId);
       await settleDrainedRetirements();
+    },
+    /** Retries one halted or failed package; its reason stays until the restart succeeds. */
+    async restart(origin: string, id: string) {
+      const key = packageKey(origin, id);
+      restarting.add(key);
+      try {
+        await api.refresh({ retainUnchangedHosts: true, automatic: true });
+        crashHalts.delete(key);
+        crashes.delete(key);
+      } finally {
+        restarting.delete(key);
+      }
     },
     declaredSecret,
     permissions(profileId: string): readonly EffectCapability[] {

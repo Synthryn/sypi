@@ -11,7 +11,12 @@ describe("a package whose process stopped", () => {
       version: "1.0.0",
       description: "d",
     };
+    const restarted: string[][] = [];
     const plugins = {
+      restartPlugin: (origin: string, id: string) => {
+        restarted.push([origin, id]);
+        return Promise.resolve({ packages: [] });
+      },
       listPlugins: () =>
         Promise.resolve({
           packages: [
@@ -49,5 +54,8 @@ describe("a package whose process stopped", () => {
     expect(listing.ok && listing.installed[0]?.problem).toBe(
       "the runtime could not keep it running: stopped 3 times within a minute (plugin exited)",
     );
+    expect(listing.ok && listing.installed[0]?.failed).toBe(true);
+    expect(await source.restart?.("p")).toEqual({ ok: true });
+    expect(restarted).toEqual([["o", "p"]]);
   });
 });

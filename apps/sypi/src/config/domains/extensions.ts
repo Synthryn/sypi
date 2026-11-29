@@ -49,6 +49,11 @@ const labels = labelSettings("extensions", "Extensions", "Extension manager", {
   removeLabel: ["Remove button", "Remove", "Label of the button that removes an extension."],
   enableLabel: ["Enable button", "Enable", "Label of the button that turns an extension on."],
   disableLabel: ["Disable button", "Disable", "Label of the button that turns an extension off."],
+  restartLabel: [
+    "Restart button",
+    "Restart",
+    "Label of the button that starts a stopped extension again.",
+  ],
   pendingLabel: [
     "Working text",
     "Working…",

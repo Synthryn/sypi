@@ -200,6 +200,11 @@ it("plugin management refuses malformed state and removal receipts beside a vali
     method: "client.plugins.update.settle",
     params: { origin: "origin", packageId: "plugin", mode: "cancel" },
   });
+  expect(await client.restartPlugin("origin", "plugin")).toEqual(result);
+  expect(calls.at(-1)).toEqual({
+    method: "client.plugins.restart",
+    params: { origin: "origin", packageId: "plugin" },
+  });
   result = { generation: "generation", packages: [], hidden: true };
   await expect(client.listPlugins()).rejects.toThrow("invalid installed");
   result = { status: "removal-incomplete", remaining: ["pending effect"] };

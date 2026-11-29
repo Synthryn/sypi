@@ -40,6 +40,7 @@ export async function managedFixture(
       contributions: { presentation: PluginPresentationBackend };
       close(): Promise<void>;
       refresh(options?: { retainUnchangedHosts?: boolean }): Promise<void>;
+      restart(origin: string, id: string): Promise<void>;
     };
     journal: QueueJournal & { grants: GrantStore };
     consent: GrantService;

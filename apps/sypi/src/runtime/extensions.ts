@@ -91,6 +91,8 @@ export interface InstalledExtension extends ExtensionDetails {
   readonly source?: ExtensionTarget;
   /** Why the runtime does not run it, when it is on but not running. */
   readonly problem?: string;
+  /** The runtime stopped it and keeps it down until restarted. */
+  readonly failed?: boolean;
 }
 
 /** A catalog entry that is not necessarily installed. */
@@ -166,6 +168,8 @@ export interface ExtensionsSource {
   /** Install exactly what the review with this token showed (an update when already installed). */
   install(token: string): Promise<ControlResult>;
   setEnabled(id: string, enabled: boolean): Promise<ControlResult>;
+  /** Clears a stopped package's halt and starts it again. */
+  restart?(id: string): Promise<ControlResult>;
   /** Without `options` the person's default (`extensions.purgeOnRemove`) applies. */
   remove(id: string, options?: RemoveOptions): Promise<ControlResult>;
   /** Settle the old version's work of an update by waiting for it or cancelling it. */

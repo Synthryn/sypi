@@ -128,6 +128,13 @@ function ExtensionCard({
             }
             onClick={() => void extensions.setEnabled(extension.id, !extension.enabled)}
           />
+          {extension.failed === true && extension.enabled && (
+            <Btn
+              disabled={switching}
+              label={switching ? labels.pendingLabel : labels.restartLabel}
+              onClick={() => void extensions.restart(extension.id)}
+            />
+          )}
           <Btn
             label={labels.updateLabel}
             onClick={() => void extensions.reviewUpdate(extension.id)}

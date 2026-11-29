@@ -181,6 +181,7 @@ export function peerExtensions(
             ...detailsOf(item.binding.manifest, entry?.description ?? identity.origin),
             surfaces: surfacesOf(records, identity.origin, identity.id),
             enabled: item.enabled,
+            ...(item.state === "failed" ? { failed: true } : {}),
             ...(entry === undefined ? {} : { source: { kind: "catalog", id: entry.id } as const }),
             ...(item.update === undefined ? {} : { update: item.update }),
             data: {
@@ -282,6 +283,11 @@ export function peerExtensions(
         const { binding } = await find(id);
         const { origin } = binding.manifest.identity;
         await plugins.setPluginEnabled(origin, id, deps.policy().enableScope, enabled);
+      }),
+    restart: (id) =>
+      run(async () => {
+        const { binding } = await find(id);
+        await plugins.restartPlugin(binding.manifest.identity.origin, id);
       }),
     settleUpdate: (id, mode) =>
       run(async () => {
