@@ -34,3 +34,10 @@ it("Escape closes the page after text was typed in the path field", async () => 
   await m.settle();
   expect(m.view.frame()).not.toContain("Path to an extension folder");
 });
+
+it("the palette shortcut opens the palette over the Extensions page from its path field", async () => {
+  const m = await open();
+  await m.view.user.keyboard("/ext/a{Control>}{Shift>}p{/Shift}{/Control}");
+  await m.settle();
+  expect(m.view.frame()).toContain("Command palette");
+});

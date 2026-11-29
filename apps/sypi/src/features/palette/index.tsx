@@ -310,16 +310,24 @@ export function createPaletteFeature(deps: PaletteDeps = {}): Feature {
         deps.now,
       );
       const profile = (): string => app.get().runtime?.profile ?? "Default";
-      slots.declare("palette", () => (
-        <Palette
-          open={open}
-          actions={actions}
-          client={client}
-          deps={deps}
-          recents={recents}
-          profile={profile}
-        />
-      ));
+      // The lowest priority draws last: the palette stays above the pages and sheets that share this
+      // slot, whichever of them was opened first.
+      const drawn = slots.register({
+        slot: "palette",
+        owner: "palette",
+        op: { kind: "add" },
+        priority: -1000,
+        render: (() => (
+          <Palette
+            open={open}
+            actions={actions}
+            client={client}
+            deps={deps}
+            recents={recents}
+            profile={profile}
+          />
+        )) as never,
+      });
       const undoClear = actions.provide({
         id: PALETTE_CLEAR_RECENTS,
         title: "Clear palette recents",
@@ -337,6 +345,7 @@ export function createPaletteFeature(deps: PaletteDeps = {}): Feature {
         run: () => open.set(true),
       });
       return () => {
+        if (drawn.ok) drawn.registration.dispose();
         undoOpen();
         undoHelp();
         undoClear();
