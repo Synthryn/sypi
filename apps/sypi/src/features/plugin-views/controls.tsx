@@ -176,36 +176,40 @@ export function ChoiceControl({
       }}
     >
       <span className={`${theme.typography.headline} text-ink`}>{label}</span>
-      {options.map((option) => {
-        const chosen = option.id === selectedId;
-        const here = focused && !disabled && options[at]?.id === option.id;
-        const glyph = iconOf(option.icon);
-        return (
-          <ListRow
-            key={option.id}
-            title={option.label}
-            dense
-            tabStop={false}
-            disabled={disabled}
-            selected={here || (chosen && !focused)}
-            {...(glyph === undefined ? {} : { icon: glyph })}
-            {...(chosen
-              ? {
-                  accessory:
-                    mark.trim() === "" ? (
-                      <Icon name="success" className="text-accent" />
-                    ) : (
-                      <span className="text-accent">{mark.trim()}</span>
-                    ),
-                }
-              : {})}
-            onPress={() => {
-              setCursor(option.id);
-              onPick(option.id);
-            }}
-          />
-        );
-      })}
+      <div
+        className={`flex flex-col bg-surface border ${focused && !disabled ? "border-ring" : "border-transparent"} ${theme.radius.card}`}
+      >
+        {options.map((option) => {
+          const chosen = option.id === selectedId;
+          const here = focused && !disabled && options[at]?.id === option.id;
+          const glyph = iconOf(option.icon);
+          return (
+            <ListRow
+              key={option.id}
+              title={option.label}
+              dense
+              tabStop={false}
+              disabled={disabled}
+              selected={here || chosen}
+              {...(glyph === undefined ? {} : { icon: glyph })}
+              {...(chosen
+                ? {
+                    accessory:
+                      mark.trim() === "" ? (
+                        <Icon name="success" className="text-accent" />
+                      ) : (
+                        <span className="text-accent">{mark.trim()}</span>
+                      ),
+                  }
+                : {})}
+              onPress={() => {
+                setCursor(option.id);
+                onPick(option.id);
+              }}
+            />
+          );
+        })}
+      </div>
     </div>
   );
 }

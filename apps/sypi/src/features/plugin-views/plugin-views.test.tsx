@@ -101,6 +101,34 @@ describe("portable plugin views", () => {
     expect(fake.actions.at(-1)).toMatchObject({ actionId: "action-save-2" });
   });
 
+  it("lists more than three options on a surface, the chosen one marked with a check", async () => {
+    const fake = fakeViews();
+    const options = ["Draft", "Review", "Ready", "Shipped"].map((label) => ({
+      id: label.toLowerCase(),
+      label,
+    }));
+    fake.set({
+      deliveries: [
+        delivery({
+          root: {
+            kind: "group",
+            nodeId: "root",
+            label: "Stage",
+            children: [
+              { kind: "choice", nodeId: "stage", label: "Stage", options, selectedId: "draft" },
+            ],
+          },
+        }),
+      ],
+    });
+    const m = await mount(fake);
+    const lines = m.view.frame().split("\n");
+    for (const { label } of options) expect(lines.some((l) => l.includes(label))).toBe(true);
+    expect(lines.find((l) => l.includes("Draft"))).toMatch(/✓|✔/u);
+    expect(lines.find((l) => l.includes("Ready"))).not.toMatch(/✓|✔/u);
+    await press(m, /^Ready$/u);
+    expect(fake.actions.at(-1)?.value).toEqual({ kind: "choice", optionId: "ready" });
+  });
   it("Enter in an input sends its text like the apply button", async () => {
     const fake = fakeViews();
     fake.set({ deliveries: [delivery({ root: PREFERENCES, kind: "form" })] });

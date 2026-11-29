@@ -153,6 +153,11 @@ const labels = labelSettings("extensions", "Extensions", "Extension manager", {
     "digest {digest}",
     "How an archive digest is written; {digest} is it.",
   ],
+  copyDigestLabel: [
+    "Copy digest button",
+    "Copy digest",
+    "Button in a review that copies the whole archive digest, which the review shows shortened.",
+  ],
   pinnedLabel: [
     "Catalog pin text",
     "matches the catalog's pinned digest",

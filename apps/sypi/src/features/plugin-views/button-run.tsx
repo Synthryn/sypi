@@ -7,6 +7,9 @@ import { runRows } from "./run-rows.ts";
 /** A button in an equal-width row fills its cell; alone in a row of its own it keeps its width. */
 export const FillButtons = createContext(false);
 
+/** The id of the view's one primary button; every other button is secondary. */
+export const PrimaryButton = createContext<string | undefined>(undefined);
+
 /** Columns of the window a panel's frame, page padding and card padding take beside its content. */
 const PANEL_CHROME = 8;
 

@@ -1,17 +1,53 @@
 import { useRef, type ReactElement } from "react";
-import { Dialog, Modal, ModalOverlay, type DirectHandle } from "sytui";
+import { Dialog, Modal, ModalOverlay, useRenderContext, type DirectHandle } from "sytui";
 import { scrollKey } from "../modal-sheet.tsx";
 import type { PluginHostValue } from "../../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { ExtensionsConfig } from "../../config/domains/extensions.ts";
 import type { ExtensionDetails, ExtensionReview } from "../../runtime/extensions.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useCopy } from "../tool-cards/copy.ts";
 import { Chip } from "../../ui/surfaces.tsx";
 import { Reveal } from "../ui.tsx";
 import type { Extensions } from "./model.ts";
 import { Btn, fill, Heading, Row } from "./kit.tsx";
 
-/** A line of a review section: plain text, or a name (in code type) with its description under it. */
-type Item = string | { readonly name: string; readonly detail: string };
+/**
+ * A line of a review section: plain text, a name (in code type) with its description under it, a
+ * path that wraps at its separators, or a digest shown shortened beside a button that copies it.
+ */
+type Item =
+  | string
+  | { readonly name: string; readonly detail: string }
+  | { readonly path: string }
+  | { readonly digest: string };
+
+/** `digest` with its middle cut out: both ends stay, which is what a person compares. */
+export const shortDigest = (digest: string): string =>
+  digest.length <= 24 ? digest : `${digest.slice(0, 12)}\u2026${digest.slice(-8)}`;
+
+/** Columns the sheet's border and padding take from its width. */
+const SHEET_CHROME = 8;
+
+/**
+ * `path` as lines of at most `width` columns that break after a `/` or `-`, never inside a word
+ * (shortcut: a single word wider than `width` is cut at `width`, counted in UTF-16 units).
+ */
+export function wrapPath(path: string, width: number): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const piece of path.match(/[^/-]+[/-]?|[/-]/gu) ?? []) {
+    if (line !== "" && line.length + piece.length > width) {
+      lines.push(line);
+      line = "";
+    }
+    line += piece;
+    while (line.length > width) {
+      lines.push(line.slice(0, width));
+      line = line.slice(width);
+    }
+  }
+  return line === "" ? lines : [...lines, line];
+}
 
 function Permissions({
   details,
@@ -53,7 +89,10 @@ function Listed({
   readonly heading: string;
   readonly items: readonly Item[];
 }): ReactElement | null {
-  const { theme } = useEnvironment();
+  const { config, theme } = useEnvironment();
+  const { columns } = useRenderContext().viewport;
+  const width = Math.max(10, Math.min(config.extensions.reviewWidth, columns) - SHEET_CHROME);
+  const copy = useCopy();
   if (items.length === 0) return null;
   return (
     <div className="flex flex-col">
@@ -63,6 +102,21 @@ function Listed({
           <span key={`${at}:${item}`} className="text-ink break-words">
             {item}
           </span>
+        ) : "path" in item ? (
+          <div key={`${at}:${item.path}`} className="flex flex-col">
+            {wrapPath(item.path, width).map((line, index) => (
+              <span key={index} className={`text-ink ${theme.typography.mono}`}>
+                {line}
+              </span>
+            ))}
+          </div>
+        ) : "digest" in item ? (
+          <div key={`${at}:${item.digest}`} className="flex flex-row flex-wrap items-center gap-2">
+            <span className={`text-ink ${theme.typography.mono}`}>
+              {fill(config.extensions.digestLabel, { digest: shortDigest(item.digest) })}
+            </span>
+            <Btn label={config.extensions.copyDigestLabel} onClick={() => copy(item.digest)} />
+          </div>
         ) : (
           <div key={`${at}:${item.name}`} className="flex flex-col">
             <span className={`text-ink break-words ${theme.typography.mono}`}>{item.name}</span>
@@ -108,11 +162,11 @@ export function ReviewBody({
         <Listed
           heading={labels.sourceLabel}
           items={[
-            review.fetch.from,
-            fill(labels.digestLabel, { digest: review.fetch.sha256 }),
+            { path: review.fetch.from },
+            { digest: review.fetch.sha256 },
             ...(review.fetch.pinned === review.fetch.sha256 ? [labels.pinnedLabel] : []),
             ...(review.fetch.downloads?.length
-              ? [labels.downloadsLabel, ...review.fetch.downloads]
+              ? [labels.downloadsLabel, ...review.fetch.downloads.map((path) => ({ path }))]
               : [labels.noDownloadsLabel]),
           ]}
         />

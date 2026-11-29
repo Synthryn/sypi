@@ -1,5 +1,13 @@
 import { join } from "node:path";
-import { Fragment, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import {
+  Fragment,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import type {
   PublicActionValue,
   PublicClientNode,
@@ -16,7 +24,16 @@ import { parseIntent, runIntent } from "./intents.ts";
 import { PanelHeader } from "./panel-header.tsx";
 import { useRefocus } from "./use-refocus.ts";
 import { ChoiceControl, InputControl, ViewButton, iconOf, type ButtonTone } from "./controls.tsx";
-import { ButtonRun } from "./button-run.tsx";
+import { ButtonRun, PrimaryButton } from "./button-run.tsx";
+import {
+  isDestructive,
+  isDocked,
+  newestPerView,
+  primaryButtonId,
+  runsOf,
+  sameTitle,
+  tableOf,
+} from "./text.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { TextNode } from "./text-node.tsx";
 import { TextAreaControl } from "./text-area.tsx";
@@ -27,7 +44,6 @@ import { ScrollBox } from "./scroll-box.tsx";
 import type { PluginViewsModel } from "./model.ts";
 import { ImageRoots, RichNode } from "./rich-nodes.tsx";
 import { isHiddenNode, payloadsOf } from "./payloads.ts";
-import { isDestructive, isDocked, newestPerView, runsOf, sameTitle, tableOf } from "./text.ts";
 
 /** `control` draws one live control; `tone` is the look the host chose for a button. */
 export type DrawControl = (node: PublicClientNode, tone: ButtonTone) => ReactNode;
@@ -54,7 +70,13 @@ export function Nodes({
     case "text":
       return isHiddenNode(node) ? <></> : <TextNode text={node.text} />;
     case "group":
-      return <Group node={node} control={control} depth={depth} titles={titles} />;
+      return depth === 0 ? (
+        <PrimaryButton.Provider value={primaryButtonId(node)}>
+          <Group node={node} control={control} depth={depth} titles={titles} />
+        </PrimaryButton.Provider>
+      ) : (
+        <Group node={node} control={control} depth={depth} titles={titles} />
+      );
     case "diff":
     case "table":
     case "code":
@@ -94,6 +116,7 @@ function Group({
   const { config, theme } = useEnvironment();
   const { gap } = theme.spacing[config.density];
   const views = config.pluginViews;
+  const primary = useContext(PrimaryButton);
   const shown = node.children.filter((child) => !isHiddenNode(child));
   const texts = shown.flatMap((child) => (child.kind === "text" ? [child.text] : []));
   const cells = texts.length === shown.length ? tableOf(texts) : undefined;
@@ -111,13 +134,13 @@ function Group({
                 : 0,
             )}
           >
-            {run.map((button, at) => {
+            {run.map((button) => {
               const tone: ButtonTone = isDestructive(
                 button.kind === "button" ? button.label : "",
                 views,
               )
                 ? "danger"
-                : at === 0
+                : button.nodeId === primary
                   ? "primary"
                   : "secondary";
               return (

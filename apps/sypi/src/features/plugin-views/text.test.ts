@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { configWith } from "../testing.tsx";
-import { blocksOf, columnWidths, glyphTones, isDestructive, segmentsOf, tableOf } from "./text.ts";
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
+import {
+  blocksOf,
+  columnWidths,
+  glyphTones,
+  isDestructive,
+  primaryButtonId,
+  segmentsOf,
+  tableOf,
+} from "./text.ts";
 
 const views = configWith({}).pluginViews;
 const tones = glyphTones(views);
@@ -70,5 +79,42 @@ describe("fenced code in a package's text", () => {
       { code: true, text: "x", language: "", firstLine: undefined },
     ]);
     expect(blocksOf("no fences")).toEqual([{ code: false, text: "no fences" }]);
+  });
+});
+
+const btn = (nodeId: string): PublicClientNode => ({ kind: "button", nodeId, label: nodeId });
+const group = (nodeId: string, ...children: PublicClientNode[]): PublicClientNode => ({
+  kind: "group",
+  nodeId,
+  label: nodeId,
+  children,
+});
+
+describe("the primary button of a view", () => {
+  it("is the first button of the first run, even inside a nested section", () => {
+    const root = group(
+      "root",
+      { kind: "text", nodeId: "t", text: "hello" },
+      group("draft", { kind: "text", nodeId: "n", text: "note" }, btn("apply")),
+      btn("again"),
+      btn("copy"),
+    );
+    expect(primaryButtonId(root)).toBe("apply");
+  });
+
+  it("skips data nodes between buttons and takes the first run at this level", () => {
+    const root = group(
+      "root",
+      btn("a"),
+      { kind: "text", nodeId: "payload:x", text: "x" },
+      btn("b"),
+    );
+    expect(primaryButtonId(root)).toBe("a");
+  });
+
+  it("is none for a view with no button", () => {
+    expect(
+      primaryButtonId(group("root", { kind: "text", nodeId: "t", text: "hi" })),
+    ).toBeUndefined();
   });
 });

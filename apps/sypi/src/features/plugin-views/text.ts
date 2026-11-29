@@ -1,5 +1,6 @@
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
+import { isHiddenNode } from "./payloads.ts";
 import type { PluginViewsConfig } from "../../config/domains/plugin-views.ts";
 
 export type Tone = "success" | "danger" | "warning" | "info";
@@ -176,4 +177,20 @@ export function runsOf(
     else runs.push([child]);
   }
   return runs;
+}
+
+/**
+ * The one button of a view drawn as primary: the first button of its first run of buttons, however
+ * deep. Every other button is secondary, so a panel never shows rows of accent buttons.
+ */
+export function primaryButtonId(node: PublicClientNode): string | undefined {
+  if (node.kind !== "group") return undefined;
+  for (const run of runsOf(node.children.filter((child) => !isHiddenNode(child)))) {
+    if (run[0]?.kind === "button") return run[0].nodeId;
+    for (const child of run) {
+      const inner = primaryButtonId(child);
+      if (inner !== undefined) return inner;
+    }
+  }
+  return undefined;
 }
