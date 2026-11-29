@@ -881,6 +881,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/7173f5473b49b9f24de81c4457b5f60a3ac6412e/plugins/jira",
       "manifestSha256": "sha256:5fcd6cd2def000cbeccc2afb5f4322fb754c13ec8eacc1421d6f30d9436b7d0d",
       "artifactSha256": "sha256:1b28535257170efb4bcd68b048ea7a46da8587a7580b57178eef51e8888315c2"
+    },
+    {
+      "id": "scheduler",
+      "origin": "local:sypi-scheduler",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Scheduled and recurring prompts and reminders: natural times and cron, run in the Jobs tray with one shared client wake.",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/92417b206471b1bfa2e556b9e9d40d98bdf11fc7/plugins/scheduler",
+      "manifestSha256": "sha256:7cc0f9891124b14b54785a16393c6eb1129213b28c969431addd0af7f3f0b2bf",
+      "artifactSha256": "sha256:c733ec249ab6ff33442f2ff5605f9e10be452353a74dca4d6f97eb09a63956c2"
     }
   ]
 }
