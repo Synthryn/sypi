@@ -36,17 +36,19 @@ async function start(settings: Record<string, Record<string, unknown>> = {}) {
   return m;
 }
 
-const count = (frame: string): number => frame.split("Edit").length - 1;
+// The button is its icon alone: count the edit glyph.
+const count = (m: { view: { frame(): string } }): number =>
+  m.view.frame().split("\u270e").length - 1;
 
 describe("the Edit button", () => {
   it("sits under each message of yours", async () => {
     const m = await start();
-    expect(count(m.view.frame())).toBe(2);
+    expect(count(m)).toBe(2);
   });
 
   it("puts the message it belongs to in the composer when pressed", async () => {
     const m = await start({ promptHistory: { editButton: "last" } });
-    await m.view.user.press(m.view.getByText("Edit", { exact: true }));
+    await m.view.user.press(m.view.getByRole("button", { name: "Edit" }));
     await m.settle();
     expect(selectSessionUi(m.client.get(), "s1").editing).toMatchObject({
       number: 2,
@@ -56,8 +58,8 @@ describe("the Edit button", () => {
 
   it("shows only on the latest message, or nowhere, by setting", async () => {
     const last = await start({ promptHistory: { editButton: "last" } });
-    expect(count(last.view.frame())).toBe(1);
+    expect(count(last)).toBe(1);
     const off = await start({ promptHistory: { editButton: "off" } });
-    expect(count(off.view.frame())).toBe(0);
+    expect(count(off)).toBe(0);
   });
 });

@@ -5,7 +5,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../session-commands/model.ts";
-import { Button } from "../../ui/button.tsx";
+import { IconButton } from "../../ui/button.tsx";
 import { MESSAGE_EDIT, MESSAGE_EDIT_CANCEL } from "./ids.ts";
 import { keyName } from "./model.ts";
 
@@ -59,11 +59,11 @@ export function EditButton({
   if (!shown || ui.editButton === "off") return null;
   return (
     <div className="flex flex-row justify-end">
-      <Button
+      <IconButton
+        icon="edit"
         label={ui.editLabel}
         variant="quiet"
         size="compact"
-        iconOnly={false}
         onPress={() => void actions.run(MESSAGE_EDIT, messageId)}
       />
     </div>

@@ -48,6 +48,7 @@ export function messageEntries({ client, actions, pins }: MessageDeps): readonly
     {
       id: "message.copyText",
       target: "message",
+      icon: "copy",
       order: 0,
       label: (_, { config }) => config.contextMenu.messageCopyText,
       when: hasText,
@@ -56,6 +57,7 @@ export function messageEntries({ client, actions, pins }: MessageDeps): readonly
     {
       id: "message.copyMarkdown",
       target: "message",
+      icon: "markdown",
       order: 1,
       label: (_, { config }) => config.contextMenu.messageCopyMarkdown,
       when: hasText,
@@ -64,6 +66,7 @@ export function messageEntries({ client, actions, pins }: MessageDeps): readonly
     {
       id: "message.quote",
       target: "message",
+      icon: "quote",
       order: 2,
       group: "compose",
       label: (_, { config }) => config.contextMenu.messageQuote,
@@ -78,6 +81,7 @@ export function messageEntries({ client, actions, pins }: MessageDeps): readonly
     {
       id: "message.edit",
       target: "message",
+      icon: "edit",
       order: 3,
       group: "compose",
       label: (_, { config }) => config.contextMenu.messageEdit,
@@ -87,6 +91,7 @@ export function messageEntries({ client, actions, pins }: MessageDeps): readonly
     {
       id: "message.retry",
       target: "message",
+      icon: "refresh",
       order: 4,
       group: "session",
       label: (_, { config }) => config.contextMenu.messageRetry,
@@ -100,6 +105,7 @@ export function messageEntries({ client, actions, pins }: MessageDeps): readonly
     {
       id: "message.fork",
       target: "message",
+      icon: "branch",
       order: 5,
       group: "session",
       label: (_, { config }) => config.contextMenu.messageFork,
@@ -114,6 +120,7 @@ export function messageEntries({ client, actions, pins }: MessageDeps): readonly
     {
       id: "message.pin",
       target: "message",
+      icon: "pin",
       order: 6,
       group: "session",
       label: (target, { config }) =>

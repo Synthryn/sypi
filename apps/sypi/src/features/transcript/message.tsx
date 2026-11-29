@@ -364,12 +364,13 @@ export const MessageItem = memo(function MessageItem({
   const hidden = useStore(client, (s) => isPackageReply(s, messageId));
   const live = useStore(client, (s) => isStreaming(s, group?.at(-1) ?? messageId));
   const target = useContextTarget("message", { ids: group ?? [messageId] });
-  const slot =
-    role === "user" ? "message.user" : role === "assistant" ? "message.assistant" : undefined;
+  const slot = role === "user" || role === "assistant" ? `message.${role}` : undefined;
   const { barShown, visible, props } = useBarState(
     config.messageActions,
     slot !== undefined && group?.continues !== true && !live,
     target,
+    client,
+    group?.at(-1) ?? messageId,
   );
   if (hidden) return <></>;
   return (

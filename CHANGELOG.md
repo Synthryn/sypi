@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Message actions as icons
+
+- The bar under a message is compact icon buttons (copy, markdown, retry, fork, quote, pin; tooltip and accessible name
+  are the words). It shows on hover, keyboard focus, or a tap of the bubble (the next tap closes it); on a phone it is
+  not reserved a row. New setting `messageActions.latest` keeps the newest reply's bar showing (default off).
+- The Edit button in your own bubble is a quiet icon button. Every built-in context-menu item has an icon (new icon ids
+  `markdown`, `open`, `save` in every pack). New core command `/vim` switches the vim key preset on and off.
+
 ### Command icons, aliases and familiar commands
 
 - Every action has a semantic icon (`ACTION_ICONS`, new ids in every icon pack: unicode, nerd-font, emoji, ascii) and the

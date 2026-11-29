@@ -15,8 +15,15 @@ const show = choiceSetting({
   default: "hover",
   options: ["hover", "focus", "always"] as const,
   description:
-    "When the bar shows: hover (while the pointer is over the message, or it has focus), focus (only while the message has keyboard focus; Tab stops on each message) or always.",
+    "When the bar shows: hover (while the pointer is over the message, it has focus, or it was tapped), focus (only while the message has keyboard focus; Tab stops on each message) or always.",
   ui: { ...UI, label: "Show the bar" },
+});
+const latest = boolSetting({
+  id: "messageActions.latest",
+  default: false,
+  description:
+    "Keep the bar of the newest reply showing, whatever else is hovered, so the usual action is one tap away. Older replies still show theirs on hover, focus or a tap.",
+  ui: { ...UI, label: "Always show on the newest reply" },
 });
 const items = textSetting({
   id: "messageActions.items",
@@ -62,6 +69,7 @@ const TEXT = textTable("messageActions", UI, {
 export const MESSAGE_ACTIONS_SETTINGS: readonly SettingDefinition[] = [
   enabled,
   show,
+  latest,
   items,
   align,
   reserveRow,
@@ -71,6 +79,7 @@ export const MESSAGE_ACTIONS_SETTINGS: readonly SettingDefinition[] = [
 export interface MessageActionsConfig extends TextValues<typeof TEXT> {
   readonly enabled: boolean;
   readonly show: "hover" | "focus" | "always";
+  readonly latest: boolean;
   readonly items: string;
   readonly align: "message" | "start" | "end";
   readonly reserveRow: boolean;
@@ -83,6 +92,7 @@ export function messageActionsConfig(
     ...textValues(TEXT, get),
     enabled: get(enabled),
     show: get(show),
+    latest: get(latest),
     items: get(items),
     align: get(align),
     reserveRow: get(reserveRow),

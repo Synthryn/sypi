@@ -30,6 +30,7 @@ export function codeEntries(deps: {
     {
       id: "code.run",
       target: "code",
+      icon: "terminal",
       order: 1,
       label: (target, { config }) => codeLabel(config.contextMenu.codeRun, target.payload),
       when: (target, { config }) =>
@@ -54,6 +55,7 @@ export function codeEntries(deps: {
     {
       id: "code.apply",
       target: "code",
+      icon: "bolt",
       order: 2,
       label: (target, { config }) => codeLabel(config.contextMenu.codeApply, target.payload),
       when: (target) => target.payload.path !== undefined,

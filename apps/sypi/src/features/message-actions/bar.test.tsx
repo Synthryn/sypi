@@ -22,7 +22,12 @@ const press = async (m: Mounted, name: string): Promise<void> => {
   await m.settle();
 };
 
-const showsBar = (m: Mounted): boolean => m.view.frame().includes("Markdown");
+// The buttons are icons: the Markdown one is Ⓜ, Retry ↻, Fork ⎇, Quote ❝, Pin ⚑.
+const MARKDOWN = "\u24c2";
+const count = (m: Mounted, glyph: string): number => m.view.frame().split(glyph).length - 1;
+const showsBar = (m: Mounted): boolean => count(m, MARKDOWN) > 0;
+const named = (m: Mounted, name: string): boolean =>
+  m.view.queryByRole("button", { name }) !== null;
 
 describe("message action bar", () => {
   it("shows under the hovered message only", async () => {
@@ -31,7 +36,7 @@ describe("message action bar", () => {
     expect(showsBar(m)).toBe(false);
     await hover(m, "a monad is a burrito");
     expect(showsBar(m)).toBe(true);
-    expect(m.view.frame().match(/Markdown/gu)).toHaveLength(1);
+    expect(count(m, MARKDOWN)).toBe(1);
   });
 
   it("copies, retries and forks from the message it sits under", async () => {
@@ -56,13 +61,13 @@ describe("message action bar", () => {
     expect(selectDraft(m.client.get(), "s1")).toBe("> a monad is a burrito\n\n");
     await hover(m, "a monad is a burrito");
     await press(m, "Pin");
-    expect(m.view.frame()).toContain("Unpin");
+    expect(named(m, "Unpin")).toBe(true);
   });
 
   it("follows the settings: always, focus only, which actions, and off", async () => {
     const always = await mountMenu({ settings: { messageActions: { show: "always" } } });
     await conversation(always);
-    expect(always.view.frame().match(/Markdown/gu)).toHaveLength(2);
+    expect(count(always, MARKDOWN)).toBe(2);
     await unmountMenu();
 
     const focusOnly = await mountMenu({ settings: { messageActions: { show: "focus" } } });
@@ -82,9 +87,9 @@ describe("message action bar", () => {
       few.view
         .frame()
         .split("\n")
-        .find((row) => row.includes("Fork")) ?? "";
-    expect(line.indexOf("Fork")).toBeLessThan(line.indexOf("Copy"));
-    expect(few.view.frame()).not.toContain("Markdown");
+        .find((row) => row.includes("\u2387")) ?? "";
+    expect(line.indexOf("\u2387")).toBeLessThan(line.indexOf("\u29c9"));
+    expect(count(few, MARKDOWN)).toBe(0);
     await unmountMenu();
 
     const off = await mountMenu({
@@ -100,9 +105,9 @@ describe("message action bar", () => {
       settings: { messageActions: { show: "always" } },
     });
     await conversation(m);
-    expect(m.view.frame()).not.toContain("Fork");
-    expect(m.view.frame()).not.toContain("Retry");
-    expect(m.view.frame()).toContain("Quote");
+    expect(count(m, "\u2387")).toBe(0);
+    expect(count(m, "\u21bb")).toBe(0);
+    expect(count(m, "\u275d")).toBe(2);
   });
 
   it("keeps a row for the hidden bar, or none when asked not to", async () => {
@@ -117,5 +122,45 @@ describe("message action bar", () => {
       return at;
     };
     expect(await row(true)).toBe((await row(false)) + 1);
+  });
+
+  it("names every icon button and tells the tooltip the same", async () => {
+    const m = await mountMenu();
+    await conversation(m);
+    await hover(m, "a monad is a burrito");
+    for (const name of ["Copy", "Markdown", "Retry", "Fork", "Quote", "Pin"]) {
+      expect(named(m, name)).toBe(true);
+    }
+  });
+
+  it("opens on a tap of the message, stays while the pointer is elsewhere, and closes on the next tap", async () => {
+    const m = await mountMenu();
+    await conversation(m);
+    const tap = async (): Promise<void> => {
+      await m.view.user.press(m.view.getByText("a monad is a burrito", { exact: false }));
+      await m.settle();
+    };
+    await tap();
+    await hover(m, "explain monads");
+    expect(count(m, MARKDOWN)).toBe(2);
+    await tap();
+    await hover(m, "explain monads");
+    expect(count(m, MARKDOWN)).toBe(1);
+  });
+
+  it("keeps the newest reply's bar showing when asked, and only that one", async () => {
+    const off = await mountMenu();
+    await conversation(off);
+    expect(showsBar(off)).toBe(false);
+    await unmountMenu();
+    const on = await mountMenu({ settings: { messageActions: { latest: true } } });
+    await conversation(on);
+    on.say("user-2", "user", "and comonads?");
+    on.say("assistant-2", "assistant", "a comonad is a burrito in reverse");
+    await on.settle();
+    expect(count(on, MARKDOWN)).toBe(1);
+    expect(on.view.frame().indexOf(MARKDOWN)).toBeGreaterThan(
+      on.view.frame().indexOf("in reverse"),
+    );
   });
 });

@@ -64,6 +64,9 @@ export const COMMAND_ICONS = {
   chevronDown: ["\u2304", "\uf078", "v", "\u{1f53d}"],
   clock: ["\u25f4", "\uf017", "o", "\u23f3"],
   link: ["\u21c4", "\uf0c1", "~", "\u{1f517}"],
+  markdown: ["\u24c2", "\ue73e", "M", "\u{1f4c4}"],
+  open: ["\u2197", "\uf08e", ">", "\u{1f4c2}"],
+  save: ["\u21e9", "\uf0c7", "s", "\u{1f4be}"],
 } as const;
 
 export type CommandIconId = keyof typeof COMMAND_ICONS;

@@ -13,6 +13,7 @@ export interface ContextTargetProps {
   readonly id?: string;
   readonly ref?: RefObject<DirectHandle | null>;
   readonly tabIndex?: number;
+  readonly onClick?: () => void;
   readonly onPointerDown?: (event: DirectPointerEvent) => void;
   readonly onHoverStart?: (event: DirectStateEvent) => void;
   readonly onHoverEnd?: (event: DirectStateEvent) => void;

@@ -45,6 +45,7 @@ import { skillRoots } from "./features/composer/shell.ts";
 import { fileStorage } from "./features/stats/file-storage.ts";
 import { statsFeature } from "./features/stats/index.tsx";
 import { themeStudioFeature } from "./features/themes/index.tsx";
+import { vimToggleFeature } from "./features/key-presets/vim-toggle.ts";
 import { tourFeature } from "./features/tour/index.tsx";
 import { usageFeature } from "./features/usage/index.tsx";
 import type { RuntimeSession } from "./runtime/connect.ts";
@@ -79,6 +80,7 @@ export function lateFeatures(deps: {
       return feature;
     }),
     launchFeature({ settings }),
+    vimToggleFeature({ settings }),
     goalFeature({ control }),
     todoBoardFeature({ control }),
     pluginNoticesFeature({ control }),

@@ -1,7 +1,21 @@
 import { useState } from "react";
 import type { DirectStateEvent } from "sytui";
 import type { MessageActionsConfig } from "../../config/domains/message-actions.ts";
+import { useStore } from "../../state/store.ts";
+import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import type { ContextTargetProps } from "../context-menu/target.ts";
+
+/** Whether `messageId` is the last assistant message of its session (a scan from the end). */
+function isNewestReply(state: ClientState, messageId: string): boolean {
+  const message = state.entities.messages[messageId];
+  if (message?.role !== "assistant") return false;
+  const ids = state.entities.sessions[message.sessionId]?.messageIds ?? [];
+  for (let at = ids.length - 1; at >= 0; at -= 1) {
+    const id = ids[at] ?? "";
+    if (state.entities.messages[id]?.role === "assistant") return id === messageId;
+  }
+  return false;
+}
 
 /**
  * Whether a message's action bar is drawn and shown, and the hover and focus handlers that decide
@@ -12,23 +26,35 @@ export function useBarState(
   ui: MessageActionsConfig,
   eligible: boolean,
   target: ContextTargetProps,
+  client: ClientStore,
+  lastId: string,
 ): { readonly barShown: boolean; readonly visible: boolean; readonly props: ContextTargetProps } {
+  const newest = useStore(client, (s) => ui.latest && isNewestReply(s, lastId));
   const [over, setOver] = useState(false);
   const [held, setHeld] = useState(false);
+  const [tapped, setTapped] = useState(false);
   const barShown = ui.enabled && eligible;
-  const visible = barShown && (ui.show === "always" || held || (ui.show === "hover" && over));
+  const visible =
+    barShown &&
+    (ui.show === "always" ||
+      (ui.latest && newest) ||
+      held ||
+      (ui.show === "hover" && (over || tapped)));
   if (!barShown) return { barShown, visible, props: target };
   const props: ContextTargetProps = {
     ...target,
     // A focus-only bar needs the message to take focus itself.
     ...(ui.show === "focus" ? { tabIndex: 0 } : {}),
+    // A tap (a touch has no hover) opens the bar and the next tap closes it.
+    ...(ui.show === "hover" ? { onClick: () => setTapped((was) => !was) } : {}),
     onHoverStart: (event: DirectStateEvent) => {
       setOver(true);
       target.onHoverStart?.(event);
     },
     onHoverEnd: () => setOver(false),
     onFocusWithin: (event: DirectStateEvent) => {
-      setHeld(true);
+      // A pointer focusing the bubble is a tap, which has its own toggle below.
+      setHeld(event.focusVisible === true);
       target.onFocusWithin?.(event);
     },
     onBlurWithin: (event: DirectStateEvent) => {

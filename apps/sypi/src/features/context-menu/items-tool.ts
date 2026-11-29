@@ -33,6 +33,7 @@ export function toolEntries(client: ClientStore, actions: ActionRegistry): reado
     {
       id: "tool.copyInput",
       target: "tool",
+      icon: "copy",
       order: 0,
       label: (_, { config }) => config.contextMenu.toolCopyInput,
       when: (target) => (call(target)?.input ?? "") !== "",
@@ -43,6 +44,7 @@ export function toolEntries(client: ClientStore, actions: ActionRegistry): reado
     {
       id: "tool.copyOutput",
       target: "tool",
+      icon: "copy",
       order: 1,
       label: (_, { config }) => config.contextMenu.toolCopyOutput,
       when: (target) => (call(target)?.output ?? "") !== "",
@@ -53,6 +55,7 @@ export function toolEntries(client: ClientStore, actions: ActionRegistry): reado
     {
       id: "tool.original",
       target: "tool",
+      icon: "eye",
       order: 2,
       group: "more",
       label: (_, { config }) => config.contextMenu.toolOriginal,
@@ -68,6 +71,7 @@ export function toolEntries(client: ClientStore, actions: ActionRegistry): reado
     {
       id: "tool.rerun",
       target: "tool",
+      icon: "refresh",
       order: 3,
       group: "more",
       label: (_, { config }) => config.contextMenu.toolRerun,

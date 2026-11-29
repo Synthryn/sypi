@@ -113,6 +113,7 @@ export function refEntries(deps: RefDeps): readonly MenuEntry[] {
     {
       id: "code.copy",
       target: "code",
+      icon: "copy",
       order: 0,
       label: (target, { config }) => codeLabel(config.contextMenu.codeCopy, target.payload),
       run: (target, { copy }) => copy(target.payload.code),
@@ -120,6 +121,7 @@ export function refEntries(deps: RefDeps): readonly MenuEntry[] {
     {
       id: "code.save",
       target: "code",
+      icon: "save",
       order: 3,
       label: (target, { config }) => codeLabel(config.contextMenu.codeSave, target.payload),
       run: (target) => deps.save(target.payload),
@@ -127,6 +129,7 @@ export function refEntries(deps: RefDeps): readonly MenuEntry[] {
     {
       id: "code.open",
       target: "code",
+      icon: "open",
       order: 4,
       label: (target, { config }) => codeLabel(config.contextMenu.codeOpen, target.payload),
       when: () => actions.get(EDITOR) !== undefined,
@@ -141,6 +144,7 @@ export function refEntries(deps: RefDeps): readonly MenuEntry[] {
     {
       id: "path.open",
       target: "path",
+      icon: "open",
       order: 0,
       label: (target, { config }) =>
         fill(config.contextMenu.pathOpen, { path: target.payload.path }),
@@ -154,6 +158,7 @@ export function refEntries(deps: RefDeps): readonly MenuEntry[] {
     {
       id: "path.copy",
       target: "path",
+      icon: "copy",
       order: 1,
       label: (target, { config }) =>
         fill(config.contextMenu.pathCopy, { path: target.payload.path }),
@@ -162,6 +167,7 @@ export function refEntries(deps: RefDeps): readonly MenuEntry[] {
     {
       id: "path.attach",
       target: "path",
+      icon: "attach",
       order: 2,
       label: (target, { config }) =>
         fill(config.contextMenu.pathAttach, { path: target.payload.path }),
@@ -174,6 +180,7 @@ export function refEntries(deps: RefDeps): readonly MenuEntry[] {
     {
       id: "link.open",
       target: "link",
+      icon: "globe",
       order: 0,
       label: (target, { config }) =>
         fill(config.contextMenu.linkOpen, { link: target.payload.url }),
@@ -182,6 +189,7 @@ export function refEntries(deps: RefDeps): readonly MenuEntry[] {
     {
       id: "link.copy",
       target: "link",
+      icon: "link",
       order: 1,
       label: (target, { config }) =>
         fill(config.contextMenu.linkCopy, { link: target.payload.url }),

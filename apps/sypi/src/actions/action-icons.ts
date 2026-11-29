@@ -45,6 +45,7 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "transcript.jumpTail": "down",
   "transcript.top": "up",
   "vim.normal": "keyboard",
+  "vim.toggle": "keyboard",
   "vim.down": "down",
   "vim.up": "up",
   "vim.halfDown": "down",

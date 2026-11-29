@@ -2,7 +2,8 @@ import { useState, type ReactElement } from "react";
 import type { MessageActionsConfig } from "../../config/domains/message-actions.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Button } from "../../ui/button.tsx";
+import { IconButton } from "../../ui/button.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
 import { contextMenus } from "../context-menu/controller.ts";
 import type { ResolvedItem } from "../context-menu/registry.ts";
 import { runItem } from "../context-menu/run.ts";
@@ -41,7 +42,7 @@ function shortLabel(item: ResolvedItem, ui: MessageActionsConfig, unpin: string)
 }
 
 /**
- * The row of small buttons under a message. It is the context menu's own items, so each one does
+ * The row of small icon buttons under a message (each is named by its tooltip and accessible label). It is the context menu's own items, so each one does
  * exactly what the menu item does, and a package's item can be added by id.
  */
 export function ActionBar({
@@ -52,6 +53,7 @@ export function ActionBar({
 }: BarProps & { readonly client: ClientStore }): ReactElement | null {
   const { config, theme } = useEnvironment();
   const copy = useCopy();
+  const { touch } = useMetrics();
   // A pin changes the next label; the pins are not in a store the bar listens to.
   const [, refresh] = useState(0);
   const ui = config.messageActions;
@@ -64,7 +66,8 @@ export function ActionBar({
       )
     : [];
   if (items.length === 0) {
-    return ui.reserveRow ? (
+    // A touch bar is three rows tall: it opens on a tap, so nothing is kept free for it.
+    return ui.reserveRow && !touch ? (
       <div className={row}>
         <span className={theme.typography.chrome}> </span>
       </div>
@@ -73,12 +76,12 @@ export function ActionBar({
   return (
     <div className={`${row} ${theme.spacing[config.density].gap}`} aria-label={ui.ariaLabel}>
       {items.map((item) => (
-        <Button
+        <IconButton
           key={item.key}
+          icon={item.icon ?? "more"}
           label={shortLabel(item, ui, config.contextMenu.messageUnpin)}
           variant="quiet"
           size="compact"
-          iconOnly={false}
           onPress={() => void runItem(client, config, item).then(() => refresh((n) => n + 1))}
         />
       ))}
