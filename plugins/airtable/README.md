@@ -46,7 +46,7 @@ and so is an unknown field. When the schema answer was cut by the size cap and t
 
 ## Paging and size
 
-Responses default to 16 KiB, so every list names a `pageSize` and the few `fields[]` it needs (the panel asks for its
+The package asks for the host's largest response cap (48 KiB) for base schemas; every list still names a `pageSize` and the few `fields[]` it needs (the panel asks for its
 columns, the model for the first six fields unless it names its own); Airtable would otherwise return every field. Lists
 page by Airtable's opaque **offset tokens**: the panel keeps the tokens of the pages before, so Prev works, and the model
 gets `next_offset`. A row the host cut in half is dropped and the panel and tool say the answer was cut. A base's schema
