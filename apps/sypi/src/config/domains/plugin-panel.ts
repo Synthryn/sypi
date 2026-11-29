@@ -37,6 +37,24 @@ export const pluginViewsMaxSharePhone = intSetting({
     "Tallest the plugin panel grows, as a percentage of the window's rows, on a narrow window (a phone), where the composer and keyboard already take much of the screen.",
   ui: { tab: "Plugins", group, label: "Panel max height on a phone (%)" },
 });
+export const pluginViewsFocusShare = intSetting({
+  id: "pluginViews.focusShare",
+  default: 75,
+  min: 10,
+  max: 100,
+  description:
+    "Tallest the plugin panel grows, as a percentage of the window's rows, while the keyboard is inside it: a form needs room to be filled in.",
+  ui: { tab: "Plugins", group, label: "Focused panel max height (% of window)" },
+});
+export const pluginViewsFocusSharePhone = intSetting({
+  id: "pluginViews.focusSharePhone",
+  default: 70,
+  min: 10,
+  max: 100,
+  description:
+    "Tallest the plugin panel grows, as a percentage of the window's rows, while the keyboard is inside it on a narrow window (a phone).",
+  ui: { tab: "Plugins", group, label: "Focused panel max height on a phone (%)" },
+});
 export const pluginViewsConfirmDestructive = boolSetting({
   id: "pluginViews.confirmDestructive",
   default: true,
@@ -50,6 +68,8 @@ export const PLUGIN_PANEL_SETTINGS = [
   pluginViewsMaxRows,
   pluginViewsMaxShare,
   pluginViewsMaxSharePhone,
+  pluginViewsFocusShare,
+  pluginViewsFocusSharePhone,
   pluginViewsConfirmDestructive,
 ] as const;
 
@@ -58,6 +78,8 @@ export interface PluginPanelConfig {
   readonly maxRows: number;
   readonly maxShare: number;
   readonly maxSharePhone: number;
+  readonly focusShare: number;
+  readonly focusSharePhone: number;
   readonly confirmDestructive: boolean;
 }
 
@@ -69,6 +91,8 @@ export function pluginPanelConfig(
     maxRows: get(pluginViewsMaxRows),
     maxShare: get(pluginViewsMaxShare),
     maxSharePhone: get(pluginViewsMaxSharePhone),
+    focusShare: get(pluginViewsFocusShare),
+    focusSharePhone: get(pluginViewsFocusSharePhone),
     confirmDestructive: get(pluginViewsConfirmDestructive),
   };
 }

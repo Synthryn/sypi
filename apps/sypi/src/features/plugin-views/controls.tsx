@@ -1,4 +1,4 @@
-import { useContext, useState, type ReactElement, type RefCallback } from "react";
+import { useContext, useRef, useState, type ReactElement, type RefCallback } from "react";
 import { TextArea, useRenderContext, type DirectHandle } from "sytui";
 import { ICON_IDS, type IconId } from "../../theme/tokens.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -222,6 +222,7 @@ export function InputControl({
   disabled,
   onChange,
   onApply,
+  handle,
 }: {
   readonly label: string;
   readonly value: string;
@@ -229,21 +230,26 @@ export function InputControl({
   readonly disabled: boolean;
   readonly onChange: (next: string) => void;
   readonly onApply: () => void;
+  readonly handle?: RefCallback<DirectHandle>;
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const { gap } = theme.spacing[config.density];
   const reveal = useContext(Reveal);
+  // The whole box is brought into view, not the one text row inside it.
+  const box = useRef<DirectHandle>(null);
   return (
     <div className="flex flex-col">
       <span className={theme.typography.footnote}>{label}</span>
       <div className={`flex flex-row items-center ${gap}`}>
         <div
+          ref={box}
           className={`flex flex-col justify-center flex-1 min-w-0 bg-canvas px-2 focus-within:ring-2 focus-within:ring-ring ${theme.radius.control}`}
           style={{ height: "3rem" }}
         >
           <TextArea
+            {...(handle === undefined ? {} : { ref: handle })}
             className="h-[1rem] w-full text-ink"
-            onFocus={(event) => reveal(event.target)}
+            onFocus={(event) => reveal(box.current ?? event.target)}
             onKeyDown={(event) => {
               if (event.key !== "Enter") return;
               event.preventDefault();

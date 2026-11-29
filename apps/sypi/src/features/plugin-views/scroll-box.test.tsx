@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { render } from "sytui/testing";
 import { describe, expect, it } from "vitest";
 import { registerDefaultActions } from "../../actions/defaults.ts";
@@ -6,7 +6,7 @@ import { createActionRegistry } from "../../actions/registry.ts";
 import { App } from "../../app.tsx";
 import { createSlotRegistry } from "../../slots/registry.ts";
 import { createAppStore } from "../../state/app-state.ts";
-import { createStore } from "../../state/store.ts";
+import { createStore, useStore } from "../../state/store.ts";
 import { testConfig } from "../../testing/settings.ts";
 import { tailwindThemeCss } from "../../theme/css.ts";
 import { buildCatalog } from "../../theme/registry.ts";
@@ -29,12 +29,21 @@ async function mountLong(
   });
   const actions = createActionRegistry();
   registerDefaultActions(actions, { store, catalog, exit: () => undefined });
+  /** The panel as the plugin-views host wires it: the keyboard being inside is kept in the app state the shell reads. */
+  const Box = ({ children }: { readonly children: ReactNode }) => (
+    <ScrollBox
+      focused={useStore(store, (state) => state.panelFocused === true)}
+      onFocusChange={(next) => store.set((state) => ({ ...state, panelFocused: next }))}
+    >
+      {children}
+    </ScrollBox>
+  );
   const slots = createSlotRegistry();
   const pressed: string[] = [];
   slots.declare("transcript", () => <span>TRANSCRIPT</span>);
   slots.declare("composer", () => <textarea />);
   slots.declare("plugin.views", () => (
-    <ScrollBox>
+    <Box>
       <ViewButton
         label="First action"
         tone="primary"
@@ -60,7 +69,7 @@ async function mountLong(
         disabled={false}
         onClick={() => pressed.push("last")}
       />
-    </ScrollBox>
+    </Box>
   ));
   const first = catalog.get(config.theme.id);
   if (first === undefined) throw new Error("theme missing");

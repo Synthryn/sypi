@@ -2,11 +2,11 @@ import { useEffect, useRef, type RefCallback } from "react";
 import type { DirectHandle } from "sytui";
 import type { PublicView } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import type { PluginViewsModel } from "./model.ts";
-import { REFOCUS_WINDOW_MS, buttonIds, refocusTarget } from "./refocus.ts";
+import { REFOCUS_WINDOW_MS, buttonIds, freshTarget, groupIds, refocusTarget } from "./refocus.ts";
 
 /**
- * Keeps the keyboard on the button a person pressed when its panel republishes: the same button
- * when the new view still has it, else the nearest one; `lost` runs when the view has no button left.
+ * Keeps the keyboard on the button a person pressed when its panel republishes: the first control of
+ * a form or card the press made, else the same button when the new view still has it, else the nearest one; `lost` runs when the view has no button left.
  */
 export function useRefocus(
   model: PluginViewsModel,
@@ -24,10 +24,12 @@ export function useRefocus(
     if (view === undefined || pending === undefined || pending.panel !== panel) return;
     model.pendingFocus.current = undefined;
     if (Date.now() - pending.at > REFOCUS_WINDOW_MS) return;
-    const target = refocusTarget(
-      pending,
-      buttonIds(view.root).filter((id) => handles.current.has(id)),
-    );
+    const target =
+      freshTarget(pending, view.root, (id) => handles.current.has(id)) ??
+      refocusTarget(
+        pending,
+        buttonIds(view.root).filter((id) => handles.current.has(id)),
+      );
     if (target === undefined) lost();
     else handles.current.get(target)?.focus();
     // The new view is what triggers this: its revision, or the panel appearing anew.
@@ -44,6 +46,7 @@ export function useRefocus(
         panel,
         nodeId,
         order: buttonIds(view.root),
+        groups: groupIds(view.root),
         at: Date.now(),
       };
     },

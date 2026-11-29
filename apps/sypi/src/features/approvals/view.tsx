@@ -40,7 +40,7 @@ export function ApprovalDock({
   const { current, queued } = useStore(client, selectApprovalQueue, sameQueue);
   const ui = useStore(approvals.ui, (state) => state);
   const { columns, rows } = useRenderContext().viewport;
-  const { page, touch } = useMetrics();
+  const { page, touch, buttonRows } = useMetrics();
   const narrow = columns < config.responsive.narrowColumns;
   // The card gets a row of air above and below only where the window has rows to spare: the answers must stay on screen.
   const air = rows >= config.responsive.compactBelowRows + ROOMY_EXTRA_ROWS ? py(1) : py(0);
@@ -307,7 +307,7 @@ export function ApprovalDock({
                             key={item.id}
                             id={item.id}
                             textValue={item.text}
-                            className={`flex flex-col px-2 ${theme.radius.control} text-ink data-[hovered]:bg-surface data-[focus-visible]:bg-selected ${narrow ? "py-[16px]" : ""}`}
+                            className={`flex flex-col px-2 ${theme.radius.control} text-ink data-[hovered]:bg-surface data-[focus-visible]:bg-selected ${touch ? `justify-center min-h-[${buttonRows}rem]` : ""}`}
                           >
                             <span>{item.text}</span>
                             {item.note === undefined ? null : (

@@ -9,9 +9,10 @@ it("lists the plugin panel's class for every window height", () => {
   const listed = new Set(layoutClasses(layout, ask.minRows, ask.maxRows, pluginViews.maxRows));
   const missing = [false, true]
     .flatMap((narrow) =>
-      Array.from({ length: 200 }, (_, rows) =>
+      Array.from({ length: 200 }, (_, rows) => [
         cappedClass(1, panelRows(pluginViews, rows, narrow)),
-      ),
+        cappedClass(1, panelRows(pluginViews, rows, narrow, true)),
+      ]).flat(),
     )
     .filter((className) => !listed.has(className));
   expect(missing).toEqual([]);

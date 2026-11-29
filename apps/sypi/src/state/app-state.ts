@@ -58,6 +58,10 @@ export interface AppState {
   readonly sidebars?: { readonly left?: boolean; readonly right?: boolean };
   /** The landing motion; see {@link Stage}. */
   readonly stage?: Stage | undefined;
+  /** A plugin panel is showing above the composer; kept by the plugin-views feature, read by the shell, which gives the landing's artwork up for it. */
+  readonly panelOpen?: boolean;
+  /** The keyboard is inside that panel; kept by the plugin-views feature, read by the shell, which then lets the panel grow. */
+  readonly panelFocused?: boolean;
   /** The plan package's plan mode, kept by the plan-mode feature. */
   readonly planMode?: PlanPhase | undefined;
   /** The vim key preset is in normal mode; kept by the key-presets feature, read by the composer. */

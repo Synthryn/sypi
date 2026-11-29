@@ -3,6 +3,7 @@ import type { ContributionRecord } from "../../../../../packages/protocol/src/pl
 import type { PluginViews } from "../../runtime/plugin-views.ts";
 import type { Registration } from "../../slots/registry.ts";
 import { DockedViews, dockedOf } from "./docked.tsx";
+import { isDocked, newestPerView } from "./text.ts";
 import { ViewsHost } from "./host.tsx";
 import { createStore } from "../../state/store.ts";
 import type { Feature } from "../feature.ts";
@@ -50,7 +51,7 @@ export function pluginViewsFeature(deps: {
 }): Feature {
   return {
     id: "plugin-views",
-    install({ slots, actions, config, client }) {
+    install({ slots, actions, config, client, app }) {
       const { views } = deps;
       const model = createPluginViews(views, () => config.get().pluginViews, deps.dataRoot);
       const modules = createStore<ModulesState>({ left: [], right: [], home: [] });
@@ -134,22 +135,42 @@ export function pluginViewsFeature(deps: {
         });
         if (result.ok) docked = { side: ui.dockSide, registration: result.registration };
       }
+      /** A live view in the panel above the composer crowds out the landing's artwork. */
+      function syncOpen(): void {
+        const ui = config.get().pluginViews;
+        const open =
+          ui.show &&
+          newestPerView(model.state.get().deliveries).some(
+            (delivery) =>
+              delivery.delivery.kind !== "notification" &&
+              !model.isHistory(delivery) &&
+              !isDocked(ui.dockedPanels, delivery),
+          );
+        app.set((state) =>
+          (state.panelOpen ?? false) === open
+            ? state
+            : { ...state, panelOpen: open, ...(open ? {} : { panelFocused: false }) },
+        );
+      }
       const surface = slots.register({
         slot: "plugin.views",
         owner: "plugin-views",
         op: { kind: "add" },
-        render: (() => createElement(ViewsHost, { model, client })) as never,
+        render: (() => createElement(ViewsHost, { model, client, app })) as never,
       });
       const stops = [
         views.subscribe(sync),
         config.subscribe(sync),
         model.state.subscribe(syncDock),
         config.subscribe(syncDock),
+        model.state.subscribe(syncOpen),
+        config.subscribe(syncOpen),
         ...[deps.extensions?.onChanged?.(readMeta)].flatMap((stop) => (stop ? [stop] : [])),
       ];
       readMeta();
       sync();
       syncDock();
+      syncOpen();
       return () => {
         for (const stop of stops) stop();
         model.dispose();

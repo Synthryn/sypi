@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mount } from "./harness.tsx";
+import { COMMAND, mount } from "./harness.tsx";
 
 const frameAt = async (columns: number, settings: Record<string, Record<string, unknown>> = {}) => {
   const t = await mount(settings, 24, columns);
@@ -29,5 +29,30 @@ describe("the approval dock on a narrow window", () => {
     const once = lines.find((line) => line.includes("Allow once"));
     expect(once).toContain("Deny");
     expect(once).toContain("\u2026");
+  });
+});
+
+/** Rows between the first two answers of the menu: how tall one answer is. */
+const rowsBetween = async (settings: Record<string, Record<string, unknown>>, columns: number) => {
+  const t = await mount(settings, 40, columns);
+  try {
+    await t.ask("c1", COMMAND);
+    await t.view.user.press(t.view.getByRole("button", { name: "More answers" }));
+    const first = t.view.getByRole("menuitem", { name: /Allow for session/u });
+    const next = t.view.getByRole("menuitem", { name: /Always allow/u });
+    return (next.row ?? 0) - (first.row ?? 0);
+  } finally {
+    await t.view.unmount();
+  }
+};
+
+describe("the answers menu", () => {
+  it("has thumb-sized rows where targets are large, on any window width", async () => {
+    expect(await rowsBetween({ ui: { minTarget: "always" } }, 150)).toBeGreaterThanOrEqual(3);
+    expect(await rowsBetween({ ui: { minTarget: "always" } }, 40)).toBeGreaterThanOrEqual(3);
+  });
+
+  it("stays one row each where targets are not enlarged", async () => {
+    expect(await rowsBetween({ ui: { minTarget: "never" } }, 150)).toBe(1);
   });
 });

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Plugin panels
+
+- A panel the keyboard is in grows to a larger share of the window (Settings: Focused panel max height, and the phone
+  one), so a form can be filled in without scrolling; it returns to its resting height when the keyboard leaves.
+- The landing's artwork and the suggestions under the composer step aside while a plugin panel is open above the composer,
+  so the panel gets those rows.
+- A field that is only partly in view is scrolled whole into view when it takes the keyboard.
+- A press that makes new content (a form opening, a card waiting for approval) moves the keyboard to its first field or
+  button and scrolls it into view, instead of leaving the keyboard on the button that was pressed.
+- The consent card's "more answers" menu rows are as tall as a tap target wherever targets are enlarged (a phone, or
+  Settings: Minimum tap target), not only below the narrow width.
+
 ### Network destinations and consent
 
 - A request under a folder destination may carry an encoded slash inside a path segment (`/projects/group%2Fname`);

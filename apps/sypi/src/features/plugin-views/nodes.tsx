@@ -11,7 +11,6 @@ import {
 import type {
   PublicActionValue,
   PublicClientNode,
-  PublicView,
 } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import { useStore } from "../../state/store.ts";
 import { displayNameOf, pluginNames } from "../tool-cards/plugin-names.ts";
@@ -178,12 +177,6 @@ function Group({
   );
 }
 
-function Table({ view }: { readonly view: PublicView }): ReactElement | null {
-  const { rich } = view;
-  if (rich?.kind !== "table") return null;
-  return <Grid header={rich.columns} rows={rich.rows} />;
-}
-
 /** One published view or notice inside the host's own frame. */
 export function PortableView({
   model,
@@ -295,6 +288,7 @@ export function PortableView({
           disabled: isUsed(node.nodeId),
           onChange: (next: string) => model.setField(deliveryId, node.nodeId, next),
           onApply: () => send(node.nodeId, { kind: "input", text }),
+          handle: refocus.handle(node.nodeId),
         };
         if (node.multiline === true && node.rows !== undefined)
           return <TextAreaControl {...field} rows={node.rows} />;
@@ -321,7 +315,9 @@ export function PortableView({
       />
       {!folded && (
         <div className={`flex flex-col ${gap}`}>
-          <Table view={shown.view} />
+          {shown.view.rich?.kind === "table" && (
+            <Grid header={shown.view.rich.columns} rows={shown.view.rich.rows} />
+          )}
           <ImageRoots.Provider value={roots}>
             <Nodes node={shown.view.root} control={control} titles={[maker, title]} />
           </ImageRoots.Provider>
@@ -344,6 +340,8 @@ export function ViewsSurface({
   client,
   hidden,
   home,
+  focused,
+  onFocusChange,
 }: {
   readonly model: PluginViewsModel;
   readonly client: ClientStore;
@@ -351,6 +349,9 @@ export function ViewsSurface({
   readonly hidden: boolean;
   /** The conversation is empty: the home screen shows live panels, not what an earlier run left. */
   readonly home: boolean;
+  /** The keyboard is in the panels, which gives them the larger share of the window. */
+  readonly focused: boolean;
+  readonly onFocusChange: (focused: boolean) => void;
 }): ReactElement | null {
   const { config, theme } = useEnvironment();
   const deliveries = useStore(model.state, (s) => s.deliveries);
@@ -361,7 +362,7 @@ export function ViewsSurface({
   );
   if (shown.length === 0) return null;
   return (
-    <ScrollBox>
+    <ScrollBox focused={focused} onFocusChange={onFocusChange}>
       {shown.map((delivery) => {
         const packageId =
           delivery.delivery.kind === "notification"

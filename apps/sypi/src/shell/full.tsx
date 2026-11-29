@@ -99,6 +99,9 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const split = { ...panes, visible: !zen && !covered };
   // The landing of an empty conversation: the composer sits above `below` rows instead of at the bottom.
   const stage = useStaged(app);
+  // A panel open above the composer needs the rows the artwork and the suggestions under the composer would keep.
+  const crowded = useStore(app, (state) => state.panelOpen === true);
+  const panelFocused = useStore(app, (state) => state.panelFocused === true);
   const staged = stage === undefined ? undefined : stageLayout(stage, columns, rows);
   return (
     <div
@@ -123,7 +126,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
                 ? {}
                 : {
                     style: {
-                      minHeight: `${Math.max(layout.minTranscriptRows, rows >= layout.condenseRows ? (stage?.artRows ?? 0) : 0)}rem`,
+                      minHeight: `${Math.max(layout.minTranscriptRows, rows >= layout.condenseRows && !crowded ? (stage?.artRows ?? 0) : 0)}rem`,
                     },
                   })}
             >
@@ -137,7 +140,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
               >
                 <Slot id="transcript" />
               </div>
-              {staged !== undefined && (
+              {staged !== undefined && !crowded && (
                 <div className="absolute inset-0 flex flex-col justify-center items-center">
                   <Slot id="hero" props={{ opacity: staged.artOpacity }} />
                 </div>
@@ -153,7 +156,12 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
             <Slot id="session.dock" />
             <Capped
               min={1}
-              max={panelRows(config.pluginViews, rows, columns < config.responsive.narrowColumns)}
+              max={panelRows(
+                config.pluginViews,
+                rows,
+                columns < config.responsive.narrowColumns,
+                panelFocused,
+              )}
             >
               <Slot id="plugin.views" />
             </Capped>
@@ -181,9 +189,9 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
             {staged !== undefined && (
               <div
                 className="flex flex-col shrink min-h-0 overflow-hidden"
-                style={{ height: `${staged.belowRows}rem` }}
+                style={{ height: `${crowded ? 0 : staged.belowRows}rem` }}
               >
-                {stage?.below === true && (
+                {stage?.below === true && !crowded && (
                   <Slot id="hero.below" props={{ opacity: staged.artOpacity }} />
                 )}
               </div>

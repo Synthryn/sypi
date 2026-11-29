@@ -76,7 +76,7 @@ async function mount(
   const settle = () => view.rerender(app);
   const setLayout = (layout: Partial<SypiConfig["layout"]>) =>
     configStore.set((current) => ({ ...current, layout: { ...current.layout, ...layout } }));
-  return { view, actions, slots, setLayout, settle };
+  return { view, actions, slots, setLayout, settle, app: store };
 }
 
 /** The line index of the first line containing `text`, or -1. */
@@ -140,6 +140,21 @@ describe("Shell compositions", () => {
     const share = await shown(30);
     expect(share).toBeLessThanOrEqual(11);
     expect(await shown(80)).toBeGreaterThan(share + 8);
+  });
+
+  it("lets the plugin panel grow to its focused share while the keyboard is in it", async () => {
+    const { view, slots, app, settle } = await mount(
+      { pluginViews: { maxRows: 30, maxShare: 30, focusShare: 80 } },
+      { columns: 120, rows: 36 },
+    );
+    slots.declare("plugin.views", Tall);
+    await settle();
+    const count = () => (view.frame().match(/panel-row-\d+/gu) ?? []).length;
+    const resting = count();
+    app.set((state) => ({ ...state, panelFocused: true }));
+    await settle();
+    expect(count()).toBeGreaterThan(resting + 8);
+    await view.unmount();
   });
 
   it("with nothing installed the regions draw nothing but the header", async () => {

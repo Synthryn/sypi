@@ -1,4 +1,5 @@
 import { useSyncExternalStore, type ReactElement } from "react";
+import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessageIds } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
@@ -14,10 +15,13 @@ import { ViewsSurface } from "./nodes.tsx";
 export function ViewsHost({
   model,
   client,
+  app,
 }: {
   readonly model: PluginViewsModel;
   readonly client: ClientStore;
+  readonly app: AppStore;
 }): ReactElement {
+  const focused = useStore(app, (s) => s.panelFocused === true);
   const empty = useStore(client, (s) =>
     s.activeSessionId === undefined ? true : selectMessageIds(s, s.activeSessionId).length === 0,
   );
@@ -27,5 +31,16 @@ export function ViewsHost({
     () => slots.generation("transcript"),
   );
   const paged = slots.resolve("transcript").some((item) => item.kind === "replace");
-  return <ViewsSurface model={model} client={client} hidden={paged} home={empty} />;
+  return (
+    <ViewsSurface
+      model={model}
+      client={client}
+      hidden={paged}
+      home={empty}
+      focused={focused}
+      onFocusChange={(next) =>
+        app.set((s) => ((s.panelFocused ?? false) === next ? s : { ...s, panelFocused: next }))
+      }
+    />
+  );
 }

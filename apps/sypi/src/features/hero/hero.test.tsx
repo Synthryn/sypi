@@ -243,6 +243,21 @@ describe("the landing's settings", () => {
     expect(art(shell.view.frame())).toBe(0);
   });
 
+  it("gives its artwork and the space under the composer to a plugin panel that is open", async () => {
+    const { shell } = await landing();
+    shell.slots.declare("home", (() => createElement("span", null, "UNDER-THE-COMPOSER")) as never);
+    await shell.settle();
+    expect(art(shell.view.frame())).toBeGreaterThan(0);
+    expect(shell.view.frame()).toContain("UNDER-THE-COMPOSER");
+    shell.app.set((state) => ({ ...state, panelOpen: true }));
+    await shell.settle();
+    expect(art(shell.view.frame())).toBe(0);
+    expect(shell.view.frame()).not.toContain("UNDER-THE-COMPOSER");
+    shell.app.set((state) => ({ ...state, panelOpen: false }));
+    await shell.settle();
+    expect(art(shell.view.frame())).toBeGreaterThan(0);
+  });
+
   it("applies a changed setting to a landing that is already showing", async () => {
     const { shell } = await landing();
     expect(art(shell.view.frame())).toBeGreaterThan(0);

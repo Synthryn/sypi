@@ -15,16 +15,29 @@ export const cappedClass = (min: number, max: number, scroll = true, keep = fals
 export const sidebarClass = (width: number): string =>
   `flex flex-col shrink-0 min-h-0 overflow-y-auto border-border bg-surface w-[${width}ch]`;
 
-/** The plugin panel's tallest size: its row setting, held to its share of a short window (a smaller one on a phone). */
+/**
+ * The plugin panel's tallest size: its row setting, held to its share of a short window (a smaller
+ * one on a phone). While the keyboard is inside the panel it gets its larger focused share.
+ */
 export const panelRows = (
-  views: { readonly maxRows: number; readonly maxShare: number; readonly maxSharePhone: number },
+  views: {
+    readonly maxRows: number;
+    readonly maxShare: number;
+    readonly maxSharePhone: number;
+    readonly focusShare: number;
+    readonly focusSharePhone: number;
+  },
   rows: number,
   narrow: boolean,
-): number =>
-  Math.min(
+  focused = false,
+): number => {
+  const share = narrow ? views.maxSharePhone : views.maxShare;
+  const grown = narrow ? views.focusSharePhone : views.focusShare;
+  return Math.min(
     views.maxRows,
-    Math.max(3, Math.floor((rows * (narrow ? views.maxSharePhone : views.maxShare)) / 100)),
+    Math.max(3, Math.floor((rows * (focused ? Math.max(share, grown) : share)) / 100)),
   );
+};
 
 /** Every class string the shell derives from `layout`, the question card's height, and the plugin panel's at every height a window can give it. */
 export function layoutClasses(

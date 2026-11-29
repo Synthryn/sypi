@@ -7,6 +7,8 @@ export interface PendingFocus {
   readonly nodeId: string;
   /** Every button of the view that was pressed in, in reading order. */
   readonly order: readonly string[];
+  /** Every group of the view that was pressed in: one the next view adds is new content to go to. */
+  readonly groups: readonly string[];
   readonly at: number;
 }
 
@@ -35,4 +37,37 @@ export function refocusTarget(
       if (id !== undefined && present.includes(id)) return id;
   }
   return present[0];
+}
+
+export const groupIds = (node: PublicClientNode): readonly string[] =>
+  node.kind === "group" ? [node.nodeId, ...node.children.flatMap(groupIds)] : [];
+
+/** The fields and buttons under `node`, in reading order. */
+const controlIds = (node: PublicClientNode): readonly string[] =>
+  node.kind === "group"
+    ? node.children.flatMap(controlIds)
+    : node.kind === "button" || node.kind === "input"
+      ? [node.nodeId]
+      : [];
+
+/**
+ * Where a press that made new content should leave the keyboard: the first field or button of the
+ * first group the view did not have (a form that opened, a card waiting for approval), when one of
+ * them is on screen (`present`).
+ */
+export function freshTarget(
+  pending: PendingFocus,
+  root: PublicClientNode,
+  present: (nodeId: string) => boolean,
+): string | undefined {
+  const fresh = (node: PublicClientNode): string | undefined => {
+    if (node.kind !== "group") return undefined;
+    if (!pending.groups.includes(node.nodeId)) return controlIds(node).find(present);
+    for (const child of node.children) {
+      const found = fresh(child);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  };
+  return fresh(root);
 }

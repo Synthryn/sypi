@@ -1,5 +1,5 @@
-import { useContext, type ReactElement } from "react";
-import { TextArea } from "sytui";
+import { useContext, useRef, type ReactElement, type RefCallback } from "react";
+import { TextArea, type DirectHandle } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Reveal } from "../ui.tsx";
 import { ViewButton } from "./controls.tsx";
@@ -29,6 +29,7 @@ export function TextAreaControl({
   disabled,
   onChange,
   onApply,
+  handle,
 }: {
   readonly label: string;
   readonly value: string;
@@ -37,22 +38,27 @@ export function TextAreaControl({
   readonly disabled: boolean;
   readonly onChange: (next: string) => void;
   readonly onApply: () => void;
+  readonly handle?: RefCallback<DirectHandle>;
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const { gap } = theme.spacing[config.density];
   const { submitKey, textAreaHint, textAreaMaxRows } = config.pluginViews;
   const reveal = useContext(Reveal);
+  // The whole box is brought into view, not the one text row the caret is on.
+  const box = useRef<DirectHandle>(null);
   const hint = textAreaHint.replaceAll("{key}", submitKey);
   return (
     <div className="flex flex-col">
       <span className={theme.typography.footnote}>{label}</span>
       <div
+        ref={box}
         className={`flex flex-col bg-canvas px-2 focus-within:ring-2 focus-within:ring-ring ${theme.radius.control}`}
         style={{ height: `${Math.min(rows, textAreaMaxRows) + 2}rem` }}
       >
         <TextArea
+          {...(handle === undefined ? {} : { ref: handle })}
           className="h-full w-full text-ink"
-          onFocus={(event) => reveal(event.target)}
+          onFocus={(event) => reveal(box.current ?? event.target)}
           onKeyDown={(event) => {
             if (!sendsText(submitKey, event)) return;
             event.preventDefault();
