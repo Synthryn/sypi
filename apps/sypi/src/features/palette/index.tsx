@@ -12,7 +12,7 @@ import { SESSION_RESUME } from "../library/index.tsx";
 import { fill } from "../todos/model.ts";
 import { REVEAL_ACTION } from "../transcript/index.ts";
 import { formatChord } from "../../ui/shortcut.ts";
-import { actionIcon } from "../action-icon.ts";
+import { actionIconId as actionIcon } from "../../actions/action-icons.ts";
 import { PaletteSheet, type PaletteItem, type PaletteSource } from "./sheet.tsx";
 import {
   createRecents,

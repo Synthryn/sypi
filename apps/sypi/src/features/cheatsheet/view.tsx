@@ -5,7 +5,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { SearchField } from "../../ui/list.tsx";
-import { actionIcon } from "../action-icon.ts";
+import { actionIconId as actionIcon } from "../../actions/action-icons.ts";
 import { ModalSheet, scrollKey } from "../modal-sheet.tsx";
 import { columns, sections, type Entry, type Section } from "./model.ts";
 
