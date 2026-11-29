@@ -106,8 +106,17 @@ export class Styles {
     const on = new Set(this.on(config));
     await Promise.all(
       ids.map(async (id) => {
-        const { text, tone } = on.has(id) ? await this.read(id, scope.sessionId, config) : HIDDEN;
-        await this.publisher.status(occurrenceId, scope, id, text, config.tones ? tone : "neutral");
+        const { text, tone, template } = on.has(id)
+          ? await this.read(id, scope.sessionId, config)
+          : HIDDEN;
+        await this.publisher.status(
+          occurrenceId,
+          scope,
+          id,
+          text,
+          config.tones ? tone : "neutral",
+          template,
+        );
       }),
     );
   }

@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { rig, scopeOf } from "./harness.ts";
+import { NOON, rig, scopeOf } from "./harness.ts";
 
 const boxes: ReturnType<typeof rig>[] = [];
 afterEach(() => boxes.splice(0).forEach((box) => box.remove()));
@@ -13,7 +13,7 @@ it("the request hook publishes the enabled segments and nothing else", async () 
   const box = make({ segments: ["git", "clock"] });
   await box.hook();
   expect(box.text("git")).toBe("⎇ main ±3");
-  expect(box.text("clock")).toBe("14:05");
+  expect(box.text("clock")).toBe("{time:24}");
   expect(box.count("battery") + box.count("load") + box.count("focus")).toBe(0);
 });
 
@@ -53,16 +53,15 @@ it("git is read no more often than refreshSeconds and versions every ten minutes
   expect(box.text("versions")).toBe("node 22.1.0 · py 3.12.2");
 });
 
-it("an unchanged segment is not republished, and the clock changes once a minute", async () => {
+it("the clock is published once as a template the host keeps current: no republish as time passes", async () => {
   const box = make({ segments: ["clock"] });
   await box.hook();
   box.advance(20_000);
   await box.hook();
-  expect(box.count("clock")).toBe(1);
   box.advance(60_000);
   await box.hook();
-  expect(box.count("clock")).toBe(2);
-  expect(box.text("clock")).toBe("14:06");
+  expect(box.count("clock")).toBe(1);
+  expect(box.text("clock")).toBe("{time:24}");
 });
 
 it("usage adds up per session: cost, tokens and the short model name", async () => {
@@ -89,10 +88,10 @@ it("focus starts, counts down, finishes, and stops - with no timer", async () =>
   expect((await box.styles.focusCommand("occ", scopeOf(), "start 10")).status).toBe(
     "Focus started for 10 min.",
   );
-  expect(box.text("focus")).toBe("focus 10m");
+  expect(box.text("focus")).toBe(`focus {left:${NOON + 10 * 60_000}}`);
   box.advance(4 * 60_000 + 1000);
   await box.hook();
-  expect(box.text("focus")).toBe("focus 6m");
+  expect(box.text("focus")).toBe(`focus {left:${NOON + 10 * 60_000}}`);
   box.advance(6 * 60_000);
   await box.hook();
   expect(box.text("focus")).toBe("focus done");
@@ -102,7 +101,7 @@ it("focus starts, counts down, finishes, and stops - with no timer", async () =>
     "No focus session was running.",
   );
   await box.styles.focusCommand("occ", scopeOf(), "");
-  expect(box.text("focus")).toBe("focus 25m");
+  expect(box.text("focus")).toBe(`focus {left:${NOON + 35 * 60_000 + 1000}}`);
   await expect(box.styles.focusCommand("occ", scopeOf(), "start 0")).rejects.toThrow("Use /focus");
   box.advance(25 * 60_000 + 11 * 60_000);
   await box.hook();
@@ -113,7 +112,7 @@ it("focus is per session", async () => {
   const box = make({ segments: ["focus"] });
   await box.styles.focusCommand("occ", scopeOf("a"), "start 5");
   await box.hook("b");
-  expect(box.text("focus")).toBe("focus 5m");
+  expect(box.text("focus")).toBe(`focus {left:${NOON + 5 * 60_000}}`);
   expect(box.focus.state("b", 0).kind).toBe("idle");
 });
 
@@ -142,7 +141,7 @@ it("applying a preset writes the layout through the approved workspace write and
   });
   expect(box.settings()).toContain('left = "runtime,workspace,status-styles.git"');
   expect(box.settings()).toContain("chips = true");
-  expect(box.text("clock")).toBe("14:05");
+  expect(box.text("clock")).toBe("{time:24}");
   expect(box.text("git")).toBe("⎇ main ±3");
   expect(box.text("battery")).toBe("");
   await box.press("apply:minimal");

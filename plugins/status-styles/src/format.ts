@@ -2,6 +2,11 @@ export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export interface Shown {
   readonly text: string;
   readonly tone: Tone;
+  /**
+   * What is published instead of `text` when the host can keep it current: it expands `{time:24}`,
+   * `{time:12}` and `{left:<end epoch ms>}` itself and wakes once a minute while one is visible.
+   */
+  readonly template?: string;
 }
 /** A segment with nothing to say is hidden: empty text. */
 export const HIDDEN: Shown = { text: "", tone: "neutral" };
@@ -19,13 +24,17 @@ export function gitSegment(git: Git | null): Shown {
   );
 }
 
-/** Minute resolution: the text only changes once a minute, so republishing is a no-op in between. */
+/** Minute resolution: the host redraws it once a minute from the template, the plugin never wakes. */
 export function clockSegment(at: number, clock24h: boolean): Shown {
   const date = new Date(at);
   const minutes = String(date.getMinutes()).padStart(2, "0");
   const hours = date.getHours();
-  if (clock24h) return shown(`${String(hours).padStart(2, "0")}:${minutes}`);
-  return shown(`${hours % 12 === 0 ? 12 : hours % 12}:${minutes} ${hours < 12 ? "AM" : "PM"}`);
+  const template = clock24h ? "{time:24}" : "{time:12}";
+  if (clock24h) return { ...shown(`${String(hours).padStart(2, "0")}:${minutes}`), template };
+  return {
+    ...shown(`${hours % 12 === 0 ? 12 : hours % 12}:${minutes} ${hours < 12 ? "AM" : "PM"}`),
+    template,
+  };
 }
 
 export interface Battery {
@@ -88,10 +97,13 @@ export function versionsSegment(versions: Versions): Shown {
 
 export type FocusState =
   | { readonly kind: "idle" }
-  | { readonly kind: "running"; readonly remainingMs: number }
+  | { readonly kind: "running"; readonly remainingMs: number; readonly end: number }
   | { readonly kind: "done" };
 export function focusSegment(state: FocusState): Shown {
   if (state.kind === "idle") return HIDDEN;
   if (state.kind === "done") return shown("focus done", "success");
-  return shown(`focus ${Math.ceil(state.remainingMs / 60_000)}m`, "info");
+  return {
+    ...shown(`focus ${Math.ceil(state.remainingMs / 60_000)}m`, "info"),
+    template: `focus {left:${state.end}}`,
+  };
 }

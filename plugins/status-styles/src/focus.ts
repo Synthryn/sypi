@@ -17,7 +17,7 @@ export class Focus {
   state(session: string, now: number): FocusState {
     const end = this.ends.get(session);
     if (end === undefined) return { kind: "idle" };
-    if (now < end) return { kind: "running", remainingMs: end - now };
+    if (now < end) return { kind: "running", remainingMs: end - now, end };
     if (now - end < DONE_SHOWN_MS) return { kind: "done" };
     this.ends.delete(session);
     return { kind: "idle" };

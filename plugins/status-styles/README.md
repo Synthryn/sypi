@@ -24,8 +24,10 @@ A segment with nothing to say (no git repository, no battery, no call yet) takes
 
 **Nothing runs on a timer and nothing runs for a hidden segment.** Segments refresh when the host calls the
 package: before each model request, after each model call (cost, model), and when you use a command or press a
-panel button. So the clock and the focus countdown move when you send a message or open the panel, not while
-the session sits idle. A segment that is not enabled reads nothing and publishes nothing.
+panel button. The clock and the focus countdown are published once as time tokens (`{time:24}`,
+`focus {left:<end>}`) that the host expands itself, redrawing once a minute (one shared timer, only while
+such a segment is showing), so they stay current while the session sits idle. A segment that is not
+enabled reads nothing and publishes nothing.
 
 ## Settings
 

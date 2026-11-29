@@ -10,7 +10,8 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { SypiConfig } from "../../config/schema.ts";
 import { fitSegments, type Placed, type SegmentTone } from "./layout.ts";
-import { latestRun, type SegmentData, type SegmentRender } from "./segments.ts";
+import { latestRun, type SegmentData, type SegmentRender, type TonedText } from "./segments.ts";
+import { useMinuteTick } from "./minute.ts";
 import { useNow } from "../subscription/clock.ts";
 
 /** Cells the bar's own horizontal padding (`px-2`) takes. */
@@ -58,6 +59,7 @@ export function StatusLine({
   const { viewport } = useRenderContext();
   const terminal = useTerminalEnvironment();
   const now = useNow((appState.subscription?.length ?? 0) > 0, config.subscription.tickMs);
+  let minute = false;
   const host = hostSegments(terminal, hostname(), config.environment.sshLabel);
   const data: SegmentData = { app: appState, run, host, theme, config, now };
   const place = (id: string): Placed | undefined => {
@@ -67,10 +69,8 @@ export function StatusLine({
       .map((part) =>
         typeof part === "object" && part !== null ? part : { text: part, tone: "neutral" as const },
       )
-      .filter(
-        (part): part is { text: string; tone: SegmentTone } =>
-          typeof part.text === "string" && part.text !== "",
-      );
+      .filter((part): part is TonedText => typeof part.text === "string" && part.text !== "");
+    if (parts.some((part) => part.refresh === "minute")) minute = true;
     const tone = config.statusline.tones
       ? parts.find((part) => part.tone !== "neutral")?.tone
       : undefined;
@@ -100,6 +100,7 @@ export function StatusLine({
     separator,
     (width ?? viewport.columns) - PADDING - (chips ? 4 : 0),
   );
+  useMinuteTick(minute);
   const draw = (items: readonly Placed[]): ReactElement =>
     chips ? (
       <div className="flex flex-row gap-1">

@@ -102,16 +102,22 @@ export class Publisher {
     );
   }
 
-  /** Shows `text` as the segment (empty hides it), toned when not neutral; publishes only when it changed. */
+  /**
+   * Shows `text` as the segment (empty hides it), toned when not neutral; publishes only when it
+   * changed. A `template` is published as the segment's text (with `text` as the fallback), so the
+   * host keeps it current between publications.
+   */
   status(
     occurrenceId: string,
     scope: PluginHostScope,
     id: SegmentId,
     text: string,
     tone: Tone = "neutral",
+    template?: string,
   ) {
     return this.enqueue(async () => {
-      const state = text === "" ? "" : `${tone}|${text}`;
+      const drawn = template ?? text;
+      const state = text === "" ? "" : `${tone}|${drawn}`;
       const key = `${scope.sessionId}|${id}`;
       if ((this.shown.get(key) ?? "") === state) return;
       await this.publish(occurrenceId, scope, this.registrations.segments[id], id, {
@@ -119,14 +125,14 @@ export class Publisher {
         ...(text === "" || tone === "neutral"
           ? {
               requiredInteractions: ["text"],
-              root: { kind: "text", nodeId: id, text },
+              root: { kind: "text", nodeId: id, text: drawn },
             }
           : {
               requiredInteractions: ["badges"],
               root: {
                 kind: "badges",
                 nodeId: id,
-                items: [{ label: text, tone }],
+                items: [{ label: drawn, tone }],
               },
             }),
       });

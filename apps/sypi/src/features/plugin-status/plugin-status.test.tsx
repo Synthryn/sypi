@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Feature } from "../feature.ts";
 import { pluginViewsFeature } from "../plugin-views/index.tsx";
 import { delivery, fakeViews, startConversation, viewRecord } from "../plugin-views/testing.ts";
@@ -6,6 +6,7 @@ import { statusLines } from "../plugin-views/status.ts";
 import { statusline } from "../statusline/index.tsx";
 import { configWith, mountFeature } from "../testing.tsx";
 import { pluginStatusFeature } from "./index.ts";
+import { expandTemplate } from "./template.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -129,5 +130,54 @@ describe("status line segments from packages", () => {
     m.config.set(configWith({ statusline: { left: "", right: "", tones: false, chips: false } }));
     await m.settle();
     expect(m.view.frame()).toContain("Budget 80% of $10");
+  });
+
+  it("expands time tokens and wakes once a minute only while a visible segment has one", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    // Only the long waits matter: rendering schedules short ones of its own.
+    const wakes: number[] = [];
+    const arm = globalThis.setTimeout;
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+      if ((ms ?? 0) >= 1_000) wakes.push(ms ?? 0);
+      return arm(fn, ms);
+    }) as never);
+    try {
+      vi.setSystemTime(new Date(2026, 10, 28, 14, 5, 30));
+      const { m, fake } = await mount();
+      fake.set({ deliveries: [line("plain")] });
+      await m.settle();
+      expect(wakes).toEqual([]);
+      fake.set({ deliveries: [line("{time:24} up", "2")] });
+      await m.settle();
+      expect(m.view.frame()).toContain("14:05 up");
+      expect(wakes).toEqual([30_000]);
+      await vi.advanceTimersByTimeAsync(29_000);
+      await m.settle();
+      expect(m.view.frame()).toContain("14:05 up");
+      await vi.advanceTimersByTimeAsync(1_000);
+      await m.settle();
+      expect(m.view.frame()).toContain("14:06 up");
+      expect(wakes).toEqual([30_000, 60_000]);
+      fake.set({ deliveries: [line("plain", "3")] });
+      await m.settle();
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(wakes).toEqual([30_000, 60_000]);
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("expandTemplate", () => {
+  const at = new Date(2026, 10, 28, 14, 5, 0).getTime();
+  it("expands clock and countdown tokens and flags them as minute-bound", () => {
+    expect(expandTemplate("{time:12}", at)).toEqual({ text: "2:05 PM", minute: true });
+    expect(expandTemplate(`focus {left:${at + 61_000}}`, at)).toEqual({
+      text: "focus 2m",
+      minute: true,
+    });
+    expect(expandTemplate(`focus {left:${at}}`, at).text).toBe("focus done");
+    expect(expandTemplate("main {x}", at)).toEqual({ text: "main {x}", minute: false });
   });
 });

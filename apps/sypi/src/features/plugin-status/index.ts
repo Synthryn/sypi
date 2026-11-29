@@ -2,6 +2,7 @@ import type { Registration } from "../../slots/registry.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
 import type { Feature } from "../feature.ts";
 import { statusLines } from "../plugin-views/status.ts";
+import { expandTemplate } from "./template.ts";
 
 /**
  * Draws what packages publish for the status line (views placed on the `running-work` surface) as
@@ -28,7 +29,10 @@ export function pluginStatusFeature(deps: { readonly views: PluginViews }): Feat
             slot: `statusline.segment.${id}`,
             owner: "plugin-status",
             op: { kind: "add" },
-            render: (() => ({ text, tone })) as never,
+            render: ((data: { readonly now: number }) => {
+              const shown = expandTemplate(text, data.now);
+              return { text: shown.text, tone, ...(shown.minute ? { refresh: "minute" } : {}) };
+            }) as never,
           });
           if (result.ok) drawn.set(id, { text, tone, registration: result.registration });
         }

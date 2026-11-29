@@ -330,6 +330,19 @@ A `badges` root draws the segment toned: its labels are the text and the most se
 The package lists `badges` in `optionalInteractions` when it negotiates; an empty segment is a plain
 `text` root.
 
+#### Time tokens (the host's minute tick)
+
+A package must not run timers at idle, so a clock or countdown would go stale between events. Instead
+put a token in the segment text and the host keeps it current: `{time:24}` (`14:05`), `{time:12}`
+(`2:05 PM`) and `{left:<end epoch ms>}` (`12m` while counting down, then `done`). Surrounding text is
+kept (`focus {left:1764338700000}`). The host expands tokens when it draws, so the package publishes
+once, not every minute, and is not woken.
+
+While at least one drawn segment holds a token, the status line subscribes to one shared timer aimed
+at the next wall-clock minute and redraws on each tick; with no such segment drawn (none published,
+hidden, or empty) there is no timer at all. Put a plain-text rendering in the view's `fallback` for
+hosts that do not expand tokens. Only these tokens are expanded; other `{...}` text is shown as written.
+
 ### Panel node kinds
 
 A portable view's `root` tree is made of nodes. Beside `text`, `group`, `input`, `choice` and

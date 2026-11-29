@@ -21,6 +21,8 @@ export interface SegmentData {
 export interface TonedText {
   readonly text: string;
   readonly tone: SegmentTone;
+  /** `"minute"`: the text follows the wall clock, so the bar redraws at each minute while it shows. */
+  readonly refresh?: "minute";
 }
 
 /** Text a segment draws, or `null` to hide it. Contributors to `statusline.segment.<id>` use this shape. */

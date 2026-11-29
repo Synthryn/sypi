@@ -86,7 +86,11 @@ it("load, versions and focus format", () => {
   expect(versionsSegment({ node: "22.1", python: "3.12" }).text).toBe("node 22.1 · py 3.12");
   expect(versionsSegment({}).text).toBe("");
   expect(focusSegment({ kind: "idle" }).text).toBe("");
-  expect(focusSegment({ kind: "running", remainingMs: 61_000 }).text).toBe("focus 2m");
+  expect(focusSegment({ kind: "running", remainingMs: 61_000, end: 99 })).toEqual({
+    text: "focus 2m",
+    tone: "info",
+    template: "focus {left:99}",
+  });
   expect(focusSegment({ kind: "done" })).toEqual({
     text: "focus done",
     tone: "success",
