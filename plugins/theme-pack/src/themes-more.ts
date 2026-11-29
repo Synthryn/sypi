@@ -235,6 +235,6 @@ export const MORE_THEMES: readonly PackTheme[] = [
     "Colour-blind Safe Light",
     "light",
     ["#f7f8fa", "#ffffff", "#f0f2f5", "#14202b", "#4a5a6a", "#d3d9e0", "#005a9e", "#d55e00"],
-    { success: "#0072b2", danger: "#b34700", warning: "#7d6400", info: "#9c3d7c" },
+    { success: "#0066a0", danger: "#a84200", warning: "#7d6400", info: "#9c3d7c" },
   ),
 ];
