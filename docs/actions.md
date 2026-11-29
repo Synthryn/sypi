@@ -10,6 +10,13 @@ table when their package is enabled and leave it when it is turned off.
 
 ## Slash commands
 
+Familiar names work too: `/exit` and `/q` quit; `/clear` and `/reset` start a new session; `/?`
+opens help; `/config` and `/preferences` open settings; `/continue` and `/sessions` open the session
+library (`/resume`); `/m` picks the model; `/summarize` compacts; `/cost` shows usage. Typing an
+alias lists the command under that name with its other names beside it. The table is
+`apps/sypi/src/actions/aliases.ts`; an alias never takes a name a command declares, and
+`actions.commands` adds your own.
+
 Type `/` at the start of a prompt for the command list. Typing narrows it (fuzzy by default,
 `composer.completionMatch`), Tab or Enter completes, and an argument follows the name
 (`/theme paper`). `composer.slashPrefix` changes the character.
@@ -20,7 +27,7 @@ Type `/` at the start of a prompt for the command list. Typing narrows it (fuzzy
 | `/login`                   | `provider.login`       | Sign in to a provider: OAuth, device code or API key                                                                       |
 | `/profile`                 | `profile.pick`         | Choose the profile; the profile editor opens from here                                                                     |
 | `/new`                     | `session.new`          | Start a new session (Ctrl+N)                                                                                               |
-| `/sessions`                | `session.switch`       | Session library: find, resume, pin, archive, rename (Ctrl+O)                                                               |
+| `/resume`                  | `session.switch`       | Session library: find, resume, pin, archive, rename (Ctrl+O)                                                               |
 | `/fork`, `/fork pick`      | `session.fork`         | Copy the conversation up to the last finished reply (or a picked message) into a new session and switch to it              |
 | `/fork-from`               | `session.fork.pick`    | Pick the message to fork from                                                                                              |
 | `/tree`                    | `session.tree`         | The session family of the current session as a tree; Enter opens one                                                       |

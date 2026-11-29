@@ -40,7 +40,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
   return [
     { id: KEYED_ACTIONS.themeNext, title: "Next theme", keys: [keys.themeNext] },
     { id: "theme.set", title: "Switch theme", slash: ["theme"] },
-    { id: KEYED_ACTIONS.quit, title: "Quit", keys: [keys.quit] },
+    { id: KEYED_ACTIONS.quit, title: "Quit", keys: [keys.quit], slash: ["quit"] },
     {
       id: "session.send",
       title: "Send message",
@@ -129,7 +129,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "session.new", title: "New session", keys: ["ctrl+n"], slash: ["new"] },
     { id: "center.open", title: "Notification center", keys: [keys.center], slash: ["inbox"] },
     { id: "find.open", title: "Find in conversation", keys: [keys.find], slash: ["find"] },
-    { id: "session.switch", title: "Switch session", keys: ["ctrl+o"], slash: ["sessions"] },
+    { id: "session.switch", title: "Switch session", keys: ["ctrl+o"], slash: ["resume"] },
     { id: "settings.open", title: "Settings", keys: ["ctrl+,"], slash: ["settings"] },
     { id: "tool.expandLast", title: "Expand last tool card", keys: ["ctrl+e"] },
     { id: "todos.toggle", title: "Collapse or expand the todo list", keys: ["alt+t"] },
@@ -152,7 +152,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "panes.next", title: "Pane: next tab", palette: false },
     { id: "panes.close", title: "Pane: close", palette: false },
     { id: "panes.restart", title: "Pane: restart", palette: false },
-    { id: "agents.open", title: "Open a subagent", keys: [keys.agents] },
+    { id: "agents.open", title: "Open a subagent", keys: [keys.agents], slash: ["agents"] },
     { id: "agents.close", title: "Close the subagent view", palette: false },
     { id: "agents.stop", title: "Stop a subagent", keys: [keys.agentsStop] },
     { id: "jobs.open", title: "Open a background job", slash: ["jobs"] },

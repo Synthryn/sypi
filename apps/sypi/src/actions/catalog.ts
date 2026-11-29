@@ -1,3 +1,4 @@
+import { COMMAND_ALIASES } from "./aliases.ts";
 import type { ActionMeta, ActionOwner } from "./registry.ts";
 
 /** User edits to one action, from `commands.<id>` in the config. */
@@ -91,11 +92,14 @@ export function buildCatalog(
   specs: readonly ActionMeta[],
   overrides: ActionOverrides = NO_OVERRIDES,
 ): ActionCatalog {
+  const declared = new Set(specs.flatMap((spec) => (spec.slash ?? []).map(normalizeSlash)));
   const diagnostics: string[] = [];
   const drafts = specs.map((spec) => {
     const command = overrides.commands[spec.id];
     const keymap = overrides.keymap[spec.id];
     const slash = [...(spec.slash ?? [])].map(normalizeSlash);
+    for (const alias of COMMAND_ALIASES[slash[0] ?? ""] ?? [])
+      if (!declared.has(alias)) slash.push(alias);
     if (command?.rename !== undefined) {
       slash.unshift(normalizeSlash(command.rename));
     }

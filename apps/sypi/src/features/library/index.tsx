@@ -11,7 +11,7 @@ import type { SavedItem } from "./recorded.ts";
 import { createLibrary } from "./state.ts";
 import { LibraryView } from "./view.tsx";
 
-/** The declared action behind `/sessions` and its key. */
+/** The declared action behind `/resume` and its key. */
 export const LIBRARY_OPEN = "session.switch";
 /** The declared action behind `/new` and its key. */
 export const SESSION_NEW = "session.new";

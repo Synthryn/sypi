@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { COMMAND_ALIASES } from "./aliases.ts";
 import { buildCatalog, normalizeChord, parseOverrides } from "./catalog.ts";
 import { defaultCatalog, defaultMeta, PARITY_EXCEPTIONS } from "./defaults.ts";
 import { checkParity } from "./parity.ts";
@@ -30,7 +31,7 @@ describe("slash names", () => {
       "model",
       "profile",
       "new",
-      "sessions",
+      "resume",
       "settings",
       "cd",
       "side",
@@ -80,6 +81,40 @@ describe("slash names", () => {
     expect(catalog.bySlash("x")?.id).toBe("b");
     expect(catalog.diagnostics).toHaveLength(1);
     expect(catalog.diagnostics[0]).toMatch(/slash name x .*b wins/u);
+  });
+});
+
+describe("familiar aliases", () => {
+  it("answers to the names people already type", () => {
+    const catalog = defaultCatalog(config);
+    const typed: Record<string, string> = {
+      exit: "app.quit",
+      q: "app.quit",
+      clear: "session.new",
+      reset: "session.new",
+      "?": "help.open",
+      sessions: "session.switch",
+      continue: "session.switch",
+      config: "settings.open",
+      m: "model.pick",
+      summarize: "session.compact",
+    };
+    for (const [name, id] of Object.entries(typed)) expect(catalog.bySlash(name)?.id).toBe(id);
+    expect(catalog.complete("").map((c) => c.name)).not.toContain("exit");
+  });
+
+  it("never takes a name another action declares", () => {
+    const catalog = buildCatalog([meta("a", { slash: ["new"] }), meta("b", { slash: ["clear"] })]);
+    expect(catalog.bySlash("clear")?.id).toBe("b");
+    expect(catalog.actions.find((a) => a.id === "a")?.slash).toEqual(["new", "reset"]);
+    expect(catalog.diagnostics).toEqual([]);
+  });
+
+  it("has no name twice and no alias that is another command's own name", () => {
+    const all = Object.values(COMMAND_ALIASES).flat();
+    expect(new Set(all).size).toBe(all.length);
+    expect(all.filter((name) => name in COMMAND_ALIASES)).toEqual([]);
+    expect(defaultCatalog(config).diagnostics).toEqual([]);
   });
 });
 

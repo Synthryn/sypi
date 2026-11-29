@@ -18,7 +18,7 @@ its own meaning for the key.
 | Ctrl+P, Ctrl+Shift+P, Super+Shift+P | Command palette                                                                         |
 | Ctrl+,                              | Settings                                                                                |
 | Ctrl+N                              | New session                                                                             |
-| Ctrl+O                              | Session library (`/sessions`)                                                           |
+| Ctrl+O                              | Session library (`/resume`)                                                             |
 | Ctrl+T                              | Next theme (`keys.themeNext`)                                                           |
 | Ctrl+Q                              | Quit (`keys.quit`)                                                                      |
 | Ctrl+B                              | Toggle the left sidebar                                                                 |
