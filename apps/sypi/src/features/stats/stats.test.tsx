@@ -48,12 +48,13 @@ async function mountStats(
   control: Partial<RuntimeControl>,
   storage = memoryStorage(seeded()),
   settings: Record<string, Record<string, unknown>> = UTC,
+  columns = 160,
 ) {
   const m = await mountFeature(
     statsFeature({ control: control as RuntimeControl, storage, now: () => NOW }),
     ["transcript", "composer"],
     {
-      columns: 160,
+      columns,
       settings,
       before: ({ slots }) => {
         slots.declare("transcript", () => <span>TRANSCRIPT</span>);
@@ -73,6 +74,17 @@ async function mountStats(
 }
 
 describe("stats page", () => {
+  it("fits a phone: short range labels and a models table without the provider column", async () => {
+    const m = await mountStats({}, memoryStorage(seeded()), UTC, 40);
+    const frame = m.view.frame();
+    expect(frame).toContain("30d");
+    expect(frame).not.toContain("Last 30 days");
+    expect(frame).not.toContain("Provider");
+    expect(frame).toContain("Tokens");
+    for (const text of frame.split("\n"))
+      expect([...text.trimEnd()].length).toBeLessThanOrEqual(40);
+  });
+
   it("totals the chosen range and the keys switch between ranges", async () => {
     const m = await mountStats({});
     expect(m.view.frame()).not.toContain("TRANSCRIPT");

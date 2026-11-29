@@ -14,6 +14,11 @@ const FORMAT: Pick<SettingUi, "tab" | "group"> = { tab: "Interface", group: "Sta
 const STATS_TEXT = textTable("stats", VIEW, {
   title: ["Stats", "Title", "Heading of the stats page."],
   rangeLabel: ["Last {days} days", "Range label", "Name of a time range; {days}."],
+  rangeLabelShort: [
+    "{days}d",
+    "Short range label",
+    "Name of a time range on a narrow window; {days}.",
+  ],
   tokensHeading: ["Tokens per day", "Tokens heading", "Heading over the tokens chart."],
   costHeading: ["Cost per day", "Cost heading", "Heading over the cost chart."],
   sessionsHeading: ["Sessions per day", "Sessions heading", "Heading over the sessions chart."],

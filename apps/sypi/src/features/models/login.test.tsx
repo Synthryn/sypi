@@ -3,7 +3,7 @@ import { copySink } from "../tool-cards/copy.ts";
 import { mountModels, seededSource } from "./harness.tsx";
 
 const open = async (source = seededSource(), settings = {}) => {
-  const m = await mountModels(source, settings);
+  const m = await mountModels(source, settings, { rows: 60 });
   await m.actions.run("provider.login");
   await m.settle();
   return m;

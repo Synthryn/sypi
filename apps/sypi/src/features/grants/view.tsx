@@ -60,6 +60,8 @@ export function GrantsManager({
   const all = state.view?.grants ?? [];
   const shown = labels.showRevoked ? all : all.filter((grant) => grant.status === "active");
   const listed = shown.slice(0, labels.listLimit);
+  // The empty state carries its own refresh action, so the header one would be a second copy.
+  const empty = shown.length === 0 && state.status === "ready";
   return (
     <div
       className={`flex flex-col ${theme.spacing[config.density].gap} px-2 py-1 ${theme.typography.body}`}
@@ -71,7 +73,7 @@ export function GrantsManager({
           </span>
         )}
         <div className="flex-1" />
-        <Btn label={labels.refreshLabel} onClick={() => void grants.refresh()} />
+        {!empty && <Btn label={labels.refreshLabel} onClick={() => void grants.refresh()} />}
       </Row>
       {state.profileId !== undefined && (
         <span className="text-subtle">
@@ -85,7 +87,7 @@ export function GrantsManager({
           {fill(labels.legacyLine, { executable: legacy.executable, directory: legacy.directory })}
         </span>
       ))}
-      {shown.length === 0 && state.status === "ready" && (
+      {empty && (
         <EmptyState
           title={labels.emptyLabel}
           text={labels.emptyHint}

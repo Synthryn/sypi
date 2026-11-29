@@ -37,9 +37,11 @@ function Row({
       {icon}
       <div className="flex flex-col flex-1 min-w-0">
         <span className={`text-ink ${CLIP}`}>{entry.title}</span>
-        <div className="flex flex-row gap-2">
+        <div className="flex flex-row gap-2 min-w-0">
           {keyText}
-          {slash !== "" && <span className={`shrink-0 ${theme.typography.footnote}`}>{slash}</span>}
+          {slash !== "" && (
+            <span className={`min-w-0 ${theme.typography.footnote} ${CLIP}`}>{slash}</span>
+          )}
         </div>
       </div>
     </div>

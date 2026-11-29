@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import type { DirectHandle } from "sytui";
+import { useMetrics } from "../ui/metrics.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { Button as KitButton } from "../ui/button.tsx";
 import { Card as Surface } from "../ui/surfaces.tsx";
@@ -162,20 +163,23 @@ export function EmptyState({
   readonly action?: { readonly label: string; readonly run: () => void } | undefined;
 }): ReactElement {
   const { theme } = useEnvironment();
+  const { touch } = useMetrics();
   return (
     <Surface compact>
-      <div className="flex flex-row items-center gap-4">
-        <span className={`shrink-0 text-accent ${theme.typography.headline}`}>
-          {theme.icons.info}
-        </span>
-        <div className="flex flex-col flex-1 min-w-0">
-          <span className={`${theme.typography.strong} text-ink`}>{title}</span>
-          <span className="text-subtle break-words">{text}</span>
+      <div className={`flex ${touch ? "flex-col gap-1" : "flex-row items-center gap-4"}`}>
+        <div className="flex flex-row gap-2 flex-1 min-w-0">
+          <span className={`shrink-0 text-accent ${theme.typography.headline}`}>
+            {theme.icons.info}
+          </span>
+          <div className="flex flex-col flex-1 min-w-0">
+            <span className={`${theme.typography.strong} text-ink`}>{title}</span>
+            <span className="text-subtle break-words">{text}</span>
+          </div>
         </div>
         {action !== undefined && action.label !== "" && (
           <KitButton
             autoFocus
-            size="compact"
+            {...(touch ? {} : { size: "compact" as const })}
             variant="primary"
             label={action.label}
             onPress={action.run}

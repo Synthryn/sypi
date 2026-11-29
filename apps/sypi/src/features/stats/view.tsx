@@ -13,7 +13,7 @@ import { px } from "../../ui/space.ts";
 import { aggregate, type DayFigures, type StatsReport } from "./aggregate.ts";
 import type { StatsBook } from "./book.ts";
 import { formatCost, formatShare, formatTokens } from "./format.ts";
-import { Grid } from "./grid.tsx";
+import { Grid, type GridColumn } from "./grid.tsx";
 import { METRICS, type StatsState } from "./page.ts";
 
 export interface StatsActions {
@@ -94,6 +94,35 @@ function Summary({ report, ui }: { readonly report: StatsReport; readonly ui: St
   );
 }
 
+/** The models table keeps what fits `width`: provider goes first, then the request count. */
+function modelGrid(
+  width: number,
+  ui: StatsConfig,
+  models: readonly Record<"model" | "provider" | "requests" | "tokens" | "cost", string>[],
+): { readonly columns: readonly GridColumn[]; readonly rows: readonly (readonly string[])[] } {
+  const model: GridColumn = { title: ui.columnModel };
+  const provider: GridColumn = { title: ui.columnProvider, width: 16 };
+  const requests: GridColumn = { title: ui.columnRequests, width: 6, right: true };
+  const tokens: GridColumn = { title: ui.columnTokens, width: 10, right: true };
+  const cost: GridColumn = { title: ui.columnCost, width: 10, right: true };
+  const full = width >= 56;
+  const mid = width >= 42;
+  return {
+    columns: full
+      ? [model, provider, requests, tokens, cost]
+      : mid
+        ? [model, requests, tokens, cost]
+        : [model, { ...tokens, width: 8 }, { ...cost, width: 8 }],
+    rows: models.map((m) =>
+      full
+        ? [m.model, m.provider, m.requests, m.tokens, m.cost]
+        : mid
+          ? [m.model, m.requests, m.tokens, m.cost]
+          : [m.model, m.tokens, m.cost],
+    ),
+  };
+}
+
 function Tables({ report, ui }: { readonly report: StatsReport; readonly ui: StatsConfig }) {
   const { columns } = useRenderContext().viewport;
   const { page } = useMetrics();
@@ -101,19 +130,19 @@ function Tables({ report, ui }: { readonly report: StatsReport; readonly ui: Sta
   // Cells inside a card: its border and padding take 4, the gap between two cards 1, the page 2 a side.
   const inner = columns - 2 * page;
   const width = Math.max(10, (wide ? Math.floor((inner - 1) / 2) : inner) - 4 - 2);
-  const models = report.models
-    .slice(0, ui.topModels)
-    .map((row) => [
-      row.model ?? ui.unknownModel,
-      row.provider,
-      formatTokens(row.requests, ui),
-      formatTokens(row.tokens, ui),
+  const models = report.models.slice(0, ui.topModels).map((row) => ({
+    model: row.model ?? ui.unknownModel,
+    provider: row.provider,
+    requests: formatTokens(row.requests, ui),
+    tokens: formatTokens(row.tokens, ui),
+    cost:
       row.cost === null
         ? ui.missing
         : row.costPartial
           ? fill(ui.partialCost, { value: formatCost(row.cost, ui) })
           : formatCost(row.cost, ui),
-    ]);
+  }));
+  const modelColumns = modelGrid(width, ui, models);
   const tools = report.tools
     .slice(0, ui.topTools)
     .map((row) => [row.name, formatTokens(row.calls, ui), formatTokens(row.failures, ui)]);
@@ -124,14 +153,8 @@ function Tables({ report, ui }: { readonly report: StatsReport; readonly ui: Sta
           <Grid
             width={width}
             empty={ui.noModels}
-            columns={[
-              { title: ui.columnModel },
-              { title: ui.columnProvider, width: 16 },
-              { title: ui.columnRequests, width: 6, right: true },
-              { title: ui.columnTokens, width: 10, right: true },
-              { title: ui.columnCost, width: 10, right: true },
-            ]}
-            rows={models}
+            columns={modelColumns.columns}
+            rows={modelColumns.rows}
           />
         </Card>
       </div>
@@ -201,7 +224,9 @@ export function StatsView({
 }): ReactElement {
   const { config } = useEnvironment();
   const { page: pad } = useMetrics();
+  const { columns } = useRenderContext().viewport;
   const ui = config.stats;
+  const rangeLabel = columns < config.responsive.narrowColumns ? ui.rangeLabelShort : ui.rangeLabel;
   const state = useStore(page, (s) => s);
   const revision = useStore(book.revision, (value) => value);
   const days = ui.rangeDays[state.range];
@@ -251,7 +276,7 @@ export function StatsView({
             onChange={(range) => page.set((s) => ({ ...s, range: range as StatsRange }))}
             segments={RANGES.map((range) => ({
               id: range,
-              label: fill(ui.rangeLabel, { days: ui.rangeDays[range] }),
+              label: fill(rangeLabel, { days: ui.rangeDays[range] }),
             }))}
           />
         </div>

@@ -89,7 +89,10 @@ describe("onboarding", () => {
   });
 
   it("the provider step opens the sign-in and the model step opens the picker", async () => {
-    const m = await mountOnboarding(freshRoot(), seededSource());
+    const m = await mountOnboarding(freshRoot(), seededSource(), undefined, undefined, {
+      columns: 120,
+      rows: 60,
+    });
     await m.keys("{ArrowRight}{ArrowRight}{ArrowRight}");
     expect(m.frame()).toContain("Sign in to a provider");
     await m.keys("a");

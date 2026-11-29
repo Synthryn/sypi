@@ -4,6 +4,7 @@ import type { ActionRegistry } from "../../actions/registry.ts";
 import type { AskEntity } from "../../state/entities.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
+import { Button } from "../../ui/button.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { revealIn } from "../extensions/reveal.ts";
 import { KeyHints } from "../key-hints.tsx";
@@ -16,11 +17,6 @@ interface KeyEvent {
   preventDefault(): void;
   stopPropagation(): void;
 }
-
-const BUTTONS = {
-  primary: "px-3 bg-accent text-on-accent font-semibold",
-  secondary: "px-3 bg-raised text-ink",
-} as const;
 
 /** The seconds clock of a countdown: re-reads the time every second while `active`. */
 function useNow(active: boolean): number {
@@ -255,18 +251,13 @@ function AskCard({
           </div>
         )}
         <div className="flex-1" />
-        <button
-          className={`${BUTTONS.secondary} ${theme.radius.control}`}
-          onClick={press(() => void asks.skip())}
-        >
-          {settings.skip}
-        </button>
-        <button
-          className={`${BUTTONS.primary} ${theme.radius.control}`}
-          onClick={press(() => void asks.submit())}
-        >
-          {settings.submit}
-        </button>
+        <Button label={settings.skip} iconOnly={false} onPress={press(() => void asks.skip())} />
+        <Button
+          label={settings.submit}
+          variant="primary"
+          iconOnly={false}
+          onPress={press(() => void asks.submit())}
+        />
       </div>
     </div>
   );

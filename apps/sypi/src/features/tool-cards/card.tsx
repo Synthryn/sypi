@@ -100,6 +100,14 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           : t.titles[kind];
   const pluginSummary = (t.pluginNamed ? pluginText(named.rest, t) : pluginText(parsed.text, t))
     .text;
+  const summary = maskForDisplay(
+    kind === "wait"
+      ? waitSummary(call.output, t)
+      : kind === "plugin"
+        ? pluginSummary
+        : summarize(kind, parsed, t.summaryKeys),
+    config,
+  );
   const editorLabel = config.panes.openInEditorLabel;
   const editable =
     file !== "" && editorLabel !== "" && actions.get("panes.nvim.open") !== undefined;
@@ -111,21 +119,22 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
       >
         <span className="text-subtle">{open ? t.openGlyph : t.closedGlyph}</span>
         {t.icons[kind] !== "" && <span className="text-accent">{t.icons[kind]}</span>}
-        <span className={`${theme.typography.strong} text-ink`}>{heading}</span>
         <span
-          className={`flex-1 min-w-0 truncate text-subtle ${CODE_KINDS.has(kind) ? theme.typography.mono : ""}`}
+          className={`min-w-0 truncate ${summary === "" ? "flex-1" : ""} ${theme.typography.strong} text-ink`}
         >
-          {maskForDisplay(
-            kind === "wait"
-              ? waitSummary(call.output, t)
-              : kind === "plugin"
-                ? pluginSummary
-                : summarize(kind, parsed, t.summaryKeys),
-            config,
-          )}
+          {heading}
         </span>
+        {summary !== "" && (
+          <span
+            className={`flex-1 min-w-0 truncate text-subtle ${CODE_KINDS.has(kind) ? theme.typography.mono : ""}`}
+          >
+            {summary}
+          </span>
+        )}
         {t.showElapsed && timing !== undefined && (
-          <span className="text-subtle">{formatElapsed(timing.elapsedMs, config.intent)}</span>
+          <span className="shrink-0 text-subtle">
+            {formatElapsed(timing.elapsedMs, config.intent)}
+          </span>
         )}
         <span className={`shrink-0 px-1 ${theme.radius.control} ${status.color}`}>
           {status.glyph}
