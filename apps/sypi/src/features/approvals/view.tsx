@@ -131,7 +131,7 @@ export function ApprovalDock({
       })),
     ...(plan === undefined
       ? []
-      : [{ id: "review", text: settings.reviewByChange, run: () => setWholeId(undefined) }]),
+      : [{ id: "by-change", text: settings.reviewByChange, run: () => setWholeId(undefined) }]),
     ...patterns.map((pattern) => ({
       id: `pattern:${pattern.id}`,
       text: pattern.mode === "positions" ? settings.alwaysPositions : settings.alwaysProgram,
