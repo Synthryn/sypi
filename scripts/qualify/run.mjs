@@ -44,6 +44,7 @@ import * as leftovers from "./leftovers.mjs";
 import * as licenses from "./licenses.mjs";
 import * as linear from "./linear.mjs";
 import * as slackScenario from "./slack.mjs";
+import * as notionScenario from "./notion.mjs";
 import * as localModels from "./local-models.mjs";
 import * as logTail from "./log-tail.mjs";
 import * as logsSearch from "./logs-search.mjs";
@@ -217,6 +218,7 @@ const SCENARIOS = {
   plane: { run: plane.plane, scripts: plane.scripts },
   linear: { run: linear.linear, scripts: linear.scripts },
   slack: { run: slackScenario.slack, scripts: slackScenario.scripts },
+  notion: { run: notionScenario.notion, scripts: notionScenario.scripts },
   stats: { run: stats.stats, scripts: stats.scripts },
   "stream-rules": { run: streamRules.streamRules, scripts: streamRules.scripts },
   experiments: {

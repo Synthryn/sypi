@@ -168,6 +168,7 @@ function configFor(pathFromRoot) {
       "plugins/docs-lookup/test/",
       "plugins/linear/test/",
       "plugins/slack/test/",
+      "plugins/notion/test/",
       "plugins/deploy/test/",
       "plugins/jira/test/",
       "plugins/kubernetes/test/",
