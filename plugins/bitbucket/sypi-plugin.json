@@ -1,0 +1,314 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Bitbucket",
+  "toolTitles": {
+    "bitbucket_read": "Read Bitbucket",
+    "bitbucket_update": "Change Bitbucket"
+  },
+  "identity": {
+    "origin": "local:sypi-bitbucket",
+    "id": "bitbucket",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "bitbucket",
+      "name": "bitbucket",
+      "description": "Bitbucket repositories, pull requests and pipelines; approve, comment, merge and rerun a pipeline once you approve: /bitbucket [repos|prs|pipelines] [open|merged|declined] [workspace/repo] [#12|number]",
+      "icon": "branch",
+      "aliases": ["bb"]
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "bitbucket_read",
+      "description": "Read Bitbucket Cloud (read-only). Lists repositories of a workspace, pull requests (open, merged or declined: author, reviewers and approvals, build status) or pipelines of a repository; with a number, one pull request (branches, diffstat, approvals, builds, description, latest comments) or one pipeline (its steps). Pages through `next`. Also draws what it read in the Bitbucket panel.",
+      "handler": {
+        "id": "bitbucket_read",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["repository", "pull_request", "pipeline"]
+          },
+          "repo": {
+            "type": "string",
+            "maxLength": 201,
+            "pattern": "^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$",
+            "description": "workspace/repo. Default: the repository of this checkout's origin remote when it is on the connected Bitbucket, else the package setting."
+          },
+          "workspace": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.-]{1,100}$",
+            "description": "For a list of repositories: the workspace. Default: the workspace of repo, else the package setting."
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000,
+            "description": "The pull request number, or the pipeline's build number."
+          },
+          "state": {
+            "type": "string",
+            "enum": ["open", "merged", "declined"],
+            "description": "For a list of pull requests. Default open."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "description": "Rows of a list. Default: the package setting."
+          },
+          "next": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "The `next` of an earlier list result (same kind and repo): the following page."
+          }
+        },
+        "required": ["kind"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "meta": {
+            "type": "array",
+            "maxItems": 24,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 400
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false
+            }
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "maxLength": 400
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "repo": {
+            "type": "string",
+            "maxLength": 201
+          },
+          "next": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "Pass as `next` to read the following page; empty on the last."
+          }
+        },
+        "required": [
+          "type",
+          "repo",
+          "summary",
+          "meta",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "notes",
+          "next"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "bitbucket_update",
+      "description": "Propose a change to a Bitbucket pull request or pipeline: approve, unapprove, comment, merge, or rerun_pipeline (starts a new run on the same branch and commit). The call waits for the user to press Send or Discard on a card in the Bitbucket panel that shows the exact request; nothing is sent otherwise.",
+      "handler": {
+        "id": "bitbucket_update",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["approve", "unapprove", "comment", "merge", "rerun_pipeline"]
+          },
+          "repo": {
+            "type": "string",
+            "maxLength": 201,
+            "pattern": "^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$",
+            "description": "workspace/repo. Default: the repository of this checkout's origin remote when it is on the connected Bitbucket, else the package setting."
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000,
+            "description": "The pull request number; for rerun_pipeline, the pipeline's build number."
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000,
+            "description": "For comment: the comment, Markdown."
+          },
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "merge_commit",
+              "squash",
+              "fast_forward",
+              "squash_fast_forward",
+              "rebase_fast_forward",
+              "rebase_merge"
+            ],
+            "description": "For merge: the strategy. Default: the repository's."
+          },
+          "close_source_branch": {
+            "type": "boolean",
+            "description": "For merge: delete the source branch afterwards. Default: the pull request's own setting."
+          }
+        },
+        "required": ["action", "number"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["sent", "discarded", "failed", "expired"]
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "request": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": ["status", "action", "target", "request", "preview", "note"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "requestedCapabilities": ["network.request", "presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  },
+  "guidedSetup": "http-api"
+}

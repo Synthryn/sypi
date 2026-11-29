@@ -171,6 +171,7 @@ function configFor(pathFromRoot) {
       "plugins/discord/test/",
       "plugins/notion/test/",
       "plugins/gitlab/test/",
+      "plugins/bitbucket/test/",
       "plugins/incidents/test/",
       "plugins/asana/test/",
       "plugins/confluence/test/",
