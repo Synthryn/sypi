@@ -45,6 +45,7 @@ import * as licenses from "./licenses.mjs";
 import * as linear from "./linear.mjs";
 import * as slackScenario from "./slack.mjs";
 import * as notionScenario from "./notion.mjs";
+import * as confluenceScenario from "./confluence.mjs";
 import * as discordScenario from "./discord.mjs";
 import * as gitlabScenario from "./gitlab.mjs";
 import * as localModels from "./local-models.mjs";
@@ -221,6 +222,7 @@ const SCENARIOS = {
   linear: { run: linear.linear, scripts: linear.scripts },
   slack: { run: slackScenario.slack, scripts: slackScenario.scripts },
   notion: { run: notionScenario.notion, scripts: notionScenario.scripts },
+  confluence: { run: confluenceScenario.confluence, scripts: confluenceScenario.scripts },
   discord: { run: discordScenario.discord, scripts: discordScenario.scripts },
   gitlab: { run: gitlabScenario.gitlab, scripts: gitlabScenario.scripts },
   stats: { run: stats.stats, scripts: stats.scripts },
