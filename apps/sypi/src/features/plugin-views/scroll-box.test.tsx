@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { render } from "sytui/testing";
 import { describe, expect, it } from "vitest";
 import { registerDefaultActions } from "../../actions/defaults.ts";
@@ -16,7 +17,11 @@ import { ScrollBox } from "./scroll-box.tsx";
 const catalog = buildCatalog(BUILTIN_THEMES);
 
 /** A long panel inside the real shell whose last row holds two buttons. */
-async function mountLong(rows: number, settings: Record<string, Record<string, unknown>> = {}) {
+async function mountLong(
+  rows: number,
+  settings: Record<string, Record<string, unknown>> = {},
+  withMiddle = false,
+) {
   const config = testConfig(settings);
   const store = createAppStore({
     themeId: config.theme.id,
@@ -37,7 +42,17 @@ async function mountLong(rows: number, settings: Record<string, Record<string, u
         onClick={() => pressed.push("first")}
       />
       {Array.from({ length: 60 }, (_, at) => (
-        <span key={at}>{`panel-row-${at}`}</span>
+        <Fragment key={at}>
+          <span>{`panel-row-${at}`}</span>
+          {withMiddle && at === 3 && (
+            <ViewButton
+              label="Middle action"
+              tone="secondary"
+              disabled={false}
+              onClick={() => pressed.push("middle")}
+            />
+          )}
+        </Fragment>
       ))}
       <ViewButton
         label="Last action"
@@ -100,6 +115,26 @@ describe("a long plugin panel", () => {
     expect(visible(m.view.frame(), "panel-row-0")).toBe(true);
     await m.view.user.keyboard("{Enter}");
     expect(m.pressed).toEqual(["last", "first"]);
+    await m.view.unmount();
+  });
+
+  it("starts at its first row in a short window", async () => {
+    const m = await mountLong(22);
+    expect(visible(m.view.frame(), "panel-row-0")).toBe(true);
+    await m.view.unmount();
+  });
+
+  it("walking back up to a control near the top shows the rows above it", async () => {
+    const m = await mountLong(40, {}, true);
+    await m.view.user.press(m.view.getByRole("textbox"));
+    await m.view.user.keyboard("{Tab}{Tab}{Tab}");
+    await m.settle();
+    expect(visible(m.view.frame(), "Last action")).toBe(true);
+    await m.view.user.keyboard("{Shift>}{Tab}{/Shift}");
+    await m.settle();
+    // The middle control sits on the first screen: the panel is back at its top, first row and all.
+    expect(visible(m.view.frame(), "First action")).toBe(true);
+    expect(visible(m.view.frame(), "panel-row-0")).toBe(true);
     await m.view.unmount();
   });
 

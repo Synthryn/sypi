@@ -143,7 +143,7 @@ describe("extension manager bundles tab", () => {
 });
 
 describe("extension manager bundles tab by keyboard", () => {
-  it("is reached with Shift+Tab from the path field, chosen with Enter, and moved with the arrows", async () => {
+  it("is reached with Tab after the path field and Review, chosen with Enter, and moved with the arrows", async () => {
     const m = await mountFeature(extensionsFeature({ source: source() }), ["palette"], {
       columns: 110,
       rows: 120,
@@ -153,8 +153,9 @@ describe("extension manager bundles tab by keyboard", () => {
     await m.actions.run(EXTENSIONS_OPEN);
     await m.settle();
     expect(m.view.frame()).not.toContain("First kit");
-    // Focus starts in the path field; the tab strip sits above it, one Tab stop per segment.
-    await m.view.user.keyboard("{Shift>}{Tab}{/Shift}");
+    // Focus starts in the path field and the tab strip follows Review in focus order (it is drawn
+    // above, but whatever restores the focus when the page opens must land on the field first).
+    await m.view.user.keyboard("{Tab}{Tab}{Tab}");
     await m.view.user.keyboard("{Enter}");
     await m.settle();
     expect(m.view.frame()).toContain("First kit");

@@ -7,8 +7,9 @@ import type { PluginViewsModel } from "./model.ts";
 import { ViewsSurface } from "./nodes.tsx";
 
 /**
- * The panels' slot content. They step aside while the conversation is empty (the welcome card keeps
- * the screen) and while a full-screen page has replaced the transcript (the page keeps it).
+ * The panels' slot content. On the home screen (empty conversation) they sit above the composer
+ * like in a conversation, live ones only; they step aside while a full-screen page has replaced
+ * the transcript (the page keeps it).
  */
 export function ViewsHost({
   model,
@@ -26,5 +27,5 @@ export function ViewsHost({
     () => slots.generation("transcript"),
   );
   const paged = slots.resolve("transcript").some((item) => item.kind === "replace");
-  return <ViewsSurface model={model} client={client} empty={empty || paged} />;
+  return <ViewsSurface model={model} client={client} hidden={paged} home={empty} />;
 }

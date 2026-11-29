@@ -53,14 +53,23 @@ describe("panels of an earlier run", () => {
   });
 });
 
-describe("where panels never draw", () => {
-  it("stay away while the conversation is empty, then appear with the first message", async () => {
+describe("where panels do not draw", () => {
+  it("a live panel draws on the home screen and stays through the first message", async () => {
     const m = await mount("after");
     await m.settle();
-    expect(m.view.frame()).not.toContain("PANEL BODY");
+    expect(m.view.frame()).toContain("PANEL BODY");
     startConversation(m);
     await m.settle();
     expect(m.view.frame()).toContain("PANEL BODY");
+  });
+
+  it("a panel of an earlier run stays off the home screen until the conversation starts", async () => {
+    const m = await mount("before");
+    await m.settle();
+    expect(m.view.frame()).not.toContain("earlier session");
+    startConversation(m);
+    await m.settle();
+    expect(m.view.frame()).toContain("earlier session");
   });
 
   it("stay away while a full-screen page is open", async () => {

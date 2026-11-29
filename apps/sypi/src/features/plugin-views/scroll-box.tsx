@@ -6,6 +6,25 @@ import { revealIn } from "../extensions/reveal.ts";
 import { Reveal } from "../ui.tsx";
 
 /**
+ * Brings `target` into view; one that fits in the panel's first screen goes there from the very
+ * top, so the notice or label above it is never scrolled out of sight for a control near the top.
+ */
+function revealInPanel(box: DirectHandle | null, target: DirectHandle): void {
+  const frame = box?.getRect();
+  const row = target.getRect();
+  const at = box?.getScroll();
+  if (
+    box !== null &&
+    frame &&
+    row &&
+    at &&
+    row.row - frame.row + at.offset.row + row.height <= frame.height
+  ) {
+    box.scrollTo(0, { smooth: false });
+  } else revealIn(box, target);
+}
+
+/**
  * The plugin panel's frame: as tall as its content up to the row and window-share settings, then
  * it scrolls itself (wheel, keys); focused controls reveal themselves in it.
  */
@@ -15,7 +34,7 @@ export function ScrollBox({ children }: { readonly children: ReactNode }): React
   const { columns, rows } = useRenderContext().viewport;
   const max = panelRows(config.pluginViews, rows, columns < config.responsive.narrowColumns);
   return (
-    <Reveal.Provider value={(target) => revealIn(box.current, target)}>
+    <Reveal.Provider value={(target) => revealInPanel(box.current, target)}>
       <div
         ref={box}
         className={`flex flex-col shrink min-h-0 overflow-y-auto px-1 max-h-[${max}rem]`}

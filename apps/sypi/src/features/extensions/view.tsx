@@ -169,26 +169,29 @@ export function ExtensionsManager({
   const first = offers[0];
   const reviewPath = (): void =>
     void extensions.reviewTarget({ kind: "path", path: state.path.trim() });
+  // After the path field in focus order, above everything on screen: whatever hands the focus back
+  // when a page opens (the palette closing) lands on the first control, which must be the field.
+  const tabStrip = bundles !== undefined && (
+    <ManagerTabs
+      bundles={bundles}
+      tab={tab}
+      onTab={(next) => {
+        setChosen(true);
+        setTab(next);
+      }}
+    />
+  );
   return (
     <div
       className={`flex flex-col ${gap} ${onClose === undefined ? "px-2" : px(page)} py-1 ${theme.typography.body}`}
     >
       {onClose === undefined && (
-        <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+        <span
+          className={`order-first ${theme.typography.title} ${theme.typography.strong} text-ink`}
+        >
           {labels.title}
         </span>
       )}
-      {bundles !== undefined && (
-        <ManagerTabs
-          bundles={bundles}
-          tab={tab}
-          onTab={(next) => {
-            setChosen(true);
-            setTab(next);
-          }}
-        />
-      )}
-      {onBundles && <BundlesPanel bundles={bundles} />}
       {!onBundles && state.error !== undefined && (
         <span className="text-danger">{state.error}</span>
       )}
@@ -213,6 +216,12 @@ export function ExtensionsManager({
             />
             <Btn label={labels.reviewLabel} onClick={reviewPath} />
           </Row>
+        </>
+      )}
+      {tabStrip}
+      {onBundles && <BundlesPanel bundles={bundles} />}
+      {!onBundles && (
+        <>
           <Heading>{labels.installedHeading}</Heading>
           {state.installed.length === 0 && state.status !== "loading" && (
             <EmptyState
@@ -293,7 +302,7 @@ function ManagerTabs({
     onTab(next);
   };
   return (
-    <div className="flex flex-row" onKeyDown={onKeyDown}>
+    <div className="order-first flex flex-row" onKeyDown={onKeyDown}>
       <Segmented
         label={labels.title}
         value={tab}

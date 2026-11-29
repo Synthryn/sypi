@@ -103,11 +103,12 @@ export function createExtensions(
   };
   const change = async (
     done: Promise<{ ok: boolean; reason?: string }>,
-    after: Partial<ExtensionsState> = {},
+    /** What a success leaves behind; read once the reply is in, so it sees what was typed meanwhile. */
+    after: () => Partial<ExtensionsState> = () => ({}),
   ): Promise<void> => {
     const result = await done;
     if (result.ok) {
-      patch({ confirming: undefined, purging: undefined, error: undefined, ...after });
+      patch({ confirming: undefined, purging: undefined, error: undefined, ...after() });
       await refresh();
     } else if (result.reason !== undefined && SUPERSEDED.test(result.reason)) {
       // The profile moved on while the action ran: the list read again is the truth.
@@ -155,11 +156,21 @@ export function createExtensions(
       const { name, version } = review.details;
       const text =
         review.installedVersion === undefined ? ops().installedNotice : ops().updatedNotice;
-      await change(source.install(review.token), {
+      const reviewed = state.get().path;
+      // What was typed while the install ran is the next package's path, not this one's.
+      const emptied = (): Partial<ExtensionsState> =>
+        state.get().path === reviewed ? { path: "" } : {};
+      await change(source.install(review.token), () => ({
         review: undefined,
-        path: "",
+        ...emptied(),
         notice: text.replace("{name}", name).replace("{version}", version),
-      });
+      }));
+      // A reply a newer profile revision replaced says nothing; the list read again does. A package
+      // that is there at the reviewed version was installed, so its path is done with too.
+      const { installed } = state.get();
+      if (installed.some((item) => item.id === review.details.id && item.version === version)) {
+        patch(emptied());
+      }
     },
     async setEnabled(id, enabled) {
       if (state.get().switching !== undefined) return;
@@ -175,14 +186,14 @@ export function createExtensions(
         patch({ confirming: id, purging: undefined });
         return;
       }
-      await change(source.remove(id), { notice: ops().removedKept });
+      await change(source.remove(id), () => ({ notice: ops().removedKept }));
     },
     async removeWithData(id) {
       if (state.get().purging !== id) {
         patch({ purging: id, confirming: undefined });
         return;
       }
-      await change(source.remove(id, { purge: true }), { notice: ops().removedPurged });
+      await change(source.remove(id, { purge: true }), () => ({ notice: ops().removedPurged }));
     },
     cancelRemove: () => patch({ confirming: undefined, purging: undefined }),
     async settleUpdate(id, mode) {

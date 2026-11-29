@@ -303,61 +303,64 @@ export function PortableView({
 }
 
 /**
- * Every view and notice the installed packages publish for the session. Nothing shows while the
- * conversation is empty (the welcome card keeps the screen), and what a package published before
- * this run began is one collapsed line until the person opens it.
+ * Every view and notice the installed packages publish for the session. What a package published
+ * before this run began is one collapsed line until the person opens it, and is left out of the
+ * home screen.
  */
 export function ViewsSurface({
   model,
   client,
-  empty,
+  hidden,
+  home,
 }: {
   readonly model: PluginViewsModel;
   readonly client: ClientStore;
-  readonly empty: boolean;
+  /** A full-screen page has replaced the conversation: it keeps the screen. */
+  readonly hidden: boolean;
+  /** The conversation is empty: the home screen shows live panels, not what an earlier run left. */
+  readonly home: boolean;
 }): ReactElement | null {
   const { config, theme } = useEnvironment();
   const deliveries = useStore(model.state, (s) => s.deliveries);
   const [opened, setOpened] = useState<readonly string[]>([]);
-  if (empty || !config.pluginViews.show || deliveries.length === 0) return null;
+  if (hidden || !config.pluginViews.show) return null;
+  const shown = newestPerView(deliveries).filter((delivery) =>
+    model.isHistory(delivery) ? !home : !isDocked(config.pluginViews.dockedPanels, delivery),
+  );
+  if (shown.length === 0) return null;
   return (
     <ScrollBox>
-      {newestPerView(deliveries)
-        .filter(
-          (delivery) =>
-            model.isHistory(delivery) || !isDocked(config.pluginViews.dockedPanels, delivery),
-        )
-        .map((delivery) => {
-          const packageId =
-            delivery.delivery.kind === "notification"
-              ? delivery.delivery.key.packageId
-              : delivery.delivery.view.scope.pluginId;
-          const history = model.isHistory(delivery);
-          const open = opened.includes(delivery.deliveryId);
-          return (
-            <Fragment key={delivery.deliveryId}>
-              {history && (
-                <button
-                  className={`px-2 text-subtle ${theme.typography.chrome}`}
-                  onClick={() =>
-                    setOpened((now) =>
-                      now.includes(delivery.deliveryId)
-                        ? now.filter((item) => item !== delivery.deliveryId)
-                        : [...now, delivery.deliveryId],
-                    )
-                  }
-                >
-                  {fill(open ? config.pluginViews.historyHide : config.pluginViews.historyShow, {
-                    package: packageId,
-                  })}
-                </button>
-              )}
-              {(!history || open) && (
-                <PortableView model={model} delivery={delivery} client={client} />
-              )}
-            </Fragment>
-          );
-        })}
+      {shown.map((delivery) => {
+        const packageId =
+          delivery.delivery.kind === "notification"
+            ? delivery.delivery.key.packageId
+            : delivery.delivery.view.scope.pluginId;
+        const history = model.isHistory(delivery);
+        const open = opened.includes(delivery.deliveryId);
+        return (
+          <Fragment key={delivery.deliveryId}>
+            {history && (
+              <button
+                className={`px-2 text-subtle ${theme.typography.chrome}`}
+                onClick={() =>
+                  setOpened((now) =>
+                    now.includes(delivery.deliveryId)
+                      ? now.filter((item) => item !== delivery.deliveryId)
+                      : [...now, delivery.deliveryId],
+                  )
+                }
+              >
+                {fill(open ? config.pluginViews.historyHide : config.pluginViews.historyShow, {
+                  package: packageId,
+                })}
+              </button>
+            )}
+            {(!history || open) && (
+              <PortableView model={model} delivery={delivery} client={client} />
+            )}
+          </Fragment>
+        );
+      })}
     </ScrollBox>
   );
 }

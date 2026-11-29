@@ -41,3 +41,27 @@ it("the palette shortcut opens the palette over the Extensions page from its pat
   await m.settle();
   expect(m.view.frame()).toContain("Command palette");
 });
+
+it("reopening the Extensions page focuses the path field again, with the tab strip showing", async () => {
+  mounted = await mountShell([
+    paletteFeature,
+    extensionsFeature({
+      source: inMemoryExtensions(
+        {},
+        [],
+        [{ id: "one", title: "One", icon: "code", description: "First kit", plugins: [] }],
+      ),
+    }),
+  ]);
+  const m = mounted;
+  await m.actions.run(EXTENSIONS_OPEN);
+  await m.settle();
+  await m.view.user.keyboard("{Escape}");
+  await m.settle();
+  await m.actions.run(EXTENSIONS_OPEN);
+  await m.settle();
+  expect(m.view.frame()).toContain("Bundles");
+  await m.view.user.keyboard("/ext/b");
+  await m.settle();
+  expect(m.view.frame()).toContain("/ext/b");
+});
