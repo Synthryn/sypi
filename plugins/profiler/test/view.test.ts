@@ -28,7 +28,7 @@ function open(drawn = ALL, config: unknown = null) {
 }
 const kinds = (nodes: readonly Node[]) => nodes.map((node) => node.kind);
 
-describe("/profile panel", () => {
+describe("/profiler panel", () => {
   it("starts with a command box, a file box and a hint", async () => {
     const { view, panel } = open();
     await view.command("occurrence", scope, "", 60000, signal);

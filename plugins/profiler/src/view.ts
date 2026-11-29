@@ -8,10 +8,10 @@ import { Refusal } from "./run.ts";
 const OPEN = /^open\s+/u;
 const RUN = /^run\s+/u;
 
-/** The `/profile` panel: a command or a file typed in, the latest report below. */
+/** The `/profiler` panel: a command or a file typed in, the latest report below. */
 export class View {
   private readonly revisions = new Map<string, string>();
-  /** Sessions whose person opened /profile: tool calls refresh their panel. */
+  /** Sessions whose person opened /profiler: tool calls refresh their panel. */
   private readonly opened = new Set<string>();
 
   constructor(
@@ -75,7 +75,7 @@ export class View {
     }
   }
 
-  /** `/profile`, `/profile open <file>`, `/profile run <command>` or `/profile <command>`. */
+  /** `/profiler`, `/profiler open <file>`, `/profiler run <command>` or `/profiler <command>`. */
   async command(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -90,7 +90,7 @@ export class View {
       argument !== null &&
       (typeof argument !== "string" || argument.length > 1024)
     )
-      throw new Error("Use /profile [open <file> | run <command> | <command>]");
+      throw new Error("Use /profiler [open <file> | run <command> | <command>]");
     const text = typeof argument === "string" ? argument.trim() : "";
     this.opened.add(scope.sessionId);
     const notice =

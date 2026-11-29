@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync }
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { c } from "tar";
+import { validatePluginManifestGraph } from "../packages/runtime/src/plugins/manifest.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -46,6 +47,13 @@ for (const entry of entries) {
   );
   if (entry.provenance !== "official" || !revision || revision[2] !== entry.id)
     throw new Error(`Not a pinned in-repository package: ${entry.id}`);
+  const manifest = JSON.parse(readFileSync(join(cwd, "sypi-plugin.json"), "utf8"));
+  // The installer refuses a manifest the host validator rejects; never list one.
+  const graph = validatePluginManifestGraph([manifest], [manifest.identity]);
+  if (graph.status !== "disclosed")
+    throw new Error(
+      `Manifest refused by the host validator: ${entry.id}: ${JSON.stringify(graph)}`,
+    );
   const diff = spawnSync("git", ["diff", "--exit-code", revision[1], "--", `plugins/${entry.id}`], {
     cwd: root,
     encoding: "utf8",
@@ -57,7 +65,6 @@ for (const entry of entries) {
   );
   if (diff.status !== 0 || untracked.status !== 0 || untracked.stdout.trim())
     throw new Error(`Package sources differ from catalog commit: ${entry.id}`);
-  const manifest = JSON.parse(readFileSync(join(cwd, "sypi-plugin.json"), "utf8"));
   const digest = `sha256:${createHash("sha256").update(JSON.stringify(manifest)).digest("hex")}`;
   if (
     manifest.identity.id !== entry.id ||

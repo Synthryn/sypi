@@ -48,12 +48,20 @@ function claimed(own: string): Set<string> {
  * installer reads it, every declaration the plugin sends, declarations matching the manifest, and
  * slash names that no other command already holds (the host drops a shadowed command silently).
  */
-export function checkManifest(manifest: Manifest, declarations: readonly Declared[]): void {
+export function checkManifest(manifest: Manifest, declarations?: readonly Declared[]): void {
   const graph = validatePluginManifestGraph(
     [manifest as never],
     [(manifest as never as { identity: never }).identity],
   );
   expect(graph).toMatchObject({ status: "disclosed" });
+  if (declarations) checkDeclarations(manifest, declarations);
+  const taken = claimed(manifest.identity.id);
+  for (const { name, aliases } of manifest.commands ?? [])
+    for (const slash of [name, ...(aliases ?? [])])
+      expect(taken.has(slash), `/${slash} is already a command or alias`).toBe(false);
+}
+
+function checkDeclarations(manifest: Manifest, declarations: readonly Declared[]): void {
   for (const descriptor of declarations)
     expect(
       isContributionDescriptor(descriptor, portableContributionMode),
@@ -62,16 +70,12 @@ export function checkManifest(manifest: Manifest, declarations: readonly Declare
   const sent = (kind: string) =>
     declarations.filter((item) => item.kind === kind).map((item) => item.contributionId);
   expect(sent("command")).toEqual(
-    manifest.commands.map((command) => (command as never as { id: string }).id),
+    (manifest.commands ?? []).map((command) => (command as never as { id: string }).id),
   );
   expect(declarations.filter((item) => item.kind === "command").map((item) => item.name)).toEqual(
-    manifest.commands.map((command) => command.name),
+    (manifest.commands ?? []).map((command) => command.name),
   );
-  expect(sent("tool")).toEqual(manifest.tools.map((tool) => tool.contributionId));
+  expect(sent("tool")).toEqual((manifest.tools ?? []).map((tool) => tool.contributionId));
   const ids = declarations.map((item) => item.contributionId);
   expect(new Set(ids).size).toBe(ids.length);
-  const taken = claimed(manifest.identity.id);
-  for (const { name, aliases } of manifest.commands)
-    for (const slash of [name, ...(aliases ?? [])])
-      expect(taken.has(slash), `/${slash} is already a command or alias`).toBe(false);
 }

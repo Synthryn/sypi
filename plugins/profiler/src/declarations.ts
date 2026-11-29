@@ -2,7 +2,7 @@ import type { ContributionDescriptor } from "sypi/sdk/contributions";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 
 export const VIEW = "profile";
-export const IDLE = "Use /profile to profile a command or open a profile file.";
+export const IDLE = "Use /profiler to profile a command or open a profile file.";
 export const COMMAND = "profile";
 export const ACTION = { id: "profile-action", inputContract: "json-v1", outputContract: "json-v1" };
 
@@ -12,7 +12,7 @@ export const declarations: readonly ContributionDescriptor[] = [
   {
     kind: "command",
     contributionId: COMMAND,
-    name: COMMAND,
+    name: "profiler",
     description: manifest.commands[0]?.description ?? "Profile a command",
     handler: { id: COMMAND, inputContract: "json-v1", outputContract: "json-v1" },
     placement: { surface: "command-palette", position: 0 },
