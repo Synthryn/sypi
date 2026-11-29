@@ -96,7 +96,11 @@ export class Consumer {
           this.host,
           occurrenceId,
           config,
-          { text: text(args, "query") ?? "", category: category as Category | "", transport },
+          {
+            text: text(args, "query") ?? "",
+            category: category as Category | "",
+            ...(transport === undefined ? {} : { transport }),
+          },
           Math.min(limit, 50),
         ),
       );
