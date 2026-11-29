@@ -5,6 +5,7 @@ import {
   type ContributionDescriptor,
   type ContributionMode,
 } from "../../../protocol/src/plugin-contribution-contract.ts";
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, realpath, type FileHandle } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -1011,7 +1012,8 @@ async function readBoundedManifest(
     if (!samePathComponents(components, checkedAgain)) reject("unsafe-path");
     if (before.size > BigInt(MAX_MANIFEST_BYTES)) reject("limit-exceeded");
 
-    const buffer = new Uint8Array(MAX_MANIFEST_BYTES + 1);
+    // One spare byte detects growth; sizing from the stat avoids a megabyte buffer per manifest.
+    const buffer = new Uint8Array(Number(before.size) + 1);
     let length = 0;
     while (length < buffer.length) {
       const { bytesRead } = await file.read(buffer, length, buffer.length - length, length);
@@ -1075,19 +1077,48 @@ async function readManifests(
 
   let totalBytes = 0;
   const manifests: PluginManifest[] = [];
-  for (const path of paths) {
-    const bytes = await readBoundedManifest(root, path, rootIdentity);
+  // Reads overlap (at most MAX_MANIFESTS), but results are consumed in order so the first
+  // failing manifest still decides the rejection reason.
+  const reads = paths.map((path) => readBoundedManifest(root, path, rootIdentity));
+  for (const read of reads) read.catch(() => undefined);
+  for (const read of reads) {
+    const bytes = await read;
     totalBytes += bytes.length;
     if (totalBytes > MAX_TOTAL_METADATA_BYTES) reject("limit-exceeded");
-    let value: ControlValue;
-    try {
-      value = parseControlFrame(controlFrame(bytes)).value;
-    } catch {
-      reject("invalid-metadata");
-    }
-    manifests.push(parseManifest(value));
+    manifests.push(parseCachedManifest(bytes));
   }
   return manifests;
+}
+
+// Parsed manifests keyed by exact content digest: bytes are always re-read and re-checked, so an
+// edited, replaced or removed package can never be served a stale parse. Bounded, no timers.
+const PARSED_CACHE_LIMIT = MAX_MANIFESTS * 2;
+const parsedManifests = new Map<string, PluginManifest>();
+// Deep-frozen cache products only; their validated form is derived once and reused by the graph check.
+const sealedManifests = new WeakMap<object, { bytes: number; validated?: PluginManifest }>();
+
+function parseCachedManifest(bytes: Uint8Array): PluginManifest {
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  const cached = parsedManifests.get(digest);
+  if (cached) {
+    parsedManifests.delete(digest);
+    parsedManifests.set(digest, cached);
+    return cached;
+  }
+  let value: ControlValue;
+  try {
+    value = parseControlFrame(controlFrame(bytes)).value;
+  } catch {
+    reject("invalid-metadata");
+  }
+  const manifest = immutable(parseManifest(value));
+  sealedManifests.set(manifest, { bytes: Buffer.byteLength(JSON.stringify(manifest)) });
+  parsedManifests.set(digest, manifest);
+  if (parsedManifests.size > PARSED_CACHE_LIMIT) {
+    const oldest = parsedManifests.keys().next().value;
+    if (oldest !== undefined) parsedManifests.delete(oldest);
+  }
+  return manifest;
 }
 
 function qualificationInput(value: unknown): PluginManifestQualificationInput | undefined {
@@ -1201,6 +1232,15 @@ export function validatePluginManifestGraph(
     if (qualification !== undefined && qualifiedInput === undefined) reject("invalid-metadata");
     let totalBytes = 0;
     const manifests = values.map((value) => {
+      const sealed =
+        typeof value === "object" && value !== null ? sealedManifests.get(value) : undefined;
+      if (sealed) {
+        totalBytes += sealed.bytes;
+        if (totalBytes > MAX_TOTAL_METADATA_BYTES) reject("limit-exceeded");
+        return (sealed.validated ??= parseManifest(
+          parseControlFrame(controlFrame(Buffer.from(JSON.stringify(value)))).value,
+        ));
+      }
       const bytes = Buffer.from(JSON.stringify(value));
       totalBytes += bytes.length;
       if (totalBytes > MAX_TOTAL_METADATA_BYTES) reject("limit-exceeded");
