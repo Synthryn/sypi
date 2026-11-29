@@ -22,4 +22,10 @@ describe("a run of buttons", () => {
   it("does not split a single button, however wide", () => {
     expect(runRows([80], 30, 1)).toEqual([1]);
   });
+
+  it("sizes a split row by its widest button, since its cells are equal", () => {
+    // Back, Append, New subpage, Copy link, Open in browser on a phone: 3 + 2 by sum, but three
+    // equal cells of 15 do not fit in 37, so the run takes 2 + 2 + 1.
+    expect(runRows([8, 10, 15, 13, 20], 37, 1)).toEqual([2, 2, 1]);
+  });
 });
