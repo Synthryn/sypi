@@ -10,15 +10,16 @@ it("each scheme becomes the header its service reads", () => {
   try {
     const secrets = new NetworkSecrets(join(root, "state"), join(root, "workspace"));
     expect(secrets.header("missing")).toBeUndefined();
-    secrets.set("git", "abc", "token");
-    secrets.set("api", "abc", "Bearer");
-    secrets.set("discord", "abc", "Bot");
+    // Secrets avoid hex-only text: the identity list holds random UUIDs, and a secret found in it is refused.
+    secrets.set("git", "xyz-secret", "token");
+    secrets.set("api", "xyz-secret", "Bearer");
+    secrets.set("discord", "xyz-secret", "Bot");
     secrets.set("pagerduty", "pd_key_1", "Token token=");
     secrets.set("tracker", "plane_api_1", "X-API-Key");
     secrets.set("linear", "lin_api_1", "plain");
-    expect(secrets.header("git")).toEqual({ Authorization: "token abc" });
-    expect(secrets.header("api")).toEqual({ Authorization: "Bearer abc" });
-    expect(secrets.header("discord")).toEqual({ Authorization: "Bot abc" });
+    expect(secrets.header("git")).toEqual({ Authorization: "token xyz-secret" });
+    expect(secrets.header("api")).toEqual({ Authorization: "Bearer xyz-secret" });
+    expect(secrets.header("discord")).toEqual({ Authorization: "Bot xyz-secret" });
     expect(secrets.header("pagerduty")).toEqual({ Authorization: "Token token=pd_key_1" });
     expect(secrets.header("tracker")).toEqual({ "X-API-Key": "plane_api_1" });
     expect(secrets.header("linear")).toEqual({ Authorization: "lin_api_1" });

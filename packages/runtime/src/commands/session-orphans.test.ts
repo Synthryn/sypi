@@ -128,6 +128,10 @@ setInterval(() => {}, 1000);
   try {
     await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), { timeout: 10_000 });
     const job = read(pidFile);
+    // The runtime lists the job only after spawning it, so the job can write its pid file first.
+    await vi.waitFor(() => expect(existsSync(join(directory, String(job)))).toBe(true), {
+      timeout: 5000,
+    });
     runtime.kill("SIGKILL");
     await vi.waitFor(() => expect(alive(runtime.pid ?? 0)).toBe(false), { timeout: 5000 });
     expect(alive(job)).toBe(true); // nothing watches the runtime: the job outlives it

@@ -223,7 +223,12 @@ export async function evaluateInPage(engine: Engine, run: PageRun): Promise<stri
     cdp?.close();
     if (!ended) stop(reason || "finished");
     await Promise.race([exited, sleep(GRACE_MS * 2)]);
-    // Helper processes can still be flushing the profile as the main one exits.
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    // Helper processes outlive the main one and keep writing the profile; stop the whole group first.
+    kill("SIGKILL");
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch {
+      // A straggler under load keeps writing; the result in hand is still good, and /tmp is swept by the OS.
+    }
   }
 }
