@@ -22,7 +22,7 @@ export function destination(entry: unknown): Destination {
     throw fail("a url must be an http(s) URL");
   return {
     destinationId: String(destinationId),
-    destinationRevision: String(destinationRevision),
+    destinationRevision,
     method: method as Destination["method"],
     url,
   };
