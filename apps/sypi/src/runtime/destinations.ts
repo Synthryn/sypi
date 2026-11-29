@@ -14,6 +14,7 @@ export const CREDENTIAL_SCHEMES = [
   "token",
   "Bearer",
   "Bot",
+  "Token token=",
   "plain",
   "X-API-Key",
   "basic",

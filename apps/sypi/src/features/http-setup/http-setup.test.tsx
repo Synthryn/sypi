@@ -204,8 +204,8 @@ describe("guided HTTP API setup", () => {
     await fill(m, ["https://api.example.invalid/", "x", "key"]);
     await press(m, /Token sent as/u);
     expect(m.view.frame()).toContain("Token sent as: X-API-Key");
-    // basic, token, Bearer, Bot, then plain again.
-    for (let step = 0; step < 5; step++) await press(m, /Token sent as/u);
+    // basic, token, Bearer, Bot, Token token=, then plain again.
+    for (let step = 0; step < 6; step++) await press(m, /Token sent as/u);
     await press(m, /Connect$/u);
     expect(m.sent).toEqual([["http-x", "key", "plain"]]);
   });

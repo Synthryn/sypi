@@ -118,7 +118,7 @@ describe("plugin tokens", () => {
     expect(m.view.frame()).toContain("Token cleared");
   });
 
-  it("pressing the scheme button walks through token, Bearer, Bot, plain and the bare X-API-Key header", async () => {
+  it("pressing the scheme button walks through token, Bearer, Bot, Token token=, plain and the bare X-API-Key header", async () => {
     const source = await withDestination();
     const sent: unknown[] = [];
     const m = await mount({
@@ -135,6 +135,8 @@ describe("plugin tokens", () => {
     await press(m, /Sent as: Bearer/u);
     expect(m.view.frame()).toContain("Sent as: Bot");
     await press(m, /Sent as: Bot/u);
+    expect(m.view.frame()).toContain("Sent as: Token token=");
+    await press(m, /Sent as: Token token=/u);
     expect(m.view.frame()).toContain("Sent as: plain");
     await press(m, /Sent as: plain/u);
     expect(m.view.frame()).toContain("Sent as: X-API-Key");

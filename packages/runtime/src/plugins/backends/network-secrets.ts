@@ -4,13 +4,14 @@ import { CredentialStore, type CredentialBinding } from "../../providers/_shared
 
 /**
  * `token`, `Bearer` and `Bot` (Discord bots) make an Authorization header with that prefix; `plain` sends the bare secret as
- * the Authorization value; `X-API-Key` sends the bare secret in that header; `basic` takes the secret
+ * the Authorization value; `Token token=` sends `Authorization: Token token=<secret>` (PagerDuty); `X-API-Key` sends the bare secret in that header; `basic` takes the secret
  * `user:token` and sends `Authorization: Basic base64(user:token)` (Jira Cloud: email and API token).
  */
 export const NETWORK_SECRET_SCHEMES = [
   "token",
   "Bearer",
   "Bot",
+  "Token token=",
   "plain",
   "X-API-Key",
   "basic",
@@ -55,6 +56,7 @@ export class NetworkSecrets {
     if (model === "X-API-Key") return { "X-API-Key": record.secret.apiKey };
     if (model === "basic")
       return { Authorization: `Basic ${Buffer.from(record.secret.apiKey).toString("base64")}` };
+    if (model === "Token token=") return { Authorization: `Token token=${record.secret.apiKey}` };
     return {
       Authorization: model === "plain" ? record.secret.apiKey : `${model} ${record.secret.apiKey}`,
     };

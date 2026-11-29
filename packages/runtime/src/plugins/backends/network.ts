@@ -241,6 +241,8 @@ export class NetworkRequestBackend implements EffectBackend {
           const token = authorization?.[2];
           if (token) {
             secrets.add(token);
+            // `Token token=<key>`: the key alone is a secret too.
+            if (/^token=/iu.test(token)) secrets.add(token.slice(6));
             if (authorization?.[1]?.toLowerCase() === "basic") {
               const decoded = Buffer.from(token, "base64").toString("utf8");
               secrets.add(decoded);
