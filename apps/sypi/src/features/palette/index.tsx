@@ -12,7 +12,7 @@ import { SESSION_RESUME } from "../library/index.tsx";
 import { fill } from "../todos/model.ts";
 import { REVEAL_ACTION } from "../transcript/index.ts";
 import { formatChord } from "../../ui/shortcut.ts";
-import { actionIconId as actionIcon } from "../../actions/action-icons.ts";
+import { actionIconId, actionIconOf } from "../../actions/action-icons.ts";
 import { PaletteSheet, type PaletteItem, type PaletteSource } from "./sheet.tsx";
 import {
   createRecents,
@@ -147,7 +147,7 @@ export function paletteSources(
             return {
               id: action.id,
               label: action.title,
-              icon: actionIcon(action.icon),
+              icon: actionIconId(actionIconOf(action.id, action.icon)),
               ...(shortcut === undefined ? {} : { shortcut }),
               ...(action.slash === undefined ? {} : { keywords: action.slash.join(" ") }),
               ...(action.owner === undefined || action.owner === "core"

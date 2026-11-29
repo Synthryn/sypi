@@ -192,4 +192,16 @@ describe("scoped search", () => {
     expect(frame).not.toContain("lazy dog");
     expect(frame).toContain("@say");
   });
+  it("leads each command with its own icon, not the generic command glyph", async () => {
+    const m = await mount();
+    await m.actions.run(PALETTE_OPEN);
+    await m.settle();
+    const row =
+      m.view
+        .frame()
+        .split("\n")
+        .find((line) => line.includes("Choose model")) ?? "";
+    expect(row).toContain("\u25ce");
+    expect(row).not.toContain("\u2318");
+  });
 });
