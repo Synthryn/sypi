@@ -3,7 +3,9 @@ import type { PublicClientNode } from "../../../../../packages/protocol/src/publ
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore, type Store } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, fill, Heading } from "../extensions/kit.tsx";
+import { fill } from "../extensions/kit.tsx";
+import { Button } from "../../ui/button.tsx";
+import { Card, SectionHeader } from "../../ui/surfaces.tsx";
 import { useClipboardText, useCopy } from "../tool-cards/copy.ts";
 import { displayNameOf, pluginNames } from "../tool-cards/plugin-names.ts";
 import { ViewButton } from "./controls.tsx";
@@ -56,6 +58,7 @@ export function Modules({
       return (
         <ViewButton
           label={node.label}
+          icon={node.icon}
           tone={tone}
           disabled={false}
           onClick={() =>
@@ -78,26 +81,28 @@ export function Modules({
       );
     };
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col gap-[16px]">
       {modules.map((module) => (
-        <div key={module.key} className="flex flex-col px-1 border border-border">
-          <Heading>
-            {fill(labels.moduleFrame, {
+        <Card key={module.key} compact>
+          <SectionHeader
+            title={fill(labels.moduleFrame, {
               origin: module.origin,
               package: displayNameOf(names, module.packageId),
             })}
-          </Heading>
-          <div className="flex flex-row">
-            <Btn
-              label={module.expanded ? labels.collapseLabel : labels.expandLabel}
-              onClick={() => toggle(module.key)}
-            />
-          </div>
+            action={
+              <Button
+                label={module.expanded ? labels.collapseLabel : labels.expandLabel}
+                variant="quiet"
+                size="compact"
+                onPress={() => toggle(module.key)}
+              />
+            }
+          />
           {module.expanded &&
             module.components.map((node) => (
               <Nodes key={node.nodeId} node={node} control={controlOf(module)} />
             ))}
-        </div>
+        </Card>
       ))}
       {said !== "" && <span className="text-subtle">{said}</span>}
     </div>

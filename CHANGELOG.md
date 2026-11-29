@@ -15,6 +15,15 @@
   `/mcp`, `/bug` (fills the prompt with version and environment, sends nothing) and `/status`. Their wording is the
   `slashCommands.*` settings. There is no vim mode in the client, so no `/vim`.
 
+### Plugin panels and trays look native
+
+- Plugin panels, notices and sidebar modules are drawn with the design kit: buttons are kit buttons, choices a
+  segmented control (or rows with a selected mark when long), groups cards with a section heading, notices tinted
+  cards with a severity icon. `button` nodes and `choice` options take an optional `icon` (see the plugin SDK).
+- Session tabs, the jobs and agents trays, the split view header, panes tabs, memory and goal use the kit's buttons,
+  rows and cards, with tap targets of at least the minimum size on touch. The split view covers a window narrower than
+  `split.minColumns` as a drawer with a close icon.
+
 ### Plugin bundles
 
 - `catalog/bundles.json` groups official packages into quick-start bundles (Coding, Agent, Web, DevOps and cloud, Data,

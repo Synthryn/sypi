@@ -29,12 +29,12 @@ describe("agents tray", () => {
     ]) {
       expect(t.frame()).toContain(text);
     }
-    expect(t.frame()).toContain("\u25c6 Reviewer");
+    expect(t.frame()).toMatch(/\u25c6\s+Reviewer/u);
     await t.set(
       agent({ state: "completed", endedAt: NOW - 5_000, intent: undefined }),
       agent({ id: "run-2", name: "Planner", intent: "Now writing" }),
     );
-    expect(t.frame()).toContain("\u25cf Reviewer");
+    expect(t.frame()).toMatch(/\u25cf\s+Reviewer/u);
     expect(t.frame()).toContain("1m00s");
     expect(t.frame()).toContain("Now writing");
     expect(t.frame()).not.toContain("Reading the diff");
@@ -63,7 +63,7 @@ describe("agents tray", () => {
     const t = await mount({ subagents: { glyphRunning: "RUN", title: "Helpers" } });
     await t.set(agent());
     expect(t.frame()).toContain("Helpers");
-    expect(t.frame()).toContain("RUN Reviewer");
+    expect(t.frame()).toMatch(/RUN\s+Reviewer/u);
     t.config.set(
       configWith({ subagents: { showModel: false, showIntent: false, showElapsed: false } }),
     );
@@ -123,7 +123,7 @@ describe("live agent view", () => {
     );
     expect(t.frame()).toContain("Found two issues in total");
     expect(t.frame()).toContain("Second pass done");
-    await t.view.user.press(t.view.getByText("Close"));
+    await t.view.user.press(t.view.getByRole("button", { name: "Close" }));
     await t.settle();
     expect(t.frame()).not.toContain("Agent Reviewer");
     expect(t.frame()).not.toContain("Second pass done");
@@ -156,11 +156,11 @@ describe("stopping one agent", () => {
     await t.set(agent(), agent({ id: "run-2", name: "Planner" }));
     await t.actions.run("agents.open", "Planner");
     await t.settle();
-    await t.view.user.press(t.view.getByText("Stop"));
+    await t.view.user.press(t.view.getByRole("button", { name: "Stop" }));
     await t.settle();
     expect(t.calls).toEqual([["client.child.stop", "run-2"]]);
     t.failWith("that subagent is not running");
-    await t.view.user.press(t.view.getByText("Stop"));
+    await t.view.user.press(t.view.getByRole("button", { name: "Stop" }));
     await t.settle();
     expect(t.frame()).toContain("that subagent is not running");
     expect(t.calls.map(([, id]) => id)).toEqual(["run-2", "run-2"]);

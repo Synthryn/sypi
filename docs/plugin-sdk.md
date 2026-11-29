@@ -352,6 +352,16 @@ had, and the extensions manager shows the reason on the package's card and as a 
 
 Like every node, these carry no styles or code: the host picks colours, fonts and sizes.
 
+#### Icons on buttons and choice options
+
+A `button` node, and each option of a `choice` node, may carry an optional `icon`: the id of an icon in the
+client's icon pack (lower-case letters, digits, `.` and `-`, at most 32 bytes), for example
+`{kind: "button", nodeId: "run", label: "Run", icon: "send"}`. The client draws it before the label and, where
+the person asked for icons alone (`ui.labels`), instead of it (the label stays the accessible name and tooltip).
+The ids a client knows are those of its icon pack (`appearance.icons`); an id it does not know is simply not
+drawn, so a package may name an icon newer than the client. An `icon` that is not an id of this shape refuses the
+tree like any other bad field; a node without one is unchanged.
+
 #### Multi-line text fields
 
 An `input` node is one line by default: `{kind: "input", nodeId, label, value, maxBytes}`. Adding

@@ -149,18 +149,18 @@ describe("split view", () => {
     const t = await mount(idle(), { ...NO_SIDEBARS, split: { share: 30 } });
     await t.actions.run("split.pick", "other");
     await t.settle();
-    const narrow = columnOf(t.view.frame(), "Continue here");
+    const narrow = columnOf(t.view.frame(), "other answer");
     t.change("split", { share: 60 });
     await t.settle();
-    expect(columnOf(t.view.frame(), "Continue here")).toBeLessThan(narrow - 20);
+    expect(columnOf(t.view.frame(), "other answer")).toBeLessThan(narrow - 20);
     t.change("split", { step: 10 });
     await t.actions.run("split.wider");
     await t.settle();
-    const wider = columnOf(t.view.frame(), "Continue here");
+    const wider = columnOf(t.view.frame(), "other answer");
     expect(wider).toBeLessThan(narrow - 30);
     await t.actions.run("split.narrower");
     await t.settle();
-    expect(columnOf(t.view.frame(), "Continue here")).toBeGreaterThan(wider + 10);
+    expect(columnOf(t.view.frame(), "other answer")).toBeGreaterThan(wider + 10);
   });
 
   it("holds the divider between the smallest and largest share", async () => {
@@ -171,37 +171,37 @@ describe("split view", () => {
     await t.actions.run("split.pick", "other");
     for (let press = 0; press < 3; press++) await t.actions.run("split.wider");
     await t.settle();
-    const widest = columnOf(t.view.frame(), "Continue here");
+    const widest = columnOf(t.view.frame(), "other answer");
     expect(widest).toBeGreaterThanOrEqual(72);
     expect(widest).toBeLessThanOrEqual(76);
     for (let press = 0; press < 3; press++) await t.actions.run("split.narrower");
     await t.settle();
-    expect(columnOf(t.view.frame(), "Continue here")).toBeGreaterThanOrEqual(100);
+    expect(columnOf(t.view.frame(), "other answer")).toBeGreaterThanOrEqual(100);
   });
 
   it("moves with the arrow keys on the focused divider and with a drag", async () => {
     const t = await mount(idle(), { ...NO_SIDEBARS, split: { share: 40, step: 10 } });
     await t.actions.run("split.pick", "other");
     await t.settle();
-    const start = columnOf(t.view.frame(), "Continue here");
+    const start = columnOf(t.view.frame(), "other answer");
     const divider = t.view.getByRole("separator");
     await t.view.user.press(divider);
     await t.view.user.keyboard("{ArrowLeft}");
     await t.settle();
-    const keyed = columnOf(t.view.frame(), "Continue here");
+    const keyed = columnOf(t.view.frame(), "other answer");
     expect(keyed).toBeLessThan(start - 10);
     await t.view.user.keyboard("{ArrowRight}{ArrowRight}");
     await t.settle();
-    expect(columnOf(t.view.frame(), "Continue here")).toBeGreaterThan(keyed + 10);
-    const from = columnOf(t.view.frame(), "Continue here");
+    expect(columnOf(t.view.frame(), "other answer")).toBeGreaterThan(keyed + 10);
+    const from = columnOf(t.view.frame(), "other answer");
     await t.view.user.pointer({ target: t.view.getByRole("separator"), action: "down" });
     await t.view.user.pointer({ column: from - 20, row: 5, action: "move" });
     await t.view.user.pointer({ column: from - 20, row: 5, action: "up" });
     await t.settle();
-    expect(columnOf(t.view.frame(), "Continue here")).toBeLessThan(from - 10);
+    expect(columnOf(t.view.frame(), "other answer")).toBeLessThan(from - 10);
   });
 
-  it("draws one pane below the width the setting names and both again above it", async () => {
+  it("beside the conversation above the width the setting names, a drawer over it below", async () => {
     const t = await mount(
       idle(),
       { ...NO_SIDEBARS, split: { minColumns: 120 } },
@@ -209,12 +209,19 @@ describe("split view", () => {
     );
     await t.actions.run("split.pick", "other");
     await t.settle();
-    expect(t.view.frame()).not.toContain("other answer");
+    // No room for two panes: the pane covers the conversation and has no divider.
+    expect(t.view.frame()).toContain("other answer");
+    expect(t.view.frame()).not.toContain("main answer");
+    expect(t.view.queryByRole("separator")).toBeNull();
     await t.view.user.resize(130, 30);
     await t.settle();
     expect(t.view.frame()).toContain("other answer");
-    t.change("split", { minColumns: 200 });
+    expect(t.view.frame()).toContain("main answer");
+    expect(t.view.getByRole("separator")).toBeDefined();
+    await t.view.user.resize(100, 30);
     await t.settle();
+    await t.view.user.press(t.view.getByRole("button", { name: "Close" }));
+    expect(t.view.frame()).toContain("main answer");
     expect(t.view.frame()).not.toContain("other answer");
   });
 
@@ -233,7 +240,7 @@ describe("split view", () => {
     const t = await mount(idle());
     await t.actions.run("split.pick", "other");
     await t.settle();
-    await t.view.user.press(t.view.getByText("Close"));
+    await t.view.user.press(t.view.getByRole("button", { name: "Close" }));
     expect(t.view.frame()).not.toContain("other answer");
     // The toggle brings back the session it showed.
     await t.actions.run("split.toggle");
@@ -249,7 +256,7 @@ describe("split view", () => {
     const t = await mount(runtime(new FakeLibrary([]), resumed));
     await t.actions.run("split.pick", "other");
     await t.settle();
-    await t.view.user.press(t.view.getByText("Continue here"));
+    await t.view.user.press(t.view.getByRole("button", { name: "Continue here" }));
     expect(resumed).toEqual(["other"]);
     expect(t.client.get().activeSessionId).toBe("other");
     await t.settle();

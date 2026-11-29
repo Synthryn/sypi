@@ -2,6 +2,8 @@ import type { ReactElement } from "react";
 import type { GoalView } from "../../runtime/control.ts";
 import { useStore, type Store } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Button } from "../../ui/button.tsx";
+import { Card } from "../../ui/surfaces.tsx";
 import { COLOR_CLASS } from "../todos/view.tsx";
 import { fill } from "../todos/model.ts";
 
@@ -33,7 +35,7 @@ export function GoalCard({
   const goal = useStore(store, (value) => value);
   const { goal: settings } = config;
   if (!settings.enabled || goal === undefined) return null;
-  const { gap, padCard } = theme.spacing[config.density];
+  const { gap } = theme.spacing[config.density];
   const color = COLOR_CLASS[settings.colors[goal.status]];
   const bar = settings.bar;
   const filled =
@@ -44,12 +46,10 @@ export function GoalCard({
   const button =
     goal.status === "paused" ? "resume" : goal.status === "active" ? "pause" : undefined;
   return (
-    <div
-      className={`flex flex-col ${theme.radius.card} bg-raised ${padCard} ${theme.typography.chrome}`}
-    >
+    <Card compact={config.density === "compact"} className={theme.typography.chrome}>
       <div className={`flex flex-row ${gap}`}>
         <span className={color}>{settings.glyphs[goal.status]}</span>
-        <span className={`${theme.typography.strong} text-ink`}>{settings.title}</span>
+        <span className={`${theme.typography.headline} text-ink`}>{settings.title}</span>
         <span className={`flex-1 min-w-0 truncate ${color}`}>{settings.labels[goal.status]}</span>
       </div>
       <p className="text-ink break-words">{goal.objective}</p>
@@ -63,13 +63,14 @@ export function GoalCard({
         <p className="text-subtle break-words">{goal.note}</p>
       )}
       {button !== undefined && (
-        <button
-          className="text-accent text-left"
-          onClick={() => (button === "resume" ? commands.resume() : commands.pause())}
-        >
-          {button === "resume" ? settings.resumeLabel : settings.pauseLabel}
-        </button>
+        <div className="flex flex-row">
+          <Button
+            label={button === "resume" ? settings.resumeLabel : settings.pauseLabel}
+            variant={button === "resume" ? "primary" : "secondary"}
+            onPress={() => (button === "resume" ? commands.resume() : commands.pause())}
+          />
+        </div>
       )}
-    </div>
+    </Card>
   );
 }

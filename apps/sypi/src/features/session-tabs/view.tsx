@@ -4,6 +4,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { shallowEqualArray } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
 import { useTicker } from "../ticker.ts";
 import type { Tabs } from "./controller.ts";
 import { graphemes } from "../../text/graphemes.ts";
@@ -40,6 +41,7 @@ export function TabStrip({
   const { theme, config } = useEnvironment();
   const settings = config.sessionTabs;
   const { columns } = useRenderContext().viewport;
+  const metrics = useMetrics();
   const state = useStore(tabs.state, (value) => value);
   const shown = useStore(client, (value) => value.activeSessionId);
   const marks = useStore(
@@ -55,14 +57,21 @@ export function TabStrip({
   const titles = state.tabs.map((tab) =>
     tabTitle(tab, settings.titleFrom, settings.untitled, settings.maxTitle),
   );
+  // A close or new button is a tap target: at least the minimum width, and a column of padding either side.
+  const small = (label: string): number =>
+    Math.max(metrics.minColumns, graphemes(label).length + BUTTON_PAD);
   const widths = titles.map(
     (title) =>
       BUTTON_PAD +
       MARK_CELLS +
       graphemes(title).length +
-      (settings.showClose ? 1 + graphemes(settings.closeLabel).length : 0),
+      (settings.showClose ? small(settings.closeLabel) : 0),
   );
-  const newCells = settings.showNew ? BUTTON_PAD + graphemes(settings.newLabel).length + 1 : 0;
+  const newCells = settings.showNew ? small(settings.newLabel) + 1 : 0;
+  // Dense on a desktop window, a full tap target on touch.
+  const tall = `min-h-[${metrics.touch ? metrics.buttonRows : 1}rem] items-center justify-center`;
+  const target = (label: string): string =>
+    `flex flex-row shrink-0 ${tall} min-w-[${small(label)}ch] ${radius.control}`;
   const at = state.tabs.findIndex((tab) => tab.id === shown);
   const range = visibleRange(
     widths,
@@ -70,6 +79,7 @@ export function TabStrip({
     state.first,
     state.follow ? at : -1,
   );
+  const { radius } = theme;
   const glyph = (mark: Mark | undefined): string => {
     if (mark === undefined) return " ";
     if (mark !== "running") return settings.dot;
@@ -77,18 +87,17 @@ export function TabStrip({
     if (frames.length === 0) return " ";
     return frames[config.progress.reduceMotion ? 0 : frame % frames.length] ?? " ";
   };
-  const { radius } = theme;
   const arrow = (text: string, enabled: boolean, to: number): ReactElement => (
     <button
       tabIndex={-1}
-      className={`shrink-0 px-1 ${radius.control} ${enabled ? "text-ink hover:bg-raised" : "text-subtle"}`}
+      className={`${target(text)} ${enabled ? "text-ink hover:bg-raised" : "text-subtle"}`}
       onClick={() => enabled && tabs.scroll(to)}
     >
       {text}
     </button>
   );
   return (
-    <div className="flex flex-row items-center px-1 gap-1 bg-canvas">
+    <div className="flex flex-row items-center px-2 gap-1 bg-canvas">
       {range.overflow && arrow(settings.scrollLeft, range.first > 0, range.first - 1)}
       {state.tabs.slice(range.first, range.last + 1).map((tab, offset) => {
         const index = range.first + offset;
@@ -97,23 +106,27 @@ export function TabStrip({
         return (
           <div
             key={tab.id}
-            className={`flex flex-row items-center min-w-0 px-1 ${radius.control} ${current ? `bg-surface ${theme.typography.strong} text-ink` : "text-subtle hover:bg-raised"}`}
+            className={`flex flex-row items-center min-w-0 px-2 ${radius.control} ${current ? `bg-raised ${theme.typography.strong} text-ink` : "text-subtle hover:bg-surface"}`}
           >
             <button
               tabIndex={-1}
-              className="flex flex-row min-w-0"
+              className="flex flex-1 min-w-0"
               onClick={() => void tabs.switchTo(tab.id)}
               onPointerDown={(event) => {
                 if (isMiddle(event)) void tabs.close(tab.id);
               }}
             >
-              <span className={mark === undefined ? "" : MARK_TEXT[mark]}>{`${glyph(mark)} `}</span>
-              <span className="truncate">{titles[index]}</span>
+              <div className={`flex flex-row flex-1 min-w-0 ${tall}`}>
+                <span
+                  className={mark === undefined ? "" : MARK_TEXT[mark]}
+                >{`${glyph(mark)} `}</span>
+                <span className="truncate">{titles[index]}</span>
+              </div>
             </button>
             {settings.showClose && (
               <button
                 tabIndex={-1}
-                className="shrink-0 pl-1 text-subtle hover:text-ink"
+                className={`${target(settings.closeLabel)} text-subtle hover:text-ink`}
                 onClick={() => void tabs.close(tab.id)}
               >
                 {settings.closeLabel}
@@ -127,7 +140,7 @@ export function TabStrip({
       {settings.showNew && (
         <button
           tabIndex={-1}
-          className={`shrink-0 px-1 text-subtle hover:bg-raised hover:text-ink ${radius.control}`}
+          className={`${target(settings.newLabel)} text-subtle hover:bg-raised hover:text-ink`}
           onClick={() => void tabs.create()}
         >
           {settings.newLabel}

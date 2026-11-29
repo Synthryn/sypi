@@ -3,27 +3,27 @@ import { Dialog, Modal, ModalOverlay, TextArea } from "sytui";
 import type { MemoryItem, PendingReflection } from "../../runtime/memory.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Button } from "../ui.tsx";
+import { Button, IconButton } from "../../ui/button.tsx";
+import { SearchField } from "../../ui/list.tsx";
+import { Card } from "../../ui/surfaces.tsx";
 import { filterMemories, provenance, type Memory } from "./model.ts";
+
+const button = (
+  label: string,
+  onPress: () => void,
+  variant: "primary" | "secondary" | "destructive" = "secondary",
+): ReactElement => <Button label={label} size="compact" variant={variant} onPress={onPress} />;
 
 function Row({ memory, item }: { readonly memory: Memory; readonly item: MemoryItem }) {
   const { config, theme } = useEnvironment();
   const labels = config.memory;
   const { editing, confirming } = useStore(memory.state, (s) => s);
-  const { gap, padCard } = theme.spacing[config.density];
-  const button = (label: string, onClick: () => void, accent = false): ReactElement => (
-    <button
-      className={`px-2 ${theme.radius.control} ${accent ? "bg-accent text-on-accent" : "bg-raised text-ink"}`}
-      onClick={onClick}
-    >
-      {label}
-    </button>
-  );
+  const { gap } = theme.spacing[config.density];
   const edited = editing?.id === item.id ? editing : undefined;
   const lines = item.text.split("\n");
   const hidden = Math.max(0, lines.length - labels.previewLines);
   return (
-    <div className={`flex flex-col bg-surface ${theme.radius.card} ${padCard}`}>
+    <Card compact={config.density === "compact"}>
       {edited === undefined ? (
         <p className="text-ink break-words">
           {lines.slice(0, labels.previewLines).join("\n") + (hidden > 0 ? " ..." : "")}
@@ -44,23 +44,23 @@ function Row({ memory, item }: { readonly memory: Memory; readonly item: MemoryI
       <div className={`flex flex-row items-center ${gap} ${theme.typography.chrome}`}>
         {edited !== undefined ? (
           <>
-            {button(labels.saveLabel, () => void memory.saveEdit(), true)}
+            {button(labels.saveLabel, () => void memory.saveEdit(), "primary")}
             {button(labels.cancelLabel, memory.cancelEdit)}
           </>
         ) : confirming === item.id ? (
           <>
             <span className="text-warning">{labels.confirmLabel}</span>
-            {button(labels.confirmYes, () => void memory.forget(item.id), true)}
+            {button(labels.confirmYes, () => void memory.forget(item.id), "destructive")}
             {button(labels.confirmNo, memory.cancelForget)}
           </>
         ) : (
           <>
             {button(labels.editLabel, () => memory.startEdit(item.id))}
-            {button(labels.forgetLabel, () => void memory.forget(item.id))}
+            {button(labels.forgetLabel, () => void memory.forget(item.id), "destructive")}
           </>
         )}
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -74,12 +74,10 @@ function Pending({
 }) {
   const { config, theme } = useEnvironment();
   const labels = config.memory;
-  const { gap, padCard } = theme.spacing[config.density];
+  const { gap } = theme.spacing[config.density];
   return (
-    <div
-      className={`flex flex-col border border-accent bg-surface ${theme.radius.card} ${padCard}`}
-    >
-      <span className={`text-accent ${theme.typography.strong}`}>{labels.pendingLabel}</span>
+    <Card compact={config.density === "compact"}>
+      <span className={`text-accent ${theme.typography.headline}`}>{labels.pendingLabel}</span>
       <p className="text-ink break-words">{pending.text}</p>
       {pending.sources.length > 0 && (
         <span className="text-subtle">
@@ -87,12 +85,19 @@ function Pending({
         </span>
       )}
       <div className={`flex flex-row items-center ${gap} ${theme.typography.chrome}`}>
-        <Button kind="primary" onClick={() => void memory.approveReflection()}>
-          {labels.approveLabel}
-        </Button>
-        <Button onClick={() => void memory.discardReflection()}>{labels.discardLabel}</Button>
+        <Button
+          label={labels.approveLabel}
+          size="compact"
+          variant="primary"
+          onPress={() => void memory.approveReflection()}
+        />
+        <Button
+          label={labels.discardLabel}
+          size="compact"
+          onPress={() => void memory.discardReflection()}
+        />
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -118,7 +123,7 @@ export function MemorySheet({ memory }: { readonly memory: Memory }): ReactEleme
     <ModalOverlay isOpen onOpenChange={(next) => !next && memory.close()}>
       <Modal className="w-full h-full bg-canvas">
         <Dialog aria-label={labels.title} className="flex flex-col h-full w-full">
-          <div className={`flex flex-row items-center ${gap} px-2 bg-surface`}>
+          <div className={`flex flex-row items-center ${gap} px-2`}>
             <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
               {labels.title}
             </span>
@@ -128,19 +133,21 @@ export function MemorySheet({ memory }: { readonly memory: Memory }): ReactEleme
                 .replace("{total}", String(state.items.length))}
             </span>
             <div className="flex-1" />
-            <Button onClick={memory.close}>{labels.closeLabel}</Button>
+            <IconButton
+              icon="close"
+              variant="quiet"
+              label={labels.closeLabel}
+              onPress={memory.close}
+            />
           </div>
-          <div className={`flex flex-row ${gap} px-2`}>
-            <span className="text-accent">{theme.icons.prompt}</span>
-            <div className="flex-1" style={{ height: "1rem" }}>
-              <TextArea
-                autoFocus
-                className="h-full w-full text-ink"
-                placeholder={labels.searchPlaceholder}
-                value={state.query}
-                onChange={memory.setQuery}
-              />
-            </div>
+          <div className="flex flex-col px-2">
+            <SearchField
+              autoFocus
+              label={labels.title}
+              placeholder={labels.searchPlaceholder}
+              value={state.query}
+              onChange={memory.setQuery}
+            />
           </div>
           {state.error !== undefined && <span className="px-2 text-danger">{state.error}</span>}
           {note !== "" && <span className="px-2 text-subtle">{note}</span>}

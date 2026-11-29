@@ -27,6 +27,12 @@ const column = (rows: readonly string[], text: string): number =>
   rows.find((row) => row.includes(text))?.indexOf(text) ?? -1;
 const optionsOf = (count: number) =>
   Array.from({ length: count }, (_, at) => ({ id: `o${at}`, label: `Option ${at}` }));
+const button = (icon: string): PublicClientNode => ({
+  kind: "group",
+  nodeId: "root",
+  label: "Actions",
+  children: [{ kind: "button", nodeId: "go", label: "Run it", icon }],
+});
 const text = (nodeId: string, value: string): PublicClientNode => ({
   kind: "text",
   nodeId,
@@ -85,7 +91,7 @@ describe("a package's panel", () => {
     await unmount?.();
     const many = await show(choice(5));
     expect(many.find((row) => row.includes("Pick one"))).not.toContain("Option 0");
-    expect(many.some((row) => row.includes("✓ Option 0"))).toBe(true);
+    expect(many.find((row) => row.includes("Option 0"))).toContain("✓");
     expect(column(many, "Option 3")).toBe(column(many, "Option 4"));
   });
 
@@ -94,29 +100,48 @@ describe("a package's panel", () => {
       kind: "choice",
       nodeId: "pick",
       label: "Pick",
-      options: [{ id: "a", label: "Alpha" }],
-      selectedId: "a",
+      options: optionsOf(4).map((option) => ({ ...option, label: `Alpha ${option.id}` })),
+      selectedId: "o0",
     };
-    expect((await show(root)).join("\n")).toContain("✓ Alpha");
+    const marked = async (settings = {}): Promise<string | undefined> =>
+      (await show(root, settings)).find((row) => row.includes("Alpha o0"));
+    expect(await marked()).toContain("✓");
     await unmount?.();
-    expect((await show(root, { pluginViews: { selectedMark: "> " } })).join("\n")).toContain(
-      "> Alpha",
-    );
+    const other = await marked({ pluginViews: { selectedMark: ">" } });
+    expect(other).toContain(">");
+    expect(other).not.toContain("✓");
   });
 
   it("labels an input above its field and offers its apply button beside it", async () => {
-    const rows = await show({
-      kind: "input",
-      nodeId: "msg",
-      label: "Commit message",
-      value: "feat: add",
-      maxBytes: 100,
-    });
+    const rows = await show(
+      {
+        kind: "input",
+        nodeId: "msg",
+        label: "Commit message",
+        value: "feat: add",
+        maxBytes: 100,
+      },
+      { ui: { labels: "all" } },
+    );
     const label = rows.findIndex((row) => row.includes("Commit message"));
     const field = rows.findIndex((row) => row.includes("feat: add"));
     expect(label).toBeGreaterThanOrEqual(0);
     expect(field).toBeGreaterThan(label);
-    expect(rows[field]).toContain("Apply");
+    // The button is three rows tall, so its words sit on the field's middle row.
+    expect(rows.slice(field, field + 3).join("\n")).toContain("Apply");
     expect(rows.join("\n").match(/Commit message/gu)).toHaveLength(1);
+  });
+
+  it("draws a button's icon from the pack before its words, and the words alone for an unknown one", async () => {
+    const known = (await show(button("send"), { ui: { labels: "all" } })).join("\n");
+    expect(known).toMatch(/\S\s+Run it/u);
+    const glyph = known.match(/(\S)\s+Run it/u)?.[1];
+    await unmount?.();
+    const unknown = (await show(button("no-such-icon"), { ui: { labels: "all" } })).join("\n");
+    expect(unknown).toContain("Run it");
+    expect(unknown).not.toContain(`${glyph ?? "?"} Run it`);
+    await unmount?.();
+    const bare = (await show(button("send"), { ui: { labels: "none" } })).join("\n");
+    expect(bare).not.toContain("Run it");
   });
 });

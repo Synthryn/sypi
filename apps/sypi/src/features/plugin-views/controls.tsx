@@ -1,47 +1,71 @@
 import { useContext, useState, type ReactElement } from "react";
-import { TextArea } from "sytui";
+import { TextArea, useRenderContext } from "sytui";
+import { ICON_IDS, type IconId } from "../../theme/tokens.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Button } from "../../ui/button.tsx";
+import { Icon } from "../../ui/icon.tsx";
+import { ListRow, Segmented } from "../../ui/list.tsx";
+import { Chip, type Tone } from "../../ui/surfaces.tsx";
 import { Reveal } from "../ui.tsx";
 import { moveCursor, nextCursor } from "./tree-keys.ts";
 
 export type ButtonTone = "primary" | "secondary" | "danger";
 
-const LOOKS: Readonly<Record<ButtonTone | "disabled", string>> = {
-  primary: "bg-accent text-on-accent",
-  secondary: "bg-raised text-ink",
-  danger: "bg-danger-soft text-danger",
-  disabled: "bg-raised text-subtle",
-};
+const VARIANT = { primary: "primary", secondary: "secondary", danger: "destructive" } as const;
 
-/** A button as wide as its label, in the look its tone names; a spent one is drawn quiet and inert. */
+/** The pack icon a package named, when this client has one; an unknown id draws the words alone. */
+export function iconOf(id: string | undefined): IconId | undefined {
+  return ICON_IDS.find((known) => known === id);
+}
+
+/** A package's button as the kit's: its icon before the words, a spent one disabled. */
 export function ViewButton({
   label,
   tone,
   disabled,
+  icon,
   onClick,
 }: {
   readonly label: string;
   readonly tone: ButtonTone;
   readonly disabled: boolean;
+  readonly icon?: string | undefined;
   readonly onClick: () => void;
 }): ReactElement {
-  const { theme } = useEnvironment();
   const reveal = useContext(Reveal);
+  const glyph = iconOf(icon);
   return (
-    <button
-      onFocus={(event) => reveal(event.target)}
-      className={`px-3 shrink-0 ${theme.radius.control} ${LOOKS[disabled ? "disabled" : tone]}`}
-      onClick={disabled ? () => undefined : onClick}
-    >
-      {label}
-    </button>
+    <div className="flex shrink-0" onFocus={(event) => reveal(event.target)}>
+      <Button
+        label={label}
+        variant={VARIANT[tone]}
+        disabled={disabled}
+        {...(glyph === undefined ? {} : { icon: glyph })}
+        // A secondary button's own fill is the card's: sunk to the canvas colour it stays visible on a card.
+        {...(tone === "secondary" ? { className: "bg-canvas" } : {})}
+        onPress={onClick}
+      />
+    </div>
   );
 }
 
 /** Up to this many options sit in one row beside the label; more are listed one per row. */
 const INLINE_OPTIONS = 3;
 
-/** A choice: a label with its options as selectable pills, or as full-width rows when there are many. */
+interface Option {
+  readonly id: string;
+  readonly label: string;
+  readonly icon?: string;
+}
+
+/** Columns a segment takes: its words, its icon and the padding either side. */
+const segmentWidth = (option: Option): number =>
+  option.label.length + (iconOf(option.icon) === undefined ? 0 : 2) + 5;
+
+/**
+ * A choice: a few options as one segmented control beside its label (chips once spent), or many as
+ * rows steered by the arrow keys. A short list that would not fit the window is a list too.
+ */
 export function ChoiceControl({
   label,
   options,
@@ -52,7 +76,7 @@ export function ChoiceControl({
   onLeave,
 }: {
   readonly label: string;
-  readonly options: readonly { readonly id: string; readonly label: string }[];
+  readonly options: readonly Option[];
   readonly selectedId: string | null;
   /** Put before the label of the selected option. */
   readonly mark: string;
@@ -62,55 +86,55 @@ export function ChoiceControl({
   readonly onLeave?: () => void;
 }): ReactElement {
   const { theme, config } = useEnvironment();
+  const { columns } = useRenderContext().viewport;
   const [cursor, setCursor] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
   const reveal = useContext(Reveal);
   const at = moveCursor(options, cursor ?? selectedId, 0);
-  const inline = options.length <= INLINE_OPTIONS;
   const { gap } = theme.spacing[config.density];
-  const pick = (option: { id: string; label: string }): ReactElement => {
-    const chosen = option.id === selectedId;
-    const here = focused && !disabled && options[at]?.id === option.id;
-    const look = here
-      ? "bg-accent text-on-accent"
-      : chosen
-        ? inline
-          ? "bg-accent text-on-accent"
-          : "bg-selected text-accent"
-        : disabled
-          ? "text-subtle"
-          : "bg-raised text-ink";
+  const room = options.reduce((sum, option) => sum + segmentWidth(option), label.length + 2);
+  const inline = options.length <= INLINE_OPTIONS && room <= columns - 4;
+  if (inline) {
     return (
-      <button
-        key={option.id}
-        className={`px-2 ${inline ? "shrink-0" : "w-full"} ${theme.radius.control} ${look}`}
-        {...(inline ? {} : { tabIndex: -1 })}
-        onClick={
-          disabled
-            ? () => undefined
-            : () => {
-                setCursor(option.id);
-                onPick(option.id);
-              }
-        }
-      >
-        {chosen && mark !== "" ? (
-          <div className="flex flex-row gap-1 justify-center">
-            <span>{mark.trim()}</span>
-            <span>{option.label}</span>
-          </div>
+      <div className={`flex flex-row flex-wrap items-center ${gap}`}>
+        <span className="text-ink flex-1 min-w-0 break-words">{label}</span>
+        {disabled ? (
+          options.map((option) => {
+            const glyph = iconOf(option.icon);
+            const tone: Tone = option.id === selectedId ? "accent" : "neutral";
+            return (
+              <Chip
+                key={option.id}
+                text={option.label}
+                tone={tone}
+                {...(glyph === undefined ? {} : { icon: glyph })}
+              />
+            );
+          })
         ) : (
-          option.label
+          <div onFocus={(event) => reveal(event.target)}>
+            <Segmented
+              label={label}
+              value={selectedId ?? ""}
+              segments={options.map((option) => {
+                const glyph = iconOf(option.icon);
+                return {
+                  id: option.id,
+                  label: option.label,
+                  ...(glyph === undefined ? {} : { icon: glyph }),
+                };
+              })}
+              onChange={(id) => {
+                setCursor(id);
+                onPick(id);
+              }}
+            />
+          </div>
         )}
-      </button>
+      </div>
     );
-  };
-  return inline ? (
-    <div className={`flex flex-row flex-wrap items-center ${gap}`}>
-      <span className="text-ink flex-1 min-w-0 break-words">{label}</span>
-      {options.map(pick)}
-    </div>
-  ) : (
+  }
+  return (
     <div
       className="flex flex-col"
       tabIndex={0}
@@ -135,13 +159,42 @@ export function ChoiceControl({
         else if (step.move !== undefined) setCursor(step.move);
       }}
     >
-      <span className={`${theme.typography.strong} text-ink`}>{label}</span>
-      {options.map(pick)}
+      <span className={`${theme.typography.headline} text-ink`}>{label}</span>
+      {options.map((option) => {
+        const chosen = option.id === selectedId;
+        const here = focused && !disabled && options[at]?.id === option.id;
+        const glyph = iconOf(option.icon);
+        return (
+          <ListRow
+            key={option.id}
+            title={option.label}
+            dense
+            tabStop={false}
+            disabled={disabled}
+            selected={here || (chosen && !focused)}
+            {...(glyph === undefined ? {} : { icon: glyph })}
+            {...(chosen
+              ? {
+                  accessory:
+                    mark.trim() === "" ? (
+                      <Icon name="success" className="text-accent" />
+                    ) : (
+                      <span className="text-accent">{mark.trim()}</span>
+                    ),
+                }
+              : {})}
+            onPress={() => {
+              setCursor(option.id);
+              onPick(option.id);
+            }}
+          />
+        );
+      })}
     </div>
   );
 }
 
-/** A labelled text field in a bordered box, with the button that sends it. */
+/** A labelled text field on the canvas colour, with the button that sends it level with it. */
 export function InputControl({
   label,
   value,
@@ -162,14 +215,14 @@ export function InputControl({
   const reveal = useContext(Reveal);
   return (
     <div className="flex flex-col">
-      <span className={`${theme.typography.chrome} text-subtle`}>{label}</span>
+      <span className={`${theme.typography.footnote}`}>{label}</span>
       <div className={`flex flex-row items-center ${gap}`}>
         <div
-          className={`flex-1 min-w-0 border border-border bg-raised px-2 ${theme.radius.control}`}
+          className={`flex flex-col justify-center flex-1 min-w-0 bg-canvas px-2 focus-within:ring-2 focus-within:ring-ring ${theme.radius.control}`}
           style={{ height: "3rem" }}
         >
           <TextArea
-            className="h-full w-full text-ink"
+            className="h-[1rem] w-full text-ink"
             onFocus={(event) => reveal(event.target)}
             onKeyDown={(event) => {
               if (event.key !== "Enter") return;
@@ -180,7 +233,13 @@ export function InputControl({
             onChange={(next) => onChange(next.replaceAll("\n", ""))}
           />
         </div>
-        <ViewButton label={apply} tone="secondary" disabled={disabled} onClick={onApply} />
+        <ViewButton
+          label={apply}
+          icon="send"
+          tone="secondary"
+          disabled={disabled}
+          onClick={onApply}
+        />
       </div>
     </div>
   );

@@ -21,17 +21,28 @@ export function ListRow({
   title,
   subtitle,
   icon,
+  leading,
   accessory,
   shortcut,
   selected = false,
+  dense = false,
+  tabStop = true,
+  disabled = false,
   onPress,
 }: {
   readonly title: string;
   readonly subtitle?: string;
   readonly icon?: IconId;
+  /** Drawn in the icon column instead of `icon`, for a glyph the person's settings chose. */
+  readonly leading?: ReactNode;
   readonly accessory?: ReactNode;
   readonly shortcut?: string;
   readonly selected?: boolean;
+  /** One row tall where the window allows (a long list in a sidebar); touch windows keep the full target. */
+  readonly dense?: boolean;
+  /** Whether Tab stops here; false for rows a list steers with the arrow keys. */
+  readonly tabStop?: boolean;
+  readonly disabled?: boolean;
   readonly onPress: () => void;
 }): ReactElement {
   const { theme } = useEnvironment();
@@ -40,15 +51,19 @@ export function ListRow({
     <Pressable
       aria-label={title}
       variant="quiet"
-      size={metrics.button}
+      size={dense && !metrics.touch ? "sm" : metrics.button}
+      isDisabled={disabled}
+      excludeFromTabOrder={!tabStop}
       onPress={onPress}
       className={({ defaultClassName }) =>
         `${defaultClassName} w-full ${selected ? "bg-selected" : ""} ${px(2)}`
       }
     >
       <div className={`flex flex-row items-center w-full min-w-0 ${gap(2)}`}>
-        <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">
-          {icon === undefined ? null : <Icon name={icon} />}
+        <div
+          className={`flex flex-row min-w-[2ch] shrink-0 justify-center text-subtle ${subtitle === undefined ? "" : "self-start"}`}
+        >
+          {leading ?? (icon === undefined ? null : <Icon name={icon} />)}
         </div>
         <div className="flex flex-col flex-1 min-w-0">
           <span className={`truncate text-ink ${theme.typography.body}`}>{title}</span>

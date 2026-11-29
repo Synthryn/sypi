@@ -10,7 +10,8 @@ import { rank } from "../palette/scopes.ts";
 import { fill } from "../todos/model.ts";
 import { createGrouper } from "../transcript/groups.ts";
 import { MessageItem } from "../transcript/message.tsx";
-import { Button, Chip } from "../ui.tsx";
+import { IconButton } from "../../ui/button.tsx";
+import { Chip } from "../../ui/surfaces.tsx";
 import { chooserItems, paneColumns, shareOf, type Split } from "./model.ts";
 
 /** What the shell passes the `split` slot. */
@@ -111,23 +112,38 @@ function Header({ split }: { readonly split: Split }): ReactElement {
   const { gap } = theme.spacing[config.density];
   const chip = state.saved ? settings.savedChip : settings.liveChip;
   return (
-    <div className={`flex flex-col px-2 py-1 ${gap} bg-surface`}>
+    <div className={`flex flex-col px-2 ${gap} bg-surface`}>
       <div className={`flex flex-row items-center ${gap}`}>
         <span className={`flex-1 min-w-0 truncate ${theme.typography.strong} text-ink`}>
           {fill(settings.title, { title: state.title })}
         </span>
-        {settings.readOnly !== "" && <Chip>{settings.readOnly}</Chip>}
-        {chip !== "" && <Chip tone={state.saved ? "neutral" : "success"}>{chip}</Chip>}
-      </div>
-      <div className={`flex flex-row flex-wrap items-center ${gap}`}>
         {settings.swapLabel !== "" && (
-          <Button onClick={() => void split.swap()}>{settings.swapLabel}</Button>
+          <IconButton
+            icon="send"
+            variant="quiet"
+            label={settings.swapLabel}
+            onPress={() => void split.swap()}
+          />
         )}
-        <Button onClick={() => split.choose()}>{settings.changeLabel}</Button>
-        <Button kind="ghost" onClick={() => split.close()}>
-          {settings.closeLabel}
-        </Button>
+        <IconButton
+          icon="session"
+          variant="quiet"
+          label={settings.changeLabel}
+          onPress={() => split.choose()}
+        />
+        <IconButton
+          icon="close"
+          variant="quiet"
+          label={settings.closeLabel}
+          onPress={() => split.close()}
+        />
       </div>
+      {(settings.readOnly !== "" || chip !== "") && (
+        <div className={`flex flex-row items-center ${gap}`}>
+          {settings.readOnly !== "" && <Chip text={settings.readOnly} />}
+          {chip !== "" && <Chip text={chip} tone={state.saved ? "neutral" : "success"} />}
+        </div>
+      )}
     </div>
   );
 }
@@ -188,10 +204,20 @@ export function SplitArea({
   const available = columns - (props?.reservedColumns ?? 0);
   const cols = paneColumns(available, shareOf(state, config.split));
   const fits = available >= config.split.minColumns;
-  const drawn = state.open && fits && props?.visible !== false && state.viewId !== undefined;
+  const wanted = state.open && props?.visible !== false && state.viewId !== undefined;
+  const drawn = wanted && fits;
+  // A window narrower than the setting has no room for two panes: the pane takes the whole row, the
+  // conversation gives way to it, and the pane's header keeps the way out. Where only the sidebars take the room, the pane waits.
+  const drawer = wanted && !fits && columns < config.split.minColumns && state.viewId !== undefined;
   return (
     <>
       {state.picking && <Chooser split={split} client={client} />}
+      {drawer && state.viewId !== undefined && (
+        <div className="flex flex-col shrink-0 w-full min-h-0 bg-surface">
+          <Header split={split} />
+          <PaneFeed client={client} viewId={state.viewId} />
+        </div>
+      )}
       {drawn && state.viewId !== undefined && (
         <div className="flex flex-row shrink-0 min-h-0" style={{ width: `${cols}ch` }}>
           <Divider split={split} columns={cols} available={available} />

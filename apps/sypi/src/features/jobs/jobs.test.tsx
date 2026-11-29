@@ -122,7 +122,7 @@ describe("jobs tray", () => {
     }
     // The preview is the last two lines, not the whole tail.
     expect(t.frame()).not.toContain("compiling a");
-    expect(t.frame()).toContain("\u25c6 pnpm run build");
+    expect(t.frame()).toMatch(/\u25c6\s+pnpm run build/u);
   });
 
   it("shows how a job ended: exit chip for success and failure, cancelled and timed out", async () => {
@@ -137,8 +137,8 @@ describe("jobs tray", () => {
     for (const text of ["exit 0", "exit 3", "cancelled", "timed out"]) {
       expect(t.frame()).toContain(text);
     }
-    expect(t.frame()).toContain("\u25cf job-a");
-    expect(t.frame()).toContain("\u2715 job-b");
+    expect(t.frame()).toMatch(/\u25cf\s+job-a/u);
+    expect(t.frame()).toMatch(/\u2715\s+job-b/u);
     // A finished job's time is where it stopped, not a running clock.
     expect(t.frame()).toContain("1m00s");
   });
@@ -179,7 +179,7 @@ describe("jobs tray", () => {
     });
     await t.report(job({ tail: "hello\n", outputBytes: 6 }));
     expect(t.frame()).toContain("Background");
-    expect(t.frame()).toContain("RUN pnpm run build");
+    expect(t.frame()).toMatch(/RUN\s+pnpm run build/u);
     expect(t.frame()).toContain("busy");
     t.config.set(configWith({ jobs: { showTail: false, showElapsed: false } }));
     await t.settle();
@@ -197,11 +197,11 @@ describe("jobs tray", () => {
       job({ id: "b", label: "done-one", status: "exited", exitCode: 0, endedAt: NOW - 1_000 }),
     );
     // Only the running job has a button, and it names that job.
-    await t.view.user.press(t.view.getByText("Cancel"));
+    await t.view.user.press(t.view.getByRole("button", { name: "Cancel" }));
     await t.settle();
     expect(t.control.cancelled).toEqual(["a"]);
     t.control.cancelResult = { ok: false, reason: "that job is not running" };
-    await t.view.user.press(t.view.getByText("Cancel"));
+    await t.view.user.press(t.view.getByRole("button", { name: "Cancel" }));
     await t.settle();
     expect(t.control.cancelled).toEqual(["a", "a"]);
     expect(t.frame()).toContain("that job is not running");
@@ -248,7 +248,7 @@ describe("job viewer", () => {
     t.control.outputs.set("job-1", "step 1\nstep 2\nstep 3\n");
     await t.report(job({ outputBytes: 21 }));
     expect(t.frame()).toContain("step 3");
-    await t.view.user.press(t.view.getByText("Close"));
+    await t.view.user.press(t.view.getByRole("button", { name: "Close" }));
     await t.settle();
     expect(t.frame()).not.toContain("step 3");
   });

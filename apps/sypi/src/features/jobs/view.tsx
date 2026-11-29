@@ -5,6 +5,9 @@ import type { JobEntity } from "../../state/entities.ts";
 import { shallowEqualArray } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { IconButton } from "../../ui/button.tsx";
+import { ListRow } from "../../ui/list.tsx";
+import { Card, SectionHeader } from "../../ui/surfaces.tsx";
 import { useNow } from "../subscription/clock.ts";
 import { formatElapsed } from "../subagents/model.ts";
 import {
@@ -46,15 +49,15 @@ function Chip({ job }: { job: JobEntity }): ReactElement {
 }
 
 function CancelButton({ job, jobs }: { job: JobEntity; jobs: Jobs }): ReactElement | null {
-  const { theme, config } = useEnvironment();
+  const { config } = useEnvironment();
   if (!isRunning(job)) return null;
   return (
-    <button
-      className={`px-2 bg-danger-soft text-ink ${theme.radius.control}`}
-      onClick={() => void jobs.cancel(job.id)}
-    >
-      {config.jobs.cancelLabel}
-    </button>
+    <IconButton
+      icon="stop"
+      variant="quiet"
+      label={config.jobs.cancelLabel}
+      onPress={() => void jobs.cancel(job.id)}
+    />
   );
 }
 
@@ -72,33 +75,36 @@ export function JobTray({ client, jobs }: Props): ReactElement | null {
   const { gap } = theme.spacing[config.density];
   return (
     <div className={`flex flex-col px-2 ${gap} ${theme.typography.chrome}`}>
-      <span className={`${theme.typography.strong} text-ink`}>{settings.title}</span>
+      <SectionHeader title={settings.title} />
       {failure !== undefined && <span className="text-danger">{failure}</span>}
       {rows.map((job) => {
         const state = stateOf(job);
         const preview = settings.showTail ? lastLines(job.tail, settings.tailLines) : [];
+        const elapsed = formatElapsed(elapsedOf(job, now));
         return (
           <div key={job.id} className="flex flex-col">
-            <button className="flex flex-row" onClick={() => void jobs.open(job.id)}>
-              <span className={COLOR_CLASS[settings.colors[state]]}>
-                {`${settings.glyphs[state]} `}
-              </span>
-              <span className={`flex-1 min-w-0 truncate text-ink ${theme.typography.mono}`}>
-                {job.label}
-              </span>
-            </button>
             <div className={`flex flex-row items-center ${gap}`}>
-              <Chip job={job} />
-              {settings.showElapsed && (
-                <span className="text-subtle">{formatElapsed(elapsedOf(job, now))}</span>
-              )}
-              <div className="flex-1" />
+              <div className="flex flex-col flex-1 min-w-0">
+                <ListRow
+                  title={job.label}
+                  leading={
+                    <span className={COLOR_CLASS[settings.colors[state]]}>
+                      {settings.glyphs[state]}
+                    </span>
+                  }
+                  dense
+                  subtitle={[chipText(job, settings), settings.showElapsed ? elapsed : ""]
+                    .filter((part) => part !== "")
+                    .join(" \u00b7 ")}
+                  onPress={() => void jobs.open(job.id)}
+                />
+              </div>
               <CancelButton job={job} jobs={jobs} />
             </div>
             {preview.map((line, index) => (
               <span
                 key={`${job.id}-${index}`}
-                className={`truncate text-subtle ${theme.typography.mono}`}
+                className={`truncate text-subtle pl-6 ${theme.typography.mono}`}
               >
                 {line}
               </span>
@@ -119,15 +125,13 @@ export function JobViewer({ client, jobs }: Props): ReactElement | null {
   const job = useStore(client, (state) => selectJobs(state).find((entry) => entry.id === ui.open));
   const now = useNow(job !== undefined && isRunning(job), settings.tickMs);
   if (!settings.enabled || job === undefined) return null;
-  const { gap, padCard } = theme.spacing[config.density];
+  const { gap } = theme.spacing[config.density];
   const state = stateOf(job);
   const lines = ui.output.text === "" ? [] : ui.output.text.replace(/\n$/u, "").split("\n");
   const shown = lines.slice(-settings.viewMaxRows);
   const earlier = ui.output.earlier || shown.length < lines.length;
   return (
-    <div
-      className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${padCard} ${gap} ${theme.typography.chrome}`}
-    >
+    <Card className={`${gap} ${theme.typography.chrome}`}>
       <div className={`flex flex-row items-center ${gap}`}>
         <span className={COLOR_CLASS[settings.colors[state]]}>{settings.glyphs[state]}</span>
         <span className={`flex-1 min-w-0 truncate ${theme.typography.strong} text-ink`}>
@@ -138,12 +142,12 @@ export function JobViewer({ client, jobs }: Props): ReactElement | null {
           <span className="text-subtle">{formatElapsed(elapsedOf(job, now))}</span>
         )}
         <CancelButton job={job} jobs={jobs} />
-        <button
-          className={`px-2 bg-raised text-ink ${theme.radius.control}`}
-          onClick={() => jobs.close()}
-        >
-          {settings.closeLabel}
-        </button>
+        <IconButton
+          icon="close"
+          variant="quiet"
+          label={settings.closeLabel}
+          onPress={() => jobs.close()}
+        />
       </div>
       <span className={`truncate text-subtle ${theme.typography.mono}`}>{job.label}</span>
       {ui.failure !== undefined && <span className="text-danger">{ui.failure}</span>}
@@ -163,6 +167,6 @@ export function JobViewer({ client, jobs }: Props): ReactElement | null {
           </span>
         ))}
       </div>
-    </div>
+    </Card>
   );
 }

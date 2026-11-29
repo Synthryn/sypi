@@ -45,9 +45,9 @@ export function TextAreaControl({
   const hint = textAreaHint.replaceAll("{key}", submitKey);
   return (
     <div className="flex flex-col">
-      <span className={`${theme.typography.chrome} text-subtle`}>{label}</span>
+      <span className={theme.typography.footnote}>{label}</span>
       <div
-        className={`flex flex-col border border-border bg-raised px-2 ${theme.radius.control}`}
+        className={`flex flex-col bg-canvas px-2 focus-within:ring-2 focus-within:ring-ring ${theme.radius.control}`}
         style={{ height: `${Math.min(rows, textAreaMaxRows) + 2}rem` }}
       >
         <TextArea
@@ -63,9 +63,15 @@ export function TextAreaControl({
         />
       </div>
       <div className={`flex flex-row items-center ${gap}`}>
-        <ViewButton label={apply} tone="secondary" disabled={disabled} onClick={onApply} />
+        <ViewButton
+          label={apply}
+          icon="send"
+          tone="secondary"
+          disabled={disabled}
+          onClick={onApply}
+        />
         {submitKey !== "never" && hint !== "" && (
-          <span className={`${theme.typography.chrome} text-subtle`}>{hint}</span>
+          <span className={theme.typography.footnote}>{hint}</span>
         )}
       </div>
     </div>

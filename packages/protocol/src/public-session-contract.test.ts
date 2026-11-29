@@ -319,6 +319,18 @@ it("shared public view validation rejects invalid controls and preserves their i
     { ...field, multiline: true, rows: 4, maxBytes: 2 },
   ])
     expect(isPublicClientNode(bad)).toBe(false);
+  const pressable = { kind: "button", nodeId: "go", label: "Go" };
+  expect(isPublicClientNode({ ...pressable, icon: "send" })).toBe(true);
+  for (const bad of [
+    { ...pressable, icon: "" },
+    { ...pressable, icon: "Not An Id" },
+  ])
+    expect(isPublicClientNode(bad)).toBe(false);
+  const pick = { kind: "choice", nodeId: "c", label: "Pick", selectedId: null };
+  expect(isPublicClientNode({ ...pick, options: [{ id: "a", label: "A", icon: "tool" }] })).toBe(
+    true,
+  );
+  expect(isPublicClientNode({ ...pick, options: [{ id: "a", label: "A", icon: 3 }] })).toBe(false);
   expect(
     isPublicClientNode({
       kind: "choice",

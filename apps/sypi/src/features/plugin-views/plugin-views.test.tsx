@@ -197,6 +197,7 @@ describe("portable plugin views", () => {
         frameStart: "BEGIN",
         applyLabel: "Send {label}",
       },
+      ui: { labels: "all" },
     });
     const frame = m.view.frame();
     for (const text of ["from Prefs", "BEGIN", "Send Name"]) expect(frame).toContain(text);

@@ -108,6 +108,8 @@ function unique<T>(schema: Schema<readonly T[]>, key: (value: T) => string): Sch
 const id = text(256, 1);
 const revision = id;
 const content = text(65_536);
+const icon = (value: ControlValue | undefined): string =>
+  typeof value === "string" && /^[a-z][a-z0-9.-]{0,31}$/u.test(value) ? value : invalid();
 const label = text(1024);
 const boolean = union(literal(true), literal(false));
 const cursor: Schema<string> = (value) => {
@@ -211,7 +213,12 @@ type ChoiceNode = {
   readonly kind: "choice";
   readonly nodeId: string;
   readonly label: string;
-  readonly options: readonly { readonly id: string; readonly label: string }[];
+  readonly options: readonly {
+    readonly id: string;
+    readonly label: string;
+    /** An icon id from the client's icon pack; a client that lacks it draws the words alone. */
+    readonly icon?: string;
+  }[];
   readonly selectedId: string | null;
 };
 type InputNode = {
@@ -224,7 +231,13 @@ type InputNode = {
   readonly multiline?: true;
   readonly rows?: number;
 };
-type ButtonNode = { readonly kind: "button"; readonly nodeId: string; readonly label: string };
+type ButtonNode = {
+  readonly kind: "button";
+  readonly nodeId: string;
+  readonly label: string;
+  /** An icon id from the client's icon pack, drawn before the label. */
+  readonly icon?: string;
+};
 type DiffNode = {
   readonly kind: "diff";
   readonly nodeId: string;
@@ -320,7 +333,10 @@ const node: Schema<PublicNode> = (value) => {
           kind: literal("choice"),
           nodeId: id,
           label,
-          options: unique(array(object({ id, label }), 32), (option) => option.id),
+          options: unique(
+            array(union(object({ id, label }), object({ id, label, icon })), 32),
+            (option) => option.id,
+          ),
           selectedId: union(id, literal(null)),
         })(input);
         break;
@@ -338,7 +354,10 @@ const node: Schema<PublicNode> = (value) => {
         break;
       }
       case "button":
-        result = object({ kind: literal("button"), nodeId: id, label })(input);
+        result = union(
+          object({ kind: literal("button"), nodeId: id, label }),
+          object({ kind: literal("button"), nodeId: id, label, icon }),
+        )(input);
         break;
       case "diff":
         result = object({ kind: literal("diff"), nodeId: id, label, text: content })(input);

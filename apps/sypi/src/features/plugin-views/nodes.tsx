@@ -7,7 +7,7 @@ import type {
   PublicView,
 } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import { useStore } from "../../state/store.ts";
-import { PluginBody, PluginDetails } from "../tool-cards/plugin-body.tsx";
+import { PluginDetails } from "../tool-cards/plugin-body.tsx";
 import { displayNameOf, pluginNames } from "../tool-cards/plugin-names.ts";
 import { pluginText } from "../tool-cards/plugin-text.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -16,9 +16,11 @@ import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useClipboardText, useCopy } from "../tool-cards/copy.ts";
 import { parseIntent, runIntent } from "./intents.ts";
-import { ChoiceControl, InputControl, ViewButton, type ButtonTone } from "./controls.tsx";
+import { ChoiceControl, InputControl, ViewButton, iconOf, type ButtonTone } from "./controls.tsx";
 import { TextAreaControl } from "./text-area.tsx";
-import { Chip, Grid, Line } from "./grid.tsx";
+import { Grid, Line } from "./grid.tsx";
+import { NoticeCard } from "./notice.tsx";
+import { Card, Chip, SectionHeader } from "../../ui/surfaces.tsx";
 import { ScrollBox } from "./scroll-box.tsx";
 import type { PluginViewsModel } from "./model.ts";
 import { ImageRoots, RichNode } from "./rich-nodes.tsx";
@@ -100,8 +102,9 @@ function Words({ text }: { readonly text: string }): ReactElement {
 function Inert({ node }: { readonly node: PublicClientNode }): ReactElement {
   const label =
     node.kind === "button" || node.kind === "input" || node.kind === "choice" ? node.label : "";
+  const glyph = node.kind === "button" ? iconOf(node.icon) : undefined;
   return node.kind === "button" ? (
-    <Chip tone="neutral">{label}</Chip>
+    <Chip text={label} {...(glyph === undefined ? {} : { icon: glyph })} />
   ) : (
     <span className="text-subtle">{label}</span>
   );
@@ -133,7 +136,7 @@ function Group({
   readonly untitled: boolean;
 }): ReactElement {
   const { config, theme } = useEnvironment();
-  const { gap, padCard } = theme.spacing[config.density];
+  const { gap } = theme.spacing[config.density];
   const views = config.pluginViews;
   const shown = node.children.filter((child) => !isPayloadNode(child));
   const texts = shown.flatMap((child) => (child.kind === "text" ? [child.text] : []));
@@ -168,19 +171,15 @@ function Group({
         ),
       )
     );
-  const title = <span className={`${theme.typography.strong} text-ink`}>{node.label}</span>;
-  // Only the first level of groups is a card: a card inside a card doubles the surfaces drawn.
-  // A title sits on its body and cards pad sideways only: every blank row costs the panel a row of its height.
-  const sides = padCard.replace(/(^|\s)p-/gu, "$1px-");
   const stack = <div className={`flex flex-col ${gap}`}>{body}</div>;
-  return depth !== 1 ? (
-    <div className={`flex flex-col ${depth === 0 ? "" : "pl-1"}`}>
-      {!untitled && title}
-      {stack}
-    </div>
-  ) : (
-    <div className={`flex flex-col bg-raised ${theme.radius.card} ${sides}`}>
-      {title}
+  // The view's frame is the card: a group inside it is a headed section, never a card in a card.
+  return (
+    <div className={`flex flex-col ${depth > 1 ? "pl-2" : ""}`}>
+      {depth === 1 ? (
+        <SectionHeader title={node.label} />
+      ) : (
+        !untitled && <span className={`${theme.typography.headline} text-ink`}>{node.label}</span>
+      )}
       {stack}
     </div>
   );
@@ -247,6 +246,7 @@ export function PortableView({
         return intent === undefined ? (
           <ViewButton
             label={node.label}
+            icon={node.icon}
             tone={tone}
             disabled={isUsed(node.nodeId)}
             onClick={() => send(node.nodeId, { kind: "press" })}
@@ -254,6 +254,7 @@ export function PortableView({
         ) : (
           <ViewButton
             label={node.label}
+            icon={node.icon}
             tone={tone}
             disabled={false}
             onClick={() =>
@@ -301,38 +302,34 @@ export function PortableView({
         return null;
     }
   };
-  const { gap, padCard } = theme.spacing[config.density];
-  const sides = padCard.replace(/(^|\s)p-/gu, "$1px-");
-  // The view's title (its root group's label) sits in the header beside who drew it.
+  const { gap } = theme.spacing[config.density];
+  // Who drew the view comes first, so what follows cannot pose as the host; then the view's own title.
   const title =
     shown.kind !== "notification" && shown.view.root.kind === "group" ? shown.view.root.label : "";
+  const maker = fill(labels.frameTitle, { package: displayNameOf(names, packageId) });
+  if (shown.kind === "notification")
+    return <NoticeCard severity={shown.severity} maker={maker} text={shown.text} />;
   return (
-    <div
-      className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${sides} ${theme.typography.body}`}
-    >
+    <Card compact={config.density === "compact"} className={theme.typography.body}>
       <div className={`flex flex-row items-center ${gap}`}>
-        <Chip tone="info">
-          {fill(labels.frameTitle, { package: displayNameOf(names, packageId) })}
-        </Chip>
-        {title !== "" && <span className={`${theme.typography.strong} text-ink`}>{title}</span>}
+        <Chip text={maker} icon="tool" tone="info" />
+        {title !== "" && (
+          <span className={`${theme.typography.strong} text-ink truncate`}>{title}</span>
+        )}
         {labels.frameStart !== "" && (
-          <span className={`${theme.typography.chrome} text-subtle`}>{labels.frameStart}</span>
+          <span className={theme.typography.footnote}>{labels.frameStart}</span>
         )}
       </div>
-      {shown.kind === "notification" ? (
-        <PluginBody output={shown.text} prefix={`${shown.severity}: `} />
-      ) : (
-        <>
-          <Table view={shown.view} />
-          <ImageRoots.Provider value={roots}>
-            <Nodes node={shown.view.root} control={control} untitled />
-          </ImageRoots.Provider>
-        </>
-      )}
-      {state.status[deliveryId] !== undefined && (
-        <span className={`${theme.typography.chrome} text-subtle`}>{state.status[deliveryId]}</span>
-      )}
-    </div>
+      <div className={`flex flex-col ${gap}`}>
+        <Table view={shown.view} />
+        <ImageRoots.Provider value={roots}>
+          <Nodes node={shown.view.root} control={control} untitled />
+        </ImageRoots.Provider>
+        {state.status[deliveryId] !== undefined && (
+          <span className={theme.typography.footnote}>{state.status[deliveryId]}</span>
+        )}
+      </div>
+    </Card>
   );
 }
 

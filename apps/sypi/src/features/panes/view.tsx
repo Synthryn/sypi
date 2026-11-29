@@ -8,7 +8,9 @@ import type { AppStore } from "../../state/app-state.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../session-commands/model.ts";
-import { Button, Card } from "../ui.tsx";
+import { Button } from "../../ui/button.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
+import { Card } from "../../ui/surfaces.tsx";
 import { PANE_ESCAPE, type PaneHost, type PaneInstance } from "./model.ts";
 
 /** Row of the tab strip plus the border above and below it. */
@@ -63,6 +65,7 @@ export function PaneTerminal({
   actions,
 }: PaneProps): ReactElement {
   const { config } = useEnvironment();
+  const metrics = useMetrics();
   const ref = useRef<DirectHandle>(null);
   const stopAsking = useTakeFocus(
     ref,
@@ -80,6 +83,8 @@ export function PaneTerminal({
   }
   const escape = defaultCatalog(config).actions.find((a) => a.id === PANE_ESCAPE)?.keys[0];
   const running = pane.exit === undefined;
+  // The exit bar holds one row of compact buttons, or a full tap target on touch.
+  const exitRows = metrics.touch ? metrics.buttonRows : 1;
   return (
     <div className="flex flex-col">
       <TerminalSurface
@@ -90,7 +95,7 @@ export function PaneTerminal({
         args={pane.args}
         cwd={pane.cwd}
         columns={columns}
-        rows={running ? rows : Math.max(1, rows - 1)}
+        rows={running ? rows : Math.max(1, rows - exitRows)}
         {...(escape === undefined ? {} : { escapeChord: escape })}
         onEscape={() => {
           stopAsking();
@@ -106,10 +111,17 @@ export function PaneTerminal({
               code: pane.exit.code ?? `signal ${pane.exit.signal ?? "?"}`,
             })}
           </span>
-          <Button kind="primary" onClick={() => host.restart(pane.id)}>
-            {config.panes.restartLabel}
-          </Button>
-          <Button onClick={() => host.close(pane.id)}>{config.panes.closeLabel}</Button>
+          <Button
+            label={config.panes.restartLabel}
+            variant="primary"
+            size="compact"
+            onPress={() => host.restart(pane.id)}
+          />
+          <Button
+            label={config.panes.closeLabel}
+            size="compact"
+            onPress={() => host.close(pane.id)}
+          />
         </div>
       )}
     </div>
@@ -121,24 +133,27 @@ function Tabs({ host, app }: { host: PaneHost; app: AppStore }): ReactElement {
   const state = useStore(host.store, (s) => s);
   const fullscreen = useStore(app, (s) => s.paneFullscreen === true);
   const { gap } = theme.spacing[config.density];
+  const metrics = useMetrics();
   const p = config.panes;
+  // A dense row on a desktop window, full tap targets on touch.
+  const target = `flex flex-row items-center justify-center min-h-[${metrics.touch ? metrics.buttonRows : 1}rem] min-w-[${metrics.minColumns}ch] shrink-0 ${theme.radius.control}`;
   return (
     <div className={`flex flex-row items-center ${gap} px-2 bg-surface ${theme.typography.body}`}>
       {state.panes.map((pane) => (
-        <div key={pane.id} className="flex flex-row">
+        <div key={pane.id} className="flex flex-row items-center">
           <button
-            className={`px-2 ${theme.radius.control} ${pane.id === state.active ? "bg-accent text-on-accent" : "bg-raised text-ink"}`}
+            className={`${target} px-2 ${pane.id === state.active ? "bg-accent text-on-accent" : "bg-raised text-ink"}`}
             onClick={() => host.activate(pane.id)}
           >
             {pane.title}
           </button>
-          <button className="text-subtle px-1" onClick={() => host.close(pane.id)}>
+          <button className={`${target} text-subtle`} onClick={() => host.close(pane.id)}>
             {p.closeLabel}
           </button>
         </div>
       ))}
       <span className="flex-1" />
-      <button className="text-subtle px-1" onClick={() => host.toggleFullscreen()}>
+      <button className={`${target} text-subtle`} onClick={() => host.toggleFullscreen()}>
         {fullscreen ? p.restoreLabel : p.fullscreenLabel}
       </button>
     </div>

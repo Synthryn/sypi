@@ -13,7 +13,9 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useNow } from "../subscription/clock.ts";
 import { ToolCard } from "../tool-cards/card.tsx";
-import { Button, Card, Chip } from "../ui.tsx";
+import { IconButton } from "../../ui/button.tsx";
+import { ListRow } from "../../ui/list.tsx";
+import { Card, Chip, SectionHeader } from "../../ui/surfaces.tsx";
 import { elapsedOf, formatElapsed, isActive, visibleAgents, type Subagents } from "./model.ts";
 
 const COLOR_CLASS: Readonly<Record<TodoColor, string>> = {
@@ -44,32 +46,34 @@ export function AgentTray({ source, subagents }: Props): ReactElement | null {
   const rows = shown.slice(0, settings.maxRows);
   const hidden = shown.length - rows.length;
   return (
-    <div className={`flex flex-col px-1 ${theme.typography.chrome}`}>
-      <Card heading={settings.title}>
+    <div className={`flex flex-col px-2 ${theme.typography.chrome}`}>
+      <Card compact>
+        <SectionHeader title={settings.title} />
         {rows.map((agent) => {
           const elapsed = elapsedOf(agent, now);
+          const notes = [
+            settings.showModel && agent.model !== "" ? agent.model : "",
+            settings.showIntent && isActive(agent) && agent.intent !== undefined
+              ? agent.intent
+              : "",
+          ].filter((note) => note !== "");
+          const isolated = agent.isolated === true && settings.isolatedLabel !== "";
           return (
-            <div key={agent.id} className="flex flex-col">
-              <button className="flex flex-row" onClick={() => void subagents.open(agent.id)}>
+            <ListRow
+              key={agent.id}
+              dense
+              title={isolated ? `${agent.name} ${settings.isolatedLabel}` : agent.name}
+              {...(notes.length === 0 ? {} : { subtitle: notes.join(" \u00b7 ") })}
+              leading={
                 <span className={COLOR_CLASS[settings.colors[agent.state]]}>
-                  {`${settings.glyphs[agent.state]} `}
+                  {settings.glyphs[agent.state]}
                 </span>
-                <span className="text-ink">{agent.name}</span>
-                {agent.isolated === true && settings.isolatedLabel !== "" && (
-                  <span className="text-subtle">{` ${settings.isolatedLabel}`}</span>
-                )}
-                <div className="flex-1" />
-                {settings.showElapsed && elapsed !== undefined && (
-                  <Chip>{formatElapsed(elapsed)}</Chip>
-                )}
-              </button>
-              {settings.showModel && agent.model !== "" && (
-                <span className="truncate text-subtle">{`  ${agent.model}`}</span>
-              )}
-              {settings.showIntent && isActive(agent) && agent.intent !== undefined && (
-                <span className="truncate text-subtle">{`  ${agent.intent}`}</span>
-              )}
-            </div>
+              }
+              {...(settings.showElapsed && elapsed !== undefined
+                ? { accessory: <Chip text={formatElapsed(elapsed)} /> }
+                : {})}
+              onPress={() => void subagents.open(agent.id)}
+            />
           );
         })}
         {hidden > 0 && <span className="text-subtle">{`+${hidden}`}</span>}
@@ -145,11 +149,9 @@ export function AgentViewer({ source, subagents }: Props): ReactElement | null {
   const agent = useStore(source.agents, (list) => list.find((item) => item.id === ui.open));
   const client = agent === undefined ? undefined : subagents.client(agent.id);
   if (!settings.enabled || agent === undefined) return null;
-  const { gap, padCard } = theme.spacing[config.density];
+  const { gap } = theme.spacing[config.density];
   return (
-    <div
-      className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${padCard} ${theme.typography.body}`}
-    >
+    <Card className={theme.typography.body}>
       <div className={`flex flex-row items-center ${gap}`}>
         <span className={COLOR_CLASS[settings.colors[agent.state]]}>
           {settings.glyphs[agent.state]}
@@ -158,11 +160,19 @@ export function AgentViewer({ source, subagents }: Props): ReactElement | null {
           {`${settings.viewTitle} ${agent.name}`}
         </span>
         {isActive(agent) && (
-          <Button kind="danger" onClick={() => void subagents.stop(agent.id)}>
-            {settings.stopLabel}
-          </Button>
+          <IconButton
+            icon="stop"
+            variant="destructive"
+            label={settings.stopLabel}
+            onPress={() => void subagents.stop(agent.id)}
+          />
         )}
-        <Button onClick={() => subagents.close()}>{settings.closeLabel}</Button>
+        <IconButton
+          icon="close"
+          variant="quiet"
+          label={settings.closeLabel}
+          onPress={() => subagents.close()}
+        />
       </div>
       <ModelLine agent={agent} />
       {ui.failure !== undefined && <span className="text-danger">{ui.failure}</span>}
@@ -171,6 +181,6 @@ export function AgentViewer({ source, subagents }: Props): ReactElement | null {
       ) : (
         <Entries client={client} agentId={agent.id} />
       )}
-    </div>
+    </Card>
   );
 }
