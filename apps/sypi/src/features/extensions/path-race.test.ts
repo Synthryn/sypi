@@ -28,7 +28,8 @@ const make = (wrap: (real: ReturnType<typeof inMemoryExtensions>) => typeof real
 
 describe("the path field after an install", () => {
   it("keeps what was typed while the install ran", async () => {
-    const gate = Promise.withResolvers<void>();
+    let open!: () => void;
+    const gate = { promise: new Promise<void>((resolve) => (open = resolve)) };
     const extensions = make((real) => ({
       ...real,
       install: async (token) => {
@@ -40,7 +41,7 @@ describe("the path field after an install", () => {
     await extensions.reviewTarget({ kind: "path", path: "/ext/clock" });
     const done = extensions.install();
     extensions.setPath("/ext/next");
-    gate.resolve();
+    open();
     await done;
     expect(extensions.state.get().path).toBe("/ext/next");
   });

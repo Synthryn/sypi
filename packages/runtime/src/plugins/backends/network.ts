@@ -74,16 +74,17 @@ function safeHeaders(headers: Readonly<Record<string, string>>): void {
 /**
  * A server may decode `%2F` to a slash before routing, so the prefix must hold on the decoded path
  * too: an encoded slash is fine inside a segment (`/projects/group%2Fname`), but a dot segment, a
- * backslash, a control character or a second layer of encoding (`%252F`) could walk out of it.
+ * backslash, a control character or a second layer of encoding (`%252F`, `%25%32%46`) could walk
+ * out of it. Servers that strip `;params` before resolving dot segments make `..;` a dot segment.
  */
 function staysInsidePrefix(pathname: string, basePathname: string): boolean {
-  if (/%25(?:2[f5e]|5c)|%5c/iu.test(pathname)) return false;
+  if (/%25|%5c/iu.test(pathname)) return false;
   try {
     const decoded = decodeURIComponent(pathname);
     return (
       decoded.startsWith(decodeURIComponent(basePathname)) &&
       !/[\\\p{Cc}]/u.test(decoded) &&
-      decoded.split("/").every((segment) => segment !== "." && segment !== "..")
+      decoded.split("/").every((segment) => !/^\.{1,2}(?:;|$)/u.test(segment))
     );
   } catch {
     return false;
