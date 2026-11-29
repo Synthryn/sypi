@@ -113,6 +113,19 @@ by browsing. No SyPi account, package download or lifecycle script is involved, 
 opening Browse makes no network request. Source URLs are displayed as provenance;
 SyPi never fetches them.
 
+### Bundles
+
+`catalog/bundles.json` (copied to `dist/catalog/` with `packages.json`) lists named sets of official packages:
+`{ id, title, icon, description, plugins: [catalog ids] }`. It is validated against the catalog (every member is an
+official package, no duplicates) by `node scripts/catalog.mjs` and again when the runtime reads it; an invalid or
+missing file only removes the bundles, single packages still install.
+
+Choosing bundles (in onboarding's Bundles step or the extension manager's Bundles tab) reviews every package they would
+add, not yet installed, in one sheet that lists each package's permissions, tools, commands, source digest and files.
+Nothing installs until you approve; then each package is installed through the same installer and review token as a
+single package. A package that fails to review or install is reported with the runtime's reason and the others still
+install. Removing a bundle removes its installed packages except those another fully installed bundle lists.
+
 ### Hosted community index (optional, user-initiated)
 
 In **Browse**, **Search hosted index** performs one bare HTTPS GET of a static,

@@ -1,0 +1,143 @@
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  inMemoryExtensions,
+  type ExtensionBundle,
+  type ExtensionDetails,
+  type ExtensionsSource,
+} from "../../runtime/extensions.ts";
+import { mountFeature } from "../testing.tsx";
+import { createBundles } from "./bundles.ts";
+import { EXTENSIONS_OPEN, extensionsFeature } from "./index.tsx";
+
+let unmount: (() => Promise<void>) | undefined;
+afterEach(async () => {
+  await unmount?.();
+  unmount = undefined;
+});
+
+const pkg = (id: string): ExtensionDetails => ({
+  id,
+  name: `${id} tools`,
+  version: "1.0.0",
+  description: `${id} things`,
+  permissions: { mode: "required", capabilities: [`${id}.use`] },
+  program: undefined,
+  files: [],
+  commands: [],
+  tools: [],
+  surfaces: { statusSegments: [], actions: [] },
+});
+const BUNDLES: readonly ExtensionBundle[] = [
+  { id: "one", title: "One", icon: "code", description: "First kit", plugins: ["a", "b"] },
+  { id: "two", title: "Two", icon: "web", description: "Second kit", plugins: ["b", "c"] },
+];
+const source = (bundles: readonly ExtensionBundle[] = BUNDLES): ExtensionsSource =>
+  inMemoryExtensions(
+    Object.fromEntries(["a", "b", "c"].map((id) => [`catalog:${id}`, pkg(id)])),
+    [],
+    bundles,
+  );
+const ids = async (from: ExtensionsSource): Promise<string[]> => {
+  const listing = await from.list();
+  return listing.ok
+    ? listing.installed.map(({ id }) => id).toSorted((x, y) => x.localeCompare(y))
+    : [];
+};
+
+async function mount(
+  from: ExtensionsSource,
+  settings: Record<string, Record<string, unknown>> = {},
+) {
+  const m = await mountFeature(extensionsFeature({ source: from }), ["palette"], {
+    settings,
+    columns: 110,
+    rows: 120,
+  });
+  unmount = () => m.view.unmount();
+  await m.actions.run(EXTENSIONS_OPEN);
+  await m.settle();
+  const press = async (name: RegExp) => {
+    await m.view.user.press(m.view.getByRole("button", { name }));
+    await m.settle();
+  };
+  const tap = async (text: RegExp) => {
+    await m.view.user.press(m.view.getByText(text));
+    await m.settle();
+  };
+  await press(/^Bundles$/u);
+  return { ...m, press, tap };
+}
+
+describe("extension manager bundles tab", () => {
+  it("lists the bundles with their plugins, installs several through one review and then marks them installed", async () => {
+    const from = source();
+    const m = await mount(from);
+    expect(m.view.frame()).toContain("First kit");
+    expect(m.view.frame()).toContain("b, c");
+    await m.tap(/First kit/u);
+    await m.tap(/Second kit/u);
+    await m.press(/^Review 3 plugins$/u);
+    const review = m.view.frame();
+    for (const name of ["a tools", "b tools", "c tools"]) expect(review).toContain(name);
+    expect(review).toContain("c.use");
+    expect(await ids(from)).toEqual([]);
+    await m.press(/^Install 3 plugins$/u);
+    expect(await ids(from)).toEqual(["a", "b", "c"]);
+    expect(m.view.frame()).toContain("Installed 3 of 3 plugins");
+    expect(m.view.frame()).toContain("Installed");
+  });
+
+  it("reports the plugins that failed and keeps the others installed", async () => {
+    const base = source();
+    const owner = new Map<string, string>();
+    const failing: ExtensionsSource = {
+      ...base,
+      review: async (target) => {
+        const result = await base.review(target);
+        if (result.ok) owner.set(result.review.token, result.review.details.id);
+        return result;
+      },
+      install: async (token) =>
+        owner.get(token) === "b" ? { ok: false, reason: "no space" } : base.install(token),
+    };
+    const m = await mount(failing);
+    await m.tap(/First kit/u);
+    await m.press(/^Review 2 plugins$/u);
+    await m.press(/^Install 2 plugins$/u);
+    expect(m.view.frame()).toContain("Installed 1 of 2 plugins");
+    expect(m.view.frame()).toContain("no space");
+  });
+
+  it("removes a bundle only after a yes", async () => {
+    const from = source(BUNDLES.slice(0, 1));
+    const m = await mount(from);
+    await m.tap(/First kit/u);
+    await m.press(/^Review 2 plugins$/u);
+    await m.press(/^Install 2 plugins$/u);
+    await m.press(/^Remove$/u);
+    expect(await ids(from)).toEqual(["a", "b"]);
+    expect(m.view.frame()).toContain("Remove the One bundle?");
+    await m.press(/^Remove bundle$/u);
+    expect(await ids(from)).toEqual([]);
+    expect(m.view.frame()).toContain("Removed 2 of 2 plugins");
+  });
+
+  it("keeps a plugin that another fully installed bundle lists when a bundle is removed", async () => {
+    const from = source();
+    const bundles = createBundles(from, { confirmRemove: () => false });
+    await bundles.load();
+    bundles.toggle("one");
+    bundles.toggle("two");
+    await bundles.reviewChosen();
+    await bundles.installReviewed();
+    expect(await ids(from)).toEqual(["a", "b", "c"]);
+    await bundles.remove("one");
+    expect(await ids(from)).toEqual(["b", "c"]);
+    expect(bundles.state.get().outcome?.done).toEqual(["a"]);
+  });
+
+  it("follows the wording settings", async () => {
+    const m = await mount(source(), { onboarding: { bundleCount: "{count} kits" } });
+    expect(m.view.frame()).toContain("2 kits");
+  });
+});

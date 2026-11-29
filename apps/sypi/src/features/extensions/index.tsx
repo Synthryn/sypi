@@ -8,6 +8,7 @@ import { createContributions } from "./contributions.ts";
 import { setPluginMenus } from "../context-menu/plugin-items.ts";
 import { setPluginProviders } from "../../runtime/roles.ts";
 import { setPluginNames } from "../tool-cards/plugin-names.ts";
+import { createBundles } from "./bundles.ts";
 import { createExtensions } from "./model.ts";
 import { createPluginProfile } from "./profile.ts";
 import { ExtensionsManager, ExtensionsSheet } from "./view.tsx";
@@ -34,6 +35,10 @@ export function extensionsFeature(deps: {
         () => config.get().extensions,
         () => config.get().extensionOps,
       );
+      const bundles = createBundles(deps.source, {
+        confirmRemove: () => config.get().extensions.confirmRemove,
+        changed: extensions.refresh,
+      });
       const profile =
         deps.profile === undefined
           ? undefined
@@ -72,13 +77,14 @@ export function extensionsFeature(deps: {
         slot: "settings.section.extensions",
         owner: "extensions",
         op: { kind: "add" },
-        render: (() => createElement(ExtensionsManager, { extensions, ...panel })) as never,
+        render: (() =>
+          createElement(ExtensionsManager, { extensions, bundles, ...panel })) as never,
       });
       const sheet = slots.register({
         slot: "palette",
         owner: "extensions",
         op: { kind: "add" },
-        render: (() => createElement(ExtensionsSheet, { extensions, ...panel })) as never,
+        render: (() => createElement(ExtensionsSheet, { extensions, bundles, ...panel })) as never,
       });
       const undo = actions.provide({
         id: EXTENSIONS_OPEN,

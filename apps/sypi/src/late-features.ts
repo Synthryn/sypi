@@ -110,6 +110,7 @@ export function lateFeatures(deps: {
       settings,
       themes: () => catalog.themes.map((t) => t.id),
       admin: session.admin,
+      extensions: session.extensions,
       auto: deps.onboard,
     }),
     tourFeature({ settings, auto: deps.onboard }),

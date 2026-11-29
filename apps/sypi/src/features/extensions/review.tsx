@@ -75,7 +75,7 @@ function Listed({
 }
 
 /** Everything the install would give the package, shown before anything is installed. */
-function ReviewBody({
+export function ReviewBody({
   details,
   review,
 }: {

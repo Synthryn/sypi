@@ -4,9 +4,12 @@ import { defaultCatalog } from "../../actions/defaults.ts";
 import { useStore } from "../../state/store.ts";
 import { GemMark } from "../../shell/gem-mark.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
+import { revealIn } from "../extensions/reveal.ts";
 import { KeyHints } from "../key-hints.tsx";
 import { wrapRows } from "../page-shell.tsx";
+import { Reveal } from "../ui.tsx";
 import { fill } from "../session-commands/model.ts";
+import { BundlesStep } from "./bundles-step.tsx";
 import { GrantsBody, ImportPreview } from "./bodies.tsx";
 import type { OnboardingPage } from "./page.ts";
 import { Btn, OptionCard, Refocus, StepDots } from "./parts.tsx";
@@ -43,10 +46,16 @@ export function OnboardingView({
   const id = steps[step] ?? "";
   const last = step === steps.length - 1;
   const field = useRef<DirectHandle>(null);
+  const body = useRef<DirectHandle>(null);
   useEffect(() => field.current?.focus(), [step]);
   const actionKey = id === "provider" || id === "model" ? ACTION_STEPS[id] : undefined;
   const action = actionKey === undefined ? undefined : text[actionKey];
 
+  const move = (delta: number): void => {
+    if (id === "theme") page.moveTheme(delta);
+    else if (id === "starter") page.moveStarter(delta);
+    else if (id === "bundles") page.bundles.move(delta);
+  };
   const onKeyDown = (event: KeyEvent): void => {
     if (event.modifiers.length > 0) return;
     const importing = id === "import";
@@ -70,14 +79,10 @@ export function OnboardingView({
           s: () => page.skipStep(),
           a: () => (action === undefined ? undefined : void page.act(action)),
           c: () => (id === "grants" ? void page.confirmStarter() : undefined),
-          ArrowDown: () =>
-            id === "theme" ? page.moveTheme(1) : id === "starter" ? page.moveStarter(1) : undefined,
-          ArrowUp: () =>
-            id === "theme"
-              ? page.moveTheme(-1)
-              : id === "starter"
-                ? page.moveStarter(-1)
-                : undefined,
+          " ": () => (id === "bundles" ? page.bundles.toggleCursor() : undefined),
+          Space: () => (id === "bundles" ? page.bundles.toggleCursor() : undefined),
+          ArrowDown: () => move(1),
+          ArrowUp: () => move(-1),
         };
     const handler = run[event.key];
     if (handler === undefined) return;
@@ -145,66 +150,75 @@ export function OnboardingView({
             </span>
             <span className="text-subtle break-words">{text[`${id}Body`] ?? ""}</span>
           </div>
-          <div className="flex flex-col shrink min-h-0 overflow-y-auto pb-1">
-            {action !== undefined && actionKey !== undefined && (
-              <div className="flex flex-row">
-                <Btn kind="primary" onPress={() => void page.act(action)}>
-                  {text[id === "provider" ? "providerButton" : "modelButton"]}
-                </Btn>
-              </div>
-            )}
-            {id === "provider" && signedIn !== undefined && (
-              <span className="text-success">{signedIn}</span>
-            )}
-            {id === "theme" && (
-              <div className={`flex flex-row flex-wrap ${gap}`}>
-                {page.themes().map((name) => (
-                  <OptionCard
-                    key={name}
-                    chosen={name === current}
-                    title={name}
-                    onPress={() => page.selectTheme(name)}
-                  />
-                ))}
-              </div>
-            )}
-            {id === "keys" &&
-              keys.map((a) => (
-                <div key={a.id} className="flex flex-row items-center gap-2">
-                  <span className="flex-1 text-ink">{a.title}</span>
-                  <span className={`px-1 bg-raised text-ink ${theme.radius.control}`}>
-                    {a.keys[0] ?? `/${a.slash[0] ?? ""}`}
-                  </span>
+          <Reveal.Provider value={(target) => revealIn(body.current, target)}>
+            <div ref={body} className="flex flex-col shrink min-h-0 overflow-y-auto pb-1">
+              {action !== undefined && actionKey !== undefined && (
+                <div className="flex flex-row">
+                  <Btn kind="primary" onPress={() => void page.act(action)}>
+                    {text[id === "provider" ? "providerButton" : "modelButton"]}
+                  </Btn>
                 </div>
-              ))}
-            {id === "starter" && (
-              <div className={`flex ${compact ? "flex-row flex-wrap" : "flex-col"}`}>
-                {starters.map((starter, at) => (
-                  <OptionCard
-                    key={starter}
-                    chosen={at === flow.choice}
-                    title={text[`starter${startKey(starter)}Label`] ?? ""}
-                    description={compact ? undefined : text[`starter${startKey(starter)}Summary`]}
-                    onPress={() => page.chooseStarter(at)}
-                  />
+              )}
+              {id === "provider" && signedIn !== undefined && (
+                <span className="text-success">{signedIn}</span>
+              )}
+              {id === "theme" && (
+                <div className={`flex flex-row flex-wrap ${gap}`}>
+                  {page.themes().map((name) => (
+                    <OptionCard
+                      key={name}
+                      chosen={name === current}
+                      title={name}
+                      onPress={() => page.selectTheme(name)}
+                    />
+                  ))}
+                </div>
+              )}
+              {id === "keys" &&
+                keys.map((a) => (
+                  <div key={a.id} className="flex flex-row items-center gap-2">
+                    <span className="flex-1 text-ink">{a.title}</span>
+                    <span className={`px-1 bg-raised text-ink ${theme.radius.control}`}>
+                      {a.keys[0] ?? `/${a.slash[0] ?? ""}`}
+                    </span>
+                  </div>
                 ))}
-              </div>
-            )}
-            {id === "starter" && compact && (
-              <span className="text-subtle break-words">
-                {text[`starter${startKey(starters[flow.choice] ?? "none")}Summary`]}
-              </span>
-            )}
-            {id === "grants" && <GrantsBody page={page} flow={flow} />}
-            {importing && <ImportPreview page={page} flow={flow} />}
-            {importing && flow.preview === undefined && flow.path !== "" && (
-              <div className="flex flex-row">
-                <Btn kind="secondary" onPress={() => void page.previewImport()}>
-                  {text["importPreview"]}
-                </Btn>
-              </div>
-            )}
-          </div>
+              {id === "starter" && (
+                <div className={`flex ${compact ? "flex-row flex-wrap" : "flex-col"}`}>
+                  {starters.map((starter, at) => (
+                    <OptionCard
+                      key={starter}
+                      chosen={at === flow.choice}
+                      title={text[`starter${startKey(starter)}Label`] ?? ""}
+                      description={compact ? undefined : text[`starter${startKey(starter)}Summary`]}
+                      onPress={() => page.chooseStarter(at)}
+                    />
+                  ))}
+                </div>
+              )}
+              {id === "starter" && compact && (
+                <span className="text-subtle break-words">
+                  {text[`starter${startKey(starters[flow.choice] ?? "none")}Summary`]}
+                </span>
+              )}
+              {id === "bundles" && (
+                <BundlesStep
+                  page={page}
+                  available={cardColumns - 6}
+                  compact={screenRows < config.onboarding.bundleCompactBelow}
+                />
+              )}
+              {id === "grants" && <GrantsBody page={page} flow={flow} />}
+              {importing && <ImportPreview page={page} flow={flow} />}
+              {importing && flow.preview === undefined && flow.path !== "" && (
+                <div className="flex flex-row">
+                  <Btn kind="secondary" onPress={() => void page.previewImport()}>
+                    {text["importPreview"]}
+                  </Btn>
+                </div>
+              )}
+            </div>
+          </Reveal.Provider>
           {notice !== undefined && <span className="text-warning">{notice}</span>}
           {!importing && (
             <div className="pb-1">

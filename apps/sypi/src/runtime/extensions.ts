@@ -94,6 +94,17 @@ export interface ExtensionOffer {
   readonly description: string;
 }
 
+/** A named set of catalog packages a person installs together. */
+export interface ExtensionBundle {
+  readonly id: string;
+  readonly title: string;
+  /** A short icon name the client maps to a glyph of the active icon pack. */
+  readonly icon: string;
+  readonly description: string;
+  /** Catalog package ids. */
+  readonly plugins: readonly string[];
+}
+
 export type ExtensionTarget =
   | { readonly kind: "path"; readonly path: string }
   | { readonly kind: "catalog"; readonly id: string };
@@ -133,6 +144,7 @@ export type ExtensionListing =
       readonly ok: true;
       readonly installed: readonly InstalledExtension[];
       readonly offers: readonly ExtensionOffer[];
+      readonly bundles?: readonly ExtensionBundle[];
     }
   | { readonly ok: false; readonly reason: string };
 
@@ -176,12 +188,13 @@ const keyOf = (target: ExtensionTarget): string =>
 export function inMemoryExtensions(
   packages: Readonly<Record<string, ExtensionDetails>>,
   offers: readonly ExtensionOffer[] = [],
+  bundles: readonly ExtensionBundle[] = [],
 ): ExtensionsSource {
   let installed: InstalledExtension[] = [];
   const pending = new Map<string, ExtensionReview>();
   let counter = 0;
   return {
-    list: () => Promise.resolve({ ok: true, installed, offers }),
+    list: () => Promise.resolve({ ok: true, installed, offers, bundles }),
     review(target) {
       const details = packages[keyOf(target)];
       if (details === undefined) return Promise.resolve({ ok: false, reason: "no package there" });

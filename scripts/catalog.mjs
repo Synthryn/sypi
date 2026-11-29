@@ -23,6 +23,14 @@ for (let index = 0; index < args.length; index++) {
 }
 const indexPath = join(root, "catalog/packages.json");
 const catalog = JSON.parse(readFileSync(indexPath, "utf8"));
+// Bundles only name packages that exist here and are official; the runtime enforces the same.
+const bundles = JSON.parse(readFileSync(join(root, "catalog/bundles.json"), "utf8")).bundles;
+const official = new Set(
+  catalog.packages.filter((e) => e.provenance === "official").map((e) => e.id),
+);
+for (const bundle of bundles)
+  for (const id of bundle.plugins)
+    if (!official.has(id)) throw new Error(`Bundle ${bundle.id} names an unknown package: ${id}`);
 const output = join(root, ".cache/catalog");
 mkdirSync(output, { recursive: true });
 const entries =

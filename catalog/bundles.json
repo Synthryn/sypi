@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "bundles": [
+    {
+      "id": "coding",
+      "title": "Coding",
+      "icon": "code",
+      "description": "Everyday software work: git, code intelligence, search, planning, sub-agents, tests and safe edits",
+      "plugins": [
+        "checkpoints",
+        "git",
+        "search-fetch",
+        "code-intelligence",
+        "plan",
+        "subagents",
+        "test-runner",
+        "review",
+        "task-runner",
+        "file-explorer",
+        "auto-format",
+        "init"
+      ]
+    },
+    {
+      "id": "agent",
+      "title": "Agent",
+      "icon": "agent",
+      "description": "A more autonomous agent: sub-agents, goals, plans, memory and a second opinion",
+      "plugins": ["subagents", "goal", "plan", "memory", "advisor", "cost-guard"]
+    },
+    {
+      "id": "web",
+      "title": "Web",
+      "icon": "web",
+      "description": "Search and fetch, a browser, API tools and page checks",
+      "plugins": [
+        "search-fetch",
+        "browser",
+        "http-client",
+        "openapi",
+        "web-preview",
+        "screenshot",
+        "a11y-audit"
+      ]
+    },
+    {
+      "id": "devops",
+      "title": "DevOps and cloud",
+      "icon": "cloud",
+      "description": "Containers, clusters, infrastructure and remote hosts",
+      "plugins": [
+        "containers",
+        "kubernetes",
+        "terraform",
+        "cloud",
+        "ssh-hosts",
+        "log-tail",
+        "env-doctor"
+      ]
+    },
+    {
+      "id": "data",
+      "title": "Data",
+      "icon": "data",
+      "description": "Databases, data files, notebooks and an evaluation kernel",
+      "plugins": [
+        "database",
+        "data-explorer",
+        "db-migrations",
+        "reader-formats",
+        "notebook",
+        "eval-kernel"
+      ]
+    },
+    {
+      "id": "docs",
+      "title": "Writing and docs",
+      "icon": "docs",
+      "description": "Documentation lookup and preview, diagrams, exports and release notes",
+      "plugins": ["docs-lookup", "docs-preview", "diagrams", "export", "i18n", "release-notes"]
+    },
+    {
+      "id": "git-hosting",
+      "title": "Git hosting",
+      "icon": "git",
+      "description": "Pull requests, issues and CI runs on GitHub or Forgejo, plus a history graph",
+      "plugins": ["git", "github", "forgejo", "git-graph"]
+    },
+    {
+      "id": "minimal",
+      "title": "Minimal",
+      "icon": "minimal",
+      "description": "Just the essentials: a file tree, undo for edits and desktop notifications",
+      "plugins": ["file-explorer", "checkpoints", "notifications"]
+    }
+  ]
+}

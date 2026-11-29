@@ -197,6 +197,7 @@ export function peerExtensions(
             version,
             description,
           })),
+          bundles: checkout?.bundles ?? [],
         };
       } catch (error) {
         return { ok: false, reason: error instanceof Error ? error.message : String(error) };

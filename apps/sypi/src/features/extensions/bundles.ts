@@ -1,0 +1,224 @@
+import type {
+  ExtensionBundle,
+  ExtensionReview,
+  ExtensionsSource,
+} from "../../runtime/extensions.ts";
+import { createStore, type Store } from "../../state/store.ts";
+
+export interface BundleFailure {
+  readonly id: string;
+  readonly reason: string;
+}
+
+/** One combined review: every package the chosen bundles would add, and those that could not be read. */
+export interface BundleReview {
+  readonly reviews: readonly ExtensionReview[];
+  readonly failures: readonly BundleFailure[];
+}
+
+/** What an install or removal did, package by package. */
+export interface BundleOutcome {
+  readonly kind: "install" | "remove";
+  readonly done: readonly string[];
+  readonly failed: readonly BundleFailure[];
+  readonly total: number;
+}
+
+export interface BundlesState {
+  readonly status: "idle" | "loading" | "ready" | "failed";
+  readonly error: string | undefined;
+  readonly bundles: readonly ExtensionBundle[];
+  /** Ids of the packages installed now. */
+  readonly installed: readonly string[];
+  /** Bundle ids picked for installing. */
+  readonly chosen: readonly string[];
+  /** The bundle the keyboard is on. */
+  readonly cursor: number;
+  /** Reading the review or installing: a second press does nothing. */
+  readonly busy: boolean;
+  readonly review: BundleReview | undefined;
+  readonly outcome: BundleOutcome | undefined;
+  /** The bundle whose removal waits for a yes. */
+  readonly confirming: string | undefined;
+}
+
+export interface Bundles {
+  readonly state: Store<BundlesState>;
+  readonly load: () => Promise<void>;
+  readonly toggle: (id: string) => void;
+  readonly move: (delta: number) => void;
+  readonly toggleCursor: () => void;
+  /** Read every package the chosen bundles would add and show them together; installs nothing. */
+  readonly reviewChosen: () => Promise<void>;
+  readonly cancelReview: () => void;
+  /** Install exactly the reviewed packages, one after the other; a refusal does not stop the rest. */
+  readonly installReviewed: () => Promise<void>;
+  /** Remove a bundle's packages, after a yes when removal asks; packages another whole bundle needs stay. */
+  readonly remove: (id: string) => Promise<void>;
+  readonly cancelRemove: () => void;
+  readonly clear: () => void;
+}
+
+const START: BundlesState = {
+  status: "idle",
+  error: undefined,
+  bundles: [],
+  installed: [],
+  chosen: [],
+  cursor: 0,
+  busy: false,
+  review: undefined,
+  outcome: undefined,
+  confirming: undefined,
+};
+
+/** How much of a bundle is installed: all, some (`done` of `total`) or none. */
+export function bundleCoverage(
+  bundle: ExtensionBundle,
+  installed: readonly string[],
+): { readonly done: number; readonly total: number } {
+  return {
+    done: bundle.plugins.filter((id) => installed.includes(id)).length,
+    total: bundle.plugins.length,
+  };
+}
+
+/** The packages the bundles `ids` would add: members not installed, each once, in bundle order. */
+export function missingPlugins(
+  state: Pick<BundlesState, "bundles" | "installed">,
+  ids: readonly string[],
+): readonly string[] {
+  const wanted = state.bundles
+    .filter(({ id }) => ids.includes(id))
+    .flatMap(({ plugins }) => plugins);
+  return [...new Set(wanted)].filter((id) => !state.installed.includes(id));
+}
+
+const reasonOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+/**
+ * Bundle install and removal over the same source and consent review as single packages: the
+ * review lists every package of every chosen bundle, and only what it showed is installed.
+ */
+export function createBundles(
+  source: ExtensionsSource,
+  options: {
+    readonly confirmRemove: () => boolean;
+    /** Called after the installed set changed, so other views read it again. */
+    readonly changed?: () => Promise<void> | void;
+  },
+): Bundles {
+  const state = createStore<BundlesState>(START);
+  const patch = (next: Partial<BundlesState>): void => state.set((s) => ({ ...s, ...next }));
+  const load = async (): Promise<void> => {
+    patch({ status: "loading" });
+    const listing = await source.list();
+    if (!listing.ok) return patch({ status: "failed", error: listing.reason });
+    patch({
+      status: "ready",
+      error: undefined,
+      bundles: listing.bundles ?? [],
+      installed: listing.installed.map(({ id }) => id),
+    });
+  };
+  const settled = async (outcome: BundleOutcome, next: Partial<BundlesState>): Promise<void> => {
+    patch({ ...next, outcome, busy: false });
+    await options.changed?.();
+    await load();
+  };
+  const toggle = (id: string): void =>
+    patch({
+      chosen: state.get().chosen.includes(id)
+        ? state.get().chosen.filter((item) => item !== id)
+        : [...state.get().chosen, id],
+      outcome: undefined,
+    });
+  return {
+    state,
+    load,
+    toggle,
+    move(delta) {
+      const { bundles, cursor } = state.get();
+      patch({ cursor: Math.max(0, Math.min(bundles.length - 1, cursor + delta)) });
+    },
+    toggleCursor() {
+      const bundle = state.get().bundles[state.get().cursor];
+      if (bundle !== undefined) toggle(bundle.id);
+    },
+    async reviewChosen() {
+      if (state.get().busy) return;
+      const ids = missingPlugins(state.get(), state.get().chosen);
+      patch({ outcome: undefined });
+      if (ids.length === 0) return;
+      patch({ busy: true });
+      const reviews: ExtensionReview[] = [];
+      const failures: BundleFailure[] = [];
+      for (const id of ids) {
+        try {
+          const result = await source.review({ kind: "catalog", id });
+          if (result.ok) reviews.push(result.review);
+          else failures.push({ id, reason: result.reason });
+        } catch (error) {
+          failures.push({ id, reason: reasonOf(error) });
+        }
+      }
+      patch({ busy: false, review: { reviews, failures } });
+    },
+    cancelReview: () => patch({ review: undefined }),
+    async installReviewed() {
+      const { review, busy } = state.get();
+      if (review === undefined || busy) return;
+      patch({ busy: true });
+      const done: string[] = [];
+      const failed: BundleFailure[] = [...review.failures];
+      for (const { token, details } of review.reviews) {
+        try {
+          const result = await source.install(token);
+          if (result.ok) done.push(details.id);
+          else failed.push({ id: details.id, reason: result.reason ?? "the runtime refused" });
+        } catch (error) {
+          failed.push({ id: details.id, reason: reasonOf(error) });
+        }
+      }
+      await settled(
+        { kind: "install", done, failed, total: review.reviews.length + review.failures.length },
+        { review: undefined, chosen: [] },
+      );
+    },
+    async remove(id) {
+      const { bundles, installed, busy, confirming } = state.get();
+      const bundle = bundles.find((item) => item.id === id);
+      if (bundle === undefined || busy) return;
+      if (options.confirmRemove() && confirming !== id) return patch({ confirming: id });
+      // A package a fully installed other bundle lists stays: that bundle would be left broken.
+      const kept = new Set(
+        bundles
+          .filter(
+            (other) =>
+              other.id !== id && bundleCoverage(other, installed).done === other.plugins.length,
+          )
+          .flatMap(({ plugins }) => plugins),
+      );
+      const targets = bundle.plugins.filter(
+        (plugin) => installed.includes(plugin) && !kept.has(plugin),
+      );
+      patch({ busy: true, confirming: undefined });
+      const done: string[] = [];
+      const failed: BundleFailure[] = [];
+      for (const plugin of targets) {
+        try {
+          const result = await source.remove(plugin);
+          if (result.ok) done.push(plugin);
+          else failed.push({ id: plugin, reason: result.reason ?? "the runtime refused" });
+        } catch (error) {
+          failed.push({ id: plugin, reason: reasonOf(error) });
+        }
+      }
+      await settled({ kind: "remove", done, failed, total: targets.length }, {});
+    },
+    cancelRemove: () => patch({ confirming: undefined }),
+    clear: () =>
+      patch({ chosen: [], review: undefined, outcome: undefined, confirming: undefined }),
+  };
+}

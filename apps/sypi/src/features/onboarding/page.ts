@@ -6,6 +6,9 @@ import type { ActionRegistry } from "../../actions/registry.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
 import { createStore, type Store } from "../../state/store.ts";
+import type { ExtensionsSource } from "../../runtime/extensions.ts";
+import { createBundles, type Bundles } from "../extensions/bundles.ts";
+import { fill } from "../session-commands/model.ts";
 import { profileFlow, startersOf, START_FLOW, type Flow } from "./flow.ts";
 
 export interface PageState {
@@ -22,6 +25,8 @@ export interface PageState {
 
 export interface OnboardingPage {
   readonly state: Store<PageState>;
+  /** The bundles step: the cards, the combined review and the install. */
+  readonly bundles: Bundles;
   open(): void;
   /** Keep this step's choice and go on; the starter step makes its profile first and stays if that fails. */
   next(): Promise<void>;
@@ -57,6 +62,8 @@ export function createOnboardingPage(deps: {
   /** Every theme id, for when `onboarding.themes` lists none. */
   readonly themes: () => readonly string[];
   readonly admin: ProfileAdmin;
+  /** What the bundles step reads, reviews and installs through. */
+  readonly extensions: ExtensionsSource;
 }): OnboardingPage {
   const { settings, app, actions } = deps;
   const state = createStore<PageState>({
@@ -97,15 +104,36 @@ export function createOnboardingPage(deps: {
         ...(notice === undefined ? {} : { notice: notice ?? undefined }),
       })),
   });
+  const bundles = createBundles(deps.extensions, { confirmRemove: () => false });
+  /** The bundles step's Next: review what is chosen, install what was reviewed, then go on. */
+  const bundlesNext = async (): Promise<{ readonly stay: boolean; readonly notice?: string }> => {
+    const before = bundles.state.get();
+    if (before.outcome !== undefined && before.outcome.failed.length > 0) return { stay: false };
+    if (before.review !== undefined) {
+      await bundles.installReviewed();
+      const { outcome } = bundles.state.get();
+      if (outcome === undefined || outcome.failed.length > 0) return { stay: true };
+      const text = deps.config().onboarding.text["bundleInstalledNotice"] ?? "";
+      return {
+        stay: false,
+        notice: fill(text, { done: outcome.done.length, total: outcome.total }),
+      };
+    }
+    if (before.chosen.length === 0) return { stay: false };
+    await bundles.reviewChosen();
+    return { stay: bundles.state.get().review !== undefined };
+  };
   const go = (to: number): void => {
     const { steps } = state.get();
     if (to >= steps.length) return close(true);
     patch({ step: Math.max(0, to), notice: undefined });
     if (steps[to] === "grants") void flow.readGrants();
+    if (steps[to] === "bundles") void bundles.load();
   };
 
   return {
     state,
+    bundles,
     themes,
     open() {
       const steps = deps.config().onboarding.steps;
@@ -117,20 +145,36 @@ export function createOnboardingPage(deps: {
         notice: undefined,
         flow: START_FLOW,
       });
+      bundles.clear();
     },
     async next() {
       const s = state.get();
-      const started = s.steps[s.step] === "starter" ? await flow.start() : { ok: true };
+      const id = s.steps[s.step];
+      if (id === "bundles") {
+        const settled = await bundlesNext();
+        if (settled.stay) return;
+        bundles.clear();
+        go(s.step + 1);
+        if (settled.notice !== undefined) patch({ notice: settled.notice });
+        return;
+      }
+      const started = id === "starter" ? await flow.start() : { ok: true };
       if (!started.ok) return;
       go(s.step + 1);
       if ("notice" in started) patch({ notice: started.notice });
     },
-    back: () => go(state.get().step - 1),
+    back() {
+      const s = state.get();
+      if (s.steps[s.step] === "bundles" && bundles.state.get().review !== undefined)
+        return bundles.cancelReview();
+      go(s.step - 1);
+    },
     skipStep() {
       const s = state.get();
       if (s.steps[s.step] === "theme" && app.get().themeId !== s.original) showTheme(s.original);
       if (s.steps[s.step] === "starter" && s.flow.created === undefined)
         patch({ flow: { ...s.flow, choice: 0 } });
+      if (s.steps[s.step] === "bundles") bundles.clear();
       go(s.step + 1);
     },
     skipAll: () => close(false),

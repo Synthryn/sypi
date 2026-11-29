@@ -1,0 +1,141 @@
+import { describe, expect, it } from "vitest";
+import type { ExtensionsSource } from "../../runtime/extensions.ts";
+import { bundleSource, freshRoot, mountOnboarding, type Mounted } from "./harness.tsx";
+
+const press = (m: Mounted, text: RegExp) => m.view.user.press(m.view.getByText(text));
+const toBundles = (m: Mounted) => m.keys("{ArrowRight}".repeat(6));
+const installedIds = async (source: ExtensionsSource): Promise<string[]> => {
+  const listing = await source.list();
+  return listing.ok
+    ? listing.installed.map(({ id }) => id).toSorted((a, b) => a.localeCompare(b))
+    : [];
+};
+/** The source with one package refusing, at its review or at its install. */
+const refusing = (
+  source: ExtensionsSource,
+  on: "review" | "install",
+  id: string,
+  reason: string,
+): ExtensionsSource => {
+  const owner = new Map<string, string>();
+  return {
+    ...source,
+    review: async (target) => {
+      if (on === "review" && target.kind === "catalog" && target.id === id)
+        return { ok: false, reason };
+      const result = await source.review(target);
+      if (result.ok) owner.set(result.review.token, result.review.details.id);
+      return result;
+    },
+    install: async (token) =>
+      on === "install" && owner.get(token) === id ? { ok: false, reason } : source.install(token),
+  };
+};
+const mount = (source: ExtensionsSource = bundleSource(), config = "") =>
+  mountOnboarding(freshRoot(config), undefined, undefined, source, { columns: 100, rows: 120 });
+
+describe("onboarding bundles step", () => {
+  it("offers each bundle as a card with what it installs, and several can be picked", async () => {
+    const m = await mount();
+    await toBundles(m);
+    const frame = m.frame();
+    expect(frame).toContain("Quick-start bundles");
+    expect(frame).toContain("Coding");
+    expect(frame).toContain("alpha, beta");
+    expect(frame).toContain("Web");
+    expect(frame).toContain("beta, gamma");
+    await press(m, /Coding/u);
+    await press(m, /Web/u);
+    expect(m.view.frame().match(/\u25cf/gu)?.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("lists every plugin of every picked bundle once in one review, then installs them all", async () => {
+    const source = bundleSource();
+    const m = await mount(source);
+    await toBundles(m);
+    await press(m, /Coding/u);
+    await press(m, /Web/u);
+    await m.keys("{Enter}");
+    const review = m.frame();
+    expect(review).toContain("Review 3 plugins");
+    for (const name of ["Alpha tools", "Beta tools", "Gamma tools"]) expect(review).toContain(name);
+    expect(review).toContain("alpha.use");
+    expect(await installedIds(source)).toEqual([]);
+    await m.keys("{Enter}");
+    expect(await installedIds(source)).toEqual(["alpha", "beta", "gamma"]);
+    expect(m.frame()).toContain("Choose a theme");
+    expect(m.frame()).toContain("Installed 3 of 3 plugins");
+  });
+
+  it("reports a plugin that failed to install, keeps the rest and lets the flow go on", async () => {
+    const source = refusing(bundleSource(), "install", "beta", "disk is full");
+    const m = await mount(source);
+    await toBundles(m);
+    await press(m, /Coding/u);
+    await m.keys("{Enter}");
+    await m.keys("{Enter}");
+    expect(await installedIds(source)).toEqual(["alpha"]);
+    const frame = m.frame();
+    expect(frame).toContain("Installed 1 of 2 plugins");
+    expect(frame).toContain("beta: disk is full");
+    expect(frame).toContain("Quick-start bundles");
+    await m.keys("{Enter}");
+    expect(m.frame()).toContain("Choose a theme");
+  });
+
+  it("shows a package that could not be read in the review and installs the others", async () => {
+    const source = refusing(bundleSource(), "review", "gamma", "archive missing");
+    const m = await mount(source);
+    await toBundles(m);
+    await press(m, /Web/u);
+    await m.keys("{Enter}");
+    expect(m.frame()).toContain("Review 1 plugins");
+    expect(m.frame()).toContain("gamma: archive missing");
+    await m.keys("{Enter}");
+    expect(await installedIds(source)).toEqual(["beta"]);
+    expect(m.frame()).toContain("gamma: archive missing");
+  });
+
+  it("goes back from the review to the cards without installing, and Skip installs nothing", async () => {
+    const source = bundleSource();
+    const m = await mount(source);
+    await toBundles(m);
+    await press(m, /Coding/u);
+    await m.keys("{Enter}");
+    expect(m.frame()).toContain("Review 2 plugins");
+    await m.keys("{ArrowLeft}");
+    expect(m.frame()).toContain("Quick-start bundles");
+    expect(m.frame()).not.toContain("Review 2 plugins");
+    await m.keys("s");
+    expect(m.frame()).toContain("Choose a theme");
+    expect(await installedIds(source)).toEqual([]);
+  });
+
+  it("Next with nothing picked just goes on", async () => {
+    const m = await mount();
+    await toBundles(m);
+    await m.keys("{Enter}");
+    expect(m.frame()).toContain("Choose a theme");
+  });
+
+  it("moves with the arrows and picks with space", async () => {
+    const source = bundleSource();
+    const m = await mount(source);
+    await toBundles(m);
+    await m.keys("{ArrowDown} {Enter}");
+    expect(m.frame()).toContain("Review 2 plugins");
+    expect(m.frame()).toContain("Gamma tools");
+    expect(m.frame()).not.toContain("Alpha tools");
+  });
+
+  it("draws the icon glyph and the wording the settings name", async () => {
+    const m = await mount(
+      bundleSource(),
+      '[onboarding]\nbundleIconCode = "Q"\nbundlesTitle = "Pick kits"\nbundleCount = "{count} kits"\n',
+    );
+    await toBundles(m);
+    expect(m.frame()).toContain("Pick kits");
+    expect(m.frame()).toContain("2 kits");
+    expect(m.frame()).toContain("Q");
+  });
+});

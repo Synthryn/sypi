@@ -32,3 +32,12 @@ it("falls back to the nearest catalog when no archives were built anywhere", () 
   const { dist } = layout(false);
   expect(findCheckout(join(dist, "apps", "sypi", "src", "runtime"))?.root).toBe(dist);
 });
+
+it("reads the bundles beside the catalog, and offers none when the file is missing or invalid", () => {
+  const real = findCheckout(process.cwd());
+  expect(real?.bundles.length).toBeGreaterThan(0);
+  expect(findCheckout(layout(true).root)?.bundles).toEqual([]);
+  const { root } = layout(true);
+  writeFileSync(join(root, "catalog", "bundles.json"), '{"schemaVersion":1,"bundles":[{}]}');
+  expect(findCheckout(root)?.bundles).toEqual([]);
+});

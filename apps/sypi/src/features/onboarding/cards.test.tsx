@@ -14,11 +14,11 @@ describe("onboarding card", () => {
   it("every button of the card works with the pointer", async () => {
     const m = await mountOnboarding(freshRoot());
     await press(m, /Next/u);
-    expect(m.frame()).toContain("Step 2 of 9");
+    expect(m.frame()).toContain("Step 2 of 10");
     await press(m, /Back/u);
-    expect(m.frame()).toContain("Step 1 of 9");
+    expect(m.frame()).toContain("Step 1 of 10");
     await press(m, /^Skip$/u);
-    expect(m.frame()).toContain("Step 2 of 9");
+    expect(m.frame()).toContain("Step 2 of 10");
     await press(m, /Skip all/u);
     expect(m.frame()).toContain("TRANSCRIPT");
   });
@@ -35,7 +35,7 @@ describe("onboarding card", () => {
 
   it("a theme card previews that theme live", async () => {
     const m = await mountOnboarding(freshRoot());
-    await toStep(m, 6);
+    await toStep(m, 7);
     expect(m.frame()).toContain("Choose a theme");
     await press(m, /midnight/u);
     expect(m.app.get().themeId).toBe("midnight");

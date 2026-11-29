@@ -1,9 +1,10 @@
 import { boolSetting, textSetting, type SettingDefinition } from "../registry.ts";
 import { ONBOARDING_PROFILE_SETTINGS, onboardingProfileText } from "./onboarding-profile.ts";
+import { onboardingBundleCompact, onboardingBundleWide } from "./bundles.ts";
 import { ONBOARDING_UI_SETTINGS, onboardingCardWidth, onboardingUiText } from "./onboarding-ui.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Interface", group, label });
-const STEP_IDS = "welcome|starter|import|provider|model|grants|theme|keys|done";
+const STEP_IDS = "welcome|starter|import|provider|model|grants|bundles|theme|keys|done";
 const IDS = new RegExp(`^(\\s*(${STEP_IDS})\\s*(,\\s*(${STEP_IDS})\\s*)*)?$`, "u");
 const ACTIONS = /^(\s*[a-z][A-Za-z0-9.-]*\s*(,\s*[a-z][A-Za-z0-9.-]*\s*)*)?$/u;
 
@@ -17,7 +18,7 @@ export const onboardingDone = boolSetting({
 });
 export const onboardingSteps = textSetting({
   id: "onboarding.steps",
-  default: "welcome,starter,import,provider,model,grants,theme,keys,done",
+  default: "welcome,starter,import,provider,model,grants,bundles,theme,keys,done",
   empty: true,
   pattern: IDS,
   expect: `a comma-separated list of steps: ${STEP_IDS.replaceAll("|", ", ")}`,
@@ -255,6 +256,8 @@ export interface OnboardingConfig {
   readonly starters: readonly string[];
   readonly keyActions: readonly string[];
   readonly cardWidth: number;
+  readonly bundleWideFrom: number;
+  readonly bundleCompactBelow: number;
   readonly text: Readonly<Record<string, string>>;
 }
 
@@ -274,6 +277,8 @@ export function onboardingConfig(
     starters: list(get(onboardingStarters)),
     keyActions: list(get(onboardingKeyActions)),
     cardWidth: get(onboardingCardWidth),
+    bundleWideFrom: get(onboardingBundleWide),
+    bundleCompactBelow: get(onboardingBundleCompact),
     text: {
       ...Object.fromEntries(TEXTS.map((d) => [d.id.slice("onboarding.".length), get(d)])),
       ...onboardingProfileText(get),

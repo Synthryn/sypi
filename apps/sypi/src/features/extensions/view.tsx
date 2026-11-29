@@ -1,9 +1,12 @@
-import { useEffect, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
+import { useRenderContext } from "sytui";
 import type { InstalledExtension } from "../../runtime/extensions.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Extensions } from "./model.ts";
 import { Btn, Card, fill, Field, Heading, Row } from "./kit.tsx";
+import { BundleGrid, BundleOutcomeNote, BundleReviewSheet } from "./bundle-views.tsx";
+import { missingPlugins, type Bundles } from "./bundles.ts";
 import { SheetPage } from "../sheet-page.tsx";
 import { Button, Chip, EmptyState } from "../ui.tsx";
 import { ReviewSheet } from "./review.tsx";
@@ -119,12 +122,15 @@ function ExtensionCard({
 /** The extension manager: installed cards, the catalog, a local-path field and the review step. */
 export function ExtensionsManager({
   extensions,
+  bundles,
   onClose,
   profile,
   views,
   autoFocus = false,
 }: {
   readonly extensions: Extensions;
+  /** The Bundles tab; absent when the runtime offers none. */
+  readonly bundles?: Bundles | undefined;
   /** The plugin order and layout controls; absent when the runtime keeps no profile draft. */
   readonly profile?: PluginProfile | undefined;
   readonly views?: PluginViews | undefined;
@@ -135,9 +141,12 @@ export function ExtensionsManager({
   const { config, theme } = useEnvironment();
   const labels = config.extensions;
   const state = useStore(extensions.state, (s) => s);
+  const [tab, setTab] = useState<"extensions" | "bundles">("extensions");
+  const onBundles = bundles !== undefined && tab === "bundles";
   useEffect(() => {
     void extensions.refresh();
-  }, [extensions]);
+    void bundles?.load();
+  }, [extensions, bundles]);
   const { gap } = theme.spacing[config.density];
   const offers = state.offers.filter(
     (offer) => !state.installed.some((item) => item.id === offer.id),
@@ -150,80 +159,145 @@ export function ExtensionsManager({
           {labels.title}
         </span>
       )}
-      {state.error !== undefined && <span className="text-danger">{state.error}</span>}
-      {state.notice !== undefined && <span className="text-success">{state.notice}</span>}
-      {state.review !== undefined && <ReviewSheet extensions={extensions} review={state.review} />}
-      <Row>
-        <span className="text-accent">{theme.icons.prompt}</span>
-        <Field
-          autoFocus={autoFocus}
-          placeholder={labels.pathPlaceholder}
-          value={state.path}
-          onChange={extensions.setPath}
-        />
-        <Btn
-          label={labels.reviewLabel}
-          onClick={() => void extensions.reviewTarget({ kind: "path", path: state.path.trim() })}
-        />
-      </Row>
-      <Heading>{labels.installedHeading}</Heading>
-      {state.installed.length === 0 && state.status !== "loading" && (
-        <EmptyState
-          title={labels.emptyLabel}
-          text={labels.emptyHint}
-          action={
-            first === undefined
-              ? undefined
-              : {
-                  label: fill(labels.emptyAction, { id: first.id }),
-                  run: () => void extensions.reviewTarget({ kind: "catalog", id: first.id }),
-                }
-          }
-        />
+      {bundles !== undefined && <ManagerTabs bundles={bundles} tab={tab} onTab={setTab} />}
+      {onBundles && <BundlesPanel bundles={bundles} />}
+      {!onBundles && state.error !== undefined && (
+        <span className="text-danger">{state.error}</span>
       )}
-      {state.installed.map((extension) => (
-        <ExtensionCard
-          key={extension.id}
-          extensions={extensions}
-          extension={extension}
-          confirming={state.confirming === extension.id}
-          purging={state.purging === extension.id}
-          switching={state.switching === extension.id}
-        />
-      ))}
-      {labels.showCatalog && offers.length > 0 && (
+      {!onBundles && state.notice !== undefined && (
+        <span className="text-success">{state.notice}</span>
+      )}
+      {!onBundles && (
         <>
-          <Heading>{labels.catalogHeading}</Heading>
-          {offers.map((offer) => (
-            <Card key={offer.id}>
-              <Row>
-                <span className={`${theme.typography.strong} text-ink`}>{offer.id}</span>
-                <Chip>{fill(labels.versionLabel, { version: offer.version })}</Chip>
-                <div className="flex-1" />
-                <Btn
-                  label={labels.catalogReviewLabel}
-                  onClick={() => void extensions.reviewTarget({ kind: "catalog", id: offer.id })}
-                />
-              </Row>
-              <span className="text-subtle break-words">{offer.description}</span>
-            </Card>
+          {state.review !== undefined && (
+            <ReviewSheet extensions={extensions} review={state.review} />
+          )}
+          <Row>
+            <span className="text-accent">{theme.icons.prompt}</span>
+            <Field
+              autoFocus={autoFocus}
+              placeholder={labels.pathPlaceholder}
+              value={state.path}
+              onChange={extensions.setPath}
+            />
+            <Btn
+              label={labels.reviewLabel}
+              onClick={() =>
+                void extensions.reviewTarget({ kind: "path", path: state.path.trim() })
+              }
+            />
+          </Row>
+          <Heading>{labels.installedHeading}</Heading>
+          {state.installed.length === 0 && state.status !== "loading" && (
+            <EmptyState
+              title={labels.emptyLabel}
+              text={labels.emptyHint}
+              action={
+                first === undefined
+                  ? undefined
+                  : {
+                      label: fill(labels.emptyAction, { id: first.id }),
+                      run: () => void extensions.reviewTarget({ kind: "catalog", id: first.id }),
+                    }
+              }
+            />
+          )}
+          {state.installed.map((extension) => (
+            <ExtensionCard
+              key={extension.id}
+              extensions={extensions}
+              extension={extension}
+              confirming={state.confirming === extension.id}
+              purging={state.purging === extension.id}
+              switching={state.switching === extension.id}
+            />
           ))}
+          {labels.showCatalog && offers.length > 0 && (
+            <>
+              <Heading>{labels.catalogHeading}</Heading>
+              {offers.map((offer) => (
+                <Card key={offer.id}>
+                  <Row>
+                    <span className={`${theme.typography.strong} text-ink`}>{offer.id}</span>
+                    <Chip>{fill(labels.versionLabel, { version: offer.version })}</Chip>
+                    <div className="flex-1" />
+                    <Btn
+                      label={labels.catalogReviewLabel}
+                      onClick={() =>
+                        void extensions.reviewTarget({ kind: "catalog", id: offer.id })
+                      }
+                    />
+                  </Row>
+                  <span className="text-subtle break-words">{offer.description}</span>
+                </Card>
+              ))}
+            </>
+          )}
+          {profile !== undefined && views !== undefined && (
+            <PluginProfilePanel profile={profile} views={views} installed={state.installed} />
+          )}
         </>
       )}
-      {profile !== undefined && views !== undefined && (
-        <PluginProfilePanel profile={profile} views={views} installed={state.installed} />
-      )}
     </div>
+  );
+}
+
+/** Extensions and Bundles; hidden while the runtime offers no bundle, so a plain manager has no tab to tap. */
+function ManagerTabs({
+  bundles,
+  tab,
+  onTab,
+}: {
+  readonly bundles: Bundles;
+  readonly tab: "extensions" | "bundles";
+  readonly onTab: (tab: "extensions" | "bundles") => void;
+}): ReactElement | null {
+  const { config } = useEnvironment();
+  const offered = useStore(bundles.state, (s) => s.bundles.length > 0);
+  if (!offered && tab === "extensions") return null;
+  return (
+    <Row>
+      {(["extensions", "bundles"] as const).map((id) => (
+        <Button key={id} kind={tab === id ? "soft" : "ghost"} onClick={() => onTab(id)}>
+          {config.onboarding.text[`${id}Tab`]}
+        </Button>
+      ))}
+    </Row>
+  );
+}
+
+function BundlesPanel({ bundles }: { readonly bundles: Bundles }): ReactElement {
+  const { config } = useEnvironment();
+  const text = config.onboarding.text;
+  const { columns } = useRenderContext().viewport;
+  const state = useStore(bundles.state, (s) => s);
+  const count = missingPlugins(state, state.chosen).length;
+  return (
+    <>
+      <span className="text-subtle break-words">{text["bundlesBody"]}</span>
+      {state.outcome !== undefined && <BundleOutcomeNote outcome={state.outcome} />}
+      {state.chosen.length > 0 && (
+        <Row>
+          <Button kind="primary" disabled={state.busy} onClick={() => void bundles.reviewChosen()}>
+            {fill(text["bundleReview"] ?? "", { count })}
+          </Button>
+        </Row>
+      )}
+      <BundleGrid bundles={bundles} available={columns - 8} removable />
+      <BundleReviewSheet bundles={bundles} />
+    </>
   );
 }
 
 /** The manager as a full-size sheet over the app, behind `extensions.open`. */
 export function ExtensionsSheet({
   extensions,
+  bundles,
   profile,
   views,
 }: {
   readonly extensions: Extensions;
+  readonly bundles?: Bundles | undefined;
   readonly profile?: PluginProfile | undefined;
   readonly views?: PluginViews | undefined;
 }): ReactElement | null {
@@ -241,6 +315,7 @@ export function ExtensionsSheet({
       <ExtensionsManager
         autoFocus
         extensions={extensions}
+        bundles={bundles}
         profile={profile}
         views={views}
         onClose={extensions.close}

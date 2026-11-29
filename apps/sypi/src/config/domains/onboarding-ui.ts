@@ -1,4 +1,5 @@
 import { intSetting, type SettingDefinition } from "../registry.ts";
+import { BUNDLE_SETTINGS, bundleText } from "./bundles.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("onboarding", "Interface", "Onboarding look", {
@@ -18,6 +19,12 @@ export const onboardingCardWidth = intSetting({
   ui: { tab: "Interface", group: "Onboarding look", label: "Card width" },
 });
 
-export const ONBOARDING_UI_SETTINGS = [...labels.list, onboardingCardWidth] as const;
-export const onboardingUiText = (get: <T>(definition: SettingDefinition<T>) => T) =>
-  labels.read(get);
+export const ONBOARDING_UI_SETTINGS = [
+  ...labels.list,
+  onboardingCardWidth,
+  ...BUNDLE_SETTINGS,
+] as const;
+export const onboardingUiText = (get: <T>(definition: SettingDefinition<T>) => T) => ({
+  ...labels.read(get),
+  ...bundleText(get),
+});

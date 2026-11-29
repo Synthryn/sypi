@@ -1,0 +1,312 @@
+import { useContext, useEffect, useRef, type ReactElement } from "react";
+import { Dialog, Modal, ModalOverlay, type DirectHandle } from "sytui";
+import type { ExtensionBundle } from "../../runtime/extensions.ts";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { Button, Chip, Refocus, Reveal } from "../ui.tsx";
+import { bundleCoverage, type BundleOutcome, type Bundles } from "./bundles.ts";
+import { fill, Heading, Row } from "./kit.tsx";
+import { ReviewBody } from "./review.tsx";
+
+/** The glyph a bundle's icon name maps to, from the text settings an icon pack restyles. */
+export function bundleGlyph(text: Readonly<Record<string, string>>, icon: string): string {
+  const key = `bundleIcon${icon.charAt(0).toUpperCase()}${icon.slice(1)}`;
+  return text[key] ?? text["bundleIconDefault"] ?? "";
+}
+
+function BundleCard({
+  bundle,
+  bundles,
+  focused,
+  chosen,
+  installed,
+  confirming,
+  removable,
+  compact,
+}: {
+  readonly bundle: ExtensionBundle;
+  readonly bundles: Bundles;
+  readonly focused: boolean;
+  readonly chosen: boolean;
+  readonly installed: readonly string[];
+  readonly confirming: boolean;
+  /** The Remove button shows on a bundle that has anything installed. */
+  readonly removable: boolean;
+  /** One row inside the card, for a short screen: the description moves under the list. */
+  readonly compact: boolean;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const text = config.onboarding.text;
+  const refocus = useContext(Refocus);
+  const reveal = useContext(Reveal);
+  const node = useRef<DirectHandle>(null);
+  useEffect(() => {
+    if (focused && node.current !== null) reveal(node.current);
+  }, [focused, reveal]);
+  const { done, total } = bundleCoverage(bundle, installed);
+  const ring = chosen
+    ? "border-accent bg-raised"
+    : focused
+      ? "border-ink bg-surface"
+      : "border-border bg-surface";
+  const marker =
+    done === total ? (
+      <Chip tone="success">{text["bundleInstalled"]}</Chip>
+    ) : done > 0 ? (
+      <Chip tone="warning">{fill(text["bundlePartial"] ?? "", { done, total })}</Chip>
+    ) : (
+      <span className={chosen ? "text-accent" : "text-subtle"}>
+        {chosen ? text["optionOn"] : text["optionOff"]}
+      </span>
+    );
+  const title = (
+    <span
+      className={`flex-1 min-w-0 ${theme.typography.strong} ${chosen ? "text-accent" : "text-ink"}`}
+    >
+      {bundle.title}
+    </span>
+  );
+  const count = fill(text["bundleCount"] ?? "", { count: total });
+  return (
+    <div
+      ref={node}
+      className={`flex flex-col flex-1 min-w-0 px-2 ${compact ? "" : "py-1"} border ${ring} ${theme.radius.card}`}
+      onClick={() => {
+        bundles.toggle(bundle.id);
+        refocus();
+      }}
+    >
+      <div className={`flex flex-row ${compact ? "items-center" : "items-start"} gap-2`}>
+        <div
+          className={`flex flex-col items-center justify-center shrink-0 bg-selected text-accent ${theme.radius.control}`}
+          style={{ width: compact ? "4rem" : "6rem", height: compact ? "1rem" : "3rem" }}
+        >
+          <span className={theme.typography.strong}>{bundleGlyph(text, bundle.icon)}</span>
+        </div>
+        {compact ? (
+          <>
+            {title}
+            <span className="text-subtle shrink-0">{count}</span>
+            {marker}
+          </>
+        ) : (
+          <div className="flex flex-col flex-1 min-w-0">
+            <div className="flex flex-row items-center gap-2">
+              {title}
+              {marker}
+            </div>
+            <span className="text-ink">{bundle.description}</span>
+            <span className="text-subtle break-words">
+              {count}
+              {" \u00b7 "}
+              {bundle.plugins.join(", ")}
+            </span>
+          </div>
+        )}
+      </div>
+      {removable && confirming ? (
+        <Row>
+          <span className="text-warning break-words">
+            {fill(text["bundleRemoveQuestion"] ?? "", { title: bundle.title })}
+          </span>
+          <Button kind="danger" onClick={() => void bundles.remove(bundle.id)}>
+            {text["bundleRemoveYes"]}
+          </Button>
+          <Button onClick={bundles.cancelRemove}>{text["bundleBack"]}</Button>
+        </Row>
+      ) : (
+        removable && (
+          <Row>
+            <Button kind="danger" onClick={() => void bundles.remove(bundle.id)}>
+              {text["bundleRemove"]}
+            </Button>
+          </Row>
+        )
+      )}
+    </div>
+  );
+}
+
+/** The result of the last install or removal: a count, then every package that did not complete. */
+export function BundleOutcomeNote({ outcome }: { readonly outcome: BundleOutcome }): ReactElement {
+  const { config } = useEnvironment();
+  const text = config.onboarding.text;
+  const counts = { done: outcome.done.length, total: outcome.total };
+  const failing = outcome.failed.length > 0;
+  return (
+    <div className="flex flex-col">
+      <span className={failing ? "text-warning" : "text-success"}>
+        {fill(
+          (outcome.kind === "install"
+            ? text["bundleInstalledNotice"]
+            : text["bundleRemovedNotice"]) ?? "",
+          counts,
+        )}
+      </span>
+      {failing && <Heading>{text["bundleFailedHeading"]}</Heading>}
+      {outcome.failed.map(({ id, reason }) => (
+        <span key={id} className="text-warning break-words">
+          {fill(text["bundleFailedLine"] ?? "", { id, reason })}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The bundles as large cards that toggle on a tap: one column on a narrow card, two on a wide
+ * one. `available` is the columns the grid may use; `focus` draws the keyboard cursor; `compact`
+ * is for a short screen.
+ */
+export function BundleGrid({
+  bundles,
+  available,
+  focus = false,
+  removable = false,
+  compact = false,
+}: {
+  readonly bundles: Bundles;
+  readonly available: number;
+  readonly focus?: boolean;
+  readonly removable?: boolean;
+  readonly compact?: boolean;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const text = config.onboarding.text;
+  const state = useStore(bundles.state, (s) => s);
+  if (state.bundles.length === 0)
+    return (
+      <span className="text-subtle break-words">
+        {state.status === "loading" || state.status === "idle"
+          ? text["bundlesLoading"]
+          : (state.error ?? text["bundlesNone"])}
+      </span>
+    );
+  const perRow = available >= config.onboarding.bundleWideFrom ? 2 : 1;
+  const rows = Array.from({ length: Math.ceil(state.bundles.length / perRow) }, (_, at) =>
+    state.bundles.slice(at * perRow, (at + 1) * perRow),
+  );
+  const { gap } = theme.spacing[config.density];
+  return (
+    // The extra bottom rows keep the last card whole when a wrapped description is measured short.
+    <div className={`flex flex-col pb-2 ${gap}`}>
+      {rows.map((row) => (
+        <div key={row.map(({ id }) => id).join()} className="flex flex-row">
+          {row.map((bundle, at) => (
+            <div
+              key={bundle.id}
+              className={`flex flex-col ${perRow === 2 ? "w-1/2" : "w-full"} ${perRow === 2 ? (at === 0 ? "pr-1" : "pl-1") : ""}`}
+            >
+              <BundleCard
+                bundle={bundle}
+                bundles={bundles}
+                focused={focus && state.bundles[state.cursor]?.id === bundle.id}
+                chosen={state.chosen.includes(bundle.id)}
+                installed={state.installed}
+                confirming={state.confirming === bundle.id}
+                removable={removable && bundleCoverage(bundle, state.installed).done > 0}
+                compact={compact}
+              />
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The combined review: every package's impact, one after the other, then what could not be read. */
+export function BundleReviewBody({ bundles }: { readonly bundles: Bundles }): ReactElement | null {
+  const { config, theme } = useEnvironment();
+  const text = config.onboarding.text;
+  const review = useStore(bundles.state, (s) => s.review);
+  if (review === undefined) return null;
+  const labels = config.extensions;
+  return (
+    <div className={`flex flex-col ${theme.spacing[config.density].gap}`}>
+      <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+        {fill(text["bundleReviewTitle"] ?? "", { count: review.reviews.length })}
+      </span>
+      <span className="text-subtle break-words">{text["bundleReviewNote"]}</span>
+      {review.failures.length > 0 && (
+        <div className="flex flex-col">
+          <Heading>{text["bundleFailedHeading"]}</Heading>
+          {review.failures.map(({ id, reason }) => (
+            <span key={id} className="text-warning break-words">
+              {fill(text["bundleFailedLine"] ?? "", { id, reason })}
+            </span>
+          ))}
+        </div>
+      )}
+      {review.reviews.map((item) => (
+        <div
+          key={item.token}
+          className={`flex flex-col gap-1 px-2 py-1 border border-border bg-raised ${theme.radius.card}`}
+        >
+          <Row>
+            <span className={`${theme.typography.strong} text-ink`}>{item.details.name}</span>
+            <Chip tone="accent">
+              {fill(labels.versionLabel, { version: item.details.version })}
+            </Chip>
+          </Row>
+          <ReviewBody details={item.details} review={item} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The combined review as a sheet over the manager: a body that scrolls and buttons that stay in view. */
+export function BundleReviewSheet({ bundles }: { readonly bundles: Bundles }): ReactElement | null {
+  const { config, theme } = useEnvironment();
+  const text = config.onboarding.text;
+  const state = useStore(bundles.state, (s) => s);
+  const { review, busy } = state;
+  if (review === undefined) return null;
+  const { gap, pad } = theme.spacing[config.density];
+  return (
+    <ModalOverlay isOpen onOpenChange={(next) => !next && bundles.cancelReview()}>
+      <Modal
+        className={`flex flex-col w-[${config.extensions.reviewWidth}ch] max-w-full max-h-full border border-border bg-surface ${theme.radius.dialog}`}
+      >
+        <Dialog
+          aria-label={text["bundlesTitle"] ?? ""}
+          className={`flex flex-col min-h-0 ${gap} ${pad} ${theme.typography.body}`}
+        >
+          <div className="flex flex-col min-h-0 overflow-y-auto">
+            <div className="flex flex-col shrink-0">
+              <BundleReviewBody bundles={bundles} />
+            </div>
+          </div>
+          <BundleReviewButtons bundles={bundles} count={review.reviews.length} busy={busy} />
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}
+
+/** Install every reviewed package, or go back; Install is absent when nothing could be read. */
+export function BundleReviewButtons({
+  bundles,
+  count,
+  busy,
+}: {
+  readonly bundles: Bundles;
+  readonly count: number;
+  readonly busy: boolean;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const text = config.onboarding.text;
+  return (
+    <Row>
+      {count > 0 && (
+        <Button kind="primary" disabled={busy} onClick={() => void bundles.installReviewed()}>
+          {fill(text["bundleInstallAll"] ?? "", { count })}
+        </Button>
+      )}
+      <Button disabled={busy} onClick={bundles.cancelReview}>
+        {text["bundleBack"]}
+      </Button>
+    </Row>
+  );
+}

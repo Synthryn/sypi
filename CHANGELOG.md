@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Plugin bundles
+
+- `catalog/bundles.json` groups official packages into quick-start bundles (Coding, Agent, Web, DevOps and cloud, Data,
+  Writing and docs, Git hosting, Minimal), each with a description and an icon. Every member must be an official
+  catalog package; `scripts/catalog.mjs` and the runtime both refuse a bundle that is not.
+- Onboarding has a Bundles step of large icon cards (tap or Space to pick several; one column on a narrow screen, two on
+  a wide one, one row per card on a short one). Next opens ONE combined review listing every plugin's permissions,
+  tools and files; Install goes through the same installer and consent review as any package, one plugin after the
+  other. A plugin that cannot be read or installed is listed by name with the runtime's reason and does not stop the
+  rest. Skip installs nothing.
+- The extension manager has a Bundles tab to install a bundle later (same combined review) and to remove one after a
+  yes; a plugin another fully installed bundle lists stays. Wording, icons and layout are `onboarding.bundle*` settings
+  (icons also in every icon pack); the `bundles` step is in `onboarding.steps`.
+
 ### Terminal multiplexers
 
 - Inside tmux, zellij, herdr, cmux or rex, lazygit, Neovim, a shell, a background job's output and a child agent's

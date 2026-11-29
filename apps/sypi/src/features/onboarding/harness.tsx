@@ -12,6 +12,12 @@ import { paletteFeature } from "../palette/index.tsx";
 import { onboardingFeature } from "./index.tsx";
 import type { ModelsSource } from "../../runtime/models.ts";
 import { modelsFeature } from "../models/index.tsx";
+import {
+  inMemoryExtensions,
+  type ExtensionBundle,
+  type ExtensionDetails,
+  type ExtensionsSource,
+} from "../../runtime/extensions.ts";
 import { inMemoryDestinations } from "../../runtime/destinations.ts";
 import { inMemoryGrants, type StarterOffer } from "../../runtime/grants.ts";
 import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
@@ -22,6 +28,43 @@ const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const undo of cleanups.splice(0)) await undo();
 });
+
+/** A package that asks for one capability, so a review has something to list. */
+export const pkg = (id: string): ExtensionDetails => ({
+  id,
+  name: `${id[0]?.toUpperCase() ?? ""}${id.slice(1)} tools`,
+  version: "1.0.0",
+  description: `${id} things`,
+  permissions: { mode: "required", capabilities: [`${id}.use`] },
+  program: undefined,
+  files: ["plugin-manifest.json"],
+  commands: [{ name: id, description: `Run ${id}` }],
+  tools: [],
+  surfaces: { statusSegments: [], actions: [] },
+});
+export const BUNDLES: readonly ExtensionBundle[] = [
+  {
+    id: "coding",
+    title: "Coding",
+    icon: "code",
+    description: "Everyday software work",
+    plugins: ["alpha", "beta"],
+  },
+  {
+    id: "web",
+    title: "Web",
+    icon: "web",
+    description: "Search and fetch",
+    plugins: ["beta", "gamma"],
+  },
+];
+/** Three catalog packages and the two bundles that group them (beta is in both). */
+export const bundleSource = (): ExtensionsSource =>
+  inMemoryExtensions(
+    Object.fromEntries(["alpha", "beta", "gamma"].map((id) => [`catalog:${id}`, pkg(id)])),
+    [],
+    BUNDLES,
+  );
 
 const THEMES = ["synthryn", "paper", "midnight"];
 
@@ -85,15 +128,18 @@ export async function mountOnboarding(
   root: string,
   models?: ModelsSource,
   admin = onboardingAdmin(),
+  extensions: ExtensionsSource = bundleSource(),
+  size?: { readonly columns: number; readonly rows: number },
 ) {
   const home = join(root, "home");
   const settings = new Settings({ registry: SETTINGS, home });
   const config = createStore(configFrom(settings, home));
   const mounted = await mountFeature(
-    onboardingFeature({ settings, themes: () => THEMES, admin, auto: true }),
+    onboardingFeature({ settings, themes: () => THEMES, admin, extensions, auto: true }),
     ["transcript", "composer", "palette"],
     {
       config,
+      ...size,
       before: ({ slots }) => {
         slots.declare("transcript", () => <span>TRANSCRIPT</span>);
         slots.declare("composer", () => <span>COMPOSER</span>);

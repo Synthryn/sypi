@@ -104,6 +104,10 @@ try {
     join(DIST, "catalog/packages.json"),
     readFileSync(join(ROOT, "catalog/packages.json")),
   );
+  writeFileSync(
+    join(DIST, "catalog/bundles.json"),
+    readFileSync(join(ROOT, "catalog/bundles.json")),
+  );
   pack();
   const archive = packPath();
   if (!existsSync(archive)) throw new Error(`pnpm pack did not create ${archive}`);

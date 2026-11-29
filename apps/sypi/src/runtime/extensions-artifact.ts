@@ -3,6 +3,10 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { t } from "tar";
 import {
+  readBundleCatalog,
+  type CatalogBundle,
+} from "../../../../packages/runtime/src/plugins/bundles.ts";
+import {
   parsePackageCatalog,
   type CatalogEntry,
   type PackageCatalog,
@@ -13,7 +17,18 @@ import type { ExtensionTarget } from "./extensions.ts";
 /** The catalog of the checkout that holds `from` and where its package archives are built. */
 export interface Checkout {
   readonly catalog: PackageCatalog;
+  /** The bundles beside it; empty when the file is missing or invalid. */
+  readonly bundles: readonly CatalogBundle[];
   readonly root: string;
+}
+
+function bundlesOf(root: string, catalog: PackageCatalog): readonly CatalogBundle[] {
+  try {
+    return readBundleCatalog(join(root, "catalog"), catalog).bundles;
+  } catch {
+    // A missing or invalid bundle file only removes the bundles; packages still install one by one.
+    return [];
+  }
 }
 
 export function findCheckout(from: string): Checkout | undefined {
@@ -24,10 +39,8 @@ export function findCheckout(from: string): Checkout | undefined {
     const file = join(root, "catalog", "packages.json");
     if (existsSync(file)) {
       try {
-        const found = {
-          catalog: parsePackageCatalog(JSON.parse(readFileSync(file, "utf8"))),
-          root,
-        };
+        const catalog = parsePackageCatalog(JSON.parse(readFileSync(file, "utf8")));
+        const found: Checkout = { catalog, bundles: bundlesOf(root, catalog), root };
         if (existsSync(join(root, ".cache", "catalog")) || existsSync(join(root, "plugins"))) {
           return found;
         }
