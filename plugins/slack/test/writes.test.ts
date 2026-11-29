@@ -49,6 +49,13 @@ describe("slack_post needs the user's word", () => {
       `#general (C01GENERAL) · new message · POST ${ENDPOINT}/chat.postMessage`,
     );
     expect(h.panel()).toContain("Deploy is *done* :tada:\nSee <https://example.org>");
+    // The same icons as Notion's approval card.
+    expect(h.nodes().find((node) => node.nodeId === button(h, "approve"))).toMatchObject({
+      icon: "success",
+    });
+    expect(h.nodes().find((node) => node.nodeId === button(h, "discard"))).toMatchObject({
+      icon: "close",
+    });
     await h.press(button(h, "approve") ?? "");
     const outcome = await call;
     expect(outcome).toMatchObject({

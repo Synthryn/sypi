@@ -5,7 +5,7 @@ import { clip, label } from "./tools.ts";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
-  | { kind: "button"; nodeId: string; label: string }
+  | { kind: "button"; nodeId: string; label: string; icon?: string }
   | {
       kind: "input";
       nodeId: string;
@@ -45,7 +45,12 @@ const MAX_BYTES = 14_000;
 const SHARE_CHOICES = 8;
 
 const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
-const button = (nodeId: string, name: string): Node => ({ kind: "button", nodeId, label: name });
+const button = (nodeId: string, name: string, icon?: string): Node => ({
+  kind: "button",
+  nodeId,
+  label: name,
+  ...(icon === undefined ? {} : { icon }),
+});
 const group = (nodeId: string, name: string, children: Node[]): Node => ({
   kind: "group",
   nodeId,
@@ -128,8 +133,8 @@ function build(view: View, channels: number, messages: number): Node[] {
         text(`write-${entry.id}-target`, entry.target),
         // The exact text Slack will receive, not a summary.
         text(`write-${entry.id}-text`, entry.text),
-        button(`approve-${entry.id}`, "Post"),
-        button(`discard-${entry.id}`, "Discard"),
+        button(`approve-${entry.id}`, "Post", "success"),
+        button(`discard-${entry.id}`, "Discard", "close"),
       ]),
     );
   const picks = (view.channels ?? []).slice(0, SHARE_CHOICES);

@@ -273,6 +273,8 @@ export class Consumer {
     const config = await this.host.required(occurrenceId, scope);
     const api = this.api(occurrenceId, config);
     let settle: (() => void) | undefined;
+    // What the last press reported is not about this one; a failure or an approval sets it again.
+    session.notice = "";
     try {
       if (value.kind === "input") typed(session, nodeId, value.text);
       else if (value.kind !== "press") throw new NotionError("That action is no longer available.");

@@ -298,6 +298,17 @@ describe("drafting from the panel", () => {
     expect(h.panel()).toContain("[info:Page]");
   });
 
+  it("clears the last outcome as soon as the next button is pressed", async () => {
+    const h = createHarness();
+    await open(h);
+    await h.type("c-body", "## Added");
+    await h.press("stage");
+    await h.press("approve-w1");
+    expect(h.panel()).toContain("Done: Append to page");
+    await h.press("create-here");
+    expect(h.panel()).not.toContain("Done: Append to page");
+  });
+
   it("keeps the draft when the preview is discarded", async () => {
     const h = createHarness();
     await open(h);
