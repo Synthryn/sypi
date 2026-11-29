@@ -37,6 +37,7 @@ export async function mountSettings(
   files: { global?: string; project?: string; other?: string } = {},
   /** Features that add a panel to a tab, installed after the page. */
   also: readonly Feature[] = [],
+  size: { readonly columns?: number; readonly rows?: number } = {},
 ) {
   const root = mkdtempSync(join(tmpdir(), "sypi-settings-"));
   const home = join(root, "home");
@@ -57,6 +58,7 @@ export async function mountSettings(
     ["transcript", "composer"],
     {
       config,
+      ...size,
       before: ({ slots }) => {
         slots.declare("transcript", () => <span>TRANSCRIPT</span>);
         slots.declare("composer", () => <span>COMPOSER</span>);

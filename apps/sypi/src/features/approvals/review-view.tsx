@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactElement } from "react";
 import { TextArea, type DirectHandle } from "sytui";
 import type { ShownHunk } from "../../../../../packages/runtime/src/service/approval-hunks.ts";
+import { columnGap } from "../../shell/responsive.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { KeyHints } from "../key-hints.tsx";
@@ -235,7 +236,7 @@ export function ReviewButtons({
   const state = useStore(approvals.review.state, (value) => value);
   const kept = state.kept.filter(Boolean).length;
   return (
-    <div className={`flex flex-row flex-wrap items-center shrink-0 ${gap}`}>
+    <div className={`flex flex-row flex-wrap items-center shrink-0 ${columnGap(gap)}`}>
       <Button
         kind="primary"
         disabled={kept === 0}

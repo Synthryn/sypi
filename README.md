@@ -96,6 +96,7 @@ Using the client:
 - [Keyboard](docs/keyboard.md): default keys, rebinding, the keymap editor
 - [Commands](docs/actions.md): every command and key, aliases, renames, hiding
 - [The composer](docs/composer.md): `/`, `!`, `$`, `@`, paste chips, images, history
+- [Small screens](docs/responsive.md): phone-width layout, the menu and panels buttons
 - [Status line](docs/statusline.md): segments, order, truncation, templates
 - [Slots](docs/slots.md): the surfaces and how packages change them
 - [Providers](docs/providers.md): the catalogue, sign-in, subscriptions that pause and resume

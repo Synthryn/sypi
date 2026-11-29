@@ -25,7 +25,7 @@ describe("settings page scrolling", () => {
     const m = await mountSettings();
     await m.open();
     const rows = m.view.getByText(/The active theme/u);
-    for (let at = 0; at < 80 && !m.frame().includes(lastText); at += 1) {
+    for (let at = 0; at < 300 && !m.frame().includes(lastText); at += 1) {
       await m.view.user.scroll(rows, 10);
       await m.settle();
     }

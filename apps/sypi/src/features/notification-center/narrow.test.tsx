@@ -1,0 +1,56 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { mountFeature } from "../testing.tsx";
+import { announceNotice } from "../notifications/observers.ts";
+import { notificationCenter } from "./index.tsx";
+import { toastsFeature } from "../toasts/index.tsx";
+import type { Feature } from "../feature.ts";
+
+const stack: Feature = {
+  id: "stack",
+  install(context) {
+    const undo = [toastsFeature, notificationCenter].map((f) => f.install(context));
+    return () => undo.toReversed().forEach((step) => step());
+  },
+};
+
+let unmount: (() => Promise<void>) | undefined;
+afterEach(async () => {
+  await unmount?.();
+  unmount = undefined;
+});
+
+async function opened(columns: number) {
+  const t = await mountFeature(stack, ["toasts", "palette"], { columns, rows: 30 });
+  unmount = () => t.view.unmount();
+  announceNotice(t.app, {
+    event: "runFinished",
+    title: "Run finished",
+    body: "The agent is done.",
+    sessionId: "s1",
+  });
+  await t.actions.run("center.open");
+  await t.settle();
+  return t.view.frame();
+}
+
+describe("the notification center on a narrow window", () => {
+  it("wraps its filter and action buttons instead of cutting them", async () => {
+    const frame = await opened(40);
+    for (const word of ["Source: All sources", "Severity: All severities", "Mark all read"]) {
+      expect(frame).toContain(word);
+    }
+    expect(frame).toContain("Do not disturb");
+    expect(frame).toContain("Close");
+  });
+
+  it("puts the source and the time under the message", async () => {
+    const lines = (await opened(40)).split("\n");
+    const at = lines.findIndex((line) => line.includes("The agent is done."));
+    expect(lines[at + 1]).toMatch(/\d{1,2}:\d{2}/u);
+  });
+
+  it("keeps them beside the message on a wide window", async () => {
+    const lines = (await opened(120)).split("\n");
+    expect(lines.find((line) => line.includes("Run finished"))).toMatch(/\d{1,2}:\d{2}/u);
+  });
+});

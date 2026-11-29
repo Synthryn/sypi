@@ -1,4 +1,5 @@
 import { boolSetting, type SettingDefinition } from "../registry.ts";
+import { RESPONSIVE_SETTINGS } from "./responsive.ts";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Header", label });
 
@@ -15,7 +16,12 @@ export const headerShowModel = boolSetting({
   ui: ui("Show model"),
 });
 
-export const HEADER_SETTINGS: readonly SettingDefinition[] = [headerShowSession, headerShowModel];
+/** The header's chips, with the small-screen settings the chrome follows. */
+export const HEADER_SETTINGS: readonly SettingDefinition[] = [
+  headerShowSession,
+  headerShowModel,
+  ...RESPONSIVE_SETTINGS,
+];
 
 export interface HeaderConfig {
   readonly showSession: boolean;

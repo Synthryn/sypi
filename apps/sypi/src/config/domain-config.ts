@@ -50,6 +50,7 @@ import { messageActionsConfig, type MessageActionsConfig } from "./domains/messa
 import { promptHistoryConfig, type PromptHistoryConfig } from "./domains/prompt-history.ts";
 import { contextMenuConfig, type ContextMenuConfig } from "./domains/context-menu.ts";
 import { headerConfig, type HeaderConfig } from "./domains/header.ts";
+import { responsiveConfig, type ResponsiveConfig } from "./domains/responsive.ts";
 import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts";
 import { todoBoardConfig, type TodoBoardConfig } from "./domains/todo-board.ts";
 import { todosConfig, type TodosConfig } from "./domains/todos.ts";
@@ -94,6 +95,7 @@ import { splitConfig, type SplitConfig } from "./domains/split.ts";
 export interface DomainConfig {
   readonly statusline: StatuslineConfig;
   readonly header: HeaderConfig;
+  readonly responsive: ResponsiveConfig;
   readonly appearance: AppearanceConfig;
   /** Glyphs without a setting of their own (file types), as the icon pack draws them. */
   readonly icons: Readonly<Record<string, string>>;
@@ -187,6 +189,7 @@ export function domainConfigFrom(
     prompts: promptsConfig(get, home),
     statusline: statuslineConfig(get),
     header: headerConfig(get),
+    responsive: responsiveConfig(get),
     appearance: appearanceConfig(get),
     icons: UNICODE_ICONS,
     editors: editorsConfig(get),

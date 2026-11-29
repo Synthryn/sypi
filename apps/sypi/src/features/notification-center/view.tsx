@@ -6,6 +6,7 @@ import { Prose } from "../../text/prose.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../todos/model.ts";
 import type { ToastTone } from "../toasts/hub.ts";
+import { useNarrow } from "../../shell/responsive.ts";
 import { Button } from "../ui.tsx";
 import {
   applyFilter,
@@ -47,6 +48,7 @@ function Row({
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const words = config.center;
+  const narrow = useNarrow();
   const who = entry.from === "" ? sourceName(words, entry.source) : entry.from;
   return (
     <div className="flex flex-col">
@@ -64,10 +66,11 @@ function Row({
           )}
           <Prose text={entry.text} className="text-ink" />
         </div>
-        <span className="shrink-0 text-subtle">{`${who}  ${clock(entry.at)}`}</span>
+        {!narrow && <span className="shrink-0 text-subtle">{`${who}  ${clock(entry.at)}`}</span>}
       </div>
+      {narrow && <span className="pl-4 text-subtle">{`${who}  ${clock(entry.at)}`}</span>}
       {entry.actions.length > 0 && (
-        <div className="flex flex-row gap-1 pl-4">
+        <div className="flex flex-row flex-wrap gap-1 pl-4">
           {entry.actions.map((item) => (
             <Button
               key={`${item.actionId}:${item.label}`}
@@ -152,7 +155,7 @@ export function CenterPanel(props: PanelProps): ReactElement {
               }}
             />
           </div>
-          <div className="flex flex-row gap-2">
+          <div className="flex flex-row flex-wrap gap-x-2">
             <Button
               tab={false}
               onClick={() => setFilter((now) => ({ ...now, source: cycle(SOURCES, now.source) }))}
@@ -188,7 +191,7 @@ export function CenterPanel(props: PanelProps): ReactElement {
               </span>
             )}
           </div>
-          <div className="flex flex-row gap-2">
+          <div className="flex flex-row flex-wrap gap-x-2">
             <Button onClick={props.markRead}>{words.markRead}</Button>
             <Button onClick={() => props.clear(shown.map((entry) => entry.id))}>
               {words.clear}

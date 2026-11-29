@@ -4,6 +4,7 @@ import { defaultCatalog } from "../../actions/defaults.ts";
 import type { ApprovalChoice } from "../../runtime/control.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
+import { columnGap } from "../../shell/responsive.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
   APPROVAL_ACTIONS,
@@ -31,6 +32,7 @@ export function ApprovalDock({
   const { current, queued } = useStore(client, selectApprovalQueue, sameQueue);
   const ui = useStore(approvals.ui, (state) => state);
   const { columns } = useRenderContext().viewport;
+  const narrow = columns < config.responsive.narrowColumns;
   // The approval whose long command is shown in full.
   const [expandedId, setExpandedId] = useState<string | undefined>(undefined);
   // The approval whose diff is shown in full.
@@ -212,7 +214,7 @@ export function ApprovalDock({
           </>
         ) : (
           <div
-            className={`flex flex-row flex-wrap items-center shrink-0 ${change === undefined ? "pt-1" : ""} ${gap}`}
+            className={`flex flex-row flex-wrap items-center shrink-0 ${change === undefined ? "pt-1" : ""} ${columnGap(gap)}`}
           >
             {choices.map(([choice]) => {
               const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
@@ -222,7 +224,7 @@ export function ApprovalDock({
                   kind={kinds[choice]}
                   onClick={() => void approvals.decide(current.id, choice)}
                 >
-                  {settings.showKeys && chord !== undefined
+                  {settings.showKeys && !narrow && chord !== undefined
                     ? `${label[choice]} (${chord})`
                     : label[choice]}
                 </Button>

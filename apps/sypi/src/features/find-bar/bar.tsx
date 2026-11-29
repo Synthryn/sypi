@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactElement } from "react";
 import { Input, type DirectHandle } from "sytui";
+import { useNarrow } from "../../shell/responsive.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
@@ -47,6 +48,7 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
   const { theme, config } = useEnvironment();
   const state = useStore(finder.state, (value) => value);
   const field = useRef<DirectHandle>(null);
+  const narrow = useNarrow();
   useEffect(() => field.current?.focus(), [state.focus, state.open]);
   if (!state.open) return null;
   const words = config.find;
@@ -59,47 +61,47 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
     void finder.step(direction);
     field.current?.focus();
   };
-  return (
-    <div
-      className={`flex flex-row items-center gap-[2ch] px-[1ch] mx-[1ch] bg-raised ${theme.radius.control} ${theme.typography.body}`}
-    >
-      <Input
-        ref={field}
-        aria-label={words.placeholder}
-        className="flex-1 min-w-0 text-ink"
-        placeholder={words.placeholder}
-        value={state.query.text}
-        onChange={(text) => finder.setText(text)}
-        onKeyDown={(event) => {
-          const consume = (): void => {
-            event.preventDefault();
-            event.stopPropagation();
-          };
-          const plain = event.modifiers.length === 0;
-          if (event.key === "Escape") {
-            consume();
-            finder.close(config.find.restoreOnClose);
-          } else if (event.key === "Enter") {
-            consume();
-            go(event.modifiers.includes("shift") ? -1 : 1);
-          } else if (plain && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-            consume();
-            go(event.key === "ArrowDown" ? 1 : -1);
-          } else if (matchesChord(event, config.keys.find)) {
-            // The field would take the key as a cursor move.
-            consume();
-          } else if (matchesChord(event, words.caseKey)) {
-            consume();
-            finder.toggle("caseSensitive");
-          } else if (matchesChord(event, words.regexKey)) {
-            consume();
-            finder.toggle("regex");
-          } else if (matchesChord(event, words.wordKey)) {
-            consume();
-            finder.toggle("wholeWord");
-          }
-        }}
-      />
+  const input = (
+    <Input
+      ref={field}
+      aria-label={words.placeholder}
+      className="flex-1 min-w-0 text-ink"
+      placeholder={words.placeholder}
+      value={state.query.text}
+      onChange={(text) => finder.setText(text)}
+      onKeyDown={(event) => {
+        const consume = (): void => {
+          event.preventDefault();
+          event.stopPropagation();
+        };
+        const plain = event.modifiers.length === 0;
+        if (event.key === "Escape") {
+          consume();
+          finder.close(config.find.restoreOnClose);
+        } else if (event.key === "Enter") {
+          consume();
+          go(event.modifiers.includes("shift") ? -1 : 1);
+        } else if (plain && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+          consume();
+          go(event.key === "ArrowDown" ? 1 : -1);
+        } else if (matchesChord(event, config.keys.find)) {
+          // The field would take the key as a cursor move.
+          consume();
+        } else if (matchesChord(event, words.caseKey)) {
+          consume();
+          finder.toggle("caseSensitive");
+        } else if (matchesChord(event, words.regexKey)) {
+          consume();
+          finder.toggle("regex");
+        } else if (matchesChord(event, words.wordKey)) {
+          consume();
+          finder.toggle("wholeWord");
+        }
+      }}
+    />
+  );
+  const options = (
+    <>
       <span className={`shrink-0 ${bad ? "text-danger" : "text-subtle"}`}>
         {countText(state, words)}
       </span>
@@ -120,13 +122,35 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
       <button tabIndex={-1} className="px-[1ch] shrink-0 text-ink" onClick={() => go(1)}>
         {words.nextLabel}
       </button>
-      <button
-        tabIndex={-1}
-        className="px-[1ch] shrink-0 text-subtle"
-        onClick={() => finder.close(config.find.restoreOnClose)}
-      >
-        {words.closeLabel}
-      </button>
+    </>
+  );
+  const closer = (
+    <button
+      tabIndex={-1}
+      className="px-[1ch] shrink-0 text-subtle"
+      onClick={() => finder.close(config.find.restoreOnClose)}
+    >
+      {words.closeLabel}
+    </button>
+  );
+  const box = `px-[1ch] mx-[1ch] bg-raised ${theme.radius.control} ${theme.typography.body}`;
+  // A narrow window gives the field a row of its own: beside seven controls it would shrink to nothing.
+  if (narrow) {
+    return (
+      <div className={`flex flex-col ${box}`}>
+        <div className="flex flex-row items-center gap-[1ch]">
+          {input}
+          {closer}
+        </div>
+        <div className="flex flex-row items-center gap-[1ch]">{options}</div>
+      </div>
+    );
+  }
+  return (
+    <div className={`flex flex-row items-center gap-[2ch] ${box}`}>
+      {input}
+      {options}
+      {closer}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { paletteFeature } from "./palette/index.tsx";
 import { panesFeature } from "./panes/index.tsx";
 import { promptsFeature } from "./prompts/index.tsx";
 import { toastsFeature } from "./toasts/index.tsx";
+import { sidebarsFeature } from "../shell/sidebars.tsx";
 import { zenFeature } from "../shell/zen.ts";
 
 /**
@@ -31,4 +32,5 @@ export const DEFERRED: readonly Feature[] = [
   toastsFeature,
   notificationCenter,
   zenFeature,
+  sidebarsFeature,
 ];

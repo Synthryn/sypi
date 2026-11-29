@@ -10,20 +10,23 @@ export function FileList({
   selected,
   decisions,
   width,
+  stacked,
   pick,
 }: {
   readonly files: readonly ReviewFile[];
   readonly selected: string | undefined;
   readonly decisions: Readonly<Record<string, Decision>>;
   readonly width: number;
+  /** Above the changes instead of beside them: full width, scrolling inside a few rows. */
+  readonly stacked: boolean;
   readonly pick: (path: string) => void;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const ui = config.changesReview;
   return (
     <div
-      className={`flex flex-col shrink-0 border-r border-border px-1 ${theme.typography.chrome}`}
-      style={{ width: `${width}ch` }}
+      className={`flex flex-col shrink-0 border-border px-1 ${theme.typography.chrome} ${stacked ? "border-b max-h-[6rem] overflow-y-auto" : "border-r"}`}
+      style={stacked ? {} : { width: `${width}ch` }}
     >
       <span className={`px-1 text-subtle ${theme.typography.strong}`}>{ui.filesHeading}</span>
       {files.map((file) => {

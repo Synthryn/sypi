@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactElement, type RefObject } from "
 import { TerminalSurface, useRenderContext, type DirectHandle } from "sytui";
 import { defaultCatalog } from "../../actions/defaults.ts";
 import type { ActionRegistry } from "../../actions/registry.ts";
+import { panesBeside } from "../../shell/responsive.ts";
 import { Slot } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import { useStore } from "../../state/store.ts";
@@ -184,7 +185,7 @@ export function PaneArea({
   if (!open) return null;
 
   const p = config.panes;
-  const bottom = p.placement === "bottom";
+  const bottom = !panesBeside(config, viewport.columns);
   const columns = Math.max(
     10,
     Math.min(p.rightColumns, viewport.columns - reservedColumns - p.minMainColumns),

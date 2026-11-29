@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import type { SypiConfig } from "../../config/schema.ts";
+import { useNarrow } from "../../shell/responsive.ts";
 import { useStore, type Store } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { formatElapsed } from "../intent/model.ts";
@@ -36,12 +37,14 @@ export function headerParts(
   config: SypiConfig,
   now: number,
   ticking: boolean,
+  narrow = false,
 ): string[] {
   const t = config.turns;
   const parts: string[] = [];
   if (t.timestamps !== "off") parts.push(timeText(meta.at, now, t));
   if (role === "user") return parts;
-  if (t.model && meta.model !== undefined) parts.push(meta.model);
+  // The model name is the first to go when the line would wrap on a narrow window.
+  if (t.model && !narrow && meta.model !== undefined) parts.push(meta.model);
   if (t.duration) {
     const end = meta.endedAt ?? (ticking ? now : undefined);
     if (end !== undefined && meta.startedAt !== undefined) {
@@ -65,11 +68,12 @@ export function TurnHeader({
   readonly live: boolean;
 }): ReactElement | null {
   const { theme, config } = useEnvironment();
+  const narrow = useNarrow();
   const meta = useStore(metas, (all) => all[id]);
   const ticking = live && meta?.endedAt === undefined && !config.progress.reduceMotion;
   useTicker(ticking && config.turns.duration, config.progress.tickMs);
   if (meta === undefined) return null;
-  const parts = headerParts(meta, role, config, Date.now(), ticking);
+  const parts = headerParts(meta, role, config, Date.now(), ticking, narrow);
   if (parts.length === 0) return null;
   return (
     <span className={`${theme.typography.chrome} text-subtle`}>

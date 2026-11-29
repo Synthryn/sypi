@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { useNarrow } from "../../../shell/responsive.ts";
 import { useEnvironment } from "../../../theme/context.tsx";
 import { PanelButton } from "./frame.tsx";
 import { createKeymapPanel } from "./keymap.tsx";
@@ -37,14 +38,15 @@ export function PanelButtons({
   readonly tab: string;
 }): ReactElement {
   const { config } = useEnvironment();
+  const narrow = useNarrow();
   return (
-    <div className="flex flex-row gap-2 px-2">
+    <div className="flex flex-row flex-wrap gap-x-2 px-2">
       {panels.all
         .filter((panel) => panel.tab === tab)
         .map((panel) => (
           <PanelButton
             key={panel.id}
-            label={`${panel.title(config)} (${panel.chord(config)})`}
+            label={narrow ? panel.title(config) : `${panel.title(config)} (${panel.chord(config)})`}
             onClick={() => panels.open(panel)}
           />
         ))}

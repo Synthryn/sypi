@@ -1,24 +1,30 @@
-import { useSyncExternalStore, type ReactElement, type ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { useRenderContext } from "sytui";
 import { regionsFor } from "./regions.ts";
 import { cappedClass, panelRows, sidebarClass, transcriptClass } from "./shell-classes.ts";
-import { Slot, useSlots } from "../slots/slot.tsx";
+import { Slot } from "../slots/slot.tsx";
 import type { SlotRegistry } from "../slots/registry.ts";
 import type { AppStore } from "../state/app-state.ts";
 import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { GemMark } from "./gem-mark.tsx";
+import { panesBeside } from "./responsive.ts";
+import { Drawer, PanelsButton, useDrawn, useWindowWidth } from "./sidebars.tsx";
 import { regionRef, type TourRegion } from "../features/tour/regions.ts";
 
 function Header({ app }: { readonly app: AppStore }): ReactElement {
-  const { theme, config } = useEnvironment();
+  const { theme, config, actions } = useEnvironment();
   const runtime = useStore(app, (state) => state.runtime);
-  const chips = [
-    config.header.showSession ? runtime?.profile : undefined,
-    config.header.showModel ? runtime?.model : undefined,
-  ].filter((text): text is string => text !== undefined && text !== "");
   const { columns } = useRenderContext().viewport;
   const compact = columns < config.layout.compactHeaderColumns;
+  const narrow = columns < config.responsive.narrowColumns;
+  const chips = [
+    // The tabs and the transcript already name the session on a narrow window.
+    config.header.showSession && !narrow ? runtime?.profile : undefined,
+    config.header.showModel ? runtime?.model : undefined,
+  ].filter((text): text is string => text !== undefined && text !== "");
+  const { menuButton, menuLabel } = config.responsive;
+  const menu = menuButton === "always" || (menuButton === "narrow" && narrow);
   const { gap } = theme.spacing[config.density];
   // One row, as tall as the gem: the transcript keeps the height.
   return (
@@ -26,18 +32,27 @@ function Header({ app }: { readonly app: AppStore }): ReactElement {
       className={`flex flex-row items-center bg-surface ${compact ? "gap-1 px-1" : `${gap} px-2`}`}
     >
       <GemMark />
-      <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+      <span className={`shrink-0 ${theme.typography.title} ${theme.typography.strong} text-ink`}>
         {config.labels.title}
       </span>
       <div className="flex-1" />
       {chips.map((text) => (
         <span
           key={text}
-          className={`bg-raised text-subtle px-1 ${theme.radius.control} ${theme.typography.chrome}`}
+          className={`min-w-0 truncate bg-raised text-subtle px-1 ${theme.radius.control} ${theme.typography.chrome}`}
         >
           {text}
         </span>
       ))}
+      <PanelsButton app={app} />
+      {menu && (
+        <button
+          className={`shrink-0 px-2 bg-raised text-ink ${theme.radius.control} ${theme.typography.chrome}`}
+          onClick={() => void actions.run("palette.open")}
+        >
+          {menuLabel}
+        </button>
+      )}
     </div>
   );
 }
@@ -45,16 +60,6 @@ function Header({ app }: { readonly app: AppStore }): ReactElement {
 /** The shell's own surface: the header. Features declare the rest. */
 export function declareShellDefaults(slots: SlotRegistry, app: AppStore): void {
   slots.declare("header", () => <Header app={app} />);
-}
-
-/** Whether anything draws in the slot right now. */
-function useDrawn(id: string): boolean {
-  const registry = useSlots();
-  useSyncExternalStore(
-    (listener) => registry.subscribe(listener),
-    () => registry.generation(id),
-  );
-  return registry.resolve(id).length > 0;
 }
 
 function Sidebar({
@@ -112,15 +117,19 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const { columns, rows } = useRenderContext().viewport;
   const { layout } = config;
   const zen = useStore(app, (state) => state.zen === true);
-  const show = regionsFor(layout, columns, rows, zen);
+  const prefs = useStore(app, (state) => state.sidebars);
+  useWindowWidth(columns);
+  const show = regionsFor(layout, columns, rows, zen, prefs);
   const todos =
     layout.composition === "full" &&
     show.dock &&
     !show.todosInSidebar &&
+    // A drawer of the sidebar already lists them.
+    !(show.drawer !== undefined && layout.todosInSidebar) &&
     (!zen || config.zen.todos);
   // A full screen pane covers the conversation, which stays mounted (hidden) so its state survives.
   const covered = useStore(app, (state) => state.paneFullscreen === true);
-  const beside = config.panes.placement === "right";
+  const beside = panesBeside(config, columns);
   const leftDrawn = useDrawn("sidebar.left");
   const rightDrawn = useDrawn("sidebar.right");
   const panes = {
@@ -142,9 +151,10 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
             className="flex flex-col flex-1 min-h-0 w-full"
             style={zen ? { maxWidth: `${config.zen.width}ch` } : {}}
           >
+            {show.drawer !== undefined && <Drawer side={show.drawer} />}
             <div
               ref={regionRef("transcript")}
-              className={transcriptClass(layout.minTranscriptRows)}
+              className={`${transcriptClass(layout.minTranscriptRows)} ${show.drawer === undefined ? "" : "hidden"}`}
             >
               <Slot id="transcript" />
             </div>

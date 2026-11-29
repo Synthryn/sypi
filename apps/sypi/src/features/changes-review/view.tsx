@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactElement } from "react";
 import { useRenderContext, type DirectHandle } from "sytui";
 import type { ClientStore } from "../../state/client-store.ts";
+import { useNarrow } from "../../shell/responsive.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
@@ -29,7 +30,9 @@ export function ReviewView({
   const files = useStore(client, selectReview, sameReview);
   const state = useStore(review.state, (s) => s);
   const at = selectionOf(files, state);
-  const listWidth = ui.showFileList ? ui.fileListWidth : 0;
+  // A phone-width window has no room for a column of files beside the changes: the list sits above them.
+  const stacked = useNarrow();
+  const listWidth = ui.showFileList && !stacked ? ui.fileListWidth : 0;
   const layout =
     ui.layout === "auto"
       ? columns - listWidth >= ui.splitMinColumns
@@ -113,13 +116,14 @@ export function ReviewView({
       ) : (
         <>
           <span className="px-2 text-subtle">{fill(ui.summary, totals)}</span>
-          <div className="flex flex-row flex-1 min-h-0">
+          <div className={`flex flex-1 min-h-0 ${stacked ? "flex-col" : "flex-row"}`}>
             {ui.showFileList && (
               <FileList
                 files={files}
                 selected={at.file.path}
                 decisions={state.decisions}
                 width={listWidth}
+                stacked={stacked}
                 pick={(path) => review.select(path, 0)}
               />
             )}

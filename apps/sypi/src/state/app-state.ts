@@ -34,6 +34,11 @@ export interface AppState {
   readonly paneFullscreen?: boolean;
   /** Zen mode: no header, sidebars or status line, the conversation centred; kept by the zen feature, read by the shell. */
   readonly zen?: boolean;
+  /**
+   * Which sidebars the person asked for: absent follows the width, `false` hides one, `true`
+   * shows it (as a drawer over the conversation where the width has no room beside it).
+   */
+  readonly sidebars?: { readonly left?: boolean; readonly right?: boolean };
   /** The plan package's plan mode, kept by the plan-mode feature. */
   readonly planMode?: PlanPhase | undefined;
 }

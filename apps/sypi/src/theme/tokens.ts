@@ -117,7 +117,7 @@ export const BASE_DESIGN = {
   },
   spacing: {
     comfortable: { gap: "gap-2", pad: "p-2", padCard: "p-3" },
-    compact: { gap: "gap-1", pad: "p-1", padCard: "p-2" },
+    compact: { gap: "gap-1", pad: "px-1", padCard: "px-2" },
   },
   radius: { control: "rounded-md", card: "rounded-xl", dialog: "rounded-2xl" },
   elevation: { card: "shadow-sm", popover: "shadow-lg", modal: "shadow-2xl" },

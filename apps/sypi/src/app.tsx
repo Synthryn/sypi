@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useSyncExternalStore, type ReactElement } from "react";
-import { ThemeProvider, useAction } from "sytui";
+import { ThemeProvider, useAction, useRenderContext } from "sytui";
 import { keyBindings } from "./actions/defaults.ts";
 import type { ActionRegistry } from "./actions/registry.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { createSlotRegistry, type SlotRegistry } from "./slots/registry.ts";
 import { SlotsProvider } from "./slots/slot.tsx";
 import { declareShellDefaults, Shell } from "./shell/full.tsx";
+import { withWindowFit } from "./shell/responsive.ts";
 import { useGraphics } from "./shell/graphics.tsx";
 import type { AppStore } from "./state/app-state.ts";
 import { useStore, type Store } from "./state/store.ts";
@@ -70,9 +71,14 @@ export function App({
     return applyAppearance(iconed.theme, iconed.config);
   }, [base, config, catalog]);
   const { theme } = shown;
+  const { columns, rows } = useRenderContext().viewport;
+  const windowed = useMemo(
+    () => withWindowFit(shown.config, columns, rows),
+    [shown.config, columns, rows],
+  );
   const environment = useMemo(
-    () => ({ theme, config: shown.config, actions, graphics }),
-    [theme, shown.config, actions, graphics],
+    () => ({ theme, config: windowed, actions, graphics }),
+    [theme, windowed, actions, graphics],
   );
   return (
     <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>

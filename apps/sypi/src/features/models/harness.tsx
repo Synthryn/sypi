@@ -82,9 +82,14 @@ export function seededSource(refuse: Parameters<typeof inMemoryModels>[0]["refus
 type Values = Record<string, Record<string, unknown>>;
 
 /** The feature and the status line over `source`; the status line shows the model alone. */
-export async function mountModels(source: ModelsSource, settings: Values = {}) {
+export async function mountModels(
+  source: ModelsSource,
+  settings: Values = {},
+  size: { readonly columns?: number; readonly rows?: number } = {},
+) {
   const mounted = await mountFeature(modelsFeature({ source }), ["statusline", "palette"], {
     settings: { statusline: { left: "model", right: "" }, ...settings },
+    ...size,
   });
   statusline.install(mounted);
   unmounts.push(() => mounted.view.unmount());

@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactElement, type RefObject } from "react";
 import { TextArea, useFocusManagerRef, type DirectHandle } from "sytui";
 import type { SettingDefinition } from "../../config/registry.ts";
 import { Slot } from "../../slots/slot.tsx";
+import { useNarrow } from "../../shell/responsive.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
@@ -68,7 +69,7 @@ function SettingRow({
       {...(selected ? { ref: rowRef } : {})}
       onClick={() => page.select(definition.id)}
     >
-      <div className="flex flex-row items-center gap-2">
+      <div className="flex flex-row flex-wrap items-center gap-x-2">
         <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
         <span className={`${theme.typography.strong} text-ink`}>{definition.ui.label}</span>
         <span className="flex-1" />
@@ -88,6 +89,24 @@ function Tabs({ page }: { readonly page: SettingsPage }): ReactElement {
   const { config, theme } = useEnvironment();
   const { tab, query } = useStore(page.state, (s) => ({ tab: s.tab, query: s.query }), shallow);
   const count = page.visible().length;
+  const narrow = useNarrow();
+  if (narrow && query.trim() === "") {
+    // Fourteen tabs would take five rows: one row steps through them instead.
+    const at = page.tabs.indexOf(tab);
+    return (
+      <div className="flex flex-row items-center gap-x-2 px-2">
+        <Button tab={false} onClick={() => page.nextTab(-1)}>
+          {"\u2039"}
+        </Button>
+        <span className={`flex-1 text-center ${theme.typography.strong} text-accent`}>
+          {`${tab}  ${at + 1}/${page.tabs.length}`}
+        </span>
+        <Button tab={false} onClick={() => page.nextTab(1)}>
+          {"\u203a"}
+        </Button>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-row flex-wrap gap-x-1 px-2">
       {query.trim() === "" ? (

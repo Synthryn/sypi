@@ -68,7 +68,11 @@ export const COMMAND: ApprovalDetail = {
 
 const catalog = buildCatalog(BUILTIN_THEMES);
 
-export async function mount(settings: Record<string, Record<string, unknown>> = {}, rows = 16) {
+export async function mount(
+  settings: Record<string, Record<string, unknown>> = {},
+  rows = 16,
+  columns = 80,
+) {
   const config = createStore(testConfig(settings));
   const client = createClientStore({ schedule: () => () => undefined });
   const control = new FakeControl();
@@ -100,7 +104,7 @@ export async function mount(settings: Record<string, Record<string, unknown>> = 
     );
   }
   const view = await render(<Harness />, {
-    columns: 80,
+    columns,
     rows,
     tailwind: { theme: tailwindThemeCss(theme) },
   });

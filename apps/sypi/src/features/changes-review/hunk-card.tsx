@@ -1,6 +1,7 @@
 import { useContext, type ReactElement, type Ref } from "react";
 import type { DirectHandle } from "sytui";
 import type { ChangesReviewConfig } from "../../config/domains/changes-review.ts";
+import { columnGap, useNarrow } from "../../shell/responsive.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { fill } from "../session-commands/model.ts";
@@ -52,6 +53,8 @@ export function HunkCard({
   const { config, theme } = useEnvironment();
   const ui = config.changesReview;
   const { gap } = theme.spacing[config.density];
+  // On a phone-width window the words wrap onto a row of their own: a bare key says nothing to a thumb.
+  const stack = useNarrow();
   const buttons: readonly (readonly [boolean, HunkAction, string, string])[] = [
     [ui.allowKeep, "keep", decision?.kind === "kept" ? ui.unkeepLabel : ui.keepLabel, ui.keyKeep],
     [ui.allowRevert, "revert", ui.revertLabel, ui.keyRevert],
@@ -59,6 +62,32 @@ export function HunkCard({
     [ui.allowOpen, "open", ui.openLabel, ui.keyOpen],
     [ui.allowRework, "rework", ui.reworkLabel, ui.keyRework],
   ];
+  const actions = buttons
+    .filter(([on, , label]) => on && label !== "")
+    .map(([, action, label, key]) =>
+      compact && !stack && key !== "" ? (
+        <button
+          key={action}
+          tabIndex={-1}
+          className={`px-1 shrink-0 ${theme.radius.control} ${action === "keep" && selected ? "bg-selected text-accent font-semibold" : "text-subtle"}`}
+          onClick={() => {
+            run(action);
+            refocus();
+          }}
+        >
+          {fill(ui.compactActionLabel, { key })}
+        </button>
+      ) : (
+        <Button
+          key={action}
+          kind={action === "keep" && selected ? "soft" : "ghost"}
+          tab={false}
+          onClick={() => run(action)}
+        >
+          {label}
+        </Button>
+      ),
+    );
   return (
     <div
       {...(anchor === undefined ? {} : { ref: anchor })}
@@ -76,35 +105,11 @@ export function HunkCard({
           })}
         </span>
         {!compact && <StatusChip ui={ui} decision={decision} />}
-        <div className="flex flex-row flex-nowrap shrink-0 flex-1 justify-end">
-          {buttons
-            .filter(([on, , label]) => on && label !== "")
-            .map(([, action, label, key]) =>
-              compact && key !== "" ? (
-                <button
-                  key={action}
-                  tabIndex={-1}
-                  className={`px-1 shrink-0 ${theme.radius.control} ${action === "keep" && selected ? "bg-selected text-accent font-semibold" : "text-subtle"}`}
-                  onClick={() => {
-                    run(action);
-                    refocus();
-                  }}
-                >
-                  {fill(ui.compactActionLabel, { key })}
-                </button>
-              ) : (
-                <Button
-                  key={action}
-                  kind={action === "keep" && selected ? "soft" : "ghost"}
-                  tab={false}
-                  onClick={() => run(action)}
-                >
-                  {label}
-                </Button>
-              ),
-            )}
-        </div>
+        {!stack && (
+          <div className="flex flex-row flex-nowrap shrink-0 flex-1 justify-end">{actions}</div>
+        )}
       </div>
+      {stack && <div className={`flex flex-row flex-wrap px-2 ${columnGap(gap)}`}>{actions}</div>}
       {compact && decision !== undefined && (
         <div className={`flex flex-row flex-wrap px-2 ${gap}`}>
           <StatusChip ui={ui} decision={decision} />

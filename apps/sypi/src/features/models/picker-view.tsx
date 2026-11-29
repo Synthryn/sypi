@@ -1,5 +1,6 @@
 import { useMemo, type ReactElement } from "react";
 import { CommandPalette, Dialog, Modal, ModalOverlay } from "sytui";
+import { useNarrow } from "../../shell/responsive.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { destinationName, levelSources, pickerSources } from "./model.ts";
@@ -21,6 +22,7 @@ export function PickerView({
   readonly signIn: (id: string) => void;
 }): ReactElement | null {
   const { config, theme } = useEnvironment();
+  const narrow = useNarrow();
   const text = config.models;
   const state = useStore(picker.state, (s) => s);
   const { listing, pending, signedOut, recent } = state;
@@ -108,8 +110,14 @@ export function PickerView({
       classes={{
         ...LIST_CLASSES,
         modal: modalClass(text.pickerWidth),
-        label: "flex flex-row flex-1",
-        description: `shrink-0 w-[${text.detailsWidth}ch] overflow-hidden whitespace-nowrap text-ellipsis text-muted-foreground`,
+        // Narrow: the details sit under the name instead of in a column of their own.
+        ...(narrow
+          ? { item: (LIST_CLASSES.item ?? "").replace("flex-row items-center gap-2", "flex-col") }
+          : {}),
+        label: narrow ? "min-w-0 truncate" : "flex flex-row flex-1",
+        description: narrow
+          ? "min-w-0 truncate text-muted-foreground"
+          : `shrink-0 w-[${text.detailsWidth}ch] overflow-hidden whitespace-nowrap text-ellipsis text-muted-foreground`,
       }}
       sources={sources}
       onAction={(item, source) => {
