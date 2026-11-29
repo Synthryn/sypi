@@ -35,7 +35,8 @@ function looksSecret(raw: string): boolean {
     /[A-Za-z]/u.test(value)
   );
 }
-const URL_CREDENTIAL = /\b([A-Za-z][A-Za-z0-9+.-]*:\/\/[^:/@\s]+:)[^@\s]+@/giu;
+// Userinfo cannot hold an unencoded `/`, `?` or `#`, so `host:port/users/@me` is a path, not a password.
+const URL_CREDENTIAL = /\b([A-Za-z][A-Za-z0-9+.-]*:\/\/[^:/@\s]+:)[^@\s/?#]+@/giu;
 const KEY_PREFIXES =
   /\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,}|AIza[A-Za-z0-9_-]{20,})\b/gu;
 const JWT = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/gu;
