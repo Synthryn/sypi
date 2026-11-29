@@ -1,4 +1,4 @@
-import { intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { choiceSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
 
 const ui = (tab: string, label: string) => ({ tab, group: "Large diffs", label });
 
@@ -10,6 +10,14 @@ export const diffModalLines = intSetting({
   description:
     "An edit card whose diff has more lines than this shows a summary and an 'open diff' button instead; 0 always draws the diff in the card.",
   ui: ui("Appearance", "Open in full screen above (lines)"),
+});
+export const diffLongLines = choiceSetting({
+  id: "diff.longLines",
+  default: "ellipsis",
+  options: ["ellipsis", "wrap"] as const,
+  description:
+    "A diff line wider than its view ends in an ellipsis, or wraps onto the rows below it.",
+  ui: { tab: "Appearance", group: "Large diffs", label: "Long diff lines" },
 });
 export const diffSummary = textSetting({
   id: "diff.summary",
@@ -53,6 +61,7 @@ export const diffCopyLabel = textSetting({
 
 export const DIFF_SETTINGS = [
   diffModalLines,
+  diffLongLines,
   diffSummary,
   diffOpenLabel,
   diffCloseLabel,
@@ -63,6 +72,7 @@ export const DIFF_SETTINGS = [
 
 export interface DiffConfig {
   readonly modalLines: number;
+  readonly longLines: "ellipsis" | "wrap";
   readonly summary: string;
   readonly openLabel: string;
   readonly closeLabel: string;
@@ -74,6 +84,7 @@ export interface DiffConfig {
 export function diffConfig(get: <T>(definition: SettingDefinition<T>) => T): DiffConfig {
   return {
     modalLines: get(diffModalLines),
+    longLines: get(diffLongLines),
     summary: get(diffSummary),
     openLabel: get(diffOpenLabel),
     closeLabel: get(diffCloseLabel),

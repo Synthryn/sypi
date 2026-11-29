@@ -34,11 +34,13 @@ export async function mount(
   settings: Record<string, Record<string, unknown>> = {},
   graphics = false,
   rows?: number,
+  columns?: number,
 ) {
   const m = await mountFeature(toolCards, ["stop"], {
     settings,
     graphics,
     ...(rows === undefined ? {} : { rows }),
+    ...(columns === undefined ? {} : { columns }),
   });
   mounted = m;
   m.client.switchSession("s1");

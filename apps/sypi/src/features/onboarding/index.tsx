@@ -79,8 +79,11 @@ export function onboardingFeature(deps: {
         slash: ["onboarding"],
         run: () => page.open(),
       });
+      // The runtime may attach after the bundles step opened: its catalog is read again then.
+      const unwatch = deps.extensions.onChanged?.(() => page.reloadBundles());
       if (deps.auto && !config.get().onboarding.done) page.open();
       return () => {
+        unwatch?.();
         undo();
         stop();
         shown?.();

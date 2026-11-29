@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { Slot } from "../../slots/slot.tsx";
 import { GemMark } from "../../shell/gem-mark.tsx";
@@ -44,14 +44,50 @@ export function ModelButton({ app, actions }: Omit<HomeProps, "client">): ReactE
   );
 }
 
-/** Starting points: choosing one fills the composer instead of sending. Tall tappable chips, stacked on a phone. */
-export function Suggestions({ client, actions }: Omit<HomeProps, "app">): ReactElement {
+/** Rows the suggestions need for `count` buttons in rows of `perRow`, one blank row between rows. */
+const rowsFor = (count: number, perRow: number, buttonRows: number): number => {
+  const lines = Math.ceil(count / perRow);
+  return lines * buttonRows + Math.max(0, lines - 1);
+};
+
+/**
+ * Starting points: choosing one fills the composer instead of sending. Tall tappable chips, stacked
+ * on a phone. With a `room` (rows) too small for all of them the ones that fit are drawn, the last
+ * place going to a More chip that opens the rest, so nothing is cut without a sign.
+ */
+export function Suggestions({
+  client,
+  actions,
+  room,
+}: Omit<HomeProps, "app"> & { readonly room?: number }): ReactElement {
   const { config } = useEnvironment();
-  const { touch } = useMetrics();
+  const { touch, buttonRows } = useMetrics();
+  const [open, setOpen] = useState(false);
   const sessionId = useStore(client, (s) => s.activeSessionId) ?? "";
+  const { suggestions, more, less } = config.emptyState;
+  const perRow = touch ? 1 : 2;
+  const total = suggestions.length;
+  const cramped = room !== undefined && more !== "" && rowsFor(total, perRow, buttonRows) > room;
+  // The chip is a place of its own: the suggestions are the most that fit beside it, perhaps none.
+  let fit = total;
+  if (cramped) while (fit > 0 && rowsFor(fit + 1, perRow, buttonRows) > (room ?? 0)) fit -= 1;
+  const shown = cramped && !open ? suggestions.slice(0, fit) : suggestions;
+  const chip = cramped && (
+    <Button
+      key="toggle"
+      label={open ? less : more}
+      icon="more"
+      iconOnly={false}
+      variant="secondary"
+      className="w-full"
+      onPress={() => setOpen(!open)}
+    />
+  );
+  // Open, the list is taller than the room and scrolls: the chip leads so that Less stays in sight.
   return (
     <div className={`${touch ? "flex flex-col" : "grid grid-cols-2"} ${gapOf(1)}`}>
-      {config.emptyState.suggestions.map((prompt) => (
+      {open && chip}
+      {shown.map((prompt) => (
         <Button
           key={prompt}
           label={prompt}
@@ -65,6 +101,7 @@ export function Suggestions({ client, actions }: Omit<HomeProps, "app">): ReactE
           }}
         />
       ))}
+      {!open && chip}
     </div>
   );
 }

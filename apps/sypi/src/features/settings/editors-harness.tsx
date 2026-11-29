@@ -37,7 +37,7 @@ export const SHIFT = (key: string): string => `{Shift>}${key}{/Shift}`;
  * The whole client (shell, shipped features, settings page) over real settings files in a
  * throwaway home, with a segment from a plugin that shows the colours the shell draws text in.
  */
-export async function mountEditors(files: { global?: string } = {}, rows = 36) {
+export async function mountEditors(files: { global?: string } = {}, rows = 36, columns = 120) {
   const root = mkdtempSync(join(tmpdir(), "sypi-editors-"));
   const home = join(root, "home");
   const workspace = join(root, "work");
@@ -74,7 +74,7 @@ export async function mountEditors(files: { global?: string } = {}, rows = 36) {
     <App store={app} catalog={catalog} config={config} actions={actions} slots={slots} />
   );
   const view = await render(tree, {
-    columns: 120,
+    columns,
     rows,
     tailwind: { theme: tailwindThemeCss(first) },
   });

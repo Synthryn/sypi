@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { useEffect, type ReactElement } from "react";
 import { Dialog, Modal, ModalOverlay } from "sytui";
 import type { ModelsSource } from "../../runtime/models.ts";
@@ -9,6 +11,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { SheetFrame } from "../../ui/sheet.tsx";
 import { messageMarkdown, plainText } from "../context-menu/text.ts";
+import { parseSlash } from "../composer/model.ts";
 import type { Feature } from "../feature.ts";
 import { fill } from "../session-commands/model.ts";
 import { useCopy } from "../tool-cards/copy.ts";
@@ -30,12 +33,19 @@ type Sheet =
       readonly done: string;
     };
 
+/** The package's version: the `sypi` package.json nearest above this file, in the source tree and in `dist/` alike. */
 const version = (): string => {
-  try {
-    const url = new URL("../../../package.json", import.meta.url);
-    return (JSON.parse(readFileSync(url, "utf8")) as { version?: string }).version ?? "unknown";
-  } catch {
-    return "unknown";
+  for (let dir = dirname(fileURLToPath(import.meta.url)); ; dir = dirname(dir)) {
+    try {
+      const found = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as {
+        name?: string;
+        version?: string;
+      };
+      if (found.name === "sypi") return found.version ?? "unknown";
+    } catch {
+      // No package.json here, or not one of ours: keep climbing.
+    }
+    if (dirname(dir) === dir) return "unknown";
   }
 };
 
@@ -218,7 +228,10 @@ export function slashCommandsFeature(deps: {
           title: "Report a bug",
           run() {
             const id = client.get().activeSessionId ?? "";
-            if ((client.get().ui[id]?.draft ?? "") !== "") {
+            const typed = client.get().ui[id]?.draft ?? "";
+            // The command line that ran this action is not text to protect.
+            const command = parseSlash(typed, config.get().composer.slashPrefix);
+            if (typed !== "" && command?.argument !== "") {
               return { ok: false, reason: text().bugBusy };
             }
             const runtime = app.get().runtime;

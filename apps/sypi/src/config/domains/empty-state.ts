@@ -37,6 +37,23 @@ export const emptyStateChooseModel = textSetting({
   ui: ui("Choose-model button"),
 });
 
+export const emptyStateMore = textSetting({
+  id: "emptyState.more",
+  default: "More",
+  empty: true,
+  description:
+    "Chip that opens the rest of the suggestions when the landing has no room for all of them.",
+  ui: ui("More chip"),
+});
+
+export const emptyStateLess = textSetting({
+  id: "emptyState.less",
+  default: "Less",
+  empty: true,
+  description: "Chip that folds the suggestions back to the ones that fit the landing.",
+  ui: ui("Less chip"),
+});
+
 export const emptyStateHints = textSetting({
   id: "emptyState.hints",
   default: "Enter send  / commands  @ files  ctrl+shift+p palette",
@@ -60,6 +77,8 @@ export const EMPTY_STATE_SETTINGS = [
   emptyStateSuggestions,
   emptyStateModel,
   emptyStateChooseModel,
+  emptyStateMore,
+  emptyStateLess,
   emptyStateHints,
   emptyStateWidth,
   ...HOME_SETTINGS,
@@ -70,6 +89,8 @@ export interface EmptyStateConfig {
   readonly suggestions: readonly string[];
   readonly model: string;
   readonly chooseModel: string;
+  readonly more: string;
+  readonly less: string;
   readonly hints: string;
   readonly width: number;
   readonly home: HomeConfig;
@@ -86,6 +107,8 @@ export function emptyStateConfig(
       .filter((part) => part !== ""),
     model: get(emptyStateModel),
     chooseModel: get(emptyStateChooseModel),
+    more: get(emptyStateMore),
+    less: get(emptyStateLess),
     hints: get(emptyStateHints),
     width: get(emptyStateWidth),
     home: homeConfig(get),

@@ -1,6 +1,7 @@
-import type { ReactElement } from "react";
-import { DiffView } from "sytui";
+import { useState, type ReactElement } from "react";
+import { DiffView, useRenderContext, type DirectLayoutEvent } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
+import { codeColumns, ellipsize } from "./diff-fit.ts";
 
 /**
  * A change built from old/new text or a replacement is bare `-`/`+` lines; the diff view reads
@@ -31,9 +32,17 @@ const BARE_CLASSES = {
   hunk: "hidden",
 } as const;
 
+/** Narrowest view that keeps the split layout; narrower draws one column. */
+const SPLIT_MIN = 80;
+
+/** Long code lines wrap at a space, or at any column when a token is wider than the view. */
+const WRAPPED_CODE = "flex-1 min-w-0 flex flex-row flex-wrap";
+
 /**
  * How an edit's change is drawn: SyTUI's diff view with the user's layout and context settings.
  * `bare` leaves out the hunk row and the padding rows, for a panel that names the file itself.
+ * A line wider than the view ends in an ellipsis, or wraps (`diff.longLines`); the width is the
+ * view's own, measured, so the ellipsis is the last cell and never a hard clip.
  */
 export function DiffBody({
   diff,
@@ -48,12 +57,31 @@ export function DiffBody({
   readonly context?: number;
 }): ReactElement {
   const { config } = useEnvironment();
+  const { viewport } = useRenderContext();
+  const [measured, setMeasured] = useState<number>();
+  const width = measured ?? viewport.columns;
+  const layout = mode ?? config.tools.diffMode;
+  const wrap = config.diff.longLines === "wrap";
+  const classes = {
+    ...(bare ? BARE_CLASSES : DIFF_CLASSES),
+    ...(wrap ? { code: WRAPPED_CODE } : {}),
+  };
+  const patch = asPatch(diff);
+  const shown = wrap
+    ? patch
+    : ellipsize(patch, codeColumns(width, layout === "split" && width >= SPLIT_MIN, patch));
   return (
-    <DiffView
-      patch={asPatch(diff)}
-      mode={mode ?? config.tools.diffMode}
-      context={context ?? config.tools.diffContext}
-      classes={bare ? BARE_CLASSES : DIFF_CLASSES}
-    />
+    <div
+      className="flex flex-col w-full min-w-0"
+      onLayoutChange={(event: DirectLayoutEvent) => setMeasured(event.contentRect.width)}
+    >
+      <DiffView
+        patch={shown}
+        mode={layout}
+        context={context ?? config.tools.diffContext}
+        classes={classes}
+        splitMinWidth={SPLIT_MIN}
+      />
+    </div>
   );
 }

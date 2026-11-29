@@ -3,7 +3,22 @@ import { createElement } from "react";
 import { mountShell } from "../../shell/testing.tsx";
 import { testConfig } from "../../testing/settings.ts";
 import { loadMountain } from "./art/load.ts";
+import type { RuntimeControl } from "../../runtime/control.ts";
+import type { Feature } from "../feature.ts";
+import { homeFeature } from "../home/index.tsx";
+import { transcriptFeature } from "../transcript/index.ts";
 import { heroFeature } from "./index.ts";
+
+/** The dashboard that sits under the composer, over an empty session list. */
+const dashboard = (): Feature[] => [
+  transcriptFeature,
+  homeFeature({
+    control: { library: { list: () => Promise.resolve([]) } } as unknown as RuntimeControl,
+    workspace: () => Promise.resolve({ branch: undefined, changed: undefined, project: undefined }),
+    activityStorage: { read: () => undefined, write: () => undefined },
+    ledger: () => undefined,
+  }),
+];
 
 /** A client frame by hand, as in the stage tests. */
 function clock() {
@@ -40,10 +55,11 @@ afterEach(async () => {
 async function landing(
   settings: Record<string, Record<string, unknown>> = {},
   size = { columns: 120, rows: 40 },
+  alongside: readonly Feature[] = [],
 ) {
   const time = clock();
   const shell = await mountShell(
-    [heroFeature({ now: time.now, frame: time.frame })],
+    [...alongside, heroFeature({ now: time.now, frame: time.frame })],
     settings,
     size,
   );
@@ -251,5 +267,42 @@ describe("a small window", () => {
     const frame = shell.view.frame();
     expect(art(frame)).toBe(0);
     expect(frame).toContain("COMPOSER");
+  });
+});
+
+describe("the suggestions under the composer", () => {
+  const SIZES = [
+    { columns: 80, rows: 24 },
+    { columns: 45, rows: 24 },
+  ];
+  it.each(SIZES)("keep a sign for what does not fit at $columns x $rows", async (size) => {
+    const { shell } = await landing({ ui: { buttonSize: "regular" } }, size, dashboard());
+    const frame = shell.view.frame();
+    const shown = ["Explain", "Find and fix", "Write tests", "Review my"].filter((word) =>
+      frame.includes(word),
+    );
+    expect(shown.length).toBeLessThan(4);
+    expect(frame).toContain("More");
+  });
+
+  it("shows them all, with no More chip, when there is room", async () => {
+    const { shell } = await landing({}, { columns: 150, rows: 60 }, dashboard());
+    const frame = shell.view.frame();
+    expect(frame).toContain("Review my recent changes");
+    expect(frame).not.toContain("More");
+  });
+
+  it("opens the rest on More and folds them back on Less", async () => {
+    const { shell } = await landing(
+      { progress: { reduceMotion: true }, ui: { buttonSize: "regular" } },
+      { columns: 80, rows: 24 },
+      dashboard(),
+    );
+    await shell.view.user.press(shell.view.getByRole("button", { name: /More/u }));
+    await shell.settle();
+    expect(shell.view.frame()).toContain("Less");
+    await shell.view.user.press(shell.view.getByRole("button", { name: /Less/u }));
+    await shell.settle();
+    expect(shell.view.frame()).toContain("More");
   });
 });

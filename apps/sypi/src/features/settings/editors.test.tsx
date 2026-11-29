@@ -67,6 +67,21 @@ describe("status line editor", () => {
     ]);
   });
 
+  it.each([70, 90, 120])(
+    "fits the preview to the room the page gives it, not the window, at %i columns",
+    async (columns) => {
+      const m = await mountEditors({}, 36, columns);
+      await m.open();
+      await m.keys(ALT("s"));
+      const lines = m.frame().split("\n");
+      const heading = lines.findIndex((line) => line.includes("Preview"));
+      const preview = lines[heading + 1] ?? "";
+      // a segment is whole or dropped, never cut with an ellipsis
+      expect(preview).not.toContain("…");
+      expect(preview.trimEnd().length).toBeLessThanOrEqual(columns);
+    },
+  );
+
   it("hiding a plugin segment saves it hidden even though plugins default to shown", async () => {
     const m = await mountEditors();
     await m.open();

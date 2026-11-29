@@ -113,7 +113,11 @@ export function createBundles(
   const patch = (next: Partial<BundlesState>): void => state.set((s) => ({ ...s, ...next }));
   const load = async (): Promise<void> => {
     patch({ status: "loading" });
-    const listing = await source.list();
+    // A source that throws must not leave the cards loading for good.
+    const listing = await source.list().catch((error: unknown) => ({
+      ok: false as const,
+      reason: reasonOf(error),
+    }));
     if (!listing.ok) return patch({ status: "failed", error: listing.reason });
     patch({
       status: "ready",

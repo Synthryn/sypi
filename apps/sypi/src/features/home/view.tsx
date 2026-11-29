@@ -6,7 +6,12 @@ import {
   type MutableRefObject,
   type ReactElement,
 } from "react";
-import { useFocusManagerRef, useRenderContext, type DirectHandle } from "sytui";
+import {
+  useFocusManagerRef,
+  useRenderContext,
+  type DirectHandle,
+  type DirectLayoutEvent,
+} from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { GemMark } from "../../shell/gem-mark.tsx";
 import { Slot, useSlots } from "../../slots/slot.tsx";
@@ -73,6 +78,9 @@ function PluginCards(): ReactElement {
   );
 }
 
+/** Rows the landing keeps free above and below its suggestions. */
+const LANDING_PAD_ROWS = 2;
+
 /** Sessions and the tip read down the left; the rest down the right. */
 const side = <T extends { readonly at: number }>(list: readonly T[], left: boolean): T[] =>
   list.filter(({ at }) => (at <= 1 || at === 5) === left);
@@ -89,7 +97,7 @@ export function HomeView(props: HomeViewProps): ReactElement {
   const text = config.emptyState;
   const ui = text.home;
   const { pad, padCard, gap } = theme.spacing[config.density];
-  const { columns } = useRenderContext().viewport;
+  const { columns, rows: windowRows } = useRenderContext().viewport;
   const { touch } = useMetrics();
   const state = useStore(data.state, (s) => s);
   const directory = useStore(app, (s) => s.runtime?.workspace);
@@ -100,6 +108,10 @@ export function HomeView(props: HomeViewProps): ReactElement {
   const right = useRef<DirectHandle>(null);
   const leftCards = useFocusManagerRef(left);
   const [opened] = useState(() => now());
+  // The landing's room is a share of the window; the view measures what it really got.
+  const [room, setRoom] = useState(() =>
+    Math.max(1, Math.round((windowRows * config.hero.belowShare) / 100) - LANDING_PAD_ROWS),
+  );
   useEffect(() => {
     data.refresh(directory);
   }, [data, directory]);
@@ -155,6 +167,8 @@ export function HomeView(props: HomeViewProps): ReactElement {
   // Under the centred composer the dashboard is as wide as the composer and sits in a window of
   // its own: it needs no heading, and it stacks by the width it has.
   const width = landing ? Math.min(ui.width, config.hero.composerWidth) : ui.width;
+  // What sits above the suggestions on the landing: the card's own padding and the model button.
+  const above = 1 + (model === undefined ? 3 : 0);
   const stacked = Math.min(columns, width) < ui.stackBelow;
 
   const column = (list: typeof shown, ref: typeof left) => (
@@ -169,6 +183,7 @@ export function HomeView(props: HomeViewProps): ReactElement {
   return (
     <div
       ref={root}
+      onLayoutChange={(event: DirectLayoutEvent) => setRoom(event.contentRect.height)}
       className={`flex flex-1 min-h-0 flex-col items-center overflow-y-auto ${pad} ${landing ? py(1) : ""}`}
     >
       <div className={`flex flex-col max-w-full ${padCard} ${gap}`} style={{ width: `${width}ch` }}>
@@ -186,7 +201,11 @@ export function HomeView(props: HomeViewProps): ReactElement {
             <ModelButton app={app} actions={actions} />
           </div>
         )}
-        <Suggestions client={client} actions={actions} />
+        <Suggestions
+          client={client}
+          actions={actions}
+          {...(landing ? { room: room - above } : {})}
+        />
         {stacked ? (
           column(shown, left)
         ) : (

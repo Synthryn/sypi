@@ -39,6 +39,8 @@ export interface OnboardingPage {
   /** Preview this theme live (a click on its card). */
   selectTheme(id: string): void;
   themes(): string[];
+  /** What the runtime lists changed (it finished attaching): the bundles step reads it again. */
+  reloadBundles(): void;
   /** Run the step's button action; its refusal becomes the notice. */
   act(action: string): Promise<void>;
   /** The starters on offer, the blank choice first. */
@@ -176,6 +178,10 @@ export function createOnboardingPage(deps: {
         patch({ flow: { ...s.flow, choice: 0 } });
       if (s.steps[s.step] === "bundles") bundles.clear();
       go(s.step + 1);
+    },
+    reloadBundles() {
+      const { open, steps, step } = state.get();
+      if (open && steps[step] === "bundles") void bundles.load();
     },
     skipAll: () => close(false),
     moveTheme(delta) {

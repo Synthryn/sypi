@@ -149,6 +149,8 @@ export function ExtensionsManager({
   const labels = config.extensions;
   const state = useStore(extensions.state, (s) => s);
   const [tab, setTab] = useState<"extensions" | "bundles">("extensions");
+  // The path field takes the focus when the manager opens, not when a tab is chosen again.
+  const [chosen, setChosen] = useState(false);
   const onBundles = bundles !== undefined && tab === "bundles";
   useEffect(() => {
     void extensions.refresh();
@@ -166,7 +168,16 @@ export function ExtensionsManager({
           {labels.title}
         </span>
       )}
-      {bundles !== undefined && <ManagerTabs bundles={bundles} tab={tab} onTab={setTab} />}
+      {bundles !== undefined && (
+        <ManagerTabs
+          bundles={bundles}
+          tab={tab}
+          onTab={(next) => {
+            setChosen(true);
+            setTab(next);
+          }}
+        />
+      )}
       {onBundles && <BundlesPanel bundles={bundles} />}
       {!onBundles && state.error !== undefined && (
         <span className="text-danger">{state.error}</span>
@@ -181,7 +192,7 @@ export function ExtensionsManager({
           )}
           <Row>
             <Field
-              autoFocus={autoFocus}
+              autoFocus={autoFocus && !chosen}
               placeholder={labels.pathPlaceholder}
               value={state.path}
               onChange={extensions.setPath}
@@ -262,13 +273,23 @@ function ManagerTabs({
   const labels = config.extensions;
   const offered = useStore(bundles.state, (s) => s.bundles.length > 0);
   if (!offered && tab === "extensions") return null;
+  const ids = ["extensions", "bundles"] as const;
+  // Tab reaches each segment; the arrows move between them as in any tab strip.
+  const onKeyDown = (event: { key: string; preventDefault(): void; stopPropagation(): void }) => {
+    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    const next = ids[ids.indexOf(tab) + step];
+    if (step === 0 || next === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onTab(next);
+  };
   return (
-    <div className="flex flex-row">
+    <div className="flex flex-row" onKeyDown={onKeyDown}>
       <Segmented
         label={labels.title}
         value={tab}
         onChange={(id) => onTab(id as "extensions" | "bundles")}
-        segments={(["extensions", "bundles"] as const).map((id) => ({
+        segments={ids.map((id) => ({
           id,
           label: config.onboarding.text[`${id}Tab`] ?? id,
         }))}

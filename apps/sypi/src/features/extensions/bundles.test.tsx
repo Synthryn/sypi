@@ -141,3 +141,31 @@ describe("extension manager bundles tab", () => {
     expect(m.view.frame()).toContain("2 kits");
   });
 });
+
+describe("extension manager bundles tab by keyboard", () => {
+  it("is reached with Shift+Tab from the path field, chosen with Enter, and moved with the arrows", async () => {
+    const m = await mountFeature(extensionsFeature({ source: source() }), ["palette"], {
+      columns: 110,
+      rows: 120,
+      settings: { progress: { reduceMotion: true } },
+    });
+    unmount = () => m.view.unmount();
+    await m.actions.run(EXTENSIONS_OPEN);
+    await m.settle();
+    expect(m.view.frame()).not.toContain("First kit");
+    // Focus starts in the path field; the tab strip sits above it, one Tab stop per segment.
+    await m.view.user.keyboard("{Shift>}{Tab}{/Shift}");
+    await m.view.user.keyboard("{Enter}");
+    await m.settle();
+    expect(m.view.frame()).toContain("First kit");
+    await m.view.user.keyboard("{ArrowLeft}");
+    await m.settle();
+    expect(m.view.frame()).not.toContain("First kit");
+    await m.view.user.keyboard("{ArrowRight}");
+    await m.settle();
+    expect(m.view.frame()).toContain("First kit");
+    await m.view.user.keyboard("{ArrowLeft}");
+    await m.settle();
+    expect(m.view.frame()).not.toContain("First kit");
+  });
+});

@@ -43,6 +43,7 @@ export function SheetFrame({
           variant="quiet"
           label={config.responsive.closeLabel}
           shortcut="Esc"
+          tabStop={false}
           onPress={onClose}
         />
       </div>

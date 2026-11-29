@@ -1,4 +1,5 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
+import type { DirectLayoutEvent } from "sytui";
 import type { SypiConfig } from "../../../config/schema.ts";
 import { createStore, useStore } from "../../../state/store.ts";
 import { useEnvironment } from "../../../theme/context.tsx";
@@ -100,6 +101,7 @@ export function createStatuslinePanel(ctx: PanelContext): Panel {
     const editors = config.editors;
     useStore(page.state, (state) => state);
     useStore(cursor, (id) => id);
+    const [room, setRoom] = useState<number>();
     const shown = layout();
     const rows = rowsOf(shown);
     const at = current(rows);
@@ -133,7 +135,17 @@ export function createStatuslinePanel(ctx: PanelContext): Panel {
           </div>
         ))}
         <span className="px-2 text-subtle">{editors.preview}</span>
-        <StatusLine app={ctx.app} client={ctx.client} layout={preview} />
+        <div
+          className="flex flex-col"
+          onLayoutChange={(event: DirectLayoutEvent) => setRoom(event.contentRect.width)}
+        >
+          <StatusLine
+            app={ctx.app}
+            client={ctx.client}
+            layout={preview}
+            {...(room === undefined ? {} : { width: room })}
+          />
+        </div>
         <div className="flex flex-row gap-2 px-2">
           <PanelButton label={editors.buttonLeft} onClick={() => apply("left")} />
           <PanelButton label={editors.buttonRight} onClick={() => apply("right")} />

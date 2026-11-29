@@ -98,16 +98,24 @@ export function MarkedText({
     // A line without a match is one run, so it wraps and spaces as plain text does.
     if (parts.every((part) => part.mark === undefined)) return <span key={row}>{line}</span>;
     return (
-      <div key={row} className="flex flex-row flex-wrap gap-x-[1ch]">
-        {words(parts).map((word, index) => (
-          <div key={index} className="flex flex-row shrink-0">
-            {word.map((part, at) => (
-              <span key={at} className={look(part.mark)}>
-                {part.text}
-              </span>
-            ))}
-          </div>
-        ))}
+      <div key={row} className="flex flex-row flex-wrap">
+        {words(parts).map((word, index, all) => {
+          // The space after a word is a character of the line, as in the markdown view; it joins an
+          // unmarked last piece so a match's colour stops at the match.
+          const space = index < all.length - 1;
+          const last = word.at(-1);
+          const joined = space && last?.mark === undefined;
+          return (
+            <div key={index} className="flex flex-row shrink-0">
+              {word.map((part, at) => (
+                <span key={at} className={`whitespace-pre ${look(part.mark)}`}>
+                  {joined && part === last ? `${part.text} ` : part.text}
+                </span>
+              ))}
+              {space && !joined && <span className="whitespace-pre"> </span>}
+            </div>
+          );
+        })}
       </div>
     );
   });

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import type { McpSource } from "../../runtime/mcp.ts";
 import type { ModelEntry, ModelsSource, ProviderEntry } from "../../runtime/models.ts";
@@ -145,6 +146,27 @@ describe("familiar slash commands", () => {
       "1 accounts, 0 MCP servers",
     ])
       expect(frame, text).toContain(text);
+  });
+
+  it("/bug works when run from the composer, where the draft is the command line itself", async () => {
+    const m = await mounted();
+    m.emit({ type: "session.opened", sessionId: "s1", seq: 1, title: "S" });
+    m.client.switchSession("s1");
+    m.client.setDraft("s1", "/bug");
+    expect(await m.actions.run("bug.report")).toEqual({ ok: true });
+    expect(m.client.get().ui["s1"]?.draft).toContain("Bug report");
+    m.client.setDraft("s1", "/bug something typed");
+    expect(await m.actions.run("bug.report")).toMatchObject({ ok: false });
+  });
+
+  it("/status names the real version of the package, not unknown", async () => {
+    const root = JSON.parse(
+      readFileSync(new URL("../../../../../package.json", import.meta.url), "utf8"),
+    ) as { version: string };
+    const m = await mounted();
+    await m.actions.run("status.open");
+    await m.settle();
+    expect(m.view.frame()).toContain(root.version);
   });
 
   it("/bug fills the prompt with the version and environment, and keeps what was typed", async () => {

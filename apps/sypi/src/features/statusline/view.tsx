@@ -39,10 +39,13 @@ export function StatusLine({
   app,
   client,
   layout,
+  width,
 }: {
   readonly app: AppStore;
   readonly client: ClientStore;
   readonly layout?: Layout;
+  /** Columns the bar has when it is not the window's width: a preview inside a page fits to its own room. */
+  readonly width?: number;
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const slots = useSlots();
@@ -95,7 +98,7 @@ export function StatusLine({
     group(unlisted === "right" ? [...right, ...extra] : right),
     priority,
     separator,
-    viewport.columns - PADDING - (chips ? 4 : 0),
+    (width ?? viewport.columns) - PADDING - (chips ? 4 : 0),
   );
   const draw = (items: readonly Placed[]): ReactElement =>
     chips ? (

@@ -138,4 +138,42 @@ describe("onboarding bundles step", () => {
     expect(m.frame()).toContain("2 kits");
     expect(m.frame()).toContain("Q");
   });
+
+  it("reads the bundles again once the runtime attaches, instead of staying on its stand-in's answer", async () => {
+    const real = bundleSource();
+    const listeners = new Set<() => void>();
+    let attached = false;
+    const standIn: ExtensionsSource = {
+      ...real,
+      // Until the runtime is there the source says it has no extensions (the stand-in session).
+      list: () =>
+        attached
+          ? real.list()
+          : Promise.resolve({ ok: false, reason: "this runtime does not expose its extensions" }),
+      onChanged: (listener) => {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+    };
+    const m = await mount(standIn);
+    await toBundles(m);
+    expect(m.frame()).not.toContain("Coding");
+    attached = true;
+    for (const listener of listeners) listener();
+    await m.settle();
+    await m.settle();
+    expect(m.frame()).toContain("Coding");
+    expect(m.frame()).toContain("Web");
+  });
+
+  it("shows why the bundles could not be read when the source throws, never loading for good", async () => {
+    const m = await mount({
+      ...bundleSource(),
+      list: () => Promise.reject(new Error("connection lost")),
+    });
+    await toBundles(m);
+    await m.settle();
+    expect(m.frame()).not.toContain("Loading bundles");
+    expect(m.frame()).toContain("connection lost");
+  });
 });

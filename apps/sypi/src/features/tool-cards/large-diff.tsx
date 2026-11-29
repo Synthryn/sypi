@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from "react";
-import { Dialog, DiffView, Modal, ModalOverlay } from "sytui";
+import { Dialog, Modal, ModalOverlay } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
-import { asPatch, DIFF_CLASSES } from "./diff-body.tsx";
+import { DiffBody } from "./diff-body.tsx";
 
 /** Added and removed lines of a diff, headers (`+++`, `---`) not counted. */
 export function countChanges(diff: string): { added: number; removed: number } {
@@ -53,12 +53,7 @@ export function LargeDiff({ diff }: { readonly diff: string }): ReactElement {
               </button>
             </div>
             <div className="flex flex-col flex-1 min-h-0 overflow-y-auto">
-              <DiffView
-                patch={asPatch(diff)}
-                mode={mode}
-                context={config.tools.diffContext}
-                classes={DIFF_CLASSES}
-              />
+              <DiffBody diff={diff} mode={mode} />
             </div>
           </Dialog>
         </Modal>
