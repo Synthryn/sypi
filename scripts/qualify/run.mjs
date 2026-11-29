@@ -51,6 +51,7 @@ import * as gitlabScenario from "./gitlab.mjs";
 import * as bitbucketScenario from "./bitbucket.mjs";
 import * as incidentsScenario from "./incidents.mjs";
 import * as asanaScenario from "./asana.mjs";
+import * as clickupScenario from "./clickup.mjs";
 import * as todoistScenario from "./todoist.mjs";
 import * as localModels from "./local-models.mjs";
 import * as logTail from "./log-tail.mjs";
@@ -232,6 +233,7 @@ const SCENARIOS = {
   bitbucket: { run: bitbucketScenario.bitbucket, scripts: bitbucketScenario.scripts },
   incidents: { run: incidentsScenario.incidents, scripts: incidentsScenario.scripts },
   asana: { run: asanaScenario.asana, scripts: asanaScenario.scripts },
+  clickup: { run: clickupScenario.clickup, scripts: clickupScenario.scripts },
   todoist: { run: todoistScenario.todoist, scripts: todoistScenario.scripts },
   stats: { run: stats.stats, scripts: stats.scripts },
   "stream-rules": { run: streamRules.streamRules, scripts: streamRules.scripts },
