@@ -73,13 +73,13 @@ const numbered = (count: number, prefix: string) =>
   Array.from({ length: count }, (_, index) => `${prefix} ${index}`).join("\n");
 
 describe("how much of the dock the diff gets", () => {
-  it("fits twelve changed rows beside the answers in the default dock height, with no header rows", async () => {
+  it("fits fourteen changed rows beside the answers in the default dock height, with no header rows", async () => {
     const t = await mount({ approvals: { showArguments: false }, layout: { dockMaxRows: 16 } });
     try {
-      await t.ask("a1", withDiff("", `${numbered(13, "row")}\n`));
+      await t.ask("a1", withDiff("", `${numbered(16, "row")}\n`));
       const frame = t.view.frame();
-      expect(frame).toContain("row 11");
-      expect(frame).not.toContain("row 12");
+      expect(frame).toContain("row 13");
+      expect(frame).not.toContain("row 14");
       expect(frame).toContain("Allow once");
       expect(frame).not.toContain("@@");
       expect(frame).not.toContain("---");
@@ -162,7 +162,7 @@ describe("scrolling the dock with the keys", () => {
       await t.ask("a1", long);
       expect(t.view.frame()).toMatch(row(0));
       await t.actions.run("approval.scrollDown");
-      await t.view.findByText(/row 12/u);
+      await t.view.findByText(/row 14/u);
       expect(t.view.frame()).not.toMatch(row(0));
       expect(t.view.frame()).toMatch(row(1));
     } finally {

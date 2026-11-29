@@ -24,6 +24,7 @@ export function Btn({
   accent = false,
   disabled = false,
   autoFocus = false,
+  className,
 }: {
   readonly label: string;
   readonly onClick: () => void;
@@ -32,6 +33,8 @@ export function Btn({
   readonly disabled?: boolean;
   /** Takes the focus when it appears. */
   readonly autoFocus?: boolean;
+  /** Extra classes on the button (`w-full` to fill a column). */
+  readonly className?: string | undefined;
 }): ReactElement {
   return (
     <Button
@@ -40,6 +43,7 @@ export function Btn({
       label={label}
       disabled={disabled}
       autoFocus={autoFocus}
+      {...(className === undefined ? {} : { className })}
       onPress={onClick}
     />
   );

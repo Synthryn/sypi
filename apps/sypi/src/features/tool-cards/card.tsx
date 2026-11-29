@@ -115,31 +115,35 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   return (
     <div {...target} className={`flex flex-col w-full bg-raised ${theme.radius.card} ${padCard}`}>
       <button
-        className={`flex flex-row flex-nowrap items-center ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem]`}
+        className="flex flex-col w-full"
         onClick={() => client.toggleExpanded(sessionId, toolCallId)}
       >
-        <Chevron open={open} closed={t.closedGlyph} opened={t.openGlyph} />
-        {t.icons[kind] !== "" && <span className="text-accent">{t.icons[kind]}</span>}
-        <span
-          className={`min-w-0 truncate ${summary === "" ? "flex-1" : ""} ${theme.typography.strong} text-ink`}
+        <div
+          className={`flex flex-row flex-nowrap items-center w-full ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem]`}
         >
-          {heading}
-        </span>
-        {summary !== "" && (
+          <Chevron open={open} closed={t.closedGlyph} opened={t.openGlyph} />
+          {t.icons[kind] !== "" && <span className="text-accent">{t.icons[kind]}</span>}
           <span
-            className={`flex-1 min-w-0 truncate text-subtle ${CODE_KINDS.has(kind) ? theme.typography.mono : ""}`}
+            className={`min-w-0 truncate ${summary === "" ? "flex-1" : ""} ${theme.typography.strong} text-ink`}
           >
-            {summary}
+            {heading}
           </span>
-        )}
-        {t.showElapsed && timing !== undefined && (
-          <span className="shrink-0 text-subtle">
-            {formatElapsed(timing.elapsedMs, config.intent)}
+          {summary !== "" && (
+            <span
+              className={`flex-1 min-w-0 truncate text-subtle ${CODE_KINDS.has(kind) ? theme.typography.mono : ""}`}
+            >
+              {summary}
+            </span>
+          )}
+          {t.showElapsed && timing !== undefined && (
+            <span className="shrink-0 text-subtle">
+              {formatElapsed(timing.elapsedMs, config.intent)}
+            </span>
+          )}
+          <span className={`shrink-0 px-1 ${theme.radius.control} ${status.color}`}>
+            {status.glyph}
           </span>
-        )}
-        <span className={`shrink-0 px-1 ${theme.radius.control} ${status.color}`}>
-          {status.glyph}
-        </span>
+        </div>
       </button>
       <Collapse open={open}>
         {waiting &&

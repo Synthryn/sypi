@@ -39,39 +39,43 @@ function ExtensionCard({
   const { columns } = useRenderContext().viewport;
   const { page } = useMetrics();
   return (
-    <Card roomy>
-      <Row>
-        <span className={`${theme.typography.strong} text-ink truncate min-w-0`}>
-          {extension.name}
-        </span>
-        <Chip text={fill(labels.versionLabel, { version: extension.version })} />
-        <Chip
-          tone={extension.enabled ? "success" : "neutral"}
-          text={extension.enabled ? labels.enabledLabel : labels.disabledLabel}
-        />
-      </Row>
-      <span className="text-subtle break-words">{extension.description}</span>
-      {extension.problem !== undefined && (
-        <span className="text-warning break-words">{extension.problem}</span>
-      )}
-      {permissions.mode !== "inherit-profile" && permissions.capabilities.length > 0 ? (
-        chipsFit(labels.permissionsLabel, permissions.capabilities, columns, page) ? (
-          <Row>
-            <span className="text-subtle">{labels.permissionsLabel}</span>
-            {permissions.capabilities.map((capability) => (
-              <Chip key={capability} text={capability} />
-            ))}
-          </Row>
+    <Card roomy spaced>
+      <div className="flex flex-col">
+        <Row>
+          <span className={`${theme.typography.strong} text-ink truncate min-w-0`}>
+            {extension.name}
+          </span>
+          <Chip text={fill(labels.versionLabel, { version: extension.version })} />
+          <Chip
+            tone={extension.enabled ? "success" : "neutral"}
+            text={extension.enabled ? labels.enabledLabel : labels.disabledLabel}
+          />
+        </Row>
+        <span className="text-subtle break-words">{extension.description}</span>
+        {extension.problem !== undefined && (
+          <span className="text-warning break-words">{extension.problem}</span>
+        )}
+        {permissions.mode !== "inherit-profile" && permissions.capabilities.length > 0 ? (
+          chipsFit(labels.permissionsLabel, permissions.capabilities, columns, page) ? (
+            <Row>
+              <span className="text-subtle">{labels.permissionsLabel}</span>
+              {permissions.capabilities.map((capability) => (
+                <Chip key={capability} text={capability} />
+              ))}
+            </Row>
+          ) : (
+            <span className="text-subtle break-words">
+              {`${labels.permissionsLabel} ${permissions.capabilities.join(" · ")}`}
+            </span>
+          )
         ) : (
           <span className="text-subtle break-words">
-            {`${labels.permissionsLabel} ${permissions.capabilities.join(" · ")}`}
+            {permissions.mode === "inherit-profile"
+              ? labels.inheritLabel
+              : labels.noPermissionsLabel}
           </span>
-        )
-      ) : (
-        <span className="text-subtle break-words">
-          {permissions.mode === "inherit-profile" ? labels.inheritLabel : labels.noPermissionsLabel}
-        </span>
-      )}
+        )}
+      </div>
       {extension.update !== undefined && (
         <UpdateProgress
           extension={extension}
@@ -129,7 +133,7 @@ function ExtensionCard({
             onClick={() => void extensions.reviewUpdate(extension.id)}
           />
           <Button
-            variant="quiet"
+            variant="secondary"
             icon="trash"
             iconOnly
             label={labels.removeLabel}

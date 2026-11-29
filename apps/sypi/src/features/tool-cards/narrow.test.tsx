@@ -17,4 +17,25 @@ describe("a tool card on a phone", () => {
     expect(row).toContain("…");
     expect(row).toContain("\u2713");
   });
+
+  it("keeps the chevron, a package tool's title and its status on one row in a narrow bubble", async () => {
+    const t = await mount(
+      [
+        {
+          id: "b",
+          name: "gitlab.gitlab_comment",
+          input: JSON.stringify({ kind: "merge_request", number: 12, body: "Looks good to me" }),
+          output: "ok",
+          ok: true,
+        },
+      ],
+      {},
+      false,
+      60,
+      30,
+    );
+    const row = rowWith(t.view.frame(), "gitlab");
+    expect(row).toContain("\u25b8");
+    expect(row).toContain("\u2713");
+  });
 });

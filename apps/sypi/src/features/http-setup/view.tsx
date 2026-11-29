@@ -38,6 +38,8 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
   const state = useStore(setup.state, (s) => s);
   const mask = config.pluginCredentials.maskGlyph;
   const target = state.targets.find((t) => `${t.origin} ${t.id}` === state.target);
+  // Stacked on a phone, each answer is one equal-width tap target.
+  const wide = useMetrics().touch ? "w-full" : undefined;
   return (
     <div
       className={`flex flex-col ${theme.spacing[config.density].gap} px-2 py-1 ${theme.typography.body}`}
@@ -89,6 +91,7 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
         <Actions>
           {state.targets.length > 1 && (
             <Btn
+              className={wide}
               label={
                 target === undefined
                   ? labels.chooseTarget
@@ -98,11 +101,13 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
             />
           )}
           <Btn
+            className={wide}
             label={fill(labels.schemeLabel, { scheme: state.form.scheme })}
             onClick={setup.nextScheme}
           />
           <Btn
             accent
+            className={wide}
             disabled={state.busy}
             label={labels.connectLabel}
             onClick={() => void setup.connect()}

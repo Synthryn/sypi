@@ -167,7 +167,7 @@ function Group({
   const stack = <div className={`flex flex-col ${gap}`}>{body}</div>;
   // The view's frame is the card: a group inside it is a headed section, never a card in a card.
   return (
-    <div className={`flex flex-col ${depth > 1 ? "pl-2" : ""}`}>
+    <div className={`flex flex-col ${gap} ${depth > 1 ? "pl-2" : ""}`}>
       {repeated ? null : depth === 1 ? (
         <SectionHeader title={node.label} />
       ) : (

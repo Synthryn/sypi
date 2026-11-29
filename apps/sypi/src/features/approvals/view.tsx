@@ -40,7 +40,7 @@ export function ApprovalDock({
   const { current, queued } = useStore(client, selectApprovalQueue, sameQueue);
   const ui = useStore(approvals.ui, (state) => state);
   const { columns, rows } = useRenderContext().viewport;
-  const { page } = useMetrics();
+  const { page, touch } = useMetrics();
   const narrow = columns < config.responsive.narrowColumns;
   // The card gets a row of air above and below only where the window has rows to spare: the answers must stay on screen.
   const air = rows >= config.responsive.compactBelowRows + ROOMY_EXTRA_ROWS ? py(1) : py(0);
@@ -268,7 +268,7 @@ export function ApprovalDock({
                 />
               </>
             ) : (
-              <div className="flex flex-row items-center shrink-0 gap-2">
+              <div className={`flex flex-row items-center shrink-0 gap-2 ${touch ? "pt-1" : ""}`}>
                 <Button
                   label={chordLabel("once")}
                   icon="success"
@@ -287,7 +287,12 @@ export function ApprovalDock({
                 />
                 {more.length > 0 && (
                   <MenuTrigger>
-                    <IconButton icon="more" label={settings.moreLabel} onPress={() => undefined} />
+                    <IconButton
+                      icon="more"
+                      size="compact"
+                      label={settings.moreLabel}
+                      onPress={() => undefined}
+                    />
                     <Popover
                       placement="top end"
                       className={`flex flex-col bg-raised ${theme.radius.card} ${theme.elevation.popover} px-1`}

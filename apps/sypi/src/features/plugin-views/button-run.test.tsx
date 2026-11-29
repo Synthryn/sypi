@@ -61,6 +61,21 @@ describe("a run of panel buttons", () => {
     expect(second).toContain("On call");
   });
 
+  it("makes the buttons of a run that fits one row equal cells on a phone", async () => {
+    const lines = await frameAt(
+      45,
+      button("a", "Go"),
+      button("b", "Cancel"),
+      button("c", "Resolves"),
+    );
+    const row = rowOf(lines, "Resolves");
+    const centre = (word: string): number => row.indexOf(word) + word.length / 2;
+    const first = centre("Cancel") - centre("Go");
+    const second = centre("Resolves") - centre("Cancel");
+    expect(Math.abs(first - second)).toBeLessThanOrEqual(1);
+    expect(first).toBeGreaterThan(8);
+  });
+
   it("cuts a long label with an ellipsis instead of clipping it", async () => {
     const lines = await frameAt(
       40,

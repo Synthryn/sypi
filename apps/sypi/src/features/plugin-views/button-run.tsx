@@ -35,7 +35,8 @@ export function ButtonRun({
     columns - PANEL_CHROME,
     1,
   );
-  if (rows.length === 1)
+  // On a phone every run is equal cells, even one that fits a row: ragged widths read as a mistake.
+  if (rows.length === 1 && !(touch && children.length > 1))
     return <div className={`flex flex-row flex-wrap items-center ${gap}`}>{children}</div>;
   let at = 0;
   return (

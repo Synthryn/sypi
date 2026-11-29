@@ -204,7 +204,7 @@ export function PluginProfilePanel({
       {layouts.map((selector) => (
         <div
           key={`${selector.origin}/${selector.packageId}/${selector.contributionId}`}
-          className="flex flex-col"
+          className="flex flex-col pb-1"
         >
           <Row>
             <span className="text-ink">{`${selector.packageId}/${selector.contributionId}`}</span>
@@ -235,23 +235,27 @@ export function PluginProfilePanel({
         return (
           <div
             key={`${tool.origin}/${tool.packageId}/${tool.contributionId}`}
-            className="flex flex-col"
+            className="flex flex-col pb-1"
           >
-            <Row>
-              <span className="text-ink">{`${tool.packageId}.${tool.contributionId}`}</span>
-              <span className="text-subtle">{on ? ops.toolOn : ops.toolOff}</span>
+            <div className="flex flex-row flex-nowrap items-center gap-2">
+              <div className="flex flex-row flex-wrap flex-1 min-w-0 gap-x-2">
+                <span className="text-ink break-words">{`${tool.packageId}.${tool.contributionId}`}</span>
+                <span className="text-subtle">{on ? ops.toolOn : ops.toolOff}</span>
+              </div>
               <Btn
                 label={on ? ops.toolOffButton : ops.toolOnButton}
                 onClick={() => void profile.toggleTool(selector, !on)}
               />
-            </Row>
+            </div>
             <span className="text-subtle break-words">{tool.description}</span>
           </div>
         );
       })}
       {state.message !== undefined && <span className="text-success">{state.message}</span>}
       {state.dirty && <span className="text-warning">{ops.draftKept}</span>}
-      <Btn accent label={ops.orderSave} onClick={() => void profile.save()} />
+      <div className="flex flex-col pt-1">
+        <Btn accent label={ops.orderSave} onClick={() => void profile.save()} />
+      </div>
     </Card>
   );
 }

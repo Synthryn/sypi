@@ -28,15 +28,16 @@ export function PanelHeader({
       {frameStart !== "" && <span className={theme.typography.footnote}>{frameStart}</span>}
     </>
   );
-  const side = `flex flex-row flex-nowrap items-center flex-1 min-w-0 ${gap}`;
+  // A `button` lays its children out as running text, so the nowrap row sits in a div inside it.
+  const side = `flex flex-row flex-nowrap items-center min-w-0 ${gap}`;
   return (
     <div className={`flex flex-row items-center ${gap}`}>
       {onToggle === undefined ? (
-        <div className={side}>{who}</div>
+        <div className={`${side} flex-1`}>{who}</div>
       ) : (
         // The whole left side folds as well as the chevron: a thumb need not find the small glyph.
-        <button tabIndex={-1} className={side} onClick={onToggle}>
-          {who}
+        <button tabIndex={-1} className="flex flex-col flex-1 min-w-0" onClick={onToggle}>
+          <div className={`${side} w-full`}>{who}</div>
         </button>
       )}
       {onToggle !== undefined && (

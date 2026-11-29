@@ -40,6 +40,7 @@ async function mount(
   settings: Record<string, Record<string, unknown>> = {},
   extensions?: Awaited<ReturnType<typeof installed>>,
   packages: { origin: string; packageId: string; value: string }[] = [],
+  size: { columns: number; rows: number } = { columns: 110, rows: 34 },
 ) {
   const base = inMemoryDestinations();
   const sent: [string, string, CredentialScheme][] = [];
@@ -57,7 +58,7 @@ async function mount(
   const m = await mountFeature(
     httpSetupFeature({ destinations, editor, extensions: extensions ?? (await installed()) }),
     ["palette"],
-    { settings, columns: 110, rows: 34 },
+    { settings, ...size },
   );
   unmount = () => m.view.unmount();
   await m.actions.run(HTTP_SETUP_OPEN);
@@ -283,5 +284,16 @@ describe("guided HTTP API setup", () => {
     const m = await mount();
     await type(m, "{Tab}{Tab}key{Escape}");
     expect(m.view.frame()).not.toContain("Connect an HTTP API");
+  });
+
+  it("stacks the scheme and Connect buttons as full-width taps on a phone", async () => {
+    const m = await mount({}, undefined, [], { columns: 45, rows: 60 });
+    const frame = m.view.frame().split("\n");
+    const start = (text: string) =>
+      frame.find((row) => row.trim().startsWith(text) && row.trim().length < 30)?.indexOf(text) ??
+      -1;
+    // A centred label of a button that fills the card starts well inside it; a shrunk button's starts at its edge.
+    expect(start("Token sent as")).toBeGreaterThan(6);
+    expect(start("Connect")).toBeGreaterThan(14);
   });
 });
