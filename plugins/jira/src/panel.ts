@@ -121,6 +121,22 @@ export const interactionsOf = (children: readonly Node[]): (typeof INTERACTIONS)
   return INTERACTIONS.filter((kind) => used.has(kind));
 };
 
+/** What the panel shows before Jira is connected: the steps, and a button that looks again. */
+export function setupChildren(): Node[] {
+  return [
+    text("notice", "Jira is not connected."),
+    text(
+      "setup-dc",
+      "Data Center / Server: run the palette action “Connect an HTTP API” with your address and a personal access token, scheme Bearer.",
+    ),
+    text(
+      "setup-cloud",
+      "Jira Cloud: the same with your site address (https://your-site.atlassian.net), scheme plain, and the token as Basic followed by the base64 of email:api-token.",
+    ),
+    button("refresh", "Check again"),
+  ];
+}
+
 export function panelChildren(view: View): Node[] {
   const head: Node[] = [];
   if (view.notice !== "") head.push(text("notice", clip(view.notice, 600)));

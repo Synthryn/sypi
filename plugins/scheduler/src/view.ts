@@ -25,7 +25,7 @@ function lastLine(job: Job, now: number): string {
   if (job.last === undefined) return "";
   const mark = job.last.ok ? "Done" : "Failed";
   const summary = clip(oneLine(job.last.result), 120);
-  return `${mark} ${whenText(job.last.at, now)}${job.last.jobId === "" ? "" : ` (job ${job.last.jobId}, see /jobs)`}${summary === "" ? "" : `: ${summary}`}`;
+  return `${mark} ${whenText(job.last.at, now)}${job.last.jobId === "" ? "" : " (see /jobs)"}${summary === "" ? "" : `: ${summary}`}`;
 }
 
 function jobNode(job: Job, now: number): Node {

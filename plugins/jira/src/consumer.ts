@@ -12,7 +12,7 @@ import { coverage, Host } from "./host.ts";
 import { branchName, format, toneOf, type Links } from "./links.ts";
 import { record } from "./models.ts";
 import { opened, read, run } from "./overview.ts";
-import { IDLE, interactionsOf, panelChildren } from "./panel.ts";
+import { IDLE, interactionsOf, panelChildren, setupChildren } from "./panel.ts";
 import type { Session, WriteOutcome } from "./session.ts";
 import type { Status } from "./status.ts";
 import { clip, jqlOf, readTool, str, type Args } from "./tools.ts";
@@ -60,7 +60,7 @@ export class Consumer {
     occurrenceId: string,
     scope: PluginHostScope,
     session: Session,
-    config: Configuration,
+    config: Configuration | null,
   ) {
     const queued = this.queue.then(() => this.publishNow(occurrenceId, scope, session, config));
     this.queue = queued.catch(() => undefined);
@@ -70,22 +70,24 @@ export class Consumer {
     occurrenceId: string,
     scope: PluginHostScope,
     session: Session,
-    config: Configuration,
+    config: Configuration | null,
   ) {
-    const children = panelChildren({
-      notice: session.notice,
-      link: this.links.get(scope.sessionId),
-      opened: session.opened,
-      results: session.results,
-      queries: queries(config),
-      waiting: [...session.pending.entries()].map(([id, entry]) => ({
-        id,
-        action: entry.staged.action,
-        target: entry.staged.target,
-        preview: entry.staged.preview,
-      })),
-      config,
-    });
+    const children = config
+      ? panelChildren({
+          notice: session.notice,
+          link: this.links.get(scope.sessionId),
+          opened: session.opened,
+          results: session.results,
+          queries: queries(config),
+          waiting: [...session.pending.entries()].map(([id, entry]) => ({
+            id,
+            action: entry.staged.action,
+            target: entry.staged.target,
+            preview: entry.staged.preview,
+          })),
+          config,
+        })
+      : setupChildren();
     const key = JSON.stringify([scope.operationId, scope.runId]);
     const delivery = viewDelivery(this.instance, scope, VIEW, {
       requiredInteractions: interactionsOf(children),
@@ -223,6 +225,7 @@ export class Consumer {
     const config = await this.host.settings(occurrenceId, scope);
     if (!config) {
       session.notice = "Jira is not connected. Run the palette action “Connect an HTTP API”.";
+      await this.publish(occurrenceId, scope, session, null);
       return { status: session.notice };
     }
     const api = this.api(occurrenceId, config);
@@ -346,7 +349,11 @@ export class Consumer {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     if (params.value.kind !== "press") throw new Error("Unsupported Jira action");
     const session = this.session(scope);
-    const config = await this.host.required(occurrenceId, scope);
+    const config = await this.host.settings(occurrenceId, scope);
+    if (!config) {
+      await this.publish(occurrenceId, scope, session, null);
+      return { status: "Jira is not connected." };
+    }
     const api = this.api(occurrenceId, config);
     const [kind = "", first = "", second = ""] = nodeId.split(":");
     const approval = /^(approve|discard)-(w\d+)$/u.exec(nodeId);

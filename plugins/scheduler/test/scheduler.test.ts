@@ -106,7 +106,7 @@ it("runs a due prompt as a job in the tray and keeps the answer", async () => {
   ]);
   // The next run moves to Tuesday, and the answer can be copied.
   expect(t.wake()).toMatchObject({ nodeId: `wake:${at(2026, 12, 8, 9)}:schedule` });
-  expect(t.texts().join("\n")).toContain("Done today 09:00 (job schedule-1-");
+  expect(t.texts().join("\n")).toContain("Done today 09:00 (see /jobs): Three PRs");
   expect(t.node("payload:r1")).toMatchObject({ text: "Three PRs are open: #4, #7, #9." });
   expect(t.buttons()).toContain("Copy result");
   expect(t.node("client:insert:/schedule fire 1")).toMatchObject({ label: "Run now" });

@@ -19,6 +19,20 @@ const searches = (h: H) => h.sent.filter((entry) => entry.url.includes("/search"
 const jqlOf = (entry: H["sent"][number] | undefined) =>
   new URL(entry?.url ?? "https://x").searchParams.get("jql");
 
+describe("/jira before Jira is connected", () => {
+  it("draws the steps to connect and a button that checks again, for the command and the press", async () => {
+    harness = createHarness({ settings: null });
+    const h = harness;
+    await h.command();
+    expect(h.panel()).toContain("Jira is not connected.");
+    expect(h.panel()).toContain("Connect an HTTP API");
+    expect(buttons(h)).toEqual(["refresh"]);
+    expect(h.sent).toEqual([]);
+    await expect(h.press("refresh")).resolves.toEqual({ status: "Jira is not connected." });
+    expect(h.panels).toHaveLength(2);
+  });
+});
+
 describe("/jira", () => {
   it("groups my open issues by status, in progress first, each with Open and Link", async () => {
     const h = start();
