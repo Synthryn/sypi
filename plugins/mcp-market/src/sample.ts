@@ -1,0 +1,52 @@
+import { createHash } from "node:crypto";
+import { closeSync, openSync, readSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, relative, resolve } from "node:path";
+import { MarketError } from "./host.ts";
+
+export interface Sample {
+  /** The workspace-relative path as the person wrote it. */
+  readonly label: string;
+  readonly path: string;
+  readonly text: string;
+  /** The file is longer than the bytes read. */
+  readonly truncated: boolean;
+  readonly size: number;
+  /** SHA-256 of the whole file, as `workspace.write` expects it. */
+  readonly digest: string;
+  /** The bytes are not valid UTF-8, so writing the text back would change them. */
+  readonly lossy: boolean;
+}
+
+/** Reads at most `limit` bytes of a regular file that really lies inside the workspace. */
+export function readSample(workspace: string, label: string, limit: number): Sample {
+  const full = resolve(workspace, label);
+  let real: string;
+  try {
+    real = realpathSync(full);
+  } catch {
+    throw new MarketError(`Nothing at ${label} in the workspace.`);
+  }
+  const inside = relative(realpathSync(workspace), real);
+  if (inside.startsWith("..") || isAbsolute(inside))
+    throw new MarketError("Only files inside the workspace can be used.");
+  const info = statSync(real);
+  if (!info.isFile()) throw new MarketError(`${label} is not a regular file.`);
+  const fd = openSync(real, "r");
+  const buffer = Buffer.alloc(Math.min(info.size, limit));
+  try {
+    readSync(fd, buffer, 0, buffer.length, 0);
+  } finally {
+    closeSync(fd);
+  }
+  const text = buffer.toString("utf8");
+  const truncated = info.size > buffer.length;
+  return {
+    label,
+    path: full,
+    text,
+    truncated,
+    size: info.size,
+    digest: truncated ? "" : createHash("sha256").update(buffer).digest("hex"),
+    lossy: !truncated && Buffer.byteLength(text) !== buffer.length,
+  };
+}
