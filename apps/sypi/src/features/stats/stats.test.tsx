@@ -94,6 +94,19 @@ describe("stats page", () => {
     expect(m.line("Input")).toMatch(/Input 7,000\b/u);
   });
 
+  it("changes the range from its buttons, for a window with no keyboard", async () => {
+    const m = await mountStats({}, memoryStorage(seeded()), {
+      ...UTC,
+      progress: { reduceMotion: true },
+    });
+    await m.view.user.press(m.view.getByText(/Last 7 days/u));
+    await m.settle();
+    expect(m.line("Requests")).toMatch(/Requests 1\b/u);
+    await m.view.user.press(m.view.getByText(/Last 90 days/u));
+    await m.settle();
+    expect(m.line("Requests")).toMatch(/Requests 3\b/u);
+  });
+
   it("switches the chart between tokens, cost, sessions and messages", async () => {
     const m = await mountStats({});
     expect(m.view.frame()).toContain("Tokens per day");

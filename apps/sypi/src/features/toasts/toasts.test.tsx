@@ -58,6 +58,22 @@ function where(frame: string, text: string): [number, number] {
   return [row, row < 0 ? -1 : (rows[row]?.indexOf(text) ?? -1)];
 }
 
+describe("toasts on a phone", () => {
+  it("keeps the dismiss button on the toast's row, at its right edge", async () => {
+    mounted = await mountFeature(toastsFeature, ["toasts"], {
+      settings: { progress: { reduceMotion: true } },
+      columns: 40,
+      rows: 20,
+    });
+    showToast(mounted.app, { tone: "success", text: "Copied to the clipboard" });
+    await mounted.settle();
+    const rows = mounted.view.frame().split("\n");
+    const text = rows.findIndex((line) => line.includes("Copied to the clipboard"));
+    expect(rows[text]).toContain("\u2715");
+    expect(rows[text]?.indexOf("\u2715")).toBeGreaterThan(30);
+  });
+});
+
 describe("toasts", () => {
   it("stacks notifications top right by default and stops showing them when turned off", async () => {
     const t = await mount();

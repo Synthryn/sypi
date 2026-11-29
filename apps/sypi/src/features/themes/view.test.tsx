@@ -17,14 +17,18 @@ afterEach(async () => {
   for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });
 });
 
-async function mount(settings: Record<string, Record<string, unknown>> = {}, rows = 50) {
+async function mount(
+  settings: Record<string, Record<string, unknown>> = {},
+  rows = 50,
+  columns = 140,
+) {
   const root = mkdtempSync(join(tmpdir(), "sypi-studio-view-"));
   roots.push(root);
   const themes = join(root, "themes");
   const switched: string[] = [];
   const m = await mountFeature(themeStudioFeature({ catalog }), ["palette"], {
     settings,
-    columns: 140,
+    columns,
     rows,
     before: ({ actions }) =>
       actions.register({
@@ -49,6 +53,16 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}, row
 
 const rowOf = (frame: string, text: string): number =>
   frame.split("\n").findIndex((line) => line.includes(text));
+
+describe("theme studio on a phone", () => {
+  it("wraps its controls inside the window instead of cutting them at the edge", async () => {
+    const m = await mount({}, 70, 40);
+    await m.open();
+    const frame = m.view.frame();
+    for (const text of ["Status", "Hue +", "Export", "Save"]) expect(frame).toContain(text);
+    expect(Math.max(...frame.split("\n").map((line) => [...line].length))).toBeLessThanOrEqual(40);
+  });
+});
 
 describe("theme studio", () => {
   it("opens on the current theme with its groups, tokens, contrast line and a preview", async () => {

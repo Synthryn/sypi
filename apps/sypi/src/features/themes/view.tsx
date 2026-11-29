@@ -161,7 +161,7 @@ function Editor({
         {!state.hexValid && (
           <span className="text-danger">{fill(text.invalidColour, { value: state.hex })}</span>
         )}
-        <Toolbar label={text.colourLabel}>
+        <Toolbar label={text.colourLabel} className="flex-wrap">
           <Button size="compact" label={text.lighten} onPress={() => studio.nudge("lighten")} />
           <Button size="compact" label={text.darken} onPress={() => studio.nudge("darken")} />
           <Button size="compact" label={text.hueDown} onPress={() => studio.nudge("hueDown")} />
@@ -195,7 +195,7 @@ function Editor({
           onChange={(file) => studio.setFile(file)}
           onKeyDown={submit(() => studio.exportFile())}
         />
-        <Toolbar label={text.title}>
+        <Toolbar label={text.title} className="flex-wrap">
           <Button size="compact" label={text.derive} onPress={() => studio.derive()} />
           <Button
             size="compact"
@@ -226,7 +226,9 @@ export function StudioView({ studio }: { readonly studio: Studio }): ReactElemen
   const hexField = useRef<DirectHandle>(null);
   if (!state.open) return null;
   const text = config.studio.text;
-  const width = Math.min(config.studio.width, cells - 4);
+  // A phone-width window gets the whole width: a sheet inset by two columns wastes a fifth of it.
+  const width =
+    cells < config.responsive.narrowColumns ? cells : Math.min(config.studio.width, cells - 4);
   const side = width >= config.studio.stackBelow;
   const count = state.theme === undefined ? 0 : failing(state.theme);
   const row = FLAT[state.selected];

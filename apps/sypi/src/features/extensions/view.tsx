@@ -9,6 +9,8 @@ import { BundleGrid, BundleOutcomeNote, BundleReviewSheet } from "./bundle-views
 import { missingPlugins, type Bundles } from "./bundles.ts";
 import { SheetPage } from "../sheet-page.tsx";
 import { Segmented } from "../../ui/list.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
+import { px } from "../../ui/space.ts";
 import { Chip } from "../../ui/surfaces.tsx";
 import { EmptyState } from "../ui.tsx";
 import { ReviewSheet } from "./review.tsx";
@@ -157,12 +159,15 @@ export function ExtensionsManager({
     void bundles?.load();
   }, [extensions, bundles]);
   const { gap } = theme.spacing[config.density];
+  const { page } = useMetrics();
   const offers = state.offers.filter(
     (offer) => !state.installed.some((item) => item.id === offer.id),
   );
   const first = offers[0];
   return (
-    <div className={`flex flex-col ${gap} px-2 py-1 ${theme.typography.body}`}>
+    <div
+      className={`flex flex-col ${gap} ${onClose === undefined ? "px-2" : px(page)} py-1 ${theme.typography.body}`}
+    >
       {onClose === undefined && (
         <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
           {labels.title}

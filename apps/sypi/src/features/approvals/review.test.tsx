@@ -24,6 +24,26 @@ async function reviewing(settings: Record<string, Record<string, unknown>> = {})
   return t;
 }
 
+describe("the review on a phone", () => {
+  it("keeps Apply, Deny and the way back on one row inside the window", async () => {
+    const t = await mount({ layout: { dockMaxRows: 60 } }, 50, 40);
+    try {
+      await t.ask("a1", THREE);
+      await t.view.findByText(/Change 1 of 3/u);
+      const row = t.view
+        .frame()
+        .split("\n")
+        .find((line) => line.includes("Apply 3 of 3"));
+      expect(row).toContain("Deny");
+      // The words of the third answer would be cut by the edge: its icon stands for them, named by the tooltip.
+      expect(row).not.toContain("Review as");
+      expect(t.view.getByRole("button", { name: "Review as a whole" })).toBeTruthy();
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});
+
 describe("reviewing an edit change by change", () => {
   it("offers each change with a checkbox and keeps all of them to start with", async () => {
     const t = await reviewing();
@@ -45,11 +65,11 @@ describe("reviewing an edit change by change", () => {
     try {
       await t.view.user.keyboard("j");
       await t.view.user.keyboard(" ");
-      await t.view.findByText("Apply 2 of 3");
+      await t.view.findByText(/Apply 2 of 3/u);
       expect(t.view.frame().match(/\u2610/gu)).toHaveLength(1);
       await t.view.user.keyboard("k");
       await t.view.user.keyboard(" ");
-      await t.view.findByText("Apply 1 of 3");
+      await t.view.findByText(/Apply 1 of 3/u);
       await t.view.user.keyboard("{Enter}");
       expect(t.control.answers).toEqual([["a1", "once"]]);
       expect(t.control.reviews).toEqual([{ accepted: [2], edits: [] }]);
@@ -66,9 +86,9 @@ describe("reviewing an edit change by change", () => {
       await t.view.findByText(/keep at least one change/u);
       expect(t.control.answers).toEqual([]);
       await t.view.user.keyboard("a");
-      await t.view.findByText("Apply 3 of 3");
+      await t.view.findByText(/Apply 3 of 3/u);
       await t.view.user.keyboard("r");
-      await t.view.findByText("Apply 0 of 3");
+      await t.view.findByText(/Apply 0 of 3/u);
     } finally {
       await t.view.unmount();
     }
@@ -110,7 +130,7 @@ describe("reviewing an edit change by change", () => {
   it("goes back to the whole diff, where the usual answers send no selection", async () => {
     const t = await reviewing();
     try {
-      await t.view.user.press(t.view.getByText("Review as a whole"));
+      await t.view.user.press(t.view.getByText(/Review as a whole/u));
       await t.view.findByText(/Allow once/u);
       await t.view.user.press(t.view.getByRole("button", { name: "More answers" }));
       expect(t.view.frame()).toContain("Review change by change");
@@ -126,7 +146,7 @@ describe("reviewing an edit change by change", () => {
   it("denies the whole edit from the review", async () => {
     const t = await reviewing();
     try {
-      await t.view.user.press(t.view.getByText("Deny"));
+      await t.view.user.press(t.view.getByText(/Deny/u));
       expect(t.control.answers).toEqual([["a1", "deny"]]);
       expect(t.control.reviews).toEqual([undefined]);
     } finally {
@@ -138,7 +158,7 @@ describe("reviewing an edit change by change", () => {
     const t = await open();
     try {
       await t.ask("a1", { ...THREE, diff: { ...preview, masked: [0] } });
-      await t.view.findByText("Apply 3 of 3");
+      await t.view.findByText(/Apply 3 of 3/u);
       expect(t.view.frame()).toContain("hides a secret");
       await t.view.user.keyboard("e");
       await t.view.user.keyboard("typed");
@@ -196,7 +216,7 @@ describe("the review's settings", () => {
       expect(t.view.frame()).toContain("Write 3/3");
       await t.view.user.keyboard("n");
       await t.view.user.keyboard("x");
-      await t.view.findByText("Write 2/3");
+      await t.view.findByText(/Write 2\/3/u);
       expect(t.view.frame()).toContain("OFF");
       await t.view.user.keyboard("j");
       await t.view.user.keyboard(" ");

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactElement } from "react";
-import { TextArea, type DirectHandle } from "sytui";
+import { TextArea, useRenderContext, type DirectHandle } from "sytui";
 import type { ShownHunk } from "../../../../../packages/runtime/src/service/approval-hunks.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -211,6 +211,7 @@ export function ReviewKeys({
   return (
     <div className="flex flex-col shrink-0">
       <KeyHints hints={hints} inset={2} />
+      {/* Out of the flow: the key catcher is not a row of the dock. */}
       <div style={{ width: "1rem", height: "1rem" }}>
         <TextArea ref={keys} className="h-full w-full text-ink" onKeyDown={onKeyDown} />
       </div>
@@ -232,12 +233,16 @@ export function ReviewButtons({
 }): ReactElement {
   const { config } = useEnvironment();
   const settings = config.approvals;
+  const { columns } = useRenderContext().viewport;
+  // The words of the third answer do not fit beside the other two on a phone: its icon stands for it.
+  const narrow = columns < config.responsive.narrowColumns;
   const state = useStore(approvals.review.state, (value) => value);
   const kept = state.kept.filter(Boolean).length;
   return (
     <div className="flex flex-row items-center shrink-0 gap-2">
       <Button
         label={fill(settings.reviewApply, { kept: String(kept), total: String(total) })}
+        icon="success"
         variant="primary"
         size="compact"
         iconOnly={false}
@@ -246,6 +251,7 @@ export function ReviewButtons({
       />
       <Button
         label={settings.deny}
+        icon="danger"
         variant="destructive"
         size="compact"
         iconOnly={false}
@@ -253,9 +259,10 @@ export function ReviewButtons({
       />
       <Button
         label={settings.reviewWhole}
+        icon="panels"
         variant="quiet"
         size="compact"
-        iconOnly={false}
+        iconOnly={narrow}
         onPress={onLeave}
       />
     </div>

@@ -123,14 +123,14 @@ export function CenterPanel(props: PanelProps): ReactElement {
     <div className={`flex ${narrow ? "flex-col" : "flex-row"} gap-1`}>
       <Button
         label={`${words.sourceLabel}: ${filter.source === undefined ? words.allSources : sourceName(words, filter.source)}`}
-        variant="quiet"
+        variant="secondary"
         iconOnly={false}
         tabStop={false}
         onPress={() => setFilter((now) => ({ ...now, source: cycle(SOURCES, now.source) }))}
       />
       <Button
         label={`${words.severityLabel}: ${filter.severity === undefined ? words.allSeverities : filter.severity}`}
-        variant="quiet"
+        variant="secondary"
         iconOnly={false}
         tabStop={false}
         onPress={() => setFilter((now) => ({ ...now, severity: cycle(SEVERITIES, now.severity) }))}
@@ -140,15 +140,17 @@ export function CenterPanel(props: PanelProps): ReactElement {
   );
   const footer = (
     <>
-      <Button label={words.markRead} icon="success" onPress={props.markRead} />
+      <Button label={words.markRead} icon="success" iconOnly={narrow} onPress={props.markRead} />
       <Button
         label={words.clear}
         icon="danger"
+        iconOnly={narrow}
         onPress={() => props.clear(shown.map((entry) => entry.id))}
       />
       <Button
         label={`${words.dndButton}${manual ? " \u2713" : ""}`}
         icon="mode"
+        iconOnly={narrow}
         variant={manual ? "primary" : "secondary"}
         onPress={props.toggleDnd}
       />

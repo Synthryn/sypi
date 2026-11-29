@@ -45,6 +45,14 @@ describe("the notification center on a narrow window", () => {
     }
   });
 
+  it("names its three actions in words where there is room, and only by icon on a phone", async () => {
+    const wide = (await opened(120)).view.frame();
+    for (const word of ["Mark all read", "Clear", "Do not disturb"]) expect(wide).toContain(word);
+    await unmount?.();
+    const narrow = (await opened(40)).view.frame();
+    for (const word of ["Mark all read", "Do not disturb"]) expect(narrow).not.toContain(word);
+  });
+
   it("puts the source and the time under the message", async () => {
     const lines = (await opened(40)).view.frame().split("\n");
     const at = lines.findIndex((line) => line.includes("The agent is done."));

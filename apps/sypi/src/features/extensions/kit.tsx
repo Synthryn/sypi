@@ -4,7 +4,8 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Reveal } from "../ui.tsx";
 import { Button as Pressable, type ButtonProps } from "../../ui/button.tsx";
 import { Card as Surface, SectionHeader } from "../../ui/surfaces.tsx";
-import { gapY } from "../../ui/space.ts";
+import { useMetrics } from "../../ui/metrics.ts";
+import { gapY, py } from "../../ui/space.ts";
 
 /** The kit's button that scrolls its page to itself when Tab gives it the focus. */
 export function Button(props: ButtonProps): ReactElement {
@@ -53,15 +54,18 @@ export function Field({
   readonly autoFocus?: boolean;
 }): ReactElement {
   const { theme } = useEnvironment();
+  const { touch, buttonRows } = useMetrics();
+  // As tall as the buttons beside it on a touch window; the padding sits inside the field, so a tap there focuses it.
+  const rows = touch ? buttonRows : 1;
   return (
     <div
       className={`flex flex-row flex-1 min-w-0 items-center gap-2 px-2 bg-surface focus-within:ring-2 focus-within:ring-ring ${theme.radius.control}`}
-      style={{ height: "1rem" }}
+      style={{ height: `${rows}rem` }}
     >
       <span className="shrink-0 text-subtle">{theme.icons.prompt}</span>
       <TextArea
         autoFocus={autoFocus}
-        className="flex-1 min-w-0 h-[1rem] text-ink"
+        className={`flex-1 min-w-0 h-full ${rows > 1 ? py(1) : ""} text-ink`}
         placeholder={placeholder}
         value={value}
         onChange={(next) => onChange(next.replaceAll("\n", ""))}

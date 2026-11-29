@@ -6,7 +6,10 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { PageShell, type PageKey } from "../page-shell.tsx";
 import { fill } from "../session-commands/model.ts";
-import { Card, Chip } from "../ui.tsx";
+import { Card } from "../ui.tsx";
+import { Segmented } from "../../ui/list.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
+import { px } from "../../ui/space.ts";
 import { aggregate, type DayFigures, type StatsReport } from "./aggregate.ts";
 import type { StatsBook } from "./book.ts";
 import { formatCost, formatShare, formatTokens } from "./format.ts";
@@ -39,9 +42,21 @@ function chartOf(
   }
 }
 
-function Figure({ label, value }: { readonly label: string; readonly value: string }) {
+function Figure({
+  label,
+  value,
+  width,
+}: {
+  readonly label: string;
+  readonly value: string;
+  /** Cells of the column on a narrow window, so the figures line up two to a row. */
+  readonly width?: number | undefined;
+}) {
   return (
-    <div className="flex flex-row gap-1 shrink-0">
+    <div
+      className="flex flex-row gap-1 shrink-0"
+      {...(width === undefined ? {} : { style: { width: `${width}rem` } })}
+    >
       <span className="text-subtle">{label}</span>
       <span className="text-ink">{value}</span>
     </div>
@@ -49,6 +64,13 @@ function Figure({ label, value }: { readonly label: string; readonly value: stri
 }
 
 function Summary({ report, ui }: { readonly report: StatsReport; readonly ui: StatsConfig }) {
+  const { columns } = useRenderContext().viewport;
+  const { config } = useEnvironment();
+  const { page } = useMetrics();
+  const width =
+    columns < config.responsive.narrowColumns
+      ? Math.floor((columns - 2 * page) / 2) - 1
+      : undefined;
   const cost =
     report.cost === null
       ? ui.missing
@@ -56,26 +78,29 @@ function Summary({ report, ui }: { readonly report: StatsReport; readonly ui: St
         ? fill(ui.partialCost, { value: formatCost(report.cost, ui) })
         : formatCost(report.cost, ui);
   return (
-    <div className="flex flex-row flex-wrap gap-x-4">
-      <Figure label={ui.requests} value={formatTokens(report.requests, ui)} />
-      <Figure label={ui.input} value={formatTokens(report.input, ui)} />
-      <Figure label={ui.output} value={formatTokens(report.output, ui)} />
-      <Figure label={ui.cost} value={cost} />
+    <div className="flex flex-row flex-wrap gap-x-2">
+      <Figure width={width} label={ui.requests} value={formatTokens(report.requests, ui)} />
+      <Figure width={width} label={ui.input} value={formatTokens(report.input, ui)} />
+      <Figure width={width} label={ui.output} value={formatTokens(report.output, ui)} />
+      <Figure width={width} label={ui.cost} value={cost} />
       <Figure
+        width={width}
         label={ui.cacheHit}
         value={report.cacheHit === null ? ui.missing : formatShare(report.cacheHit)}
       />
-      <Figure label={ui.sessions} value={String(report.sessions)} />
-      <Figure label={ui.messages} value={formatTokens(report.messages, ui)} />
+      <Figure width={width} label={ui.sessions} value={String(report.sessions)} />
+      <Figure width={width} label={ui.messages} value={formatTokens(report.messages, ui)} />
     </div>
   );
 }
 
 function Tables({ report, ui }: { readonly report: StatsReport; readonly ui: StatsConfig }) {
   const { columns } = useRenderContext().viewport;
+  const { page } = useMetrics();
   const wide = columns >= ui.sideBySide;
-  // Cells inside a card: its border and padding take 4, the gap between two cards 1.
-  const width = Math.max(10, (wide ? Math.floor((columns - 1) / 2) : columns) - 4 - 2);
+  // Cells inside a card: its border and padding take 4, the gap between two cards 1, the page 2 a side.
+  const inner = columns - 2 * page;
+  const width = Math.max(10, (wide ? Math.floor((inner - 1) / 2) : inner) - 4 - 2);
   const models = report.models
     .slice(0, ui.topModels)
     .map((row) => [
@@ -138,6 +163,7 @@ function Plot({
   metric: StatsMetric;
 }) {
   const { columns } = useRenderContext().viewport;
+  const { page } = useMetrics();
   const chart = chartOf(ui, metric);
   const empty = report.days.every((day) => chart.value(day) === 0);
   return (
@@ -148,7 +174,7 @@ function Plot({
         <Chart
           label={chart.heading}
           mode={ui.chartMode}
-          width={Math.max(20, columns - 8)}
+          width={Math.max(20, columns - 6 - 2 * page)}
           height={ui.chartHeight}
           points={report.days.map((day) => ({
             id: day.day,
@@ -174,6 +200,7 @@ export function StatsView({
   readonly now: () => number;
 }): ReactElement {
   const { config } = useEnvironment();
+  const { page: pad } = useMetrics();
   const ui = config.stats;
   const state = useStore(page, (s) => s);
   const revision = useStore(book.revision, (value) => value);
@@ -216,13 +243,17 @@ export function StatsView({
       onKey={onKey}
       close={{ label: ui.close, run: actions.close }}
     >
-      <div className="flex flex-col flex-1 min-h-0 overflow-y-auto gap-1 px-2 py-1">
-        <div className="flex flex-row gap-2">
-          {RANGES.map((range) => (
-            <Chip key={range} tone={range === state.range ? "accent" : "neutral"}>
-              {fill(ui.rangeLabel, { days: ui.rangeDays[range] })}
-            </Chip>
-          ))}
+      <div className={`flex flex-col flex-1 min-h-0 overflow-y-auto gap-1 py-1 ${px(pad)}`}>
+        <div className="flex flex-row">
+          <Segmented
+            label={ui.title}
+            value={state.range}
+            onChange={(range) => page.set((s) => ({ ...s, range: range as StatsRange }))}
+            segments={RANGES.map((range) => ({
+              id: range,
+              label: fill(ui.rangeLabel, { days: ui.rangeDays[range] }),
+            }))}
+          />
         </div>
         <Summary report={report} ui={ui} />
         {status !== undefined && (

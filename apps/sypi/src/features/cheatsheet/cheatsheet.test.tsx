@@ -121,6 +121,16 @@ describe("shortcut sheet", () => {
     expect(m.view.frame()).not.toContain("Ctrl+N");
   });
 
+  it("keeps the footer button's own padding inside a short window", async () => {
+    const m = await mount({}, { columns: 80, rows: 24 });
+    await m.open();
+    const lines = m.view.frame().split("\n");
+    const at = lines.findIndex((line) => line.includes("Rebind keys"));
+    // The button is three rows with its label on the middle one; a row of the sheet's padding follows it.
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThanOrEqual(24 - 3);
+  });
+
   it("narrows to what the search matches, by name, key or slash name", async () => {
     const m = await mount();
     await m.open();

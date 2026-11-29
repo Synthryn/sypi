@@ -9,7 +9,8 @@ import { formatElapsed } from "../intent/model.ts";
 import { Body } from "../tool-cards/body.tsx";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { parseCall } from "../tool-cards/model.ts";
-import { Button, Chip } from "../ui.tsx";
+import { Button as KitButton } from "../../ui/button.tsx";
+import { Chip } from "../ui.tsx";
 import { Prose } from "../../text/prose.tsx";
 import type { TimelineEvent } from "./model.ts";
 import { iconOf, kindName, titleOf, toneOf } from "./present.ts";
@@ -45,7 +46,7 @@ export function Detail({
   const reason = entities.messages[event.messageId]?.failure?.reason ?? "";
   return (
     <div className="flex flex-col gap-2 flex-1 min-w-0 min-h-0 overflow-y-auto px-2">
-      <div className="flex flex-row items-center gap-2">
+      <div className="flex flex-row flex-wrap items-center gap-2">
         <span className={toneOf(t, event.kind)}>{iconOf(event, theme, config)}</span>
         <span className={`${theme.typography.strong} text-ink`}>{kindName(t, event.kind)}</span>
         {status !== "" && (
@@ -55,9 +56,13 @@ export function Detail({
           <span className="text-subtle">{formatElapsed(timing.elapsedMs, config.intent)}</span>
         )}
         <div className="flex-1" />
-        <Button kind="soft" onClick={jump}>
-          {t.jump}
-        </Button>
+        <KitButton
+          label={t.jump}
+          variant="secondary"
+          size="compact"
+          iconOnly={false}
+          onPress={jump}
+        />
       </div>
       <Prose
         text={titleOf(state, event, config)}

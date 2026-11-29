@@ -7,6 +7,9 @@ import { matchesChord } from "../composer/model.ts";
 import { formatElapsed } from "../intent/model.ts";
 import { PageShell, type PageKey } from "../page-shell.tsx";
 import { fill } from "../session-commands/model.ts";
+import { Button } from "../../ui/button.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
+import { px } from "../../ui/space.ts";
 import { EmptyState } from "../ui.tsx";
 import { Detail } from "./detail.tsx";
 import { EventList } from "./list.tsx";
@@ -48,6 +51,7 @@ export function ReplayView({
   const side = t.layout === "side" || (t.layout === "auto" && columns >= t.sideMinColumns);
   const listRows = side ? Math.max(3, rows - CHROME_ROWS) : t.listRows;
   const { gap } = theme.spacing[config.density];
+  const { page: pad } = useMetrics();
 
   const onKey = (event: PageKey): boolean => {
     if (event.modifiers.length === 0 && event.key === "Escape") {
@@ -101,33 +105,37 @@ export function ReplayView({
       close={{ label: t.close, run: () => replay.close() }}
     >
       {all.length === 0 ? (
-        <div className="px-2">
+        <div className={px(pad)}>
           <EmptyState title={t.title} text={t.empty} />
         </div>
       ) : (
         <>
-          {t.showSummary && <span className="px-2 text-subtle">{summary}</span>}
+          {t.showSummary && <span className={`${px(pad)} text-subtle`}>{summary}</span>}
           <Scrubber frame={frame} select={(id) => replay.select(id)} />
-          <div className={`flex flex-row px-2 ${gap}`}>
+          <div className={`flex flex-row flex-wrap items-center ${px(pad)} ${gap}`}>
             {EVENT_KINDS.map((kind) => (
-              <button
+              <Button
                 key={kind}
-                className={`px-2 shrink-0 ${theme.radius.control} ${state.shown[kind] ? "bg-selected text-ink" : "text-subtle"}`}
-                onClick={() => replay.toggleKind(kind)}
-              >
-                {`${kindChords(t, kind).split(",")[0]} ${kindName(t, kind)} ${counts[kind]}`}
-              </button>
+                label={`${kindChords(t, kind).split(",")[0]} ${kindName(t, kind)} ${counts[kind]}`}
+                variant={state.shown[kind] ? "secondary" : "quiet"}
+                size="compact"
+                iconOnly={false}
+                tabStop={false}
+                onPress={() => replay.toggleKind(kind)}
+              />
             ))}
             <div className="flex-1" />
-            <button
-              className={`px-2 ${theme.radius.control} ${state.stats ? "bg-selected text-ink" : "text-subtle"}`}
-              onClick={() => replay.toggleStats()}
-            >
-              {t.statsToggle}
-            </button>
+            <Button
+              label={t.statsToggle}
+              variant={state.stats ? "secondary" : "quiet"}
+              size="compact"
+              iconOnly={false}
+              tabStop={false}
+              onPress={() => replay.toggleStats()}
+            />
           </div>
           {visible.list.length === 0 ? (
-            <div className="px-2">
+            <div className={px(pad)}>
               <EmptyState title={t.title} text={t.noMatch} />
             </div>
           ) : (

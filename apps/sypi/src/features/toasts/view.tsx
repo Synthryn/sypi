@@ -6,6 +6,7 @@ import {
   ToastStateContext,
   type ToastProps,
   type ToastQueue,
+  useRenderContext,
 } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Appear } from "../../ui/appear.tsx";
@@ -25,6 +26,9 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
   const state = useContext(ToastStateContext);
   const metrics = useMetrics();
   const request = toast.content;
+  // The card is `toasts.width` wide, never wider than the window; its padding takes two columns each side.
+  const { columns } = useRenderContext().viewport;
+  const width = Math.min(config.toasts.width, columns - 2);
   const tone = request.tone ?? "info";
   const { gap } = theme.spacing[config.density];
   const act = (): void => {
@@ -49,12 +53,12 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
   return (
     <Toast
       toast={toast}
-      style={{ width: `${config.toasts.width}ch`, maxWidth: "100%" }}
-      className={`flex flex-row items-start px-4 py-[16px] ${gap} ${TONE[tone].look} ${theme.radius.card} ${theme.elevation.popover} ${theme.typography.body}`}
+      style={{ width: `${width}ch`, maxWidth: "100%" }}
+      className={`flex flex-row items-start px-4 ${metrics.touch ? "py-0" : "py-[16px]"} ${gap} ${TONE[tone].look} ${theme.radius.card} ${theme.elevation.popover} ${theme.typography.body}`}
     >
-      <Appear size="micro" rise={1}>
-        <div className="flex flex-row items-start w-full gap-2">
-          <div className="flex flex-col flex-1 min-w-0">
+      <Appear size="micro" rise={1} className="w-full">
+        <div className={`flex flex-row items-start gap-2 w-full`}>
+          <div className={`flex flex-col flex-1 min-w-0 ${metrics.touch ? "py-[16px]" : ""}`}>
             {request.actionId === undefined ? (
               <div className={`flex flex-row flex-1 min-w-0 ${gap}`}>{body}</div>
             ) : (

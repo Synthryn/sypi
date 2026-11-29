@@ -5,6 +5,8 @@ import { useStore, type Store } from "../../../state/store.ts";
 import type { ClientStore } from "../../../state/client-store.ts";
 import { Prose } from "../../../text/prose.tsx";
 import { useEnvironment } from "../../../theme/context.tsx";
+import { useMetrics } from "../../../ui/metrics.ts";
+import { px } from "../../../ui/space.ts";
 import { PageShell, type PageKey } from "../../page-shell.tsx";
 import { Chip, Refocus } from "../../ui.tsx";
 import { COLOR_CLASS, selectPhases } from "../view.tsx";
@@ -147,6 +149,7 @@ export function BoardView({
 }): ReactElement {
   const { config } = useEnvironment();
   const { columns: width } = useRenderContext().viewport;
+  const { page: pad } = useMetrics();
   const ui = config.todoBoard;
   const state = useStore(page, (s) => s);
   const phases = useStore(client, selectPhases);
@@ -233,7 +236,7 @@ export function BoardView({
             },
           })}
     >
-      <div className="flex flex-col flex-1 min-h-0 overflow-y-auto px-2 py-1">
+      <div className={`flex flex-col flex-1 min-h-0 overflow-y-auto py-1 ${px(pad)}`}>
         {phases.length === 0 ? (
           <span className="text-subtle">{ui.noPlan}</span>
         ) : (

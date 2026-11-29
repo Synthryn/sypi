@@ -17,10 +17,16 @@ import { maskForDisplay, maskPatchForDisplay } from "../../redaction.ts";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { Appear } from "../../ui/appear.tsx";
 import { Button, IconButton } from "../../ui/button.tsx";
+import { OnCardProvider } from "../../ui/ground.ts";
 import { Chip } from "../../ui/surfaces.tsx";
 import { Icon } from "../../ui/icon.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
+import { px, py } from "../../ui/space.ts";
 import { planReview } from "./review.ts";
 import { ReviewButtons, ReviewKeys, ReviewList } from "./review-view.tsx";
+
+/** Rows beyond the compact breakpoint a window needs before the dock pads itself. */
+const ROOMY_EXTRA_ROWS = 8;
 
 /** The panel above the composer: the oldest waiting approval, what it asks for, and the answers. */
 export function ApprovalDock({
@@ -33,8 +39,11 @@ export function ApprovalDock({
   const { theme, config } = useEnvironment();
   const { current, queued } = useStore(client, selectApprovalQueue, sameQueue);
   const ui = useStore(approvals.ui, (state) => state);
-  const { columns } = useRenderContext().viewport;
+  const { columns, rows } = useRenderContext().viewport;
+  const { page } = useMetrics();
   const narrow = columns < config.responsive.narrowColumns;
+  // The card gets a row of air above and below only where the window has rows to spare: the answers must stay on screen.
+  const air = rows >= config.responsive.compactBelowRows + ROOMY_EXTRA_ROWS ? py(1) : py(0);
   // The approval whose long command is shown in full.
   const [expandedId, setExpandedId] = useState<string | undefined>(undefined);
   // The approval whose diff is shown in full.
@@ -141,168 +150,174 @@ export function ApprovalDock({
   ];
   // The panel scrolls inside its height limit; the answers stay below the scrolling part, in reach.
   return (
-    <div className={`flex flex-col px-1 min-h-0 shrink max-h-[${config.layout.dockMaxRows}rem]`}>
+    <div
+      className={`flex flex-col ${px(page)} min-h-0 shrink max-h-[${config.layout.dockMaxRows}rem]`}
+    >
       <Appear size="micro" rise={1} className="min-h-0 shrink">
-        <div
-          className={`flex flex-col min-h-0 shrink bg-raised px-4 py-0 ${theme.radius.card} ${theme.typography.body}`}
-        >
-          <div className={`flex flex-row items-center shrink-0 ${gap}`}>
-            <Icon name="warning" className="text-warning" />
-            <span className={`${theme.typography.strong} text-ink`}>
-              {detail?.tool ?? current.prompt}
-            </span>
-            {change !== undefined && !narrow ? (
-              <span className={`flex-1 min-w-0 truncate text-subtle ${theme.typography.mono}`}>
-                {file}
+        <OnCardProvider value>
+          <div
+            className={`flex flex-col min-h-0 shrink bg-raised ${px(2)} ${air} ${theme.radius.card} ${theme.typography.body}`}
+          >
+            <div className={`flex flex-row items-center shrink-0 ${gap}`}>
+              <Icon name="warning" className="text-warning" />
+              <span className={`${theme.typography.strong} text-ink`}>
+                {detail?.tool ?? current.prompt}
               </span>
-            ) : (
-              <span className={`flex-1 min-w-0 truncate ${theme.typography.footnote}`}>
-                {settings.title}
-              </span>
-            )}
-            {change !== undefined && (
-              <>
-                <span className="text-success">{`+${change.added}`}</span>
-                <span className="text-danger">{`-${change.removed}`}</span>
-              </>
-            )}
-            {queued > 0 && <Chip text={withCount(settings.queue, queued)} />}
-          </div>
-          {change !== undefined
-            ? narrow && (
-                <span className={`truncate shrink-0 text-subtle ${theme.typography.mono}`}>
+              {change !== undefined && !narrow ? (
+                <span className={`flex-1 min-w-0 truncate text-subtle ${theme.typography.mono}`}>
                   {file}
                 </span>
-              )
-            : detail !== undefined && (
-                <span className={`shrink-0 ${theme.typography.callout}`}>
-                  {`${settings.scopeLabel}: ${detail.scope}`}
+              ) : (
+                <span className={`flex-1 min-w-0 truncate ${theme.typography.footnote}`}>
+                  {settings.title}
                 </span>
               )}
-          {detail?.createsFolders !== undefined && (
-            <span className="text-warning shrink-0">
-              {settings.createsFolder.replace("{folders}", detail.createsFolders.join(", "))}
-            </span>
-          )}
-          <div ref={approvals.scrollBox} className="flex flex-col min-h-0 shrink overflow-y-auto">
-            {shown.length > 0 && (
-              <div
-                className={`flex flex-col px-2 bg-canvas overflow-y-auto ${theme.radius.control} ${clipped ? `max-h-[${settings.codeRows}rem]` : ""}`}
-              >
-                {shown.map((line, index) => (
-                  <span key={index} className={`${theme.typography.mono} text-ink break-words`}>
-                    {line}
+              {change !== undefined && (
+                <>
+                  <span className="text-success">{`+${change.added}`}</span>
+                  <span className="text-danger">{`-${change.removed}`}</span>
+                </>
+              )}
+              {queued > 0 && <Chip text={withCount(settings.queue, queued)} />}
+            </div>
+            {change !== undefined
+              ? narrow && (
+                  <span className={`truncate shrink-0 text-subtle ${theme.typography.mono}`}>
+                    {file}
                   </span>
-                ))}
-              </div>
+                )
+              : detail !== undefined && (
+                  <span className={`shrink-0 ${theme.typography.callout}`}>
+                    {`${settings.scopeLabel}: ${detail.scope}`}
+                  </span>
+                )}
+            {detail?.createsFolders !== undefined && (
+              <span className="text-warning shrink-0">
+                {settings.createsFolder.replace("{folders}", detail.createsFolders.join(", "))}
+              </span>
             )}
-            {reviewing && plan !== undefined ? (
-              <ReviewList hunks={plan.hunks} masked={plan.masked} approvals={approvals} />
-            ) : (
-              change !== undefined && (
-                <div className="flex flex-col shrink-0">
-                  <div className="flex flex-col bg-canvas">
-                    <DiffBody diff={diffShown.slice(2).join("\n")} bare />
-                  </div>
-                  {change.truncated && <span className="text-subtle">{settings.diffCut}</span>}
-                  {diffCut && (
-                    <div className="flex flex-row">
-                      <Button
-                        label={diffOpenId === current.id ? settings.collapse : settings.expand}
-                        variant="quiet"
-                        size="compact"
-                        iconOnly={false}
-                        onPress={() =>
-                          setDiffOpenId(diffOpenId === current.id ? undefined : current.id)
-                        }
-                      />
-                    </div>
-                  )}
+            <div ref={approvals.scrollBox} className="flex flex-col min-h-0 shrink overflow-y-auto">
+              {shown.length > 0 && (
+                <div
+                  className={`flex flex-col px-2 bg-canvas overflow-y-auto ${theme.radius.control} ${clipped ? `max-h-[${settings.codeRows}rem]` : ""}`}
+                >
+                  {shown.map((line, index) => (
+                    <span key={index} className={`${theme.typography.mono} text-ink break-words`}>
+                      {line}
+                    </span>
+                  ))}
                 </div>
-              )
-            )}
-            {cut && (
-              <div className="flex flex-row">
-                <Button
-                  label={clipped ? settings.expand : settings.collapse}
-                  variant="quiet"
-                  size="compact"
-                  iconOnly={false}
-                  onPress={() => setExpandedId(clipped ? current.id : undefined)}
-                />
-              </div>
-            )}
-            {hidden > 0 && (
-              <span className="text-subtle">{withCount(settings.overflow, hidden)}</span>
-            )}
-            {sending && <span className="text-subtle">{settings.sending}</span>}
-            {failure !== undefined && (
-              <span className="text-danger">{`${settings.failed}: ${failure}`}</span>
-            )}
-          </div>
-          {reviewing && plan !== undefined ? (
-            <>
-              <ReviewKeys
-                approvalId={current.id}
-                masked={plan.masked}
-                approvals={approvals}
-                onLeave={leave}
-              />
-              <ReviewButtons
-                approvalId={current.id}
-                total={plan.hunks.length}
-                approvals={approvals}
-                onLeave={leave}
-              />
-            </>
-          ) : (
-            <div className="flex flex-row items-center shrink-0 gap-2">
-              <Button
-                label={chordLabel("once")}
-                variant="primary"
-                size="compact"
-                iconOnly={false}
-                onPress={() => void approvals.decide(current.id, "once")}
-              />
-              <Button
-                label={chordLabel("deny")}
-                variant="destructive"
-                size="compact"
-                iconOnly={false}
-                onPress={() => void approvals.decide(current.id, "deny")}
-              />
-              {more.length > 0 && (
-                <MenuTrigger>
-                  <IconButton icon="more" label={settings.moreLabel} onPress={() => undefined} />
-                  <Popover
-                    placement="top end"
-                    className={`flex flex-col bg-raised ${theme.radius.card} ${theme.elevation.popover} px-1`}
-                  >
-                    <Menu
-                      aria-label={settings.moreLabel}
-                      className="flex flex-col"
-                      onAction={(key) => more.find((item) => item.id === key)?.run()}
-                    >
-                      {more.map((item) => (
-                        <MenuItem
-                          key={item.id}
-                          id={item.id}
-                          textValue={item.text}
-                          className={`flex flex-col px-2 ${theme.radius.control} text-ink data-[hovered]:bg-surface data-[focus-visible]:bg-selected ${narrow ? "py-[16px]" : ""}`}
-                        >
-                          <span>{item.text}</span>
-                          {item.note === undefined ? null : (
-                            <span className={theme.typography.footnote}>{item.note}</span>
-                          )}
-                        </MenuItem>
-                      ))}
-                    </Menu>
-                  </Popover>
-                </MenuTrigger>
+              )}
+              {reviewing && plan !== undefined ? (
+                <ReviewList hunks={plan.hunks} masked={plan.masked} approvals={approvals} />
+              ) : (
+                change !== undefined && (
+                  <div className="flex flex-col shrink-0">
+                    <div className="flex flex-col bg-canvas">
+                      <DiffBody diff={diffShown.slice(2).join("\n")} bare />
+                    </div>
+                    {change.truncated && <span className="text-subtle">{settings.diffCut}</span>}
+                    {diffCut && (
+                      <div className="flex flex-row">
+                        <Button
+                          label={diffOpenId === current.id ? settings.collapse : settings.expand}
+                          variant="quiet"
+                          size="compact"
+                          iconOnly={false}
+                          onPress={() =>
+                            setDiffOpenId(diffOpenId === current.id ? undefined : current.id)
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+                )
+              )}
+              {cut && (
+                <div className="flex flex-row">
+                  <Button
+                    label={clipped ? settings.expand : settings.collapse}
+                    variant="quiet"
+                    size="compact"
+                    iconOnly={false}
+                    onPress={() => setExpandedId(clipped ? current.id : undefined)}
+                  />
+                </div>
+              )}
+              {hidden > 0 && (
+                <span className="text-subtle">{withCount(settings.overflow, hidden)}</span>
+              )}
+              {sending && <span className="text-subtle">{settings.sending}</span>}
+              {failure !== undefined && (
+                <span className="text-danger">{`${settings.failed}: ${failure}`}</span>
               )}
             </div>
-          )}
-        </div>
+            {reviewing && plan !== undefined ? (
+              <>
+                <ReviewKeys
+                  approvalId={current.id}
+                  masked={plan.masked}
+                  approvals={approvals}
+                  onLeave={leave}
+                />
+                <ReviewButtons
+                  approvalId={current.id}
+                  total={plan.hunks.length}
+                  approvals={approvals}
+                  onLeave={leave}
+                />
+              </>
+            ) : (
+              <div className="flex flex-row items-center shrink-0 gap-2">
+                <Button
+                  label={chordLabel("once")}
+                  icon="success"
+                  variant="primary"
+                  size="compact"
+                  iconOnly={false}
+                  onPress={() => void approvals.decide(current.id, "once")}
+                />
+                <Button
+                  label={chordLabel("deny")}
+                  icon="danger"
+                  variant="destructive"
+                  size="compact"
+                  iconOnly={false}
+                  onPress={() => void approvals.decide(current.id, "deny")}
+                />
+                {more.length > 0 && (
+                  <MenuTrigger>
+                    <IconButton icon="more" label={settings.moreLabel} onPress={() => undefined} />
+                    <Popover
+                      placement="top end"
+                      className={`flex flex-col bg-raised ${theme.radius.card} ${theme.elevation.popover} px-1`}
+                    >
+                      <Menu
+                        aria-label={settings.moreLabel}
+                        className="flex flex-col"
+                        onAction={(key) => more.find((item) => item.id === key)?.run()}
+                      >
+                        {more.map((item) => (
+                          <MenuItem
+                            key={item.id}
+                            id={item.id}
+                            textValue={item.text}
+                            className={`flex flex-col px-2 ${theme.radius.control} text-ink data-[hovered]:bg-surface data-[focus-visible]:bg-selected ${narrow ? "py-[16px]" : ""}`}
+                          >
+                            <span>{item.text}</span>
+                            {item.note === undefined ? null : (
+                              <span className={theme.typography.footnote}>{item.note}</span>
+                            )}
+                          </MenuItem>
+                        ))}
+                      </Menu>
+                    </Popover>
+                  </MenuTrigger>
+                )}
+              </div>
+            )}
+          </div>
+        </OnCardProvider>
       </Appear>
     </div>
   );

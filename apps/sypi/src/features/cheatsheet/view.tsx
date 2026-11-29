@@ -111,7 +111,7 @@ export function CheatsheetView({
     Math.floor(columnWidth / 4),
   );
   // Rows the list may take: the sheet's title, search, footer and padding take the rest.
-  const room = Math.max(4, rows - 14);
+  const room = Math.max(4, rows - 16);
   return (
     <ModalSheet
       label={sheet.title}

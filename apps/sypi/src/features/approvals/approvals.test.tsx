@@ -47,7 +47,7 @@ describe("approval dock", () => {
     try {
       await t.ask("a1");
       await t.view.user.press(t.view.getByText(/Allow once/u));
-      await t.view.user.press(t.view.getByText(/^Deny/u));
+      await t.view.user.press(t.view.getByText(/Deny/u));
       await pickMore(t, /Always allow/u);
       expect(t.control.answers).toEqual([
         ["a1", "once"],

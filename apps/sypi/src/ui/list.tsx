@@ -6,13 +6,15 @@ import {
   SearchField as Field,
   ToggleButton,
   ToggleButtonGroup,
+  useRenderContext,
   type KeyboardEvent,
 } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { Icon } from "./icon.tsx";
 import { useMetrics } from "./metrics.ts";
-import { gap, px } from "./space.ts";
+import { graphemes } from "../text/graphemes.ts";
+import { gap, gapY, px } from "./space.ts";
 
 /**
  * One row of a list or menu: an icon in a column of its own (so titles align), a title with an
@@ -125,7 +127,32 @@ export interface Segment {
   readonly icon?: IconId;
 }
 
-/** A few exclusive choices side by side; the chosen one is filled. One is always chosen. */
+/** Cells a segment takes: its words, an icon, two columns of padding either side, the tap-target floor. */
+const segmentCells = (segment: Segment, minColumns: number): number =>
+  Math.max(minColumns, graphemes(segment.label).length + (segment.icon === undefined ? 0 : 3) + 4);
+
+/** The segments split into lines that each fit `width` cells (at least one segment to a line). */
+function lines(segments: readonly Segment[], width: number, minColumns: number): Segment[][] {
+  const out: Segment[][] = [];
+  let used = 0;
+  for (const segment of segments) {
+    const cells = segmentCells(segment, minColumns);
+    const last = out.at(-1);
+    if (last === undefined || used + cells > width) {
+      out.push([segment]);
+      used = cells;
+    } else {
+      last.push(segment);
+      used += cells;
+    }
+  }
+  return out;
+}
+
+/**
+ * A few exclusive choices side by side; the chosen one is filled. One is always chosen. Choices
+ * that do not fit the window's width go on further lines, never off its edge.
+ */
 export function Segmented({
   segments,
   value,
@@ -139,29 +166,36 @@ export function Segmented({
 }): ReactElement {
   const { theme } = useEnvironment();
   const metrics = useMetrics();
+  const { columns } = useRenderContext().viewport;
+  const rows = lines(segments, columns - 2 * metrics.page, metrics.minColumns);
   return (
-    <ToggleButtonGroup
-      aria-label={label}
-      selectionMode="single"
-      disallowEmptySelection
-      selectedKeys={[value]}
-      onSelectionChange={(keys) => {
-        const next = [...keys][0];
-        if (next !== undefined) onChange(next);
-      }}
-      className={`flex flex-row shrink-0 bg-surface ${theme.radius.control}`}
-    >
-      {segments.map((segment) => (
-        <ToggleButton
-          key={segment.id}
-          id={segment.id}
-          aria-label={segment.label}
-          className={`flex flex-row items-center justify-center ${gap(1)} ${px(2)} min-w-[${metrics.minColumns}ch] ${metrics.buttonRows > 1 ? "py-[16px]" : ""} ${theme.radius.control} text-ink data-[selected]:bg-accent data-[selected]:text-on-accent data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`}
+    <div className={`flex flex-col ${gapY(0)}`}>
+      {rows.map((line) => (
+        <ToggleButtonGroup
+          key={line.map((segment) => segment.id).join()}
+          aria-label={label}
+          selectionMode="single"
+          disallowEmptySelection={rows.length === 1}
+          selectedKeys={line.some((segment) => segment.id === value) ? [value] : []}
+          onSelectionChange={(keys) => {
+            const next = [...keys][0];
+            if (next !== undefined) onChange(next);
+          }}
+          className={`flex flex-row shrink-0 bg-surface ${theme.radius.control}`}
         >
-          {segment.icon === undefined ? null : <Icon name={segment.icon} />}
-          <span>{segment.label}</span>
-        </ToggleButton>
+          {line.map((segment) => (
+            <ToggleButton
+              key={segment.id}
+              id={segment.id}
+              aria-label={segment.label}
+              className={`flex flex-row items-center justify-center ${gap(1)} ${px(2)} min-w-[${metrics.minColumns}ch] ${metrics.buttonRows > 1 ? "py-[16px]" : ""} ${theme.radius.control} text-ink data-[selected]:bg-accent data-[selected]:text-on-accent data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`}
+            >
+              {segment.icon === undefined ? null : <Icon name={segment.icon} />}
+              <span>{segment.label}</span>
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
       ))}
-    </ToggleButtonGroup>
+    </div>
   );
 }

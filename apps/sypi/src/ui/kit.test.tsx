@@ -223,4 +223,27 @@ describe("fields", () => {
       await t.view.unmount();
     }
   });
+
+  it("puts the segments that do not fit the window on another line, never past its edge", async () => {
+    const names = ["Surface", "Text", "Accent", "Status", "Syntax", "Diff"];
+    const t = await mountKit(
+      <Segmented
+        label="Group"
+        value="Diff"
+        onChange={() => undefined}
+        segments={names.map((id) => ({ id, label: id }))}
+      />,
+      {},
+      { columns: 40, rows: 24 },
+    );
+    try {
+      const frame = t.view.frame();
+      for (const name of names) expect(frame).toContain(name);
+      expect(Math.max(...frame.split("\n").map((line) => [...line].length))).toBeLessThanOrEqual(
+        40,
+      );
+    } finally {
+      await t.view.unmount();
+    }
+  });
 });
