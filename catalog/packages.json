@@ -941,6 +941,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/40dc1b1de61f1bde6dfdbbf4110dc7a337a65fa0/plugins/confluence",
       "manifestSha256": "sha256:5356cbe03f77f06445a3a9230a18a9db9dae4b2f41ae0083fa043de9c950bc5f",
       "artifactSha256": "sha256:e2ce56ccbb68d082f9462533afb298af669f9d3d6d181c9afb2f77516617bbf7"
+    },
+    {
+      "id": "incidents",
+      "origin": "local:sypi-incidents",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "PagerDuty incidents: list, on-call, acknowledge, resolve, notes",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/a876f6b0b405defe9e5a7ae587aebbcc27f63c15/plugins/incidents",
+      "manifestSha256": "sha256:351ee41d15b5ce645288c47051dc20fd63edf1fa1ce9c318c294e4ce3a500b61",
+      "artifactSha256": "sha256:6197f563bb08d27d5760d62bb5fc753c99739369dda95d31d814e9ede3f0e9f0"
     }
   ]
 }
