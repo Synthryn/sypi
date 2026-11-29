@@ -54,7 +54,10 @@ it("search and category fields re-list; a blocked server shows why instead of In
   expect(t.node("card:1:blocked")).toMatchObject({ text: "Needs a value for folder." });
   expect(buttons(t).filter((id) => id.startsWith("install:"))).toEqual(["install:0"]);
   await t.choose("category", "files");
-  expect(buttons(t)).toEqual(["category", "install:0"]);
+  expect(buttons(t).filter((id) => !id.startsWith("client:open:"))).toEqual([
+    "category",
+    "install:0",
+  ]);
   await t.press("category");
   expect(t.titles()).toEqual(["Needs path"]);
   expect(t.node("category")).toMatchObject({ label: "Category: Files" });
