@@ -10,7 +10,7 @@ const lines = (name: string, count: number) => (): React.ReactElement => (
   </div>
 );
 
-const stack: Feature = {
+const stack = (dock: "approval" | "ask", count: number): Feature => ({
   id: "dock-height",
   install: ({ slots }) => {
     const panels = slots.register({
@@ -20,17 +20,17 @@ const stack: Feature = {
       render: lines("PANEL", 30) as never,
     });
     const approval = slots.register({
-      slot: "approval",
+      slot: dock,
       owner: "dock-height",
       op: { kind: "add" },
-      render: lines("ASK", 8) as never,
+      render: lines("ASK", count) as never,
     });
     return () => {
       if (panels.ok) panels.registration.dispose();
       if (approval.ok) approval.registration.dispose();
     };
   },
-};
+});
 
 let mounted: Awaited<ReturnType<typeof mountShell>> | undefined;
 afterEach(async () => {
@@ -38,10 +38,17 @@ afterEach(async () => {
   mounted = undefined;
 });
 
-it("the approval card keeps every row while plugin panels are open: the panels yield", async () => {
-  mounted = await mountShell([stack], {}, { columns: 100, rows: 20 });
-  await mounted.settle();
-  const frame = mounted.view.frame();
-  for (let i = 0; i < 8; i++) expect(frame).toContain(`ASK${i}`);
-  expect(frame).toContain("PANEL0");
-});
+// The question card's own minimum is 11 rows, so it is taller than that to tell keeping from shrinking.
+it.each([
+  ["approval", 8, 20],
+  ["ask", 14, 40],
+] as const)(
+  "the %s card keeps every row while plugin panels are open: the panels yield",
+  async (dock, count, rows) => {
+    mounted = await mountShell([stack(dock, count)], {}, { columns: 100, rows });
+    await mounted.settle();
+    const frame = mounted.view.frame();
+    for (let i = 0; i < count; i++) expect(frame).toContain(`ASK${i}`);
+    expect(frame).toContain("PANEL0");
+  },
+);

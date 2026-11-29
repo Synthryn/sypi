@@ -37,7 +37,7 @@ export function layoutClasses(
     transcriptClass(layout.minTranscriptRows),
     cappedClass(1, layout.todoMaxRows),
     cappedClass(1, layout.dockMaxRows),
-    cappedClass(askMinRows, askMaxRows, false),
+    cappedClass(askMinRows, askMaxRows, false, true),
     cappedClass(1, pluginMaxRows),
     ...Array.from({ length: Math.max(0, pluginMaxRows - 3) }, (_, i) => cappedClass(1, i + 3)),
     cappedClass(layout.dockMinRows, layout.dockMaxRows, false, true),

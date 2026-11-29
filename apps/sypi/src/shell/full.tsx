@@ -157,7 +157,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
             >
               <Slot id="plugin.views" />
             </Capped>
-            <Capped min={config.ask.minRows} max={config.ask.maxRows} scroll={false}>
+            <Capped min={config.ask.minRows} max={config.ask.maxRows} scroll={false} keep>
               <Slot id="ask" />
             </Capped>
             <Capped
