@@ -10,6 +10,17 @@
 - The Edit button in your own bubble is a quiet icon button. Every built-in context-menu item has an icon (new icon ids
   `markdown`, `open`, `save` in every pack). New core command `/vim` switches the vim key preset on and off.
 
+### Start-up and first-open speed
+
+- Icon-only buttons wear their tooltip once the first screen is drawn (loading the tooltip machinery cost about 45 ms
+  on the way to the composer). Shortcut hints share one action catalog instead of building one per button.
+- Stats, the session timeline, split view, stored originals, panes, multiplexers and the guided tour install the first
+  time one of their actions runs (`features/lazy.ts`), so their code, stores and subscriptions are not part of the
+  start. The tour's tip and its open-after-onboarding cue, and the multiplexer title inside tmux or zellij, stay
+  immediate. Stats counts runs from its first open and then reads the saved requests the ledger missed.
+- `pnpm run perf` measures a home whose one-time first-launch intro has already played (the intro dims the first
+  frame for 1.6 s on the first launch only).
+
 ### Command icons, aliases and familiar commands
 
 - Every action has a semantic icon (`ACTION_ICONS`, new ids in every icon pack: unicode, nerd-font, emoji, ascii) and the

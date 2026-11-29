@@ -15,7 +15,11 @@ export function percentile(values, p) {
 }
 export const median = (values) => percentile(values, 50);
 
-/** A private SyPi home (onboarding already done) and state directory; the runtime refuses symlinked paths. */
+/**
+ * A private SyPi home (onboarding done, the one-time first-launch intro already played: it is a
+ * 1.6 s ceremony over the first frame, not what every later start costs) and state directory; the
+ * runtime refuses symlinked paths.
+ */
 export function scratch(label) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), `sypi-perf-${label}-`)));
   const home = join(base, "home");
@@ -23,7 +27,10 @@ export function scratch(label) {
   const workspace = join(base, "workspace");
   for (const dir of [join(home, "config"), state, workspace])
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-  writeFileSync(join(home, "config", "settings.toml"), "[onboarding]\ndone = true\n");
+  writeFileSync(
+    join(home, "config", "settings.toml"),
+    "[onboarding]\ndone = true\n[launch]\nplayed = true\n",
+  );
   return {
     base,
     home,

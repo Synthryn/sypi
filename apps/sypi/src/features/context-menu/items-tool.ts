@@ -3,7 +3,7 @@ import type { ToolKind } from "../../config/domains/tools.ts";
 import { maskForDisplay, maskResultForDisplay } from "../../redaction.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectToolCall } from "../../state/selectors.ts";
-import { ORIGINALS_OPEN, originalArgument } from "../originals/index.tsx";
+import { ORIGINALS_OPEN, originalArgument } from "../originals/argument.ts";
 import { filePathOf, kindOf, parseCall, prettyJson } from "../tool-cards/model.ts";
 import { fill } from "../session-commands/model.ts";
 import type { MenuEntry, TargetRef } from "./registry.ts";

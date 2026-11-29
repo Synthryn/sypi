@@ -23,6 +23,8 @@ export interface Tour {
   close(): void;
 }
 
+export const TOUR_RUN = "tour.run";
+
 /** The tour's logic: which callout shows, and writing `tour.done` when it ends. */
 export function createTour(deps: {
   readonly settings: Settings;

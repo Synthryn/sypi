@@ -4,7 +4,9 @@ import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { useOnCard } from "./ground.ts";
 import { Icon } from "./icon.tsx";
+import { useStore } from "../state/store.ts";
 import { useMetrics } from "./metrics.ts";
+import { tooltipsReady } from "./tooltips.ts";
 
 export type ButtonVariant = "primary" | "secondary" | "destructive" | "quiet";
 
@@ -43,6 +45,7 @@ const fill = (classes: string, sunk: boolean): string =>
 export function Button(props: ButtonProps): ReactElement {
   const { config, theme } = useEnvironment();
   const metrics = useMetrics();
+  const tooltips = useStore(tooltipsReady, (ready) => ready);
   const { label, icon, shortcut, className = "" } = props;
   const sunk = useOnCard();
   const variant = props.variant ?? "secondary";
@@ -73,7 +76,7 @@ export function Button(props: ButtonProps): ReactElement {
       </div>
     </Pressable>
   );
-  if (!iconOnly) return body;
+  if (!iconOnly || !tooltips) return body;
   return (
     <TooltipTrigger>
       {body}

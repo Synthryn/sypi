@@ -3,10 +3,10 @@ import { join } from "node:path";
 import type { Settings } from "./config/settings.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { DEFERRED } from "./features/deferred.ts";
+import { lazyOriginals, lazyReplay, lazySplit, lazyStats } from "./features/lazy-features.ts";
 import { createContextMenuFeature } from "./features/context-menu/index.tsx";
 import { createPaletteFeature } from "./features/palette/index.tsx";
 import { changesReviewFeature } from "./features/changes-review/index.tsx";
-import { sessionReplay } from "./features/session-replay/index.tsx";
 import { destinationsFeature } from "./features/destinations/index.tsx";
 import { forgeSetupFeature } from "./features/forge-setup/index.tsx";
 import { httpSetupFeature } from "./features/http-setup/index.tsx";
@@ -32,21 +32,17 @@ import { leftoversFeature } from "./features/leftovers/index.ts";
 import { modelsFeature } from "./features/models/index.tsx";
 import { slashCommandsFeature } from "./features/slash-commands/index.tsx";
 import { onboardingFeature } from "./features/onboarding/index.tsx";
-import { originalsFeature } from "./features/originals/index.tsx";
 import { pluginNoticesFeature } from "./features/plugin-notices/index.ts";
 import { pluginStatusFeature } from "./features/plugin-status/index.ts";
 import { pluginViewsFeature } from "./features/plugin-views/index.tsx";
 import { planModeFeature } from "./features/plan-mode/index.ts";
 import { profilesFeature } from "./features/profiles/index.tsx";
 import { settingsFeature } from "./features/settings/index.tsx";
-import { splitFeature } from "./features/split/index.tsx";
 import { skillsFeature } from "./features/skills/index.tsx";
 import { skillRoots } from "./features/composer/shell.ts";
-import { fileStorage } from "./features/stats/file-storage.ts";
-import { statsFeature } from "./features/stats/index.tsx";
 import { themeStudioFeature } from "./features/themes/index.tsx";
 import { vimToggleFeature } from "./features/key-presets/vim-toggle.ts";
-import { tourFeature } from "./features/tour/index.tsx";
+import { lazyTour } from "./features/tour/lazy.ts";
 import { usageFeature } from "./features/usage/index.tsx";
 import type { RuntimeSession } from "./runtime/connect.ts";
 import type { RuntimeControl } from "./runtime/control.ts";
@@ -85,7 +81,7 @@ export function lateFeatures(deps: {
     todoBoardFeature({ control }),
     pluginNoticesFeature({ control }),
     changesReviewFeature({ control }),
-    sessionReplay,
+    lazyReplay(),
     settingsFeature({ settings, catalog }),
     themeStudioFeature({ catalog }),
     profilesFeature({ settings, home, admin: session.admin }),
@@ -118,7 +114,7 @@ export function lateFeatures(deps: {
       extensions: session.extensions,
       auto: deps.onboard,
     }),
-    tourFeature({ settings, auto: deps.onboard }),
+    lazyTour({ settings, auto: deps.onboard }),
     memoryFeature({ source: session.memory }),
     extensionsFeature({
       source: session.extensions,
@@ -158,11 +154,11 @@ export function lateFeatures(deps: {
     forkFeature({ control }),
     promptHistoryFeature({ control }),
     usageFeature({ control }),
-    statsFeature({ control, storage: fileStorage(join(home, "stats-ledger.json")) }),
+    lazyStats({ control, home }),
     homeFeature({ control, home }),
-    originalsFeature({ control }),
+    lazyOriginals({ control }),
     instructionsFeature({ control }),
-    splitFeature({ control }),
+    lazySplit({ control }),
     findBarFeature,
   ];
 }

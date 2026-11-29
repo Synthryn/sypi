@@ -25,6 +25,7 @@ import {
 } from "./runtime/pending.ts";
 import type { RuntimeSession } from "./runtime/connect.ts";
 import { systemEntryText } from "./features/session-commands/marker.ts";
+import { tooltipsReady } from "./ui/tooltips.ts";
 import { FIRST_SCREEN, installFeatures } from "./features/index.ts";
 import { approvalsFeature } from "./features/approvals/index.ts";
 import { agentToolFeatures } from "./features/agent-tools/index.ts";
@@ -337,7 +338,9 @@ async function main(): Promise<void> {
       handle.exit();
     });
 
+    tooltipsReady.set(false);
     handle = mount();
+    void drawn.then(() => lateInstall).finally(() => tooltipsReady.set(true));
     if (lateInstall === undefined) {
       // After the first frame is on screen: loading and installing these competes with drawing it.
       lateInstall = lateGate

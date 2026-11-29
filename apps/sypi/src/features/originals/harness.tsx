@@ -8,7 +8,8 @@ import type {
   RetentionSave,
 } from "../../runtime/originals.ts";
 import { mountFeature } from "../testing.tsx";
-import { ORIGINALS_OPEN, originalArgument, originalsFeature } from "./index.tsx";
+import { ORIGINALS_OPEN, originalArgument } from "./argument.ts";
+import { originalsFeature } from "./index.tsx";
 
 export const REF: OriginalRef = { submissionId: "request-a", effectId: "call-a" };
 

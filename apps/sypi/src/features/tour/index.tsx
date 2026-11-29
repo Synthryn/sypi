@@ -1,11 +1,9 @@
 import { createElement } from "react";
 import type { Settings } from "../../config/settings.ts";
 import type { Feature } from "../feature.ts";
-import { createTour } from "./model.ts";
+import { createTour, TOUR_RUN } from "./model.ts";
 import { TipLine } from "./tip.tsx";
 import { TourView } from "./view.tsx";
-
-export const TOUR_RUN = "tour.run";
 
 /**
  * The guided tour and the tip of the day. The tour opens by itself once, right after the first-run

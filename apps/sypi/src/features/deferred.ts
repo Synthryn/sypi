@@ -2,14 +2,13 @@ import { cheatsheetFeature } from "./cheatsheet/index.tsx";
 import { changes } from "./changes/index.tsx";
 import { contextMenuFeature } from "./context-menu/index.tsx";
 import type { Feature } from "./feature.ts";
+import { lazyMultiplexers, lazyPanes } from "./lazy-features.ts";
 import { keyPresetsFeature } from "./key-presets/index.ts";
 import { messageActionsFeature } from "./message-actions/index.tsx";
 import { outline } from "./outline/index.tsx";
 import { notificationCenter } from "./notification-center/index.tsx";
-import { multiplexersFeature } from "./multiplexers/index.ts";
 import { notificationsFeature } from "./notifications/index.tsx";
 import { paletteFeature } from "./palette/index.tsx";
-import { panesFeature } from "./panes/index.tsx";
 import { promptsFeature } from "./prompts/index.tsx";
 import { toastsFeature } from "./toasts/index.tsx";
 import { sidebarsFeature } from "../shell/sidebars.tsx";
@@ -28,8 +27,8 @@ export const DEFERRED: readonly Feature[] = [
   cheatsheetFeature,
   notificationsFeature,
   promptsFeature,
-  panesFeature,
-  multiplexersFeature(),
+  lazyPanes(),
+  lazyMultiplexers(),
   toastsFeature,
   notificationCenter,
   zenFeature,
