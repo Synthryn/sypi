@@ -7,7 +7,10 @@
     "tf.fmt": "Check format",
     "tf.state.list": "List state",
     "tf.state.show": "Show state",
-    "tf.apply": "Apply a saved plan"
+    "tf.apply": "Apply a saved plan",
+    "tf.plan.summary": "Page through a plan",
+    "tf.workspace.list": "List workspaces",
+    "tf.workspace.select": "Select a workspace"
   },
   "identity": {
     "origin": "local:sypi-terraform",
@@ -34,7 +37,7 @@
     {
       "id": "tf",
       "name": "tf",
-      "description": "Terraform or OpenTofu: plan a directory and review what changes (create, update, delete, replace chips and per-resource attributes), validate, check formatting, list the state. /tf [directory]",
+      "description": "Terraform or OpenTofu: root modules, a plan as stacked rows coloured by action (destroys highlighted, paged), apply of the saved plan only after you confirm (destroys ask twice), validate, format check, state and workspaces. /tf [directory]",
       "icon": "cloud"
     }
   ],
@@ -193,6 +196,156 @@
       "consent": {
         "family": "plugin",
         "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "tf.plan.summary",
+      "description": "Page through a saved plan without running anything: the same table and attribute text as tf.plan, for the page asked (a large plan is cut into pages of the pageRows setting; the counts are those of the whole plan). Takes the digest tf.plan returned. If refused is true nothing ran; text says why.",
+      "handler": {
+        "id": "tf.plan.summary",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "digest": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "description": "The digest from tf.plan",
+            "pattern": "^[0-9a-f]{32}$"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "Page to show, starting at 1 (default 1)"
+          }
+        },
+        "required": ["digest"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "timed_out", "refused", "running"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "tool": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "dir": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "workspace": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "protected": {
+            "type": "boolean"
+          },
+          "digest": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "create": {
+            "type": "integer"
+          },
+          "update": {
+            "type": "integer"
+          },
+          "delete": {
+            "type": "integer"
+          },
+          "replace": {
+            "type": "integer"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "command",
+          "status",
+          "exitCode",
+          "tool",
+          "dir",
+          "workspace",
+          "protected",
+          "digest",
+          "create",
+          "update",
+          "delete",
+          "replace",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
       }
     },
     {
@@ -793,6 +946,297 @@
         "family": "plugin",
         "capability": "tool.invoke",
         "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "tf.workspace.list",
+      "description": "List the Terraform workspaces of a directory and mark the current one.",
+      "handler": {
+        "id": "tf.workspace.list",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "description": "Directory inside the workspace (default: the dir setting)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "timed_out", "refused", "running"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "tool": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "dir": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "workspace": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "protected": {
+            "type": "boolean"
+          },
+          "digest": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "create": {
+            "type": "integer"
+          },
+          "update": {
+            "type": "integer"
+          },
+          "delete": {
+            "type": "integer"
+          },
+          "replace": {
+            "type": "integer"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "command",
+          "status",
+          "exitCode",
+          "tool",
+          "dir",
+          "workspace",
+          "protected",
+          "digest",
+          "create",
+          "update",
+          "delete",
+          "replace",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "tf.workspace.select",
+      "description": "Make another existing workspace the directory's current one, so later plans and state reads act on it (a saved plan still applies only to the workspace it was made for). Asks the user every time.",
+      "handler": {
+        "id": "tf.workspace.select",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "description": "Directory inside the workspace (default: the dir setting)"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 90,
+            "minLength": 1,
+            "description": "Workspace name"
+          }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "timed_out", "refused", "running"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "tool": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "dir": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "workspace": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "protected": {
+            "type": "boolean"
+          },
+          "digest": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "create": {
+            "type": "integer"
+          },
+          "update": {
+            "type": "integer"
+          },
+          "delete": {
+            "type": "integer"
+          },
+          "replace": {
+            "type": "integer"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "command",
+          "status",
+          "exitCode",
+          "tool",
+          "dir",
+          "workspace",
+          "protected",
+          "digest",
+          "create",
+          "update",
+          "delete",
+          "replace",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
       }
     },
     {

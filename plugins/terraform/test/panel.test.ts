@@ -16,6 +16,8 @@ it("/tf shows where it runs, and a plan as chips, a table and the attributes of 
     "1 to change|warning",
     "1 to destroy|danger",
     "1 to replace|danger",
+    "－ aws_db_instance.old|danger",
+    "－ aws_lb.main|danger",
   ]);
   expect(box.tableRows().map((row) => row.slice(0, 2))).toEqual([
     ["to change", "aws_instance.web"],
@@ -28,16 +30,14 @@ it("/tf shows where it runs, and a plan as chips, a table and the attributes of 
   expect(box.diffs()[0]).toBe('-name = "lb-a"\n+name = "lb-b"');
 });
 
-it("a plan the model made shows in the panel, with a button that puts the apply request in the message", async () => {
+it("a plan the model made shows in the panel, with an Apply button once there is something to apply", async () => {
   const box = app(project());
-  const digest = await box.planned();
+  await box.command();
+  expect(box.buttons()).not.toContain("apply");
+  await box.planned();
   await box.command();
   expect(box.tableRows()).toHaveLength(4);
-  expect(box.buttons()).toContain(
-    `client:insert:Apply the saved Terraform plan ${digest} in infra`,
-  );
-  expect(box.buttons()).not.toContain("run:apply");
-  expect(box.texts().join("\n")).toContain(digest);
+  expect(box.buttons()).toContain("apply");
 });
 
 it("chip text, labels and the number of rows come from settings", async () => {
@@ -51,7 +51,7 @@ it("chip text, labels and the number of rows come from settings", async () => {
   expect(box.badges()).toContain("new: 1|success");
   expect(box.badges()).toContain("edit: 1|warning");
   expect(box.tableRows()).toHaveLength(2);
-  expect(box.texts().join("\n")).toContain("2 more");
+  expect(box.buttons()).toContain("page:next");
   box.setConfig({ dir: "infra", panelRows: 3, actionLabels: { create: "add" } });
   await box.press("refresh");
   expect(box.tableRows()).toHaveLength(3);

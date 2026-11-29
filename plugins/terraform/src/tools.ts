@@ -3,7 +3,17 @@ import { display, Refusal } from "./cli.ts";
 import type { Configuration } from "./config.ts";
 import { maskLines, review, reviewText, total, type Review } from "./review.ts";
 import { blank, clip, failure, plural, table, type Result } from "./result.ts";
-import { address, argumentsOf, flag, run, targetOf, where, type Ctx } from "./target.ts";
+import { isDigest } from "./store.ts";
+import {
+  address,
+  argumentsOf,
+  flag,
+  run,
+  targetOf,
+  where,
+  type Ctx,
+  type Target,
+} from "./target.ts";
 
 export type Tool = (input: PluginHostJson, ctx: Ctx) => Promise<Result>;
 
@@ -62,23 +72,9 @@ export const plan: Tool = async (input, ctx) => {
     });
   if (planned.code !== 2 || planned.timedOut || planned.aborted)
     return failure(shown, planned, base);
-  const json = await run(
-    ctx,
-    target,
-    ["show", "-json", "-no-color", scratch],
-    config.readTimeoutSeconds,
-  );
-  if (json.code !== 0) return failure(`${shown} (reading the plan)`, json, base);
-  let found: Review;
-  try {
-    found = review(json.stdout, config);
-  } catch {
-    return failure(
-      `${shown} (reading the plan)`,
-      { ...json, stderr: "The plan was not valid JSON." },
-      base,
-    );
-  }
+  const read = await readPlan(ctx, target, scratch, base, shown);
+  if ("failed" in read) return read.failed;
+  const found = read.review;
   const saved = ctx.plans.save(
     scratch,
     {
@@ -89,18 +85,87 @@ export const plan: Tool = async (input, ctx) => {
     },
     config.keepPlans,
   );
-  ctx.remember(found, saved.digest, target.dir);
-  const grid = table(PLAN_COLUMNS, planRows(found, config), config.rows);
+  ctx.remember(found, saved.digest, target.dir, target.workspace);
+  return planResult(found, saved.digest, 1, config, { ...base, command: shown });
+};
+
+/** The saved plan file read back with `show -json`; a plan too large to read whole is not guessed at. */
+async function readPlan(
+  ctx: Ctx,
+  target: Target,
+  file: string,
+  base: Partial<Result>,
+  shown: string,
+): Promise<{ review: Review } | { failed: Result }> {
+  const json = await run(
+    ctx,
+    target,
+    ["show", "-json", "-no-color", file],
+    ctx.config.readTimeoutSeconds,
+    { json: true },
+  );
+  const reading = `${shown} (reading the plan)`;
+  if (json.code !== 0 || json.timedOut || json.aborted)
+    return { failed: failure(reading, json, base) };
+  if (json.truncated)
+    return {
+      failed: failure(
+        reading,
+        { ...json, stderr: "The plan is larger than 32 MB of JSON and was not read." },
+        base,
+      ),
+    };
+  try {
+    return { review: review(json.stdout, ctx.config) };
+  } catch {
+    return { failed: failure(reading, { ...json, stderr: "The plan was not valid JSON." }, base) };
+  }
+}
+
+/** One page of a plan as a result: the counts of the whole plan, the rows and text of the page. */
+function planResult(
+  found: Review,
+  digest: string,
+  page: number,
+  config: Configuration,
+  base: Partial<Result>,
+): Result {
+  const pages = Math.max(1, Math.ceil(found.changes.length / config.pageRows));
+  const at = Math.min(Math.max(1, page), pages);
+  const here = {
+    ...found,
+    changes: found.changes.slice((at - 1) * config.pageRows, at * config.pageRows),
+  };
+  const grid = table(PLAN_COLUMNS, planRows(here, config), config.rows);
   return blank({
     ...base,
     ...counts(found),
     type: "plan",
-    digest: saved.digest,
+    digest,
     columns: grid.columns,
     rows: grid.rows,
-    truncated: grid.cut || json.truncated,
-    summary: `${plural(total(found.counts), "resource")} change: ${describeCounts(found, config)}. Saved as ${saved.digest}; tf.apply takes this digest after review.`,
-    text: clip(reviewText(found, config), 60000),
+    truncated: grid.cut,
+    summary: `${plural(total(found.counts), "resource")} change: ${describeCounts(found, config)}. Saved as ${digest}; tf.apply takes this digest after review.${pages > 1 ? ` Page ${at} of ${pages}: tf.plan.summary with this digest and page lists the rest.` : ""}`,
+    text: clip(reviewText(here, config), 60000),
+  });
+}
+
+/** tf.plan.summary: a page of a saved plan. It only reads the saved file; nothing runs against the infrastructure. */
+export const planSummary: Tool = async (input, ctx) => {
+  const args = argumentsOf(input, ["digest", "page"]);
+  const { config } = ctx;
+  const digest = args["digest"];
+  if (!isDigest(digest)) throw new Refusal("digest is the 32 characters tf.plan returned");
+  const page = args["page"] === undefined ? 1 : Number(args["page"]);
+  if (!Number.isSafeInteger(page) || page < 1) throw new Refusal("page is a whole number from 1");
+  const saved = ctx.plans.load(digest, config.planMaxAgeMinutes * 60_000);
+  const target = targetOf(ctx, { dir: saved.dir, workspace: saved.workspace });
+  const base = where(target);
+  const read = await readPlan(ctx, target, ctx.plans.file(digest), base, "show");
+  if ("failed" in read) return read.failed;
+  return planResult(read.review, digest, page, config, {
+    ...base,
+    command: "show -json (saved plan)",
   });
 };
 

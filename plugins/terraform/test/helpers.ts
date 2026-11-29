@@ -65,6 +65,22 @@ export const SHOW = JSON.stringify({
   output_changes: { url: { actions: ["create"] } },
 });
 
+/** `show -json` output for `count` resources, each with enough attributes that the whole is far past 48 KB. */
+const attrs = (tag: string) =>
+  Object.fromEntries(
+    Array.from({ length: 6 }, (_, k) => [`attr${k}`, `${tag}-${"x".repeat(100)}`]),
+  );
+export function bigShow(count: number, destroyEvery = 10): string {
+  return JSON.stringify({
+    format_version: "1.2",
+    resource_changes: Array.from({ length: count }, (_, at) =>
+      at % destroyEvery === 0
+        ? change(`aws_s3_bucket.b${at}`, ["delete"], attrs("old"), null)
+        : change(`aws_s3_bucket.b${at}`, ["create"], null, attrs("new")),
+    ),
+  });
+}
+
 /** A stand-in for terraform: records every call, answers from files in its working directory. */
 const script = (root: string) => `#!/bin/sh
 { printf 'ws=%s|' "$TF_WORKSPACE"; printf 'dir=%s|' "$(basename "$PWD")"; printf 'cli=%s|%s|' "$TF_CLI_ARGS_apply" "$AWS_REGION"; for a in "$@"; do printf '%s|' "$a"; done; echo; } >> '${root}/calls.log'
@@ -98,6 +114,12 @@ case "$cmd" in
     else
       echo "# $4:"; echo "resource \\"aws_db_instance\\" \\"main\\" {"; echo "    id       = \\"db-1\\""; echo "    password = \\"hunter2\\""; echo "}"
     fi ;;
+  workspace)
+    if [ "$2" = select ] && [ -n "$TF_WORKSPACE" ]; then echo "Error: the workspace is overridden by TF_WORKSPACE" >&2; exit 1; fi
+    if [ "$2" = list ]; then
+      cur=$(cat .terraform/environment 2>/dev/null || echo default)
+      for w in default $(cat workspaces.txt 2>/dev/null); do if [ "$w" = "$cur" ]; then echo "* $w"; else echo "  $w"; fi; done
+    else mkdir -p .terraform; echo "$4" > .terraform/environment; echo "Switched to workspace $4."; fi ;;
   *) echo "unknown $cmd" >&2; exit 2 ;;
 esac
 `;

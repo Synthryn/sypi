@@ -36,6 +36,8 @@ export interface Configuration {
   readonly outputBytes: number;
   /** Rows a result table holds. */
   readonly rows: number;
+  /** Resources one page of a plan result lists (`tf.plan.summary` pages through the rest). */
+  readonly pageRows: number;
   /** Attributes of one resource shown in a plan's text. */
   readonly attributeLimit: number;
   /** Characters of one attribute value shown. */
@@ -78,6 +80,7 @@ export const DEFAULTS: Configuration = {
   lockTimeoutSeconds: 10,
   outputBytes: 24000,
   rows: 100,
+  pageRows: 25,
   attributeLimit: 20,
   valueChars: 80,
   maskAttributes: "password|secret|token|private_key|access_key|api_key|credential",
@@ -106,6 +109,7 @@ const RANGES: Readonly<Record<string, readonly [number, number]>> = {
   lockTimeoutSeconds: [0, 600],
   outputBytes: [1000, 64000],
   rows: [1, 200],
+  pageRows: [1, 100],
   attributeLimit: [1, 100],
   valueChars: [10, 300],
   panelRows: [1, 60],

@@ -32,7 +32,7 @@ export interface Ctx {
   readonly remainingMs: number;
   readonly signal: AbortSignal | undefined;
   /** Hands a saved plan's review to the panel. */
-  readonly remember: (review: Review, digest: string, dir: string) => void;
+  readonly remember: (review: Review, digest: string, dir: string, workspace: string) => void;
 }
 
 /** A tool call's arguments checked against the keys its schema allows. */
@@ -50,7 +50,7 @@ export const flag = (args: Args, key: string): boolean | undefined => {
   return value;
 };
 
-const WORKSPACE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,89}$/u;
+export const WORKSPACE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,89}$/u;
 /** A resource address: no leading dash (it must not pose as a flag), one line. */
 const ADDRESS = /^[A-Za-z_].{0,510}$/u;
 
@@ -136,18 +136,30 @@ export const where = (target: Target) => ({
   protected: target.protected,
 });
 
+/** The most of a plan's JSON read back: a real plan is megabytes, and a cut JSON is no plan. */
+const JSON_BYTES = 32_000_000;
+
+export interface RunOptions {
+  /** The output is JSON to parse: keep its start, up to a large cap, instead of its end. */
+  readonly json?: boolean;
+  /** Leave TF_WORKSPACE unset (`workspace select` refuses to run when it is set). */
+  readonly bare?: boolean;
+}
+
 /** Runs the program in the target's directory and workspace until it ends or the time passes. */
 export function run(
   ctx: Ctx,
   target: Target,
   args: readonly string[],
   seconds: number,
+  options: RunOptions = {},
 ): Promise<Outcome> {
   return exec([target.program.file, ...args], {
     cwd: target.cwd,
-    env: cliEnv(ctx.config, target.workspace),
+    env: cliEnv(ctx.config, options.bare ? undefined : target.workspace),
     timeoutMs: Math.min(seconds * 1000, Math.max(1000, ctx.remainingMs - 2000)),
-    maxBytes: ctx.config.outputBytes * 2,
+    maxBytes: options.json ? JSON_BYTES : ctx.config.outputBytes * 2,
+    ...(options.json ? { head: true } : {}),
     signal: ctx.signal,
   });
 }

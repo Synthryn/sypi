@@ -114,8 +114,9 @@ export interface ExecOptions {
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv;
   readonly timeoutMs: number;
-  /** The most of each stream kept (its end). */
+  /** The most of each stream kept (its end; with `head`, its start, as JSON needs). */
   readonly maxBytes: number;
+  readonly head?: boolean;
   readonly signal?: AbortSignal | undefined;
 }
 
@@ -123,7 +124,9 @@ export interface ExecOptions {
 export function exec(argv: readonly string[], options: ExecOptions): Promise<Outcome> {
   const { promise, resolve: done } = Promise.withResolvers<Outcome>();
   const [program = "", ...rest] = argv;
-  const out = { stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), truncated: false };
+  const parts: Record<"stdout" | "stderr", Buffer[]> = { stdout: [], stderr: [] };
+  const sizes = { stdout: 0, stderr: 0 };
+  let truncated = false;
   let timedOut = false;
   const child = spawn(program, rest, {
     cwd: options.cwd,
@@ -132,9 +135,24 @@ export function exec(argv: readonly string[], options: ExecOptions): Promise<Out
     detached: process.platform !== "win32",
   });
   const keep = (stream: "stdout" | "stderr") => (chunk: Buffer) => {
-    const joined = Buffer.concat([out[stream], chunk]);
-    if (joined.length > options.maxBytes) out.truncated = true;
-    out[stream] = joined.subarray(-options.maxBytes);
+    const piece = options.head
+      ? chunk.subarray(0, Math.max(0, options.maxBytes - sizes[stream]))
+      : chunk;
+    if (piece.length < chunk.length) truncated = true;
+    parts[stream].push(piece);
+    sizes[stream] += piece.length;
+    if (options.head) return;
+    if (sizes[stream] > options.maxBytes) truncated = true;
+    // Whole chunks that lie before the kept end go; the join below cuts the rest.
+    while (
+      parts[stream].length > 1 &&
+      sizes[stream] - (parts[stream][0]?.length ?? 0) >= options.maxBytes
+    )
+      sizes[stream] -= parts[stream].shift()?.length ?? 0;
+  };
+  const text = (stream: "stdout" | "stderr") => {
+    const joined = Buffer.concat(parts[stream]);
+    return clean(options.head ? joined : joined.subarray(-options.maxBytes));
   };
   child.stdout.on("data", keep("stdout"));
   child.stderr.on("data", keep("stderr"));
@@ -149,17 +167,19 @@ export function exec(argv: readonly string[], options: ExecOptions): Promise<Out
     options.signal?.removeEventListener("abort", stop);
     done({
       code,
-      stdout: clean(out.stdout),
-      stderr: clean(out.stderr),
-      truncated: out.truncated,
+      stdout: text("stdout"),
+      stderr: text("stderr"),
+      truncated,
       timedOut,
       aborted: options.signal?.aborted === true,
     });
   };
   child.once("error", (error: NodeJS.ErrnoException) => {
-    out.stderr = Buffer.from(
-      error.code === "ENOENT" ? `${basename(program)}: command not found` : error.message,
-    );
+    parts.stderr = [
+      Buffer.from(
+        error.code === "ENOENT" ? `${basename(program)}: command not found` : error.message,
+      ),
+    ];
     finish(null);
   });
   child.once("close", finish);

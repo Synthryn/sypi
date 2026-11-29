@@ -8,15 +8,18 @@ import type {
 import { apply } from "./apply.ts";
 import { insideDir, Refusal } from "./cli.ts";
 import { fill, type Configuration } from "./config.ts";
+import { findRoots } from "./detect.ts";
 import type { Host } from "./host.ts";
 import type { Jobs } from "./jobs.ts";
-import { panelChildren, type Planned, type Shown, type View } from "./panel.ts";
+import { panelChildren, type View } from "./panel.ts";
 import type { Publisher } from "./publish.ts";
 import { refusal, type Result } from "./result.ts";
 import type { Review } from "./review.ts";
 import type { Plans } from "./store.ts";
+import { askApply, confirm, type Session } from "./session.ts";
 import { currentWorkspace, hasConfiguration, place, targetOf, type Ctx } from "./target.ts";
-import { fmt, plan, stateList, stateShow, validate, type Tool } from "./tools.ts";
+import { fmt, plan, planSummary, stateList, stateShow, validate, type Tool } from "./tools.ts";
+import { workspaceList, workspaceSelect } from "./workspaces.ts";
 import { resolve } from "node:path";
 
 export type Outcome = { readonly status: "unchanged" };
@@ -31,22 +34,21 @@ const TOOLS: Readonly<Record<string, Tool>> = {
   "tf.state.list": stateList,
   "tf.state.show": stateShow,
   "tf.apply": apply,
+  "tf.plan.summary": planSummary,
+  "tf.workspace.list": workspaceList,
+  "tf.workspace.select": workspaceSelect,
 };
 const RUNS: Readonly<Record<string, string>> = {
   plan: "tf.plan",
   validate: "tf.validate",
   fmt: "tf.fmt",
   state: "tf.state.list",
+  workspaces: "tf.workspace.list",
 };
-
-/** What a session's panel shows; it outlives the runs that publish it. */
-interface Session {
-  dir: string | undefined;
-  planned: Planned | undefined;
-  selected: string | undefined;
-  shown: Shown | undefined;
-  notice: string;
-}
+/** How far below the workspace root /tf looks for root modules. */
+const ROOT_DEPTH = 3;
+/** Milliseconds a panel apply waits for the job before it leaves it running in the Jobs tray. */
+const PANEL_WAIT_MS = 20_000;
 
 /** The tools, the /tf command and its panel, and the status segment. */
 export class Consumer {
@@ -73,6 +75,9 @@ export class Consumer {
         planned: undefined,
         selected: undefined,
         shown: undefined,
+        page: 1,
+        pending: undefined,
+        workspaces: undefined,
         notice: "",
       };
       this.sessions.set(scope.sessionId, found);
@@ -102,10 +107,10 @@ export class Consumer {
           stoppable: true,
         });
       },
-      remember: (review: Review, digest: string, dir: string) => {
-        session.planned = { review, digest, dir };
+      remember: (review: Review, digest: string, dir: string, workspace: string) => {
+        session.planned = { review, digest, dir, workspace };
         session.selected = review.changes[0]?.address;
-        session.shown = undefined;
+        Object.assign(session, { shown: undefined, page: 1, pending: undefined });
       },
       remainingMs,
       signal,
@@ -181,13 +186,27 @@ export class Consumer {
     return UNCHANGED;
   }
 
+  /** The directory the panel works in: the one chosen, else the setting, else the only root module below the workspace. */
+  private dirOf(config: Configuration, session: Session, roots = findRoots(this.root, ROOT_DEPTH)) {
+    if (session.dir !== undefined) return session.dir;
+    return config.dir === "." && roots.length > 0 && !roots.includes(".")
+      ? (roots[0] as string)
+      : config.dir;
+  }
+
   private async view(config: Configuration, session: Session, ctx: Ctx): Promise<View> {
+    const roots = config.enabled ? findRoots(this.root, ROOT_DEPTH) : [];
     const base = {
       notice: session.notice,
-      dir: session.dir ?? config.dir,
+      // Untouched settings on a workspace whose only root module is below it: start there.
+      dir: this.dirOf(config, session, roots),
       planned: session.planned,
       selected: session.selected,
       shown: session.shown,
+      roots,
+      page: session.page,
+      pending: session.pending,
+      workspaces: session.workspaces,
     };
     if (!config.enabled)
       return {
@@ -199,8 +218,17 @@ export class Consumer {
       };
     try {
       const target = targetOf(ctx, { dir: base.dir });
+      // A plan belongs to the workspace it was made for; after a switch it describes nothing here.
+      const stale = base.planned !== undefined && base.planned.workspace !== target.workspace;
       return {
         ...base,
+        ...(stale
+          ? {
+              planned: undefined,
+              pending: undefined,
+              notice: `The saved plan was made for workspace ${base.planned?.workspace}: plan again here.`,
+            }
+          : {}),
         dir: target.dir,
         tool: target.program.name,
         workspace: target.workspace,
@@ -249,17 +277,32 @@ export class Consumer {
   /** A directory for the panel; the plan and output of the previous one no longer apply. */
   private chooseDir(session: Session, dir: string) {
     if (dir === (session.dir ?? "")) return;
-    Object.assign(session, { dir, planned: undefined, selected: undefined, shown: undefined });
+    Object.assign(session, {
+      dir,
+      planned: undefined,
+      selected: undefined,
+      shown: undefined,
+      page: 1,
+      pending: undefined,
+      workspaces: undefined,
+    });
   }
 
   /** Runs a panel button's tool and keeps what it found for the panel. */
-  private async perform(session: Session, tool: string, ctx: Ctx, dir: string) {
-    const result = (await TOOLS[tool]?.({ dir }, ctx)) as Result;
+  private async perform(session: Session, tool: string, ctx: Ctx, input: Record<string, string>) {
+    const result = (await TOOLS[tool]?.(input, ctx)) as Result;
     if (result.refused || result.status !== "ok") session.notice = result.summary;
     else if (tool === "tf.plan") {
-      session.notice = result.summary;
+      session.notice =
+        result.digest === ""
+          ? result.summary
+          : `Saved plan ${result.digest.slice(0, 8)}: Apply asks you to confirm before it runs.`;
       if (result.digest === "") Object.assign(session, { planned: undefined, selected: undefined });
+    } else if (tool === "tf.workspace.select") {
+      Object.assign(session, { workspaces: undefined, shown: undefined });
+      session.notice = result.summary;
     } else {
+      if (tool === "tf.workspace.list") session.workspaces = result.rows.map((row) => row[0] ?? "");
       session.shown = {
         title: result.summary,
         columns: result.columns,
@@ -280,23 +323,42 @@ export class Consumer {
     const colon = nodeId.indexOf(":");
     const verb = colon < 0 ? nodeId : nodeId.slice(0, colon);
     const rest = colon < 0 ? "" : nodeId.slice(colon + 1);
+    const dir = this.dirOf(config, session);
     try {
       if (value.kind === "input" && nodeId === "dir") {
-        const dir = value.text.trim();
-        if (dir !== "") this.chooseDir(session, dir);
+        const typed = value.text.trim();
+        if (typed !== "") this.chooseDir(session, typed);
       } else if (value.kind !== "press")
         session.notice = "Not changed: that action is not supported.";
-      else if (verb === "refresh") session.shown = undefined;
-      else if (verb === "select")
-        session.selected =
-          session.planned?.review.changes[Number(rest)]?.address ?? session.selected;
-      else if (verb === "run" && RUNS[rest]) {
-        session.shown = undefined;
-        await this.perform(session, RUNS[rest], ctx, session.dir ?? config.dir);
-      } else if (nodeId.startsWith("client:"))
-        session.notice =
-          "Your client does not run package buttons for the message: turn on Plugins > Buttons that fill the message.";
-      else session.notice = "That action is no longer available.";
+      else if (nodeId === "confirm") await confirm(session, { ...ctx, remainingMs: PANEL_WAIT_MS });
+      else if (nodeId === "cancel")
+        Object.assign(session, { pending: undefined, notice: "Cancelled." });
+      else {
+        session.pending = undefined;
+        if (verb === "refresh") session.shown = undefined;
+        else if (verb === "apply") askApply(session, config);
+        else if (verb === "page")
+          session.page = Math.max(1, session.page + (rest === "next" ? 1 : -1));
+        else if (verb === "root") {
+          const next = findRoots(this.root, ROOT_DEPTH)[Number(rest)];
+          if (next === undefined) session.notice = "That root module is gone: press Refresh.";
+          else this.chooseDir(session, next);
+        } else if (verb === "select")
+          session.selected =
+            session.planned?.review.changes[Number(rest)]?.address ?? session.selected;
+        else if (verb === "ws") {
+          const name = session.workspaces?.[Number(rest)];
+          if (name === undefined) session.notice = "That workspace is gone: press Workspaces.";
+          else await this.perform(session, "tf.workspace.select", ctx, { dir, name });
+        } else if (verb === "run" && RUNS[rest]) {
+          session.shown = undefined;
+          if (rest !== "workspaces") session.workspaces = undefined;
+          await this.perform(session, RUNS[rest], ctx, { dir });
+        } else if (nodeId.startsWith("client:"))
+          session.notice =
+            "Your client does not run package buttons for the message: turn on Plugins > Buttons that fill the message.";
+        else session.notice = "That action is no longer available.";
+      }
     } catch (error) {
       if (!(error instanceof Refusal)) throw error;
       session.notice = error.message;

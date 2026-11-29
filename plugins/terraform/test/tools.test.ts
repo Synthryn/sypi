@@ -15,6 +15,7 @@ it("only apply asks on every call; the read tools are read-only and plan runs th
   const expected: Record<string, object> = {
     "tf.apply": { everyCall: true },
     "tf.plan": {},
+    "tf.workspace.select": {},
   };
   for (const tool of manifest.tools)
     expect(tool.consent, tool.contributionId).toEqual({
