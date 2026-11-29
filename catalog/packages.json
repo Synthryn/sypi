@@ -921,6 +921,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f5a9863fa03411cfd7c5e1515d6f608371ef943b/plugins/discord",
       "manifestSha256": "sha256:54fe5396e3dcbc2a496aacd83a207b543095da970fd0cbbce60ea1d8b480f26a",
       "artifactSha256": "sha256:1f785dbccd5b2a12094d24eb3cde754540bb79f0d695a8ef928da37916f0298d"
+    },
+    {
+      "id": "gitlab",
+      "origin": "local:sypi-gitlab",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "GitLab: merge requests, issues, pipelines; comments and retries with approval",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/ca461073d68e817c7b6e6c3121ee9d85717fdde6/plugins/gitlab",
+      "manifestSha256": "sha256:2835fe4cd1ddd6d8d95007945f68e1a5f27c109eef2e23050d150e8a490d11f4",
+      "artifactSha256": "sha256:d13740d4d242537cdf5d124aca715a5147e4c405cc74eb371d885a708d892ff7"
     }
   ]
 }
