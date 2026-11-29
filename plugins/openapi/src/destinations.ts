@@ -21,7 +21,7 @@ export function destination(entry: unknown): Destination {
   if (typeof url !== "string" || !URL.canParse(url) || !/^https?:/iu.test(url))
     throw fail("a url must be an http(s) URL");
   return {
-    destinationId: String(destinationId),
+    destinationId,
     destinationRevision,
     method: method as Destination["method"],
     url,

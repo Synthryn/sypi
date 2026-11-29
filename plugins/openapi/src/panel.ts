@@ -225,14 +225,13 @@ function detail(
     if (notice !== "") out.push(text("notice", clip(notice, 600)));
     if (staged?.key === key) out.push(approvalNodes(staged, spec.name, drawn));
     if (reply?.key === key) out.push(replyNodes(reply, config, drawn, scale));
-    out.push(tryNodes(view, spec, op, view.draft, config, drawn));
+    out.push(tryNodes(spec, op, view.draft, config, drawn));
   }
   return out;
 }
 
 /** The request builder: one field per parameter, the body, and the request as curl. */
 function tryNodes(
-  view: View,
   spec: Spec,
   op: Operation,
   draft: Draft,
