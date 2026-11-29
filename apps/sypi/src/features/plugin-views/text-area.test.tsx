@@ -145,3 +145,37 @@ describe("a package's multi-line text field", () => {
     ]);
   });
 });
+
+describe("a package's one-line field", () => {
+  it("a button beside it sends what was typed first, like a multi-line field", async () => {
+    const fake = fakeViews();
+    const root: PublicClientNode = {
+      kind: "group",
+      nodeId: "root",
+      label: "Pad",
+      children: [
+        { kind: "input", nodeId: "name", label: "Name", value: "", maxBytes: 100 },
+        { kind: "button", nodeId: "save", label: "Save" },
+      ],
+    };
+    fake.set({ deliveries: [delivery({ root, kind: "form" })] });
+    const release = holdBack(fake);
+    const m = await mountFeature(pluginViewsFeature({ views: fake.views }), ["plugin.views"], {
+      columns: 90,
+      rows: 60,
+    });
+    release(m);
+    unmount = () => m.view.unmount();
+    await m.settle();
+    await m.view.user.press(m.view.getByRole("textbox"));
+    await m.view.user.keyboard("ld-pad");
+    await m.settle();
+    await m.view.user.press(m.view.getByRole("button", { name: /Save/u }));
+    await new Promise((done) => setTimeout(done, 600));
+    await m.settle();
+    expect(fake.actions.map(({ nodeId, value }) => [nodeId, value])).toEqual([
+      ["name", { kind: "input", text: "ld-pad" }],
+      ["save", { kind: "press" }],
+    ]);
+  });
+});

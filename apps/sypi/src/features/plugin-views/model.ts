@@ -29,7 +29,7 @@ export interface PluginViewsModel {
     nodeId: string,
     value: PublicActionValue,
   ) => Promise<boolean>;
-  /** Presses the button `nodeId`, first sending the multi-line fields typed into and not yet sent. */
+  /** Presses the button `nodeId`, first sending the fields (one line or many) typed into and not yet sent. */
   readonly press: (deliveryId: string, nodeId: string) => Promise<boolean>;
   /** Shows `text` under the view shown as `deliveryId`. */
   readonly say: (deliveryId: string, text: string) => void;
@@ -42,8 +42,8 @@ export interface PluginViewsModel {
   readonly dataRoot?: string;
 }
 
-/** The multi-line fields of a view whose typed text differs from what the package published. */
-function editedAreas(
+/** The text fields of a view whose typed text differs from what the package published. */
+function editedFields(
   root: PublicClientNode,
   deliveryId: string,
   state: ViewsState,
@@ -51,7 +51,7 @@ function editedAreas(
   const found: { nodeId: string; text: string }[] = [];
   const visit = (node: PublicClientNode): void => {
     if (node.kind === "group") node.children.forEach(visit);
-    if (node.kind !== "input" || node.multiline !== true) return;
+    if (node.kind !== "input") return;
     const text = state.fields[`${deliveryId}/${node.nodeId}`];
     if (text !== undefined && text !== node.value) found.push({ nodeId: node.nodeId, text });
   };
@@ -177,8 +177,8 @@ export function createPluginViews(
     async press(deliveryId, nodeId) {
       const found = state.get().deliveries.find((d) => d.deliveryId === deliveryId)?.delivery;
       if (found !== undefined && found.kind !== "notification") {
-        // A multi-line field is only sent by its own key; a button beside it must still see what was typed.
-        for (const edit of editedAreas(found.view.root, deliveryId, state.get())) {
+        // A field is only sent by its own key; a button beside it must still see what was typed.
+        for (const edit of editedFields(found.view.root, deliveryId, state.get())) {
           const now = state.get();
           const live = now.deliveries
             .find((d) => d.deliveryId === deliveryId)
