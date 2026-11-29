@@ -6974,15 +6974,22 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "local artifact and digest required");
           if (!options.pluginManagement)
             return rpcError(call, -32601, "plugin activation unavailable");
-          return response(
-            call,
-            await options.pluginManagement.review(
-              connectionId,
-              params["artifactPath"],
-              params["sha256"],
-              session.profile.id,
-            ),
-          );
+          try {
+            return response(
+              call,
+              await options.pluginManagement.review(
+                connectionId,
+                params["artifactPath"],
+                params["sha256"],
+                session.profile.id,
+              ),
+            );
+          } catch (error) {
+            // The review's own refusals (a bad manifest, a digest mismatch) are what the person must see to fix the archive; a system error (it has a code) stays generic.
+            if (error instanceof Error && !("code" in error))
+              return rpcError(call, -32010, `review refused: ${error.message}`);
+            throw error;
+          }
         }
         case "client.plugins.approve": {
           const params = objectParams(call.params, ["reviewId"]);

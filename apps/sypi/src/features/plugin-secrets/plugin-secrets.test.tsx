@@ -104,11 +104,31 @@ describe("package secrets", () => {
     expect(m.view.frame()).toContain("Passwords and tokens");
     await typeInto(m, "Paste the secret", "abc");
     await press(m, /Save secret/u);
-    expect(m.view.frame()).toContain("invalid plugin secret");
+    expect(m.view.frame()).toContain("4 to 1024 printable ASCII characters");
     m.config.set(configWith({ pluginSecrets: { title: "Secrets" } }));
     await m.settle();
     expect(m.view.frame()).toContain("Secrets");
     expect(m.view.frame()).not.toContain("Passwords and tokens");
+  });
+
+  it("saves what was pasted without its surrounding whitespace and refuses what cannot be stored", async () => {
+    const sent: string[] = [];
+    const source = inMemoryPluginSecrets([TOKEN]);
+    const m = await mount({
+      ...source,
+      set: (target, name, value) => {
+        sent.push(value);
+        return source.set(target, name, value);
+      },
+    });
+    await typeInto(m, "Paste the secret", "xoxb-1234-abcdef \t");
+    await press(m, /Save secret/u);
+    expect(sent).toEqual(["xoxb-1234-abcdef"]);
+    expect(m.view.frame()).toContain("Secret saved");
+    await typeInto(m, "Paste the secret", "pässword-1234");
+    await press(m, /Replace secret/u);
+    expect(sent).toHaveLength(1);
+    expect(m.view.frame()).toContain("4 to 1024 printable ASCII characters");
   });
 
   it("says so when no installed package declares a secret", async () => {

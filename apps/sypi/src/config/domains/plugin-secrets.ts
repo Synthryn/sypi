@@ -37,6 +37,11 @@ const labels = labelSettings("pluginSecrets", "Plugins", "Package secrets", {
     "Enter a name first",
     "Shown when a keyed secret is saved without a name.",
   ],
+  badValue: [
+    "Unsupported value text",
+    "A secret is 4 to 1024 printable ASCII characters; this one has others or is too short or long.",
+    "Shown when the secret typed or pasted cannot be stored, before anything is sent.",
+  ],
   failed: ["Failure text", "{reason}", "Shown when the runtime refuses; {reason} is its words."],
 });
 

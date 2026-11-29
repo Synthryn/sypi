@@ -63,7 +63,7 @@ function SecretCard({
           className="h-full w-full text-ink"
           placeholder={labels.valuePlaceholder}
           value={labels.maskGlyph.repeat(graphemes(value).length)}
-          onChange={(display) => secrets.editValue(key, display.replaceAll("\n", ""))}
+          onChange={(display) => secrets.editValue(key, display.replaceAll(/[\r\n]/gu, ""))}
         />
       </div>
       <Row>

@@ -175,6 +175,10 @@ describe("removing a package and its data", () => {
     const held = source({ data });
     const m = await mount(held);
     await install(m);
+    // The card carries one quiet Remove; deleting the data is offered only once removal is asked.
+    expect(m.view.frame()).not.toContain("Remove and delete package data");
+    await press(m, /^Remove$/u);
+    expect(held.removed).toEqual([]);
     await press(m, /^Remove and delete package data$/u);
     const frame = m.view.frame();
     expect(frame).toContain("Profile work: namespace notes");
@@ -183,6 +187,7 @@ describe("removing a package and its data", () => {
     // Backing out leaves everything; the plain Remove keeps the data.
     await press(m, /^Cancel$/u);
     expect(held.removed).toEqual([]);
+    await press(m, /^Remove$/u);
     await press(m, /^Remove and delete package data$/u);
     await press(m, /^Confirm remove and delete data \(drain\)$/u);
     expect(held.removed).toEqual([{ purge: true }]);
@@ -197,6 +202,7 @@ describe("removing a package and its data", () => {
       extensionOps: { confirmDelete: "Wipe it ({mode})", removedKept: "Gone, data kept" },
     });
     await install(m);
+    await press(m, /^Remove$/u);
     await press(m, /^Remove and delete package data$/u);
     expect(m.view.frame()).toContain("Wipe it (cancel)");
     await press(m, /^Cancel$/u);

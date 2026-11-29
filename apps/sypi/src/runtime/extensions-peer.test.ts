@@ -18,6 +18,7 @@ import {
   type PrivateRuntimeSnapshot,
 } from "../../../../packages/runtime/src/service/application.ts";
 import { makePluginFixtureWritable } from "../../../../tests/helpers/plugin-activation.ts";
+import { c } from "tar";
 import { peerExtensions, type ExtensionPolicy } from "./extensions-peer.ts";
 import type { ExtensionsSource } from "./extensions.ts";
 import { findCheckout, readArchive, type Checkout } from "./extensions-artifact.ts";
@@ -308,6 +309,25 @@ describe("extension catalog", () => {
     expect(await source.review({ kind: "path", path: join(root, "workspace") })).toMatchObject({
       ok: false,
       reason: expect.stringContaining("no packaged archive"),
+    });
+  }, 30000);
+
+  it("says why the runtime refuses the archive a folder holds, and which archive it read", async () => {
+    const { source, root } = await world();
+    const folder = join(root, "plugins", "stale");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "readme.txt"), "no manifest");
+    await c({ gzip: true, file: join(folder, "sypi-stale-1.0.0.tgz"), cwd: folder }, [
+      "readme.txt",
+    ]);
+    const result = await source.review({ kind: "path", path: folder });
+    expect(result).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining("archive manifest missing"),
+    });
+    expect(result).toMatchObject({ reason: expect.stringContaining("sypi-stale-1.0.0.tgz") });
+    expect(result).not.toMatchObject({
+      reason: expect.stringContaining("without changing caller authority"),
     });
   }, 30000);
 });

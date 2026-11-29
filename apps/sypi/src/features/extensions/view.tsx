@@ -89,10 +89,15 @@ function ExtensionCard({
           <span className="text-warning">
             {fill(labels.removeQuestion, { name: extension.name })}
           </span>
-          <Btn
-            accent
+          <Button
+            variant="destructive"
+            size="compact"
             label={labels.removeYes}
-            onClick={() => void extensions.remove(extension.id)}
+            onPress={() => void extensions.remove(extension.id)}
+          />
+          <Btn
+            label={config.extensionOps.removeDeleteLabel}
+            onClick={() => void extensions.removeWithData(extension.id)}
           />
           <Btn label={labels.cancelLabel} onClick={extensions.cancelRemove} />
         </Row>
@@ -114,14 +119,11 @@ function ExtensionCard({
             onClick={() => void extensions.reviewUpdate(extension.id)}
           />
           <Button
-            variant="destructive"
+            variant="quiet"
+            icon="trash"
+            iconOnly
             label={labels.removeLabel}
             onPress={() => void extensions.remove(extension.id)}
-          />
-          <Button
-            variant="destructive"
-            label={config.extensionOps.removeDeleteLabel}
-            onPress={() => void extensions.removeWithData(extension.id)}
           />
         </Row>
       )}

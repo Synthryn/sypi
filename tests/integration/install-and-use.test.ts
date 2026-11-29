@@ -114,7 +114,7 @@ it("a pinned catalog package installs live without network, refuses changed byte
 
     // Listing and review never trust the pin alone: a different digest than the bytes is refused.
     await expect(plugins.reviewPlugin(artifactPath, sha(Buffer.from("other")))).rejects.toThrow(
-      "private runtime request failed without changing caller authority",
+      "review refused: artifact digest mismatch",
     );
     expect((await plugins.listPlugins()).packages).toEqual([]);
 

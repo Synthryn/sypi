@@ -76,6 +76,14 @@ describe("package secrets over the runtime", () => {
       ok: false,
       reason: "invalid plugin secret",
     });
+    // A row from the list carries labels too; the runtime refuses any key beyond the target's identity.
+    const row = { ...target, packageName: "Database", label: "Password", keyed: true, names: [] };
+    await secrets.set(row, "app", "hunter2!");
+    expect(calls.at(-1)).toEqual([
+      "client.plugin.secret.set",
+      { ...target, name: "app", value: "hunter2!" },
+    ]);
+    calls.pop();
     expect(calls.map(([method, params]) => [method, "value" in params])).toEqual([
       ["client.plugin.secret.set", true],
       ["client.plugin.secret.clear", false],

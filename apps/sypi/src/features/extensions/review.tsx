@@ -5,6 +5,7 @@ import type { ExtensionsConfig } from "../../config/domains/extensions.ts";
 import type { ExtensionDetails, ExtensionReview } from "../../runtime/extensions.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
+import { Reveal } from "../ui.tsx";
 import type { Extensions } from "./model.ts";
 import { Btn, fill, Heading, Row } from "./kit.tsx";
 
@@ -173,47 +174,50 @@ export function ReviewSheet({
   const version = fill(labels.versionLabel, { version: details.version });
   return (
     <ModalOverlay isOpen onOpenChange={(next) => !next && extensions.cancelReview()}>
-      <Modal
-        className={`flex flex-col w-[${labels.reviewWidth}ch] max-w-full max-h-full border border-border bg-surface ${theme.radius.dialog}`}
-      >
-        <Dialog
-          aria-label={labels.reviewTitle}
-          className={`flex flex-col min-h-0 ${gap} ${pad} ${theme.typography.body}`}
+      {/* The sheet floats over the page: its buttons never scroll the page behind it. */}
+      <Reveal.Provider value={() => undefined}>
+        <Modal
+          className={`flex flex-col w-[${labels.reviewWidth}ch] max-w-full max-h-full border border-border bg-surface ${theme.radius.dialog}`}
         >
-          <Row>
-            <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-              {details.name}
-            </span>
-            <Chip
-              tone="accent"
-              text={
-                review.installedVersion === undefined
-                  ? version
-                  : fill(labels.upgradeLabel, {
-                      from: fill(labels.versionLabel, { version: review.installedVersion }),
-                      to: version,
-                    })
-              }
-            />
-            <span className="text-subtle">{labels.reviewTitle}</span>
-          </Row>
-          <div className="flex flex-col min-h-0 overflow-y-auto">
-            <div className={`flex flex-col shrink-0 ${gap}`}>
-              <ReviewBody details={details} review={review} />
+          <Dialog
+            aria-label={labels.reviewTitle}
+            className={`flex flex-col min-h-0 ${gap} ${pad} ${theme.typography.body}`}
+          >
+            <Row>
+              <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+                {details.name}
+              </span>
+              <Chip
+                tone="accent"
+                text={
+                  review.installedVersion === undefined
+                    ? version
+                    : fill(labels.upgradeLabel, {
+                        from: fill(labels.versionLabel, { version: review.installedVersion }),
+                        to: version,
+                      })
+                }
+              />
+              <span className="text-subtle">{labels.reviewTitle}</span>
+            </Row>
+            <div className="flex flex-col min-h-0 overflow-y-auto">
+              <div className={`flex flex-col shrink-0 ${gap}`}>
+                <ReviewBody details={details} review={review} />
+              </div>
             </div>
-          </div>
-          <Row>
-            <Btn
-              accent
-              label={
-                review.installedVersion === undefined ? labels.installLabel : labels.updateLabel
-              }
-              onClick={() => void extensions.install()}
-            />
-            <Btn label={labels.cancelLabel} onClick={extensions.cancelReview} />
-          </Row>
-        </Dialog>
-      </Modal>
+            <Row>
+              <Btn
+                accent
+                label={
+                  review.installedVersion === undefined ? labels.installLabel : labels.updateLabel
+                }
+                onClick={() => void extensions.install()}
+              />
+              <Btn label={labels.cancelLabel} onClick={extensions.cancelReview} />
+            </Row>
+          </Dialog>
+        </Modal>
+      </Reveal.Provider>
     </ModalOverlay>
   );
 }

@@ -206,8 +206,10 @@ export function peerExtensions(
       }
     },
     async review(target: ExtensionTarget): Promise<ExtensionReviewResult> {
+      let read: string | undefined;
       try {
         const archive = archiveOf(target, checkout);
+        read = archive.path;
         const reviewed = await plugins.reviewPlugin(archive.path, archive.sha256);
         const { manifest } = reviewed.binding;
         if (archive.entry !== undefined && !catalogManifestMatches(archive.entry, manifest)) {
@@ -254,7 +256,9 @@ export function peerExtensions(
         pending.set(review.token, { review, origin });
         return { ok: true, review };
       } catch (error) {
-        return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+        const reason = error instanceof Error ? error.message : String(error);
+        // A folder is reviewed through the archive inside it, which may be older than its source: say which.
+        return { ok: false, reason: read === undefined ? reason : `${reason} (archive: ${read})` };
       }
     },
     install(token) {

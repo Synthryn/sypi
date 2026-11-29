@@ -78,8 +78,12 @@ export function createPluginSecrets(
     editName: (key, name) => patch({ names: { ...state.get().names, [key]: name } }),
     async save(key) {
       const row = rowOf(key);
-      const value = state.get().values[key] ?? "";
+      // A paste often carries a trailing newline or space that is not part of the secret.
+      const value = (state.get().values[key] ?? "").trim();
       if (row === undefined || value === "") return;
+      // The runtime's own rule (packages/runtime/src/plugins/backends/plugin-secrets.ts), checked here to say why.
+      if (!/^[\x20-\x7e]{4,1024}$/u.test(value))
+        return patch({ error: config().badValue, notice: undefined });
       const name = row.keyed ? (state.get().names[key] ?? "").trim() : "";
       if (row.keyed && name === "") return patch({ error: config().needName, notice: undefined });
       settle(row, await source.set(row, name, value), config().saved);

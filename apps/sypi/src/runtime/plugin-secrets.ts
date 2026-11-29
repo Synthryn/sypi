@@ -62,7 +62,15 @@ export function peerPluginSecrets(
     value?: string,
   ): Promise<PluginSecretOutcome> => {
     try {
-      const params: ControlObject = { ...target, name, ...(value === undefined ? {} : { value }) };
+      // Only the target's identity goes on the wire: the runtime refuses a request with any other key (the row it comes from carries labels too).
+      const { origin, packageId, secretId } = target;
+      const params: ControlObject = {
+        origin,
+        packageId,
+        secretId,
+        name,
+        ...(value === undefined ? {} : { value }),
+      };
       return { ok: true, names: namesOf(await request(method, params)) };
     } catch (error) {
       return { ok: false, reason: reasonOf(error) };
