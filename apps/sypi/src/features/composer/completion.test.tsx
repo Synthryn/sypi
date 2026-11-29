@@ -43,12 +43,12 @@ describe("composer prefix completion", () => {
   it("$ lists skills with their descriptions and Enter inserts the choice", async () => {
     const mounted = await mount({}, { sources: fakeSources(async () => listed).sources });
     try {
-      await mounted.view.user.keyboard("use $de");
+      await mounted.view.user.keyboard("use $rel");
       await until(mounted, "Ship the release");
       expect(mounted.view.frame()).not.toContain("Review a change");
       await mounted.view.user.keyboard("{Enter}");
       await mounted.view.user.keyboard("now{Enter}");
-      expect(mounted.sent).toEqual(["use $deploy now"]);
+      expect(mounted.sent).toEqual(["use $release now"]);
     } finally {
       await mounted.view.unmount();
     }
@@ -156,11 +156,11 @@ describe("composer prefix completion", () => {
     const fake = fakeSources(async () => listed);
     const mounted = await mount({ composer: { skillPrefix: "%" } }, { sources: fake.sources });
     try {
-      await mounted.view.user.keyboard("$de");
+      await mounted.view.user.keyboard("$rel");
       await mounted.settle();
       expect(mounted.view.frame()).not.toContain("Ship the release");
-      await mounted.view.user.keyboard("{Backspace}{Backspace}{Backspace}%de");
-      await until(mounted, "%deploy");
+      await mounted.view.user.keyboard("{Backspace}{Backspace}{Backspace}{Backspace}%rel");
+      await until(mounted, "%release");
     } finally {
       await mounted.view.unmount();
     }

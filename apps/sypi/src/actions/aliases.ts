@@ -28,6 +28,5 @@ export const COMMAND_ALIASES: Readonly<Record<string, readonly string[]>> = {
   jobs: ["background", "bg"],
   cd: ["chdir"],
   changes: ["diff"],
-  zen: ["focus"],
   rewind: ["restore"],
 };

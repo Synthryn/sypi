@@ -189,7 +189,7 @@ export function fakeSources(
       },
       skills: () =>
         Promise.resolve([
-          { name: "deploy", description: "Ship the release" },
+          { name: "release", description: "Ship the release" },
           { name: "review", description: "Review a change" },
         ]),
       shell: (command, options) => {
