@@ -16,7 +16,9 @@
     {
       "id": "notifications",
       "name": "notifications",
-      "description": "Notification status and preferences"
+      "description": "Notification status and preferences",
+      "icon": "inbox",
+      "aliases": ["notify"]
     }
   ],
   "tools": [],

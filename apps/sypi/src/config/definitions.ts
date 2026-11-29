@@ -43,6 +43,7 @@ import { CHANGES_SETTINGS } from "./domains/changes.ts";
 import { CHANGES_REVIEW_SETTINGS } from "./domains/changes-review.ts";
 import { REPLAY_SETTINGS } from "./domains/replay.ts";
 import { COPY_SETTINGS } from "./domains/copy.ts";
+import { SLASH_COMMAND_SETTINGS } from "./domains/slash-commands.ts";
 import { FORK_SETTINGS } from "./domains/fork.ts";
 import { MESSAGE_ACTIONS_SETTINGS } from "./domains/message-actions.ts";
 import { PROMPT_HISTORY_SETTINGS } from "./domains/prompt-history.ts";
@@ -338,6 +339,7 @@ export const SETTINGS = createRegistry([
   ...CHANGES_REVIEW_SETTINGS,
   ...REPLAY_SETTINGS,
   ...COPY_SETTINGS,
+  ...SLASH_COMMAND_SETTINGS,
   ...FORK_SETTINGS,
   ...MESSAGE_ACTIONS_SETTINGS,
   ...PROMPT_HISTORY_SETTINGS,

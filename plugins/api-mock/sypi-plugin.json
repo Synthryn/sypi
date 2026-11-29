@@ -31,7 +31,8 @@
     {
       "id": "mock",
       "name": "mock",
-      "description": "A local mock HTTP server from the workspace's OpenAPI or Swagger spec, with a log of every request it served. /mock [start [spec file] | stop | restart | clear]"
+      "description": "A local mock HTTP server from the workspace's OpenAPI or Swagger spec, with a log of every request it served. /mock [start [spec file] | stop | restart | clear]",
+      "icon": "plug"
     }
   ],
   "tools": [

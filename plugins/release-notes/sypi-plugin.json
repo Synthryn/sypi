@@ -26,7 +26,9 @@
     {
       "id": "release-notes",
       "name": "release-notes",
-      "description": "Draft release notes and a changelog entry from git history, with a version bump suggestion"
+      "description": "Draft release notes and a changelog entry from git history, with a version bump suggestion",
+      "icon": "rocket",
+      "aliases": ["changelog"]
     }
   ],
   "tools": [],

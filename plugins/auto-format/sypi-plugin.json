@@ -29,7 +29,9 @@
     {
       "id": "format",
       "name": "format",
-      "description": "Format the files the agent changed in this session (or the ones you name) with the project's formatter"
+      "description": "Format the files the agent changed in this session (or the ones you name) with the project's formatter",
+      "icon": "edit",
+      "aliases": ["fmt"]
     }
   ],
   "tools": [

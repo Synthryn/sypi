@@ -29,7 +29,9 @@
     {
       "id": "research",
       "name": "research",
-      "description": "Deep research on a question with cited sources. /research <question> runs it now, with no model turn, and the report lands in the conversation; /research cancel stops a running one; /research alone shows the panel."
+      "description": "Deep research on a question with cited sources. /research <question> runs it now, with no model turn, and the report lands in the conversation; /research cancel stops a running one; /research alone shows the panel.",
+      "icon": "search",
+      "aliases": ["investigate"]
     }
   ],
   "tools": [

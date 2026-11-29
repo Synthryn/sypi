@@ -29,7 +29,8 @@
     {
       "id": "reader",
       "name": "reader",
-      "description": "Read the workspace's Markdown docs (README, docs/**) like a web page: headings, lists, tables, code, pictures, a table of contents and links you follow with Back and Forward. /reader [filter or path], or /reader check for a broken-links table you can hand to the agent to fix."
+      "description": "Read the workspace's Markdown docs (README, docs/**) like a web page: headings, lists, tables, code, pictures, a table of contents and links you follow with Back and Forward. /reader [filter or path], or /reader check for a broken-links table you can hand to the agent to fix.",
+      "icon": "book"
     }
   ],
   "tools": [

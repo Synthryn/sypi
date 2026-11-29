@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Command icons, aliases and familiar commands
+
+- Every action has a semantic icon (`ACTION_ICONS`, new ids in every icon pack: unicode, nerd-font, emoji, ascii) and the
+  slash popover leads each row with it, in an aligned column. `useActionIcon()` / `actionGlyph()` give palettes, the
+  cheat sheet and menus the same glyph; an unknown id draws the generic `command` glyph.
+- A plugin manifest command may declare `icon` (a semantic id) and `aliases` (slash names; at most 8, never repeating a
+  name or alias of the package). The client takes them from the installed extensions; an alias another command, or a
+  familiar core alias, already answers to stays with that command. Every official command has an icon; `/memory` and
+  `/subagents` are aliases. Packed archives and the catalog still need repinning.
+- New core commands: `/logout` (asks, then signs out of the account of the model in use), `/copy`, `/permissions`,
+  `/mcp`, `/bug` (fills the prompt with version and environment, sends nothing) and `/status`. Their wording is the
+  `slashCommands.*` settings. There is no vim mode in the client, so no `/vim`.
+
 ### Plugin bundles
 
 - `catalog/bundles.json` groups official packages into quick-start bundles (Coding, Agent, Web, DevOps and cloud, Data,

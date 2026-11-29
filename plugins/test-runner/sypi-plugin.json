@@ -29,7 +29,9 @@
     {
       "id": "tests",
       "name": "tests",
-      "description": "Run the project's tests: /tests shows the last run with buttons to rerun failures or a file; /tests failed, /tests <file or name> and /tests stop act at once"
+      "description": "Run the project's tests: /tests shows the last run with buttons to rerun failures or a file; /tests failed, /tests <file or name> and /tests stop act at once",
+      "icon": "flask",
+      "aliases": ["test"]
     }
   ],
   "tools": [

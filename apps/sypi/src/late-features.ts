@@ -30,6 +30,7 @@ import { memoryFeature } from "./features/memory/index.ts";
 import { launchFeature } from "./features/launch/index.tsx";
 import { leftoversFeature } from "./features/leftovers/index.ts";
 import { modelsFeature } from "./features/models/index.tsx";
+import { slashCommandsFeature } from "./features/slash-commands/index.tsx";
 import { onboardingFeature } from "./features/onboarding/index.tsx";
 import { originalsFeature } from "./features/originals/index.tsx";
 import { pluginNoticesFeature } from "./features/plugin-notices/index.ts";
@@ -132,6 +133,7 @@ export function lateFeatures(deps: {
       : [
           pluginViewsFeature({
             views: session.pluginViews,
+            extensions: session.extensions,
             ...(deps.stateDirectory === undefined
               ? {}
               : { dataRoot: join(deps.stateDirectory, "data") }),
@@ -145,6 +147,7 @@ export function lateFeatures(deps: {
       ),
     }),
     modelsFeature({ source: session.models }),
+    slashCommandsFeature({ models: session.models, mcp: session.mcp }),
     ...(session.leftovers === undefined
       ? []
       : [leftoversFeature({ source: session.leftovers }).feature]),

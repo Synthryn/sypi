@@ -1,3 +1,4 @@
+import { actionIconOf } from "./action-icons.ts";
 import { COMMAND_ALIASES } from "./aliases.ts";
 import type { ActionMeta, ActionOwner } from "./registry.ts";
 
@@ -109,7 +110,7 @@ export function buildCatalog(
         action: {
           id: spec.id,
           title: command?.title ?? spec.title,
-          icon: spec.icon,
+          icon: actionIconOf(spec.id, spec.icon),
           owner: spec.owner ?? "core",
           keys: [] as string[],
           slash: [] as string[],

@@ -41,7 +41,8 @@
     {
       "id": "plane",
       "name": "plane",
-      "description": "Your open Plane work items by state; /plane link PROJ-12 links one to this session, /plane unlink drops it"
+      "description": "Your open Plane work items by state; /plane link PROJ-12 links one to this session, /plane unlink drops it",
+      "icon": "todos"
     }
   ],
   "tools": [

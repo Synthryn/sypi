@@ -29,7 +29,8 @@
     {
       "id": "advisor",
       "name": "advisor",
-      "description": "Second opinion from a separately configured advisor model: /advisor ask <question>, on, off or status"
+      "description": "Second opinion from a separately configured advisor model: /advisor ask <question>, on, off or status",
+      "icon": "ask"
     }
   ],
   "tools": [

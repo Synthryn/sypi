@@ -29,7 +29,8 @@
     {
       "id": "bundle",
       "name": "bundle",
-      "description": "How big your JavaScript bundle is and what it is made of: total, gzip and brotli sizes, a drawn treemap, the largest modules, duplicated packages, and changes against a saved baseline with budget limits. /bundle [stats file or build folder], /bundle baseline, /bundle baseline clear"
+      "description": "How big your JavaScript bundle is and what it is made of: total, gzip and brotli sizes, a drawn treemap, the largest modules, duplicated packages, and changes against a saved baseline with budget limits. /bundle [stats file or build folder], /bundle baseline, /bundle baseline clear",
+      "icon": "box"
     }
   ],
   "tools": [

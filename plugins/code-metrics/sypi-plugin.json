@@ -29,7 +29,9 @@
     {
       "id": "metrics",
       "name": "metrics",
-      "description": "Code size, complexity and churn: lines of code by language, the most complex functions and the hotspots (complex and often changed files). /metrics [file] [lang:<id>] [<days>]"
+      "description": "Code size, complexity and churn: lines of code by language, the most complex functions and the hotspots (complex and often changed files). /metrics [file] [lang:<id>] [<days>]",
+      "icon": "chart",
+      "aliases": ["code-metrics"]
     }
   ],
   "tools": [

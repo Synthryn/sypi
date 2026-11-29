@@ -30,7 +30,8 @@
     {
       "id": "graph",
       "name": "graph",
-      "description": "Visual commit history: branch lanes, commit details with per-file diffs, new branch, checkout, cherry-pick and revert. /graph [range] [author:<name>] [path:<file>] | show <commit> | checkout|cherry-pick|revert <commit>"
+      "description": "Visual commit history: branch lanes, commit details with per-file diffs, new branch, checkout, cherry-pick and revert. /graph [range] [author:<name>] [path:<file>] | show <commit> | checkout|cherry-pick|revert <commit>",
+      "icon": "branch"
     }
   ],
   "tools": [

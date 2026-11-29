@@ -34,7 +34,8 @@
     {
       "id": "tf",
       "name": "tf",
-      "description": "Terraform or OpenTofu: plan a directory and review what changes (create, update, delete, replace chips and per-resource attributes), validate, check formatting, list the state. /tf [directory]"
+      "description": "Terraform or OpenTofu: plan a directory and review what changes (create, update, delete, replace chips and per-resource attributes), validate, check formatting, list the state. /tf [directory]",
+      "icon": "cloud"
     }
   ],
   "tools": [

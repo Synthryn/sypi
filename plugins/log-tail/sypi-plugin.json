@@ -29,7 +29,8 @@
     {
       "id": "tail",
       "name": "tail",
-      "description": "Follow log files or a command's output live. /tail <file ...|command> starts, /tail filter <text>, /tail regex <pattern>, /tail pause, /tail resume, /tail stop. The panel colours levels, toggles them, bookmarks lines and asks the agent about one."
+      "description": "Follow log files or a command's output live. /tail <file ...|command> starts, /tail filter <text>, /tail regex <pattern>, /tail pause, /tail resume, /tail stop. The panel colours levels, toggles them, bookmarks lines and asks the agent about one.",
+      "icon": "history"
     }
   ],
   "tools": [

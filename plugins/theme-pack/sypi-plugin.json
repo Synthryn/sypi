@@ -16,7 +16,8 @@
     {
       "id": "themes",
       "name": "themes",
-      "description": "Install the SyPi theme pack into your user themes folder"
+      "description": "Install the SyPi theme pack into your user themes folder",
+      "icon": "theme"
     }
   ],
   "tools": [],

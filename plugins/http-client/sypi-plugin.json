@@ -37,7 +37,8 @@
     {
       "id": "http",
       "name": "http",
-      "description": "Saved HTTP requests: run, edit, import, environments and run history with diffs"
+      "description": "Saved HTTP requests: run, edit, import, environments and run history with diffs",
+      "icon": "globe"
     }
   ],
   "tools": [

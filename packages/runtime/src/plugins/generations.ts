@@ -33,7 +33,10 @@ function manifestDeclares(
       (command) =>
         command.id === descriptor.contributionId &&
         command.name === descriptor.name &&
-        command.description === descriptor.description,
+        command.description === descriptor.description &&
+        (descriptor.icon === undefined || descriptor.icon === command.icon) &&
+        (descriptor.aliases === undefined ||
+          isDeepStrictEqual([...descriptor.aliases], command.aliases ?? [])),
     );
   if (
     descriptor.kind === "observer" ||

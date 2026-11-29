@@ -119,6 +119,8 @@ export interface Completion {
   /** The other names of the action. */
   readonly aliases: readonly string[];
   readonly title: string;
+  /** The action's semantic icon id, if it names one. */
+  readonly icon: string | undefined;
 }
 
 /** Lower is better; `undefined` when `query` does not match `name`. */
@@ -146,7 +148,9 @@ export function matchRank(
 
 /** Slash commands matching the typed `/query`, best first, otherwise in registry order. */
 export function completions(
-  actions: readonly Pick<ActionMeta, "id" | "title" | "slash">[],
+  actions: readonly (Pick<ActionMeta, "id" | "title" | "slash"> & {
+    readonly icon?: string | undefined;
+  })[],
   query: string,
   mode: ComposerConfig["completionMatch"],
 ): Completion[] {
@@ -167,6 +171,7 @@ export function completions(
         name: matched,
         aliases: names.filter((name) => name !== matched),
         title: action.title,
+        icon: action.icon,
       },
       rank: best.rank,
       order,

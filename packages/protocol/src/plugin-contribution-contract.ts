@@ -135,6 +135,9 @@ export type ContributionDescriptor = NamedContribution &
         readonly kind: "command";
         readonly name: string;
         readonly description: string;
+        /** Filled from the reviewed manifest; see `PluginManifestCommand`. */
+        readonly icon?: string;
+        readonly aliases?: readonly string[];
         readonly handler: PluginHostHandler;
         readonly placement: ContributionPlacement;
       }
@@ -386,6 +389,9 @@ export function captureContributionData(value: unknown): unknown {
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
+/** The shape of a slash name (and of an alias) and of a semantic icon id. */
+export const COMMAND_NAME = /^[a-z][a-z0-9-]{0,63}$/u;
+export const COMMAND_ICON = /^[a-z][A-Za-z0-9.-]{0,47}$/u;
 function keys(value: Record<string, unknown>, names: readonly string[]): boolean {
   return (
     Object.keys(value).length === names.length && names.every((name) => Object.hasOwn(value, name))
@@ -727,9 +733,23 @@ export function isContributionDescriptor(
   switch (value["kind"]) {
     case "command":
       return (
-        exact("name", "description", "handler", "placement") &&
+        exact(
+          "name",
+          "description",
+          "handler",
+          "placement",
+          ...["icon", "aliases"].filter((name) => Object.hasOwn(value, name)),
+        ) &&
         typeof value["name"] === "string" &&
-        /^[a-z][a-z0-9-]{0,63}$/u.test(value["name"]) &&
+        COMMAND_NAME.test(value["name"]) &&
+        (value["icon"] === undefined ||
+          (typeof value["icon"] === "string" && COMMAND_ICON.test(value["icon"]))) &&
+        (value["aliases"] === undefined ||
+          (Array.isArray(value["aliases"]) &&
+            value["aliases"].length <= 8 &&
+            value["aliases"].every(
+              (alias) => typeof alias === "string" && COMMAND_NAME.test(alias),
+            ))) &&
         text(value["description"], 1024) &&
         isPluginHostHandler(value["handler"]) &&
         placement(value["placement"], false) &&

@@ -29,7 +29,8 @@
     {
       "id": "data",
       "name": "data",
-      "description": "Explore a CSV, TSV, JSON, JSON Lines or SQLite file from the workspace as a table. /data <file> [table or $.path] opens a panel with a filter (age > 30 and name ~ ann, or any text), sort, paging, per-column types and statistics (count, nulls, min, max, distinct, top values), a JSON tree with path queries, and Export CSV / Export JSON of the filtered rows through approved writes. /data alone lists the data files in the workspace."
+      "description": "Explore a CSV, TSV, JSON, JSON Lines or SQLite file from the workspace as a table. /data <file> [table or $.path] opens a panel with a filter (age > 30 and name ~ ann, or any text), sort, paging, per-column types and statistics (count, nulls, min, max, distinct, top values), a JSON tree with path queries, and Export CSV / Export JSON of the filtered rows through approved writes. /data alone lists the data files in the workspace.",
+      "icon": "database"
     }
   ],
   "tools": [

@@ -30,12 +30,15 @@
     {
       "id": "pad",
       "name": "pad",
-      "description": "Your notes for this workspace: named Markdown pads you edit, pin, attach to a message and the agent can read and write. /pad [name]"
+      "description": "Your notes for this workspace: named Markdown pads you edit, pin, attach to a message and the agent can read and write. /pad [name]",
+      "icon": "note",
+      "aliases": ["scratchpad"]
     },
     {
       "id": "pad-add",
       "name": "pad-add",
-      "description": "Add the text a menu or button hands over (a message, a code block, your selection or clipboard) to your pinned pad, or the inbox pad"
+      "description": "Add the text a menu or button hands over (a message, a code block, your selection or clipboard) to your pinned pad, or the inbox pad",
+      "icon": "plus"
     }
   ],
   "menus": [

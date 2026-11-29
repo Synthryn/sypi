@@ -40,3 +40,39 @@ it("no familiar alias is a name a core or package command declares itself", () =
       .filter((alias) => own.has(alias)),
   ).toEqual([]);
 });
+
+type Declared = { name: string; icon?: string; aliases?: string[] };
+const declared = (id: string): Declared[] =>
+  (
+    JSON.parse(readFileSync(resolve("plugins", id, "sypi-plugin.json"), "utf8")) as {
+      commands?: Declared[];
+    }
+  ).commands ?? [];
+
+it("every official command has an icon, and aliases are slash names no other command answers to", () => {
+  const core = new Set([
+    ...defaultMeta(defaultConfig("/tmp/home").keys).flatMap((action) => action.slash ?? []),
+    ...Object.values(COMMAND_ALIASES).flat(),
+    ...Object.keys(COMMAND_ALIASES),
+  ]);
+  const owners = new Map<string, string[]>();
+  for (const { id } of catalog.packages) {
+    for (const command of declared(id)) {
+      expect(command.icon, `${id}/${command.name}`).toMatch(/^[a-z][A-Za-z0-9.-]*$/u);
+      for (const name of [command.name, ...(command.aliases ?? [])]) {
+        expect(name).toMatch(/^[a-z][a-z0-9-]{0,63}$/u);
+        owners.set(name, [...(owners.get(name) ?? []), `${id}/${command.name}`]);
+      }
+    }
+  }
+  expect([...owners].filter(([, ids]) => ids.length > 1)).toEqual([]);
+  const aliases = catalog.packages.flatMap(({ id }) =>
+    declared(id).flatMap((c) => c.aliases ?? []),
+  );
+  expect(aliases.filter((alias) => core.has(alias))).toEqual([]);
+});
+
+it("the familiar plugin aliases are in place", () => {
+  expect(declared("memory").find((c) => c.name === "memory-list")?.aliases).toContain("memory");
+  expect(declared("subagents").find((c) => c.name === "delegate")?.aliases).toContain("subagents");
+});

@@ -33,7 +33,8 @@
     {
       "id": "experiments",
       "name": "experiments",
-      "description": "The autonomous experiment loop: runs with their metrics, best result, notes; stop or resume the session. /experiments [stop|resume]"
+      "description": "The autonomous experiment loop: runs with their metrics, best result, notes; stop or resume the session. /experiments [stop|resume]",
+      "icon": "flask"
     }
   ],
   "tools": [

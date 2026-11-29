@@ -83,9 +83,11 @@ function detailsOf(manifest: PluginManifest, description: string): ExtensionDeta
     ...(manifest.secretSettings === undefined ? {} : { secretSettings: manifest.secretSettings }),
     program: entry.kind === "process" ? [entry.command, ...entry.args].join(" ") : undefined,
     files: [],
-    commands: manifest.commands.map(({ name, description: about }) => ({
+    commands: manifest.commands.map(({ name, description: about, icon, aliases }) => ({
       name,
       description: about,
+      ...(icon === undefined ? {} : { icon }),
+      ...(aliases === undefined ? {} : { aliases }),
     })),
     ...(manifest.displayName === undefined ? {} : { displayName: manifest.displayName }),
     ...(manifest.menus === undefined || manifest.menus.length === 0

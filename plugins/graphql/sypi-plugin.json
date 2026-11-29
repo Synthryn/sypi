@@ -31,7 +31,8 @@
     {
       "id": "gql",
       "name": "gql",
-      "description": "Explore a GraphQL schema (from a workspace SDL or introspection file, or by introspecting the endpoint): types, fields, arguments, deprecations and search; write a query with variables, check it against the schema offline, run it and read the result as JSON and a table; query history. /gql [type name, schema file or text to search for]"
+      "description": "Explore a GraphQL schema (from a workspace SDL or introspection file, or by introspecting the endpoint): types, fields, arguments, deprecations and search; write a query with variables, check it against the schema offline, run it and read the result as JSON and a table; query history. /gql [type name, schema file or text to search for]",
+      "icon": "globe"
     }
   ],
   "tools": [

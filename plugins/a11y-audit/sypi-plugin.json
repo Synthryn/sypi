@@ -29,7 +29,8 @@
     {
       "id": "a11y",
       "name": "a11y",
-      "description": "Audit a web page for accessibility problems in a local headless browser and list them by impact. /a11y [url or html file]"
+      "description": "Audit a web page for accessibility problems in a local headless browser and list them by impact. /a11y [url or html file]",
+      "icon": "eye"
     }
   ],
   "tools": [

@@ -19,12 +19,15 @@
     {
       "id": "plan",
       "name": "plan",
-      "description": "Plan mode: /plan starts it, then approve, revise <what> or cancel; /plan checklist keeps a manual checklist"
+      "description": "Plan mode: /plan starts it, then approve, revise <what> or cancel; /plan checklist keeps a manual checklist",
+      "icon": "todos",
+      "aliases": ["planning"]
     },
     {
       "id": "review-command",
       "name": "plan-review",
-      "description": "Request read-only model review of named files"
+      "description": "Request read-only model review of named files",
+      "icon": "eye"
     }
   ],
   "provides": [{ "role": "plan-view", "command": "plan" }],

@@ -29,7 +29,8 @@
     {
       "id": "env",
       "name": "env",
-      "description": "Check .env files against their templates: missing, extra, empty, duplicate and malformed keys and secrets committed to git, with values always masked. /env [filter], or /env sync [file] to add the keys a file lacks with empty values (you approve each file's diff)."
+      "description": "Check .env files against their templates: missing, extra, empty, duplicate and malformed keys and secrets committed to git, with values always masked. /env [filter], or /env sync [file] to add the keys a file lacks with empty values (you approve each file's diff).",
+      "icon": "lock"
     }
   ],
   "tools": [

@@ -1,5 +1,6 @@
 import type { ActionMeta } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
+import { actionIconId } from "../../actions/action-icons.ts";
 import { fileIconKey } from "../../theme/icons/table.ts";
 import { completions, matchRank } from "./model.ts";
 import type { SkillInfo } from "./sources.ts";
@@ -27,7 +28,7 @@ export interface Candidate {
   readonly exact: boolean;
   /** A folder: accepting keeps the popover open to browse inside it. */
   readonly folder: boolean;
-  /** The `config.icons` key of the glyph drawn before the label; empty for none. */
+  /** The `config.icons` key of the glyph drawn before the label (a command's semantic icon id); empty for none. */
   readonly icon: string;
 }
 
@@ -74,7 +75,9 @@ export function shellCommand(text: string, config: ComposerConfig): ShellLine | 
 }
 
 export function slashCandidates(
-  actions: readonly Pick<ActionMeta, "id" | "title" | "slash">[],
+  actions: readonly (Pick<ActionMeta, "id" | "title" | "slash"> & {
+    readonly icon?: string | undefined;
+  })[],
   query: string,
   config: ComposerConfig,
 ): Candidate[] {
@@ -89,7 +92,7 @@ export function slashCandidates(
       replacement: `${prefix}${item.name} `,
       exact: item.name === query,
       folder: false,
-      icon: "",
+      icon: actionIconId(item.icon),
     }));
 }
 

@@ -13,6 +13,9 @@ export function CompletionList({
   readonly selected: number;
 }): ReactElement {
   const { theme, config } = useEnvironment();
+  // Command icons are theme icons; file and skill glyphs only have the settings table.
+  const glyphOf = (key: string): string =>
+    (theme.icons as Readonly<Record<string, string>>)[key] ?? config.icons[key] ?? "";
   return (
     <div
       className={`flex flex-col border border-border bg-raised ${theme.radius.card} ${theme.elevation.popover}`}
@@ -24,9 +27,7 @@ export function CompletionList({
             first + offset === selected ? "bg-selected" : ""
           }`}
         >
-          {config.icons[item.icon] !== undefined && config.icons[item.icon] !== "" && (
-            <span className="text-accent">{config.icons[item.icon]}</span>
-          )}
+          <span className="w-[2ch] shrink-0 text-center text-accent">{glyphOf(item.icon)}</span>
           <span className="font-bold">{item.label}</span>
           {item.aliases.length > 0 ? (
             <span className="text-subtle">{item.aliases.join(" ")}</span>

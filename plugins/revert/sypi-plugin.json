@@ -26,7 +26,8 @@
     {
       "id": "revert-hunk",
       "name": "revert-hunk",
-      "description": "Undo one change in a file after you approve it (used by the Review changes page)"
+      "description": "Undo one change in a file after you approve it (used by the Review changes page)",
+      "icon": "undo"
     }
   ],
   "provides": [{ "role": "hunk-revert", "command": "revert-hunk" }],

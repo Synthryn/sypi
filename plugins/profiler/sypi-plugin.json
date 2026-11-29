@@ -30,7 +30,8 @@
     {
       "id": "profile",
       "name": "profile",
-      "description": "Profile a command or open a profile file: top functions, call tree and a flame graph. /profile [open <file> | run <command> | <command>]"
+      "description": "Profile a command or open a profile file: top functions, call tree and a flame graph. /profile [open <file> | run <command> | <command>]",
+      "icon": "chart"
     }
   ],
   "tools": [

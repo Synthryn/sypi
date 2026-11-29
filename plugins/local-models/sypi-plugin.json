@@ -31,7 +31,9 @@
     {
       "id": "models-local",
       "name": "models-local",
-      "description": "Models on your local servers (Ollama, or an OpenAI-compatible server such as LM Studio or llama.cpp): installed models with size, family, quantization and context length, what is loaded, details, pull and remove. /models-local [model] opens the panel."
+      "description": "Models on your local servers (Ollama, or an OpenAI-compatible server such as LM Studio or llama.cpp): installed models with size, family, quantization and context length, what is loaded, details, pull and remove. /models-local [model] opens the panel.",
+      "icon": "model",
+      "aliases": ["local-models"]
     }
   ],
   "tools": [

@@ -30,7 +30,9 @@
     {
       "id": "deps",
       "name": "deps",
-      "description": "Outdated dependencies per ecosystem with patch/minor/major chips, changelog links and security advisories: filter, ask the agent to upgrade, or /deps upgrade <package> [latest|wanted|version]. /deps [filter]"
+      "description": "Outdated dependencies per ecosystem with patch/minor/major chips, changelog links and security advisories: filter, ask the agent to upgrade, or /deps upgrade <package> [latest|wanted|version]. /deps [filter]",
+      "icon": "box",
+      "aliases": ["dependencies"]
     }
   ],
   "tools": [

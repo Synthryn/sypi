@@ -29,22 +29,27 @@
     {
       "id": "shot",
       "name": "shot",
-      "description": "Capture the screen, a window or a region with this machine's own capture tool and attach it to the message: /shot [region|window|screen] [delay seconds]"
+      "description": "Capture the screen, a window or a region with this machine's own capture tool and attach it to the message: /shot [region|window|screen] [delay seconds]",
+      "icon": "image",
+      "aliases": ["screenshot"]
     },
     {
       "id": "shot-region",
       "name": "shot-region",
-      "description": "Capture a region you drag out and attach it to the message"
+      "description": "Capture a region you drag out and attach it to the message",
+      "icon": "image"
     },
     {
       "id": "shot-window",
       "name": "shot-window",
-      "description": "Capture a window you pick and attach it to the message"
+      "description": "Capture a window you pick and attach it to the message",
+      "icon": "image"
     },
     {
       "id": "shot-screen",
       "name": "shot-screen",
-      "description": "Capture the whole screen and attach it to the message"
+      "description": "Capture the whole screen and attach it to the message",
+      "icon": "image"
     }
   ],
   "tools": [

@@ -26,7 +26,9 @@
     {
       "id": "init",
       "name": "init",
-      "description": "Draft the project instructions file from the workspace and save it on approval"
+      "description": "Draft the project instructions file from the workspace and save it on approval",
+      "icon": "rocket",
+      "aliases": ["setup"]
     }
   ],
   "tools": [],

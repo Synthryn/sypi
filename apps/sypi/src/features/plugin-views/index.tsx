@@ -6,7 +6,8 @@ import { DockedViews, dockedOf } from "./docked.tsx";
 import { ViewsHost } from "./host.tsx";
 import { createStore } from "../../state/store.ts";
 import type { Feature } from "../feature.ts";
-import { syncCommands, unregisterCommands } from "./commands.ts";
+import type { ExtensionsSource } from "../../runtime/extensions.ts";
+import { commandMetaOf, syncCommands, unregisterCommands, type CommandMeta } from "./commands.ts";
 import { Modules, type ModulesState, type ModuleView } from "./modules.tsx";
 import { createPluginViews } from "./model.ts";
 import {
@@ -44,6 +45,8 @@ function componentsOf(records: readonly ContributionRecord[], layout: Contributi
 export function pluginViewsFeature(deps: {
   readonly views: PluginViews;
   readonly dataRoot?: string;
+  /** The installed packages, for the icons and aliases their manifests give commands. */
+  readonly extensions?: ExtensionsSource;
 }): Feature {
   return {
     id: "plugin-views",
@@ -60,6 +63,14 @@ export function pluginViewsFeature(deps: {
         folds.set(key, !(current?.expanded ?? true));
         sync();
       };
+      let commandMeta: CommandMeta = new Map();
+      const readMeta = (): void =>
+        void deps.extensions?.list().then((listing) => {
+          if (!listing.ok) return false;
+          commandMeta = commandMetaOf(listing.installed);
+          sync();
+          return true;
+        });
       function sync(): void {
         const ui = config.get().pluginViews;
         const records = views.records();
@@ -103,7 +114,7 @@ export function pluginViewsFeature(deps: {
             if (result.ok) shown.set(side, result.registration);
           }
         }
-        syncCommands(views, actions, () => config.get().pluginViews);
+        syncCommands(views, actions, () => config.get().pluginViews, commandMeta);
       }
       /** The docked panels hold one place in the chosen sidebar while any package has a live view to show. */
       let docked: { readonly side: SidebarSide; readonly registration: Registration } | undefined;
@@ -134,7 +145,9 @@ export function pluginViewsFeature(deps: {
         config.subscribe(sync),
         model.state.subscribe(syncDock),
         config.subscribe(syncDock),
+        ...[deps.extensions?.onChanged?.(readMeta)].flatMap((stop) => (stop ? [stop] : [])),
       ];
+      readMeta();
       sync();
       syncDock();
       return () => {

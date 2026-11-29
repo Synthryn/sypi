@@ -30,7 +30,9 @@
     {
       "id": "bench",
       "name": "bench",
-      "description": "Run benchmarks, keep baselines and compare runs: a table, regressions highlighted and a bar chart. /bench [run [suite] [--baseline name] [--save name] | save <name> | compare <name>]"
+      "description": "Run benchmarks, keep baselines and compare runs: a table, regressions highlighted and a bar chart. /bench [run [suite] [--baseline name] [--save name] | save <name> | compare <name>]",
+      "icon": "bolt",
+      "aliases": ["benchmark"]
     }
   ],
   "tools": [

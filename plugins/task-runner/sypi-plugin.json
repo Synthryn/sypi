@@ -32,7 +32,9 @@
     {
       "id": "tasks",
       "name": "tasks",
-      "description": "The project's tasks (package.json scripts, Makefile, justfile, Taskfile, cargo aliases, pyproject, mise): search, run, stop, last results. /tasks [search]"
+      "description": "The project's tasks (package.json scripts, Makefile, justfile, Taskfile, cargo aliases, pyproject, mise): search, run, stop, last results. /tasks [search]",
+      "icon": "jobs",
+      "aliases": ["task"]
     }
   ],
   "tools": [

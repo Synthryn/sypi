@@ -30,7 +30,9 @@
     {
       "id": "goal",
       "name": "goal",
-      "description": "Start a durable goal, or resume, stop or show it"
+      "description": "Start a durable goal, or resume, stop or show it",
+      "icon": "chart",
+      "aliases": ["objective"]
     }
   ],
   "provides": [{ "role": "goal-control", "command": "goal" }],

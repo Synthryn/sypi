@@ -35,32 +35,39 @@
     {
       "id": "memory-list",
       "name": "memory-list",
-      "description": "List profile memories and provenance"
+      "description": "List profile memories and provenance",
+      "icon": "memory",
+      "aliases": ["memory"]
     },
     {
       "id": "memory-delete",
       "name": "memory-delete",
-      "description": "Delete a profile memory by id"
+      "description": "Delete a profile memory by id",
+      "icon": "trash"
     },
     {
       "id": "memory-update",
       "name": "memory-update",
-      "description": "Replace the text of a profile memory ({ id, text }); provenance stays"
+      "description": "Replace the text of a profile memory ({ id, text }); provenance stays",
+      "icon": "edit"
     },
     {
       "id": "memory-reflect",
       "name": "memory-reflect",
-      "description": "Ask the reflection model to propose one summary of related memories (optional topic)"
+      "description": "Ask the reflection model to propose one summary of related memories (optional topic)",
+      "icon": "memory"
     },
     {
       "id": "memory-reflect-apply",
       "name": "memory-reflect-apply",
-      "description": "Approve the proposed memory summary and save it"
+      "description": "Approve the proposed memory summary and save it",
+      "icon": "success"
     },
     {
       "id": "memory-reflect-discard",
       "name": "memory-reflect-discard",
-      "description": "Discard the proposed memory summary"
+      "description": "Discard the proposed memory summary",
+      "icon": "close"
     }
   ],
   "provides": [{ "role": "memory-store", "command": "memory-list" }],

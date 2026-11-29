@@ -30,7 +30,8 @@
     {
       "id": "eval",
       "name": "eval",
-      "description": "Show the code kernels: what runs, recent cells and reset"
+      "description": "Show the code kernels: what runs, recent cells and reset",
+      "icon": "flask"
     }
   ],
   "tools": [

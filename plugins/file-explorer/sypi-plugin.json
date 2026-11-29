@@ -16,7 +16,8 @@
     {
       "id": "files",
       "name": "files",
-      "description": "Browse the workspace's files: open folders, see git changes and what the agent edited, preview a file, attach it to your message or open it in the editor. /files [filter]"
+      "description": "Browse the workspace's files: open folders, see git changes and what the agent edited, preview a file, attach it to your message or open it in the editor. /files [filter]",
+      "icon": "workspace"
     }
   ],
   "tools": [],

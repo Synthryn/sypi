@@ -29,7 +29,9 @@
     {
       "id": "grep",
       "name": "grep",
-      "description": "Search the workspace for text and replace it. /grep [text] opens a panel with the search field, regex, match-case and whole-word toggles, include and exclude globs, matches grouped by file with highlighted line previews and counts, Open at line, and a Replace field with a per-file diff preview; Replace in selected files writes through approved edits (you approve each diff). Uses ripgrep when installed, else a built-in walker that respects .gitignore."
+      "description": "Search the workspace for text and replace it. /grep [text] opens a panel with the search field, regex, match-case and whole-word toggles, include and exclude globs, matches grouped by file with highlighted line previews and counts, Open at line, and a Replace field with a per-file diff preview; Replace in selected files writes through approved edits (you approve each diff). Uses ripgrep when installed, else a built-in walker that respects .gitignore.",
+      "icon": "search",
+      "aliases": ["replace"]
     }
   ],
   "tools": [

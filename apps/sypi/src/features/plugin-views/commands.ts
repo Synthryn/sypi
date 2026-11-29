@@ -1,3 +1,4 @@
+import { COMMAND_ALIASES } from "../../actions/aliases.ts";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { PluginViewsConfig } from "../../config/domains/plugin-views.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
@@ -8,6 +9,25 @@ const OWNER = "plugin:commands";
 /** The action a package's slash command is registered as. */
 export const commandActionId = (pkg: string, name: string): string =>
   `plugin.command.${pkg}.${name}`;
+
+/** What the reviewed manifests add to a command: its icon and aliases, keyed `package/name`. */
+export type CommandMeta = ReadonlyMap<
+  string,
+  { readonly icon?: string | undefined; readonly aliases?: readonly string[] | undefined }
+>;
+
+/** The icons and aliases of every installed package's commands. */
+export const commandMetaOf = (
+  extensions: readonly {
+    readonly id: string;
+    readonly commands: readonly {
+      readonly name: string;
+      readonly icon?: string | undefined;
+      readonly aliases?: readonly string[] | undefined;
+    }[];
+  }[],
+): CommandMeta =>
+  new Map(extensions.flatMap((e) => e.commands.map((c) => [`${e.id}/${c.name}`, c] as const)));
 
 const names = (list: string): ReadonlySet<string> =>
   new Set(
@@ -26,24 +46,34 @@ export function syncCommands(
   views: PluginViews,
   actions: ActionRegistry,
   config: () => PluginViewsConfig,
+  meta: CommandMeta = new Map(),
 ): void {
   actions.unregisterOwner(OWNER);
   const labels = config();
   if (!labels.commands) return;
   const hidden = names(labels.hiddenCommands);
-  const claimed = new Set(
-    actions.list().flatMap((action) => (action.slash ?? []).map((name) => name.toLowerCase())),
-  );
+  const claimed = new Set([
+    ...actions.list().flatMap((action) => (action.slash ?? []).map((name) => name.toLowerCase())),
+    ...Object.values(COMMAND_ALIASES).flat(),
+  ]);
   for (const record of views.records()) {
     const { descriptor } = record;
     if (record.state !== "eligible" || descriptor.kind !== "command") continue;
     const name = descriptor.name.toLowerCase();
     if (hidden.has(name) || claimed.has(name)) continue;
     claimed.add(name);
+    // An alias another command already answers to stays with that command.
+    const extra = meta.get(`${record.package.id}/${descriptor.name}`);
+    const icon = descriptor.icon ?? extra?.icon;
+    const aliases = (descriptor.aliases ?? extra?.aliases ?? []).filter(
+      (alias) => !hidden.has(alias) && !claimed.has(alias),
+    );
+    for (const alias of aliases) claimed.add(alias);
     actions.register({
       id: commandActionId(record.package.id, descriptor.name),
       title: fill(labels.commandHint, { description: descriptor.description || descriptor.name }),
-      slash: [descriptor.name],
+      ...(icon === undefined ? {} : { icon }),
+      slash: [descriptor.name, ...aliases],
       owner: OWNER,
       async run(argument) {
         const text = (argument ?? "").trim();

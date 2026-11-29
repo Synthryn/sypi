@@ -34,7 +34,8 @@
     {
       "id": "commit",
       "name": "commit",
-      "description": "Propose a Conventional Commit message for the staged changes and commit on approval"
+      "description": "Propose a Conventional Commit message for the staged changes and commit on approval",
+      "icon": "branch"
     }
   ],
   "tools": [

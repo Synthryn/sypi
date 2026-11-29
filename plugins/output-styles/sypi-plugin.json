@@ -26,7 +26,8 @@
     {
       "id": "style",
       "name": "style",
-      "description": "Pick how the model answers (concise, teaching, reviewer, ...); /style <name> switches"
+      "description": "Pick how the model answers (concise, teaching, reviewer, ...); /style <name> switches",
+      "icon": "theme"
     }
   ],
   "tools": [],

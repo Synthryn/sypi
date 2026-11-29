@@ -29,7 +29,9 @@
     {
       "id": "doctor",
       "name": "doctor",
-      "description": "Check your toolchain against what this project asks for: node, package manager, python, rust, go, java, docker and the CLIs listed in the settings. Shows ok, mismatch or missing per check with the installed and wanted versions, install commands for your version manager with copy buttons, and a button that asks the agent to fix it."
+      "description": "Check your toolchain against what this project asks for: node, package manager, python, rust, go, java, docker and the CLIs listed in the settings. Shows ok, mismatch or missing per check with the installed and wanted versions, install commands for your version manager with copy buttons, and a button that asks the agent to fix it.",
+      "icon": "shield",
+      "aliases": ["diagnose"]
     }
   ],
   "tools": [

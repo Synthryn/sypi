@@ -33,7 +33,8 @@
     {
       "id": "errors",
       "name": "errors",
-      "description": "Your unresolved errors grouped by project, with a stack trace mapped to your files and buttons to open a frame or ask the agent to fix it. /errors PROJECT-1A opens an issue; /errors project SLUG narrows the list"
+      "description": "Your unresolved errors grouped by project, with a stack trace mapped to your files and buttons to open a frame or ask the agent to fix it. /errors PROJECT-1A opens an issue; /errors project SLUG narrows the list",
+      "icon": "bug"
     }
   ],
   "tools": [

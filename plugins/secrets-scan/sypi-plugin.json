@@ -29,7 +29,8 @@
     {
       "id": "secrets",
       "name": "secrets",
-      "description": "Look for leaked credentials (cloud keys, tokens, private keys, connection strings, random-looking secrets) in the workspace, respecting .gitignore, and optionally in recent git history. Values are always masked. /secrets [filter], /secrets history or /secrets tree. Pick a finding to open it in the editor or to mark it a false positive (you approve the write to .sypi/secrets-allow.json)."
+      "description": "Look for leaked credentials (cloud keys, tokens, private keys, connection strings, random-looking secrets) in the workspace, respecting .gitignore, and optionally in recent git history. Values are always masked. /secrets [filter], /secrets history or /secrets tree. Pick a finding to open it in the editor or to mark it a false positive (you approve the write to .sypi/secrets-allow.json).",
+      "icon": "lock"
     }
   ],
   "tools": [

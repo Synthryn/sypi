@@ -29,7 +29,8 @@
     {
       "id": "security",
       "name": "security",
-      "description": "Scan the workspace for secrets, risky code and known-vulnerable dependencies"
+      "description": "Scan the workspace for secrets, risky code and known-vulnerable dependencies",
+      "icon": "shield"
     }
   ],
   "tools": [

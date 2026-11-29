@@ -16,17 +16,20 @@
     {
       "id": "rewind",
       "name": "rewind",
-      "description": "See what the agent changed turn by turn; restore a whole turn or single files"
+      "description": "See what the agent changed turn by turn; restore a whole turn or single files",
+      "icon": "undo"
     },
     {
       "id": "undo",
       "name": "undo",
-      "description": "Revert the files the agent changed in its last turn"
+      "description": "Revert the files the agent changed in its last turn",
+      "icon": "undo"
     },
     {
       "id": "redo",
       "name": "redo",
-      "description": "Bring back the turn that /undo reverted"
+      "description": "Bring back the turn that /undo reverted",
+      "icon": "redo"
     }
   ],
   "tools": [],

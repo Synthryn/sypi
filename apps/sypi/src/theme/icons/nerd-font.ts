@@ -1,3 +1,4 @@
+import { NERD_COMMAND_ICONS } from "./command-icons.ts";
 import type { IconPack } from "./table.ts";
 
 /** Glyphs of the Font Awesome block every patched coding font carries (U+F000 to U+F2E0). */
@@ -25,6 +26,7 @@ export const NERD_FONT: IconPack = {
     attach: "\uf0c6",
     mode: "\uf1de",
     more: "\uf141",
+    ...NERD_COMMAND_ICONS,
     "todos.glyphs.open": "\uf0d7",
     "todos.glyphs.closed": "\uf0da",
     "todos.glyphs.pending": "\uf10c",

@@ -30,7 +30,9 @@
     {
       "id": "delegate",
       "name": "delegate",
-      "description": "Delegate a task to a pre-approved role and await its handoff"
+      "description": "Delegate a task to a pre-approved role and await its handoff",
+      "icon": "agents",
+      "aliases": ["subagents"]
     }
   ],
   "tools": [

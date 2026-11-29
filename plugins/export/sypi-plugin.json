@@ -16,7 +16,8 @@
     {
       "id": "export",
       "name": "export",
-      "description": "Export this session to an HTML or Markdown file"
+      "description": "Export this session to an HTML or Markdown file",
+      "icon": "copy"
     }
   ],
   "tools": [],

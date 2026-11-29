@@ -30,7 +30,8 @@
     {
       "id": "migrate",
       "name": "migrate",
-      "description": "Database migrations of the project (Prisma, Drizzle, Knex, TypeORM, Sequelize, Alembic, Django, Rails, Diesel, SQLx, Flyway, goose, golang-migrate) with applied/pending status and the SQL of each; apply, roll back or create one after approval. /migrate [apply|rollback|create <name>] [--confirm-production]"
+      "description": "Database migrations of the project (Prisma, Drizzle, Knex, TypeORM, Sequelize, Alembic, Django, Rails, Diesel, SQLx, Flyway, goose, golang-migrate) with applied/pending status and the SQL of each; apply, roll back or create one after approval. /migrate [apply|rollback|create <name>] [--confirm-production]",
+      "icon": "database"
     }
   ],
   "tools": [

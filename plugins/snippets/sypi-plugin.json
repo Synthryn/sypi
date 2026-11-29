@@ -31,12 +31,15 @@
     {
       "id": "snip",
       "name": "snip",
-      "description": "Your snippet library: search, preview, fill in variables and insert; /snip save <name> <text>, /snip import <path>, /snip export"
+      "description": "Your snippet library: search, preview, fill in variables and insert; /snip save <name> <text>, /snip import <path>, /snip export",
+      "icon": "note",
+      "aliases": ["snippet"]
     },
     {
       "id": "snip-new",
       "name": "snip-new",
-      "description": "Start a new snippet from the text a button hands over (your selection or clipboard)"
+      "description": "Start a new snippet from the text a button hands over (your selection or clipboard)",
+      "icon": "plus"
     }
   ],
   "menus": [

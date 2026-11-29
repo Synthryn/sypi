@@ -37,7 +37,8 @@
     {
       "id": "containers",
       "name": "containers",
-      "description": "Containers, compose services, images, volumes and networks from the installed docker, podman or nerdctl: status, logs, start/stop/restart. /containers [containers|compose|images|volumes|networks]"
+      "description": "Containers, compose services, images, volumes and networks from the installed docker, podman or nerdctl: status, logs, start/stop/restart. /containers [containers|compose|images|volumes|networks]",
+      "icon": "box"
     }
   ],
   "tools": [

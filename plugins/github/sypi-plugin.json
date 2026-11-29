@@ -48,12 +48,14 @@
     {
       "id": "pr",
       "name": "pr",
-      "description": "Show this branch's GitHub pull request card: /pr [owner/name] [number]"
+      "description": "Show this branch's GitHub pull request card: /pr [owner/name] [number]",
+      "icon": "branch"
     },
     {
       "id": "runs",
       "name": "runs",
-      "description": "Show recent GitHub Actions runs: /runs [owner/name] [run id]"
+      "description": "Show recent GitHub Actions runs: /runs [owner/name] [run id]",
+      "icon": "jobs"
     }
   ],
   "tools": [

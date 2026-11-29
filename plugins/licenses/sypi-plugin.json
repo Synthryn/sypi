@@ -29,7 +29,8 @@
     {
       "id": "licenses",
       "name": "licenses",
-      "description": "Licenses of the installed dependencies (npm, Python, cargo, Go): counts per license, the packages that break your policy, and approved exports (notices, CSV, JSON). /licenses [npm|python|cargo|go] [offenders|denied|unknown|copyleft|all] [text] or /licenses export notices|csv|json"
+      "description": "Licenses of the installed dependencies (npm, Python, cargo, Go): counts per license, the packages that break your policy, and approved exports (notices, CSV, JSON). /licenses [npm|python|cargo|go] [offenders|denied|unknown|copyleft|all] [text] or /licenses export notices|csv|json",
+      "icon": "book"
     }
   ],
   "tools": [

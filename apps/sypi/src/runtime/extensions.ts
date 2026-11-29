@@ -40,7 +40,13 @@ export interface ExtensionDetails {
   readonly program: string | undefined;
   /** Every file the install would copy, relative to the package. */
   readonly files: readonly string[];
-  readonly commands: readonly { readonly name: string; readonly description: string }[];
+  readonly commands: readonly {
+    readonly name: string;
+    readonly description: string;
+    /** The semantic icon id and the other slash names the manifest gives the command. */
+    readonly icon?: string;
+    readonly aliases?: readonly string[];
+  }[];
   /** The name the package asks to be shown by; absent means its id. */
   readonly displayName?: string;
   /** Context menu items the package adds. */

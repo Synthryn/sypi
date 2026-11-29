@@ -30,7 +30,8 @@
     {
       "id": "i18n",
       "name": "i18n",
-      "description": "How complete each locale is against the source locale: a bar per locale and a table of missing, extra, mismatched, unused and undefined keys. /i18n [filter], or /i18n sync <locale> [copy|empty|translate] to add the missing keys (you approve each file's diff)."
+      "description": "How complete each locale is against the source locale: a bar per locale and a table of missing, extra, mismatched, unused and undefined keys. /i18n [filter], or /i18n sync <locale> [copy|empty|translate] to add the missing keys (you approve each file's diff).",
+      "icon": "globe"
     }
   ],
   "tools": [

@@ -1,3 +1,4 @@
+import { ASCII_COMMAND_ICONS, EMOJI_COMMAND_ICONS } from "./command-icons.ts";
 import type { IconPack } from "./table.ts";
 import { NERD_FONT } from "./nerd-font.ts";
 
@@ -27,6 +28,7 @@ const ASCII: IconPack = {
     attach: "+",
     mode: "~",
     more: "...",
+    ...ASCII_COMMAND_ICONS,
     "todos.glyphs.open": "v",
     "todos.glyphs.closed": ">",
     "todos.glyphs.pending": "[ ]",
@@ -120,6 +122,7 @@ const EMOJI: IconPack = {
     attach: "\u{1f4ce}",
     mode: "\u{1f39a}",
     more: "\u2026",
+    ...EMOJI_COMMAND_ICONS,
     "todos.glyphs.pending": "\u2b1c",
     "todos.glyphs.inProgress": "\u{1f504}",
     "todos.glyphs.done": "\u2705",

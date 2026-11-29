@@ -30,7 +30,8 @@
     {
       "id": "ports",
       "name": "ports",
-      "description": "The ports that listen on this machine (TCP and UDP) with process, pid, command, user and start time; the ones started from this workspace are marked. Filter them, open a port in the browser, copy its URL, or stop its process (asks first). /ports [filter]"
+      "description": "The ports that listen on this machine (TCP and UDP) with process, pid, command, user and start time; the ones started from this workspace are marked. Filter them, open a port in the browser, copy its URL, or stop its process (asks first). /ports [filter]",
+      "icon": "plug"
     }
   ],
   "tools": [

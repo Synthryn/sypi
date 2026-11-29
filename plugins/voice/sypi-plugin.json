@@ -29,17 +29,21 @@
     {
       "id": "speak",
       "name": "speak",
-      "description": "Read the last reply aloud, or the text you give it: /speak [text] or /speak stop"
+      "description": "Read the last reply aloud, or the text you give it: /speak [text] or /speak stop",
+      "icon": "mic"
     },
     {
       "id": "hush",
       "name": "hush",
-      "description": "Stop speaking at once"
+      "description": "Stop speaking at once",
+      "icon": "mic"
     },
     {
       "id": "voice",
       "name": "voice",
-      "description": "Speech engine, voices and auto-speak switches: /voice, /voice replies|approvals|finished on|off, /voice test"
+      "description": "Speech engine, voices and auto-speak switches: /voice, /voice replies|approvals|finished on|off, /voice test",
+      "icon": "mic",
+      "aliases": ["dictate"]
     }
   ],
   "tools": [

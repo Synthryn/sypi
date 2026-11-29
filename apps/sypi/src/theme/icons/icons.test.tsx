@@ -111,9 +111,9 @@ describe("file glyphs in mentions", () => {
 
   it("a folder and each file type get the pack's glyph, and the pack decides which", async () => {
     const nerd = await list("nerd-font");
-    expect(nerd).toContain("\uf07b @src/");
-    expect(nerd).toContain("\uf1c5 @logo.png");
-    expect(nerd).toContain("\uf016 @notes");
+    expect(nerd).toMatch(/\uf07b\s+@src\//u);
+    expect(nerd).toMatch(/\uf1c5\s+@logo\.png/u);
+    expect(nerd).toMatch(/\uf016\s+@notes/u);
     const minimal = await list("minimal");
     expect(minimal).toContain("@src/");
     expect(minimal).not.toContain("\u25aa");

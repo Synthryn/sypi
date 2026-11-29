@@ -34,7 +34,8 @@
     {
       "id": "cloud",
       "name": "cloud",
-      "description": "Cloud accounts (AWS, Google Cloud, Azure): who the clients act as, resources as a table, describe one, recent logs. /cloud [aws|gcloud|az] [instances|functions|buckets|databases]"
+      "description": "Cloud accounts (AWS, Google Cloud, Azure): who the clients act as, resources as a table, describe one, recent logs. /cloud [aws|gcloud|az] [instances|functions|buckets|databases]",
+      "icon": "cloud"
     }
   ],
   "tools": [

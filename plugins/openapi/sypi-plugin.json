@@ -31,7 +31,8 @@
     {
       "id": "api",
       "name": "api",
-      "description": "Browse the OpenAPI and Swagger specs of the workspace: tags and operations, parameters, request bodies, responses with examples, a try-it form that builds the request, and a spec check. /api [spec path or name] [text to filter by]"
+      "description": "Browse the OpenAPI and Swagger specs of the workspace: tags and operations, parameters, request bodies, responses with examples, a try-it form that builds the request, and a spec check. /api [spec path or name] [text to filter by]",
+      "icon": "globe"
     }
   ],
   "tools": [

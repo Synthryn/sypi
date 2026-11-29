@@ -37,7 +37,9 @@
     {
       "id": "debug",
       "name": "debug",
-      "description": "Show the debugging session: state, call stack and breakpoints"
+      "description": "Show the debugging session: state, call stack and breakpoints",
+      "icon": "bug",
+      "aliases": ["debugger"]
     }
   ],
   "tools": [

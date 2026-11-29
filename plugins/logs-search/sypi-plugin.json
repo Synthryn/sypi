@@ -31,7 +31,8 @@
     {
       "id": "logs",
       "name": "logs",
-      "description": "Look for errors in the configured log sources: repeated errors grouped with counts, context lines, and a button that asks the agent about one. /logs [source] [text to find]"
+      "description": "Look for errors in the configured log sources: repeated errors grouped with counts, context lines, and a button that asks the agent about one. /logs [source] [text to find]",
+      "icon": "history"
     }
   ],
   "tools": [

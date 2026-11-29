@@ -32,7 +32,9 @@
     {
       "id": "ssh",
       "name": "ssh",
-      "description": "Manage remote hosts: approval, reachability, added hosts and limits"
+      "description": "Manage remote hosts: approval, reachability, added hosts and limits",
+      "icon": "terminal",
+      "aliases": ["hosts"]
     }
   ],
   "tools": [

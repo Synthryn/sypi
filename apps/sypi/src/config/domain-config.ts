@@ -46,6 +46,7 @@ import { changesConfig, type ChangesConfig } from "./domains/changes.ts";
 import { changesReviewConfig, type ChangesReviewConfig } from "./domains/changes-review.ts";
 import { replayConfig, type ReplayConfig } from "./domains/replay.ts";
 import { copyConfig, type CopyConfig } from "./domains/copy.ts";
+import { slashCommandsConfig, type SlashCommandsConfig } from "./domains/slash-commands.ts";
 import { forkConfig, type ForkConfig } from "./domains/fork.ts";
 import { messageActionsConfig, type MessageActionsConfig } from "./domains/message-actions.ts";
 import { promptHistoryConfig, type PromptHistoryConfig } from "./domains/prompt-history.ts";
@@ -175,6 +176,7 @@ export interface DomainConfig {
   readonly changesReview: ChangesReviewConfig;
   readonly replay: ReplayConfig;
   readonly copy: CopyConfig;
+  readonly slashCommands: SlashCommandsConfig;
   readonly fork: ForkConfig;
   readonly messageActions: MessageActionsConfig;
   readonly promptHistory: PromptHistoryConfig;
@@ -271,6 +273,7 @@ export function domainConfigFrom(
     changesReview: changesReviewConfig(get),
     replay: replayConfig(get),
     copy: copyConfig(get),
+    slashCommands: slashCommandsConfig(get),
     fork: forkConfig(get),
     messageActions: messageActionsConfig(get),
     promptHistory: promptHistoryConfig(get),

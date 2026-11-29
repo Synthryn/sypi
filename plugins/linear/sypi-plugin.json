@@ -39,7 +39,8 @@
     {
       "id": "linear",
       "name": "linear",
-      "description": "Your open Linear issues by state; /linear link ENG-12 links one to this session, /linear unlink drops it"
+      "description": "Your open Linear issues by state; /linear link ENG-12 links one to this session, /linear unlink drops it",
+      "icon": "todos"
     }
   ],
   "tools": [

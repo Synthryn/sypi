@@ -1,5 +1,7 @@
 /** The design-system vocabulary of a theme: colour, type, spacing, radius, elevation, motion, icons. */
 
+import { COMMAND_ICON_IDS, UNICODE_COMMAND_ICONS } from "./icons/command-icons.ts";
+
 export const COLOR_ROLES = [
   "canvas",
   "surface",
@@ -44,6 +46,7 @@ export const ICON_IDS = [
   "attach",
   "mode",
   "more",
+  ...COMMAND_ICON_IDS,
 ] as const;
 export type IconId = (typeof ICON_IDS)[number];
 
@@ -174,6 +177,7 @@ export const BASE_DESIGN = {
     attach: "+",
     mode: "\u25D0",
     more: "\u2026",
+    ...UNICODE_COMMAND_ICONS,
   },
 } as const satisfies Pick<
   Theme,

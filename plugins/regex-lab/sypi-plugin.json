@@ -30,7 +30,9 @@
     {
       "id": "regex",
       "name": "regex",
-      "description": "Build and test a JavaScript regular expression: /regex <pattern>, /regex /pattern/flags <sample>, /regex file <path>, /regex lib <name>, /regex apply"
+      "description": "Build and test a JavaScript regular expression: /regex <pattern>, /regex /pattern/flags <sample>, /regex file <path>, /regex lib <name>, /regex apply",
+      "icon": "search",
+      "aliases": ["re"]
     }
   ],
   "menus": [

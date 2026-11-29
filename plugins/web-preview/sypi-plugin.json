@@ -29,7 +29,9 @@
     {
       "id": "preview",
       "name": "preview",
-      "description": "Start the project's dev server and screenshot it at phone, tablet and desktop sizes. /preview [start | stop | restart | shot [viewport or width] [/page] | shots [/page]]"
+      "description": "Start the project's dev server and screenshot it at phone, tablet and desktop sizes. /preview [start | stop | restart | shot [viewport or width] [/page] | shots [/page]]",
+      "icon": "eye",
+      "aliases": ["web-preview"]
     }
   ],
   "tools": [

@@ -31,7 +31,8 @@
     {
       "id": "db",
       "name": "db",
-      "description": "Browse the database: tables with their columns and a preview, and a read-only query box; /db <connection> switches, /db <SELECT ...> runs a query"
+      "description": "Browse the database: tables with their columns and a preview, and a read-only query box; /db <connection> switches, /db <SELECT ...> runs a query",
+      "icon": "database"
     }
   ],
   "tools": [

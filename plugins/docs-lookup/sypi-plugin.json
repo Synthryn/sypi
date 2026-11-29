@@ -31,7 +31,9 @@
     {
       "id": "docs",
       "name": "docs",
-      "description": "Look up a workspace package's documentation: dependencies with their installed versions, search and read sections"
+      "description": "Look up a workspace package's documentation: dependencies with their installed versions, search and read sections",
+      "icon": "book",
+      "aliases": ["doc"]
     }
   ],
   "tools": [

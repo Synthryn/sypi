@@ -29,7 +29,8 @@
     {
       "id": "imports",
       "name": "imports",
-      "description": "Which files import which: a drawn graph around a file, import cycles, the most imported files, files nothing imports and what breaks if a file changes. /imports [file] [in|out|both] [depth]"
+      "description": "Which files import which: a drawn graph around a file, import cycles, the most imported files, files nothing imports and what breaks if a file changes. /imports [file] [in|out|both] [depth]",
+      "icon": "link"
     }
   ],
   "tools": [

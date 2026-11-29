@@ -39,6 +39,10 @@ export interface PluginManifestCommand {
   readonly id: string;
   readonly name: string;
   readonly description: string;
+  /** A semantic icon id the client draws before the command; an id it does not know shows a generic glyph. */
+  readonly icon?: string;
+  /** Other slash names that run the command; same shape as `name`, never another command's name. */
+  readonly aliases?: readonly string[];
 }
 
 export interface PluginManifestHook {

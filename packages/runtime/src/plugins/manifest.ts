@@ -1,4 +1,6 @@
 import {
+  COMMAND_ICON,
+  COMMAND_NAME,
   isContributionDescriptor,
   type ContributionDescriptor,
   type ContributionMode,
@@ -246,13 +248,31 @@ function parseContribution(value: unknown): PluginManifestContributionDeclaratio
 
 function parseCommand(value: unknown): PluginManifest["commands"][number] | undefined {
   const fields = object(value);
-  if (!fields || !exactKeys(fields, ["id", "name", "description"])) return undefined;
+  if (!fields) return undefined;
+  const optional = ["icon", "aliases"].filter((key) => Object.hasOwn(fields, key));
+  if (!exactKeys(fields, ["id", "name", "description", ...optional])) return undefined;
   const id = text(fields["id"]);
   const name = text(fields["name"]);
   const description = text(fields["description"], MAX_TEXT_LENGTH);
-  return id === undefined || name === undefined || description === undefined
-    ? undefined
-    : { id, name, description };
+  if (id === undefined || name === undefined || description === undefined) return undefined;
+  const icon = fields["icon"];
+  if (icon !== undefined && (typeof icon !== "string" || !COMMAND_ICON.test(icon)))
+    return undefined;
+  const aliases = fields["aliases"];
+  if (
+    aliases !== undefined &&
+    (!Array.isArray(aliases) ||
+      aliases.length > 8 ||
+      !aliases.every((alias) => typeof alias === "string" && COMMAND_NAME.test(alias)))
+  )
+    return undefined;
+  return {
+    id,
+    name,
+    description,
+    ...(icon === undefined ? {} : { icon }),
+    ...(aliases === undefined ? {} : { aliases: aliases as string[] }),
+  };
 }
 
 function commandArray(value: unknown): PluginManifest["commands"] | undefined {
@@ -262,6 +282,12 @@ function commandArray(value: unknown): PluginManifest["commands"] | undefined {
     const parsed = parseCommand(item);
     if (parsed === undefined) return undefined;
     result.push(parsed);
+  }
+  // An alias is a slash name too: it may not repeat a name or alias of this package.
+  const names = new Set(result.map((command) => command.name));
+  for (const alias of result.flatMap((command) => command.aliases ?? [])) {
+    if (names.has(alias)) return undefined;
+    names.add(alias);
   }
   return result;
 }

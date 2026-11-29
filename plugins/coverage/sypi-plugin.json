@@ -30,7 +30,8 @@
     {
       "id": "coverage",
       "name": "coverage",
-      "description": "Test coverage from your reports: totals, the files with the most uncovered lines, the lines a file's tests miss (shown as code), and coverage of the lines you changed. /coverage [run | report <path> | <file>]"
+      "description": "Test coverage from your reports: totals, the files with the most uncovered lines, the lines a file's tests miss (shown as code), and coverage of the lines you changed. /coverage [run | report <path> | <file>]",
+      "icon": "shield"
     }
   ],
   "tools": [

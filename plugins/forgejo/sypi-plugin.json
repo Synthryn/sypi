@@ -46,7 +46,8 @@
     {
       "id": "forge",
       "name": "forge",
-      "description": "Forgejo pull requests, issues and Actions runs, and the commit status: /forge [pulls|issues|runs|status] [open|closed|all] [owner/name] [number or link]"
+      "description": "Forgejo pull requests, issues and Actions runs, and the commit status: /forge [pulls|issues|runs|status] [open|closed|all] [owner/name] [number or link]",
+      "icon": "branch"
     }
   ],
   "tools": [

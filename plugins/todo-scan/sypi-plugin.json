@@ -17,7 +17,9 @@
     {
       "id": "todos-code",
       "name": "todos-code",
-      "description": "TODO, FIXME, HACK and other markers in the workspace's code, grouped by tag or file with their age and author: open one in the editor or ask the agent to fix it. /todos-code [filter]"
+      "description": "TODO, FIXME, HACK and other markers in the workspace's code, grouped by tag or file with their age and author: open one in the editor or ask the agent to fix it. /todos-code [filter]",
+      "icon": "todos",
+      "aliases": ["todo"]
     }
   ],
   "tools": [

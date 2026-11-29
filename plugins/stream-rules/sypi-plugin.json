@@ -27,7 +27,8 @@
     {
       "id": "rules",
       "name": "rules",
-      "description": "Stream rules that watch the model's replies and tool calls: /rules shows them and their hit counts, /rules reset clears the counts"
+      "description": "Stream rules that watch the model's replies and tool calls: /rules shows them and their hit counts, /rules reset clears the counts",
+      "icon": "settings"
     }
   ],
   "tools": [],
