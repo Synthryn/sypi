@@ -7,7 +7,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { fill } from "../session-commands/model.ts";
 import { signInId } from "./model.ts";
-import type { Login } from "./login.ts";
+import { routeSettingsOf, type Login } from "./login.ts";
 
 const FLOW_LABEL = {
   oauth: "flowOauth",
@@ -103,6 +103,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
   const [copied, setCopied] = useState(false);
   const { gap, padCard } = theme.spacing[config.density];
   const { provider, challenge } = state;
+  const named = routeSettingsOf(provider);
   useEffect(() => login.settled(), [login, state.secretLength]);
   const inSheet = useRef(false);
   if (state.stage === "closed") return null;
@@ -178,15 +179,26 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                 onChange={(value) => login.setField("model", value)}
                 onSubmit={() => void login.submit()}
               />
-              {provider.requires.length > 0 && (
-                <Field
-                  inSheet={inSheet}
-                  label={fill(text.optionsLabel, { requires: provider.requires.join(", ") })}
-                  value={state.options}
-                  onChange={(value) => login.setField("options", value)}
-                  onSubmit={() => void login.submit()}
-                />
-              )}
+              {named !== null
+                ? named.map((name) => (
+                    <Field
+                      key={name}
+                      inSheet={inSheet}
+                      label={fill(text.settingLabel, { name })}
+                      value={state.settings[name] ?? ""}
+                      onChange={(value) => login.setSetting(name, value)}
+                      onSubmit={() => void login.submit()}
+                    />
+                  ))
+                : provider.requires.length > 0 && (
+                    <Field
+                      inSheet={inSheet}
+                      label={fill(text.optionsLabel, { requires: provider.requires.join(", ") })}
+                      value={state.options}
+                      onChange={(value) => login.setField("options", value)}
+                      onSubmit={() => void login.submit()}
+                    />
+                  )}
               {takesKey && (
                 <Field
                   inSheet={inSheet}

@@ -16,6 +16,13 @@ import { sambanovaProvider } from "./sambanova/index.ts";
 import { hyperbolicProvider } from "./hyperbolic/index.ts";
 import { nebiusProvider } from "./nebius/index.ts";
 import { parasailProvider } from "./parasail/index.ts";
+import {
+  cloudflareWorkersAiProvider,
+  cloudflareWorkersAiTransport,
+} from "./cloudflare-workers-ai/index.ts";
+import { snowflakeCortexProvider, snowflakeCortexTransport } from "./snowflake-cortex/index.ts";
+import { modalProvider, modalTransport } from "./modal/index.ts";
+import { bedrockMantleProvider, bedrockMantleTransport } from "./bedrock-mantle/index.ts";
 import { llamaCppProvider } from "./llama-cpp/index.ts";
 import { aiandProvider } from "./aiand/index.ts";
 import { aimlapiProvider } from "./aimlapi/index.ts";
@@ -144,6 +151,10 @@ export const HOST_TRANSPORTS: Readonly<Record<string, HostTransport>> = {
   "github-copilot-enterprise": copilotEnterpriseTransport,
   devin: devinTransport,
   cursor: cursorTransport,
+  "cloudflare-workers-ai": cloudflareWorkersAiTransport,
+  "snowflake-cortex": snowflakeCortexTransport,
+  modal: modalTransport,
+  "bedrock-mantle": bedrockMantleTransport,
 };
 export function hostTransport(provider: string): HostTransport | undefined {
   return Object.hasOwn(HOST_TRANSPORTS, provider) ? HOST_TRANSPORTS[provider] : undefined;
@@ -187,6 +198,10 @@ export const CHAT_PROVIDERS: readonly ChatProviderDescriptor[] = [
   hyperbolicProvider,
   nebiusProvider,
   parasailProvider,
+  cloudflareWorkersAiProvider,
+  snowflakeCortexProvider,
+  modalProvider,
+  bedrockMantleProvider,
   llamaCppProvider,
   kiloProvider,
   opencodeZenProvider,

@@ -32,6 +32,8 @@ export interface HostTransport {
   readonly accepts: (url: string) => boolean;
   /** Account settings the transport interpolates, with the pattern each must match. */
   readonly routeSettings: Readonly<Record<string, RegExp>>;
+  /** The listing address for an account, when it depends on the account's settings. */
+  readonly modelsUrl?: (settings: RouteSettings) => string;
   readonly send: (request: HostRequest, context: HostContext) => Promise<Response>;
 }
 

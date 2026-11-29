@@ -55,6 +55,10 @@ const EXPECTED_IDS = [
   "hyperbolic",
   "nebius",
   "parasail",
+  "cloudflare-workers-ai",
+  "snowflake-cortex",
+  "modal",
+  "bedrock-mantle",
   "llama-cpp",
   "kilo",
   "opencode-zen",
@@ -227,13 +231,16 @@ describe("chat provider registry", () => {
     for (const provider of keyed) {
       expect(provider.auth.envKeys.length).toBeGreaterThan(0);
       expect(
-        provider.auth.envKeys.every((name) => /^[A-Z][A-Z0-9_]*_(KEY|TOKEN)$/u.test(name)),
+        provider.auth.envKeys.every(
+          (name) =>
+            /^[A-Z][A-Z0-9_]*_(KEY|TOKEN)$/u.test(name) || name === "AWS_BEARER_TOKEN_BEDROCK",
+        ),
       ).toBe(true);
     }
     const keyless = CHAT_PROVIDERS.filter((entry) => entry.auth.key === "none");
     expect(keyless.length).toBeGreaterThan(0);
     for (const provider of keyless) expect(provider.auth.envKeys).toEqual([]);
-    expect(CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required")).toHaveLength(44);
+    expect(CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required")).toHaveLength(48);
   });
 });
 

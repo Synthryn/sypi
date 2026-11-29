@@ -17,6 +17,8 @@ export interface LoginState {
   readonly accountId: string;
   readonly model: string;
   readonly options: string;
+  /** Values of the `route.*` settings the provider asks for, by setting name. */
+  readonly settings: Readonly<Record<string, string>>;
   /** How many characters the key has so far; the key itself never enters this state. */
   readonly secretLength: number;
   /** What was pasted back from a browser sign-in. */
@@ -35,6 +37,7 @@ const CLOSED: LoginState = {
   accountId: "",
   model: "",
   options: "",
+  settings: {},
   secretLength: 0,
   code: "",
   challenge: undefined,
@@ -44,6 +47,15 @@ const CLOSED: LoginState = {
 };
 
 export type LoginField = "accountId" | "model" | "options" | "code";
+
+const ROUTE = "route.";
+/** The `route.*` settings a provider asks for one by one; null when it takes a JSON document. */
+export function routeSettingsOf(provider: ProviderEntry | undefined): string[] | null {
+  const requires = provider?.requires ?? [];
+  return requires.length > 0 && requires.every((name) => name.startsWith(ROUTE))
+    ? requires.map((name) => name.slice(ROUTE.length))
+    : null;
+}
 
 export interface Login {
   readonly state: Store<LoginState>;
@@ -61,6 +73,8 @@ export interface Login {
   back(): Promise<void>;
   choose(provider: ProviderEntry): void;
   setField(field: LoginField, value: string): void;
+  /** One of the provider's named `route.*` settings. */
+  setSetting(name: string, value: string): void;
   /** The text of the masked key field after an edit; the new key is worked out from the masks. */
   editSecret(shown: string): void;
   /** The masked field has drawn the latest key; later edits are read against it. */
@@ -94,8 +108,18 @@ export function createLogin(deps: {
     base = "";
   };
   const account = (): SignInAccount => {
-    const { accountId, model, options } = state.get();
-    return { accountId, model, optionsJson: options };
+    const { accountId, model, options, settings, provider } = state.get();
+    const named = routeSettingsOf(provider);
+    return {
+      accountId,
+      model,
+      optionsJson:
+        named === null
+          ? options
+          : JSON.stringify({
+              route: Object.fromEntries(named.map((name) => [name, (settings[name] ?? "").trim()])),
+            }),
+    };
   };
   const finished = (message: string, signedIn = false): void => {
     forget();
@@ -168,6 +192,7 @@ export function createLogin(deps: {
         accountId: config.defaultAccount,
         model: config.signInModels[provider.id] ?? "",
         options: "",
+        settings: {},
         secretLength: 0,
         code: "",
         challenge: undefined,
@@ -177,6 +202,11 @@ export function createLogin(deps: {
     },
     setField: (field, value) =>
       patch({ [field]: value.replaceAll("\n", ""), error: undefined } as Partial<LoginState>),
+    setSetting: (name, value) =>
+      patch({
+        settings: { ...state.get().settings, [name]: value.replaceAll("\n", "") },
+        error: undefined,
+      }),
     editSecret(shown) {
       const mask = deps.config().keyMask;
       // A mask character stands for the next character of the key as the field last showed it; any

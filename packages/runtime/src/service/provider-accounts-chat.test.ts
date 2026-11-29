@@ -163,7 +163,7 @@ describe("registry providers as accounts", () => {
   it("lists every chat provider for a login picker, all routable", () => {
     const entries = providerCatalogue();
     const byId = (id: string) => entries.find((entry) => entry.id === id);
-    expect(entries.filter((entry) => chatProvider(entry.id) !== undefined)).toHaveLength(49);
+    expect(entries.filter((entry) => chatProvider(entry.id) !== undefined)).toHaveLength(53);
     expect(byId("groq")).toMatchObject({
       auth: "api-key",
       routable: true,

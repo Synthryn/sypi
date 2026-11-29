@@ -134,6 +134,7 @@ const MODELS_TEXT = textTable(
       "Options label",
       "Label of the account settings field; {requires} names what the provider needs.",
     ],
+    settingLabel: ["Account setting: {name}", "Setting label", "Label of a named setting."],
     keyOptionalHint: [
       "Leave empty to use the environment or a keyless server.",
       "Optional-key hint",

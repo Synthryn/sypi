@@ -431,9 +431,20 @@ export class ProviderAccounts {
     const descriptor = chatProvider(provider) ?? nativeProvider(provider);
     if (descriptor !== undefined) {
       const record = await this.auth.credential(id);
+      const host = hostTransport(provider);
+      // A host whose address carries account settings lists from that address.
+      const listing =
+        host?.modelsUrl === undefined
+          ? descriptor
+          : {
+              ...descriptor,
+              modelsUrl: host.modelsUrl(
+                captureRouteSettings(host, splitRouteOptions(record.binding.optionsJson).route),
+              ),
+            };
       return [
         ...(await listChatProviderModels(
-          descriptor,
+          listing,
           isKeyless(record.binding) ? "" : (bearerToken(record.secret) ?? ""),
           this.fetcher,
           signal,

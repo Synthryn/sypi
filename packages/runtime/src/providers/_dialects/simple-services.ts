@@ -129,6 +129,22 @@ export const SIMPLE_CHAT_SERVICES = {
     endpoint: "https://api2.cursor.sh/agent.v1.AgentService/RunSSE",
     reasoningFields: ["reasoning_content"],
   },
+  "cloudflare-workers-ai": {
+    endpoint: "https://cloudflare-workers-ai.invalid/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  "snowflake-cortex": {
+    endpoint: "https://snowflake-cortex.invalid/v1/chat/completions",
+    reasoningFields: [],
+  },
+  modal: {
+    endpoint: "https://modal.invalid/v1/chat/completions",
+    reasoningFields: ["reasoning_content", "reasoning"],
+  },
+  "bedrock-mantle": {
+    endpoint: "https://bedrock-mantle.invalid/v1/chat/completions",
+    reasoningFields: ["reasoning", "reasoning_content"],
+  },
 } as const satisfies Record<
   string,
   { readonly endpoint: string; readonly reasoningFields: readonly string[] }

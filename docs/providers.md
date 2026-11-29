@@ -34,7 +34,7 @@ GitLab Duo (Claude).
 not allow third-party sign-in to it and accounts have been suspended for it; the registry says to
 use a Gemini API key or Vertex AI instead).
 
-**Chat Completions family (49 providers):** `xai` xAI, `deepseek` DeepSeek, `groq` Groq,
+**Chat Completions family (53 providers):** `xai` xAI, `deepseek` DeepSeek, `groq` Groq,
 `cerebras` Cerebras, `fireworks` Fireworks, `together` Together AI, `mistral` Mistral, `nvidia`
 NVIDIA, `novita` Novita, `moonshot` Moonshot (Kimi), `siliconflow` and `siliconflow-cn`
 SiliconFlow, `venice` Venice, `baseten` Baseten, `huggingface` Hugging Face Inference,
@@ -43,11 +43,32 @@ CoreWeave Serverless Inference, `aiand` ai&, `wafer-serverless` Wafer Serverless
 `ollama-cloud` Ollama Cloud, `lm-studio` LM Studio, `vllm` vLLM, `llama-cpp` llama.cpp server,
 `chutes` Chutes, `inception` Inception Mercury, `zenmux` ZenMux, `xiaomi` Xiaomi MiMo,
 `zhipu-coding-plan` Zhipu Coding Plan, `synthetic` Synthetic, `sambanova` SambaNova, `hyperbolic`
-Hyperbolic, `nebius` Nebius Token Factory, `parasail` Parasail, `kilo` Kilo Gateway,
+Hyperbolic, `nebius` Nebius Token Factory, `parasail` Parasail, `cloudflare-workers-ai`
+Cloudflare Workers AI, `snowflake-cortex` Snowflake Cortex, `modal` Modal, `bedrock-mantle` Amazon
+Bedrock Mantle, `kilo` Kilo Gateway,
 `opencode-zen` OpenCode Zen, `opencode-go` OpenCode Go, `litellm` LiteLLM proxy,
 `github-copilot` GitHub Copilot, `github-copilot-enterprise` GitHub Copilot Enterprise,
 `kimi-code` Kimi Code, `devin` Devin, `cursor` Cursor, `qwen-portal` Qwen Portal,
 `alibaba-coding-plan` and `alibaba-coding-plan-cn` Alibaba Coding Plan.
+
+### Providers with per-account settings
+
+Some hosts have an address that belongs to the account. The sign-in sheet shows one field per
+setting beside the key, the runtime checks each against a strict pattern before anything is
+stored, and the settings are stored with the credential under `route`:
+
+| Provider                | Setting         | Looks like                               | Requests go to                                                |
+| ----------------------- | --------------- | ---------------------------------------- | ------------------------------------------------------------- |
+| `cloudflare-workers-ai` | `route.account` | 32 lowercase hex characters (account id) | `api.cloudflare.com/client/v4/accounts/<id>/ai/v1`            |
+| `snowflake-cortex`      | `route.host`    | `myorg-acct.snowflakecomputing.com`      | `<host>/api/v2/cortex/v1`                                     |
+| `modal`                 | `route.host`    | `workspace--app-serve.modal.run`         | `<host>/v1` (the models listing too)                          |
+| `bedrock-mantle`        | `route.region`  | `us-east-1`                              | `bedrock-mantle.<region>.api.aws/v1` (the models listing too) |
+
+The key is the host's bearer token: a Workers AI API token, a Snowflake programmatic access token,
+the API key your own Modal server checks, a Bedrock API key (`AWS_BEARER_TOKEN_BEDROCK`). Requests
+are always HTTPS, never follow a redirect, and only leave for the address built from the checked
+setting; the dialect's own placeholder address is the only request the transport rewrites. Bedrock
+Converse (IAM, SigV4) is a separate provider. These routes are `offline-tested`.
 
 **Other native services:** `bedrock-converse` Amazon Bedrock, `openai`, `deepinfra`, `openrouter`
 OpenRouter, `gmi-cloud` GMI Cloud, `stepfun`.
