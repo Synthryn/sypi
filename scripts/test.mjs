@@ -167,6 +167,7 @@ function configFor(pathFromRoot) {
       "plugins/todo-scan/test/",
       "plugins/docs-lookup/test/",
       "plugins/linear/test/",
+      "plugins/slack/test/",
       "plugins/deploy/test/",
       "plugins/jira/test/",
       "plugins/kubernetes/test/",

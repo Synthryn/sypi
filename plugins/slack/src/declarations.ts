@@ -1,0 +1,43 @@
+import type { ContributionDescriptor } from "sypi/sdk/contributions";
+import manifest from "../sypi-plugin.json" with { type: "json" };
+
+export const VIEW = "slack";
+export const IDLE_TEXT = "Use /slack to see your Slack channels.";
+export const ACTION = { id: "slack-action", inputContract: "json-v1", outputContract: "json-v1" };
+// A view's required interactions must be exactly the node kinds it draws, so the registered
+// placeholder draws all of them and each publication declares only what it uses.
+export const root = {
+  kind: "group" as const,
+  nodeId: "slack",
+  label: "Messages",
+  children: [
+    { kind: "text" as const, nodeId: "status", text: IDLE_TEXT },
+    { kind: "button" as const, nodeId: "refresh", label: "Refresh" },
+    { kind: "input" as const, nodeId: "compose", label: "Message", value: "", maxBytes: 3000 },
+  ],
+};
+
+/** The panel is last: the consumer finds its registration by position. */
+export const declarations: readonly ContributionDescriptor[] = [
+  ...(manifest.tools as unknown as readonly ContributionDescriptor[]),
+  ...manifest.commands.map(
+    (command, position): ContributionDescriptor => ({
+      kind: "command",
+      contributionId: command.id,
+      name: command.name,
+      description: command.description,
+      handler: { id: command.id, inputContract: "json-v1", outputContract: "json-v1" },
+      placement: { surface: "command-palette", position },
+    }),
+  ),
+  {
+    kind: "view",
+    contributionId: "slack-view",
+    viewId: VIEW,
+    placement: { surface: "session-panel", position: 0 },
+    requiredInteractions: ["group", "text", "button", "input"],
+    fallback: { kind: "text", text: IDLE_TEXT },
+    root,
+    actionHandler: ACTION,
+  },
+];
