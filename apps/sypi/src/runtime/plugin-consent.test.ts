@@ -42,12 +42,16 @@ function setup() {
   let frame: ((bytes: Uint8Array) => void) | undefined;
   const decided: unknown[][] = [];
   let changes = 0;
+  let afterDecide: ((value: PluginApproval) => void) | undefined;
   const peer = {
     onPluginApproval: (listener: (value: PluginApproval) => void) => {
       ask = listener;
       return () => undefined;
     },
-    decidePluginApproval: async (...args: unknown[]) => void decided.push(args),
+    decidePluginApproval: async (...args: unknown[]) => {
+      decided.push(args);
+      afterDecide?.(args[0] as PluginApproval);
+    },
     getPluginApprovalOffers: async () => ({
       persistentUnavailableReason: null,
       offers: [{ id: "workspace", scope: { kind: "workspace" }, highRisk: false }],
@@ -68,6 +72,7 @@ function setup() {
     consent,
     decided,
     changes: () => changes,
+    afterDecide: (hook: (value: PluginApproval) => void) => void (afterDecide = hook),
     ask: (value: PluginApproval) => ask?.(value),
     notice: (method: string, params: object) =>
       frame?.(encodeRpcNotification(method, params as never)),
@@ -179,6 +184,24 @@ describe("package consent requests", () => {
     expect(decided.map(([value]) => (value as PluginApproval).approvalId)).toEqual(["a1", "a2"]);
   });
 
+  it("allow for the session redraws the dock when the runtime resolved the first request before the twins were released", async () => {
+    const { consent, ask, changes, afterDecide, notice } = setup();
+    ask(approval("a1"));
+    ask(approval("a2"));
+    // The runtime reports a1 resolved while the answer is still in flight.
+    afterDecide((value) => {
+      if (value.approvalId === "a1")
+        notice("runtime.plugin.approval.resolved", { approval: value });
+    });
+    await consent.answer("a1", "session");
+    const before = changes();
+    expect(consent.waiting()).toEqual({});
+    // Dropping a2 told the dock; the later resolved notice for a2 finds nothing left to drop.
+    notice("runtime.plugin.approval.resolved", { approval: { approvalId: "a2" } });
+    expect(changes()).toBe(before);
+    expect(changes()).toBeGreaterThanOrEqual(4);
+  });
+
   it("allow for the session lets the same capability through unasked, and still asks about another tool", async () => {
     const { consent, ask, decided } = setup();
     ask(approval("a1"));
@@ -193,6 +216,42 @@ describe("package consent requests", () => {
     ]);
     ask(approval("a3", "other-tool"));
     expect(consent.owns("a3")).toBe(true);
+  });
+
+  it("allow for the session covers every URL of a network destination and method, not another method", async () => {
+    const { consent, ask } = setup();
+    const request = (id: string, method: string, path: string): PluginApproval => {
+      const base = approval(id) as unknown as { selector: object; operation: string };
+      return {
+        ...base,
+        operation: JSON.stringify({
+          kind: "network.request",
+          destinationId: "gitlab-get",
+          destinationRevision: "r1",
+          method,
+          url: `https://gitlab.test/api/v4/projects/acme%2Fweb/${path}`,
+        }),
+        selector: {
+          ...base.selector,
+          capability: "network.request",
+          targetId: "network.request",
+          destinationId: "gitlab-get",
+          revision: `r1:${method}`,
+        },
+      } as unknown as PluginApproval;
+    };
+    ask(request("n1", "GET", "merge_requests/12"));
+    await consent.answer("n1", "session");
+    for (const [id, path] of [
+      ["n2", "merge_requests/12/notes"],
+      ["n3", "pipelines/9001/jobs"],
+      ["n4", "issues?state=opened"],
+    ] as const) {
+      ask(request(id, "GET", path));
+      expect(consent.owns(id)).toBe(false);
+    }
+    ask(request("n5", "POST", "merge_requests/12/notes"));
+    expect(consent.owns("n5")).toBe(true);
   });
 
   it("always allow takes the workspace offer, and a request the runtime ended is withdrawn", async () => {

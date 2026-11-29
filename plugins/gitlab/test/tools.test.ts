@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Gitlab, type HttpResponse } from "../src/api.ts";
-import { DIFFS, ISSUE, MR, NOTES, PROJECTS } from "./fixtures.ts";
+import { DIFFS, ISSUE, MR, NOTES } from "./fixtures.ts";
 import { createHarness, P, SETTINGS, type Harness, type Route } from "./harness.ts";
 
 const start = (routes: Record<string, Route> = {}, settings: Record<string, unknown> = {}) =>
@@ -186,73 +186,32 @@ describe("gitlab_read of one merge request, issue or pipeline", () => {
   it("uses the package's project setting, and an explicit one over it", async () => {
     const h = start(
       {
-        "GET /projects": ({ query }) => ({
-          body:
-            query.get("search") === "other/place"
-              ? [{ id: 5, path_with_namespace: "other/place" }]
-              : PROJECTS,
-        }),
-        "GET /projects/5/issues": { body: [] },
+        "GET /projects/other%2Fplace/issues": { body: [] },
       },
       { project: "acme/web" },
     );
     await read(h, { kind: "issue" });
     expect(h.calls(`GET ${P}/issues`)).toHaveLength(1);
     await read(h, { kind: "issue", project: "other/place" });
-    expect(h.calls("GET /projects/5/issues")).toHaveLength(1);
+    expect(h.calls("GET /projects/other%2Fplace/issues")).toHaveLength(1);
   });
 
-  it("looks a project path up once for its id, matching the path exactly, and uses the id from then on", async () => {
-    const h = start();
-    await read(h, { kind: "issue", ...mine });
-    await read(h, { kind: "pipeline", ...mine });
-    await read(h, { kind: "merge_request", ...mine, number: 12 });
-    const lookups = h.calls("GET /projects");
-    expect(lookups).toHaveLength(1);
-    expect(lookups[0]?.query.get("search")).toBe("acme/web");
-    expect(lookups[0]?.query.get("search_namespaces")).toBe("true");
-    // The decoys with a similar path were not taken; the exact one (id 4242) was.
-    expect(
-      h.sent.every(
-        (entry) => entry.call === "GET /projects" || entry.url.includes("/projects/4242/"),
-      ),
-    ).toBe(true);
-  });
-
-  it("asks once even when a merge request's reads run together", async () => {
-    const h = start();
-    await read(h, { kind: "merge_request", ...mine, number: 12 });
-    expect(h.calls("GET /projects")).toHaveLength(1);
-  });
-
-  it("finds a project in a subgroup by its full path, and takes a numeric id without a lookup", async () => {
+  it("puts a project path into the route as GitLab spells it: group%2Fname, subgroups included", async () => {
     const h = start({
-      "GET /projects": { body: [{ id: 77, path_with_namespace: "acme/team/web" }] },
-      "GET /projects/77/issues": { body: [] },
+      "GET /projects/acme%2Fteam%2Fweb/issues": { body: [] },
       "GET /projects/4242/issues": { body: [ISSUE] },
     });
     await read(h, { kind: "issue", project: "acme/team/web" });
-    expect(h.calls("GET /projects/77/issues")).toHaveLength(1);
+    expect(h.calls("GET /projects/acme%2Fteam%2Fweb/issues")).toHaveLength(1);
     const found = await read(h, { kind: "issue", project: "4242" });
     expect(found.project).toBe("4242");
-    expect(h.calls("GET /projects")).toHaveLength(1);
+    expect(h.calls("GET /projects/4242/issues")).toHaveLength(1);
   });
 
-  it("says so when no visible project has that path, and asks again next time", async () => {
-    const h = start({ "GET /projects": { body: [] } });
-    await expect(read(h, { kind: "issue", ...mine })).rejects.toThrow(
-      /No project “acme\/web” that the token can see/u,
-    );
-    await expect(read(h, { kind: "issue", ...mine })).rejects.toThrow(/No project/u);
-    expect(h.calls("GET /projects")).toHaveLength(2);
-  });
-
-  it("never puts an encoded slash in a request path: the host refuses those", async () => {
+  it("asks nothing before the read itself: no project lookup", async () => {
     const h = start();
     await read(h, { kind: "merge_request", ...mine, number: 12 });
-    await read(h, { kind: "issue", project: "4242" });
-    expect(h.sent.length).toBeGreaterThan(3);
-    expect(h.sent.every((entry) => !/%2f|%5c/iu.test(new URL(entry.url).pathname))).toBe(true);
+    expect(h.sent.every((entry) => entry.url.includes("/projects/acme%2Fweb/"))).toBe(true);
   });
 
   it("never sets an Authorization header: the destination's credential is the host's", async () => {

@@ -61,11 +61,7 @@ export interface Found<T> {
 const ROUTE = { merge_request: "merge_requests", issue: "issues" } as const;
 
 export class Gitlab {
-  constructor(
-    private readonly http: Transport,
-    /** Project ids by path; the caller keeps it across calls so a project is looked up once. */
-    private readonly ids = new Map<string, Promise<number>>(),
-  ) {}
+  constructor(private readonly http: Transport) {}
 
   /** The answer's JSON (an object or a list) and whether the host cut it short. */
   async call(
@@ -118,37 +114,9 @@ export class Gitlab {
     return { data, truncated: cutShort };
   }
 
-  /**
-   * `/projects/<id>` for a project path or a numeric id. The host refuses an encoded slash in a request path,
-   * so GitLab's `/projects/group%2Fname` is out of reach: the path is looked up by search, once, for its id.
-   */
-  private async root(project: string): Promise<string> {
-    if (/^\d+$/u.test(project)) return `/projects/${project}`;
-    let id = this.ids.get(project);
-    if (!id) {
-      id = this.lookup(project);
-      if (this.ids.size >= 64) this.ids.clear();
-      this.ids.set(project, id);
-      // A failure is not cached: the next call asks again.
-      id.catch(() => this.ids.delete(project));
-    }
-    return `/projects/${await id}`;
-  }
-  private async lookup(project: string): Promise<number> {
-    const { data } = await this.call(
-      "GET",
-      `/projects?search=${encodeURIComponent(project)}&search_namespaces=true&simple=true&per_page=100`,
-    );
-    const wanted = project.toLowerCase();
-    const found = list(data)
-      .map(record)
-      .find((entry) => text(entry["path_with_namespace"]).toLowerCase() === wanted);
-    const id = found?.["id"];
-    if (typeof id !== "number" || !Number.isSafeInteger(id))
-      throw new GitlabError(
-        `No project “${project}” that the token can see. Check the path, or use the project's numeric id (Settings > General) in its place.`,
-      );
-    return id;
+  /** `/projects/<id or encoded path>`: GitLab takes `group%2Fname` for a project's full path. */
+  private root(project: string): string {
+    return `/projects/${encodeURIComponent(project)}`;
   }
 
   /** A list, one row more than asked for, so `more` is known without GitLab's paging headers. */
@@ -160,7 +128,7 @@ export class Gitlab {
   ): Promise<Found<T>> {
     const { data, truncated } = await this.call(
       "GET",
-      `${await this.root(project)}${suffix}${suffix.includes("?") ? "&" : "?"}per_page=${limit + 1}`,
+      `${this.root(project)}${suffix}${suffix.includes("?") ? "&" : "?"}per_page=${limit + 1}`,
     );
     const all = list(data).flatMap((raw) => make(raw) ?? []);
     return { items: all.slice(0, limit), more: all.length > limit, truncated };
@@ -178,7 +146,7 @@ export class Gitlab {
   async item(project: string, kind: Item["kind"], iid: number) {
     const { data, truncated } = await this.call(
       "GET",
-      `${await this.root(project)}/${ROUTE[kind]}/${iid}`,
+      `${this.root(project)}/${ROUTE[kind]}/${iid}`,
     );
     const found = item(kind, data);
     if (!found)
@@ -212,7 +180,7 @@ export class Gitlab {
     );
   }
   async pipeline(project: string, id: number) {
-    const { data } = await this.call("GET", `${await this.root(project)}/pipelines/${id}`);
+    const { data } = await this.call("GET", `${this.root(project)}/pipelines/${id}`);
     const found = pipeline(data);
     if (!found) throw new GitlabError(`No pipeline ${id}.`);
     const raw: Json = record(data);
@@ -230,7 +198,7 @@ export class Gitlab {
   async comment(project: string, kind: Item["kind"], iid: number, body: string): Promise<number> {
     const { data } = await this.call(
       "POST",
-      `${await this.root(project)}/${ROUTE[kind]}/${iid}/notes`,
+      `${this.root(project)}/${ROUTE[kind]}/${iid}/notes`,
       { body },
       true,
     );
@@ -241,7 +209,7 @@ export class Gitlab {
   async retry(project: string, jobId: number): Promise<Job | undefined> {
     const { data } = await this.call(
       "POST",
-      `${await this.root(project)}/jobs/${jobId}/retry`,
+      `${this.root(project)}/jobs/${jobId}/retry`,
       undefined,
       true,
     );

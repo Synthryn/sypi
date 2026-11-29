@@ -206,24 +206,24 @@ export async function gitlab({ run, out, model, log }) {
     );
     check(
       "the project came from the checkout's origin remote",
-      served.includes("GET /api/v4/projects/4242/merge_requests?"),
+      served.includes("GET /api/v4/projects/acme%2Fweb/merge_requests?"),
     );
     check(
       "the merge request, its diffs, notes and the pipelines were read by GET",
-      served.includes("GET /api/v4/projects/4242/merge_requests/12 ") &&
+      served.includes("GET /api/v4/projects/acme%2Fweb/merge_requests/12 ") &&
         served.includes("/merge_requests/12/diffs?") &&
         served.includes("/merge_requests/12/notes?") &&
-        served.includes("GET /api/v4/projects/4242/pipelines?") &&
+        served.includes("GET /api/v4/projects/acme%2Fweb/pipelines?") &&
         served.includes("/pipelines/9001/jobs?"),
     );
     check(
       "the fake server received the staged comment with the exact text",
-      served.includes("POST /api/v4/projects/4242/merge_requests/12/notes") &&
+      served.includes("POST /api/v4/projects/acme%2Fweb/merge_requests/12/notes") &&
         served.includes(`body={"body":${JSON.stringify(SUMMARY)}}`),
     );
     check(
       "the retried job was POSTed once, the discarded one never",
-      served.split("POST /api/v4/projects/4242/jobs/77002/retry").length === 2 &&
+      served.split("POST /api/v4/projects/acme%2Fweb/jobs/77002/retry").length === 2 &&
         !served.includes("/jobs/77003/retry"),
     );
     check(

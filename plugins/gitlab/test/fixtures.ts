@@ -4,14 +4,6 @@
  * flag GitLab's own entries with `system`, and diffs are unified text per file.
  */
 export const PROJECT = "acme/web";
-/** The id GitLab gives acme/web; the package uses it in every request path, since the host refuses an encoded slash. */
-export const ID = 4242;
-/** What a project search for acme/web answers: similar paths first, the exact one among them. */
-export const PROJECTS = [
-  { id: 4241, path_with_namespace: "acme/web-docs" },
-  { id: 4240, path_with_namespace: "other/acme/web" },
-  { id: 4242, path_with_namespace: "acme/web" },
-];
 
 const ana = { id: 1, username: "ana", name: "Ana L" };
 const jarod = { id: 2, username: "jarod", name: "Jarod" };

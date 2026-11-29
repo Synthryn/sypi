@@ -641,6 +641,77 @@ it("GET requires exact destination authority, pins private consent, refuses redi
   }
 });
 
+it("a folder prefix admits an encoded slash inside a segment and refuses every way out of the folder", async () => {
+  const received: string[] = [];
+  const s = await setup((req, res) => {
+    received.push(req.url ?? "");
+    res.end("ok");
+  });
+  const backend = new NetworkRequestBackend(s.store, s.credential, s.resolver);
+  const folder = s.store.setFromUser({
+    ...s.input,
+    method: "GET",
+    url: `${s.input.url}api/v4/`,
+    urlPrefix: true,
+  });
+  const dispatch = async (path: string) => {
+    const slot = await backend.prepare(
+      {
+        ...s.effect,
+        method: "GET",
+        body: "",
+        destinationId: folder.id,
+        destinationRevision: folder.revision,
+        url: `${s.input.url}${path}`,
+      },
+      s.context,
+    );
+    try {
+      return await slot.dispatch();
+    } finally {
+      slot.release();
+    }
+  };
+  try {
+    for (const path of [
+      "api/v4/projects/acme%2Fweb",
+      "api/v4/projects/acme%2fweb/merge_requests",
+      "api/v4/projects/a%20b%2Fc",
+    ])
+      expect(await dispatch(path)).toMatchObject({ body: "ok" });
+    const refused = [
+      "api/v4/projects/a%2F..%2F..%2Fadmin",
+      "api/v4/projects/a%2f%2E%2E%2fadmin",
+      "api/v4/..%2Fadmin",
+      "api/v4/%2e%2e%2Fadmin",
+      "api/v4/%2E%2E/admin",
+      "api/v4/a/..%2f..%2fadmin",
+      "api/v4/projects/a%252Fb",
+      "api/v4/projects/a%252fb",
+      "api/v4/projects/a%255Cb",
+      "api/v4/projects/a%5Cb",
+      "api/v4/projects/a%5cb",
+      "api/v4/projects/a%00b",
+      "api/v4/projects/a%2F.%2Fb",
+      "api/v4%2Fprojects",
+      "api%2Fv4/projects",
+      "api/v40/projects",
+      "api/v4",
+      "api/v4/projects/%E0%A4%A",
+    ];
+    for (const path of refused) {
+      await expect(dispatch(path), path).rejects.toBeInstanceOf(EffectRefusal);
+    }
+    expect(received).toEqual([
+      "/api/v4/projects/acme%2Fweb",
+      "/api/v4/projects/acme%2fweb/merge_requests",
+      "/api/v4/projects/a%20b%2Fc",
+    ]);
+  } finally {
+    await s.close();
+  }
+});
+
 it("GET closes a stalled response at its admitted deadline without retrying", async () => {
   let deliveries = 0;
   const s = await setup((_req, res) => {

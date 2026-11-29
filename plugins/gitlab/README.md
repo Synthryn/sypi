@@ -37,12 +37,9 @@ GitLab (`git@host:group/sub/name.git` and `https://host/group/sub/name.git` both
 the `project` setting. Self-hosted GitLab served under a path (`https://host/gitlab/api/v4`) works for the API
 but its remotes are not matched to a project: name the project or set `project`.
 
-GitLab's usual `/projects/group%2Fname` route cannot be used: the host refuses an encoded slash in the path of a
-request through a folder destination. A project path is therefore turned into its numeric id once (a project
-search, `GET /projects?search=group/name&search_namespaces=true`, taking the exact `path_with_namespace`), and
-every later request uses `/projects/<id>/…`. The project must be one the token can see. Where that search does
-not find it, give the numeric id (_Settings > General_ of the project) instead of the path, in a call's
-`project` or in the `project` setting; it needs no lookup.
+A project path goes into the route the way GitLab spells it, `/projects/group%2Fname`; the host accepts an encoded
+slash inside a path segment of a folder destination (never a dot segment, a backslash or double encoding). A
+numeric id works too.
 
 ## Changes are approved twice
 

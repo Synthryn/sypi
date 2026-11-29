@@ -26,8 +26,6 @@ type Json = PluginHostJson;
 export class Consumer {
   private readonly sessions = new Map<string, Session>();
   private readonly revisions = new Map<string, string>();
-  /** Project ids by path, per API root, so a project is looked up once. */
-  private readonly ids = new Map<string, Map<string, Promise<number>>>();
   private queue: Promise<unknown> = Promise.resolve();
   private serial = 0;
   constructor(
@@ -57,13 +55,7 @@ export class Consumer {
     return found;
   }
   private api(occurrenceId: string, config: Configuration): Gitlab {
-    let ids = this.ids.get(config.baseUrl);
-    if (!ids) {
-      if (this.ids.size >= 8) this.ids.clear();
-      ids = new Map();
-      this.ids.set(config.baseUrl, ids);
-    }
-    return new Gitlab((request) => this.host.send(occurrenceId, config, request), ids);
+    return new Gitlab((request) => this.host.send(occurrenceId, config, request));
   }
   /** The checkout's own project, when its origin is on this GitLab. */
   private origin(config: Configuration): string | undefined {

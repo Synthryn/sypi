@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { originProject } from "../src/git.ts";
-import { ISSUE, MR, NOTES, PROJECTS } from "./fixtures.ts";
+import { ISSUE, MR, NOTES } from "./fixtures.ts";
 import { createHarness, ENDPOINT, P, SETTINGS, type Harness, type Route } from "./harness.ts";
 
 const start = (routes: Record<string, Route> = {}, workspace?: string, settings = {}) =>
@@ -42,13 +42,7 @@ describe("project detection", () => {
   it("is what /gitlab uses without a project, and an explicit project wins", async () => {
     const h = start(
       {
-        "GET /projects": ({ query }) => ({
-          body:
-            query.get("search") === "other/place"
-              ? [{ id: 5, path_with_namespace: "other/place" }]
-              : PROJECTS,
-        }),
-        "GET /projects/5/issues": { body: [ISSUE] },
+        "GET /projects/other%2Fplace/issues": { body: [ISSUE] },
       },
       checkout("git@gitlab.test:acme/web.git"),
     );
@@ -57,7 +51,7 @@ describe("project detection", () => {
     expect(h.calls(`GET ${P}/merge_requests`)).toHaveLength(1);
     await h.command("issues other/place");
     expect(h.panel()).toContain("GitLab · other/place");
-    expect(h.calls("GET /projects/5/issues")).toHaveLength(1);
+    expect(h.calls("GET /projects/other%2Fplace/issues")).toHaveLength(1);
   });
   it("says what to do when there is no project at all", async () => {
     expect(await status(start(), "")).toMatch(/No project/u);

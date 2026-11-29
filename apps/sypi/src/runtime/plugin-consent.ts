@@ -149,6 +149,8 @@ export function createPluginConsent(deps: {
     for (const twin of held.values()) {
       if (twin.approvalId === approval.approvalId || grantKey(sessionId(), twin) !== key) continue;
       held.delete(twin.approvalId);
+      // The runtime may already have reported the first request resolved, so nothing else redraws the dock.
+      changed();
       await peer.decidePluginApproval(twin, "allow-once").catch(() => undefined);
     }
   };

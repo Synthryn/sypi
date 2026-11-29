@@ -11,10 +11,9 @@ const log = (...parts) =>
     process.env.QUALIFY_GITLAB_LOG,
     `${new Date().toISOString().slice(11, 23)} ${parts.join(" ")}\n`,
   );
-const P = `/api/v4/projects/${f.ID}`;
+const P = `/api/v4/projects/${encodeURIComponent(f.PROJECT)}`;
 const posted = [];
 const routes = {
-  "GET /api/v4/projects": () => f.PROJECTS,
   [`GET ${P}/merge_requests`]: (query) =>
     query.get("state") === "merged" ? [f.MR_MERGED] : [f.MR, f.MR_DRAFT],
   [`GET ${P}/merge_requests/12`]: () => f.MR,

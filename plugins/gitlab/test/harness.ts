@@ -5,8 +5,6 @@ import { root } from "../src/declarations.ts";
 import { Host, type Request } from "../src/host.ts";
 import {
   DIFFS,
-  ID,
-  PROJECTS,
   ISSUE,
   ISSUE_CLOSED,
   JOBS,
@@ -18,6 +16,7 @@ import {
   PASSED,
   PIPELINE,
   PIPELINE_DETAIL,
+  PROJECT,
   RETRIED,
 } from "./fixtures.ts";
 
@@ -62,10 +61,10 @@ export const SETTINGS = {
   destinations: [dest("GET"), dest("POST")],
   baseUrl: ENDPOINT,
 };
-export const P = `/projects/${ID}`;
+/** The project path in GitLab's route form: the host lets an encoded slash through a folder destination. */
+export const P = `/projects/${encodeURIComponent(PROJECT)}`;
 /** What a healthy GitLab answers; a test puts its own routes over these by "METHOD /path" (no query). */
 export const ROUTES: Record<string, Route> = {
-  "GET /projects": { body: PROJECTS },
   [`GET ${P}/merge_requests`]: ({ query }) => ({
     body: query.get("state") === "merged" ? [MR_MERGED] : [MR, MR_DRAFT],
   }),
@@ -187,8 +186,9 @@ export function createHarness(options: HarnessOptions = {}) {
     const verb = String(effect["method"]);
     if (verb === "GET" && body !== "") throw new Error("a GET has no body");
     const url = new URL(String(effect["url"]));
-    // The host refuses an encoded slash or backslash in the path of a request through a folder destination.
-    if (/%2f|%5c/iu.test(url.pathname)) throw new Error(`the host refuses ${url.pathname}`);
+    // The host refuses an encoded backslash, a dot segment and double encoding in a folder destination's path.
+    if (/%5c|%25|\/\.\.?(\/|$)|%2f\.\.?(%2f|\/|$)/iu.test(url.pathname))
+      throw new Error(`the host refuses ${url.pathname}`);
     const call = `${verb} ${url.pathname.slice(new URL(ENDPOINT).pathname.length)}`;
     // The host sends a request only through a destination of its own method that covers the URL.
     const granted = (

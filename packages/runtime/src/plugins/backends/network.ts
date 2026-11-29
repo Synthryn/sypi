@@ -71,6 +71,25 @@ function safeHeaders(headers: Readonly<Record<string, string>>): void {
   }
 }
 
+/**
+ * A server may decode `%2F` to a slash before routing, so the prefix must hold on the decoded path
+ * too: an encoded slash is fine inside a segment (`/projects/group%2Fname`), but a dot segment, a
+ * backslash, a control character or a second layer of encoding (`%252F`) could walk out of it.
+ */
+function staysInsidePrefix(pathname: string, basePathname: string): boolean {
+  if (/%25(?:2[f5e]|5c)|%5c/iu.test(pathname)) return false;
+  try {
+    const decoded = decodeURIComponent(pathname);
+    return (
+      decoded.startsWith(decodeURIComponent(basePathname)) &&
+      !/[\\\p{Cc}]/u.test(decoded) &&
+      decoded.split("/").every((segment) => segment !== "." && segment !== "..")
+    );
+  } catch {
+    return false;
+  }
+}
+
 const HIDDEN_RESPONSE_HEADERS =
   /^(?:set-cookie|set-cookie2|proxy-authenticate|www-authenticate)$/iu;
 /** The response headers a plugin asked for: lower-cased names, secrets redacted, cookies never. */
@@ -177,7 +196,7 @@ export class NetworkRequestBackend implements EffectBackend {
         (destination.urlPrefix
           ? url.origin !== base.origin ||
             !url.pathname.startsWith(base.pathname) ||
-            /%2f|%5c/iu.test(url.pathname)
+            !staysInsidePrefix(url.pathname, base.pathname)
           : url.href !== base.href)
       )
         throw new EffectRefusal("not-authorized");

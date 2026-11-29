@@ -70,7 +70,9 @@ to `POST`, `PATCH`, `PUT` and `DELETE` (no `HEAD`, no `OPTIONS`). `responseHeade
 result also carry `headers` (lower-cased names, `Set-Cookie` and authentication challenges left out,
 secrets redacted, absent when the body is withheld) and `truncated` for every method. A trusted `PrivateNetworkDestinations` entry must match the method,
 destination ID/revision and exact URL, or explicitly grant a same-origin directory
-`urlPrefix` (any method; the user creates it, and each write still needs consent). Plugins cannot create these entries. No redirect is
+`urlPrefix` (any method; the user creates it, and each write still needs consent). Under a prefix a request path may carry an encoded slash
+inside a segment (`/projects/group%2Fname`), because the prefix is also checked on the decoded path: a `.` or `..` segment, an encoded backslash,
+a control character, a second layer of encoding (`%252F`) or an escape from the prefix is refused. Plugins cannot create these entries. No redirect is
 followed, no transport retry is made, private addresses require explicit permission,
 and DNS is validated/pinned. GET results report `sourceUrl`, `contentType` and
 `truncated`; bodies are capped at 16 KiB by default and the occurrence deadline

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Network destinations and consent
+
+- A request under a folder destination may carry an encoded slash inside a path segment (`/projects/group%2Fname`);
+  the prefix is checked on the decoded path too, and dot segments, encoded backslashes, control characters and double
+  encoding are refused. The GitLab package uses GitLab's own project route instead of a project search.
+- "Allow for session" on a package's consent now clears every waiting request for the same destination and method from
+  the dock; before, the twins ran but stayed on screen and could not be answered.
+
 ### Motion polish
 
 - The "Jump to live" pill floats above the composer, shows how many messages arrived while you were scrolled up, and
