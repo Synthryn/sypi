@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PublicClientNode } from "../../../../packages/protocol/src/public-session-contract.ts";
 import {
   IDENTITY,
@@ -61,6 +61,21 @@ describe("goal through the goal package", () => {
     expect(runtime.invoked).toHaveLength(0);
     runtime.announce();
     expect(await surface.goal?.resume()).toEqual({ ok: true });
+    expect(runtime.invoked).toHaveLength(1);
+  });
+
+  it("reads a settings change it was not told about and works on the next command", async () => {
+    const runtime = fakeRuntime({ goal: true });
+    const surface = await open(runtime);
+    runtime.setGoal("Ship", "stopped", 2);
+    runtime.moveConfig();
+    const refused = await surface.goal?.resume();
+    expect(refused).toEqual({
+      ok: false,
+      reason: expect.stringContaining("Run the command again"),
+    });
+    expect(runtime.invoked).toHaveLength(0);
+    await vi.waitFor(async () => expect(await surface.goal?.resume()).toEqual({ ok: true }));
     expect(runtime.invoked).toHaveLength(1);
   });
 

@@ -966,7 +966,7 @@ it("copied profiles stay repairable after their binding stops being configured",
   expect(catalog.admit("repair", "copy").status).toBe("invalid");
 });
 
-it("runtime-owned saves rebase unedited drafts but keep edited drafts in conflict", () => {
+it("a save elsewhere moves unedited drafts on for config reads but keeps edited drafts in conflict", () => {
   const catalog = new ProfileDraftCatalog({
     profiles: new Map([["work", available("work", "Work", "saved:work", {})]]),
     schemas,
@@ -988,7 +988,8 @@ it("runtime-owned saves rebase unedited drafts but keep edited drafts in conflic
   catalog.updateDraft("runtime", "work", { pluginConfiguration: { local: { hostPackages: [] } } });
   expect(catalog.saveDraft("runtime", "work").status).toBe("saved");
   expect(catalog.admit("clean", "work").status).toBe("conflict");
-  catalog.rebaseUnchangedDrafts("work");
+  expect(catalog.admitFollowingSaved("edited", "work").status).toBe("conflict");
+  expect(catalog.admitFollowingSaved("clean", "work")).toMatchObject({ status: "admitted" });
   expect(catalog.admit("clean", "work")).toMatchObject({ status: "admitted" });
   expect(catalog.admit("edited", "work").status).toBe("conflict");
   expect(catalog.resolve("edited", "work").sections.appearance.values["theme"]).toBe("dark");

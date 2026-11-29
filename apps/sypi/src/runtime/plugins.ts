@@ -36,6 +36,10 @@ const ANSWER_WAIT_MS = 5000;
 const RETRY_FIRST_MS = 250;
 const RETRY_MAX_MS = 4000;
 
+/** What the runtime refuses a command with when the settings it was read at have moved. */
+const STALE_SETTINGS = /^(configuration|profile) changed$/u;
+const SETTINGS_CHANGED = "Settings changed; the package was read again. Run the command again.";
+
 const NOOP = (): void => undefined;
 
 const PHASES: Record<string, GoalView["status"]> = {
@@ -94,6 +98,7 @@ export async function openPluginSurface(
   answerWaitMs: number = ANSWER_WAIT_MS,
 ): Promise<PluginSurface> {
   let attachmentId = randomUUID();
+  let followed = identity;
   let current: Replacement | undefined;
   let probed = false;
   /** Counts the sessions opened: it moves when a session's first snapshot lands, never for later changes. */
@@ -113,6 +118,7 @@ export async function openPluginSurface(
    * dropped, unless `keep` (the same session re-read after a repair): commands stay usable.
    */
   const attach = async (to: PublicIdentity, keep: boolean): Promise<void> => {
+    followed = to;
     const mine = ++generation;
     await unsubscribe?.().catch(() => undefined);
     unsubscribe = undefined;
@@ -232,7 +238,13 @@ export async function openPluginSurface(
       outcomes.watch(admitted.invocationId, { package: pkg, command: name });
       return { ok: true };
     } catch (error) {
-      return failure(error);
+      const result = failure(error);
+      // A settings change the registry did not announce: read it again and ask for a retry once.
+      if (STALE_SETTINGS.test(result.reason)) {
+        void settle(followed, RETRY_FIRST_MS, true);
+        return { ok: false, reason: SETTINGS_CHANGED };
+      }
+      return result;
     }
   }
 

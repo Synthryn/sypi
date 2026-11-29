@@ -132,6 +132,7 @@ export function fakeRuntime(packages: { goal?: boolean; memory?: boolean }) {
   const outcomeListeners = new Set<(outcome: CommandOutcome) => void>();
   let revision = "r1";
   let admitted = 0;
+  let configRevision = "c1";
   let push: ((replacement: Replacement) => void) | undefined;
   let goal: { text: string; phase: string; step: number } | undefined;
   let memories: Memory[] = [
@@ -166,7 +167,7 @@ export function fakeRuntime(packages: { goal?: boolean; memory?: boolean }) {
       identity: IDENTITY,
       cursor: { streamId: "st", sequence: String(delivered.length) },
       registryRevision: revision,
-      configRevision: "c1",
+      configRevision,
       records: records(),
       deliveries: delivered.map((item, index) => ({
         deliveryId: `d${index}`,
@@ -237,6 +238,9 @@ export function fakeRuntime(packages: { goal?: boolean; memory?: boolean }) {
       return () => Promise.resolve();
     },
     invokePluginCommand: async (params) => {
+      if (params.expectedConfigRevision !== configRevision) {
+        throw new Error("configuration changed");
+      }
       const known = records().find(
         (record) => record.registrationId === params.command.registrationId,
       );
@@ -260,6 +264,10 @@ export function fakeRuntime(packages: { goal?: boolean; memory?: boolean }) {
       revision = "r2";
     },
     announce: () => push?.(replacement()),
+    /** A package's settings changed and the runtime has not announced it to this client yet. */
+    moveConfig: () => {
+      configRevision = "c2";
+    },
     /** A package installed after the client connected: the registry changes and says so. */
     install: (name: "goal" | "memory") => {
       packages[name] = true;

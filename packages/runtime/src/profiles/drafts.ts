@@ -1285,20 +1285,24 @@ export class ProfileDraftCatalog {
    */
   rebaseUnchangedDrafts(profileId: string): void {
     this.#checkId(profileId, "profile");
-    const definition = this.#editableDefinition(profileId);
     for (const [clientId, records] of this.#drafts) {
       const record = records.get(profileId);
-      if (!record || this.hasUnsavedChanges(clientId, profileId)) continue;
-      const draft = this.#makeDraft(definition.sections);
-      this.#setDraft(clientId, profileId, {
-        ...(record.guard ? { guard: record.guard } : {}),
-        draft,
-        savedSections: definition.sections,
-        draftName: definition.displayName,
-        savedName: definition.displayName,
-        revisions: this.#captureRevisions(profileId, draft.sections),
-      });
+      if (record) this.#rebaseIfUnchanged(clientId, profileId, record);
     }
+  }
+
+  #rebaseIfUnchanged(clientId: string, profileId: string, record: DraftRecord): void {
+    if (this.hasUnsavedChanges(clientId, profileId)) return;
+    const definition = this.#editableDefinition(profileId);
+    const draft = this.#makeDraft(definition.sections);
+    this.#setDraft(clientId, profileId, {
+      ...(record.guard ? { guard: record.guard } : {}),
+      draft,
+      savedSections: definition.sections,
+      draftName: definition.displayName,
+      savedName: definition.displayName,
+      revisions: this.#captureRevisions(profileId, draft.sections),
+    });
   }
 
   hasUnsavedChanges(clientId: string, profileId: string): boolean {
@@ -1363,6 +1367,25 @@ export class ProfileDraftCatalog {
       this.#profiles,
       "omit",
     );
+  }
+
+  /**
+   * Admission for work that reads configuration (plugin commands, panels, settings): a draft with
+   * no edits that a save elsewhere left behind follows that save, so the client is never refused
+   * for good. A submission keeps `admit`, which reports the stale draft as a conflict.
+   */
+  admitFollowingSaved(clientId: string, profileId: string): ProfileAdmissionResult {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const record = this.#draftRecord(clientId, profileId);
+    if (record && this.#changedRevisions(record.revisions).length > 0) {
+      try {
+        this.#rebaseIfUnchanged(clientId, profileId, record);
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+      }
+    }
+    return this.admit(clientId, profileId);
   }
 
   admit(clientId: string, profileId: string): ProfileAdmissionResult {

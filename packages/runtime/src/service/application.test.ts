@@ -5210,6 +5210,48 @@ it("private profile copies and save conflicts survive runtime reopen", async () 
   }
 }, 20_000);
 
+it("an attached client with no edits follows a profile saved by a second client", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-follow-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const provider = createProvider("responses", async () => response(""), {});
+  let application: PrivateRuntimeApplication | undefined;
+  let client: PrivateLocalConnection | undefined;
+  let secondClient: PrivateLocalConnection | undefined;
+  try {
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider,
+    });
+    const connect = () =>
+      connectPrivateLocalService({
+        socketPath: (application as PrivateRuntimeApplication).socketPath,
+        credentialPath: (application as PrivateRuntimeApplication).credentialPaths.user,
+      });
+    client = await connect();
+    secondClient = await connect();
+    const opened = object(result(await rpc(client, "client.runtime.open", {})));
+    const profileId = object(opened["profile"])["id"];
+    if (typeof profileId !== "string") throw new Error("runtime profile id was missing");
+    result(await rpc(client, "client.profile.open", { profileId }));
+    result(await rpc(secondClient, "client.profile.open", { profileId }));
+    result(await rpc(secondClient, "client.profile.theme.set", { profileId, theme: "dark" }));
+    expect(
+      object(result(await rpc(secondClient, "client.profile.save", { profileId })))["result"],
+    ).toMatchObject({ status: "saved" });
+    // The first client never edited: reading the profile again works, with no restart.
+    const skills = await rpc(client, "client.skills.settings.get", { profileId });
+    expect(skills).not.toMatchObject({ error: { code: -32008 } });
+    expect(result(skills)).toMatchObject({ profileId });
+  } finally {
+    await closeRuntime(client, secondClient, undefined, application);
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}, 20_000);
+
 it("profile rename drafts preserve identity and concurrent edits", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-rename-"));
   const stateDirectory = join(temporary, "state");

@@ -2772,7 +2772,7 @@ export async function startPrivateRuntimeApplication(
   >();
   const pluginAttachments = new Map<string, Set<string>>();
   function pluginConfigRevision(connectionId: string, profileId: string): string {
-    const captured = profileCatalog.admit(connectionId, profileId);
+    const captured = profileCatalog.admitFollowingSaved(connectionId, profileId);
     if (captured.status !== "admitted") throw new Error("profile changed");
     return `sha256:${digest(
       JSON.stringify([
@@ -2785,7 +2785,7 @@ export async function startPrivateRuntimeApplication(
     )}`;
   }
   function pluginLayout(connectionId: string, profileId: string) {
-    const captured = profileCatalog.admit(connectionId, profileId);
+    const captured = profileCatalog.admitFollowingSaved(connectionId, profileId);
     if (captured.status !== "admitted") throw new Error("profile changed");
     const layout = captured.snapshot.profile.sections.appearance.values["hostLayout"];
     if (layout === undefined) return [];
@@ -7186,7 +7186,7 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid command admission");
           if (!route.authenticateAttachment(connectionId, params["attachmentId"], session.identity))
             return rpcError(call, -32001, "attachment is not authorized");
-          const captured = profileCatalog.admit(connectionId, params["profileId"]);
+          const captured = profileCatalog.admitFollowingSaved(connectionId, params["profileId"]);
           if (captured.status !== "admitted" || session.profile.id !== params["profileId"])
             return rpcError(call, -32008, "profile changed");
           const commandSkillSettings = skillSettingsStore.read();
@@ -8442,7 +8442,7 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32004, "profile is unavailable");
           const captured = skillSettingsStore.withSnapshot((settings) => ({
             settings,
-            profile: profileCatalog.admit(connectionId, profileId),
+            profile: profileCatalog.admitFollowingSaved(connectionId, profileId),
             generation: skillSettingsGeneration,
           }));
           if (captured.profile.status !== "admitted")
@@ -8540,7 +8540,10 @@ export async function startPrivateRuntimeApplication(
             params["expectedRevision"] as number,
             patch,
           );
-          if (result.status === "updated") skillSettingsGeneration++;
+          if (result.status === "updated") {
+            skillSettingsGeneration++;
+            portable?.changed();
+          }
           return response(call, {
             status: result.status,
             revision: result.status === "conflict" ? result.revision : result.snapshot.revision,
@@ -8575,7 +8578,10 @@ export async function startPrivateRuntimeApplication(
                 : { enabledSkillIds: validateSkillIds(params["enabledSkillIds"]) }),
             },
           );
-          if (result.status === "updated") skillSettingsGeneration++;
+          if (result.status === "updated") {
+            skillSettingsGeneration++;
+            portable?.changed();
+          }
           return response(call, {
             status: result.status,
             revision: result.status === "conflict" ? result.revision : result.snapshot.revision,
