@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Plugin panels
+
+- A plugin panel keeps the keyboard on the button you pressed when it republishes (the same button, else the nearest one)
+  instead of handing it to the composer.
+- The panel is capped at half the window (`pluginViews.maxShare`, default 50; was 75) and 40% on a phone
+  (`pluginViews.maxSharePhone`) and scrolls inside; a chevron on its header folds it to the header (a tap; not a Tab stop,
+  and absent in a sidebar).
+- A destructive button (delete, remove, discard...) asks for a second tap, saying `pluginViews.confirmText` in words even
+  when its button is an icon; leaving it disarms it. `pluginViews.confirmDestructive` turns this off.
+- A plugin table starts from the window's width, so it never flashes too wide before it stacks into cards.
+
 ### Host polish (plugins)
 
 - Palette: a plugin command is listed by its title ("Memory list") with its description as the line under it.

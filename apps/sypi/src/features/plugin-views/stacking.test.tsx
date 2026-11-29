@@ -65,13 +65,13 @@ describe("repeated panels of one package view", () => {
 });
 
 describe("after a panel's button is pressed", () => {
-  it("the keyboard goes back to the composer", async () => {
+  it("the keyboard stays on the panel, not the composer", async () => {
     const { m, fake, focused } = await mount([
       delivery({ packageId: "skills", root: panel("list") }),
     ]);
     await m.view.user.press(m.view.getByRole("button", { name: /^Go$/u }));
     await m.settle();
     expect(fake.actions.map((sent) => sent.nodeId)).toEqual(["go"]);
-    expect(focused).toEqual(["composer"]);
+    expect(focused).toEqual([]);
   });
 });

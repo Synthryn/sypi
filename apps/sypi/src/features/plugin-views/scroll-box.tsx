@@ -12,12 +12,13 @@ import { Reveal } from "../ui.tsx";
 export function ScrollBox({ children }: { readonly children: ReactNode }): ReactElement {
   const box = useRef<DirectHandle>(null);
   const { config } = useEnvironment();
-  const { rows } = useRenderContext().viewport;
+  const { columns, rows } = useRenderContext().viewport;
+  const max = panelRows(config.pluginViews, rows, columns < config.responsive.narrowColumns);
   return (
     <Reveal.Provider value={(target) => revealIn(box.current, target)}>
       <div
         ref={box}
-        className={`flex flex-col shrink min-h-0 overflow-y-auto px-1 max-h-[${panelRows(config.pluginViews, rows)}rem]`}
+        className={`flex flex-col shrink min-h-0 overflow-y-auto px-1 max-h-[${max}rem]`}
       >
         {children}
       </div>

@@ -68,7 +68,7 @@ const RENDER_PIXELS = 4096;
 
 function ImageNode({ node }: { readonly node: Of<"image"> }): ReactElement {
   const { config } = useEnvironment();
-  const { rows } = useRenderContext().viewport;
+  const { columns: windowColumns, rows } = useRenderContext().viewport;
   const roots = useContext(ImageRoots);
   const [found, setFound] = useState<string | undefined | null>(null);
   useEffect(() => {
@@ -97,7 +97,7 @@ function ImageNode({ node }: { readonly node: Of<"image"> }): ReactElement {
     <FileImage
       path={found}
       columns={views.imageMaxColumns > 0 ? Math.min(views.imageMaxColumns, columns) : columns}
-      rows={Math.min(panelRows(views, rows), tall)}
+      rows={Math.min(panelRows(views, rows, windowColumns < config.responsive.narrowColumns), tall)}
     />
   );
 }

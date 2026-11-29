@@ -6,6 +6,7 @@ import {
 import type { PluginViewsConfig } from "../../config/domains/plugin-views.ts";
 import type { PluginViews, ViewDelivery } from "../../runtime/plugin-views.ts";
 import { createStore, type Store } from "../../state/store.ts";
+import type { PendingFocus } from "./refocus.ts";
 import { panelDeliveries } from "./status.ts";
 
 export interface ViewsState {
@@ -31,6 +32,8 @@ export interface PluginViewsModel {
   readonly say: (deliveryId: string, text: string) => void;
   /** Whether the view was already there when this run began: history, not live interface. */
   readonly isHistory: (delivery: ViewDelivery) => boolean;
+  /** The control just pressed, until the panel's next view takes the keyboard back to it. */
+  readonly pendingFocus: { current: PendingFocus | undefined };
   readonly dispose: () => void;
   /** The folder holding each package's own data folder, when known: where its pictures may live. */
   readonly dataRoot?: string;
@@ -93,6 +96,7 @@ export function createPluginViews(
 
   return {
     state,
+    pendingFocus: { current: undefined },
     ...(dataRoot === undefined ? {} : { dataRoot }),
     say,
     isHistory: (delivery) => earlierRun.has(identityOf(delivery)),

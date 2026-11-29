@@ -12,6 +12,11 @@ import {
   type PluginIntentsConfig,
 } from "./plugin-intents.ts";
 import {
+  PLUGIN_PANEL_SETTINGS,
+  pluginPanelConfig,
+  type PluginPanelConfig,
+} from "./plugin-panel.ts";
+import {
   PLUGIN_TEXTAREA_SETTINGS,
   pluginTextAreaConfig,
   type PluginTextAreaConfig,
@@ -261,24 +266,6 @@ export const pluginViewsProgressPercent = boolSetting({
   description: "Show the percentage after a package's progress bar.",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Progress percentage" },
 });
-export const pluginViewsMaxRows = intSetting({
-  id: "pluginViews.maxRows",
-  default: 100,
-  min: 3,
-  max: 100,
-  description:
-    "Tallest the plugin panel above the composer grows before it scrolls (rows). The default lets it use the room the window gives it.",
-  ui: { tab: "Plugins", group: "Plugin surfaces", label: "Panel max height" },
-});
-export const pluginViewsMaxShare = intSetting({
-  id: "pluginViews.maxShare",
-  default: 75,
-  min: 10,
-  max: 100,
-  description:
-    "Tallest the plugin panel grows as a percentage of the window's rows, so the conversation keeps its room on a short window.",
-  ui: { tab: "Plugins", group: "Plugin surfaces", label: "Panel max height (% of window)" },
-});
 export const pluginViewsDockedPanels = textSetting({
   id: "pluginViews.dockedPanels",
   default: "",
@@ -317,6 +304,7 @@ export const PLUGIN_VIEWS_SETTINGS = [
   ...labels.list,
   ...PLUGIN_INTENT_SETTINGS,
   ...PLUGIN_TEXTAREA_SETTINGS,
+  ...PLUGIN_PANEL_SETTINGS,
   pluginViewsShow,
   pluginViewsCommands,
   pluginViewsIntents,
@@ -334,15 +322,14 @@ export const PLUGIN_VIEWS_SETTINGS = [
   pluginViewsResultRows,
   pluginViewsProgressWidth,
   pluginViewsProgressPercent,
-  pluginViewsMaxRows,
-  pluginViewsMaxShare,
   pluginViewsImageMaxColumns,
   pluginViewsImageCellPixels,
 ] as const;
 
 export type PluginViewsConfig = ReturnType<typeof labels.read> &
   PluginIntentsConfig &
-  PluginTextAreaConfig & {
+  PluginTextAreaConfig &
+  PluginPanelConfig & {
     readonly show: boolean;
     readonly commands: boolean;
     readonly intents: boolean;
@@ -360,8 +347,6 @@ export type PluginViewsConfig = ReturnType<typeof labels.read> &
     readonly resultRows: number;
     readonly progressWidth: number;
     readonly progressPercent: boolean;
-    readonly maxRows: number;
-    readonly maxShare: number;
     readonly imageMaxColumns: number;
     readonly imageCellPixels: number;
   };
@@ -373,6 +358,7 @@ export function pluginViewsConfig(
     ...labels.read(get),
     ...pluginIntentsConfig(get),
     ...pluginTextAreaConfig(get),
+    ...pluginPanelConfig(get),
     show: get(pluginViewsShow),
     commands: get(pluginViewsCommands),
     intents: get(pluginViewsIntents),
@@ -390,8 +376,6 @@ export function pluginViewsConfig(
     resultRows: get(pluginViewsResultRows),
     progressWidth: get(pluginViewsProgressWidth),
     progressPercent: get(pluginViewsProgressPercent),
-    maxRows: get(pluginViewsMaxRows),
-    maxShare: get(pluginViewsMaxShare),
     imageMaxColumns: get(pluginViewsImageMaxColumns),
     imageCellPixels: get(pluginViewsImageCellPixels),
   };

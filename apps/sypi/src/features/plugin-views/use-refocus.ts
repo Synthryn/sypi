@@ -1,0 +1,51 @@
+import { useEffect, useRef, type RefCallback } from "react";
+import type { DirectHandle } from "sytui";
+import type { PublicView } from "../../../../../packages/protocol/src/public-session-contract.ts";
+import type { PluginViewsModel } from "./model.ts";
+import { REFOCUS_WINDOW_MS, buttonIds, refocusTarget } from "./refocus.ts";
+
+/**
+ * Keeps the keyboard on the button a person pressed when its panel republishes: the same button
+ * when the new view still has it, else the nearest one; `lost` runs when the view has no button left.
+ */
+export function useRefocus(
+  model: PluginViewsModel,
+  view: PublicView | undefined,
+  lost: () => void,
+): {
+  readonly handle: (nodeId: string) => RefCallback<DirectHandle>;
+  readonly remember: (nodeId: string) => void;
+} {
+  const handles = useRef(new Map<string, DirectHandle>());
+  const panel = view === undefined ? "" : `${view.scope.pluginId}/${view.scope.viewId}`;
+  const revision = view?.scope.viewRevision;
+  useEffect(() => {
+    const pending = model.pendingFocus.current;
+    if (view === undefined || pending === undefined || pending.panel !== panel) return;
+    model.pendingFocus.current = undefined;
+    if (Date.now() - pending.at > REFOCUS_WINDOW_MS) return;
+    const target = refocusTarget(
+      pending,
+      buttonIds(view.root).filter((id) => handles.current.has(id)),
+    );
+    if (target === undefined) lost();
+    else handles.current.get(target)?.focus();
+    // The new view is what triggers this: its revision, or the panel appearing anew.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [revision, panel]);
+  return {
+    handle: (nodeId) => (node) => {
+      if (node === null) handles.current.delete(nodeId);
+      else handles.current.set(nodeId, node);
+    },
+    remember: (nodeId) => {
+      if (view === undefined) return;
+      model.pendingFocus.current = {
+        panel,
+        nodeId,
+        order: buttonIds(view.root),
+        at: Date.now(),
+      };
+    },
+  };
+}

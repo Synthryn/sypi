@@ -7,8 +7,12 @@ import { cappedClass, layoutClasses, panelRows } from "./shell-classes.ts";
 it("lists the plugin panel's class for every window height", () => {
   const { layout, ask, pluginViews } = testConfig();
   const listed = new Set(layoutClasses(layout, ask.minRows, ask.maxRows, pluginViews.maxRows));
-  const missing = Array.from({ length: 200 }, (_, rows) => rows)
-    .map((rows) => cappedClass(1, panelRows(pluginViews, rows)))
+  const missing = [false, true]
+    .flatMap((narrow) =>
+      Array.from({ length: 200 }, (_, rows) =>
+        cappedClass(1, panelRows(pluginViews, rows, narrow)),
+      ),
+    )
     .filter((className) => !listed.has(className));
   expect(missing).toEqual([]);
 });

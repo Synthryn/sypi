@@ -14,11 +14,16 @@ export const cappedClass = (min: number, max: number, scroll = true): string =>
 export const sidebarClass = (width: number): string =>
   `flex flex-col shrink-0 min-h-0 overflow-y-auto border-border bg-surface w-[${width}ch]`;
 
-/** The plugin panel's tallest size: its row setting, held to its share of a short window. */
+/** The plugin panel's tallest size: its row setting, held to its share of a short window (a smaller one on a phone). */
 export const panelRows = (
-  views: { readonly maxRows: number; readonly maxShare: number },
+  views: { readonly maxRows: number; readonly maxShare: number; readonly maxSharePhone: number },
   rows: number,
-): number => Math.min(views.maxRows, Math.max(3, Math.floor((rows * views.maxShare) / 100)));
+  narrow: boolean,
+): number =>
+  Math.min(
+    views.maxRows,
+    Math.max(3, Math.floor((rows * (narrow ? views.maxSharePhone : views.maxShare)) / 100)),
+  );
 
 /** Every class string the shell derives from `layout`, the question card's height, and the plugin panel's at every height a window can give it. */
 export function layoutClasses(

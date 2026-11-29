@@ -1,5 +1,5 @@
 import { useState, type ReactElement, type ReactNode } from "react";
-import type { DirectLayoutEvent } from "sytui";
+import { useRenderContext, type DirectLayoutEvent } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { columnWidths, segmentsOf, type Segment, type Tone } from "./text.ts";
 import { useTones } from "./tones.ts";
@@ -67,6 +67,8 @@ export function Line({ text }: { readonly text: string }): ReactElement {
 const JUSTIFY = { left: "justify-start", right: "justify-end", center: "justify-center" } as const;
 /** Columns between two table columns. */
 const COLUMN_GAP = 2;
+/** Columns the window keeps from a table before its first measure: the panel's frame and padding. */
+const FRAME_COLUMNS = 8;
 
 /**
  * Rows in columns that line up: each column is as wide as its longest cell. When the columns do
@@ -82,11 +84,13 @@ export function Grid({
   readonly rows: readonly (readonly string[])[];
   readonly align?: readonly (keyof typeof JUSTIFY)[];
 }): ReactElement {
-  const [available, setAvailable] = useState<number | undefined>(undefined);
+  // Until the layout reports the real width, the window's is the best known: a table that cannot fit it never draws wide.
+  const { columns } = useRenderContext().viewport;
+  const [available, setAvailable] = useState<number>(columns - FRAME_COLUMNS);
   const widths = columnWidths(rows, header);
   const last = widths.length - 1;
   const needed = widths.reduce((sum, width) => sum + width, 0) + COLUMN_GAP * last;
-  const stacked = available !== undefined && needed > available;
+  const stacked = needed > available;
   const row = (cells: readonly string[], head: boolean): ReactElement => (
     <div className="flex flex-row gap-2">
       {widths.map((width, at) => (

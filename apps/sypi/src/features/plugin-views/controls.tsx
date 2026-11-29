@@ -1,5 +1,5 @@
-import { useContext, useState, type ReactElement } from "react";
-import { TextArea, useRenderContext } from "sytui";
+import { useContext, useState, type ReactElement, type RefCallback } from "react";
+import { TextArea, useRenderContext, type DirectHandle } from "sytui";
 import { ICON_IDS, type IconId } from "../../theme/tokens.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
@@ -18,31 +18,47 @@ export function iconOf(id: string | undefined): IconId | undefined {
   return ICON_IDS.find((known) => known === id);
 }
 
-/** A package's button as the kit's: its icon before the words, a spent one disabled. */
+/**
+ * A package's button as the kit's: its icon before the words, a spent one disabled. A danger
+ * button asks for a second tap (it says so, and leaving it disarms it) when the setting is on.
+ */
 export function ViewButton({
   label,
   tone,
   disabled,
   icon,
+  handle,
   onClick,
 }: {
   readonly label: string;
   readonly tone: ButtonTone;
   readonly disabled: boolean;
   readonly icon?: string | undefined;
+  readonly handle?: RefCallback<DirectHandle>;
   readonly onClick: () => void;
 }): ReactElement {
   const reveal = useContext(Reveal);
+  const { config } = useEnvironment();
+  const [armed, setArmed] = useState(false);
   const glyph = iconOf(icon);
+  const asks = tone === "danger" && config.pluginViews.confirmDestructive;
   return (
     <Button
-      label={label}
+      label={armed ? config.pluginViews.confirmText || label : label}
+      // An icon-only button shows the question in words, or nothing would say it is waiting.
+      {...(armed ? { iconOnly: false } : {})}
       variant={VARIANT[tone]}
       disabled={disabled}
       {...(glyph === undefined ? {} : { icon: glyph })}
+      {...(handle === undefined ? {} : { handle })}
       className="shrink-0"
       onFocus={(event) => reveal(event.target)}
-      onPress={onClick}
+      onBlur={() => setArmed(false)}
+      onPress={() => {
+        if (asks && !armed) return setArmed(true);
+        setArmed(false);
+        onClick();
+      }}
     />
   );
 }

@@ -1,5 +1,5 @@
-import type { ComponentProps, ReactElement } from "react";
-import { Button as Pressable, Tooltip, TooltipTrigger } from "sytui";
+import type { ComponentProps, ReactElement, RefCallback } from "react";
+import { Button as Pressable, Tooltip, TooltipTrigger, type DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { useOnCard } from "./ground.ts";
@@ -25,6 +25,8 @@ export interface ButtonProps {
   readonly disabled?: boolean;
   readonly pending?: boolean;
   readonly autoFocus?: boolean;
+  /** Receives the button's node, to move the focus onto it later. */
+  readonly handle?: RefCallback<DirectHandle>;
   /** Whether Tab stops here; false for a button whose action has its own key. */
   readonly tabStop?: boolean;
   readonly className?: string;
@@ -69,6 +71,7 @@ export function Button(props: ButtonProps): ReactElement {
       isDisabled={props.disabled === true}
       isPending={props.pending === true}
       autoFocus={props.autoFocus === true}
+      {...(props.handle === undefined ? {} : { ref: props.handle })}
       excludeFromTabOrder={props.tabStop === false}
       onPress={props.onPress}
       {...(props.onFocus === undefined ? {} : { onFocus: props.onFocus })}

@@ -148,7 +148,10 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
             {show.dock && (!zen || config.zen.todos) && <Slot id="intent" />}
             <Slot id="stop" />
             <Slot id="session.dock" />
-            <Capped min={1} max={panelRows(config.pluginViews, rows)}>
+            <Capped
+              min={1}
+              max={panelRows(config.pluginViews, rows, columns < config.responsive.narrowColumns)}
+            >
               <Slot id="plugin.views" />
             </Capped>
             <Capped min={config.ask.minRows} max={config.ask.maxRows} scroll={false}>

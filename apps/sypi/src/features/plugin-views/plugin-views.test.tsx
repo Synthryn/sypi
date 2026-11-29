@@ -17,6 +17,8 @@ async function mount(fake: FakeViews, settings: Record<string, Record<string, un
   const m = await mountFeature(pluginViewsFeature({ views: fake.views }), ["plugin.views"], {
     settings,
     columns: 90,
+    // Room for the whole form under the default panel cap.
+    rows: 40,
   });
   release(m);
   unmount = () => m.view.unmount();

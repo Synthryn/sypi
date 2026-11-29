@@ -1,0 +1,74 @@
+import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { labelSettings } from "./label-table.ts";
+
+const group = "Plugin panel";
+const labels = labelSettings("pluginViews", "Plugins", group, {
+  confirmText: [
+    "Confirm label",
+    "Sure?",
+    "What a destructive package button says after its first tap; a second tap sends it. Leaving the button disarms it.",
+  ],
+});
+
+export const pluginViewsMaxRows = intSetting({
+  id: "pluginViews.maxRows",
+  default: 100,
+  min: 3,
+  max: 100,
+  description:
+    "Tallest the plugin panel above the composer grows before it scrolls (rows). The default lets it use the room the window gives it.",
+  ui: { tab: "Plugins", group, label: "Panel max height" },
+});
+export const pluginViewsMaxShare = intSetting({
+  id: "pluginViews.maxShare",
+  default: 50,
+  min: 10,
+  max: 100,
+  description:
+    "Tallest the plugin panel grows as a percentage of the window's rows, so the conversation keeps its room on a short window.",
+  ui: { tab: "Plugins", group, label: "Panel max height (% of window)" },
+});
+export const pluginViewsMaxSharePhone = intSetting({
+  id: "pluginViews.maxSharePhone",
+  default: 40,
+  min: 10,
+  max: 100,
+  description:
+    "Tallest the plugin panel grows, as a percentage of the window's rows, on a narrow window (a phone), where the composer and keyboard already take much of the screen.",
+  ui: { tab: "Plugins", group, label: "Panel max height on a phone (%)" },
+});
+export const pluginViewsConfirmDestructive = boolSetting({
+  id: "pluginViews.confirmDestructive",
+  default: true,
+  description:
+    "A package button that deletes, removes or discards (see the destructive words) asks for a second tap before it sends.",
+  ui: { tab: "Plugins", group, label: "Confirm destructive buttons" },
+});
+
+export const PLUGIN_PANEL_SETTINGS = [
+  ...labels.list,
+  pluginViewsMaxRows,
+  pluginViewsMaxShare,
+  pluginViewsMaxSharePhone,
+  pluginViewsConfirmDestructive,
+] as const;
+
+export interface PluginPanelConfig {
+  readonly confirmText: string;
+  readonly maxRows: number;
+  readonly maxShare: number;
+  readonly maxSharePhone: number;
+  readonly confirmDestructive: boolean;
+}
+
+export function pluginPanelConfig(
+  get: <T>(definition: SettingDefinition<T>) => T,
+): PluginPanelConfig {
+  return {
+    ...labels.read(get),
+    maxRows: get(pluginViewsMaxRows),
+    maxShare: get(pluginViewsMaxShare),
+    maxSharePhone: get(pluginViewsMaxSharePhone),
+    confirmDestructive: get(pluginViewsConfirmDestructive),
+  };
+}

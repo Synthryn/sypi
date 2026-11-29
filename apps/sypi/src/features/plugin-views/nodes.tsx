@@ -1,39 +1,31 @@
 import { join } from "node:path";
 import { Fragment, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { CodeBlock } from "sytui";
 import type {
   PublicActionValue,
   PublicClientNode,
   PublicView,
 } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import { useStore } from "../../state/store.ts";
-import { PluginDetails } from "../tool-cards/plugin-body.tsx";
 import { displayNameOf, pluginNames } from "../tool-cards/plugin-names.ts";
-import { pluginText } from "../tool-cards/plugin-text.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../extensions/kit.tsx";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useClipboardText, useCopy } from "../tool-cards/copy.ts";
 import { parseIntent, runIntent } from "./intents.ts";
+import { PanelHeader } from "./panel-header.tsx";
+import { useRefocus } from "./use-refocus.ts";
 import { ChoiceControl, InputControl, ViewButton, iconOf, type ButtonTone } from "./controls.tsx";
+import { TextNode } from "./text-node.tsx";
 import { TextAreaControl } from "./text-area.tsx";
-import { Grid, Line } from "./grid.tsx";
+import { Grid } from "./grid.tsx";
 import { NoticeCard } from "./notice.tsx";
 import { Card, Chip, SectionHeader } from "../../ui/surfaces.tsx";
 import { ScrollBox } from "./scroll-box.tsx";
 import type { PluginViewsModel } from "./model.ts";
 import { ImageRoots, RichNode } from "./rich-nodes.tsx";
 import { isHiddenNode, payloadsOf } from "./payloads.ts";
-import {
-  blocksOf,
-  isDestructive,
-  isDocked,
-  newestPerView,
-  runsOf,
-  sameTitle,
-  tableOf,
-} from "./text.ts";
+import { isDestructive, isDocked, newestPerView, runsOf, sameTitle, tableOf } from "./text.ts";
 
 /** `control` draws one live control; `tone` is the look the host chose for a button. */
 export type DrawControl = (node: PublicClientNode, tone: ButtonTone) => ReactNode;
@@ -71,40 +63,6 @@ export function Nodes({
     default:
       return <>{control?.(node, "secondary") ?? <Inert node={node} />}</>;
   }
-}
-
-/** A package's text, a line at a time, in plain words with its bookkeeping behind a button. */
-function TextNode({ text }: { readonly text: string }): ReactElement {
-  return (
-    <div className="flex flex-col">
-      {blocksOf(text).map((block, at) =>
-        block.code ? (
-          <CodeBlock
-            key={at}
-            code={block.text}
-            language={block.language}
-            lineNumbers={block.firstLine !== undefined}
-            firstLineNumber={block.firstLine ?? 1}
-          />
-        ) : (
-          <Words key={at} text={block.text} />
-        ),
-      )}
-    </div>
-  );
-}
-
-function Words({ text }: { readonly text: string }): ReactElement {
-  const { config } = useEnvironment();
-  const words = pluginText(text, config.tools);
-  return (
-    <div className="flex flex-col">
-      {words.text.split("\n").map((line, at) => (
-        <Line key={at} text={line} />
-      ))}
-      <PluginDetails details={words.details} />
-    </div>
-  );
 }
 
 function Inert({ node }: { readonly node: PublicClientNode }): ReactElement {
@@ -242,6 +200,10 @@ export function PortableView({
     [shown, labels.maxPayloads, labels.maxPayloadBytes],
   );
   const say = (text: string): void => model.say(deliveryId, text);
+  const [folded, setFolded] = useState(false);
+  const refocus = useRefocus(model, shown.kind === "notification" ? undefined : shown.view, () => {
+    if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
+  });
   const control: DrawControl = (node, tone) => {
     switch (node.kind) {
       case "button": {
@@ -252,13 +214,18 @@ export function PortableView({
             icon={node.icon}
             tone={tone}
             disabled={isUsed(node.nodeId)}
-            onClick={() => send(node.nodeId, { kind: "press" })}
+            handle={refocus.handle(node.nodeId)}
+            onClick={() => {
+              refocus.remember(node.nodeId);
+              void model.dispatch(deliveryId, node.nodeId, { kind: "press" });
+            }}
           />
         ) : (
           <ViewButton
             label={node.label}
             icon={node.icon}
             tone={tone}
+            handle={refocus.handle(node.nodeId)}
             disabled={false}
             onClick={() =>
               void runIntent(intent, {
@@ -314,24 +281,23 @@ export function PortableView({
     return <NoticeCard severity={shown.severity} maker={maker} text={shown.text} />;
   return (
     <Card compact={config.density === "compact"} className={theme.typography.body}>
-      <div className={`flex flex-row items-center ${gap}`}>
-        <Chip text={maker} icon="tool" tone="info" />
-        {title !== "" && !sameTitle(title, maker) && (
-          <span className={`${theme.typography.strong} text-ink truncate`}>{title}</span>
-        )}
-        {labels.frameStart !== "" && (
-          <span className={theme.typography.footnote}>{labels.frameStart}</span>
-        )}
-      </div>
-      <div className={`flex flex-col ${gap}`}>
-        <Table view={shown.view} />
-        <ImageRoots.Provider value={roots}>
-          <Nodes node={shown.view.root} control={control} titles={[maker, title]} />
-        </ImageRoots.Provider>
-        {state.status[deliveryId] !== undefined && (
-          <span className={theme.typography.footnote}>{state.status[deliveryId]}</span>
-        )}
-      </div>
+      <PanelHeader
+        maker={maker}
+        title={title}
+        collapsed={folded}
+        onToggle={docked ? undefined : () => setFolded((now) => !now)}
+      />
+      {!folded && (
+        <div className={`flex flex-col ${gap}`}>
+          <Table view={shown.view} />
+          <ImageRoots.Provider value={roots}>
+            <Nodes node={shown.view.root} control={control} titles={[maker, title]} />
+          </ImageRoots.Provider>
+          {state.status[deliveryId] !== undefined && (
+            <span className={theme.typography.footnote}>{state.status[deliveryId]}</span>
+          )}
+        </div>
+      )}
     </Card>
   );
 }
