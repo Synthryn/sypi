@@ -352,6 +352,23 @@ had, and the extensions manager shows the reason on the package's card and as a 
 
 Like every node, these carry no styles or code: the host picks colours, fonts and sizes.
 
+#### Multi-line text fields
+
+An `input` node is one line by default: `{kind: "input", nodeId, label, value, maxBytes}`. Adding
+`multiline: true` and `rows` (an integer 2-16; both or neither) draws it as a text area instead:
+a bordered box `rows` lines tall (capped by the setting `pluginViews.textAreaMaxRows`) that scrolls
+inside when the text is longer, where Enter inserts a new line and Tab moves to the next control.
+The text the package gets back in `{kind: "input", text}` holds real `\n` line breaks, so a package
+needs no escape convention. The value is at most `maxBytes` (1-65 536 bytes) like any input, which
+the negotiated frame limit bounds further. Without `multiline` the node is exactly as before, so a
+package that never sets it is unchanged, and a client that predates the field refuses the tree
+rather than drawing it as one line.
+
+The key that sends a text area is the setting `pluginViews.submitKey` (`ctrl+enter` by default,
+`alt+enter`, `shift+enter`, `ctrl+s` or `never`, which leaves only the Apply button). The Enter
+chords need a terminal that reports modified Enter (the enhanced keyboard protocol); `ctrl+s` works
+in every terminal, and the Apply button always does. The hint under the field is the setting `pluginViews.textAreaHint`.
+
 ### Supervised rich views
 
 A portable `view` descriptor and its published `PublicView` may include

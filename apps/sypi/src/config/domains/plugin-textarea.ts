@@ -1,0 +1,50 @@
+import { choiceSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { labelSettings } from "./label-table.ts";
+
+const group = "Package text areas";
+const labels = labelSettings("pluginViews", "Plugins", group, {
+  textAreaHint: [
+    "Text area hint",
+    "{key} sends · Tab leaves",
+    "Shown under a package's multi-line text field; {key} is the key that sends it. Empty hides the hint.",
+  ],
+});
+
+export const pluginViewsSubmitKey = choiceSetting({
+  id: "pluginViews.submitKey",
+  default: "ctrl+enter",
+  options: ["ctrl+enter", "alt+enter", "shift+enter", "ctrl+s", "never"] as const,
+  description:
+    "The key that sends a package's multi-line text field (Enter always starts a new line); Ctrl+S works in every terminal, while the Enter chords need one that reports modified Enter. Never leaves only the Apply button.",
+  ui: { tab: "Plugins", group, label: "Send text area with" },
+});
+export const pluginViewsTextAreaMaxRows = intSetting({
+  id: "pluginViews.textAreaMaxRows",
+  default: 12,
+  min: 2,
+  max: 16,
+  description: "Most lines a package's multi-line text field shows at once; longer text scrolls.",
+  ui: { tab: "Plugins", group, label: "Text area lines" },
+});
+
+export const PLUGIN_TEXTAREA_SETTINGS = [
+  ...labels.list,
+  pluginViewsSubmitKey,
+  pluginViewsTextAreaMaxRows,
+] as const;
+
+export interface PluginTextAreaConfig {
+  readonly textAreaHint: string;
+  readonly submitKey: "ctrl+enter" | "alt+enter" | "shift+enter" | "ctrl+s" | "never";
+  readonly textAreaMaxRows: number;
+}
+
+export function pluginTextAreaConfig(
+  get: <T>(definition: SettingDefinition<T>) => T,
+): PluginTextAreaConfig {
+  return {
+    ...labels.read(get),
+    submitKey: get(pluginViewsSubmitKey),
+    textAreaMaxRows: get(pluginViewsTextAreaMaxRows),
+  };
+}

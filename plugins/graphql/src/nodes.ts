@@ -11,7 +11,15 @@ export type Node =
       rows: string[][];
     }
   | { kind: "code"; nodeId: string; language: string; text: string }
-  | { kind: "input"; nodeId: string; label: string; value: string; maxBytes: number }
+  | {
+      kind: "input";
+      nodeId: string;
+      label: string;
+      value: string;
+      maxBytes: number;
+      multiline?: true;
+      rows?: number;
+    }
   | {
       kind: "choice";
       nodeId: string;
@@ -52,12 +60,19 @@ export const group = (nodeId: string, label: string, children: Node[]): Node => 
   label,
   children,
 });
-export const input = (nodeId: string, label: string, value: string, maxBytes = 1024): Node => ({
+export const input = (
+  nodeId: string,
+  label: string,
+  value: string,
+  maxBytes = 1024,
+  rows?: number,
+): Node => ({
   kind: "input",
   nodeId,
   label,
   value,
   maxBytes: Math.max(maxBytes, Buffer.byteLength(value)),
+  ...(rows === undefined ? {} : { multiline: true as const, rows }),
 });
 export const choice = (
   nodeId: string,

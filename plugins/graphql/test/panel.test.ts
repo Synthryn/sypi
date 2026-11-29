@@ -126,6 +126,16 @@ it("a query root field writes a runnable query and its variables into the editor
   expect(box.code().at(-1)).toContain('"name": "Grace"');
 });
 
+it("the query and variables are text areas that keep their new lines and run", async () => {
+  const { box, server } = await open();
+  expect(box.rows("query")).toBe(10);
+  expect(box.rows("variables")).toBe(4);
+  await box.type("query", "{\n  users {\n    id\n  }\n}");
+  expect(box.input("query")).toBe("{\n  users {\n    id\n  }\n}");
+  await box.press("run");
+  expect(server.seen).toHaveLength(1);
+});
+
 it("Run shows the JSON as code and a list as a table; resultChars and tableRows change what is drawn", async () => {
   const { box, server } = await open({ tableRows: 2 });
   await box.type("query", "{ users { id name email } }");

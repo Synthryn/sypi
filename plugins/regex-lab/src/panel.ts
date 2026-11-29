@@ -168,12 +168,7 @@ export function panelChildren(state: PanelState): Node[] {
   if (analysis !== undefined) nodes.push(...resultNodes(state, analysis));
   else nodes.push(text("empty", "Type a pattern to see what it matches."));
   nodes.push(
-    input(
-      "sample",
-      "Sample text (\\n is a new line, \\t a tab, \\\\ a backslash)",
-      state.sampleField,
-      FIELD_BYTES,
-    ),
+    input("sample", "Sample text", state.sampleField, FIELD_BYTES, 6),
     input("file", "Or a file in the workspace", state.fileField, 400),
   );
   if (state.sampleNote !== "") nodes.push(text("sample-note", state.sampleNote));

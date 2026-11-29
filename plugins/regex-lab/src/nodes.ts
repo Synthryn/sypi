@@ -2,7 +2,15 @@ export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
   | { kind: "button"; nodeId: string; label: string }
-  | { kind: "input"; nodeId: string; label: string; value: string; maxBytes: number }
+  | {
+      kind: "input";
+      nodeId: string;
+      label: string;
+      value: string;
+      maxBytes: number;
+      multiline?: true;
+      rows?: number;
+    }
   | {
       kind: "choice";
       nodeId: string;
@@ -43,12 +51,19 @@ export interface Drawn {
 
 export const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
 export const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
-export const input = (nodeId: string, label: string, value: string, maxBytes: number): Node => ({
+export const input = (
+  nodeId: string,
+  label: string,
+  value: string,
+  maxBytes: number,
+  rows?: number,
+): Node => ({
   kind: "input",
   nodeId,
   label,
   value,
   maxBytes,
+  ...(rows === undefined ? {} : { multiline: true as const, rows }),
 });
 
 const clip = (value: string, limit: number) =>

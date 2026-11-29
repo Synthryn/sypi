@@ -4,15 +4,7 @@ import { panelDelivery } from "./delivery.ts";
 import { IDLE } from "./declarations.ts";
 import { PadError, type Host } from "./host.ts";
 import { capture, resolve, writePad } from "./ops.ts";
-import {
-  fitsField,
-  fromLine,
-  interactionsOf,
-  panelChildren,
-  toLine,
-  type Editor,
-  type PanelState,
-} from "./panel.ts";
+import { fitsField, interactionsOf, panelChildren, type Editor, type PanelState } from "./panel.ts";
 import type { Pad, Store } from "./store.ts";
 
 interface Session {
@@ -125,12 +117,12 @@ export class Panel {
     return {
       original: found.name,
       name: found.name,
-      text: fitsField(found.text) ? toLine(found.text) : undefined,
+      text: fitsField(found.text) ? found.text : undefined,
     };
   }
   private saveEditor(config: Configuration, session: Session, editor: Editor): string {
     const original = editor.original === "" ? undefined : this.store.find(editor.original);
-    const text = editor.text === undefined ? (original?.text ?? "") : fromLine(editor.text);
+    const text = editor.text === undefined ? (original?.text ?? "") : editor.text;
     this.store.save(editor.name, text, config, original?.name);
     session.editor = undefined;
     this.select(session, editor.name);
@@ -155,13 +147,7 @@ export class Panel {
         this.select(session, session.order[Number(value.optionId.slice(1)) - 1]);
       else if (value.kind === "input" && nodeId === "add") {
         if (typed.trim() !== "")
-          notice = writePad(
-            this.store,
-            config,
-            this.chosen(session).name,
-            fromLine(typed),
-            "append",
-          ).summary;
+          notice = writePad(this.store, config, this.chosen(session).name, typed, "append").summary;
       } else if (value.kind === "input" && nodeId === "ed-name") edit({ name: typed.trim() });
       else if (value.kind === "input" && nodeId === "ed-text") edit({ text: typed });
       else if (value.kind === "press") {

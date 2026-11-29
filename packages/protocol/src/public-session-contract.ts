@@ -220,6 +220,9 @@ type InputNode = {
   readonly label: string;
   readonly value: string;
   readonly maxBytes: number;
+  /** A text area: Enter inserts a new line, `rows` lines show and the rest scrolls. */
+  readonly multiline?: true;
+  readonly rows?: number;
 };
 type ButtonNode = { readonly kind: "button"; readonly nodeId: string; readonly label: string };
 type DiffNode = {
@@ -321,15 +324,19 @@ const node: Schema<PublicNode> = (value) => {
           selectedId: union(id, literal(null)),
         })(input);
         break;
-      case "input":
-        result = object({
-          kind: literal("input"),
-          nodeId: id,
-          label,
-          value: content,
-          maxBytes: integer(1, 65_536),
-        })(input);
+      case "input": {
+        const base = { kind: literal("input"), nodeId: id, label, value: content };
+        result = union(
+          object({ ...base, maxBytes: integer(1, 65_536) }),
+          object({
+            ...base,
+            maxBytes: integer(1, 65_536),
+            multiline: literal(true),
+            rows: integer(2, 16),
+          }),
+        )(input) as InputNode;
         break;
+      }
       case "button":
         result = object({ kind: literal("button"), nodeId: id, label })(input);
         break;

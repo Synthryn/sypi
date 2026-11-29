@@ -286,8 +286,8 @@ function editorGroup(view: View): Node {
   const { session, operations } = view;
   const checked = session.checked;
   const children: Node[] = [
-    input("query", "Query (a mutation asks before it runs)", session.query, 6000),
-    input("variables", "Variables (JSON object)", session.variables, 2000),
+    input("query", "Query (a mutation asks before it runs)", session.query, 6000, 10),
+    input("variables", "Variables (JSON object)", session.variables, 2000, 4),
   ];
   if (operations.length > 1)
     children.push(

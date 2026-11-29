@@ -26,7 +26,7 @@ it("an unknown name opens the new-pad form with it; Save creates the pad with th
   const t = app(folder());
   await t.open("ideas");
   expect(node(t, "ed-name")).toMatchObject({ value: "ideas" });
-  await t.type("ed-text", "# Ideas\\n- one");
+  await t.type("ed-text", "# Ideas\n- one");
   await t.press("ed-save");
   expect(t.store.find("ideas")?.text).toBe("# Ideas\n- one");
   expect(node(t, "chosen")).toMatchObject({ label: "ideas" });
@@ -60,12 +60,24 @@ it("renaming onto another pad is refused with the reason and nothing changes", a
   expect(t.store.find("alpha")?.text).toBe("a");
 });
 
-it("a line typed under the pad is appended; \\n starts a new line", async () => {
+it("a multi-line text typed under the pad is appended as it is", async () => {
   const t = app(folder());
   await t.call("pad.write", { name: "log", text: "first" });
   await t.open("log");
-  await t.type("add", "second\\nthird");
+  expect(node(t, "add")).toMatchObject({ multiline: true, rows: 3 });
+  await t.type("add", "second\nthird");
   expect(t.store.find("log")?.text).toBe("first\nsecond\nthird");
+});
+
+it("the editor shows the pad's own lines in a text area and saves them unchanged", async () => {
+  const t = app(folder());
+  await t.call("pad.write", { name: "plan", text: "a\nb" });
+  await t.open("plan");
+  await t.press("edit");
+  expect(node(t, "ed-text")).toMatchObject({ multiline: true, value: "a\nb" });
+  await t.type("ed-text", "a\nb\nc");
+  await t.press("ed-save");
+  expect(t.store.find("plan")?.text).toBe("a\nb\nc");
 });
 
 it("a pinned pad stays above the list while another is selected, cut at pinnedLines", async () => {

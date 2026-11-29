@@ -11,6 +11,11 @@ import {
   pluginIntentsConfig,
   type PluginIntentsConfig,
 } from "./plugin-intents.ts";
+import {
+  PLUGIN_TEXTAREA_SETTINGS,
+  pluginTextAreaConfig,
+  type PluginTextAreaConfig,
+} from "./plugin-textarea.ts";
 
 const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
   frameTitle: [
@@ -311,6 +316,7 @@ export const pluginViewsImageCellPixels = intSetting({
 export const PLUGIN_VIEWS_SETTINGS = [
   ...labels.list,
   ...PLUGIN_INTENT_SETTINGS,
+  ...PLUGIN_TEXTAREA_SETTINGS,
   pluginViewsShow,
   pluginViewsCommands,
   pluginViewsIntents,
@@ -335,7 +341,8 @@ export const PLUGIN_VIEWS_SETTINGS = [
 ] as const;
 
 export type PluginViewsConfig = ReturnType<typeof labels.read> &
-  PluginIntentsConfig & {
+  PluginIntentsConfig &
+  PluginTextAreaConfig & {
     readonly show: boolean;
     readonly commands: boolean;
     readonly intents: boolean;
@@ -365,6 +372,7 @@ export function pluginViewsConfig(
   return {
     ...labels.read(get),
     ...pluginIntentsConfig(get),
+    ...pluginTextAreaConfig(get),
     show: get(pluginViewsShow),
     commands: get(pluginViewsCommands),
     intents: get(pluginViewsIntents),

@@ -4,7 +4,7 @@ import { panelDelivery } from "./delivery.ts";
 import { IDLE } from "./declarations.ts";
 import { unified } from "./diff.ts";
 import { RegexError, type Host } from "./host.ts";
-import { analyze, fromField, plural, toField, type Analysis } from "./lab.ts";
+import { analyze, fromField, plural, type Analysis } from "./lab.ts";
 import { libraryOf } from "./library.ts";
 import { interactionsOf, type Drawn } from "./nodes.ts";
 import { literalOf, panelChildren, type PanelState } from "./panel.ts";
@@ -117,7 +117,7 @@ export class Panel {
       pattern: session.pattern,
       flags: session.flags,
       sample: sample.text,
-      sampleField: session.file === "" ? toField(session.sample) : "",
+      sampleField: session.file === "" ? session.sample : "",
       fileField: session.file,
       sampleNote: sample.note,
       replacement: session.replacement,
@@ -198,7 +198,7 @@ export class Panel {
 
   /** Puts a typed sample in the field, or says why it does not fit one. */
   private setSample(session: Session, typed: string) {
-    if (Buffer.byteLength(toField(typed)) > FIELD_BYTES)
+    if (Buffer.byteLength(typed) > FIELD_BYTES)
       throw new RegexError("That sample is too long for the field: put it in a workspace file.");
     session.sample = typed;
     session.file = "";
@@ -219,8 +219,7 @@ export class Panel {
       } else if (value.kind === "input" && nodeId === "flags") {
         session.flags = typed.trim();
         session.picked = undefined;
-      } else if (value.kind === "input" && nodeId === "sample")
-        this.setSample(session, fromField(typed));
+      } else if (value.kind === "input" && nodeId === "sample") this.setSample(session, typed);
       else if (value.kind === "input" && nodeId === "file") session.file = typed.trim();
       else if (value.kind === "input" && nodeId === "replacement")
         session.replacement = typed === "" ? undefined : typed;

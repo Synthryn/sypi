@@ -70,11 +70,13 @@ it("/regex /pattern/flags <sample> sets all three, and understands slashes insid
   expect(t.texts()).toContain("Unknown flag “q”; use dgimsuvy.");
 });
 
-it("keeps a typed sample with new lines through its one-line field", async () => {
+it("shows a typed sample with new lines in a multi-line field", async () => {
   const t = app(folder());
   await t.open("/^b/m a\\nb\\tc");
   expect(t.node("highlight")).toMatchObject({ text: "a\n«b»\tc" });
-  expect(t.node("sample")).toMatchObject({ value: "a\\nb\\tc" });
+  expect(t.node("sample")).toMatchObject({ multiline: true, rows: 6, value: "a\nb\tc" });
+  await t.type("sample", "x\ny");
+  expect(t.node("highlight")).toMatchObject({ text: "x\ny" });
   await t.type("sample", "x".repeat(4100));
   expect(t.texts().join("\n")).toContain("too long for the field");
 });

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { unified } from "../src/diff.ts";
-import { analyze, fromField, highlight, toField, type Request } from "../src/lab.ts";
+import { analyze, fromField, highlight, type Request } from "../src/lab.ts";
 
 const run = (over: Partial<Request>) =>
   analyze({
@@ -92,10 +92,8 @@ it("highlights matches, cuts at the limit and marks the cut", () => {
   expect(highlight("abcdefgh", matches, "«", "»", 3)).toBe("a«bc»…");
 });
 
-it("round-trips a text through its one-line field", () => {
-  const text = "a\\n\tb\nc";
-  expect(toField(text)).toBe("a\\\\n\\tb\\nc");
-  expect(fromField(toField(text))).toBe(text);
+it("reads a command's one-line text, where \\n, \\t and \\\\ stand for the characters", () => {
+  expect(fromField("a\\nb\\tc\\\\d")).toBe("a\nb\tc\\d");
 });
 
 it("writes a unified diff with context around each change", () => {

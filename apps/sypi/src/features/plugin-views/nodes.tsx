@@ -17,6 +17,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { useClipboardText, useCopy } from "../tool-cards/copy.ts";
 import { parseIntent, runIntent } from "./intents.ts";
 import { ChoiceControl, InputControl, ViewButton, type ButtonTone } from "./controls.tsx";
+import { TextAreaControl } from "./text-area.tsx";
 import { Chip, Grid, Line } from "./grid.tsx";
 import { ScrollBox } from "./scroll-box.tsx";
 import type { PluginViewsModel } from "./model.ts";
@@ -284,16 +285,17 @@ export function PortableView({
         );
       case "input": {
         const text = state.fields[`${deliveryId}/${node.nodeId}`] ?? node.value;
-        return (
-          <InputControl
-            label={node.label}
-            value={text}
-            apply={fill(labels.applyLabel, { label: node.label })}
-            disabled={isUsed(node.nodeId)}
-            onChange={(next) => model.setField(deliveryId, node.nodeId, next)}
-            onApply={() => send(node.nodeId, { kind: "input", text })}
-          />
-        );
+        const field = {
+          label: node.label,
+          value: text,
+          apply: fill(labels.applyLabel, { label: node.label }),
+          disabled: isUsed(node.nodeId),
+          onChange: (next: string) => model.setField(deliveryId, node.nodeId, next),
+          onApply: () => send(node.nodeId, { kind: "input", text }),
+        };
+        if (node.multiline === true && node.rows !== undefined)
+          return <TextAreaControl {...field} rows={node.rows} />;
+        return <InputControl {...field} />;
       }
       default:
         return null;

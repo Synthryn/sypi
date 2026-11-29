@@ -5,7 +5,15 @@ import type { Pad } from "./store.ts";
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
   | { kind: "button"; nodeId: string; label: string }
-  | { kind: "input"; nodeId: string; label: string; value: string; maxBytes: number }
+  | {
+      kind: "input";
+      nodeId: string;
+      label: string;
+      value: string;
+      maxBytes: number;
+      multiline?: true;
+      rows?: number;
+    }
   | {
       kind: "choice";
       nodeId: string;
@@ -28,7 +36,7 @@ export function interactionsOf(nodes: readonly Node[]): Node["kind"][] {
   return [...kinds];
 }
 
-/** A pad being written. The text is one line here: `\n` stands for a new line. */
+/** A pad being written. */
 export interface Editor {
   /** The name being edited; empty for a new pad. */
   readonly original: string;
@@ -51,18 +59,23 @@ export interface PanelState {
 const FIELD_BYTES = 4000;
 /** Chunks of one pad drawn as text; a group holds at most 32 children. */
 const CHUNKS = 20;
-export const toLine = (text: string) => text.replaceAll("\n", "\\n");
-export const fromLine = (line: string) => line.replaceAll("\\n", "\n");
-export const fitsField = (text: string) => Buffer.byteLength(toLine(text)) <= FIELD_BYTES;
+export const fitsField = (text: string) => Buffer.byteLength(text) <= FIELD_BYTES;
 
 const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
 const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
-const input = (nodeId: string, label: string, value: string, maxBytes = 200): Node => ({
+const input = (
+  nodeId: string,
+  label: string,
+  value: string,
+  maxBytes = 200,
+  rows?: number,
+): Node => ({
   kind: "input",
   nodeId,
   label,
   value,
   maxBytes,
+  ...(rows === undefined ? {} : { multiline: true as const, rows }),
 });
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -102,12 +115,7 @@ function editorNodes(editor: Editor): Node[] {
         input("ed-name", "Name", editor.name, 48),
         editor.text === undefined
           ? text("ed-text-kept", "The text is too long for a field and stays as it is.")
-          : input(
-              "ed-text",
-              "Notes (\\n for a new line; Markdown is shown formatted)",
-              editor.text,
-              FIELD_BYTES,
-            ),
+          : input("ed-text", "Notes (Markdown is shown formatted)", editor.text, FIELD_BYTES, 10),
         button("ed-save", "Save"),
         button("ed-cancel", "Cancel"),
       ],
@@ -120,7 +128,7 @@ function chosenNodes(pad: Pad, state: PanelState): Node[] {
   const pinned = state.pinned?.name === pad.name;
   return [
     ...padText("b", pad, config),
-    input("add", "Add a line (\\n for a new line)", "", FIELD_BYTES),
+    input("add", "Add to the pad", "", FIELD_BYTES, 3),
     ...(state.confirm
       ? [
           text("confirm", `Delete “${pad.name}”? This removes its notes.`),

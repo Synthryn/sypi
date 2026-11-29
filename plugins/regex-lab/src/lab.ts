@@ -119,9 +119,7 @@ export function highlight(
   return text.length > limit ? `${out}…` : out;
 }
 
-/** A new line, tab and backslash as `\n`, `\t` and `\\`, so a one-line field can hold a text. */
-export const toField = (text: string): string =>
-  text.replace(/[\\\n\t]/gu, (c) => (c === "\n" ? "\\n" : c === "\t" ? "\\t" : "\\\\"));
+/** A command's one-line text: `\n`, `\t` and `\\` stand for a new line, a tab and a backslash. */
 export const fromField = (field: string): string =>
   field.replace(/\\([nt\\])/gu, (_, c: string) => (c === "n" ? "\n" : c === "t" ? "\t" : "\\"));
 

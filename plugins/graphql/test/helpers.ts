@@ -257,6 +257,10 @@ export function app(root: string, config: unknown = null, options: Options = {})
       flat(latest()).flatMap((node) =>
         node.kind === "input" && node.nodeId === id ? [node.value] : [],
       )[0],
+    rows: (id: string) =>
+      flat(latest()).flatMap((node) =>
+        node.kind === "input" && node.nodeId === id && node.multiline ? [node.rows] : [],
+      )[0],
     setConfig: (next: unknown) => {
       current = next;
       revision++;
