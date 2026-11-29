@@ -25,10 +25,6 @@ export interface Field {
   readonly param: Param;
 }
 
-const SENDABLE = ["GET", "POST", "PUT", "PATCH", "DELETE"];
-/** Headers the HTTP client refuses to take from a request: its destination's credential carries them. */
-const CREDENTIAL = /^(authorization|proxy-authorization|cookie|x-api-key|api[-_]?key)$/iu;
-
 /** The parameters the form offers (cookies are not sent by hand). */
 export const fieldsOf = (op: Operation, limit: number): Field[] =>
   op.params
@@ -154,22 +150,4 @@ export function curl(built: Built, op: Operation, spec: Spec, config: Configurat
     ...(built.body === "" ? [] : [`-d ${quote(built.body)}`]),
   ];
   return config.curlMultiline ? parts.join(" \\\n  ") : parts.join(" ");
-}
-
-/** The request the HTTP client tool takes, or why it cannot take it. */
-export function handoff(built: Built, tool: string): { prompt: string } | { reason: string } {
-  if (!SENDABLE.includes(built.method))
-    return { reason: `${tool} sends GET, POST, PUT, PATCH and DELETE, not ${built.method}.` };
-  const headers = built.headers.filter((line) => !CREDENTIAL.test(line.split(":")[0] ?? ""));
-  const type = headers.find((line) => /^content-type:/iu.test(line)) ?? "";
-  const asJson = isJson(type.slice(type.indexOf(":") + 1));
-  const args = {
-    method: built.method,
-    url: built.url,
-    ...(headers.length > 0 ? { headers } : {}),
-    ...(built.body === "" ? {} : asJson ? { json: built.body } : { body: built.body }),
-  };
-  return {
-    prompt: `Call ${tool} with ${JSON.stringify(args)} and show me the response. Do not add credentials: the destination supplies them.`,
-  };
 }

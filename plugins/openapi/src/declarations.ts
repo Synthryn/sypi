@@ -7,9 +7,9 @@ export const ACTION = {
   inputContract: "json-v1",
   outputContract: "json-v1",
 };
-export const COMMAND = "api";
+export const COMMAND = "openapi";
 export const PANEL = "openapi-view";
-export const IDLE = "Use /api to browse the API specs in your workspace.";
+export const IDLE = "Use /openapi to browse the API specs in your workspace.";
 
 /** The consumer finds a registration by its contribution id. */
 export const declarations: readonly ContributionDescriptor[] = [

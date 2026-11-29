@@ -8,12 +8,21 @@ const remote = {
   destinationRevision: "r",
 };
 
+const destination = {
+  destinationId: "dest-1",
+  destinationRevision: "rev-1",
+  method: "POST",
+  url: "https://api.example.com/v1/",
+};
+
 it("no settings gives the defaults, and every setting it reads changes the result", () => {
   expect(configuration(null)).toBe(DEFAULTS);
   const set = configuration({
     schemaDepth: 6,
     panelRows: 9,
-    httpTool: "rest.send",
+    timeoutSeconds: 60,
+    responseChars: 500,
+    destinations: [destination],
     openGlyph: "v",
     startOpen: "all",
     methodTones: { PUT: "danger", TRACE: "info" },
@@ -22,7 +31,9 @@ it("no settings gives the defaults, and every setting it reads changes the resul
   expect(set).toMatchObject({
     schemaDepth: 6,
     panelRows: 9,
-    httpTool: "rest.send",
+    timeoutSeconds: 60,
+    responseChars: 500,
+    destinations: [destination],
     openGlyph: "v",
     startOpen: "all",
   });
@@ -47,4 +58,15 @@ it("refuses unknown keys, out-of-range numbers and malformed values, naming the 
   expect(() => configuration({ remotes: [{ ...remote, url: "file:///x" }] })).toThrow(/http/u);
   expect(() => configuration({ remotes: [remote, remote] })).toThrow(/unique/u);
   expect(() => configuration({ remotes: [{ ...remote, extra: 1 }] })).toThrow(/unknown extra/u);
+  expect(() => configuration({ destinations: [{ ...destination, method: "HEAD" }] })).toThrow(
+    /method is unknown/u,
+  );
+  expect(() => configuration({ destinations: [{ ...destination, url: "ftp://x/" }] })).toThrow(
+    /http\(s\)/u,
+  );
+  expect(() => configuration({ destinations: [{ method: "GET", url: "http://x/" }] })).toThrow(
+    /destinationId/u,
+  );
+  expect(() => configuration({ timeoutSeconds: 0 })).toThrow(/timeoutSeconds/u);
+  expect(() => configuration({ httpTool: "x.y" })).toThrow(/unknown httpTool/u);
 });

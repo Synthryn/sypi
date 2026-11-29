@@ -11,8 +11,19 @@ import {
   schemaText,
 } from "./describe.ts";
 import { summary as count, type Issue } from "./lint.ts";
-import { badgesNode, codeNode, tableNode, type Drawn, type Node, type Tone } from "./nodes.ts";
-import { build, curl, fieldsOf, handoff, serversFor, type Built, type Draft } from "./request.ts";
+import {
+  badgesNode,
+  button,
+  codeNode,
+  group,
+  tableNode,
+  text,
+  type Drawn,
+  type Node,
+  type Tone,
+} from "./nodes.ts";
+import { build, curl, fieldsOf, serversFor, type Built, type Draft } from "./request.ts";
+import { approvalNodes, replyNodes } from "./reply.ts";
 import type { Entry } from "./library.ts";
 import type { Operation, Spec } from "./spec.ts";
 import { rows, windowed, type Session } from "./tree.ts";
@@ -26,19 +37,9 @@ export interface View {
   /** The operation the person picked. */
   readonly op: Operation | undefined;
   readonly draft: Draft | undefined;
-  /** The HTTP client tool is installed. */
-  readonly httpReady: boolean;
   readonly issues: readonly Issue[];
 }
 
-const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
-const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
-const group = (nodeId: string, label: string, children: Node[]): Node => ({
-  kind: "group",
-  nodeId,
-  label,
-  children,
-});
 const input = (nodeId: string, label: string, value: string, maxBytes = 1024): Node => ({
   kind: "input",
   nodeId,
@@ -218,8 +219,14 @@ function detail(
   const actions: Node[] = [button("try", view.session.trying ? "Hide the form" : "Try it")];
   if (spec.path !== "") actions.push(...intent("edit", spec.path, "Open the spec file"));
   out.push(group("op-actions", "Operation", actions));
-  if (view.session.trying && view.draft)
+  if (view.session.trying && view.draft) {
+    const { notice, staged, reply } = view.session;
+    const key = `${spec.name}|${op.key}`;
+    if (notice !== "") out.push(text("notice", clip(notice, 600)));
+    if (staged?.key === key) out.push(approvalNodes(staged, spec.name, drawn));
+    if (reply?.key === key) out.push(replyNodes(reply, config, drawn, scale));
     out.push(tryNodes(view, spec, op, view.draft, config, drawn));
+  }
   return out;
 }
 
@@ -276,18 +283,7 @@ function tryNodes(
     text("payload:curl", command),
     ...intent("copy", "payload:curl", "Copy the curl command"),
   );
-  const handed = handoff(built, config.httpTool);
-  if (!view.httpReady)
-    children.push(
-      text("no-http", `No ${config.httpTool} tool is installed: copy the curl command to send it.`),
-    );
-  else if ("reason" in handed) children.push(text("no-http", handed.reason));
-  else
-    children.push(
-      text("payload:ask", handed.prompt),
-      ...intent("insert", "payload:ask", `Ask the agent to send it with ${config.httpTool}`),
-    );
-  children.push(button("reset", "Reset the form"));
+  children.push(button("send", "Send the request…"), button("reset", "Reset the form"));
   return group("tryit", `Try ${heading(op, config)}`.slice(0, 120), children);
 }
 
@@ -295,7 +291,9 @@ function tryNodes(
 export function panelChildren(view: View, config: Configuration, drawn: Drawn, scale = 1): Node[] {
   const out: Node[] = [];
   const { session, spec } = view;
-  if (session.notice !== "") out.push(text("notice", clip(session.notice, 600)));
+  // With the form open the notice, the approval card and the reply sit above the form, where the person just pressed.
+  if (session.notice !== "" && !(session.trying && view.draft))
+    out.push(text("notice", clip(session.notice, 600)));
   if (view.entries.length > 1)
     out.push(
       choice(

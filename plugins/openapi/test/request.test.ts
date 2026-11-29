@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { configuration, DEFAULTS } from "../src/config.ts";
 import { readSpec } from "../src/normalize.ts";
-import { build, curl, draftFor, handoff, serversFor } from "../src/request.ts";
+import { build, curl, draftFor, serversFor } from "../src/request.ts";
 import { fixture } from "./helpers.ts";
 
 const spec = readSpec(fixture("petstore.yaml"), {
@@ -75,31 +75,6 @@ it("curlAuth and curlMultiline settings change the command", () => {
   expect(plain).not.toContain("Authorization");
   expect(plain).not.toContain("\n");
   expect(plain.startsWith("curl -X POST 'https://petstore.example.com/v1/pets' -H")).toBe(true);
-});
-
-it("a request is handed to the HTTP client without credentials, as JSON when the body is JSON", () => {
-  const create = op("POST /pets");
-  const built = build(create, draftFor(create, spec, DEFAULTS));
-  const handed = handoff(
-    { ...built, headers: [...built.headers, "Authorization: Bearer x", "X-Api-Key: k"] },
-    "http.request",
-  );
-  if (!("prompt" in handed)) throw new Error("expected a prompt");
-  expect(handed.prompt).toContain("Call http.request with ");
-  const args = JSON.parse(
-    handed.prompt.slice("Call http.request with ".length, handed.prompt.indexOf(" and show me")),
-  );
-  expect(args).toMatchObject({
-    method: "POST",
-    url: "https://petstore.example.com/v1/pets",
-    headers: ["Content-Type: application/json"],
-  });
-  expect(JSON.parse(args.json)).toMatchObject({ name: "string" });
-  expect(args.body).toBeUndefined();
-  expect(handed.prompt).not.toContain("Bearer");
-  expect(handoff({ ...built, method: "HEAD" }, "http.request")).toEqual({
-    reason: "http.request sends GET, POST, PUT, PATCH and DELETE, not HEAD.",
-  });
 });
 
 it("the servers are the operation's, else the spec's (made absolute), else the server setting", () => {

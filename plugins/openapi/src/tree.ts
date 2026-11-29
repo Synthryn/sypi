@@ -2,12 +2,13 @@ import type { Configuration } from "./config.ts";
 import { clip } from "./describe.ts";
 import type { Draft } from "./request.ts";
 import { find } from "./tools.ts";
+import type { Reply, Staged } from "./send.ts";
 import type { Spec } from "./spec.ts";
 
 /** What a session's panel shows; it outlives the runs that publish it. */
 export interface Session {
   spec: string | undefined;
-  /** Spec files opened by path (`/api path`), kept on offer. */
+  /** Spec files opened by path (`/openapi path`), kept on offer. */
   extra: string[];
   filter: string;
   /** Tags the person opened or closed by hand. */
@@ -19,6 +20,10 @@ export interface Session {
   /** Form values by `<spec>|<operation key>`. */
   drafts: Map<string, Draft>;
   lint: boolean;
+  /** A request waiting for Approve. */
+  staged: Staged | undefined;
+  /** The last answer. */
+  reply: Reply | undefined;
   notice: string;
 }
 
@@ -32,6 +37,8 @@ export const blankSession = (): Session => ({
   trying: false,
   drafts: new Map(),
   lint: false,
+  staged: undefined,
+  reply: undefined,
   notice: "",
 });
 

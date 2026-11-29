@@ -2,9 +2,9 @@
   "manifestVersion": 1,
   "displayName": "API specs",
   "toolTitles": {
-    "openapi.search": "Search API operations",
-    "openapi.operation": "Show an API operation",
-    "openapi.validate": "Check an API spec"
+    "openapi_search": "Search API operations",
+    "openapi_describe": "Show an API operation",
+    "openapi_validate": "Check an API spec"
   },
   "identity": {
     "origin": "local:sypi-openapi",
@@ -29,19 +29,20 @@
   ],
   "commands": [
     {
-      "id": "api",
-      "name": "api",
-      "description": "Browse the OpenAPI and Swagger specs of the workspace: tags and operations, parameters, request bodies, responses with examples, a try-it form that builds the request, and a spec check. /api [spec path or name] [text to filter by]",
-      "icon": "globe"
+      "id": "openapi",
+      "name": "openapi",
+      "description": "Browse the OpenAPI and Swagger specs of the workspace: tags and operations, parameters, request bodies, responses, and a try-it form that sends the request once you approve it to a destination you connected. /openapi [spec path or name] [text to filter by]",
+      "icon": "globe",
+      "aliases": ["api"]
     }
   ],
   "tools": [
     {
       "kind": "tool",
-      "contributionId": "openapi.search",
-      "description": "Search the OpenAPI 3 / Swagger 2 specs of the workspace (json or yaml) for operations by words: operationId, path, summary, tag, parameter names and description. Returns each operation's id, method, path, tags and summary. Read-only. Use openapi.operation for one operation's details.",
+      "contributionId": "openapi_search",
+      "description": "Search the OpenAPI 3 / Swagger 2 specs of the workspace (json or yaml) for operations by words: operationId, path, summary, tag, parameter names and description. Returns each operation's id, method, path, tags and summary. Read-only. Use openapi_describe for one operation's details.",
       "handler": {
-        "id": "openapi.search",
+        "id": "openapi_search",
         "inputContract": "json-v1",
         "outputContract": "json-v1"
       },
@@ -162,10 +163,10 @@
     },
     {
       "kind": "tool",
-      "contributionId": "openapi.operation",
+      "contributionId": "openapi_describe",
       "description": "One operation of a spec in full: summary, parameters with types, the request body schema and example, every response with its schema and example, the credentials it needs, and a curl command. Read-only. id is an operationId or `METHOD /path`.",
       "handler": {
-        "id": "openapi.operation",
+        "id": "openapi_describe",
         "inputContract": "json-v1",
         "outputContract": "json-v1"
       },
@@ -178,7 +179,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 300,
-            "description": "An operationId (see openapi.search) or `METHOD /path`, such as `GET /pets/{id}`"
+            "description": "An operationId (see openapi_search) or `METHOD /path`, such as `GET /pets/{id}`"
           },
           "spec": {
             "type": "string",
@@ -268,10 +269,10 @@
     },
     {
       "kind": "tool",
-      "contributionId": "openapi.validate",
+      "contributionId": "openapi_validate",
       "description": "Lint a spec: operations without an operationId, duplicate operationIds, $refs that do not resolve (or point to another document), schemas nothing uses, path parameters that are undeclared or not in the path, operations without responses. Read-only.",
       "handler": {
-        "id": "openapi.validate",
+        "id": "openapi_validate",
         "inputContract": "json-v1",
         "outputContract": "json-v1"
       },
@@ -385,7 +386,7 @@
       "id": "browse-spec",
       "target": "path",
       "label": "Browse as an API spec",
-      "command": "api"
+      "command": "openapi"
     }
   ],
   "impact": {
@@ -403,5 +404,6 @@
       "status": "estimated",
       "value": 0
     }
-  }
+  },
+  "guidedSetup": "http-api"
 }

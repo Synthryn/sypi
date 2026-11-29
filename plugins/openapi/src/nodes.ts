@@ -1,7 +1,7 @@
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
-  | { kind: "button"; nodeId: string; label: string }
+  | { kind: "button"; nodeId: string; label: string; icon?: string }
   | { kind: "group"; nodeId: string; label: string; children: Node[] }
   | { kind: "badges"; nodeId: string; items: { label: string; tone: Tone }[] }
   | {
@@ -96,3 +96,17 @@ export function badgesNode(
 
 export const codeNode = (nodeId: string, language: string, text: string, drawn: Drawn): Node =>
   drawn.code ? { kind: "code", nodeId, language, text } : { kind: "text", nodeId, text };
+
+export const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
+export const button = (nodeId: string, label: string, icon?: string): Node => ({
+  kind: "button",
+  nodeId,
+  label,
+  ...(icon === undefined ? {} : { icon }),
+});
+export const group = (nodeId: string, label: string, children: Node[]): Node => ({
+  kind: "group",
+  nodeId,
+  label,
+  children,
+});

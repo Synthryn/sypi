@@ -39,8 +39,14 @@ export const flat = (nodes: readonly Node[]): Node[] =>
   nodes.flatMap((node) => [node, ...(node.kind === "group" ? flat(node.children) : [])]);
 
 interface Options {
-  /** Tool names of the other installed packages. */
-  installed?: string[];
+  /** What a request sent from the form answers (the host's network value), or why it failed. */
+  answer?: {
+    statusCode: number;
+    body: string;
+    headers?: Record<string, string>;
+    truncated?: boolean;
+  };
+  refuse?: string;
   drawn?: boolean;
   /** What a remote spec's URL answers: its text and status. */
   remote?: { text: string; status?: number };
@@ -54,20 +60,20 @@ export function app(root: string, config: Record<string, unknown> = {}, options:
   const panels: { children: Node[]; fallback: string }[] = [];
   const effects: { kind: string; [key: string]: unknown }[] = [];
   const configReads: unknown[] = [];
-  let admitted: { kind: string; saveTo?: string } = { kind: "" };
+  let admitted: { kind: string; saveTo?: string; responseHeaders?: true } = { kind: "" };
   const request = (async (method: string, params: Record<string, unknown>) => {
     if (method === "host.configuration.read") {
       configReads.push(params);
       return {
         configRevision: `rev-${revision}`,
         configuration: current,
-        ...(params["includeInstalledTools"] ? { installedTools: options.installed ?? [] } : {}),
       };
     }
     if (method === "host.effect.admit") {
       const effect = params["effect"] as {
         kind: string;
         saveTo?: string;
+        responseHeaders?: true;
         delivery?: { view: { root: Node & { children: Node[] }; fallback: { text: string } } };
       };
       effects.push(effect);
@@ -81,6 +87,13 @@ export function app(root: string, config: Record<string, unknown> = {}, options:
       return { actionId: "a", actionRevision: "r", remainingMs: 1000 };
     }
     if (method === "host.effect.execute") {
+      if (admitted.kind === "network.request" && admitted.responseHeaders) {
+        if (options.refuse) return { status: "failed", reason: options.refuse };
+        return {
+          status: "completed",
+          value: options.answer ?? { statusCode: 200, body: "", headers: {} },
+        };
+      }
       if (admitted.kind === "network.request") {
         const remote = options.remote ?? { text: "", status: 404 };
         const status = remote.status ?? 200;
@@ -167,3 +180,11 @@ export function app(root: string, config: Record<string, unknown> = {}, options:
     },
   };
 }
+
+export type App = ReturnType<typeof app>;
+
+/** How many levels of objects and arrays a value nests; the host refuses a published view 16 levels deep, envelope included. */
+export const depth = (value: unknown): number =>
+  typeof value === "object" && value !== null
+    ? 1 + Math.max(0, ...Object.values(value).map(depth))
+    : 0;

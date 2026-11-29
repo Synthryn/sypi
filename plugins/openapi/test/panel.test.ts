@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import type { Node } from "../src/nodes.ts";
-import { app, cleanup, fixture, flat, workspace } from "./helpers.ts";
+import { app, cleanup, depth, fixture, flat, workspace, type App } from "./helpers.ts";
 
 afterEach(cleanup);
 
@@ -95,48 +95,102 @@ it("Try it builds the request: fields per parameter, the curl command updating a
   expect(box.input("arg:0")).toBe("0");
 });
 
-it("with the HTTP client installed the form offers to hand the request to it; without, it says to copy curl", async () => {
-  const box = app(one(), {}, { installed: ["http.request", "http.get"] });
+const dests = {
+  destinations: [
+    {
+      destinationId: "dest-post",
+      destinationRevision: "r1",
+      method: "POST",
+      url: "https://petstore.example.com/v1/",
+    },
+    {
+      destinationId: "dest-get",
+      destinationRevision: "r1",
+      method: "GET",
+      url: "https://petstore.example.com/v1/",
+    },
+  ],
+};
+const created = {
+  statusCode: 201,
+  body: '{"id":7}',
+  headers: { "content-type": "application/json", "x-request-id": "abc" },
+};
+const tryIt = async (box: App, option: string) => {
   await box.command();
-  await box.pick("tree", "t0/o1");
+  await box.pick("tree", option);
   await box.press("try");
-  expect(box.buttons()).toContain("client:insert:payload:ask");
-  expect(box.labels()).toContain("Ask the agent to send it with http.request");
-  const prompt = flat(box.latest()).find(
-    (node) => node.kind === "text" && node.nodeId === "payload:ask",
-  );
-  expect(prompt).toMatchObject({
-    text: expect.stringContaining('Call http.request with {"method":"POST"'),
-  });
-  expect(box.buttons()).toContain("client:copy:payload:curl");
+};
+const network = (box: App) =>
+  box.effects.filter((effect) => effect.kind === "network.request" && effect["responseHeaders"]);
 
-  const bare = app(one(), {}, { installed: ["other.tool"] });
-  await bare.command();
-  await bare.pick("tree", "t0/o1");
-  await bare.press("try");
-  expect(bare.buttons()).not.toContain("client:insert:payload:ask");
-  expect(bare.texts()).toContain(
-    "No http.request tool is installed: copy the curl command to send it.",
-  );
-  expect(bare.buttons()).toContain("client:copy:payload:curl");
+it("Send puts the exact request on an approval card and sends nothing until Approve", async () => {
+  const box = app(one(), dests, { answer: created });
+  await tryIt(box, "t0/o1");
+  await box.press("send");
+  const card = box.code("approve-request")[0] ?? "";
+  expect(card).toContain("POST https://petstore.example.com/v1/pets");
+  expect(card).toContain("Content-Type: application/json");
+  expect(card).not.toContain('"name"');
+  expect(box.texts()).toContainEqual(expect.stringContaining('{"name":"string"'));
+  expect(box.buttons()).toEqual(expect.arrayContaining(["approve", "discard"]));
+  expect(network(box)).toHaveLength(0);
+  await box.press("approve");
+  expect(network(box)).toEqual([
+    expect.objectContaining({
+      destinationId: "dest-post",
+      destinationRevision: "r1",
+      method: "POST",
+      url: "https://petstore.example.com/v1/pets",
+      headers: expect.objectContaining({ "Content-Type": "application/json" }),
+      body: expect.stringContaining('"name":"string"'),
+      responseHeaders: true,
+    }),
+  ]);
+  expect(box.buttons()).not.toContain("approve");
+  expect(box.badges()).toContain("201 Created");
+  expect(box.tableRows("reply-headers")).toContainEqual(["x-request-id", "abc"]);
+  expect(box.code("reply-body")[0]).toBe('{\n  "id": 7\n}');
+  expect(depth(box.latest())).toBeLessThanOrEqual(9);
 });
 
-it("the httpTool setting names the tool looked for and used", async () => {
-  const box = app(one(), { httpTool: "rest.send" }, { installed: ["http.request"] });
-  await box.command();
-  await box.pick("tree", "t0/o2");
-  await box.press("try");
-  expect(box.texts()).toContain(
-    "No rest.send tool is installed: copy the curl command to send it.",
-  );
-  const other = app(one(), { httpTool: "rest.send" }, { installed: ["rest.send"] });
-  await other.command();
-  await other.pick("tree", "t0/o2");
-  await other.press("try");
-  expect(other.labels()).toContain("Ask the agent to send it with rest.send");
+it("Discard drops the card and sends nothing", async () => {
+  const box = app(one(), dests, { answer: created });
+  await tryIt(box, "t0/o1");
+  await box.press("send");
+  await box.press("discard");
+  expect(box.texts()).toContain("Discarded: nothing was sent.");
+  expect(box.buttons()).not.toContain("approve");
+  expect(network(box)).toHaveLength(0);
 });
 
-it("an operation whose method the HTTP client cannot send says why instead of offering the hand-off", async () => {
+it("a request no connected destination covers is refused before any card, saying what to connect", async () => {
+  for (const settings of [{}, { destinations: [dests.destinations[1]] }]) {
+    const box = app(one(), settings);
+    await tryIt(box, "t0/o1");
+    await box.press("send");
+    expect(box.texts().join("\n")).toContain(
+      "No POST destination covers https://petstore.example.com/v1/pets",
+    );
+    expect(box.texts().join("\n")).toContain("Connect an HTTP API");
+    expect(box.buttons()).not.toContain("approve");
+  }
+});
+
+it("editing the form while a card waits removes the card; a missing value refuses the send", async () => {
+  const box = app(one(), dests);
+  await tryIt(box, "t0/o2");
+  await box.press("send");
+  expect(box.buttons()).toContain("approve");
+  await box.type("arg:0", "9");
+  expect(box.buttons()).not.toContain("approve");
+  await box.type("arg:0", "");
+  await box.press("send");
+  expect(box.texts()).toContain("Fill in petId first.");
+  expect(box.buttons()).not.toContain("approve");
+});
+
+it("a method the host cannot send is refused", async () => {
   const text = JSON.stringify({
     openapi: "3.0.0",
     info: { title: "t", version: "1" },
@@ -146,12 +200,35 @@ it("an operation whose method the HTTP client cannot send says why instead of of
       },
     },
   });
-  const box = app(workspace({ "openapi.json": text }), {}, { installed: ["http.request"] });
+  const box = app(workspace({ "openapi.json": text }), dests);
   await box.command();
   await box.pick("tree", "t0/o0");
   await box.press("try");
-  expect(box.texts()).toContain("http.request sends GET, POST, PUT, PATCH and DELETE, not HEAD.");
-  expect(box.buttons()).not.toContain("client:insert:payload:ask");
+  await box.press("send");
+  expect(box.texts().join("\n")).toContain("HEAD cannot be sent");
+});
+
+it("an error status, a long body and a refused send are reported, with a warning for a write that may have gone through", async () => {
+  const big = app(one(), dests, { answer: { statusCode: 404, body: "x".repeat(30000) } });
+  await tryIt(big, "t0/o2");
+  await big.press("send");
+  await big.press("approve");
+  expect(big.badges()).toEqual(expect.arrayContaining(["404 Not Found", "cut"]));
+  expect(big.code("reply-body")[0]?.length).toBeLessThanOrEqual(3000);
+  expect(big.texts()).toContain("The body is longer than what is shown.");
+
+  const down = app(one(), dests, { refuse: "unavailable" });
+  await tryIt(down, "t0/o1");
+  await down.press("send");
+  await down.press("approve");
+  expect(down.texts().join("\n")).toContain("may have been delivered");
+  expect(down.badges().some((label) => label.includes("ms"))).toBe(false);
+  const read = app(one(), dests, { refuse: "unavailable" });
+  await tryIt(read, "t0/o2");
+  await read.press("send");
+  await read.press("approve");
+  expect(read.texts().join("\n")).toContain("No answer");
+  expect(read.texts().join("\n")).not.toContain("may have been delivered");
 });
 
 it("Check the spec shows the lint table and counts; the button hides it; lintIgnore thins it", async () => {

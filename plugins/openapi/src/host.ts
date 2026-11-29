@@ -64,16 +64,6 @@ export class Host {
     return config;
   }
 
-  /** Tool names of the other packages installed in the profile, read fresh: they change without the settings. */
-  async installedTools(occurrenceId: string): Promise<readonly string[]> {
-    const read = await this.request("host.configuration.read", {
-      instanceId: this.instance.instanceId,
-      occurrenceId,
-      includeInstalledTools: true,
-    });
-    return read.installedTools ?? [];
-  }
-
   /** A GET of a remote spec saved to a file; the host asks the person about the destination. */
   fetcher(occurrenceId: string, remainingMs: number): Fetch {
     return async (remote, saveTo) => {

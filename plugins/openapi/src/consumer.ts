@@ -10,7 +10,8 @@ import { inside, SPEC_EXTENSION, type Entry, type Library } from "./library.ts";
 import { lint } from "./lint.ts";
 import { panelChildren, summaryText, type View } from "./panel.ts";
 import type { Publisher } from "./publish.ts";
-import { draftFor, fieldsOf, serversFor, type Draft } from "./request.ts";
+import { build, draftFor, fieldsOf, serversFor, type Draft } from "./request.ts";
+import { stage, transmit } from "./send.ts";
 import { Refusal, type Operation, type Spec } from "./spec.ts";
 import { operation, refusal, search, specsFor, validate, type Ask, type Result } from "./tools.ts";
 import { blankSession, rows, tagOf, type Session } from "./tree.ts";
@@ -19,7 +20,7 @@ const json = (value: Result): PluginHostJson => value as unknown as PluginHostJs
 /** A published view travels in one 64 KiB frame; stay clear of it. */
 const FRAME = 56000;
 
-/** The tools, the /api command and its panel. */
+/** The tools, the /openapi command and its panel. */
 export class Consumer {
   private readonly sessions = new Map<string, Session>();
 
@@ -60,9 +61,9 @@ export class Consumer {
         ask.spec,
         this.host.fetcher(occurrenceId, remainingMs),
       );
-      if (tool === "openapi.search") return json(search(specs, ask, config));
-      if (tool === "openapi.operation") return json(operation(specs, ask.id ?? "", config));
-      if (tool === "openapi.validate") return json(validate(specs, config));
+      if (tool === "openapi_search") return json(search(specs, ask, config));
+      if (tool === "openapi_describe") return json(operation(specs, ask.id ?? "", config));
+      if (tool === "openapi_validate") return json(validate(specs, config));
       throw new Error("Unknown handler");
     } catch (error) {
       if (!(error instanceof Refusal)) throw error;
@@ -103,9 +104,6 @@ export class Consumer {
       session,
       op,
       draft: form ? this.draft(session, form.spec, form.op, config) : undefined,
-      httpReady: form
-        ? (await this.host.installedTools(occurrenceId)).includes(config.httpTool)
-        : false,
       issues: session.lint && spec ? lint(spec, config.lintIgnore) : [],
     };
   }
@@ -122,7 +120,7 @@ export class Consumer {
     await this.publisher.panel(occurrenceId, scope, children, summaryText(view, config));
   }
 
-  /** `/api [spec path | spec name | text to filter by]`. */
+  /** `/openapi [spec path | spec name | text to filter by]`. */
   async command(occurrenceId: string, scope: PluginHostScope, argument: unknown) {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     if (
@@ -130,7 +128,7 @@ export class Consumer {
       argument !== null &&
       (typeof argument !== "string" || argument.length > 300)
     )
-      throw new Error("Use /api [spec name or path] [text to filter by]");
+      throw new Error("Use /openapi [spec name or path] [text to filter by]");
     const config = await this.host.settings(occurrenceId, scope);
     const session = this.session(scope);
     session.notice = "";
@@ -205,9 +203,21 @@ export class Consumer {
     const set = (patch: Partial<Draft>) => {
       if (spec && op && draft) session.drafts.set(`${spec.name}|${op.key}`, { ...draft, ...patch });
     };
+    // Whatever is pressed or typed retires the waiting card; Approve and Discard act on the one captured here.
+    const staged = session.staged;
+    session.staged = undefined;
     if (value.kind === "press") {
-      if (nodeId === "refresh") session.drafts.clear();
-      else if (nodeId === "try") session.trying = !session.trying;
+      if (nodeId === "refresh") {
+        session.reply = undefined;
+        session.drafts.clear();
+      } else if (nodeId === "send" && spec && op && draft)
+        session.staged = stage(build(op, draft), `${spec.name}|${op.key}`, config);
+      else if (nodeId === "discard")
+        session.notice = staged ? "Discarded: nothing was sent." : "Nothing to discard.";
+      else if (nodeId === "approve") {
+        if (!staged) throw new Refusal("Nothing to approve.");
+        session.reply = await transmit(this.host, occurrenceId, config, staged);
+      } else if (nodeId === "try") session.trying = !session.trying;
       else if (nodeId === "lint") session.lint = !session.lint;
       else if (nodeId === "reset" && spec && op)
         session.drafts.set(`${spec.name}|${op.key}`, draftFor(op, spec, config));

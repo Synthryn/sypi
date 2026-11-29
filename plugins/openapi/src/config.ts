@@ -1,3 +1,4 @@
+import { destination, type Destination } from "./destinations.ts";
 import { RULES } from "./lint.ts";
 import type { Tone } from "./nodes.ts";
 
@@ -32,8 +33,8 @@ export interface Configuration {
   readonly cacheDir: string;
   /** Where requests go when a spec names no server. */
   readonly server: string;
-  /** The model tool the request is handed to when it is installed. */
-  readonly httpTool: string;
+  /** The consented endpoints a request may be sent to (the guided “Connect an HTTP API” setup writes them). */
+  readonly destinations: readonly Destination[];
   /** Put placeholders for the spec's credentials ($TOKEN...) in the curl command. */
   readonly curlAuth: boolean;
   readonly curlMultiline: boolean;
@@ -55,6 +56,10 @@ export interface Configuration {
   readonly closedGlyph: string;
   readonly deprecatedGlyph: string;
   readonly methodTones: Readonly<Record<string, Tone>>;
+  /** Seconds a request sent from the form may take. */
+  readonly timeoutSeconds: number;
+  /** Characters of a reply's body the panel shows. */
+  readonly responseChars: number;
 }
 
 export const DEFAULTS: Configuration = {
@@ -70,7 +75,7 @@ export const DEFAULTS: Configuration = {
   remoteCacheMinutes: 30,
   cacheDir: ".openapi-cache",
   server: "http://localhost:8080",
-  httpTool: "http.request",
+  destinations: [],
   curlAuth: true,
   curlMultiline: true,
   lintIgnore: [],
@@ -84,6 +89,8 @@ export const DEFAULTS: Configuration = {
   panelRows: 12,
   tryFields: 10,
   lintRows: 12,
+  timeoutSeconds: 30,
+  responseChars: 3000,
   startOpen: "first",
   openGlyph: "▾",
   closedGlyph: "▸",
@@ -110,12 +117,13 @@ const RANGES: Readonly<Record<string, readonly [number, number]>> = {
   panelRows: [3, 30],
   tryFields: [1, 20],
   lintRows: [1, 40],
+  timeoutSeconds: [1, 110],
+  responseChars: [200, 12000],
 };
 const TEXTS = [
   "discoverNames",
   "cacheDir",
   "server",
-  "httpTool",
   "untagged",
   "openGlyph",
   "closedGlyph",
@@ -132,6 +140,7 @@ const KNOWN = [
   "lintIgnore",
   "startOpen",
   "methodTones",
+  "destinations",
 ];
 
 const fail = (why: string) => new Error(`Invalid openapi configuration: ${why}`);
@@ -251,12 +260,17 @@ export function configuration(value: unknown): Configuration {
     }
     out["methodTones"] = merged;
   }
+  const listed = input["destinations"];
+  if (listed !== undefined) {
+    if (!Array.isArray(listed) || listed.length > 32)
+      throw fail("destinations is a list of up to 32");
+    out["destinations"] = listed.map(destination);
+  }
   const config = out as unknown as Configuration;
   if (!regular(config.discoverNames))
     throw fail("discoverNames must be a valid regular expression");
   if (!folder(config.cacheDir)) throw fail("cacheDir must be a folder relative to the workspace");
   if (!/^https?:\/\//u.test(config.server))
     throw fail("server must start with http:// or https://");
-  if (!/^[\w.-]{1,64}$/u.test(config.httpTool)) throw fail("httpTool must be a tool name");
   return config;
 }
