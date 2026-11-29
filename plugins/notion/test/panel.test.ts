@@ -105,6 +105,19 @@ describe("/notion", () => {
     expect(h.panel()).toContain("[info:Page]");
   });
 
+  it("puts Back and the other actions above the content of a top and a database", async () => {
+    const h = createHarness();
+    await h.command(link(PAGE));
+    const top = h.panelIds();
+    for (const id of ["close", "append", "create-here"])
+      expect(top.indexOf(id), id).toBeLessThan(top.indexOf("seg-0"));
+    await h.press("close");
+    await h.command(`db ${DB}`);
+    const db = h.panelIds();
+    for (const id of ["close", "create-here"])
+      expect(db.indexOf(id), id).toBeLessThan(db.indexOf("rows"));
+  });
+
   it("without the optional node kinds the same content is plain text and the view is still valid", async () => {
     const h = createHarness({ drawn: { badges: false, code: false, table: false } });
     await h.command(PAGE);

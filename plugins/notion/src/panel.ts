@@ -243,6 +243,11 @@ function pageNode(open: OpenPage, drawn: Drawn): Node {
       ],
       drawn,
     ),
+    // Actions lead: on a long page Back and Append would otherwise sit below the whole body.
+    button("close", "Back"),
+    button("append", "Append"),
+    button("create-here", "New subpage"),
+    ...copyLink(doc.url),
     ...(doc.meta.length > 0
       ? [
           text(
@@ -262,10 +267,6 @@ function pageNode(open: OpenPage, drawn: Drawn): Node {
         ]
       : []),
     ...nav,
-    button("append", "Append"),
-    button("create-here", "New subpage"),
-    ...copyLink(doc.url),
-    button("close", "Back"),
   ]);
 }
 
@@ -287,6 +288,9 @@ function databaseNode(open: OpenDatabase, drawn: Drawn): Node {
       ],
       drawn,
     ),
+    button("close", "Back"),
+    button("create-here", "New row"),
+    ...copyLink(doc.url),
     text(
       "filter",
       doc.narrowed ? `Filter: ${clip(doc.narrowed, 300)}` : "No filter: the latest edits.",
@@ -310,9 +314,6 @@ function databaseNode(open: OpenDatabase, drawn: Drawn): Node {
     input("db-value", "Equals or contains", open.value, 400),
     button("db-apply", "Filter", "search"),
     button("db-clear", "Clear filter"),
-    button("create-here", "New row"),
-    ...copyLink(doc.url),
-    button("close", "Back"),
   ]);
 }
 

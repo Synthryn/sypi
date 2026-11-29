@@ -122,6 +122,17 @@ describe("/slack", () => {
     expect(ids(h)).not.toContain("opened");
   });
 
+  it("puts Close, Reload and Back above the messages and the message field", async () => {
+    const h = start();
+    await h.press("open:C01GENERAL");
+    for (const id of ["close", "reload"])
+      expect(ids(h).indexOf(id), id).toBeLessThan(ids(h).indexOf("m0"));
+    await h.press("thread:0");
+    for (const id of ["back", "close", "reload"])
+      expect(ids(h).indexOf(id), id).toBeLessThan(ids(h).indexOf("m0"));
+    expect(ids(h).indexOf("back")).toBeLessThan(ids(h).indexOf("compose"));
+  });
+
   it("says how to use it for words it does not know, and what a refusal was", async () => {
     const h = start();
     await h.command("frobnicate");

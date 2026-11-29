@@ -91,16 +91,17 @@ function openedNode(opened: Opened, shown: number, chars: number, compose: strin
   const kept = opened.lines.slice(start, start + shown);
   const hidden = opened.lines.length - kept.length + (opened.more ? 1 : 0);
   return group("opened", opened.title, [
+    // Navigation leads: below eight messages and the message field it would be a long scroll away.
+    ...(opened.kind === "thread" && opened.channelId ? [button("back", "Back to channel")] : []),
+    button("close", "Close"),
+    button("reload", "Reload"),
     ...(kept.length === 0 ? [text("opened-empty", "Nothing to show.")] : []),
     ...kept.map((line, at) => lineNode(opened, line, start + at, chars)),
     ...(hidden > 0
       ? [text("opened-more", `… ${hidden}${opened.more ? "+" : ""} more not shown`)]
       : []),
     ...(opened.kind === "thread" && opened.channelId
-      ? [
-          button(`client:insert:/slack reply ${opened.channelId} ${opened.thread} `, "Reply"),
-          button("back", "Back to channel"),
-        ]
+      ? [button(`client:insert:/slack reply ${opened.channelId} ${opened.thread} `, "Reply")]
       : []),
     ...(opened.channelId === ""
       ? []
@@ -115,8 +116,6 @@ function openedNode(opened: Opened, shown: number, chars: number, compose: strin
             rows: 3,
           },
         ]),
-    button("reload", "Reload"),
-    button("close", "Close"),
   ]);
 }
 
