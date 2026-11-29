@@ -172,7 +172,18 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     return sources.shell(line.command, { addToContext: line.addToContext });
   };
 
+  const sending = useRef(false);
+  /** One submit at a time: a command held until the runtime is ready must not run twice on a second Enter. */
   const submit = async (): Promise<void> => {
+    if (sending.current) return;
+    sending.current = true;
+    try {
+      await submitNow();
+    } finally {
+      sending.current = false;
+    }
+  };
+  const submitNow = async (): Promise<void> => {
     const typed = expandPastes(draft, remembered.pastes).trimEnd();
     // Images alone are a prompt too: the runtime needs some text to send them with.
     const withImages = typed.trim() === "" && (intake?.drafts.get()[sessionId]?.length ?? 0) > 0;

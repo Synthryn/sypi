@@ -32,4 +32,22 @@ describe("the settings page on a narrow window", () => {
     expect(m.frame()).toContain("Status line");
     expect(m.frame()).not.toMatch(/Status line \(/u);
   });
+
+  it("keeps the hint line and the buttons on one row at 80x24 without cutting into the list", async () => {
+    const m = await mountSettings({}, [], { columns: 80, rows: 24 });
+    await m.open();
+    const lines = m.frame().split("\n");
+    const footer = lines.findIndex((l) => l.includes("Reset"));
+    expect(lines[footer]).toMatch(/Up\/Down.*Reset\s+Revert\s+Save/u);
+    expect(lines.slice(footer + 1).join("")).not.toMatch(/Revert|Save/u);
+    expect(lines.slice(0, footer).join("\n")).not.toContain("Reset");
+  });
+
+  it("stacks the hint above regular buttons on a tall window", async () => {
+    const m = await mountSettings({}, [], { columns: 100, rows: 40 });
+    await m.open();
+    const lines = m.frame().split("\n");
+    const footer = lines.findIndex((l) => l.includes("Reset"));
+    expect(lines[footer]).not.toContain("Up/Down");
+  });
 });

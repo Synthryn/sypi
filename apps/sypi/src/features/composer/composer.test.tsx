@@ -37,6 +37,39 @@ function startRun(client: ReturnType<typeof createClientStore>, finished?: "done
   client.switchSession("s1");
 }
 
+describe("composer submit while a command waits", () => {
+  it("keeps the draft until the held command settles, and a second Enter does not run it twice", async () => {
+    const m = await mount();
+    try {
+      let release!: () => void;
+      const gate = new Promise<void>((done) => {
+        release = done;
+      });
+      const runs: string[] = [];
+      m.actions.provide({
+        id: "session.send",
+        title: "Send",
+        run: async (text) => {
+          runs.push(text ?? "");
+          await gate;
+          return { ok: true };
+        },
+      });
+      await m.view.user.keyboard("/waiting-command");
+      await m.view.user.keyboard("{Enter}");
+      await m.view.user.keyboard("{Enter}");
+      expect(runs).toEqual(["/waiting-command"]);
+      expect(m.view.frame()).toContain("/waiting-command");
+      release();
+      await m.settle();
+      await m.settle();
+      expect(m.view.frame()).not.toContain("/waiting-command");
+    } finally {
+      await m.view.unmount();
+    }
+  });
+});
+
 describe("composer", () => {
   it("grows from the minimum to the maximum rows, then scrolls to the caret", async () => {
     const { view } = await mount();

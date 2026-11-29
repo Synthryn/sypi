@@ -15,7 +15,7 @@ export const COMMAND_ICONS = {
   up: ["\u25b4", "\uf077", "^", "\u{1f53c}"],
   down: ["\u25be", "\uf078", "v", "\u{1f53d}"],
   terminal: ["$", "\uf120", "$", "\u{1f4bb}"],
-  branch: ["\u2387", "\uf126", "Y", "\u{1f500}"],
+  branch: ["\u03a8", "\uf126", "Y", "\u{1f500}"],
   edit: ["\u270e", "\uf044", "e", "\u270f"],
   fullscreen: ["\u25a3", "\uf065", "#", "\u{1f533}"],
   agents: ["\u2726", "\uf0c0", "A", "\u{1f916}"],

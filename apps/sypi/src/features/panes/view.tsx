@@ -8,7 +8,7 @@ import type { AppStore } from "../../state/app-state.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../session-commands/model.ts";
-import { Button } from "../../ui/button.tsx";
+import { Button, IconButton } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Card } from "../../ui/surfaces.tsx";
 import { PANE_ESCAPE, type PaneHost, type PaneInstance } from "./model.ts";
@@ -117,9 +117,11 @@ export function PaneTerminal({
             size="compact"
             onPress={() => host.restart(pane.id)}
           />
-          <Button
-            label={config.panes.closeLabel}
+          <IconButton
+            icon="close"
+            variant="quiet"
             size="compact"
+            label={config.panes.closeLabel}
             onPress={() => host.close(pane.id)}
           />
         </div>
@@ -147,9 +149,13 @@ function Tabs({ host, app }: { host: PaneHost; app: AppStore }): ReactElement {
           >
             {pane.title}
           </button>
-          <button className={`${target} text-subtle`} onClick={() => host.close(pane.id)}>
-            {p.closeLabel}
-          </button>
+          <IconButton
+            icon="close"
+            variant="quiet"
+            size="compact"
+            label={p.closeLabel}
+            onPress={() => host.close(pane.id)}
+          />
         </div>
       ))}
       <span className="flex-1" />

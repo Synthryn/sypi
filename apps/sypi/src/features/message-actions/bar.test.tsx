@@ -22,7 +22,7 @@ const press = async (m: Mounted, name: string): Promise<void> => {
   await m.settle();
 };
 
-// The buttons are icons: the Markdown one is Ⓜ, Retry ↻, Fork ⎇, Quote ❝, Pin ⚑.
+// The buttons are icons: the Markdown one is Ⓜ, Retry ↻, Fork Ψ, Quote ❝, Pin ⚑.
 const MARKDOWN = "\u24c2";
 const count = (m: Mounted, glyph: string): number => m.view.frame().split(glyph).length - 1;
 const showsBar = (m: Mounted): boolean => count(m, MARKDOWN) > 0;
@@ -87,8 +87,8 @@ describe("message action bar", () => {
       few.view
         .frame()
         .split("\n")
-        .find((row) => row.includes("\u2387")) ?? "";
-    expect(line.indexOf("\u2387")).toBeLessThan(line.indexOf("\u29c9"));
+        .find((row) => row.includes("\u03a8")) ?? "";
+    expect(line.indexOf("\u03a8")).toBeLessThan(line.indexOf("\u29c9"));
     expect(count(few, MARKDOWN)).toBe(0);
     await unmountMenu();
 
@@ -105,7 +105,7 @@ describe("message action bar", () => {
       settings: { messageActions: { show: "always" } },
     });
     await conversation(m);
-    expect(count(m, "\u2387")).toBe(0);
+    expect(count(m, "\u03a8")).toBe(0);
     expect(count(m, "\u21bb")).toBe(0);
     expect(count(m, "\u275d")).toBe(2);
   });

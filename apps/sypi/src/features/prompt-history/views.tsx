@@ -58,14 +58,12 @@ export function EditButton({
   });
   if (!shown || ui.editButton === "off") return null;
   return (
-    <div className="flex flex-row justify-end">
-      <IconButton
-        icon="edit"
-        label={ui.editLabel}
-        variant="quiet"
-        size="compact"
-        onPress={() => void actions.run(MESSAGE_EDIT, messageId)}
-      />
-    </div>
+    <IconButton
+      icon="edit"
+      label={ui.editLabel}
+      variant="quiet"
+      size="compact"
+      onPress={() => void actions.run(MESSAGE_EDIT, messageId)}
+    />
   );
 }

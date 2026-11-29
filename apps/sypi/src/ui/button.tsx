@@ -17,7 +17,7 @@ export interface ButtonProps {
   readonly icon?: IconId;
   readonly variant?: ButtonVariant;
   /** Regular is three rows, compact one; the default follows `ui.buttonSize` and the window. */
-  readonly size?: "regular" | "compact";
+  readonly size?: "regular" | "compact" | undefined;
   /** Draw the icon alone. By default `ui.labels` decides which buttons carry words. */
   readonly iconOnly?: boolean;
   /** The key that does the same, shown in the tooltip. */
@@ -32,6 +32,8 @@ export interface ButtonProps {
   readonly onFocus?: ComponentProps<typeof Pressable>["onFocus"];
   readonly onBlur?: ComponentProps<typeof Pressable>["onBlur"];
 }
+
+const iconPadding = { compact: "px-2", regular: "px-4", large: "px-6" } as const;
 
 /** A secondary button on a card keeps its hover and pressed shades but takes the canvas fill, so it shows. */
 const fill = (classes: string, sunk: boolean): string =>
@@ -53,12 +55,17 @@ export function Button(props: ButtonProps): ReactElement {
   const iconOnly =
     icon !== undefined &&
     (props.iconOnly ?? (words === "none" || (words === "primary" && variant !== "primary")));
+  const large = iconOnly && config.ui.iconSize === "large";
   const size = props.size === undefined ? metrics.button : props.size === "regular" ? "md" : "sm";
+  // `ui.iconSize`: compact squeezes an icon-only button to its glyph, regular keeps the button's padding, large adds height and width.
+  const pad = iconPadding[config.ui.iconSize];
+  const squeeze = (classes: string): string =>
+    iconOnly ? classes.replace(/\bpx-\d+\b/u, pad) : classes;
   const body = (
     <Pressable
       aria-label={label}
       variant={variant}
-      size={metrics.touch ? "md" : size}
+      size={metrics.touch || large ? "md" : size}
       isDisabled={props.disabled === true}
       isPending={props.pending === true}
       autoFocus={props.autoFocus === true}
@@ -67,7 +74,7 @@ export function Button(props: ButtonProps): ReactElement {
       {...(props.onFocus === undefined ? {} : { onFocus: props.onFocus })}
       {...(props.onBlur === undefined ? {} : { onBlur: props.onBlur })}
       className={({ defaultClassName }) =>
-        `${fill(iconOnly ? (defaultClassName ?? "").replace("px-4", "px-2") : (defaultClassName ?? ""), sunk && variant === "secondary")} items-center justify-center min-w-[${metrics.minColumns}ch] ${theme.typography.chrome} ${className}`
+        `${fill(squeeze(defaultClassName ?? ""), sunk && variant === "secondary")} items-center justify-center min-w-[${metrics.minColumns}ch] ${theme.typography.chrome} ${className}`
       }
     >
       <div className="flex flex-row items-center justify-center gap-2">

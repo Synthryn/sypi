@@ -17,6 +17,14 @@ const buttonSize = choiceSetting({
     "Height of buttons: regular is three rows (a row of padding above and below the label), compact one row for dense desktop use.",
   ui: ui("Button size"),
 });
+const iconSize = choiceSetting({
+  id: "ui.iconSize",
+  default: "regular",
+  options: ["compact", "regular", "large"] as const,
+  description:
+    "Size of icon-only buttons: compact hugs the glyph, regular gives it the padding of a button, large is three rows tall and wider for easy clicking.",
+  ui: ui("Icon button size"),
+});
 const headerSize = choiceSetting({
   id: "ui.headerSize",
   default: "auto",
@@ -132,6 +140,7 @@ const launchMs = intSetting({
 
 export const UI_SETTINGS = [
   buttonSize,
+  iconSize,
   headerSize,
   minTarget,
   minTargetRows,
@@ -153,6 +162,7 @@ export { launchPlayed };
 
 export interface UiConfig {
   readonly buttonSize: "regular" | "compact";
+  readonly iconSize: "compact" | "regular" | "large";
   readonly headerSize: "auto" | "regular" | "compact";
   readonly minTarget: "auto" | "always" | "never";
   readonly minTargetRows: number;
@@ -176,6 +186,7 @@ export interface LaunchConfig {
 export function uiConfig(get: <T>(definition: SettingDefinition<T>) => T): UiConfig {
   return {
     buttonSize: get(buttonSize),
+    iconSize: get(iconSize),
     headerSize: get(headerSize),
     minTarget: get(minTarget),
     minTargetRows: get(minTargetRows),

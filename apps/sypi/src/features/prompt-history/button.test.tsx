@@ -62,4 +62,15 @@ describe("the Edit button", () => {
     const off = await start({ promptHistory: { editButton: "off" } });
     expect(count(off)).toBe(0);
   });
+
+  it("sits on the footnote row under the bubble, so the bubble hugs its text", async () => {
+    const m = await start({ promptHistory: { editButton: "last" } });
+    const lines = m.view.frame().split("\n");
+    const edit = lines.findIndex((l) => l.includes("\u270e"));
+    const text = lines.findIndex((l) => l.includes("second question"));
+    // The glyph is below the words, not beside them, and no row between holds only blank bubble.
+    expect(edit).toBeGreaterThan(text);
+    expect(lines[text]).not.toContain("\u270e");
+    expect(edit - text).toBeLessThanOrEqual(2);
+  });
 });

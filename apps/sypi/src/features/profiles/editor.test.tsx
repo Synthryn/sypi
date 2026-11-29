@@ -327,7 +327,7 @@ describe("draft rules", () => {
     const frame = m.frame();
     expect(frame).toContain("New profile");
     expect(frame).toContain("Save");
-    expect(frame).toContain("Close");
+    expect(m.view.getByRole("button", { name: "Close" })).toBeDefined();
     expect(frame).toContain("Portable copy");
   });
 });

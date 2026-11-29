@@ -93,18 +93,52 @@ export function createMcpPrompts(deps: {
     return now.status;
   };
 
-  /** Puts the hold in front of the send action; the returned function takes it away. */
+  /** Resolves once the mappings are no longer loading (ready or failed). */
+  const settled = (): Promise<void> =>
+    new Promise((done) => {
+      const stop = state.subscribe(() => {
+        if (state.get().status === "loading") return;
+        stop();
+        done();
+      });
+      if (state.get().status !== "loading") {
+        stop();
+        done();
+      }
+    });
+
+  /**
+   * Puts the hold in front of the send action; the returned function takes it away. A possible
+   * prompt command typed while the mappings load waits for them (the person's Enter is neither
+   * lost nor answered with a refusal), then runs as the command it turned out to be, or goes on
+   * as the message it is. Failed mappings still refuse it.
+   */
   const guardSend = (): (() => void) => {
     const send = actions.get(SEND);
     if (send === undefined) return () => undefined;
     return actions.provide({
       id: SEND,
       title: send.title,
-      run(argument, context) {
+      async run(argument, context) {
         const text = argument ?? "";
-        const held = deps.config().hold
-          ? promptHold(text, status(), deps.config(), deps.slashPrefix())
-          : undefined;
+        const hold = (): string | undefined =>
+          deps.config().hold
+            ? promptHold(text, status(), deps.config(), deps.slashPrefix())
+            : undefined;
+        let held = hold();
+        if (held !== undefined && state.get().status === "loading") {
+          await settled();
+          held = hold();
+          const slash = parseSlash(text, deps.slashPrefix());
+          const name = slash?.name.toLowerCase();
+          const command =
+            held === undefined && name !== undefined
+              ? actions.list().find((a) => a.slash?.some((n) => n.toLowerCase() === name))
+              : undefined;
+          if (command !== undefined) {
+            return actions.run(command.id, slash?.argument === "" ? undefined : slash?.argument);
+          }
+        }
         if (held !== undefined) return { ok: false, reason: held };
         return send.run(argument, context);
       },

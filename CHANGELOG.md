@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Phone polish
+
+- Edit sits on the footnote row beside the timestamp, so your bubble hugs its text. The fork icon is `Ψ` (it renders
+  in every terminal font). New setting `ui.iconSize` (compact, regular, large; default regular) sizes icon-only buttons.
+- Settings at 80x24 puts the hint and compact Reset/Revert/Save on one row. Close buttons of skills, profiles and panes
+  are the kit's close icon.
+- A possible MCP prompt command (`/extensions`) typed while the prompt mappings load now waits for them and then runs,
+  instead of being refused with "MCP prompt mappings loading"; a second Enter while it waits does nothing.
+
 ### Message actions as icons
 
 - The bar under a message is compact icon buttons (copy, markdown, retry, fork, quote, pin; tooltip and accessible name

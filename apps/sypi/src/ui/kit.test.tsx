@@ -23,6 +23,50 @@ const below = (size?: "compact") => (
   </div>
 );
 
+describe("ui.iconSize", () => {
+  const icon = (
+    <div className="flex flex-col">
+      <div className="flex flex-row">
+        <IconButton
+          icon="close"
+          label="Close"
+          variant="primary"
+          size="compact"
+          onPress={() => undefined}
+        />
+        <span>|</span>
+      </div>
+      <span>END</span>
+    </div>
+  );
+  // Columns from the left edge to the marker bar, and rows from the top to END.
+  const measure = async (iconSize: string) => {
+    const t = await mountKit(icon, { ui: { iconSize }, progress: { reduceMotion: true } });
+    try {
+      const lines = t.view.frame().split("\n");
+      const bar = lines.findIndex((l) => l.includes("|"));
+      return {
+        width: lines[bar]?.indexOf("|") ?? 0,
+        rows: lines.findIndex((l) => l.includes("END")),
+      };
+    } finally {
+      await t.view.unmount();
+    }
+  };
+
+  it("widens icon buttons from compact to regular to large, and tall at large", async () => {
+    const [compact, regular, large] = [
+      await measure("compact"),
+      await measure("regular"),
+      await measure("large"),
+    ];
+    expect(regular.width).toBeGreaterThan(compact.width);
+    expect(large.width).toBeGreaterThan(regular.width);
+    expect(compact.rows).toBe(1);
+    expect(large.rows).toBe(3);
+  });
+});
+
 describe("Button", () => {
   it("is three rows tall by default and one when compact", async () => {
     const regular = await mountKit(below());

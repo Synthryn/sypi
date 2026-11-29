@@ -7,7 +7,7 @@ import type { EditorPage } from "./editor-model.ts";
 import { linkText, type Row, type Target } from "./editor-rows.ts";
 import { HintLine } from "../hint-line.tsx";
 import { Refocus } from "../ui.tsx";
-import { Button } from "../../ui/button.tsx";
+import { Button, IconButton } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Card, Chip } from "../../ui/surfaces.tsx";
 import { Tabs } from "./tabs.tsx";
@@ -305,8 +305,8 @@ export function RuntimeProfilesView({
             onPress={press(() => page.startInput("import"))}
           />
           <Button size="compact" label={text.scanLabel} onPress={press(() => page.openSources())} />
-          <Button
-            size="compact"
+          <IconButton
+            icon="close"
             variant="quiet"
             label={text.closeLabel}
             onPress={() => page.close()}

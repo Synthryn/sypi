@@ -24,6 +24,9 @@ interface KeyEvent {
   stopPropagation(): void;
 }
 
+/** Columns the compact Reset, Revert and Save buttons need, with their gaps. */
+const ACTIONS_WIDE = 36;
+
 function ValueChip({
   value,
   selected,
@@ -247,7 +250,11 @@ export function SettingsView({
   const narrow = useRenderContext().viewport.columns < config.responsive.narrowColumns;
   const searching = state.query.trim() !== "";
   const pad = px(metrics.page);
-  const tall = useRenderContext().viewport.rows >= 30;
+  const { columns, rows } = useRenderContext().viewport;
+  const tall = rows >= 30;
+  // A short window has no rows to spare: the hint and the compact buttons share one footer row.
+  const short = !tall && !narrow;
+  const size = short ? "compact" : undefined;
 
   const content =
     Active !== undefined ? (
@@ -358,18 +365,26 @@ export function SettingsView({
         ) : (
           content
         )}
-        <div className={`flex flex-col ${pad}`}>
-          {state.confirmDiscard ? (
-            <span className="text-warning">{ui.discard}</span>
-          ) : state.notice !== undefined ? (
-            <span className={theme.typography.footnote}>{state.notice}</span>
-          ) : (
-            shownPanel === undefined && <HintLine hints={ui.hints} align="text-left" />
-          )}
-          <div className={`flex flex-row items-center justify-end ${gapOf(1)}`}>
-            <Button label={ui.reset} onPress={() => page.resetSelected()} />
-            <Button label={ui.revert} onPress={() => page.revert()} />
-            <Button variant="primary" label={ui.save} onPress={() => page.save()} />
+        <div className={`flex ${short ? `flex-row items-center ${gapOf(2)}` : "flex-col"} ${pad}`}>
+          <div className="flex flex-col flex-1 min-w-0">
+            {state.confirmDiscard ? (
+              <span className="text-warning">{ui.discard}</span>
+            ) : state.notice !== undefined ? (
+              <span className={theme.typography.footnote}>{state.notice}</span>
+            ) : (
+              shownPanel === undefined && (
+                <HintLine
+                  hints={ui.hints}
+                  align="text-left"
+                  {...(short ? { width: columns - 4 - ACTIONS_WIDE } : {})}
+                />
+              )
+            )}
+          </div>
+          <div className={`flex flex-row items-center justify-end shrink-0 ${gapOf(1)}`}>
+            <Button size={size} label={ui.reset} onPress={() => page.resetSelected()} />
+            <Button size={size} label={ui.revert} onPress={() => page.revert()} />
+            <Button size={size} variant="primary" label={ui.save} onPress={() => page.save()} />
           </div>
         </div>
       </div>

@@ -74,17 +74,25 @@ const slowMappings = (context: MemoryMcpContext): (() => void) => {
 };
 
 describe("MCP prompts as slash commands", () => {
-  it("a possible prompt command is held while mappings load or failed; a resolved empty mapping holds nothing", async () => {
+  it("a possible prompt command waits while mappings load and then runs as what it is; failed mappings refuse it; a resolved empty mapping holds nothing", async () => {
     const loading = source();
     const release = slowMappings(loading);
     const m = await mount(loading);
     const draft = '/review-code {"code":"private input"}';
-    expect(await send(m, draft)).toEqual({ ok: false, reason: "MCP prompt mappings loading" });
+    const waiting = send(m, draft);
+    const unknown = send(m, "/not-a-command");
     // Ordinary messages are never held.
     expect(await send(m, "ordinary message")).toEqual({ ok: true });
-    release();
     await m.settle();
     expect(SENT).toEqual(["ordinary message"]);
+    release();
+    // The mapped command ran (nothing reached the model); an unclaimed one goes on as a message.
+    expect(await waiting).toEqual({ ok: true });
+    expect(await unknown).toEqual({ ok: true });
+    await m.settle();
+    expect(loading.requests()[0]).toMatchObject({ reference: "command:review-code" });
+    expect(SENT).toEqual(["ordinary message", "/not-a-command"]);
+    SENT.length = 0;
 
     const failing = source();
     failing.mappingMode = "failed";
@@ -96,7 +104,7 @@ describe("MCP prompts as slash commands", () => {
     const empty = await mount(source(false));
     await empty.settle();
     expect(await send(empty, "/something else")).toEqual({ ok: true });
-    expect(SENT).toEqual(["ordinary message", "ordinary message", "/something else"]);
+    expect(SENT).toEqual(["ordinary message", "/something else"]);
   });
 
   it("a mapped command asks for consent, then puts the untrusted result in the composer", async () => {
@@ -139,8 +147,9 @@ describe("MCP prompts as slash commands", () => {
     expect(await send(off, "/review-code {}")).toEqual({ ok: true });
 
     const worded = source();
-    slowMappings(worded);
-    const m = await mount(worded, { mcpContext: { holdLoading: "wait for MCP" } });
+    worded.mappingMode = "failed";
+    const m = await mount(worded, { mcpContext: { holdFailed: "wait for MCP" } });
+    await m.settle();
     expect(await send(m, "/review-code {}")).toEqual({ ok: false, reason: "wait for MCP" });
 
     const prefixed = await mount(source(), { mcpContext: { slashPrefix: "mcp-" } });

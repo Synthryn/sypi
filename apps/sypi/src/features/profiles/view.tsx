@@ -6,7 +6,7 @@ import { show } from "../settings/model.ts";
 import { fill } from "../session-commands/model.ts";
 import type { ProfilesPage } from "./page.ts";
 import type { ProfileStore } from "./store.ts";
-import { Button } from "../../ui/button.tsx";
+import { Button, IconButton } from "../../ui/button.tsx";
 import { Refocus } from "../ui.tsx";
 import { Tabs } from "./tabs.tsx";
 
@@ -198,8 +198,8 @@ export function ProfilesView({
               field.current?.focus();
             }}
           />
-          <Button
-            size="compact"
+          <IconButton
+            icon="close"
             variant="quiet"
             label={text.closeLabel}
             onPress={() => page.close()}

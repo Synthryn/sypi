@@ -4,6 +4,7 @@ import type { SkillEntry } from "../../runtime/skill-settings.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Card, fill, Row } from "../extensions/kit.tsx";
+import { IconButton } from "../../ui/button.tsx";
 import type { Skills } from "./model.ts";
 
 function Skill({
@@ -82,7 +83,9 @@ export function SkillsManager({
           {labels.title}
         </span>
         <div className="flex-1" />
-        {onClose !== undefined && <Btn label={labels.closeLabel} onClick={onClose} />}
+        {onClose !== undefined && (
+          <IconButton icon="close" variant="quiet" label={labels.closeLabel} onPress={onClose} />
+        )}
       </Row>
       {state.error !== undefined && <span className="text-danger">{state.error}</span>}
       {state.skills.length === 0 && state.status === "ready" && (

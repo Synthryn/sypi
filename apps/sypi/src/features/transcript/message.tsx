@@ -22,6 +22,7 @@ import { createStore, useStore, type Store } from "../../state/store.ts";
 import { useBarState } from "./bar-state.ts";
 import { MarkedText } from "../find-bar/marked.tsx";
 import { useFound } from "../find-bar/marks.ts";
+import { BUBBLE_WIDTH, PADDING_Y } from "./bubble-style.ts";
 import { useContextTarget } from "../context-menu/target.ts";
 
 /** What the message slots receive: the entity to draw. */
@@ -35,17 +36,6 @@ export interface MessageProps {
 export interface ThinkingProps {
   readonly blockId: string;
 }
-
-const BUBBLE_WIDTH = {
-  "1/2": "max-w-1/2",
-  "2/3": "max-w-2/3",
-  "3/4": "max-w-3/4",
-  "4/5": "max-w-4/5",
-  full: "max-w-full",
-} as const;
-
-/** One row is 1 rem, which is spacing step 4. */
-const PADDING_Y = ["py-0", "py-4", "py-8", "py-12"] as const;
 
 /** Side margin in columns (a `ch` is one column; a `rem` is one row, nearly two columns wide). */
 const GUTTER_CLASS = ["px-0", "px-[1ch]", "px-[2ch]", "px-[3ch]"] as const;
@@ -76,6 +66,7 @@ function Frame({
   failed = false,
   continued = false,
   turn,
+  footer,
   children,
 }: {
   role: "user" | "assistant";
@@ -87,6 +78,7 @@ function Frame({
   continued?: boolean;
   /** Fills the bubble's maximum width: tool cards need the room a text reply does not. */
   wide?: boolean;
+  footer?: ReactNode;
   children: ReactNode;
 }): ReactElement {
   const { theme, config } = useEnvironment();
@@ -118,7 +110,10 @@ function Frame({
     return (
       <div className={`flex flex-row ${gap}`}>
         {t.roleLabels && marker}
-        <div className="flex flex-1 flex-col min-w-0">{children}</div>
+        <div className="flex flex-1 flex-col min-w-0">
+          {children}
+          {footer}
+        </div>
       </div>
     );
   }
@@ -127,6 +122,7 @@ function Frame({
       <div className="flex flex-col w-full">
         {heading}
         {children}
+        {footer}
       </div>
     );
   }
@@ -154,13 +150,14 @@ function Frame({
         {!user && mark}
         <div className={bubble}>{children}</div>
       </div>
-      {note !== false && (
+      {(note !== false || footer !== undefined) && (
         // Under the bubble, on its own side; the assistant's note clears the mark's column.
-        <div className={`flex flex-row ${gap} ${side}`}>
+        <div className={`flex flex-row items-center ${gap} ${side}`}>
           {!user && (
             <span className={`${theme.typography.chrome} invisible`}>{theme.icons.assistant}</span>
           )}
           {note}
+          {footer}
         </div>
       )}
     </div>
@@ -261,13 +258,16 @@ export function userMessage(
     if (request !== undefined)
       return <PackageRequestLine client={client} messageId={messageId} request={request} />;
     return (
-      <Frame role="user" turn={{ metas, id: messageId, live: false }}>
+      <Frame
+        role="user"
+        turn={{ metas, id: messageId, live: false }}
+        footer={<Slot id="message.user.actions" props={{ messageId }} />}
+      >
         {found === undefined ? (
           <p className="break-words text-ink">{text}</p>
         ) : (
           <MarkedText text={text} found={found} />
         )}
-        <Slot id="message.user.actions" props={{ messageId }} />
       </Frame>
     );
   };
