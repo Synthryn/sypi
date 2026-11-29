@@ -1,0 +1,63 @@
+import type { ActionMeta } from "./registry.ts";
+
+/** The vim preset's normal-mode actions live in this key scope; the global keymap leaves them out. */
+export const VIM_NORMAL_SCOPE = "vim.normal";
+
+export const VIM_NORMAL = "vim.normal";
+export const VIM_INSERT = "vim.insert";
+export const VIM_APPEND = "vim.append";
+
+/** Transcript scrolling: no keys of its own, a preset (or the user) binds them. */
+export const SCROLL_ACTIONS = {
+  lineUp: "transcript.lineUp",
+  lineDown: "transcript.lineDown",
+  halfPageUp: "transcript.halfPageUp",
+  halfPageDown: "transcript.halfPageDown",
+  pageUp: "transcript.pageUp",
+  pageDown: "transcript.pageDown",
+  top: "transcript.top",
+} as const;
+
+const scroll = (id: string, title: string): ActionMeta => ({ id, title, palette: false });
+const vim = (id: string, title: string): ActionMeta => ({
+  id,
+  title,
+  keyScope: VIM_NORMAL_SCOPE,
+  palette: false,
+});
+
+/** The scroll actions and the vim preset's actions; none has a default key. */
+export function presetMeta(): ActionMeta[] {
+  return [
+    scroll(SCROLL_ACTIONS.lineUp, "Scroll up"),
+    scroll(SCROLL_ACTIONS.lineDown, "Scroll down"),
+    scroll(SCROLL_ACTIONS.halfPageUp, "Scroll up half a page"),
+    scroll(SCROLL_ACTIONS.halfPageDown, "Scroll down half a page"),
+    scroll(SCROLL_ACTIONS.pageUp, "Scroll up a page"),
+    scroll(SCROLL_ACTIONS.pageDown, "Scroll down a page"),
+    scroll(SCROLL_ACTIONS.top, "Scroll to the first message"),
+    { id: VIM_NORMAL, title: "Vim: normal mode", palette: false },
+    vim("vim.down", "Vim: scroll down"),
+    vim("vim.up", "Vim: scroll up"),
+    vim("vim.halfDown", "Vim: scroll down half a page"),
+    vim("vim.halfUp", "Vim: scroll up half a page"),
+    vim("vim.top", "Vim: first message"),
+    vim("vim.bottom", "Vim: live end"),
+    vim("vim.find", "Vim: find in conversation"),
+    vim("vim.palette", "Vim: command palette"),
+    vim(VIM_INSERT, "Vim: insert mode"),
+    vim(VIM_APPEND, "Vim: append (insert mode)"),
+  ];
+}
+
+/** What each vim normal-mode action does when it is not a mode change: the action it runs. */
+export const VIM_RUNS: Readonly<Record<string, string>> = {
+  "vim.down": SCROLL_ACTIONS.lineDown,
+  "vim.up": SCROLL_ACTIONS.lineUp,
+  "vim.halfDown": SCROLL_ACTIONS.halfPageDown,
+  "vim.halfUp": SCROLL_ACTIONS.halfPageUp,
+  "vim.top": SCROLL_ACTIONS.top,
+  "vim.bottom": "transcript.jumpTail",
+  "vim.find": "find.open",
+  "vim.palette": "palette.open",
+};

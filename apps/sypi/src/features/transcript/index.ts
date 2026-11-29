@@ -1,5 +1,7 @@
 import { createElement } from "react";
+import type { KeyPresetsConfig } from "../../config/domains/key-presets.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
+import { SCROLL_ACTIONS } from "../../actions/preset-meta.ts";
 import type { Feature } from "../feature.ts";
 import { WelcomeCard, type HomeProps } from "./empty.tsx";
 import { assistantMessage, thinkingBlock, userMessage } from "./message.tsx";
@@ -30,6 +32,8 @@ export function createTranscriptFeature(
         jump: () => undefined,
         reveal: () => undefined,
         turn: () => undefined,
+        scroll: () => undefined,
+        top: () => undefined,
       };
       const turns = createTurnMeta({
         client,
@@ -51,6 +55,47 @@ export function createTranscriptFeature(
       slots.declare("message.user", userMessage(client, turns.store) as never);
       slots.declare("message.assistant", assistantMessage(client, turns.store) as never);
       slots.declare("message.thinking", thinkingBlock(client) as never);
+      /** The scroll steps, sized by the live key settings so a change applies without a restart. */
+      const scrollActions = () => {
+        const size = (): ScrollSize => config.get().keyPresets;
+        const steps: readonly [string, string, (s: ScrollSize) => [number, "row" | "viewport"]][] =
+          [
+            [SCROLL_ACTIONS.lineUp, "Scroll up", (s) => [-s.scrollLines, "row"]],
+            [SCROLL_ACTIONS.lineDown, "Scroll down", (s) => [s.scrollLines, "row"]],
+            [
+              SCROLL_ACTIONS.halfPageUp,
+              "Scroll up half a page",
+              (s) => [-s.halfPagePercent / 100, "viewport"],
+            ],
+            [
+              SCROLL_ACTIONS.halfPageDown,
+              "Scroll down half a page",
+              (s) => [s.halfPagePercent / 100, "viewport"],
+            ],
+            [SCROLL_ACTIONS.pageUp, "Scroll up a page", (s) => [-s.pagePercent / 100, "viewport"]],
+            [
+              SCROLL_ACTIONS.pageDown,
+              "Scroll down a page",
+              (s) => [s.pagePercent / 100, "viewport"],
+            ],
+          ];
+        return [
+          ...steps.map(([id, title, by]) =>
+            actions.provide({
+              id,
+              title,
+              palette: false,
+              run: () => control.scroll(...by(size())),
+            }),
+          ),
+          actions.provide({
+            id: SCROLL_ACTIONS.top,
+            title: "Scroll to the first message",
+            palette: false,
+            run: () => control.top(),
+          }),
+        ];
+      };
       const undo = [
         actions.provide({
           id: JUMP_ACTION,
@@ -82,6 +127,7 @@ export function createTranscriptFeature(
           title: "Next turn",
           run: () => control.turn(1),
         }),
+        ...scrollActions(),
       ];
       return () => {
         for (const step of undo.toReversed()) step();
@@ -91,5 +137,7 @@ export function createTranscriptFeature(
     },
   };
 }
+
+type ScrollSize = Pick<KeyPresetsConfig, "scrollLines" | "halfPagePercent" | "pagePercent">;
 
 export const transcriptFeature: Feature = createTranscriptFeature();

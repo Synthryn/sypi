@@ -1,7 +1,6 @@
 import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import { useMetrics } from "../../../ui/metrics.ts";
-import { parseOverrides } from "../../../actions/catalog.ts";
 import { buildKeymap } from "../../../actions/keymap.ts";
 import { equal } from "../../../config/files.ts";
 import type { SypiConfig } from "../../../config/schema.ts";
@@ -9,7 +8,15 @@ import { createStore, useStore } from "../../../state/store.ts";
 import { useEnvironment } from "../../../theme/context.tsx";
 import { chordOf, pressed } from "./chords.ts";
 import { PanelFrame, PanelRow } from "./frame.tsx";
-import { catalogFor, rebind, reset, swap, type Holder, type Keymap } from "./keymap-model.ts";
+import {
+  catalogFor,
+  layered,
+  rebind,
+  reset,
+  swap,
+  type Holder,
+  type Keymap,
+} from "./keymap-model.ts";
 import type { Panel, PanelContext, PanelKey } from "./types.ts";
 
 const KEYMAP = "actions.keymap";
@@ -38,14 +45,17 @@ export function createKeymapPanel(ctx: PanelContext): Panel {
 
   const specs = () => ctx.actions.list();
   const keymap = (): Keymap => (page.get(KEYMAP) ?? {}) as Keymap;
+  const preset = () => ctx.config.get().keyPresets.preset;
   const rows = () =>
-    catalogFor(specs(), keymap()).actions.toSorted((a, b) => a.title.localeCompare(b.title));
+    catalogFor(specs(), keymap(), preset()).actions.toSorted((a, b) =>
+      a.title.localeCompare(b.title),
+    );
   const selected = () => rows()[Math.min(state.get().cursor, rows().length - 1)];
 
   /** Stage the keymap unless the compiled keymap refuses it. */
   const stage = (next: Keymap): void => {
     try {
-      buildKeymap(ctx.config.get(), parseOverrides({ keymap: next }).overrides);
+      buildKeymap(ctx.config.get(), layered(preset(), next));
     } catch (error) {
       patch({ notice: error instanceof Error ? error.message : String(error) });
       return;
@@ -57,7 +67,7 @@ export function createKeymapPanel(ctx: PanelContext): Panel {
   const attempt = (chord: string, editors: SypiConfig["editors"]): void => {
     const action = selected();
     if (action === undefined) return;
-    const result = rebind(specs(), keymap(), action.id, chord);
+    const result = rebind(specs(), preset(), keymap(), action.id, chord);
     if ("keymap" in result) {
       stage(result.keymap);
       return;
@@ -86,7 +96,13 @@ export function createKeymapPanel(ctx: PanelContext): Panel {
       <PanelFrame title={editors.titleKeymap} hint={editors.hintKeymap}>
         {list.slice(first, first + fit).map((action, offset) => {
           const index = first + offset;
-          const changed = keymap()[action.id] !== undefined;
+          const source =
+            action.keySource === "user"
+              ? editors.changed
+              : action.keySource === "preset"
+                ? editors.fromPreset
+                : "";
+          const lost = action.lostKeys.join(" / ");
           const keys =
             current.capturing && index === at
               ? editors.capture
@@ -97,8 +113,8 @@ export function createKeymapPanel(ctx: PanelContext): Panel {
             <PanelRow
               key={action.id}
               selected={index === at}
-              text={`${action.title}  ${action.id}${changed ? `  ${editors.changed}` : ""}`}
-              note={keys}
+              text={`${action.title}  ${action.id}${source === "" ? "" : `  ${source}`}`}
+              note={lost === "" ? keys : `${keys}  ${editors.lostKeys.replace("{keys}", lost)}`}
               onClick={() => patch({ cursor: index, capturing: false, conflict: undefined })}
             />
           );
@@ -122,7 +138,8 @@ export function createKeymapPanel(ctx: PanelContext): Panel {
       if (s.capturing) {
         if (s.conflict !== undefined && pressed(event, editors.keySwap)) {
           const action = selected();
-          if (action !== undefined) stage(swap(specs(), keymap(), action.id, s.conflict.chord));
+          if (action !== undefined)
+            stage(swap(specs(), preset(), keymap(), action.id, s.conflict.chord));
           return true;
         }
         if (event.key === "Escape" && event.modifiers.length === 0) {

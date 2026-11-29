@@ -6,6 +6,7 @@ import { approvalsConfig, type ApprovalsConfig } from "./domains/approvals.ts";
 import { askConfig, type AskConfig } from "./domains/ask.ts";
 import { intentConfig, type IntentConfig } from "./domains/intent.ts";
 import { outlineConfig, type OutlineConfig } from "./domains/outline.ts";
+import { keyPresetsConfig, type KeyPresetsConfig } from "./domains/key-presets.ts";
 import { findConfig, type FindConfig } from "./domains/find.ts";
 import { heroConfig, type HeroConfig } from "./domains/hero.ts";
 import { progressConfig, type ProgressConfig } from "./domains/progress.ts";
@@ -111,6 +112,7 @@ export interface DomainConfig {
   readonly turns: TurnsConfig;
   readonly outline: OutlineConfig;
   readonly find: FindConfig;
+  readonly keyPresets: KeyPresetsConfig;
   readonly progress: ProgressConfig;
   readonly hero: HeroConfig;
   readonly sessionTabs: SessionTabsConfig;
@@ -209,6 +211,7 @@ export function domainConfigFrom(
     turns: turnsConfig(get),
     outline: outlineConfig(get),
     find: findConfig(get),
+    keyPresets: keyPresetsConfig(get),
     progress: progressConfig(get),
     hero: heroConfig(get),
     sessionTabs: sessionTabsConfig(get),

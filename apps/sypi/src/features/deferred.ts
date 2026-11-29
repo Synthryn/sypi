@@ -2,6 +2,7 @@ import { cheatsheetFeature } from "./cheatsheet/index.tsx";
 import { changes } from "./changes/index.tsx";
 import { contextMenuFeature } from "./context-menu/index.tsx";
 import type { Feature } from "./feature.ts";
+import { keyPresetsFeature } from "./key-presets/index.ts";
 import { messageActionsFeature } from "./message-actions/index.tsx";
 import { outline } from "./outline/index.tsx";
 import { notificationCenter } from "./notification-center/index.tsx";
@@ -33,4 +34,5 @@ export const DEFERRED: readonly Feature[] = [
   notificationCenter,
   zenFeature,
   sidebarsFeature,
+  keyPresetsFeature,
 ];

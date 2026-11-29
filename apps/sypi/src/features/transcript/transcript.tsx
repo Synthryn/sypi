@@ -21,6 +21,10 @@ export interface TailControl {
   reveal: (id: string) => void;
   /** Scrolls to the previous (-1) or next (1) turn's request; past the last one it follows the live end. */
   turn: (direction: -1 | 1) => void;
+  /** Scrolls by `delta` rows, or by `delta` viewport heights with `"viewport"`; negative is up. */
+  scroll: (delta: number, unit?: "row" | "viewport") => void;
+  /** Scrolls to the first loaded message. */
+  top: () => void;
 }
 
 function Feed({
@@ -72,12 +76,16 @@ function Feed({
       if (target !== undefined) handle.current?.scrollToIndex(target, "start");
       else if (direction > 0) handle.current?.jumpToTail();
     };
+    control.scroll = (delta, unit) => handle.current?.scrollBy(delta, unit);
+    control.top = () => handle.current?.scrollToIndex(0, "start");
     const index = idsRef.current.indexOf(savedAnchor.current?.messageId ?? "");
     if (index >= 0) handle.current?.scrollToIndex(index, "start");
     return () => {
       control.jump = () => undefined;
       control.reveal = () => undefined;
       control.turn = () => undefined;
+      control.scroll = () => undefined;
+      control.top = () => undefined;
     };
   }, [control]);
 

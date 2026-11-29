@@ -1,0 +1,95 @@
+import { choiceSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { textTable, textValues, type TextValues } from "../text-table.ts";
+
+export const KEY_PRESETS = ["default", "vim", "emacs"] as const;
+export type KeyPreset = (typeof KEY_PRESETS)[number];
+
+const ui = (label: string) => ({ tab: "Keys", group: "Key presets", label });
+
+const preset = choiceSetting({
+  id: "keys.preset",
+  default: "default",
+  options: KEY_PRESETS,
+  description:
+    "Key binding preset: default, vim (Esc on an empty composer enters a normal mode with j/k/g/G/ctrl-d/ctrl-u scrolling, / find and : palette) or emacs (ctrl-n/ctrl-p, ctrl-v/alt-v scrolling, ctrl-s find). Your own key bindings always win over the preset.",
+  ui: ui("Preset"),
+});
+const vimNormal = textSetting({
+  id: "keys.vimNormal",
+  default: "escape",
+  description: "The key that leaves insert mode (vim preset), pressed on an empty composer.",
+  ui: ui("Vim: normal mode key"),
+});
+const scrollLines = intSetting({
+  id: "keys.scrollLines",
+  default: 1,
+  min: 1,
+  max: 50,
+  description: "Rows a one-line scroll key moves the conversation.",
+  ui: ui("Scroll step (rows)"),
+});
+const halfPagePercent = intSetting({
+  id: "keys.halfPagePercent",
+  default: 50,
+  min: 5,
+  max: 100,
+  description: "Share of the conversation's height a half-page scroll key moves, in percent.",
+  ui: ui("Half page (%)"),
+});
+const pagePercent = intSetting({
+  id: "keys.pagePercent",
+  default: 90,
+  min: 10,
+  max: 100,
+  description: "Share of the conversation's height a page scroll key moves, in percent.",
+  ui: ui("Page (%)"),
+});
+
+const TEXT = textTable(
+  "keys",
+  { tab: "Keys", group: "Key presets" },
+  {
+    modeNormal: [
+      "NORMAL",
+      "Normal mode label",
+      "Status line text while the vim preset is in normal mode; empty hides it.",
+    ],
+    modeInsert: [
+      "INSERT",
+      "Insert mode label",
+      "Status line text while the vim preset is in insert mode; empty hides it.",
+    ],
+  },
+);
+
+export const KEY_PRESETS_SETTINGS = [
+  preset,
+  vimNormal,
+  scrollLines,
+  halfPagePercent,
+  pagePercent,
+  ...Object.values(TEXT),
+] as const;
+
+export const keyPreset = preset;
+
+export type KeyPresetsConfig = TextValues<typeof TEXT> & {
+  readonly preset: KeyPreset;
+  readonly vimNormal: string;
+  readonly scrollLines: number;
+  readonly halfPagePercent: number;
+  readonly pagePercent: number;
+};
+
+export function keyPresetsConfig(
+  get: <T>(definition: SettingDefinition<T>) => T,
+): KeyPresetsConfig {
+  return {
+    ...textValues(TEXT, get),
+    preset: get(preset),
+    vimNormal: get(vimNormal),
+    scrollLines: get(scrollLines),
+    halfPagePercent: get(halfPagePercent),
+    pagePercent: get(pagePercent),
+  };
+}

@@ -55,7 +55,17 @@ const TEXTS = {
   ],
   keySwap: ["ctrl+w", "Swap key", "Confirms taking a chord from another action."],
   unbound: ["unbound", "Unbound word", "Shown for an action without keys."],
-  changed: ["changed", "Changed word", "Marks an action whose keys differ from the default."],
+  changed: ["changed", "Changed word", "Marks an action whose keys you changed."],
+  fromPreset: [
+    "preset",
+    "Preset word",
+    "Marks an action whose keys come from the key preset, not from you or the shipped defaults.",
+  ],
+  lostKeys: [
+    "conflict: {keys}",
+    "Lost keys note",
+    "Shown on an action that asked for keys another action holds; {keys} stands for them.",
+  ],
   densityLabel: ["Density", "Density label", "Names the density option."],
   asciiLabel: ["ASCII mode", "ASCII label", "Names the ASCII option."],
   contrastLabel: ["High contrast", "Contrast label", "Names the high contrast option."],

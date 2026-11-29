@@ -1,0 +1,67 @@
+import { normalizeChord, type ActionCatalog } from "../../actions/catalog.ts";
+import { SCROLL_ACTIONS, VIM_NORMAL, VIM_NORMAL_SCOPE } from "../../actions/preset-meta.ts";
+import type { SypiConfig } from "../../config/schema.ts";
+import { selectDraft } from "../../state/selectors.ts";
+import type { FeatureContext } from "../feature.ts";
+import { composerShortcut, FIND_OPEN } from "../find-bar/shortcut.ts";
+import { matchesChord } from "./model.ts";
+
+interface KeyEvent {
+  readonly key: string;
+  readonly modifiers: readonly string[];
+}
+
+const SCROLL_IDS: ReadonlySet<string> = new Set(Object.values(SCROLL_ACTIONS));
+
+/** The chord a vim normal-mode key spells: `g`, `shift+g`, `/`, `ctrl+d`. */
+function typed(event: KeyEvent): string {
+  const mods = event.modifiers.map((mod) => (mod === "control" ? "ctrl" : mod));
+  const letter = /^\p{L}$/u.test(event.key);
+  if (letter && event.key !== event.key.toLowerCase() && !mods.includes("shift"))
+    mods.push("shift");
+  return normalizeChord(
+    [...(letter ? mods : mods.filter((mod) => mod !== "shift")), event.key.toLowerCase()].join("+"),
+  );
+}
+
+/**
+ * What a key typed in the composer asks for instead of editing the text: the id of an action to
+ * run, `null` to swallow the key (vim normal mode never types), or `undefined` to leave it to
+ * the text field. Insert mode, and every preset but vim, leave typing alone: the only keys taken
+ * are the find and scroll chords the keymap binds (a text field would read those as cursor moves)
+ * and, with the vim preset, the normal-mode key on an empty composer.
+ */
+export function composerKey(
+  event: KeyEvent,
+  view: {
+    readonly context: FeatureContext;
+    readonly sessionId: string;
+    readonly running: boolean;
+    readonly catalog: ActionCatalog;
+    readonly config: SypiConfig;
+  },
+): string | null | undefined {
+  const { context, sessionId, running, catalog, config } = view;
+  const draft = selectDraft(context.client.get(), sessionId);
+  const normal = context.app.get().vimNormal === true;
+  const find = catalog.actions.find((action) => action.id === FIND_OPEN)?.keys;
+  const shortcut = composerShortcut(event, draft, config, find);
+  if (shortcut !== undefined) return shortcut;
+  const { preset, vimNormal } = config.keyPresets;
+  if (preset === "vim") {
+    if (!normal) {
+      return draft === "" && !running && matchesChord(event, vimNormal) ? VIM_NORMAL : undefined;
+    }
+    const chord = typed(event);
+    const bound = catalog.actions.find(
+      (action) => action.keyScope === VIM_NORMAL_SCOPE && action.keys.includes(chord),
+    );
+    if (bound !== undefined) return bound.id;
+    if (event.key.length === 1 && event.modifiers.every((mod) => mod === "shift")) return null;
+  }
+  if (event.modifiers.length === 0) return undefined;
+  return catalog.actions.find(
+    (action) =>
+      SCROLL_IDS.has(action.id) && action.keys.some((chord) => matchesChord(event, chord)),
+  )?.id;
+}

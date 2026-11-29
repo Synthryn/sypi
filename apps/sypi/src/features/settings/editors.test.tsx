@@ -71,8 +71,8 @@ describe("status line editor", () => {
     const m = await mountEditors();
     await m.open();
     await m.keys(ALT("s"));
-    // right group: 9 entries (incl. notifications) + the changes segment + probe; left 4 -> probe is row 14 (0-based)
-    await m.keys(DOWN(14));
+    // right group: 10 entries (incl. mode and notifications) + the changes segment + probe; left 4 -> probe is row 15 (0-based)
+    await m.keys(DOWN(15));
     await m.keys("{Shift>}{ArrowRight}{/Shift}");
     await m.keys(CTRL_S);
     expect(m.settings.get(SETTINGS.get("statusline.unlisted") as never)).toBe("hidden");

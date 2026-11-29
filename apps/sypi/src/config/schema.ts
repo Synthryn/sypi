@@ -9,6 +9,8 @@ import {
 import { keyContextMenu, keyContextMenuAlt } from "./domains/context-menu.ts";
 import { centerKey } from "./domains/center.ts";
 import { findKey } from "./domains/find.ts";
+import { keyPreset } from "./domains/key-presets.ts";
+import { withPreset } from "../actions/presets.ts";
 import {
   compactHeaderColumns,
   composition,
@@ -345,7 +347,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       copyDetailsLabel: get(transcriptCopyDetailsLabel),
       codeLineNumbers: get(transcriptCodeLineNumbers),
     },
-    actions: actionOverrides(get(actionsKeymap), get(actionsCommands)),
+    actions: withPreset(get(keyPreset), actionOverrides(get(actionsKeymap), get(actionsCommands))),
     runtime: {
       toolHeartbeatMs: get(toolHeartbeatMs),
       continueText: get(continueText),

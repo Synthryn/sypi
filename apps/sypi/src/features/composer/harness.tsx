@@ -144,7 +144,7 @@ export async function mount(
     { columns: options.columns ?? 50, rows: 34, tailwind: { theme: tailwindThemeCss(theme) } },
   );
   const settle = () => view.user.advanceTime(0);
-  return { view, client, actions, configStore, sent, stops, settle, intake, hars };
+  return { view, client, actions, configStore, sent, stops, settle, intake, hars, context };
 }
 
 export type Mounted = Awaited<ReturnType<typeof mount>>;

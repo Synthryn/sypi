@@ -16,7 +16,12 @@ export interface CommandOverride {
 export interface KeymapOverride {
   readonly keys: readonly string[];
   readonly priority?: number;
+  /** A key preset's entry (loses to the user's own); absent means the user's. */
+  readonly source?: "preset";
 }
+
+/** Where an action's keys come from: its shipped chords, the key preset, or the user's own entry. */
+export type KeySource = "default" | "preset" | "user";
 
 export interface ActionOverrides {
   readonly keymap: Readonly<Record<string, KeymapOverride>>;
@@ -31,6 +36,9 @@ export interface ResolvedAction {
   readonly icon: string | undefined;
   readonly owner: ActionOwner;
   readonly keys: readonly string[];
+  readonly keySource: KeySource;
+  /** Chords this action asked for and lost to another action (see `diagnostics`). */
+  readonly lostKeys: readonly string[];
   /** Canonical first. Names that lost a conflict are not here. */
   readonly slash: readonly string[];
   readonly hidden: boolean;
@@ -75,14 +83,17 @@ const normalizeSlash = (name: string): string => name.trim().replace(/^\//u, "")
 
 interface Claim {
   readonly action: ResolvedAction;
-  readonly user: boolean;
+  /** 2 for the user's own choice, 1 for a preset's, 0 for a default. */
+  readonly rank: number;
 }
 
-/** Highest priority wins; then a user's own choice over a default; then core over plugin; then id. */
+const RANK: Readonly<Record<KeySource, number>> = { default: 0, preset: 1, user: 2 };
+
+/** Highest priority wins; then the user's choice over a preset over a default; then core over plugin; then id. */
 function compare(a: Claim, b: Claim): number {
   return (
     b.action.priority - a.action.priority ||
-    Number(b.user) - Number(a.user) ||
+    b.rank - a.rank ||
     Number(a.action.owner !== "core") - Number(b.action.owner !== "core") ||
     (a.action.id < b.action.id ? -1 : a.action.id > b.action.id ? 1 : 0)
   );
@@ -113,16 +124,20 @@ export function buildCatalog(
           icon: actionIconOf(spec.id, spec.icon),
           owner: spec.owner ?? "core",
           keys: [] as string[],
+          keySource: (keymap === undefined
+            ? "default"
+            : keymap.source === "preset"
+              ? "preset"
+              : "user") as KeySource,
+          lostKeys: [] as string[],
           slash: [] as string[],
           hidden: command?.hidden ?? false,
           priority: keymap?.priority ?? command?.priority ?? 0,
           palette: spec.palette ?? true,
           keyScope: spec.keyScope,
         },
-        user: false,
       },
       keys: (keymap?.keys ?? spec.keys ?? []).map(normalizeChord),
-      keysUser: keymap !== undefined,
       slash: [...new Set(slash)],
       slashUser: command?.rename !== undefined || command?.aliases !== undefined,
     };
@@ -138,6 +153,9 @@ export function buildCatalog(
       const [winner] = ranked;
       if (winner === undefined) continue;
       won.set(name, winner.action);
+      if (kind === "key") {
+        for (const loser of ranked.slice(1)) (loser.action.lostKeys as string[]).push(name);
+      }
       if (ranked.length > 1) {
         const rest = ranked.slice(1).map((c) => c.action.id);
         diagnostics.push(
@@ -154,13 +172,13 @@ export function buildCatalog(
     for (const key of d.keys) {
       const list = keyClaims.get(key) ?? [];
       if (!list.some((c) => c.action.id === d.claim.action.id)) {
-        list.push({ action: d.claim.action, user: d.keysUser });
+        list.push({ action: d.claim.action, rank: RANK[d.claim.action.keySource] });
       }
       keyClaims.set(key, list);
     }
     for (const name of d.slash) {
       const list = slashClaims.get(name) ?? [];
-      list.push({ action: d.claim.action, user: d.slashUser });
+      list.push({ action: d.claim.action, rank: d.slashUser ? RANK.user : RANK.default });
       slashClaims.set(name, list);
     }
   }

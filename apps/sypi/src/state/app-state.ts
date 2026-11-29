@@ -60,6 +60,8 @@ export interface AppState {
   readonly stage?: Stage | undefined;
   /** The plan package's plan mode, kept by the plan-mode feature. */
   readonly planMode?: PlanPhase | undefined;
+  /** The vim key preset is in normal mode; kept by the key-presets feature, read by the composer. */
+  readonly vimNormal?: boolean;
 }
 
 export type AppStore = Store<AppState>;

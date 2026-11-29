@@ -6,7 +6,6 @@ import type { FeatureContext } from "../feature.ts";
 import { selectDraft, selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { composerShortcut } from "../find-bar/shortcut.ts";
 import type { HarIntake } from "../har/intake.ts";
 import type { ImageIntake, PasteOutcome } from "../images/intake.ts";
 import { useReceiveFiles } from "../images/receive.ts";
@@ -32,6 +31,7 @@ import {
   type ProviderKind,
   type ShellLine,
 } from "./providers.ts";
+import { composerKey } from "./preset-keys.ts";
 import { CompletionList } from "./completion-list.tsx";
 import { ComposerFrame } from "./frame.tsx";
 import { skillRoots } from "./shell.ts";
@@ -273,8 +273,8 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
       event.stopPropagation();
     };
     const plain = NO_MODIFIERS(event.modifiers);
-    const shortcut = composerShortcut(event, selectDraft(client.get(), sessionId), app);
-    if (shortcut !== undefined) return void [consume(), actions.run(shortcut)];
+    const shortcut = composerKey(event, { context, sessionId, running, catalog, config: app });
+    if (shortcut !== undefined) return void [consume(), shortcut && actions.run(shortcut)];
     if (open && plain) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         consume();

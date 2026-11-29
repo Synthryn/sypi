@@ -3,6 +3,7 @@ import type { AppStore } from "../state/app-state.ts";
 import type { ThemeCatalog } from "../theme/registry.ts";
 import { buildCatalog, type ActionCatalog, type ActionOverrides } from "./catalog.ts";
 import { tabActionMeta, TAB_PARITY } from "../features/session-tabs/actions.ts";
+import { presetMeta } from "./preset-meta.ts";
 import type { ActionMeta, ActionRegistry, ActionResult } from "./registry.ts";
 
 export interface ActionDeps {
@@ -205,6 +206,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     },
     { id: "pins.open", title: "Pinned messages", slash: ["pins"] },
     { id: "home.focus", title: "Focus the home dashboard", keys: ["alt+h"], slash: ["home"] },
+    ...presetMeta(),
     ...tabActionMeta(),
   ];
 }
