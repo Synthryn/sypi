@@ -6,7 +6,8 @@ import type {
   PluginHostMethodMap,
   PluginHostScope,
 } from "sypi/sdk/host";
-import type { ContributionDelivery, ContributionDescriptor } from "sypi/sdk/contributions";
+import type { ContributionDelivery } from "sypi/sdk/contributions";
+import { root } from "./declarations.ts";
 import { installThemes, planInstall, type InstallPlan } from "./install.ts";
 import { ICON_PACKS } from "./icon-packs.ts";
 import { THEMES } from "./themes.ts";
@@ -15,43 +16,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
 ) => Promise<PluginHostMethodMap[M]["result"]>;
-
-export const commandHandler = { id: "themes", inputContract: "json-v1", outputContract: "json-v1" };
-export const actionHandler = {
-  id: "themes-action",
-  inputContract: "json-v1",
-  outputContract: "json-v1",
-};
-export const handlers = [commandHandler, actionHandler];
-
-const IDLE = "Use /themes [folder] to install the theme pack.";
-const root = {
-  kind: "group" as const,
-  nodeId: "themes",
-  label: "Theme pack",
-  children: [{ kind: "text" as const, nodeId: "status", text: IDLE }],
-};
-
-export const declarations: readonly ContributionDescriptor[] = [
-  {
-    kind: "command",
-    contributionId: "themes",
-    name: "themes",
-    description: "Install the SyPi theme pack into your user themes folder",
-    handler: commandHandler,
-    placement: { surface: "command-palette", position: 0 },
-  },
-  {
-    kind: "view",
-    contributionId: "themes-view",
-    viewId: "themes",
-    placement: { surface: "session-panel", position: 0 },
-    requiredInteractions: ["group", "text"],
-    fallback: { kind: "text", text: IDLE },
-    root,
-    actionHandler,
-  },
-];
 
 interface Context {
   viewRevision: string;

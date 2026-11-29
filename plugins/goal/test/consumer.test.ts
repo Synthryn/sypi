@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it, vi } from "vitest";
 import { t } from "tar";
-import { declarations, handlers } from "../host/consumer.ts";
+import { declarations, handlers } from "../host/declarations.ts";
 import { ProcessPluginHost } from "../../../packages/runtime/src/plugins/process-host.ts";
 import { PluginHostReservationModel } from "../../../packages/runtime/src/plugins/host-state.ts";
 import {

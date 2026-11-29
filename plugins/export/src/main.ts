@@ -8,7 +8,8 @@ import {
 } from "sypi/sdk/host";
 import { dirname, join } from "node:path";
 import type { ContributionMode } from "sypi/sdk/contributions";
-import { ExportConsumer, declarations, type Request } from "./consumer.ts";
+import { ExportConsumer, type Request } from "./consumer.ts";
+import { declarations } from "./declarations.ts";
 
 const pending = new Map<
   string,

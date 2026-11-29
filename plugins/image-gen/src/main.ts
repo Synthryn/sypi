@@ -5,13 +5,8 @@ import {
   type PluginHostRequest,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
-import {
-  ImageConsumer,
-  ImageError,
-  configuration,
-  declarations,
-  type Request,
-} from "./consumer.ts";
+import { ImageConsumer, ImageError, configuration, type Request } from "./consumer.ts";
+import { declarations } from "./declarations.ts";
 
 const pending = new Map<
   string,

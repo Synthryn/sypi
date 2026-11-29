@@ -9,9 +9,9 @@ import {
   type PluginHostRequest,
 } from "sypi/sdk/host";
 import type { PluginTransformInput } from "sypi/sdk/hooks";
-import type { ContributionDescriptor, ContributionMode } from "sypi/sdk/contributions";
-import manifest from "../sypi-plugin.json" with { type: "json" };
+import type { ContributionMode } from "sypi/sdk/contributions";
 import { Diagrams, Refusal } from "./consumer.ts";
+import { GUIDANCE_HOOK, declarations } from "./declarations.ts";
 
 const FEATURES = [
   "host.supervision.v1",
@@ -19,21 +19,6 @@ const FEATURES = [
   "host.contributions.v1",
   "host.configuration.v1",
 ] as const;
-const GUIDANCE_HOOK = "guidance";
-// The host validates the tool declaration against the reviewed manifest before registration.
-const declarations: readonly ContributionDescriptor[] = [
-  manifest.tools[0] as ContributionDescriptor,
-  {
-    kind: "transforming-hook",
-    contributionId: GUIDANCE_HOOK,
-    phase: "model.before_request",
-    handler: {
-      id: GUIDANCE_HOOK,
-      inputContract: "hook-input-v1",
-      outputContract: "hook-output-v1",
-    },
-  },
-];
 
 const pending = new Map<
   string,

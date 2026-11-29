@@ -9,10 +9,10 @@ import {
   BrowserConsumer,
   BrowserError,
   BrowserSession,
-  declarations,
   configuration,
   type Request,
 } from "./consumer.ts";
+import { declarations } from "./declarations.ts";
 const session = new BrowserSession(30000);
 const pending = new Map<
   string,

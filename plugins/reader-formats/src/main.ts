@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   hostSender,
@@ -7,7 +6,8 @@ import {
   type PluginHostMethodMap,
   type PluginHostRequest,
 } from "sypi/sdk/host";
-import type { ContributionDescriptor, ContributionMode } from "sypi/sdk/contributions";
+import type { ContributionMode } from "sypi/sdk/contributions";
+import { declarations } from "./declarations.ts";
 import { serveQuery } from "./sqlite.ts";
 import { runTool, type Context } from "./tools.ts";
 
@@ -21,9 +21,6 @@ const fail = (error: unknown) => {
 if (!serveQuery()) start();
 
 function start(): void {
-  const manifest: { tools: ContributionDescriptor[] } = JSON.parse(
-    readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
-  );
   let serial = 0;
   let mode: ContributionMode | undefined;
   const pending = new Map<
@@ -172,7 +169,7 @@ function start(): void {
     const described = await request("host.contributions.describe", {
       instanceId,
       expectedRegistryRevision: revision,
-      mutations: manifest.tools.map((descriptor) => ({ kind: "add", descriptor })),
+      mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
     });
     if (described.status !== "described") throw new Error(described.reason);
   })();

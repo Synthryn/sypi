@@ -9,11 +9,11 @@ import {
   type PluginHostRequest,
 } from "sypi/sdk/host";
 import type { PluginTransformInput } from "sypi/sdk/hooks";
-import type { ContributionDescriptor, ContributionMode } from "sypi/sdk/contributions";
-import manifest from "../sypi-plugin.json" with { type: "json" };
+import type { ContributionMode } from "sypi/sdk/contributions";
+import { HOOKS, declarations } from "./declarations.ts";
 import { Engine } from "./engine.ts";
 import { Host } from "./host.ts";
-import { Panel, viewDeclaration } from "./panel.ts";
+import { Panel } from "./panel.ts";
 
 const FEATURES = [
   "host.supervision.v1",
@@ -21,27 +21,6 @@ const FEATURES = [
   "host.contributions.v1",
   "host.configuration.v1",
 ] as const;
-const hook = (id: string, phase: PluginTransformInput["phase"]): ContributionDescriptor => ({
-  kind: "transforming-hook",
-  contributionId: id,
-  phase,
-  handler: { id, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
-});
-const HOOKS = ["watch-text", "remind", "watch-tools"];
-const declarations: readonly ContributionDescriptor[] = [
-  {
-    kind: "command",
-    contributionId: "rules",
-    name: "rules",
-    description: manifest.commands[0]?.description ?? "Stream rules and their hit counts",
-    handler: { id: "rules", inputContract: "json-v1", outputContract: "json-v1" },
-    placement: { surface: "command-palette", position: 0 },
-  },
-  viewDeclaration,
-  hook("watch-text", "message.before_request"),
-  hook("remind", "model.before_request"),
-  hook("watch-tools", "tool.before_effect"),
-];
 
 const pending = new Map<
   string,

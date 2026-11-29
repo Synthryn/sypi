@@ -10,11 +10,11 @@ import {
   type PluginHostRequest,
 } from "sypi/sdk/host";
 import type { PluginTransformInput } from "sypi/sdk/hooks";
-import type { ContributionDescriptor, ContributionMode } from "sypi/sdk/contributions";
-import manifest from "../sypi-plugin.json" with { type: "json" };
+import type { ContributionMode } from "sypi/sdk/contributions";
+import { HOOKS, VIEW, declarations } from "./declarations.ts";
 import { handle } from "./hooks.ts";
 import { Host } from "./host.ts";
-import { Panel, viewDeclaration } from "./panel.ts";
+import { Panel } from "./panel.ts";
 import { Recorder } from "./recorder.ts";
 import { Speaker } from "./speaker.ts";
 import { Voice } from "./voice.ts";
@@ -26,46 +26,6 @@ const FEATURES = [
   "host.contributions.v1",
   "host.configuration.v1",
 ] as const;
-const json = (id: string) => ({ id, inputContract: "json-v1", outputContract: "json-v1" });
-const hook = (id: string, phase: PluginTransformInput["phase"]): ContributionDescriptor => ({
-  kind: "transforming-hook",
-  contributionId: id,
-  phase,
-  handler: { id, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
-});
-const HOOKS = ["observe-messages", "nudge"];
-const OBSERVED = ["approval.waiting", "run.settled", "message.committed"] as const;
-const declarations: readonly ContributionDescriptor[] = [
-  manifest.tools[0] as ContributionDescriptor,
-  ...manifest.commands.map(
-    (command, position): ContributionDescriptor => ({
-      kind: "command",
-      contributionId: command.id,
-      name: command.name,
-      description: command.description,
-      handler: json(command.id),
-      placement: { surface: "command-palette", position },
-    }),
-  ),
-  viewDeclaration,
-  hook("observe-messages", "message.before_request"),
-  hook("nudge", "model.before_request"),
-  ...OBSERVED.map(
-    (phase): ContributionDescriptor => ({
-      kind: "observer",
-      contributionId: phase,
-      phase,
-      handler: {
-        id: "voice-observer",
-        inputContract: "observer-v1",
-        outputContract: "observed-v1",
-      },
-      // The committed reply is what /speak reads, so this one asks for the text.
-      ...(phase === "message.committed" ? { includeText: true as const } : {}),
-    }),
-  ),
-];
-const VIEW = 1 + manifest.commands.length;
 
 const pending = new Map<
   string,
@@ -303,10 +263,11 @@ const initialized = (async () => {
     expectedRegistryRevision: revision,
     mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
   });
-  if (described.status !== "described" || !described.results[VIEW])
-    throw new Error("Contribution registration refused");
+  if (described.status !== "described") throw new Error("Contribution registration refused");
+  const view = described.results[VIEW];
+  if (!view) throw new Error("Contribution registration refused");
   const host = new Host(instance, tracker.request);
-  voice = new Voice(host, new Panel(host, described.results[VIEW]), new Recorder(), speaker);
+  voice = new Voice(host, new Panel(host, view), new Recorder(), speaker);
   for (const registration of described.results.slice(VIEW + 3))
     await request("host.events.subscribe", {
       instanceId: instance.instanceId,

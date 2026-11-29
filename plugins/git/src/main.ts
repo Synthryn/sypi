@@ -6,9 +6,9 @@ import {
   type PluginHostRequest,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
-import { CommitConsumer, declarations as commitDeclarations, type Request } from "./commit.ts";
+import { CommitConsumer, type Request } from "./commit.ts";
+import { declarations } from "./declarations.ts";
 import { GitError, runTool } from "./git.ts";
-import { toolDeclarations } from "./tools.ts";
 
 const pending = new Map<
   string,
@@ -209,10 +209,7 @@ initialized = (async () => {
   const described = await request("host.contributions.describe", {
     instanceId,
     expectedRegistryRevision: revision,
-    mutations: [...commitDeclarations, ...toolDeclarations].map((descriptor) => ({
-      kind: "add",
-      descriptor,
-    })),
+    mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
   });
   if (described.status !== "described") throw new Error(described.reason);
   const view = described.results[1];

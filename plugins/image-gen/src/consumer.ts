@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { ContributionDescriptor } from "sypi/sdk/contributions";
 import type { PluginHostEffectSpec, PluginHostJson, PluginHostMethodMap } from "sypi/sdk/host";
 import { configuration, SIZE, type Configuration, type Destination } from "./config.ts";
 import { ensureFolder, mimeOf, saveNew, sniff, stemOf } from "./images.ts";
@@ -11,12 +10,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
 ) => Promise<PluginHostMethodMap[M]["result"]>;
-
-const manifest: { tools: readonly ContributionDescriptor[] } = JSON.parse(
-  readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
-);
-// The host validates these declarations against the reviewed manifest before registration.
-export const declarations = manifest.tools;
 export { configuration };
 
 /** A failure that says whether the image request may already have reached the server. */

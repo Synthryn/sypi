@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import type {
   PluginHostEffectSpec,
   PluginHostInstance,
@@ -7,7 +6,8 @@ import type {
   PluginHostMethodMap,
   PluginHostScope,
 } from "sypi/sdk/host";
-import type { ContributionDelivery, ContributionDescriptor } from "sypi/sdk/contributions";
+import type { ContributionDelivery } from "sypi/sdk/contributions";
+import { IDLE, root } from "./declarations.ts";
 import { hitCard, installedCard, reviewCard, type Act, type Node } from "./cards.ts";
 import { configuration, type Configuration } from "./config.ts";
 import { draft } from "./draft.ts";
@@ -19,44 +19,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
 ) => Promise<PluginHostMethodMap[M]["result"]>;
-
-const manifest = JSON.parse(
-  readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
-) as { tools: ContributionDescriptor[] };
-const handler = (id: string) => ({ id, inputContract: "json-v1", outputContract: "json-v1" });
-export const actionHandler = handler("skills-action");
-const IDLE =
-  "Search with /skills search <words>, install with /skills install <git URL or folder>, and list what is installed with /skills installed.";
-const root = {
-  kind: "group" as const,
-  nodeId: "skills",
-  label: "Skills",
-  children: [{ kind: "text" as const, nodeId: "status", text: IDLE }],
-};
-
-export const declarations: readonly ContributionDescriptor[] = [
-  ...manifest.tools,
-  {
-    kind: "command",
-    contributionId: "skills",
-    name: "skills",
-    description:
-      "Find, install and manage skills: /skills [search <words> | install <source> | installed | update [name] | remove <name>]",
-    handler: handler("skills"),
-    placement: { surface: "command-palette", position: 0 },
-  },
-  {
-    kind: "view",
-    contributionId: "skills-view",
-    viewId: "skills",
-    placement: { surface: "session-panel", position: 0 },
-    requiredInteractions: ["group", "text"],
-    fallback: { kind: "text", text: IDLE },
-    root,
-    actionHandler,
-  },
-];
-
 /** Time kept back from a tool call's deadline to answer the model after the wait. */
 const REVIEW_MARGIN_MS = 3000;
 const MAX_HITS = 10;

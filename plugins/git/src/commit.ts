@@ -5,7 +5,8 @@ import type {
   PluginHostMethodMap,
   PluginHostScope,
 } from "sypi/sdk/host";
-import type { ContributionDelivery, ContributionDescriptor } from "sypi/sdk/contributions";
+import type { ContributionDelivery } from "sypi/sdk/contributions";
+import { INTERACTIONS, root } from "./declarations.ts";
 import { git, run, GitError } from "./git.ts";
 import { compose, prompt } from "./message.ts";
 import { parseStatus, label, isStaged, type Entry } from "./status.ts";
@@ -14,61 +15,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
 ) => Promise<PluginHostMethodMap[M]["result"]>;
-
-export const commandHandler = { id: "commit", inputContract: "json-v1", outputContract: "json-v1" };
-export const actionHandler = {
-  id: "commit-action",
-  inputContract: "json-v1",
-  outputContract: "json-v1",
-};
-const IDLE = "Use /commit to review staged changes and write a commit message.";
-// A view's required interactions must be exactly the node kinds it draws, so the registered
-// placeholder draws all five and each published phase declares only what it uses.
-const INTERACTIONS = ["group", "text", "choice", "input", "button"] as const;
-const root = {
-  kind: "group" as const,
-  nodeId: "panel",
-  label: "Commit",
-  children: [
-    { kind: "text" as const, nodeId: "status", text: IDLE },
-    {
-      kind: "choice" as const,
-      nodeId: "files",
-      label: "Files to stage",
-      options: [{ id: "stage", label: "Stage" }],
-      selectedId: null,
-    },
-    {
-      kind: "input" as const,
-      nodeId: "message",
-      label: "Commit message",
-      value: "",
-      maxBytes: 8192,
-    },
-    { kind: "button" as const, nodeId: "discard", label: "Cancel" },
-  ],
-};
-export const declarations: readonly ContributionDescriptor[] = [
-  {
-    kind: "command",
-    contributionId: "commit",
-    name: "commit",
-    description:
-      "Propose a Conventional Commit message for the staged changes and commit on approval",
-    handler: commandHandler,
-    placement: { surface: "command-palette", position: 0 },
-  },
-  {
-    kind: "view",
-    contributionId: "commit-view",
-    viewId: "commit",
-    placement: { surface: "session-panel", position: 0 },
-    requiredInteractions: [...INTERACTIONS],
-    fallback: { kind: "text", text: IDLE },
-    root,
-    actionHandler,
-  },
-];
 
 const MAX_LISTED = 24;
 interface Choice {

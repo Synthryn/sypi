@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import {
   hostSender,
   decodePluginHostFrame,
@@ -7,13 +6,11 @@ import {
   type PluginHostMethodMap,
   type PluginHostJson,
 } from "sypi/sdk/host";
-import type { ContributionDescriptor, ContributionMode } from "sypi/sdk/contributions";
+import type { ContributionMode } from "sypi/sdk/contributions";
 import { Backend, type Configuration, type Input } from "./backend.ts";
+import { declarations } from "./declarations.ts";
 import { present } from "./present.ts";
 
-const manifest = JSON.parse(
-  readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
-) as { tools: ContributionDescriptor[] };
 const backend = new Backend(
   JSON.parse(process.env["SYPI_PLUGIN_SETTINGS"] ?? "null") as Configuration,
 );
@@ -194,7 +191,7 @@ const initialized = (async () => {
   const described = await request("host.contributions.describe", {
     instanceId,
     expectedRegistryRevision: revision,
-    mutations: manifest.tools.map((descriptor) => ({ kind: "add", descriptor })),
+    mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
   });
   if (described.status !== "described") throw new Error(described.reason);
 })();

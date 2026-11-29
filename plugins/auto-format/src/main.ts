@@ -10,10 +10,10 @@ import {
   type PluginHostRequest,
 } from "sypi/sdk/host";
 import type { PluginTransformInput } from "sypi/sdk/hooks";
-import type { ContributionDescriptor, ContributionMode } from "sypi/sdk/contributions";
-import manifest from "../sypi-plugin.json" with { type: "json" };
+import type { ContributionMode } from "sypi/sdk/contributions";
+import { HOOKS, declarations } from "./declarations.ts";
 import { Host } from "./host.ts";
-import { Panel, viewDeclaration } from "./panel.ts";
+import { Panel } from "./panel.ts";
 import { AutoFormat, Refusal } from "./service.ts";
 
 const FEATURES = [
@@ -22,28 +22,6 @@ const FEATURES = [
   "host.contributions.v1",
   "host.configuration.v1",
 ] as const;
-const json = (id: string) => ({ id, inputContract: "json-v1", outputContract: "json-v1" });
-const hook = (id: string, phase: PluginTransformInput["phase"]): ContributionDescriptor => ({
-  kind: "transforming-hook",
-  contributionId: id,
-  phase,
-  handler: { id, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
-});
-const HOOKS = ["watch-edits", "format-edits"];
-const declarations: readonly ContributionDescriptor[] = [
-  {
-    kind: "command",
-    contributionId: "format",
-    name: "format",
-    description: manifest.commands[0]?.description ?? "Format the files the agent changed",
-    handler: json("format"),
-    placement: { surface: "command-palette", position: 0 },
-  },
-  viewDeclaration,
-  manifest.tools[0] as ContributionDescriptor,
-  hook("watch-edits", "tool.before_effect"),
-  hook("format-edits", "model.before_request"),
-];
 
 const pending = new Map<
   string,

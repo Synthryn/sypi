@@ -7,7 +7,8 @@ import {
   type PluginHostRequest,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
-import { GoalConsumer, declarations, type Request } from "../host/consumer.ts";
+import { GoalConsumer, type Request } from "../host/consumer.ts";
+import { declarations } from "../host/declarations.ts";
 
 const pending = new Map<
   string,

@@ -6,8 +6,9 @@ import {
   type PluginHostRequest,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
+import { ThemesConsumer, type Request } from "./consumer.ts";
+import { declarations } from "./declarations.ts";
 import { defaultThemesFolder } from "./install.ts";
-import { ThemesConsumer, declarations, type Request } from "./consumer.ts";
 
 const pending = new Map<
   string,

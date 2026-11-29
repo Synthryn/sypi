@@ -8,7 +8,7 @@ import {
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { isResultProjectionInput } from "sypi/sdk/hooks";
-import { declarations } from "./contributions.ts";
+import { declarations } from "./declarations.ts";
 import { reduce } from "./reduce.ts";
 
 let serial = 0;

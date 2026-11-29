@@ -10,10 +10,10 @@ import {
   type PluginHostRequest,
 } from "sypi/sdk/host";
 import type { PluginTransformInput } from "sypi/sdk/hooks";
-import type { ContributionDescriptor, ContributionMode } from "sypi/sdk/contributions";
-import manifest from "../sypi-plugin.json" with { type: "json" };
+import type { ContributionMode } from "sypi/sdk/contributions";
+import { HOOK, declarations } from "./declarations.ts";
 import { Host } from "./host.ts";
-import { Panel, viewDeclaration } from "./panel.ts";
+import { Panel } from "./panel.ts";
 import { Refusal, TestRunner } from "./service.ts";
 import { Store } from "./state.ts";
 
@@ -23,26 +23,6 @@ const FEATURES = [
   "host.contributions.v1",
   "host.configuration.v1",
 ] as const;
-const json = (id: string) => ({ id, inputContract: "json-v1", outputContract: "json-v1" });
-const HOOK = "tests-model";
-const declarations: readonly ContributionDescriptor[] = [
-  {
-    kind: "command",
-    contributionId: "tests",
-    name: "tests",
-    description: manifest.commands[0]?.description ?? "Run the project's tests",
-    handler: json("tests"),
-    placement: { surface: "command-palette", position: 0 },
-  },
-  viewDeclaration,
-  manifest.tools[0] as ContributionDescriptor,
-  {
-    kind: "transforming-hook",
-    contributionId: HOOK,
-    phase: "model.before_request",
-    handler: { id: HOOK, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
-  },
-];
 
 const pending = new Map<
   string,

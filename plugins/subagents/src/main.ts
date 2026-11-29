@@ -10,40 +10,10 @@ import {
   type PluginHostEffectSpec,
   type PluginHostScope,
 } from "sypi/sdk/host";
-import type { ContributionDescriptor, ContributionMode } from "sypi/sdk/contributions";
-import manifest from "../sypi-plugin.json" with { type: "json" };
+import type { ContributionMode } from "sypi/sdk/contributions";
+import { declarations } from "./declarations.ts";
 import { delegate, parseTasks, settleWorktree, type DelegateHost } from "./delegate.ts";
 
-const commandHandler = { id: "delegate", inputContract: "json-v1", outputContract: "json-v1" };
-const tools = manifest.tools as ContributionDescriptor[];
-const declarations: readonly ContributionDescriptor[] = [
-  {
-    kind: "command",
-    contributionId: "delegate",
-    name: "delegate",
-    description: manifest.commands[0]?.description ?? "Delegate to a pre-approved role",
-    handler: commandHandler,
-    placement: { surface: "command-palette", position: 0 },
-  },
-  {
-    kind: "view",
-    contributionId: "subagents-status",
-    viewId: "subagents",
-    actionHandler: null,
-    placement: { surface: "session-panel", position: 0 },
-    requiredInteractions: ["text"],
-    fallback: {
-      kind: "text",
-      text: "Child status is also available in the host queue. No automatic resume.",
-    },
-    root: {
-      kind: "text",
-      nodeId: "status",
-      text: "Use /delegate <role> <task>. Pre-approved roles only; one level; parent joins; Stop cascades; no automatic resume. Default provider/active/queued/total limits: 2/2/8/16; host configuration may narrow or raise them.",
-    },
-  },
-  ...tools,
-];
 const cancelledInvocations = new Set<string>();
 const pending = new Map<
   string,

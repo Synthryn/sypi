@@ -8,8 +8,9 @@ import {
 } from "sypi/sdk/host";
 import type { PluginTransformInput } from "sypi/sdk/hooks";
 import type { ContributionMode } from "sypi/sdk/contributions";
-import { PlanConsumer, actionHandler, declarations, type Request } from "./consumer.ts";
-import { HOOKS, SUBMIT, modeDeclarations } from "./mode-declarations.ts";
+import { PlanConsumer, type Request } from "./consumer.ts";
+import { declarations } from "./declarations.ts";
+import { HOOKS, SUBMIT } from "./mode-declarations.ts";
 import { PlanMode } from "./mode-runtime.ts";
 import { Effects, ModeStore } from "./mode-store.ts";
 import { MODE_VIEW, ModePanel } from "./mode-view.ts";
@@ -240,10 +241,7 @@ initialized = (async () => {
   const described = await request("host.contributions.describe", {
     instanceId,
     expectedRegistryRevision: revision,
-    mutations: [...declarations, ...modeDeclarations(actionHandler)].map((descriptor) => ({
-      kind: "add",
-      descriptor,
-    })),
+    mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
   });
   if (described.status !== "described") throw new Error(described.reason);
   const view = described.results[1];

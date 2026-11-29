@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import type { ContributionDescriptor } from "sypi/sdk/contributions";
 import type { PluginHostEffectSpec, PluginHostJson, PluginHostMethodMap } from "sypi/sdk/host";
 import { configuration, SETUP_HINT, type Configuration, type Destination } from "./config.ts";
 import { ENGINES, type EngineId, type Hit } from "./engines.ts";
@@ -11,11 +9,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
 ) => Promise<PluginHostMethodMap[M]["result"]>;
-const manifest: { tools: readonly ContributionDescriptor[] } = JSON.parse(
-  readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
-);
-// The host validates these declarations against the reviewed manifest before registration.
-export const declarations = manifest.tools;
 
 export class NetworkEffectError extends Error {
   constructor(
