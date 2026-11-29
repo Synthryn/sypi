@@ -10,6 +10,7 @@ import {
   PANES_NVIM,
   PANES_RESTART,
 } from "./model.ts";
+import { createMux } from "../multiplexers/service.ts";
 import { PaneArea, PaneTerminal, type PaneProps } from "./view.tsx";
 
 /**
@@ -20,7 +21,7 @@ import { PaneArea, PaneTerminal, type PaneProps } from "./view.tsx";
 export const panesFeature: Feature = {
   id: "panes",
   install({ slots, actions, app, client, config }) {
-    const host = createPaneHost({ app, config, actions });
+    const host = createPaneHost({ app, config, actions, mux: createMux({ config }) });
     slots.declare("pane.", ((props: PaneProps) => <PaneTerminal {...props} />) as never);
     slots.declare("panes", ((props?: { readonly reservedColumns?: number }) => (
       <PaneArea

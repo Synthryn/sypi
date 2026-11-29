@@ -31,6 +31,8 @@ export function inQuietHours(at: Date, from: string, to: string): boolean {
 export interface NotifierDeps {
   readonly config: Store<SypiConfig>;
   readonly channels: Channels;
+  /** The multiplexer's own message line; it decides for itself whether it applies (its setting), so it is not a listed channel. */
+  readonly multiplexer?: Channel;
   /** Whether a desktop notification would land on another machine's screen. */
   readonly remote: () => boolean;
   readonly now?: () => Date;
@@ -53,6 +55,12 @@ export function createNotifier(deps: NotifierDeps): (notice: Notice) => Notifica
       void Promise.resolve()
         .then(() => channel(notice))
         .catch(() => undefined); // a failing channel must not break the others or the run
+    }
+    if (deps.multiplexer !== undefined) {
+      const channel = deps.multiplexer;
+      void Promise.resolve()
+        .then(() => channel(notice))
+        .catch(() => undefined);
     }
     return used;
   };

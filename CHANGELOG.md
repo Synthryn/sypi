@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Terminal multiplexers
+
+- Inside tmux, zellij, herdr, cmux or rex, lazygit, Neovim, a shell, a background job's output and a child agent's
+  transcript can open as native panes or tabs; the pane or tab carries the session title and state and gets its old
+  name back on exit; notices can use tmux, herdr and cmux's own message. `/workspace-layout` opens editor and git
+  beside the agent. Every part is `multiplexers.*` (auto, on, off), falling back to the embedded pane.
+
 ### Original outputs page reads like a page
 
 - "Show original" opens a header (tool, file, status, partial/pinned/retention chips, Pin, Raw), the request as

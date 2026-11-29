@@ -107,8 +107,8 @@ describe("status line", () => {
     expect(view.frame()).toContain("running");
   });
 
-  it("at 40 columns the lowest-priority segments drop first", async () => {
-    const { view } = await mount({}, 40);
+  it("at 32 columns the lowest-priority segments drop first", async () => {
+    const { view } = await mount({}, 32);
     const frame = view.frame();
     expect(frame).toContain("runtime");
     expect(frame).toContain("idle");

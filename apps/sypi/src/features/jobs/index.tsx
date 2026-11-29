@@ -5,6 +5,7 @@ import type { Feature } from "../feature.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
 import {
   createJobs,
+  findJob,
   isRunning,
   JOB_ACTIONS,
   nextExpiry,
@@ -12,6 +13,7 @@ import {
   selectJobs,
   visibleJobs,
 } from "./model.ts";
+import { createNative } from "../multiplexers/native.ts";
 import { JobTray, JobViewer } from "./view.tsx";
 
 /**
@@ -26,6 +28,12 @@ export function jobsFeature(deps: { readonly control: RuntimeControl }): Feature
     install: ({ slots, client, app, actions, config }) => {
       const jobs = createJobs({ client, control: deps.control, config });
       const props = { client, jobs };
+      const native = createNative({
+        config,
+        client,
+        control: deps.control,
+        cwd: () => app.get().runtime?.workspace ?? process.cwd(),
+      });
       // The tray takes sidebar room only while it has jobs to list, so an idle sidebar stays closed.
       let tray: Registration | undefined;
       const offerTray = (): void => {
@@ -86,7 +94,11 @@ export function jobsFeature(deps: { readonly control: RuntimeControl }): Feature
         actions.provide({
           id: JOB_ACTIONS.open,
           title: "Open a background job",
-          run: (ref) => jobs.open(ref),
+          run(ref) {
+            const job = findJob(selectJobs(client.get()), ref, isRunning);
+            if (job === undefined) return jobs.open(ref);
+            return native.open("jobs", job.id, job.label, () => jobs.open(ref));
+          },
         }),
         actions.provide({
           id: JOB_ACTIONS.close,
@@ -101,6 +113,7 @@ export function jobsFeature(deps: { readonly control: RuntimeControl }): Feature
       ];
       return () => {
         for (const step of undo.toReversed()) step();
+        native.dispose();
         for (const stop of stops) stop();
         clearTimeout(expiry);
         if (viewer.ok) viewer.registration.dispose();

@@ -1,7 +1,8 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { basename, delimiter, isAbsolute, join, resolve } from "node:path";
 import type { ActionRegistry, ActionResult } from "../../actions/registry.ts";
-import type { PaneKind } from "../../config/domains/panes.ts";
+import type { PaneKind, PanesConfig } from "../../config/domains/panes.ts";
+import type { Mux } from "../multiplexers/service.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -73,8 +74,8 @@ export function splitArguments(text: string): string[] {
 
 export interface PaneHost {
   readonly store: Store<PaneState>;
-  /** `line` puts Neovim's cursor there when it starts on `path`. */
-  open(kind: PaneKind, path?: string, line?: number): ActionResult;
+  /** `line` puts Neovim's cursor there when it starts on `path`. A multiplexer pane resolves asynchronously. */
+  open(kind: PaneKind, path?: string, line?: number): ActionResult | Promise<ActionResult>;
   close(id: string): void;
   /** Runs an exited pane's program again in the same tab. */
   restart(id: string): void;
@@ -104,12 +105,42 @@ export function currentFile(client: ClientStore): string | undefined {
   return undefined;
 }
 
+/** What a pane runs: a command with arguments in a folder, under a tab title. */
+export interface Launch {
+  readonly command: string;
+  readonly args: string[];
+  readonly cwd: string;
+  readonly title: string;
+}
+
+/** What a pane of `kind` runs: the settings' command, arguments, folder and tab title. */
+export function launchOf(
+  panes: PanesConfig,
+  workspace: string,
+  kind: PaneKind,
+  path?: string,
+  line?: number,
+): Launch {
+  const cfg = panes.kinds[kind];
+  const title = fill(cfg.title, { path: path === undefined ? "" : basename(path) }).trim();
+  return {
+    command: cfg.command,
+    args: [
+      ...splitArguments(cfg.args),
+      ...(path === undefined ? [] : [...(line === undefined ? [] : [`+${line}`]), path]),
+    ],
+    cwd: cfg.cwd === "" ? workspace : resolve(workspace, cfg.cwd),
+    title: title === "" ? kind : title,
+  };
+}
+
 export function createPaneHost(deps: {
+  readonly mux?: Mux;
   readonly app: AppStore;
   readonly config: Store<SypiConfig>;
   readonly actions: ActionRegistry;
 }): PaneHost {
-  const { app, config, actions } = deps;
+  const { app, config, actions, mux } = deps;
   const store = createStore<PaneState>(EMPTY);
   const fullscreen = (on: boolean): void =>
     app.set((state) => (state.paneFullscreen === on ? state : { ...state, paneFullscreen: on }));
@@ -118,47 +149,55 @@ export function createPaneHost(deps: {
   // The composer registers it while it is drawn; there is nothing to focus without it.
   const focusComposer = (): void => void actions.get(COMPOSER_FOCUS)?.run();
 
+  const embed = (
+    kind: PaneKind,
+    path: string | undefined,
+    id: string,
+    launch: Launch,
+    unavailable?: string,
+  ): ActionResult => {
+    const known = store.get().panes.find((pane) => pane.id === id);
+    if (known !== undefined && known.exit === undefined && known.unavailable === undefined) {
+      store.set((state) => ({ ...state, active: id, focusSeq: state.focusSeq + 1 }));
+      return { ok: true };
+    }
+    const run = (runs.get(id) ?? 0) + 1;
+    runs.set(id, run);
+    const pane: PaneInstance = { id, kind, path, ...launch, run, unavailable, exit: undefined };
+    if (store.get().panes.length === 0) fullscreen(config.get().panes.fullscreen);
+    store.set((state) => ({
+      panes: [...state.panes.filter((other) => other.id !== id), pane],
+      active: id,
+      focusSeq: state.focusSeq + 1,
+    }));
+    return unavailable === undefined ? { ok: true } : { ok: false, reason: unavailable };
+  };
+
   const host: PaneHost = {
     store,
     open(kind, path, line) {
-      const { panes } = config.get();
+      const { panes, environment } = config.get();
       const cfg = panes.kinds[kind];
       const workspace = app.get().runtime?.workspace ?? process.cwd();
-      const cwd = cfg.cwd === "" ? workspace : resolve(workspace, cfg.cwd);
+      const launch = launchOf(panes, workspace, kind, path, line);
+      const { cwd } = launch;
       const id = path === undefined ? kind : `${kind}:${path}`;
-      const known = store.get().panes.find((pane) => pane.id === id);
-      if (known !== undefined && known.exit === undefined && known.unavailable === undefined) {
-        store.set((state) => ({ ...state, active: id, focusSeq: state.focusSeq + 1 }));
-        return { ok: true };
-      }
-      const run = (runs.get(id) ?? 0) + 1;
-      runs.set(id, run);
-      const unavailable = findExecutable(cfg.command, cwd)
+      const route = mux?.route(environment.multiplexers.panes);
+      const missing = findExecutable(cfg.command, cwd)
         ? undefined
         : `${fill(panes.unavailable, { command: cfg.command })} ${cfg.installHint}`.trim();
-      const title = fill(cfg.title, { path: path === undefined ? "" : basename(path) }).trim();
-      const pane: PaneInstance = {
-        id,
-        kind,
-        path,
-        title: title === "" ? kind : title,
-        command: cfg.command,
-        args: [
-          ...splitArguments(cfg.args),
-          ...(path === undefined ? [] : [...(line === undefined ? [] : [`+${line}`]), path]),
-        ],
-        cwd,
-        run,
-        unavailable,
-        exit: undefined,
-      };
-      if (store.get().panes.length === 0) fullscreen(panes.fullscreen);
-      store.set((state) => ({
-        panes: [...state.panes.filter((other) => other.id !== id), pane],
-        active: id,
-        focusSeq: state.focusSeq + 1,
-      }));
-      return unavailable === undefined ? { ok: true } : { ok: false, reason: unavailable };
+      if (route?.kind === "refused") return { ok: false, reason: route.reason };
+      if (mux !== undefined && route?.kind === "native" && missing === undefined) {
+        return mux.open(launch).then(
+          (): ActionResult => ({ ok: true }),
+          (error: unknown): ActionResult | Promise<ActionResult> =>
+            // auto falls back to the embedded pane; on reports what went wrong
+            environment.multiplexers.panes === "on"
+              ? { ok: false, reason: error instanceof Error ? error.message : String(error) }
+              : embed(kind, path, id, launch),
+        );
+      }
+      return embed(kind, path, id, launch, missing);
     },
     close(id) {
       const state = store.get();
@@ -193,7 +232,7 @@ export function createPaneHost(deps: {
     },
     restart(id) {
       const pane = store.get().panes.find((other) => other.id === id);
-      if (pane?.exit !== undefined) host.open(pane.kind, pane.path);
+      if (pane?.exit !== undefined) void host.open(pane.kind, pane.path);
     },
     exited(id, run, exit) {
       const current = store.get().panes.find((pane) => pane.id === id);

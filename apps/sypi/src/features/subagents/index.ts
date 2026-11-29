@@ -5,12 +5,14 @@ import type { SegmentRender } from "../statusline/segments.ts";
 import {
   AGENT_ACTIONS,
   createSubagents,
+  findAgent,
   nextExpiry,
   segmentText,
   visibleAgents,
   type Subagents,
 } from "./model.ts";
 import type { Registration } from "../../slots/registry.ts";
+import { createNative } from "../multiplexers/native.ts";
 import { AgentTray, AgentViewer } from "./view.tsx";
 
 /**
@@ -29,6 +31,11 @@ export function subagentsFeature(deps: { readonly source: SubagentSource }): {
     id: "subagents",
     install: ({ slots, app, actions, config }) => {
       const props = { source: deps.source, subagents };
+      const native = createNative({
+        config,
+        source: deps.source,
+        cwd: () => app.get().runtime?.workspace ?? process.cwd(),
+      });
       // The tray takes sidebar room only while it has agents to list, so an idle sidebar stays closed.
       let tray: Registration | undefined;
       const offerTray = (): void => {
@@ -79,7 +86,11 @@ export function subagentsFeature(deps: { readonly source: SubagentSource }): {
         actions.provide({
           id: AGENT_ACTIONS.open,
           title: "Open an agent",
-          run: (ref) => subagents.open(ref),
+          run(ref) {
+            const agent = findAgent(deps.source.agents.get(), ref);
+            if (agent === undefined) return subagents.open(ref);
+            return native.open("agents", agent.id, agent.name, () => subagents.open(ref));
+          },
         }),
         actions.provide({
           id: AGENT_ACTIONS.close,
@@ -94,6 +105,7 @@ export function subagentsFeature(deps: { readonly source: SubagentSource }): {
       ];
       return () => {
         for (const step of undo.toReversed()) step();
+        native.dispose();
         stopWatching();
         stopMirroring();
         for (const stop of stopRearming) stop();

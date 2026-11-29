@@ -5,6 +5,7 @@ import type { Feature } from "./feature.ts";
 import { messageActionsFeature } from "./message-actions/index.tsx";
 import { outline } from "./outline/index.tsx";
 import { notificationCenter } from "./notification-center/index.tsx";
+import { multiplexersFeature } from "./multiplexers/index.ts";
 import { notificationsFeature } from "./notifications/index.tsx";
 import { paletteFeature } from "./palette/index.tsx";
 import { panesFeature } from "./panes/index.tsx";
@@ -26,6 +27,7 @@ export const DEFERRED: readonly Feature[] = [
   notificationsFeature,
   promptsFeature,
   panesFeature,
+  multiplexersFeature(),
   toastsFeature,
   notificationCenter,
   zenFeature,

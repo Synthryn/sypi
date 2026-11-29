@@ -41,6 +41,35 @@ Runs shorter than `notifications.minRunSeconds` (10) do not notify when they fin
 `quietTo` (`07:00`, local time; an end earlier than the start means overnight). The title and body
 of each event are templates (`notifications.textRunFinishedTitle`, `textRunFinishedBody`, ...).
 
+## Terminal multiplexers
+
+Inside tmux, zellij, herdr, cmux or rex (and with its command installed) SyPi uses the multiplexer's
+own panes instead of drawing everything itself. Each part is a setting with `auto` (use the
+multiplexer when SyPi runs inside one and its command is installed, else the built-in way), `on`
+(never fall back, and say why it cannot) and `off`:
+
+| Setting                | What it does                                                                                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `multiplexers.panes`   | lazygit and Neovim (`panes.*`) and `/shell-pane` open as a native split or tab                                                                                     |
+| `multiplexers.jobs`    | `/jobs` shows a background job's live output (`tail -f` on a private mirror file) in a native pane                                                                 |
+| `multiplexers.agents`  | the child agent view opens its live transcript in a native pane                                                                                                    |
+| `multiplexers.titles`  | this pane (or tab, `titleTarget`) is named `titleFormat` with the session title and `statusRunning`, `statusWaiting` or `statusIdle`; the old name returns on exit |
+| `multiplexers.notices` | notices also appear on tmux's message line, herdr's notification or cmux's notification (zellij and rex have none)                                                 |
+
+`/workspace-layout` opens the editor (`layoutEditor`) and git (`layoutGit`) beside the agent. Also:
+`placement` (`split` or `tab`), `direction`, `splitPercent`, `focusNew`, `shellCommand`.
+
+| Multiplexer | Split                     | Tab                       | Title                               | Notice              |
+| ----------- | ------------------------- | ------------------------- | ----------------------------------- | ------------------- |
+| tmux        | `split-window`            | `new-window`              | `select-pane -T` / `rename-window`  | `display-message`   |
+| zellij      | `action new-pane`         | `action new-tab`          | `action rename-pane` / `rename-tab` | none                |
+| herdr       | `pane split` + `pane run` | `tab create` + `pane run` | `pane rename` / `tab rename`        | `notification show` |
+| cmux        | `new-split`               | `new-surface`             | `rename-tab`                        | `notify`            |
+| rex         | `split`                   | `run`                     | `block rename` / `window rename`    | none                |
+
+Clipboard copies (OSC 52) are wrapped for tmux and pass through zellij unchanged; both work with
+`environment.copyOnSelect` and the copy buttons.
+
 ## Panes
 
 A pane runs a program on a terminal surface beside the conversation, in the session's workspace.

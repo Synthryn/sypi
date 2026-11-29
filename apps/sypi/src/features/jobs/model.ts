@@ -135,7 +135,7 @@ export interface Jobs {
   watch(): () => void;
 }
 
-function findJob(
+export function findJob(
   jobs: readonly JobEntity[],
   ref: string | undefined,
   fallback: (job: JobEntity) => boolean,

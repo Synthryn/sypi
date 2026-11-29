@@ -1,3 +1,8 @@
+import {
+  MULTIPLEXER_SETTINGS,
+  multiplexersConfig,
+  type MultiplexersConfig,
+} from "./multiplexers.ts";
 import { choiceSetting, textSetting, type SettingDefinition } from "../registry.ts";
 
 export const environmentCopyOnSelect = choiceSetting({
@@ -15,11 +20,16 @@ export const environmentSshLabel = textSetting({
   ui: { tab: "Text", group: "Environment", label: "SSH label" },
 });
 
-export const ENVIRONMENT_SETTINGS = [environmentCopyOnSelect, environmentSshLabel] as const;
+export const ENVIRONMENT_SETTINGS = [
+  environmentCopyOnSelect,
+  environmentSshLabel,
+  ...MULTIPLEXER_SETTINGS,
+] as const;
 
 export interface EnvironmentConfig {
   readonly copyOnSelect: boolean | "auto";
   readonly sshLabel: string;
+  readonly multiplexers: MultiplexersConfig;
 }
 
 export function environmentConfig(
@@ -29,5 +39,6 @@ export function environmentConfig(
   return {
     copyOnSelect: mode === "auto" ? "auto" : mode === "on",
     sshLabel: get(environmentSshLabel),
+    multiplexers: multiplexersConfig(get),
   };
 }

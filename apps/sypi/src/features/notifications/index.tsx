@@ -4,6 +4,7 @@ import { isRemote } from "../environment/host.ts";
 import type { Feature } from "../feature.ts";
 import { TerminalBridge, type TerminalLink } from "./bridge.tsx";
 import { nativeChannel, ntfyChannel, terminalChannel } from "./channels.ts";
+import { createMux } from "../multiplexers/service.ts";
 import { announceNotice } from "./observers.ts";
 import { createNotifier, type Channels } from "./notifier.ts";
 import { watchEvents } from "./watch.ts";
@@ -25,9 +26,14 @@ export const notificationsFeature: Feature = {
         env: () => process.env,
       }),
     };
+    const mux = createMux({ config });
     const send = createNotifier({
       config,
       channels,
+      multiplexer: async (notice) => {
+        const mode = config.get().environment.multiplexers.notices;
+        if (mux.route(mode).kind === "native") await mux.notify(notice.title, notice.body);
+      },
       remote: () => isRemote(link.environment ?? detectEnvironment()),
     });
     const bridge = slots.register({
