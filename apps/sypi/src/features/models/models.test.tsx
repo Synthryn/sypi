@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ModelEntry, ModelsSource } from "../../runtime/models.ts";
 import { inMemoryModels } from "../../runtime/models-memory.ts";
 import { ALPHA_ONE, GROQ_LARGE, GROQ_SMALL, mountModels, seededSource } from "./harness.tsx";
@@ -155,7 +155,11 @@ describe("model picker", () => {
   it("says why when the runtime refuses the switch", async () => {
     const m = await open(seededSource({ select: "the account was signed out elsewhere" }));
     await m.keys("small{Enter}");
-    expect(m.frame()).toContain("the account was signed out elsewhere");
+    // The refusal arrives after the async switch; wait for it instead of one render.
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(m.frame()).toContain("the account was signed out elsewhere");
+    });
     expect(m.app.get().runtime?.model).toBe("groq-large");
     await m.press(/Close/u);
     expect(m.frame()).not.toContain("the account was signed out");
