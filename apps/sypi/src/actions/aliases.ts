@@ -21,11 +21,9 @@ export const COMMAND_ALIASES: Readonly<Record<string, readonly string[]>> = {
   find: ["search"],
   keys: ["hotkeys", "shortcuts", "keybindings"],
   profile: ["profiles"],
-  agents: ["subagents"],
   jobs: ["background", "bg"],
   cd: ["chdir"],
   changes: ["diff"],
   zen: ["focus"],
   rewind: ["restore"],
-  "memory-list": ["memory"],
 };
