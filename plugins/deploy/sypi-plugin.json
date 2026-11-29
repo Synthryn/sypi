@@ -1,0 +1,468 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Deployments",
+  "toolTitles": {
+    "deploy_status": "Deployment status",
+    "deploy_logs": "Deployment logs"
+  },
+  "identity": {
+    "origin": "local:sypi-deploy",
+    "id": "deploy",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "deploy",
+      "name": "deploy",
+      "description": "Deployments of this workspace on Vercel, Netlify, Fly.io and Cloudflare Pages: recent deployments with status, branch, commit, URL and age; build logs (tail, searchable); promote, roll back and redeploy behind your approval. /deploy [vercel|netlify|fly|cloudflare|<project>]",
+      "icon": "rocket",
+      "aliases": ["deploys", "ship"]
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "deploy_status",
+      "description": "Show the newest deployments of the projects this workspace deploys (found from vercel.json, .vercel/project.json, netlify.toml, .netlify/state.json, fly.toml, a Pages wrangler.toml, or the package settings): state, target, branch, commit, message, URL and age, per provider. Read only: nothing is changed or started. The host cuts each API response at 4 KiB, so only a few deployments per project fit; truncated says when some were left out.",
+      "handler": {
+        "id": "deploy_status",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["vercel", "netlify", "fly", "cloudflare"],
+            "description": "Only this provider's projects (default: every project found)"
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "description": "Project name as /deploy lists it (default: every project found)"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "description": "Deployments per project (default: the limit setting)"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "error": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "provider": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "deployment": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "projects": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "maxLength": 16
+                },
+                "project": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "found": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "error": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "deployments": {
+                  "type": "array",
+                  "maxItems": 10,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "state": {
+                        "type": "string",
+                        "maxLength": 16,
+                        "enum": ["ready", "building", "queued", "error", "canceled"]
+                      },
+                      "target": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "branch": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "commit": {
+                        "type": "string",
+                        "maxLength": 16
+                      },
+                      "message": {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      "url": {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      "age": {
+                        "type": "string",
+                        "maxLength": 16
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label",
+                      "state",
+                      "target",
+                      "branch",
+                      "commit",
+                      "message",
+                      "url",
+                      "age"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["provider", "project", "found", "ok", "error", "deployments"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16100
+          }
+        },
+        "required": [
+          "type",
+          "ok",
+          "summary",
+          "error",
+          "provider",
+          "project",
+          "deployment",
+          "state",
+          "matched",
+          "truncated",
+          "projects",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "deploy_logs",
+      "description": "Read the build log of one deployment (the newest unless deployment names another by id or label), optionally keeping only lines that contain a search text, and the last tail lines. Name provider and project when the workspace has several. Fly logs are the app's newest lines, not a release's. Read only; the host cuts a response at 4 KiB, so truncated says when older lines are missing.",
+      "handler": {
+        "id": "deploy_logs",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["vercel", "netlify", "fly", "cloudflare"],
+            "description": "Only this provider's projects (default: every project found)"
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "description": "Project name as /deploy lists it (default: every project found)"
+          },
+          "deployment": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "description": "Deployment id or label from deploy_status (default: the newest)"
+          },
+          "tail": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Lines from the end (default: the logLines setting)"
+          },
+          "search": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "description": "Keep only lines containing this text, any case"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "error": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "provider": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "deployment": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "projects": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "maxLength": 16
+                },
+                "project": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "found": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "error": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "deployments": {
+                  "type": "array",
+                  "maxItems": 10,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "state": {
+                        "type": "string",
+                        "maxLength": 16,
+                        "enum": ["ready", "building", "queued", "error", "canceled"]
+                      },
+                      "target": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "branch": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "commit": {
+                        "type": "string",
+                        "maxLength": 16
+                      },
+                      "message": {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      "url": {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      "age": {
+                        "type": "string",
+                        "maxLength": 16
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label",
+                      "state",
+                      "target",
+                      "branch",
+                      "commit",
+                      "message",
+                      "url",
+                      "age"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["provider", "project", "found", "ok", "error", "deployments"],
+              "additionalProperties": false
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 16100
+          }
+        },
+        "required": [
+          "type",
+          "ok",
+          "summary",
+          "error",
+          "provider",
+          "project",
+          "deployment",
+          "state",
+          "matched",
+          "truncated",
+          "projects",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "requestedCapabilities": ["network.request", "presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  },
+  "guidedSetup": "http-api"
+}
