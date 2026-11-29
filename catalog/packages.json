@@ -891,6 +891,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/dde0cf73220f1e590cf4539e41d863bdfa6daef7/plugins/scheduler",
       "manifestSha256": "sha256:7cc0f9891124b14b54785a16393c6eb1129213b28c969431addd0af7f3f0b2bf",
       "artifactSha256": "sha256:c733ec249ab6ff33442f2ff5605f9e10be452353a74dca4d6f97eb09a63956c2"
+    },
+    {
+      "id": "slack",
+      "origin": "local:sypi-slack",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Slack: read channels and threads, search, post with approval",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/40203f0580a922481d777316616f4ea0c4535991/plugins/slack",
+      "manifestSha256": "sha256:73edf160978296cd8f3591a8ac429e15817789b81568cb8405b66631472f4560",
+      "artifactSha256": "sha256:c33ff77b359526a3efb73c2dd8f0c7c70b80639fbdeb57588c282d2dcd8793ae"
     }
   ]
 }
