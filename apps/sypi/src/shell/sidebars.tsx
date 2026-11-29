@@ -73,7 +73,13 @@ export const sidebarsFeature: Feature = {
 };
 
 /** The header's way to the sidebars while the width has no room for them beside the conversation. */
-export function PanelsButton({ app }: { readonly app: AppStore }): ReactElement | null {
+export function PanelsButton({
+  app,
+  size,
+}: {
+  readonly app: AppStore;
+  readonly size?: "regular" | "compact";
+}): ReactElement | null {
   const { config, actions } = useEnvironment();
   const { columns, rows } = useRenderContext().viewport;
   const keys = { left: useShortcut(SIDEBAR_TOGGLE.left), right: useShortcut(SIDEBAR_TOGGLE.right) };
@@ -87,8 +93,9 @@ export function PanelsButton({ app }: { readonly app: AppStore }): ReactElement 
   return (
     <IconButton
       icon="panels"
+      {...(size === undefined ? {} : { size })}
       tabStop={false}
-      variant={show.drawer === undefined ? "quiet" : "primary"}
+      variant={show.drawer === undefined ? "secondary" : "primary"}
       label={config.responsive.panelsLabel}
       shortcut={keys[side]}
       onPress={() => void actions.run(SIDEBAR_TOGGLE[side])}

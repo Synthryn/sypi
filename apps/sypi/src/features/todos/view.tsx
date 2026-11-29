@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import type { TodoColor } from "../../config/domains/todos.ts";
 import type { TodoPhase, TodoStatus } from "../../state/entities.ts";
@@ -8,10 +8,9 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { COLLAPSED, fill, flipDrawer, phaseCollapsed, phaseDone, phaseKey } from "./model.ts";
 import { Prose } from "../../text/prose.tsx";
-import { Card } from "../ui.tsx";
+import { Button } from "../../ui/button.tsx";
+import { Card } from "../../ui/surfaces.tsx";
 import { BOARD_OPEN } from "./board/model.ts";
-
-const Plain = ({ children }: { readonly children: ReactNode }): ReactElement => <>{children}</>;
 
 const NONE: readonly TodoPhase[] = [];
 const NO_DRAWERS: Readonly<Record<string, true>> = {};
@@ -90,12 +89,11 @@ export function TodoList({
       </div>
     );
   }
-  const Frame = placement === "sidebar" ? Card : Plain;
   return (
     <div
       className={`flex flex-col ${placement === "sidebar" ? "px-1" : "px-2"} ${theme.typography.chrome}`}
     >
-      <Frame>
+      <Card compact>
         <div className="flex flex-row gap-2">
           <button
             className="text-left flex-1 min-w-0"
@@ -104,9 +102,13 @@ export function TodoList({
             <Prose text={heading} className={`${theme.typography.strong} text-ink`} />
           </button>
           {todoBoard.enabled && (
-            <button className="text-accent shrink-0" onClick={() => void actions.run(BOARD_OPEN)}>
-              {todoBoard.openLabel}
-            </button>
+            <Button
+              label={todoBoard.openLabel}
+              variant="quiet"
+              size="compact"
+              iconOnly={false}
+              onPress={() => void actions.run(BOARD_OPEN)}
+            />
           )}
         </div>
         {collapsed
@@ -140,7 +142,7 @@ export function TodoList({
                 </div>
               );
             })}
-      </Frame>
+      </Card>
     </div>
   );
 }

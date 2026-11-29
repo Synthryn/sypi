@@ -73,13 +73,14 @@ describe("the chat bubble", () => {
     /** Cells between the window's edge and the text of the assistant (left) and of the user (right). */
     const margins = () => {
       const rows = m.view.frame().split("\n");
-      const user = rows.find((line) => line.includes("You")) ?? "";
-      const assistant = rows.find((line) => line.includes("SyPi")) ?? "";
+      const user = rows.find((line) => line.includes("hi")) ?? "";
+      const assistant = rows.find((line) => line.includes("\u25c7")) ?? "";
       return { left: assistant.search(/\S/u), right: 60 - user.trimEnd().length };
     };
     const before = margins();
     expect(before.left).toBeGreaterThan(0);
-    expect(before.right).toBe(before.left);
+    // The user's bubble pads its words by two cells; the assistant's mark stands at the margin itself.
+    expect(before.right).toBe(before.left + 2);
     m.config.set(configWith({ transcript: { gutter: 0 } }));
     await m.settle();
     expect(margins()).toEqual({ left: before.left - 2, right: before.right - 2 });
@@ -103,5 +104,26 @@ describe("the chat bubble", () => {
     m.config.set(configWith({ transcript: { style: "compact", spacing: 2 } }));
     await m.settle();
     expect(rowOf("line1") - rowOf("line0")).toBe(tight + 2);
+  });
+
+  it("centres the conversation in a column of the width the setting names", async () => {
+    const m = await mountFeature(transcriptFeature, ["transcript"], { columns: 100 });
+    mounted = m;
+    m.client.switchSession("s1");
+    m.emit(...say(0));
+    await m.settle();
+    /** Cells between the window's edge and the user's bubble text, at the right. */
+    const right = (): number => {
+      const row =
+        m.view
+          .frame()
+          .split("\n")
+          .find((line) => line.includes("line0")) ?? "";
+      return 100 - row.trimEnd().length;
+    };
+    const wide = right();
+    m.config.set(configWith({ transcript: { columnWidth: 60 } }));
+    await m.settle();
+    expect(right()).toBe(wide + 20);
   });
 });

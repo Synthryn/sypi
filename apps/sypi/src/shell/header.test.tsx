@@ -49,8 +49,9 @@ const withHeader = (config: SypiConfig, header: Partial<SypiConfig["header"]>): 
 
 const mount = () => mountWith();
 
+/** The row of the title, which sits on the middle row of a three-row header. */
 const markRow = (frame: string): number =>
-  frame.split("\n").findIndex((line) => line.includes("\u25c6"));
+  frame.split("\n").findIndex((line) => line.includes("SyPi"));
 
 describe("the header", () => {
   it("names the session and the model, each only while its setting is on", async () => {

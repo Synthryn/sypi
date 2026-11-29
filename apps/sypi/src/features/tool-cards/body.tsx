@@ -14,6 +14,7 @@ import { Arguments } from "./arguments.tsx";
 import { PluginBody } from "./plugin-body.tsx";
 import { pluginNames, toolNaming } from "./plugin-names.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Button } from "../../ui/button.tsx";
 import { pictureOf } from "../images/results.tsx";
 import { AskBody, JobLink, WaitBody } from "./call-results.tsx";
 import { isBackground } from "./call-model.ts";
@@ -93,9 +94,13 @@ function CopyDiff({ patch }: { readonly patch: string }): ReactElement {
   const label = config.diff.copyLabel;
   if (label === "" || patch === "") return <></>;
   return (
-    <button className="text-accent self-start" onClick={() => copy(patch)}>
-      {label}
-    </button>
+    <Button
+      label={label}
+      variant="quiet"
+      size="compact"
+      iconOnly={false}
+      onPress={() => copy(patch)}
+    />
   );
 }
 
@@ -109,9 +114,14 @@ function CopyHunks({ patch }: { readonly patch: string }): ReactElement {
     <>
       {newHunkSources(asPatch(patch)).map((source, index) => (
         // The hunks of a patch have no identity but their position.
-        <button key={index} className="text-accent self-start" onClick={() => copy(source)}>
-          {label.replace("{n}", String(index + 1))}
-        </button>
+        <Button
+          key={index}
+          label={label.replace("{n}", String(index + 1))}
+          variant="quiet"
+          size="compact"
+          iconOnly={false}
+          onPress={() => copy(source)}
+        />
       ))}
     </>
   );
@@ -238,7 +248,7 @@ export function Body(props: BodyProps): ReactElement | null {
           ) : (
             rows(lines, (text) => <DiffBody diff={text} />)
           )}
-          <div className="flex flex-row flex-wrap gap-x-2">
+          <div className="flex flex-row flex-wrap gap-x-2 items-center">
             <CopyDiff patch={whole} />
             <CopyHunks patch={whole} />
           </div>

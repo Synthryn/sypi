@@ -1,7 +1,11 @@
 import type { ReactElement, ReactNode } from "react";
 import type { HomeConfig } from "../../config/domains/home.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Button, Card, Chip } from "../ui.tsx";
+import { Button } from "../../ui/button.tsx";
+import { ListRow } from "../../ui/list.tsx";
+import { gapY } from "../../ui/space.ts";
+import { Card as Raised } from "../../ui/surfaces.tsx";
+import { Chip } from "../ui.tsx";
 import { fill } from "../session-commands/model.ts";
 import type { SessionRow } from "./data.ts";
 import type { WorkspaceInfo } from "./workspace.ts";
@@ -40,6 +44,25 @@ export function metaLine(row: SessionRow, parts: readonly string[], now: number,
     .join(" · ");
 }
 
+/** A dashboard card: the kit's raised surface, its heading one row above the content. */
+export function Card({
+  heading,
+  children,
+}: {
+  readonly heading?: string | undefined;
+  readonly children: ReactNode;
+}): ReactElement {
+  const { theme } = useEnvironment();
+  return (
+    <Raised className={gapY(1)}>
+      {heading !== undefined && (
+        <span className={`${theme.typography.headline} text-ink`}>{heading}</span>
+      )}
+      {children}
+    </Raised>
+  );
+}
+
 export function Sub({ children }: { readonly children: ReactNode }): ReactElement {
   return <span className="text-subtle break-words">{children}</span>;
 }
@@ -58,18 +81,14 @@ export function SessionCard({
   readonly parts: readonly string[];
   readonly open: (id: string) => void;
 }): ReactElement {
-  const { theme } = useEnvironment();
   const meta = metaLine(row, parts, now, words);
   return (
-    <button
-      className={`px-2 bg-raised text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:bg-selected ${theme.radius.control}`}
-      onClick={() => open(row.id)}
-    >
-      <div className="flex flex-col items-start">
-        <span className={`${theme.typography.strong} text-ink`}>{row.title ?? words.untitled}</span>
-        {meta !== "" && <span className="text-subtle">{meta}</span>}
-      </div>
-    </button>
+    <ListRow
+      icon="session"
+      title={row.title ?? words.untitled}
+      {...(meta === "" ? {} : { subtitle: meta })}
+      onPress={() => open(row.id)}
+    />
   );
 }
 
@@ -92,7 +111,7 @@ export function SessionsCard({
   const { config, theme } = useEnvironment();
   const { gap } = theme.spacing[config.density];
   return (
-    <Card spaced heading={heading}>
+    <Card heading={heading}>
       <div className={`flex flex-col ${gap}`}>
         {rows === undefined && <Sub>{words.loading}</Sub>}
         {rows?.length === 0 && <Sub>{words.noSessions}</Sub>}
@@ -118,12 +137,16 @@ export function ActionsCard({
   const { config, theme } = useEnvironment();
   const { gap } = theme.spacing[config.density];
   return (
-    <Card spaced heading={heading}>
+    <Card heading={heading}>
       <div className={`flex flex-row flex-wrap ${gap}`}>
         {buttons.map((button) => (
-          <Button key={button.id} onClick={button.run}>
-            {button.label}
-          </Button>
+          <Button
+            key={button.id}
+            label={button.label}
+            size="compact"
+            iconOnly={false}
+            onPress={button.run}
+          />
         ))}
       </div>
     </Card>
@@ -144,7 +167,7 @@ export function WorkspaceCard({
   const { config, theme } = useEnvironment();
   const { gap } = theme.spacing[config.density];
   return (
-    <Card spaced heading={heading}>
+    <Card heading={heading}>
       <span className="text-ink break-all">{directory}</span>
       {info === undefined ? (
         <Sub>{words.loading}</Sub>
@@ -180,7 +203,7 @@ export function UsageCard({
 }): ReactElement {
   const { config } = useEnvironment();
   return (
-    <Card spaced heading={heading}>
+    <Card heading={heading}>
       {usage === undefined && <Sub>{words.loading}</Sub>}
       {usage === null && <Sub>{words.noUsage}</Sub>}
       {usage !== null && usage !== undefined && (

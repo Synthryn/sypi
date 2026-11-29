@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import type { ClientStore } from "../../state/client-store.ts";
+import { useSlots } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { selectRunView, type RunControl, type RunView } from "./model.ts";
@@ -13,6 +14,8 @@ export function StopLine({
   run: RunControl;
 }): ReactElement | null {
   const { theme, config } = useEnvironment();
+  const slots = useSlots();
+  const intentRow = config.intent.enabled && slots.resolve("intent").length > 0;
   const view = useStore(
     client,
     (state) => selectRunView(state, run.ui.get()),
@@ -31,7 +34,8 @@ export function StopLine({
       ? `${labels.stopped}  \u00b7  ${labels.continue}`
       : labels.stopped,
   }[view.phase];
-  if (view.phase === "idle" || text === "") return null;
+  // The working line carries the hint while it is shown: one row for both.
+  if (view.phase === "idle" || text === "" || (view.phase === "running" && intentRow)) return null;
   const tone =
     view.phase === "stopFailed"
       ? "text-danger"

@@ -7,6 +7,9 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { useStaged } from "../../shell/stage.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Button } from "../../ui/button.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
+import { gap as gapOf } from "../../ui/space.ts";
 import { KeyHints } from "../key-hints.tsx";
 import { fill } from "../session-commands/model.ts";
 
@@ -41,28 +44,26 @@ export function ModelButton({ app, actions }: Omit<HomeProps, "client">): ReactE
   );
 }
 
-/** Starting points: choosing one fills the composer instead of sending. */
-export function Suggestions({
-  client,
-  actions,
-  align = "justify-center",
-}: Omit<HomeProps, "app"> & { readonly align?: string }): ReactElement {
-  const { theme, config } = useEnvironment();
+/** Starting points: choosing one fills the composer instead of sending. Tall tappable chips, stacked on a phone. */
+export function Suggestions({ client, actions }: Omit<HomeProps, "app">): ReactElement {
+  const { config } = useEnvironment();
+  const { touch } = useMetrics();
   const sessionId = useStore(client, (s) => s.activeSessionId) ?? "";
-  const { gap } = theme.spacing[config.density];
   return (
-    <div className={`flex flex-row flex-wrap ${align} ${gap}`}>
+    <div className={`${touch ? "flex flex-col" : "grid grid-cols-2"} ${gapOf(1)}`}>
       {config.emptyState.suggestions.map((prompt) => (
-        <button
+        <Button
           key={prompt}
-          className={`px-2 bg-raised text-ink focus-visible:ring-2 focus-visible:ring-accent ${theme.radius.control}`}
-          onClick={() => {
+          label={prompt}
+          icon="prompt"
+          iconOnly={false}
+          variant="secondary"
+          className="w-full"
+          onPress={() => {
             client.setDraft(sessionId, prompt);
             if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
           }}
-        >
-          {prompt}
-        </button>
+        />
       ))}
     </div>
   );

@@ -56,6 +56,7 @@ import {
   transcriptAssistantLabel,
   transcriptBubblePaddingY,
   transcriptGutter,
+  transcriptColumnWidth,
   transcriptBubbleWidth,
   transcriptCodeLineNumbers,
   transcriptCopyDetailsLabel,
@@ -190,6 +191,8 @@ export interface SypiConfig extends DomainConfig {
     readonly bubblePaddingY: number;
     /** Empty columns at each side of the transcript. */
     readonly gutter: number;
+    /** Widest the conversation grows, in columns. */
+    readonly columnWidth: number;
     readonly roleLabels: boolean;
     /** One bubble for an assistant turn's consecutive messages. */
     readonly groupReplies: boolean;
@@ -319,6 +322,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       spacing: get(transcriptSpacing),
       bubblePaddingY: get(transcriptBubblePaddingY),
       gutter: get(transcriptGutter),
+      columnWidth: get(transcriptColumnWidth),
       roleLabels: get(transcriptRoleLabels),
       groupReplies: get(transcriptGroupReplies),
       groupChunk: get(transcriptGroupChunk),

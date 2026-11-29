@@ -73,7 +73,7 @@ describe("the live reply", () => {
     const { view, emit, config, settle } = await mount();
     emit(...start());
     await settle();
-    expect(view.frame()).toMatch(/S\s*y\s*P\s*i/u);
+    expect(view.frame()).toContain("\u25c7");
     expect(view.frame()).toContain("partial");
     config.set(configWith({ progress: { livePulse: "pulse" } }));
     await settle();

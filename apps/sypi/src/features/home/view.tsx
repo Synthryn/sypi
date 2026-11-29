@@ -13,12 +13,14 @@ import { Slot, useSlots } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
+import { useMetrics } from "../../ui/metrics.ts";
+import { py } from "../../ui/space.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { KeyHints } from "../key-hints.tsx";
 import { ModelButton, Suggestions, type HomeProps } from "../transcript/empty.tsx";
 import { actionLabel, fillActions } from "../tour/model.ts";
-import { Button, Card } from "../ui.tsx";
-import { ActionsCard, SessionsCard, Sub, UsageCard, WorkspaceCard } from "./cards.tsx";
+import { Button } from "../../ui/button.tsx";
+import { ActionsCard, Card, SessionsCard, Sub, UsageCard, WorkspaceCard } from "./cards.tsx";
 import type { HomeData } from "./data.ts";
 
 export interface HomeViewProps extends Pick<HomeProps, "landing"> {
@@ -39,13 +41,16 @@ function TipCard({ data, actions }: Pick<HomeViewProps, "data" | "actions">): Re
   if (tips.length === 0) return null;
   const tip = tips[at % tips.length] ?? "";
   return (
-    <Card spaced heading={ui.text.tipsTitle}>
+    <Card heading={ui.text.tipsTitle}>
       <Sub>{fillActions(tip, (id) => actionLabel(config, actions, id))}</Sub>
       {ui.text.nextTip !== "" && (
         <div className="flex flex-row">
-          <Button kind="ghost" onClick={() => setAt((n) => n + 1)}>
-            {ui.text.nextTip}
-          </Button>
+          <Button
+            label={ui.text.nextTip}
+            variant="quiet"
+            iconOnly={false}
+            onPress={() => setAt((n) => n + 1)}
+          />
         </div>
       )}
     </Card>
@@ -85,6 +90,7 @@ export function HomeView(props: HomeViewProps): ReactElement {
   const ui = text.home;
   const { pad, padCard, gap } = theme.spacing[config.density];
   const { columns } = useRenderContext().viewport;
+  const { touch } = useMetrics();
   const state = useStore(data.state, (s) => s);
   const directory = useStore(app, (s) => s.runtime?.workspace);
   const model = useStore(app, (s) => s.runtime?.model);
@@ -126,9 +132,13 @@ export function HomeView(props: HomeViewProps): ReactElement {
     />
   );
   const shown = [
-    ui.show.sessions && sessionCard(ui.text.sessionsTitle, recent),
+    // The landing has no use for an empty list: the suggestions above are what to do.
+    ui.show.sessions &&
+      !(landing && state.sessions !== undefined && recent.length === 0) &&
+      sessionCard(ui.text.sessionsTitle, recent),
     ui.show.pinned && pinned.length > 0 && sessionCard(ui.text.pinnedTitle, pinned),
-    ui.show.actions && buttons.length > 0 && (
+    // A phone's landing is the suggestions; the rest is a tap on the menu away.
+    ui.show.actions && buttons.length > 0 && !(landing && touch) && (
       <ActionsCard heading={ui.text.actionsTitle} buttons={buttons} />
     ),
     ui.show.workspace && directory !== undefined && (
@@ -157,7 +167,10 @@ export function HomeView(props: HomeViewProps): ReactElement {
     </div>
   );
   return (
-    <div ref={root} className={`flex flex-1 min-h-0 flex-col items-center overflow-y-auto ${pad}`}>
+    <div
+      ref={root}
+      className={`flex flex-1 min-h-0 flex-col items-center overflow-y-auto ${pad} ${landing ? py(1) : ""}`}
+    >
       <div className={`flex flex-col max-w-full ${padCard} ${gap}`} style={{ width: `${width}ch` }}>
         {landing ? (
           model === undefined && <ModelButton app={app} actions={actions} />
@@ -173,11 +186,7 @@ export function HomeView(props: HomeViewProps): ReactElement {
             <ModelButton app={app} actions={actions} />
           </div>
         )}
-        <Suggestions
-          client={client}
-          actions={actions}
-          align={landing ? "justify-center" : "justify-start"}
-        />
+        <Suggestions client={client} actions={actions} />
         {stacked ? (
           column(shown, left)
         ) : (

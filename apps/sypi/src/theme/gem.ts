@@ -31,17 +31,22 @@ export interface GemLayout {
 }
 
 /**
- * Canvas shapes for the mark at `rows` terminal rows tall. The seam is stroked in `seam`
+ * Canvas shapes for the mark at `rows` terminal rows tall, centred in a canvas `box` rows tall. The seam is stroked in `seam`
  * (default: the brand paper colour) over each facet so adjacent facets read as separate cuts.
  */
-export function gemLayout(rows: number, seam: string = GEM_SEAM_COLOR): GemLayout {
+export function gemLayout(
+  rows: number,
+  seam: string = GEM_SEAM_COLOR,
+  box: number = rows,
+): GemLayout {
   const scale = (rows * PX_PER_ROW) / HEIGHT;
   const columns = Math.max(1, Math.ceil((WIDTH * scale) / PX_PER_COLUMN));
   // Centre the mark in its columns; the drawn width is at most one column under the box.
   const offsetX = (columns * PX_PER_COLUMN - WIDTH * scale) / 2;
   const at = (x: number, y: number): [number, number] => [
     offsetX + (x - LEFT) * scale,
-    (y - TOP) * scale,
+    // Free rows split in pixels, so an odd number of them still centres the mark.
+    ((box - rows) * PX_PER_ROW) / 2 + (y - TOP) * scale,
   ];
   const shapes = GEM_FACETS.map(({ points, fill }): CanvasShape => {
     const path = points.split(" ").map((pair, index) => {
@@ -56,5 +61,5 @@ export function gemLayout(rows: number, seam: string = GEM_SEAM_COLOR): GemLayou
       join: "round",
     };
   });
-  return { columns, rows, shapes };
+  return { columns, rows: box, shapes };
 }

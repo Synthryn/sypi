@@ -60,7 +60,7 @@ function Lines({
 }
 
 /**
- * The landing's artwork, bottom-centred in the room above the composer. Pixels on a graphics
+ * The landing's artwork, centred in the room above the composer. Pixels on a graphics
  * terminal, braille cells elsewhere (or as asked), recoloured for the theme; left out when the room
  * is too short. The size is measured while the landing rests and kept while it moves.
  */
@@ -159,7 +159,7 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
   const frame = (child: ReactElement | null): ReactElement => (
     <div
       ref={holder}
-      className="flex flex-col flex-1 w-full items-center justify-end"
+      className="flex flex-col flex-1 w-full items-center justify-center"
       onLayoutChange={measure}
     >
       {child}

@@ -30,15 +30,15 @@ describe("status line", () => {
     expect(frame).not.toContain("runtime");
   });
 
-  it("draws each segment as its own chip, or joined by the separator when chips are off", async () => {
-    const t = await mount({ statusline: { left: "theme,profile", right: "" } });
+  it("is quiet text joined by the separator, and draws each segment as its own chip when asked", async () => {
+    const t = await mount({ statusline: { left: "theme,profile", right: "", chips: true } });
     const row = () =>
       t.view
         .frame()
         .split("\n")
         .find((line) => line.includes("Default")) ?? "";
     expect(row()).not.toContain("\u00b7");
-    t.config.set(configWith({ statusline: { left: "theme,profile", right: "", chips: false } }));
+    t.config.set(configWith({ statusline: { left: "theme,profile", right: "" } }));
     await t.settle();
     expect(row()).toContain("\u00b7");
   });

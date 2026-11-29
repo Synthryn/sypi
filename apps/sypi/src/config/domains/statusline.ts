@@ -62,7 +62,7 @@ export const statuslineSeparator = text(
 );
 export const statuslineChips = boolSetting({
   id: "statusline.chips",
-  default: true,
+  default: false,
   description: "Draw each segment as a small filled chip instead of text joined by the separator.",
   ui: { tab: "Appearance", group: "Status line", label: "Segments as chips" },
 });

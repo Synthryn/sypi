@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import { useStore, type Store } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Button } from "../../ui/button.tsx";
 import {
   buttonLabel,
   rowLine,
@@ -29,18 +30,18 @@ export function QueuePanel({
   const narrow = columns < settings.collapseBelowColumns;
   const open = !narrow || ui.expanded;
   const { gap, padCard } = theme.spacing[config.density];
-  const button = `px-2 shrink-0 ${theme.radius.control}`;
   const resume = (
-    <button
-      className={`${button} bg-accent text-on-accent`}
-      onClick={() => void control.continue(view.session)}
-    >
-      {settings.continueLabel}
-    </button>
+    <Button
+      label={settings.continueLabel}
+      variant="primary"
+      size="compact"
+      iconOnly={false}
+      onPress={() => void control.continue(view.session)}
+    />
   );
   const pill = (
     <div
-      className={`flex flex-row items-center self-start px-3 border border-warning ${gap} bg-warning-soft ${theme.radius.dialog} ${theme.typography.chrome}`}
+      className={`flex flex-row items-center self-start px-3 ${gap} bg-warning-soft ${theme.radius.dialog} ${theme.typography.chrome}`}
     >
       <span className="text-warning">{theme.icons.warning}</span>
       <span className="text-ink">{titleLine(settings, view)}</span>
@@ -60,7 +61,7 @@ export function QueuePanel({
   }
   return (
     <div
-      className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${padCard} ${theme.typography.chrome}`}
+      className={`flex flex-col bg-raised ${theme.radius.card} ${padCard} ${theme.typography.chrome}`}
     >
       <div className={`flex flex-row flex-wrap items-center ${gap}`}>
         {view.paused ? (
@@ -71,17 +72,20 @@ export function QueuePanel({
           </span>
         )}
         {view.rows.some((row) => row.state === "running") && (
-          <button
-            className={`${button} bg-raised text-ink`}
-            onClick={() => void control.stopContinue()}
-          >
-            {settings.stopContinueLabel}
-          </button>
+          <Button
+            label={settings.stopContinueLabel}
+            size="compact"
+            iconOnly={false}
+            onPress={() => void control.stopContinue()}
+          />
         )}
         {narrow && (
-          <button className={`${button} bg-raised text-ink`} onClick={() => control.toggle()}>
-            {ui.expanded ? settings.collapseLabel : settings.expandLabel}
-          </button>
+          <Button
+            label={ui.expanded ? settings.collapseLabel : settings.expandLabel}
+            size="compact"
+            iconOnly={false}
+            onPress={() => control.toggle()}
+          />
         )}
       </div>
       {open &&
@@ -96,20 +100,22 @@ export function QueuePanel({
               {rowLine(settings, row, index, view.paused)}
             </span>
             {row.state === "suspended" && (
-              <button
-                className={`${button} bg-accent text-on-accent`}
-                onClick={() => void control.resume(row.id)}
-              >
-                {buttonLabel(settings.resumeLabel, index)}
-              </button>
+              <Button
+                label={buttonLabel(settings.resumeLabel, index)}
+                variant="primary"
+                size="compact"
+                iconOnly={false}
+                onPress={() => void control.resume(row.id)}
+              />
             )}
             {row.state !== "running" && (
-              <button
-                className={`${button} bg-danger-soft text-ink`}
-                onClick={() => void control.remove(row.id)}
-              >
-                {buttonLabel(settings.removeLabel, index)}
-              </button>
+              <Button
+                label={buttonLabel(settings.removeLabel, index)}
+                variant="destructive"
+                size="compact"
+                iconOnly={false}
+                onPress={() => void control.remove(row.id)}
+              />
             )}
           </div>
         ))}

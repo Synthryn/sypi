@@ -76,7 +76,7 @@ export function Chip({
       className={`flex flex-row items-center shrink min-w-0 ${gap(1)} ${px(1)} ${TONE[tone]} ${theme.radius.control} ${theme.typography.chrome}`}
     >
       {icon === undefined ? null : <Icon name={icon} />}
-      <span className="truncate">{text}</span>
+      <span className="min-w-0 truncate">{text}</span>
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useState, type ReactElement } from "react";
 import type { MessageActionsConfig } from "../../config/domains/message-actions.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Button } from "../../ui/button.tsx";
 import { contextMenus } from "../context-menu/controller.ts";
 import type { ResolvedItem } from "../context-menu/registry.ts";
 import { runItem } from "../context-menu/run.ts";
@@ -55,7 +56,7 @@ export function ActionBar({
   const [, refresh] = useState(0);
   const ui = config.messageActions;
   if (!ui.enabled) return null;
-  const row = `flex flex-row ${(ui.align === "message" ? role === "user" : ui.align === "end") ? "justify-end" : "justify-start"}`;
+  const row = `flex flex-row flex-wrap ${(ui.align === "message" ? role === "user" : ui.align === "end") ? "justify-end" : "justify-start"}`;
   const items = visible
     ? barItems(
         contextMenus.registry.resolve([{ kind: "message", payload: { ids } }], { config, copy }),
@@ -72,13 +73,14 @@ export function ActionBar({
   return (
     <div className={`${row} ${theme.spacing[config.density].gap}`} aria-label={ui.ariaLabel}>
       {items.map((item) => (
-        <button
+        <Button
           key={item.key}
-          className={`px-1 ${theme.typography.chrome} text-subtle ${theme.radius.control} data-[hovered]:bg-muted data-[hovered]:text-ink data-[focus-visible]:bg-selected`}
-          onClick={() => void runItem(client, config, item).then(() => refresh((n) => n + 1))}
-        >
-          {shortLabel(item, ui, config.contextMenu.messageUnpin)}
-        </button>
+          label={shortLabel(item, ui, config.contextMenu.messageUnpin)}
+          variant="quiet"
+          size="compact"
+          iconOnly={false}
+          onPress={() => void runItem(client, config, item).then(() => refresh((n) => n + 1))}
+        />
       ))}
     </div>
   );

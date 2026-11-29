@@ -61,11 +61,14 @@ export function TurnHeader({
   id,
   role,
   live,
+  lead = true,
 }: {
   readonly metas: Store<TurnMetas>;
   readonly id: string;
   readonly role: "user" | "assistant";
   readonly live: boolean;
+  /** Beside a name: a separator leads. Alone, as a footnote under a bubble: it does not. */
+  readonly lead?: boolean;
 }): ReactElement | null {
   const { theme, config } = useEnvironment();
   const narrow = useNarrow();
@@ -76,8 +79,8 @@ export function TurnHeader({
   const parts = headerParts(meta, role, config, Date.now(), ticking, narrow);
   if (parts.length === 0) return null;
   return (
-    <span className={`${theme.typography.chrome} text-subtle`}>
-      {config.turns.separator.replace(/^\s+/u, "")}
+    <span className={lead ? `${theme.typography.chrome} text-subtle` : theme.typography.footnote}>
+      {lead ? config.turns.separator.replace(/^\s+/u, "") : ""}
       {parts.join(config.turns.separator)}
     </span>
   );

@@ -94,7 +94,10 @@ function Feed({
     }
   }, [client, newest]);
   return (
-    <div className="relative flex flex-1 flex-col min-h-0">
+    <div
+      className="relative flex flex-1 flex-col min-h-0 w-full self-center"
+      style={{ maxWidth: `${config.transcript.columnWidth}ch` }}
+    >
       <VirtualFeed
         ref={handle}
         items={ids}

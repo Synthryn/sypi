@@ -55,7 +55,7 @@ describe("empty transcript", () => {
     t.client.switchSession("s1");
     t.client.flush();
     await t.settle();
-    await t.view.user.press(t.view.getByText("Find and fix a bug"));
+    await t.view.user.press(t.view.getByRole("button", { name: "Find and fix a bug" }));
     expect(selectDraft(t.client.get(), "s1")).toBe("Find and fix a bug");
     expect(Object.keys(t.client.get().entities.messages)).toEqual([]);
     expect(focused).toEqual(["x"]);

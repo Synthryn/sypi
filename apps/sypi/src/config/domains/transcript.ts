@@ -37,6 +37,16 @@ export const transcriptBubblePaddingY = intSetting({
   ui: ui("Bubble padding (rows)"),
 });
 
+export const transcriptColumnWidth = intSetting({
+  id: "transcript.columnWidth",
+  default: 100,
+  min: 40,
+  max: 400,
+  description:
+    "Widest the conversation grows, in columns; a wider window centres it, with equal margins at both sides.",
+  ui: ui("Content width (columns)"),
+});
+
 export const transcriptGutter = intSetting({
   id: "transcript.gutter",
   default: 2,
@@ -50,7 +60,8 @@ export const transcriptGutter = intSetting({
 export const transcriptRoleLabels = boolSetting({
   id: "transcript.roleLabels",
   default: true,
-  description: "Show the role marker and name above each message.",
+  description:
+    "Show the role marker and name above each message of the flat and compact styles; a bubble is told apart by its side and the assistant's mark.",
   ui: ui("Role labels"),
 });
 

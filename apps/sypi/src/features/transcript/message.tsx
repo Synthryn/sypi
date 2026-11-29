@@ -96,12 +96,9 @@ function Frame({
   const live = turn?.live === true && livePulse !== "off" && !reduceMotion;
   const beat = useTicker(live, pulseMs);
   const label = `${theme.typography.chrome} ${theme.typography.strong} text-subtle`;
+  const tone = role === "user" ? "text-ink" : "text-accent";
   const marker = (
-    <span
-      className={`${role === "user" ? "text-ink" : "text-accent"}${continued ? " invisible" : ""}`}
-    >
-      {theme.icons[role]}
-    </span>
+    <span className={`${tone}${continued ? " invisible" : ""}`}>{theme.icons[role]}</span>
   );
   const name = role === "user" ? t.userLabel : t.assistantLabel;
   const heading = t.roleLabels && !continued && (
@@ -133,19 +130,39 @@ function Frame({
       </div>
     );
   }
-  const bubble = `flex flex-col ${wide ? "w-full " : ""}${BUBBLE_WIDTH[t.bubbleWidth]} ${theme.radius.card} ${padCard.replace(/^p-/u, "px-")} ${PADDING_Y[t.bubblePaddingY] ?? ""} ${
-    failed
-      ? "bg-danger-soft"
-      : role === "user" || (live && livePulse === "pulse" && beat % 2 === 1)
-        ? "bg-raised"
-        : "bg-surface"
-  }`;
+  // The bubble holds the words alone. Who and when are footnotes under it; the assistant's small
+  // mark stands in the left margin, so both sides keep the same margin to the content column.
+  const user = role === "user";
+  const tint = failed
+    ? "bg-danger-soft"
+    : user || (live && livePulse === "pulse" && beat % 2 === 1)
+      ? "bg-raised"
+      : "bg-surface";
+  const bubble = `flex flex-col ${wide ? "flex-1 min-w-0 " : ""}${BUBBLE_WIDTH[t.bubbleWidth]} ${theme.radius.card} ${padCard.replace(/^p-/u, "px-")} ${PADDING_Y[t.bubblePaddingY] ?? ""} ${tint}`;
+  const note = turn !== undefined && !continued && (
+    <TurnHeader metas={turn.metas} id={turn.id} role={role} live={turn.live} lead={false} />
+  );
+  const side = user ? "justify-end" : "justify-start";
+  const mark = (
+    <span className={`${theme.typography.chrome} text-accent${continued ? " invisible" : ""}`}>
+      {theme.icons.assistant}
+    </span>
+  );
   return (
-    <div className={`flex flex-row ${role === "user" ? "justify-end" : "justify-start"}`}>
-      <div className={bubble}>
-        {heading}
-        {children}
+    <div className="flex flex-col">
+      <div className={`flex flex-row ${gap} ${side}`}>
+        {!user && mark}
+        <div className={bubble}>{children}</div>
       </div>
+      {note !== false && (
+        // Under the bubble, on its own side; the assistant's note clears the mark's column.
+        <div className={`flex flex-row ${gap} ${side}`}>
+          {!user && (
+            <span className={`${theme.typography.chrome} invisible`}>{theme.icons.assistant}</span>
+          )}
+          {note}
+        </div>
+      )}
     </div>
   );
 }

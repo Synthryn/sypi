@@ -27,4 +27,17 @@ describe("gem mark", () => {
       Array(6).fill("#112233"),
     );
   });
+
+  it("centres a smaller mark in a taller box to the pixel", () => {
+    const layout = gemLayout(2, undefined, 3);
+    expect(layout.rows).toBe(3);
+    const ys = layout.shapes.flatMap((shape) =>
+      (shape.path as readonly (readonly [string, ...number[]])[]).flatMap(([letter, , y = 0]) =>
+        letter === "Z" ? [] : [y],
+      ),
+    );
+    // Eight pixels of the sixteen in a row free above the mark, and as many below.
+    expect(Math.min(...ys)).toBeCloseTo(8);
+    expect(Math.max(...ys)).toBeCloseTo(3 * 16 - 8);
+  });
 });

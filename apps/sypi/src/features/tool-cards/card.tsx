@@ -5,6 +5,8 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessage, selectSessionUi, selectToolCall } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Button } from "../../ui/button.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
 import { hasPicture } from "../images/results.tsx";
 import { formatElapsed } from "../intent/model.ts";
 import { useContextTarget } from "../context-menu/target.ts";
@@ -46,6 +48,7 @@ interface CardProps extends ToolCardProps {
 
 export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactElement {
   const { theme, config, actions } = useEnvironment();
+  const metrics = useMetrics();
   const t = config.tools;
   const call = useStore(client, (s) => selectToolCall(s, toolCallId));
   const timing = useStore(client, (s) => s.entities.toolTimings[toolCallId]);
@@ -78,12 +81,12 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const open = (t.collapsed[kind] && !pictured) === toggled;
   const status =
     call.status === "running"
-      ? { glyph: spinner, color: "text-accent" }
+      ? { glyph: spinner, color: "bg-selected text-accent" }
       : call.status === "done"
-        ? { glyph: theme.icons.success, color: "text-success" }
+        ? { glyph: theme.icons.success, color: "bg-success-soft text-success" }
         : call.status === "unknown"
-          ? { glyph: theme.icons.warning, color: "text-warning" }
-          : { glyph: theme.icons.danger, color: "text-danger" };
+          ? { glyph: theme.icons.warning, color: "bg-warning-soft text-warning" }
+          : { glyph: theme.icons.danger, color: "bg-danger-soft text-danger" };
   const { gap, padCard } = theme.spacing[config.density];
   const named = pluginTitle(parsed.text);
   const tool = kind === "other" ? toolNaming(names, call.name) : undefined;
@@ -103,7 +106,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   return (
     <div {...target} className={`flex flex-col w-full bg-raised ${theme.radius.card} ${padCard}`}>
       <button
-        className={`flex flex-row ${gap} ${theme.typography.chrome}`}
+        className={`flex flex-row items-center ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem]`}
         onClick={() => client.toggleExpanded(sessionId, toolCallId)}
       >
         <span className="text-subtle">{open ? t.openGlyph : t.closedGlyph}</span>
@@ -124,16 +127,10 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
         {t.showElapsed && timing !== undefined && (
           <span className="text-subtle">{formatElapsed(timing.elapsedMs, config.intent)}</span>
         )}
-        <span className={status.color}>{status.glyph}</span>
+        <span className={`shrink-0 px-1 ${theme.radius.control} ${status.color}`}>
+          {status.glyph}
+        </span>
       </button>
-      {open && editable && (
-        <button
-          className={`text-accent self-start ${theme.typography.chrome}`}
-          onClick={() => void actions.run("panes.nvim.open", file)}
-        >
-          {editorLabel}
-        </button>
-      )}
       {open &&
         waiting &&
         kind === "edit" && (
@@ -151,8 +148,19 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           exitCode={call.exitCode}
         />
       )}
-      {open && !waiting && call.original !== undefined && (
-        <OriginalButton original={call.original} />
+      {open && ((editable && !waiting) || (!waiting && call.original !== undefined)) && (
+        <div className="flex flex-row flex-wrap items-center gap-x-2">
+          {editable && (
+            <Button
+              label={editorLabel}
+              variant="quiet"
+              size="compact"
+              iconOnly={false}
+              onPress={() => void actions.run("panes.nvim.open", file)}
+            />
+          )}
+          {!waiting && call.original !== undefined && <OriginalButton original={call.original} />}
+        </div>
       )}
     </div>
   );

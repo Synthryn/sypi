@@ -48,7 +48,9 @@ async function show(settings = {}) {
   return m;
 }
 
-const labels = (frame: string) => frame.split("\n").filter((line) => line.includes("SyPi")).length;
+/** The assistant's mark stands at the first row of each bubble that starts a turn. */
+const labels = (frame: string) =>
+  frame.split("\n").filter((line) => line.includes("\u25c7")).length;
 
 describe("a turn's messages", () => {
   it("share one bubble and one label per assistant turn", async () => {

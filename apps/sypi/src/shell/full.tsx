@@ -135,7 +135,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
                 <Slot id="transcript" />
               </div>
               {staged !== undefined && (
-                <div className="absolute inset-0 flex flex-col justify-end items-center">
+                <div className="absolute inset-0 flex flex-col justify-center items-center">
                   <Slot id="hero" props={{ opacity: staged.artOpacity }} />
                 </div>
               )}

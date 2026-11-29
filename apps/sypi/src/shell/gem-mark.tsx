@@ -21,9 +21,13 @@ function loadMark(path: string): MediaSource | undefined {
  * The brand mark, as `gem.mark` chooses: the gem, nothing, a glyph of the user's text or a picture of
  * theirs. A graphics terminal draws the gem and the picture as pixels; the cell route shows the
  * glyph centred in the same box, so the layout is identical on both routes. `rows` overrides the
- * `gem.rows` height for larger places (the intro, the landing).
+ * `gem.rows` height for larger places (the intro, the landing); `box` centres the mark, to the pixel,
+ * in a taller box (the header).
  */
-export function GemMark({ rows }: { readonly rows?: number } = {}): ReactElement | null {
+export function GemMark({
+  rows,
+  box,
+}: { readonly rows?: number; readonly box?: number } = {}): ReactElement | null {
   const { config, theme } = useEnvironment();
   const { mark, glyph: custom, image, seam } = config.gem;
   const height = rows ?? config.gem.rows;
@@ -31,7 +35,7 @@ export function GemMark({ rows }: { readonly rows?: number } = {}): ReactElement
   const source = useMemo(() => (path === "" ? undefined : loadMark(path)), [path]);
   if (mark === "none") return null;
   const glyph = custom === "" ? theme.icons.gem : custom;
-  const layout = gemLayout(height, seam === "" ? undefined : seam);
+  const layout = gemLayout(height, seam === "" ? undefined : seam, Math.max(height, box ?? height));
   const cells = (
     <div className="flex h-full w-full flex-col items-center justify-center">
       <span className="text-accent font-bold">{glyph}</span>

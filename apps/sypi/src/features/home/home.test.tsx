@@ -266,7 +266,7 @@ describe("home dashboard settings", () => {
     t.client.switchSession("s9");
     t.client.flush();
     await t.settle();
-    await t.view.user.press(t.view.getByText("Find and fix a bug"));
+    await t.view.user.press(t.view.getByRole("button", { name: "Find and fix a bug" }));
     expect(selectDraft(t.client.get(), "s9")).toBe("Find and fix a bug");
   });
 });
