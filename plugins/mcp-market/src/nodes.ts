@@ -1,7 +1,7 @@
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
-  | { kind: "button"; nodeId: string; label: string }
+  | { kind: "button"; nodeId: string; label: string; icon?: string }
   | { kind: "input"; nodeId: string; label: string; value: string; maxBytes: number }
   | {
       kind: "choice";
@@ -28,7 +28,12 @@ export function interactionsOf(nodes: readonly Node[]): NodeKind[] {
 }
 
 export const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
-export const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
+export const button = (nodeId: string, label: string, icon?: string): Node => ({
+  kind: "button",
+  nodeId,
+  label,
+  ...(icon === undefined ? {} : { icon }),
+});
 
 /** Badges where the client draws them, else one line of text. */
 export function badgesNode(

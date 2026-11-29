@@ -1,4 +1,4 @@
-import type { Configuration } from "./config.ts";
+import type { Category, Configuration } from "./config.ts";
 import type { Installed, Plan } from "./install.ts";
 import { badgesNode, button, text, type Node, type Tone } from "./nodes.ts";
 import { categoryLabel, type Found } from "./registry.ts";
@@ -152,16 +152,12 @@ export function panelChildren(state: PanelState): Node[] {
         value: state.query,
         maxBytes: SEARCH_BYTES,
       },
-      {
-        kind: "choice",
-        nodeId: "category",
-        label: "Category",
-        options: [
-          { id: "all", label: "All" },
-          ...state.config.categories.map((id) => ({ id, label: categoryLabel(id) })),
-        ],
-        selectedId: state.category === "" ? "all" : state.category,
-      },
+      // One button that steps through the categories: a choice lists every one on its own row, and nine rows push the servers off the screen.
+      button(
+        "category",
+        `Category: ${state.category === "" ? "All" : categoryLabel(state.category as Category)}`,
+        "tag",
+      ),
       ...browse(state),
     );
   } else nodes.push(...managed(state), text("hint", IMPORT_HINT));

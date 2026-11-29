@@ -1,0 +1,77 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect } from "vitest";
+import { COMMAND_ALIASES } from "../apps/sypi/src/actions/aliases.ts";
+import { defaultMeta } from "../apps/sypi/src/actions/defaults.ts";
+import { defaultConfig } from "../apps/sypi/src/config/schema.ts";
+import {
+  isContributionDescriptor,
+  portableContributionMode,
+} from "../packages/protocol/src/plugin-contribution-contract.ts";
+import { validatePluginManifestGraph } from "../packages/runtime/src/plugins/manifest.ts";
+
+interface Manifest {
+  readonly identity: { readonly id: string };
+  readonly commands: readonly { readonly name: string; readonly aliases?: readonly string[] }[];
+  readonly tools: readonly { readonly contributionId: string }[];
+}
+interface Declared {
+  readonly kind: string;
+  readonly contributionId: string;
+  readonly name?: string;
+}
+
+/** Slash names the host already answers to, and every sibling package's commands and aliases. */
+function claimed(own: string): Set<string> {
+  const names = new Set([
+    ...defaultMeta(defaultConfig("/tmp/home").keys).flatMap((action) => action.slash ?? []),
+    ...Object.values(COMMAND_ALIASES).flat(),
+  ]);
+  const plugins = join(dirname(fileURLToPath(import.meta.url)));
+  for (const id of readdirSync(plugins).filter((name) => name !== own)) {
+    try {
+      const other = JSON.parse(readFileSync(join(plugins, id, "sypi-plugin.json"), "utf8")) as {
+        commands?: Manifest["commands"];
+      };
+      for (const { name, aliases } of other.commands ?? [])
+        [name, ...(aliases ?? [])].forEach((n) => names.add(n));
+    } catch {
+      // Not a package directory.
+    }
+  }
+  return names;
+}
+
+/**
+ * What the live host refuses, checked with the host's own validators: the whole manifest as the
+ * installer reads it, every declaration the plugin sends, declarations matching the manifest, and
+ * slash names that no other command already holds (the host drops a shadowed command silently).
+ */
+export function checkManifest(manifest: Manifest, declarations: readonly Declared[]): void {
+  const graph = validatePluginManifestGraph(
+    [manifest as never],
+    [(manifest as never as { identity: never }).identity],
+  );
+  expect(graph).toMatchObject({ status: "disclosed" });
+  for (const descriptor of declarations)
+    expect(
+      isContributionDescriptor(descriptor, portableContributionMode),
+      `${descriptor.kind} ${descriptor.contributionId}`,
+    ).toBe(true);
+  const sent = (kind: string) =>
+    declarations.filter((item) => item.kind === kind).map((item) => item.contributionId);
+  expect(sent("command")).toEqual(
+    manifest.commands.map((command) => (command as never as { id: string }).id),
+  );
+  expect(declarations.filter((item) => item.kind === "command").map((item) => item.name)).toEqual(
+    manifest.commands.map((command) => command.name),
+  );
+  expect(sent("tool")).toEqual(manifest.tools.map((tool) => tool.contributionId));
+  const ids = declarations.map((item) => item.contributionId);
+  expect(new Set(ids).size).toBe(ids.length);
+  const taken = claimed(manifest.identity.id);
+  for (const { name, aliases } of manifest.commands)
+    for (const slash of [name, ...(aliases ?? [])])
+      expect(taken.has(slash), `/${slash} is already a command or alias`).toBe(false);
+}

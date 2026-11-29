@@ -25,6 +25,7 @@ it("lists the tours and plays one chosen by name, alias word or tap", async () =
   });
   await t.open("auth");
   expect(t.texts()).toContain("1. Entry");
+  expect(t.texts()).toContain("Starts here.");
   expect(t.node("code")).toMatchObject({
     language: "ts",
     text: expect.stringContaining("▌ 2 │ line 2\n▌ 3 │ line 3"),
@@ -45,7 +46,8 @@ it("steps with next and back, stops at the ends and shows dots and progress", as
   await t.press("next");
   expect(t.node("dots")).toMatchObject({ text: "● ◉ ○" });
   expect(t.texts()).toContain("2. Helper");
-  expect(t.buttons().slice(0, 2)).toEqual(["Back", "Next"]);
+  // The step to take next is the primary button: it leads, and the panel scrolls below it.
+  expect(t.buttons().slice(0, 2)).toEqual(["Next", "Back"]);
   await t.press("next");
   expect(t.buttons()).toContain("Done");
   expect(t.buttons()).not.toContain("Next");

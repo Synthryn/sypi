@@ -167,9 +167,10 @@ export class Panel {
       if (value.kind === "input" && nodeId === "search") {
         session.query = value.text.trim().slice(0, 100);
         session.view = "browse";
-      } else if (value.kind === "choice" && nodeId === "category")
-        session.category = value.optionId === "all" ? "" : value.optionId;
-      else if (value.kind === "choice" && nodeId === "view") {
+      } else if (value.kind === "press" && nodeId === "category") {
+        const order = ["", ...config.categories];
+        session.category = order[(order.indexOf(session.category) + 1) % order.length] ?? "";
+      } else if (value.kind === "choice" && nodeId === "view") {
         session.view = value.optionId === "installed" ? "installed" : "browse";
         session.pending = undefined;
       } else if (value.kind === "press") {

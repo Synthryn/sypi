@@ -46,6 +46,16 @@ export function dots(count: number, index: number, stale: readonly string[]): st
   ).join(" ");
 }
 
+/** A note's markdown as plain words: the panel draws text, so emphasis marks would show as typed. */
+export const plain = (markdown: string) =>
+  markdown
+    .replace(/^```.*$/gmu, "")
+    .replace(/^#{1,6}\s+/gmu, "")
+    .replace(/(\*\*|__)(.+?)\1/gsu, "$2")
+    .replace(/`([^`\n]+)`/gu, "$1")
+    .replace(/\[([^\]\n]+)\]\([^)\n]*\)/gu, "$1")
+    .trim();
+
 export const rangeOf = (line: number, endLine: number) =>
   endLine > line ? `${line}-${endLine}` : String(line);
 
@@ -120,11 +130,19 @@ function stepNodes(state: PanelState, tour: Tour): Node[] {
   if (config.showProgress)
     nodes.push(progressNode("progress", "Progress", index + 1, tour.steps.length, drawn));
   if (config.showDots) nodes.push(text("dots", dots(tour.steps.length, index, state.stale)));
+  // The controls come first and the next step first among them: the panel scrolls, a button must not hide below the code.
+  nodes.push(
+    index < tour.steps.length - 1
+      ? button("next", config.nextLabel, "down")
+      : button("done", "Done", "success"),
+  );
+  if (index > 0) nodes.push(button("back", config.backLabel, "up"));
+  if (stale === "") nodes.push(button("open", config.openLabel, "open"));
   nodes.push(
     text("title", `${index + 1}. ${step.title}`),
     text("where", `${step.file}:${rangeOf(step.line, step.endLine)}`),
   );
-  if (step.note !== "") nodes.push(text("note", step.note));
+  if (plain(step.note) !== "") nodes.push(text("note", plain(step.note)));
   if (stale !== "")
     nodes.push(
       text("stale", `This step no longer matches the code: ${stale} Update ${tour.title}.`),
@@ -152,13 +170,6 @@ function stepNodes(state: PanelState, tour: Tour): Node[] {
       })),
       selectedId: `step:${index}`,
     });
-  if (index > 0) nodes.push(button("back", config.backLabel, "up"));
-  nodes.push(
-    index < tour.steps.length - 1
-      ? button("next", config.nextLabel, "down")
-      : button("done", "Done", "success"),
-  );
-  if (stale === "") nodes.push(button("open", config.openLabel, "open"));
   nodes.push(button("record", "Record a step", "plus"), button("list", "All tours", "book"));
   return nodes;
 }

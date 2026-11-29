@@ -256,4 +256,4 @@ export async function search(
 }
 
 export const categoryLabel = (category: Category): string =>
-  category[0]?.toUpperCase() + category.slice(1);
+  category === "ai" ? "AI" : category[0]?.toUpperCase() + category.slice(1);

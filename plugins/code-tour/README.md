@@ -45,9 +45,10 @@ starts are errors. A file that is not a valid tour shows in the list with its er
 ## The panel
 
 Per step: a badge row (**Step 2 of 5**, **Stale step**), a progress bar and dots (`●` passed, `◉` here,
-`○` to come, `⚠` stale), the title, `file:lines`, the note, and an excerpt of the code with the
-highlighted lines marked `▌` and a few lines of context. **Back** and **Next** (**Done** on the last step)
-move; **Open in editor** opens the file at the step's first line; a **Steps** list jumps anywhere;
+`○` to come, `⚠` stale), the buttons, the title, `file:lines`, the note (its markdown marks removed:
+the panel draws plain text), and an excerpt of the code with the highlighted lines marked `▌` and a
+few lines of context. **Next** (**Done** on the last step) and **Back**, first so they stay on screen
+in a short panel, move; **Open in editor** opens the file at the step's first line; a **Steps** list jumps anywhere;
 **Record a step** adds one. Every control is a button or a choice, so Tab and Enter work as well as a tap.
 
 Steps are checked against the code when a tour opens and on **Refresh**, and the step on screen every time

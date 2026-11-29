@@ -58,6 +58,10 @@ export function panelChildren(state: PanelState): Node[] {
     return nodes;
   }
   const ready = run.drafts.filter((draft) => draft.problem === "" && draft.before !== draft.after);
+  const blocked = run.drafts.filter((draft) => draft.problem !== "").length;
+  const unchanged = run.drafts.filter(
+    (draft) => draft.problem === "" && draft.before === draft.after,
+  ).length;
   nodes.push(
     text("source", run.summary),
     badgesNode(
@@ -70,13 +74,11 @@ export function panelChildren(state: PanelState): Node[] {
         ...(run.mode === "api"
           ? [{ label: plural(run.symbols.length, "comment"), tone: "neutral" as const }]
           : []),
-        ...(run.drafts.length > ready.length
-          ? [
-              {
-                label: `${run.drafts.length - ready.length} cannot be written`,
-                tone: "warning" as const,
-              },
-            ]
+        ...(blocked > 0
+          ? [{ label: `${blocked} cannot be written`, tone: "warning" as const }]
+          : []),
+        ...(unchanged > 0
+          ? [{ label: `${unchanged} already up to date`, tone: "neutral" as const }]
           : []),
       ],
       drawn,
@@ -95,7 +97,9 @@ export function panelChildren(state: PanelState): Node[] {
     );
   run.drafts.forEach((draft, at) => {
     const body = unified(draft.before, draft.after, 2, config.diffKiB * 1024);
-    const children: Node[] = [text(`draft-note:${at}`, draft.note)];
+    // A single draft's note is the summary already shown above.
+    const children: Node[] =
+      draft.note === run.summary ? [] : [text(`draft-note:${at}`, draft.note)];
     if (draft.problem !== "") children.push(text(`draft-problem:${at}`, draft.problem));
     else if (body === "")
       children.push(text(`draft-same:${at}`, "Nothing to change: the file is already as drafted."));

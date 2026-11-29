@@ -35,7 +35,7 @@ export const declarations: readonly ContributionDescriptor[] = [
     contributionId: "mcp-market-view",
     viewId: VIEW,
     placement: { surface: "session-panel", position: 0 },
-    requiredInteractions: ["group", "text", "button"],
+    requiredInteractions: ["group", "text"],
     fallback: { kind: "text", text: IDLE },
     root,
     actionHandler: ACTION,

@@ -16,7 +16,7 @@ tool description.
 ## The panel
 
 - **Show**: Browse or Installed.
-- **Browse**: a search field, a category choice, and one card per server: name, description, badges
+- **Browse**: a search field, a Category button that steps through the categories, and one card per server: name, description, badges
   (publisher, `stdio` or `http`, category, verified or unverified, install count when the registry
   gives one), the exact command line or URL an install adds, the variables or headers it needs, and the
   repository. A server whose listing cannot be turned into a launch (an argument with no value, an

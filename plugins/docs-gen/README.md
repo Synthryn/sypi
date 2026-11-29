@@ -22,7 +22,7 @@ composing a command.
 
 ## The panel
 
-A badge row (drafts, comments, drafts that cannot be written), what the draft is made of, a table of the
+A badge row (drafts, comments, drafts that cannot be written or already match the file), what the draft is made of, a table of the
 symbols that get a comment (`api`), then one group per file with the **diff** and **Apply to \<file\>**.
 **Apply all drafts** writes every file that can be written. After a write the panel drafts again, so it shows
 what is left. **Copy draft** copies the first draft's text.

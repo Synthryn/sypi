@@ -29,6 +29,24 @@ it("opens idle with the subcommand choice and a path field", async () => {
   expect(t.texts().join("\n")).toContain("Unknown subcommand “frobnicate”");
 });
 
+it("a lone draft is not described twice: its note is the summary line above it", async () => {
+  const t = app(folder({ "package.json": '{"name":"demo"}\n' }));
+  await t.open("readme");
+  const note = (t.node("source") as { text: string }).text;
+  expect(note).not.toBe("");
+  expect(t.texts().filter((line) => line === note)).toHaveLength(1);
+});
+
+it("a draft the file already matches is up to date, not unwritable", async () => {
+  const t = app(folder({ "package.json": '{"name":"demo"}\n' }));
+  await t.open("readme");
+  await t.press("apply:0");
+  await t.press("run");
+  const labels = (t.node("summary") as { items: { label: string }[] }).items.map((i) => i.label);
+  expect(labels).toContain("1 already up to date");
+  expect(labels.join("|")).not.toContain("cannot be written");
+});
+
 it("/docs-gen api shows the symbols, a diff per file and an apply button; applying writes through the host", async () => {
   const t = app(folder({ "src/a.ts": SRC, "src/b.ts": "export const b = 1;\n" }));
   await t.open("api src");
