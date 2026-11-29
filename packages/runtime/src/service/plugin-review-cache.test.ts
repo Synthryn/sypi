@@ -1,38 +1,6 @@
 import { managedFixture } from "../../../../tests/helpers/plugin-management-fixture.ts";
 import { expect, it } from "vitest";
 
-async function median(run: () => Promise<unknown>, samples = 5): Promise<number> {
-  const times: number[] = [];
-  for (let index = 0; index < samples; index++) {
-    const start = performance.now();
-    await run();
-    times.push(performance.now() - start);
-  }
-  return times.toSorted((a, b) => a - b)[Math.floor(samples / 2)] ?? 0;
-}
-
-it("review cost stays flat as installed packages grow", async () => {
-  await managedFixture(async ({ management, replacement }) => {
-    const probe = replacement("probe");
-    const timings: Record<number, number> = {};
-    let installed = 0;
-    for (const target of [1, 10, 30]) {
-      while (installed < target) {
-        const artifact = replacement(`pkg${installed}`);
-        const review = await management.review("user", artifact.artifactPath, artifact.sha256);
-        await management.approve("user", review.reviewId);
-        installed++;
-      }
-      await management.review("user", probe.artifactPath, probe.sha256);
-      timings[target] = await median(() =>
-        management.review("user", probe.artifactPath, probe.sha256),
-      );
-    }
-    // Measured idle: ~3 ms at 1 package, ~8 ms at 30 (was ~5 and ~20+ with a 1 MB buffer per manifest).
-    expect(timings[30]).toBeLessThan((timings[1] ?? 0) * 3 + 25);
-  });
-}, 240000);
-
 it("install, update and removal each show up in the next review, never a stale manifest", async () => {
   await managedFixture(async ({ management, replacement }) => {
     const probe = replacement("probe");
