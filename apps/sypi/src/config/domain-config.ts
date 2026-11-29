@@ -50,6 +50,8 @@ import { forkConfig, type ForkConfig } from "./domains/fork.ts";
 import { messageActionsConfig, type MessageActionsConfig } from "./domains/message-actions.ts";
 import { promptHistoryConfig, type PromptHistoryConfig } from "./domains/prompt-history.ts";
 import { contextMenuConfig, type ContextMenuConfig } from "./domains/context-menu.ts";
+import { gemConfig, type GemConfig } from "./domains/gem.ts";
+import { launchConfig, uiConfig, type LaunchConfig, type UiConfig } from "./domains/ui.ts";
 import { headerConfig, type HeaderConfig } from "./domains/header.ts";
 import { responsiveConfig, type ResponsiveConfig } from "./domains/responsive.ts";
 import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts";
@@ -96,6 +98,9 @@ import { splitConfig, type SplitConfig } from "./domains/split.ts";
 export interface DomainConfig {
   readonly statusline: StatuslineConfig;
   readonly header: HeaderConfig;
+  readonly gem: GemConfig;
+  readonly ui: UiConfig;
+  readonly launch: LaunchConfig;
   readonly responsive: ResponsiveConfig;
   readonly appearance: AppearanceConfig;
   /** Glyphs without a setting of their own (file types), as the icon pack draws them. */
@@ -191,6 +196,9 @@ export function domainConfigFrom(
     prompts: promptsConfig(get, home),
     statusline: statuslineConfig(get),
     header: headerConfig(get),
+    gem: gemConfig(get),
+    ui: uiConfig(get),
+    launch: launchConfig(get),
     responsive: responsiveConfig(get),
     appearance: appearanceConfig(get),
     icons: UNICODE_ICONS,

@@ -16,6 +16,24 @@
   yes; a plugin another fully installed bundle lists stays. Wording, icons and layout are `onboarding.bundle*` settings
   (icons also in every icon pack); the `bundles` step is in `onboarding.steps`.
 
+### A design kit, a symmetric header, a roomy composer and an intro
+
+- `apps/sypi/src/ui` holds the shared kit the screens adopt: Button and IconButton (primary, secondary, destructive, quiet;
+  regular is three rows, compact one; icon-only buttons keep their label as accessible name and tooltip), Chip, Card,
+  SectionHeader, Toolbar, ListRow, SearchField, Segmented, SheetFrame, Appear, the spacing scale and frame-paced motion
+  helpers (`ui.buttonSize`, `ui.headerSize`, `ui.minTarget`, `ui.minTargetRows`, `ui.minTargetColumns`, `ui.labels`,
+  `ui.motionScale`). Theme files can set the type roles (`headline`, `callout`, `footnote`, `caption`) and the motion sizes
+  (`micro`, `standard`, `large`); the icon packs draw the new `send`, `stop`, `menu`, `panels`, `settings`, `close`,
+  `search`, `attach`, `mode` and `more` icons.
+- The header centres the mark, the title, the session and model chips and the menu, panels and settings icon buttons on one
+  line (`header.showSettings`, `header.settingsLabel`; the menu button now shows by default). The composer is a padded card
+  with attach and model icon buttons, the field and a large Send button, stacked on a narrow window, with one quiet hint
+  line (`ui.hints`, `ui.hintText`, `ui.attachLabel`, `ui.modelLabel`).
+- The brand mark is a setting everywhere it shows: `gem.mark` is `gem`, `none`, `glyph` (your text) or `image` (your PNG or
+  JPEG, `gem.image`). It replaces `gem.enabled`.
+- A short intro (the app dims, the mark springs in, the title rises, both leave) plays after the first frame on the first
+  launch, or every launch (`launch.mode`, `launch.durationMs`); it takes no input and reduced motion skips it.
+
 ### Terminal multiplexers
 
 - Inside tmux, zellij, herdr, cmux or rex, lazygit, Neovim, a shell, a background job's output and a child agent's

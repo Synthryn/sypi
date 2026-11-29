@@ -27,6 +27,7 @@ import { forkFeature } from "./features/fork/index.tsx";
 import { promptHistoryFeature } from "./features/prompt-history/index.tsx";
 import { mcpFeature } from "./features/mcp/index.tsx";
 import { memoryFeature } from "./features/memory/index.ts";
+import { launchFeature } from "./features/launch/index.tsx";
 import { leftoversFeature } from "./features/leftovers/index.ts";
 import { modelsFeature } from "./features/models/index.tsx";
 import { onboardingFeature } from "./features/onboarding/index.tsx";
@@ -76,6 +77,7 @@ export function lateFeatures(deps: {
       if (feature.id === "context-menu") return createContextMenuFeature({ home });
       return feature;
     }),
+    launchFeature({ settings }),
     goalFeature({ control }),
     todoBoardFeature({ control }),
     pluginNoticesFeature({ control }),

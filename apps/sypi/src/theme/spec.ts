@@ -10,10 +10,20 @@ const isRecord = (value: unknown): value is Rec =>
 
 const STRING_SECTIONS = ["typography", "radius", "elevation"] as const;
 const SECTION_KEYS: Record<string, readonly string[]> = {
-  typography: ["chrome", "body", "title", "strong", "mono"],
+  typography: [
+    "chrome",
+    "body",
+    "title",
+    "strong",
+    "mono",
+    "headline",
+    "callout",
+    "footnote",
+    "caption",
+  ],
   radius: ["control", "card", "dialog"],
   elevation: ["card", "popover", "modal"],
-  motion: ["message", "card", "popover", "drawer"],
+  motion: ["message", "card", "popover", "drawer", "micro", "standard", "large"],
   colors: COLOR_ROLES,
   icons: ICON_IDS,
 };

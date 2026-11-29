@@ -3,7 +3,6 @@ import { TextArea, type DirectHandle } from "sytui";
 import { buildCatalog } from "../../actions/catalog.ts";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { FeatureContext } from "../feature.ts";
-import { Slot } from "../../slots/slot.tsx";
 import { selectDraft, selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -34,6 +33,7 @@ import {
   type ShellLine,
 } from "./providers.ts";
 import { CompletionList } from "./completion-list.tsx";
+import { ComposerFrame } from "./frame.tsx";
 import { skillRoots } from "./shell.ts";
 import type { ComposerSources } from "./sources.ts";
 
@@ -59,7 +59,6 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
   const receive = useReceiveFiles();
   const config = app.composer;
   const { client } = context;
-  const { pad, padCard, gap } = theme.spacing[app.density];
 
   const sessionId = useStore(client, (state) => state.activeSessionId) ?? "";
   const draft = useStore(client, (state) => selectDraft(state, sessionId));
@@ -337,64 +336,42 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     }
   };
 
-  const chips = remembered.pastes.filter((paste) => draft.includes(paste.token));
+  const pastes = remembered.pastes
+    .filter((paste) => draft.includes(paste.token))
+    .map((paste) => ({ token: paste.token, expand: () => expand(paste.token) }));
 
   return (
-    <div className={`flex flex-col ${pad}`}>
-      {open ? <CompletionList matches={matches} first={first} selected={selected} /> : null}
-      <div
-        className={`flex flex-col border border-border bg-raised ${theme.radius.card} ${padCard}`}
-      >
-        <Slot id="composer.banner" />
-        <div className="flex flex-row">
-          <span className="text-accent">{theme.icons.prompt} </span>
-          <div className="flex-1" style={{ height: `${rows}rem` }} ref={field}>
-            <TextArea
-              ref={input}
-              autoFocus={config.autoFocus}
-              className={`h-full w-full ${theme.typography.body} text-ink`}
-              placeholder={app.labels.composerPlaceholder}
-              value={draft}
-              onChange={(value) => {
-                remembered.position = undefined;
-                const inserted = diffEdit(draft, value).inserted;
-                const dropped =
-                  intake?.paste(sessionId, workspace, inserted, receive) ??
-                  hars?.paste(sessionId, workspace, inserted);
-                setDraft(collapsePaste(draft, value, remembered.pastes, config));
-                if (dropped !== undefined) void dropped.then(attachDropped);
-              }}
-              onSelectionChange={(event) => {
-                cursor.current = event.cursor;
-              }}
-              onKeyDown={onKeyDown}
-            />
-          </div>
-        </div>
-        <Slot id="composer.attachments" />
-        <Slot id="composer.attachments.har" />
-        <div className={`flex flex-row items-center ${gap}`}>
-          {chips.map((paste) => (
-            <button
-              key={paste.token}
-              className={`bg-surface text-subtle px-1 ${theme.radius.control}`}
-              onClick={() => expand(paste.token)}
-            >
-              {paste.token}
-            </button>
-          ))}
-          <span className="flex-1 text-danger">{notice ?? ""}</span>
-          <button
-            className={`bg-accent text-on-accent px-2 ${theme.radius.control}`}
-            onClick={() => {
-              if (running) void actions.run(RUN_STOP);
-              else void submit();
+    <ComposerFrame
+      list={open ? <CompletionList matches={matches} first={first} selected={selected} /> : null}
+      pastes={pastes}
+      notice={notice}
+      running={running}
+      onSend={() => void submit()}
+      onStop={() => void actions.run(RUN_STOP)}
+      field={
+        <div style={{ height: `${rows}rem` }} ref={field}>
+          <TextArea
+            ref={input}
+            autoFocus={config.autoFocus}
+            className={`h-full w-full ${theme.typography.body} text-ink`}
+            placeholder={app.labels.composerPlaceholder}
+            value={draft}
+            onChange={(value) => {
+              remembered.position = undefined;
+              const inserted = diffEdit(draft, value).inserted;
+              const dropped =
+                intake?.paste(sessionId, workspace, inserted, receive) ??
+                hars?.paste(sessionId, workspace, inserted);
+              setDraft(collapsePaste(draft, value, remembered.pastes, config));
+              if (dropped !== undefined) void dropped.then(attachDropped);
             }}
-          >
-            {running ? config.stopLabel : config.sendLabel}
-          </button>
+            onSelectionChange={(event) => {
+              cursor.current = event.cursor;
+            }}
+            onKeyDown={onKeyDown}
+          />
         </div>
-      </div>
-    </div>
+      }
+    />
   );
 }

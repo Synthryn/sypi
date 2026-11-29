@@ -1,0 +1,41 @@
+import { createElement } from "react";
+import { launchPlayed } from "../../config/domains/ui.ts";
+import type { Settings } from "../../config/settings.ts";
+import { createStore, useStore, type Store } from "../../state/store.ts";
+import type { Feature } from "../feature.ts";
+import { Launch } from "./view.tsx";
+
+function Intro({ running, stop }: { readonly running: Store<boolean>; readonly stop: () => void }) {
+  const on = useStore(running, (value) => value);
+  return on ? createElement(Launch, { done: stop }) : null;
+}
+
+/**
+ * The first-open intro: the mark and the title fade and spring in over the app, then leave. It starts
+ * once the first frame is drawn (it is a late feature), plays on the first launch only or on every
+ * launch as `launch.mode` says, and never plays under reduced motion. The first play is recorded in
+ * `launch.played`.
+ */
+export function launchFeature(deps: { readonly settings: Settings }): Feature {
+  return {
+    id: "launch",
+    install({ slots, config }) {
+      const running = createStore(false);
+      const stop = (): void => running.set(false);
+      slots.declare("launch", () => createElement(Intro, { running, stop }));
+      const { launch, progress } = config.get();
+      const play =
+        !progress.reduceMotion &&
+        (launch.mode === "every" || (launch.mode === "first" && !launch.played));
+      if (play) {
+        running.set(true);
+        if (launch.mode === "first") {
+          const { settings } = deps;
+          if (!settings.set(launchPlayed, true, "global").ok)
+            settings.set(launchPlayed, true, "live");
+        }
+      }
+      return stop;
+    },
+  };
+}

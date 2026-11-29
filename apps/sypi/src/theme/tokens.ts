@@ -34,6 +34,16 @@ export const ICON_IDS = [
   "danger",
   "info",
   "prompt",
+  "send",
+  "stop",
+  "menu",
+  "panels",
+  "settings",
+  "close",
+  "search",
+  "attach",
+  "mode",
+  "more",
 ] as const;
 export type IconId = (typeof ICON_IDS)[number];
 
@@ -47,6 +57,11 @@ export interface Typography {
   readonly title: string;
   readonly strong: string;
   readonly mono: string;
+  /** Section names, secondary information, hints and timestamps, and tiny badges. */
+  readonly headline: string;
+  readonly callout: string;
+  readonly footnote: string;
+  readonly caption: string;
 }
 
 /** Tailwind padding/gap steps per density. */
@@ -74,6 +89,10 @@ export interface Motion {
   readonly card: number;
   readonly popover: number;
   readonly drawer: number;
+  /** The three durations every transition picks from: a press, a panel, a page. */
+  readonly micro: number;
+  readonly standard: number;
+  readonly large: number;
 }
 
 /** The authored form of a theme. A theme that `extends` another only states what differs. */
@@ -114,6 +133,10 @@ export const BASE_DESIGN = {
     title: "text-xl",
     strong: "font-semibold",
     mono: "font-mono",
+    headline: "text-lg font-semibold",
+    callout: "text-base text-subtle",
+    footnote: "text-sm text-subtle",
+    caption: "text-xs text-subtle",
   },
   spacing: {
     comfortable: { gap: "gap-2", pad: "p-2", padCard: "p-3" },
@@ -121,7 +144,15 @@ export const BASE_DESIGN = {
   },
   radius: { control: "rounded-md", card: "rounded-xl", dialog: "rounded-2xl" },
   elevation: { card: "shadow-sm", popover: "shadow-lg", modal: "shadow-2xl" },
-  motion: { message: 150, card: 180, popover: 120, drawer: 200 },
+  motion: {
+    message: 150,
+    card: 180,
+    popover: 120,
+    drawer: 200,
+    micro: 120,
+    standard: 220,
+    large: 400,
+  },
   icons: {
     gem: "\u25C6",
     session: "\u25CB",
@@ -133,6 +164,16 @@ export const BASE_DESIGN = {
     danger: "\u2717",
     info: "i",
     prompt: "\u276F",
+    send: "\u2191",
+    stop: "\u25A0",
+    menu: "\u2630",
+    panels: "\u25E7",
+    settings: "\u2699",
+    close: "\u2715",
+    search: "\u2315",
+    attach: "+",
+    mode: "\u25D0",
+    more: "\u2026",
   },
 } as const satisfies Pick<
   Theme,

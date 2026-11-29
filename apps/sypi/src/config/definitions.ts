@@ -1,5 +1,6 @@
 import * as composer from "./domains/composer.ts";
-import { gemEnabled, gemGlyph, gemRows, gemSeam } from "./domains/gem.ts";
+import { GEM_SETTINGS } from "./domains/gem.ts";
+import { UI_SETTINGS } from "./domains/ui.ts";
 import { APPEARANCE_SETTINGS } from "./domains/appearance.ts";
 import { EDITORS_SETTINGS } from "./domains/editors.ts";
 import {
@@ -193,10 +194,6 @@ export {
   leftSidebarWidth,
   rightSidebarMinColumns,
   rightSidebarWidth,
-  gemEnabled,
-  gemGlyph,
-  gemRows,
-  gemSeam,
   keyAgents,
   keyAgentsStop,
   keyLazygit,
@@ -259,10 +256,8 @@ export const SETTINGS = createRegistry([
   todoMaxRows,
   todoSummaryBelowColumns,
   todosInSidebar,
-  gemEnabled,
-  gemRows,
-  gemGlyph,
-  gemSeam,
+  ...GEM_SETTINGS,
+  ...UI_SETTINGS,
   labelTitle,
   labelEmptyTranscript,
   labelComposerPlaceholder,

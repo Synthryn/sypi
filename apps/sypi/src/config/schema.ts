@@ -39,10 +39,6 @@ import {
   leftSidebarWidth,
   rightSidebarMinColumns,
   rightSidebarWidth,
-  gemEnabled,
-  gemGlyph,
-  gemRows,
-  gemSeam,
   keyAgents,
   keyAgentsStop,
   keyLazygit,
@@ -127,15 +123,6 @@ export interface SypiConfig extends DomainConfig {
     readonly todosInSidebar: boolean;
     /** Below this width the todo stack is a one-line summary. */
     readonly todoSummaryBelowColumns: number;
-  };
-  readonly gem: {
-    readonly enabled: boolean;
-    /** Height of the drawn mark in terminal rows (Kitty route). */
-    readonly rows: number;
-    /** What the cell route shows instead; empty falls back to the theme's `gem` icon. */
-    readonly glyph: string;
-    /** Seam colour between facets, `#rrggbb`; empty keeps the brand paper colour. */
-    readonly seam: string;
   };
   readonly labels: {
     readonly title: string;
@@ -271,12 +258,6 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       hintsOneRow: get(hintsOneRow),
       todosInSidebar: get(todosInSidebar),
       todoSummaryBelowColumns: get(todoSummaryBelowColumns),
-    },
-    gem: {
-      enabled: get(gemEnabled),
-      rows: get(gemRows),
-      glyph: get(gemGlyph),
-      seam: get(gemSeam),
     },
     labels: {
       title: get(labelTitle),

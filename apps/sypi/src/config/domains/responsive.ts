@@ -42,7 +42,7 @@ const narrowColumns = intSetting({
 });
 const menuButton = choiceSetting({
   id: "responsive.menuButton",
-  default: "narrow",
+  default: "always",
   options: ["narrow", "always", "never"] as const,
   description:
     "A button in the header that opens the command palette: a way in without a key chord. Narrow shows it below the stacking width.",

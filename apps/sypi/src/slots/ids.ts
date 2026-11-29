@@ -31,6 +31,7 @@ export const FIXED_SLOTS = [
   "stop",
   "session.dock",
   "plugin.views",
+  "launch",
   "restore-default-layout",
 ] as const;
 

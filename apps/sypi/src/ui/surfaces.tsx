@@ -1,0 +1,103 @@
+import type { ReactElement, ReactNode } from "react";
+import { Toolbar as Strip } from "sytui";
+import { useEnvironment } from "../theme/context.tsx";
+import type { IconId } from "../theme/tokens.ts";
+import { Icon } from "./icon.tsx";
+import { useMetrics } from "./metrics.ts";
+import { gap, px, py } from "./space.ts";
+
+/** A raised surface with the card radius and padding; compact is the dense form. No border. */
+export function Card({
+  children,
+  compact = false,
+  className = "",
+}: {
+  readonly children: ReactNode;
+  readonly compact?: boolean;
+  readonly className?: string;
+}): ReactElement {
+  const { theme } = useEnvironment();
+  return (
+    <div
+      className={`flex flex-col bg-raised ${theme.radius.card} ${compact ? `${px(1)} ${py(0)}` : `${px(2)} ${py(1)}`} ${className}`}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** A section's name with an optional footnote and a trailing action, one row above its content. */
+export function SectionHeader({
+  title,
+  note,
+  action,
+}: {
+  readonly title: string;
+  readonly note?: string;
+  readonly action?: ReactNode;
+}): ReactElement {
+  const { theme } = useEnvironment();
+  return (
+    <div className={`flex flex-row items-center ${gap(1)}`}>
+      <span className={`${theme.typography.headline} text-ink truncate`}>{title}</span>
+      {note === undefined ? null : (
+        <span className={`flex-1 truncate ${theme.typography.footnote}`}>{note}</span>
+      )}
+      {note === undefined ? <div className="flex-1" /> : null}
+      {action}
+    </div>
+  );
+}
+
+export type Tone = "neutral" | "accent" | "success" | "warning" | "danger" | "info";
+
+const TONE: Readonly<Record<Tone, string>> = {
+  neutral: "bg-raised text-subtle",
+  accent: "bg-accent text-on-accent",
+  success: "bg-success-soft text-ink",
+  warning: "bg-warning-soft text-ink",
+  danger: "bg-danger-soft text-ink",
+  info: "bg-info-soft text-ink",
+};
+
+/** A short read-only label (a model, a state): one row, rounded, an optional icon before the words. */
+export function Chip({
+  text,
+  icon,
+  tone = "neutral",
+}: {
+  readonly text: string;
+  readonly icon?: IconId;
+  readonly tone?: Tone;
+}): ReactElement {
+  const { theme } = useEnvironment();
+  return (
+    <div
+      className={`flex flex-row items-center shrink min-w-0 ${gap(1)} ${px(1)} ${TONE[tone]} ${theme.radius.control} ${theme.typography.chrome}`}
+    >
+      {icon === undefined ? null : <Icon name={icon} />}
+      <span className="truncate">{text}</span>
+    </div>
+  );
+}
+
+/** A row of controls sharing one tab stop: arrow keys move between them. Centred on one baseline. */
+export function Toolbar({
+  label,
+  children,
+  className = "",
+}: {
+  readonly label: string;
+  readonly children: ReactNode;
+  readonly className?: string;
+}): ReactElement {
+  const { buttonRows } = useMetrics();
+  return (
+    <Strip
+      aria-label={label}
+      className={`flex flex-row items-center shrink-0 ${gap(1)} min-h-[${buttonRows}rem] ${className}`}
+    >
+      {children}
+    </Strip>
+  );
+}

@@ -70,6 +70,8 @@ interface MountOptions {
   readonly hars?: boolean;
   readonly graphics?: boolean;
   readonly workspace?: string;
+  /** Window width; the default is a narrow 50. */
+  readonly columns?: number;
 }
 
 export async function mount(
@@ -139,7 +141,7 @@ export async function mount(
       actions={actions}
       graphics={options.graphics ?? false}
     />,
-    { columns: 50, rows: 34, tailwind: { theme: tailwindThemeCss(theme) } },
+    { columns: options.columns ?? 50, rows: 34, tailwind: { theme: tailwindThemeCss(theme) } },
   );
   const settle = () => view.user.advanceTime(0);
   return { view, client, actions, configStore, sent, stops, settle, intake, hars };

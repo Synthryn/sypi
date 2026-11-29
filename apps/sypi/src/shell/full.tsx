@@ -7,56 +7,11 @@ import type { SlotRegistry } from "../slots/registry.ts";
 import type { AppStore } from "../state/app-state.ts";
 import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
-import { GemMark } from "./gem-mark.tsx";
+import { Header } from "./header.tsx";
 import { panesBeside } from "./responsive.ts";
-import { Drawer, PanelsButton, useDrawn, useWindowWidth } from "./sidebars.tsx";
+import { Drawer, useDrawn, useWindowWidth } from "./sidebars.tsx";
 import { regionRef, type TourRegion } from "../features/tour/regions.ts";
 import { conversationOpacity, stageLayout, useStaged } from "./stage.ts";
-
-function Header({ app }: { readonly app: AppStore }): ReactElement {
-  const { theme, config, actions } = useEnvironment();
-  const runtime = useStore(app, (state) => state.runtime);
-  const { columns } = useRenderContext().viewport;
-  const compact = columns < config.layout.compactHeaderColumns;
-  const narrow = columns < config.responsive.narrowColumns;
-  const chips = [
-    // The tabs and the transcript already name the session on a narrow window.
-    config.header.showSession && !narrow ? runtime?.profile : undefined,
-    config.header.showModel ? runtime?.model : undefined,
-  ].filter((text): text is string => text !== undefined && text !== "");
-  const { menuButton, menuLabel } = config.responsive;
-  const menu = menuButton === "always" || (menuButton === "narrow" && narrow);
-  const { gap } = theme.spacing[config.density];
-  // One row, as tall as the gem: the transcript keeps the height.
-  return (
-    <div
-      className={`flex flex-row items-center bg-surface ${compact ? "gap-1 px-1" : `${gap} px-2`}`}
-    >
-      <GemMark />
-      <span className={`shrink-0 ${theme.typography.title} ${theme.typography.strong} text-ink`}>
-        {config.labels.title}
-      </span>
-      <div className="flex-1" />
-      {chips.map((text) => (
-        <span
-          key={text}
-          className={`min-w-0 truncate bg-raised text-subtle px-1 ${theme.radius.control} ${theme.typography.chrome}`}
-        >
-          {text}
-        </span>
-      ))}
-      <PanelsButton app={app} />
-      {menu && (
-        <button
-          className={`shrink-0 px-2 bg-raised text-ink ${theme.radius.control} ${theme.typography.chrome}`}
-          onClick={() => void actions.run("palette.open")}
-        >
-          {menuLabel}
-        </button>
-      )}
-    </div>
-  );
-}
 
 /** The shell's own surface: the header. Features declare the rest. */
 export function declareShellDefaults(slots: SlotRegistry, app: AppStore): void {
@@ -143,7 +98,9 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const stage = useStaged(app);
   const staged = stage === undefined ? undefined : stageLayout(stage, columns, rows);
   return (
-    <div className={`flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}>
+    <div
+      className={`relative flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}
+    >
       {!zen && <Slot id="tabs" />}
       {show.header && <Slot id="header" />}
       <div className={`flex flex-row flex-1 min-h-0 ${covered && !beside ? "hidden" : ""}`}>
@@ -240,6 +197,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
       )}
       <Slot id="palette" />
       <Slot id="toasts" />
+      <Slot id="launch" />
     </div>
   );
 }

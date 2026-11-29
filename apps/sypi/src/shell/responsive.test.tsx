@@ -41,32 +41,45 @@ describe("the window density", () => {
   });
 });
 
+const NARROW_MENU = { responsive: { menuButton: "narrow" } };
+const button = (
+  t: { view: { queryByRole: (role: "button", options: { name: string }) => unknown } },
+  name: string,
+) => t.view.queryByRole("button", { name }) !== null;
+
 describe("the header's menu button", () => {
-  it("shows on a narrow window and opens nothing wider", async () => {
-    const narrow = await mount({ columns: 40, rows: 30 });
-    expect(narrow.view.frame()).toContain("Menu");
+  it("shows on a narrow window and not a wider one when it is set to narrow", async () => {
+    const narrow = await mount({ columns: 40, rows: 30 }, NARROW_MENU);
+    expect(button(narrow, "Menu")).toBe(true);
     await narrow.stop();
-    const wide = await mount({ columns: 100, rows: 30 });
-    expect(wide.view.frame()).not.toContain("Menu");
+    const wide = await mount({ columns: 100, rows: 30 }, NARROW_MENU);
+    expect(button(wide, "Menu")).toBe(false);
   });
 
-  it("follows the setting and its label", async () => {
-    const t = await mount({ columns: 100, rows: 30 }, { responsive: { menuButton: "always" } });
-    expect(t.view.frame()).toContain("Menu");
+  it("shows everywhere by default and follows the setting and its label", async () => {
+    const t = await mount({ columns: 100, rows: 30 });
+    expect(button(t, "Menu")).toBe(true);
     await t.stop();
-    const named = await mount(
-      { columns: 100, rows: 30 },
-      { responsive: { menuButton: "always", menuLabel: "Actions" } },
-    );
-    expect(named.view.frame()).toContain("Actions");
+    const named = await mount({ columns: 100, rows: 30 }, { responsive: { menuLabel: "Actions" } });
+    expect(button(named, "Actions")).toBe(true);
+    expect(button(named, "Menu")).toBe(false);
     await named.stop();
     const never = await mount({ columns: 40, rows: 30 }, { responsive: { menuButton: "never" } });
-    expect(never.view.frame()).not.toContain("Menu");
+    expect(button(never, "Menu")).toBe(false);
   });
 
   it("moves with the narrow width setting", async () => {
-    const t = await mount({ columns: 80, rows: 30 }, { responsive: { narrowColumns: 90 } });
-    expect(t.view.frame()).toContain("Menu");
+    const t = await mount(
+      { columns: 80, rows: 30 },
+      { responsive: { menuButton: "narrow", narrowColumns: 90 } },
+    );
+    expect(button(t, "Menu")).toBe(true);
+  });
+
+  it("is an icon button: the icon and its name, not a word on the screen", async () => {
+    const t = await mount({ columns: 100, rows: 30 });
+    expect(t.view.frame()).toContain("\u2630");
+    expect(t.view.frame()).not.toContain("Menu");
   });
 });
 
@@ -74,11 +87,11 @@ describe("sidebars without room beside the conversation", () => {
   it("offers a panels button that opens the sidebar as a drawer and closes it again", async () => {
     const t = await mount({ columns: 40, rows: 30 });
     expect(t.view.frame()).not.toContain("RIGHTBAR");
-    expect(t.view.frame()).toContain("Panels");
+    expect(button(t, "Panels")).toBe(true);
     await t.actions.run("sidebar.right.toggle");
     await t.settle();
     expect(t.view.frame()).toContain("RIGHTBAR");
-    expect(t.view.frame()).toContain("Close");
+    expect(button(t, "Close")).toBe(true);
     expect(t.view.frame()).not.toContain("TRANSCRIPT");
     await t.actions.run("sidebar.right.toggle");
     await t.settle();
@@ -100,16 +113,16 @@ describe("sidebars without room beside the conversation", () => {
 
   it("follows the button and label settings", async () => {
     const off = await mount({ columns: 40, rows: 30 }, { responsive: { panelsButton: false } });
-    expect(off.view.frame()).not.toContain("Panels");
+    expect(button(off, "Panels")).toBe(false);
     await off.stop();
     const named = await mount(
       { columns: 40, rows: 30 },
       { responsive: { panelsLabel: "Side", closeLabel: "Done" } },
     );
-    expect(named.view.frame()).toContain("Side");
+    expect(button(named, "Side")).toBe(true);
     await named.actions.run("sidebar.right.toggle");
     await named.settle();
-    expect(named.view.frame()).toContain("Done");
+    expect(button(named, "Done")).toBe(true);
   });
 
   it("decides the regions from the width and what was asked", () => {

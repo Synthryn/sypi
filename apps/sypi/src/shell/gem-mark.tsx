@@ -1,28 +1,69 @@
-import type { ReactElement } from "react";
-import { Canvas } from "sytui";
+import { readFileSync } from "node:fs";
+import { useMemo, type ReactElement } from "react";
+import { Canvas, Image, type MediaSource } from "sytui";
 import { gemLayout } from "../theme/gem.ts";
 import { useEnvironment } from "../theme/context.tsx";
 
+/** PNG or JPEG bytes of the user's mark as an image source; `undefined` when the file is neither. */
+function loadMark(path: string): MediaSource | undefined {
+  try {
+    const bytes = readFileSync(path);
+    const png = bytes.subarray(0, 4).toString("hex") === "89504e47";
+    const jpeg = bytes.subarray(0, 2).toString("hex") === "ffd8";
+    if (!png && !jpeg) return undefined;
+    return { mimeType: png ? "image/png" : "image/jpeg", data: bytes.toString("base64") };
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * The brand gem. A graphics terminal draws the facets as pixels; the cell route shows the
- * configured glyph centred in the same box, so the layout is identical on both routes.
+ * The brand mark, as `gem.mark` chooses: the gem, nothing, a glyph of the user's text or a picture of
+ * theirs. A graphics terminal draws the gem and the picture as pixels; the cell route shows the
+ * glyph centred in the same box, so the layout is identical on both routes. `rows` overrides the
+ * `gem.rows` height for larger places (the intro, the landing).
  */
-export function GemMark(): ReactElement | null {
+export function GemMark({ rows }: { readonly rows?: number } = {}): ReactElement | null {
   const { config, theme } = useEnvironment();
-  if (!config.gem.enabled) return null;
-  const glyph = config.gem.glyph === "" ? theme.icons.gem : config.gem.glyph;
-  const layout = gemLayout(config.gem.rows, config.gem.seam === "" ? undefined : config.gem.seam);
+  const { mark, glyph: custom, image, seam } = config.gem;
+  const height = rows ?? config.gem.rows;
+  const path = mark === "image" ? image : "";
+  const source = useMemo(() => (path === "" ? undefined : loadMark(path)), [path]);
+  if (mark === "none") return null;
+  const glyph = custom === "" ? theme.icons.gem : custom;
+  const layout = gemLayout(height, seam === "" ? undefined : seam);
+  const cells = (
+    <div className="flex h-full w-full flex-col items-center justify-center">
+      <span className="text-accent font-bold">{glyph}</span>
+    </div>
+  );
+  if (mark === "glyph" || (mark === "image" && source === undefined)) {
+    return (
+      <div
+        className="flex flex-col shrink-0"
+        style={{ width: `${layout.columns}ch`, height: `${height}rem` }}
+      >
+        {cells}
+      </div>
+    );
+  }
+  if (mark === "image" && source !== undefined) {
+    return (
+      <Image
+        alt="SyPi mark"
+        bounds={{ columns: layout.columns, rows: height }}
+        source={source}
+        cellFallback={cells}
+      />
+    );
+  }
   return (
     <Canvas
       alt="SyPi gem"
       width={layout.columns}
       height={layout.rows}
       shapes={layout.shapes}
-      cellFallback={
-        <div className="flex h-full w-full flex-col items-center justify-center">
-          <span className="text-accent font-bold">{glyph}</span>
-        </div>
-      }
+      cellFallback={cells}
     />
   );
 }

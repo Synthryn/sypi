@@ -1,0 +1,177 @@
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
+
+const ui = (label: string) => ({ tab: "Appearance", group: "Controls", label });
+const launchUi = (label: string) => ({ tab: "Appearance", group: "Intro", label });
+
+const buttonSize = choiceSetting({
+  id: "ui.buttonSize",
+  default: "regular",
+  options: ["regular", "compact"] as const,
+  description:
+    "Height of buttons: regular is three rows (a row of padding above and below the label), compact one row for dense desktop use.",
+  ui: ui("Button size"),
+});
+const headerSize = choiceSetting({
+  id: "ui.headerSize",
+  default: "auto",
+  options: ["auto", "regular", "compact"] as const,
+  description:
+    "Height of the header: regular is three rows, compact one. Auto is regular and falls back to compact in a short or small window.",
+  ui: ui("Header size"),
+});
+const minTarget = choiceSetting({
+  id: "ui.minTarget",
+  default: "auto",
+  options: ["auto", "always", "never"] as const,
+  description:
+    "Keep every tap target at least ui.minTargetRows tall and ui.minTargetColumns wide: always, never, or auto (in a narrow window, as on a phone).",
+  ui: ui("Minimum tap target"),
+});
+const minTargetRows = intSetting({
+  id: "ui.minTargetRows",
+  default: 3,
+  min: 1,
+  max: 5,
+  description: "Rows a tap target keeps while the minimum tap target applies.",
+  ui: ui("Tap target rows"),
+});
+const minTargetColumns = intSetting({
+  id: "ui.minTargetColumns",
+  default: 6,
+  min: 3,
+  max: 20,
+  description: "Columns a tap target keeps while the minimum tap target applies.",
+  ui: ui("Tap target columns"),
+});
+const labels = choiceSetting({
+  id: "ui.labels",
+  default: "primary",
+  options: ["primary", "all", "none"] as const,
+  description:
+    "Which buttons carry words next to their icon: only the primary action of a view, every button, or none (icons alone).",
+  ui: ui("Button labels"),
+});
+const hints = boolSetting({
+  id: "ui.hints",
+  default: true,
+  description: "Show a single quiet hint line (keys, tips) under the composer; off hides it.",
+  ui: ui("Show hints"),
+});
+const hintText = textSetting({
+  id: "ui.hintText",
+  default: "{send} to send \u00b7 {newline} for a new line",
+  empty: true,
+  description:
+    "The hint under the composer; {send} and {newline} become the keys bound to those actions. Empty shows none.",
+  ui: ui("Composer hint"),
+});
+const attachLabel = textSetting({
+  id: "ui.attachLabel",
+  default: "Attach",
+  description: "The composer's attach icon button: accessible name and tooltip.",
+  ui: ui("Attach button label"),
+});
+const modelLabel = textSetting({
+  id: "ui.modelLabel",
+  default: "Model",
+  description: "The composer's model icon button: accessible name and tooltip.",
+  ui: ui("Model button label"),
+});
+const motionScale = intSetting({
+  id: "ui.motionScale",
+  default: 100,
+  min: 0,
+  max: 400,
+  description:
+    "Speed of transitions in percent of the theme's durations: 200 takes twice as long, 0 makes them instant.",
+  ui: ui("Motion length"),
+});
+
+const launchMode = choiceSetting({
+  id: "launch.mode",
+  default: "first",
+  options: ["first", "every", "off"] as const,
+  description:
+    "The short intro (mark and title fading in) after the app opens: on the first launch only, on every launch, or never. Reduced motion skips it.",
+  ui: launchUi("Intro"),
+});
+const launchPlayed = boolSetting({
+  id: "launch.played",
+  default: false,
+  scopes: ["global", "live"],
+  description: "The first-launch intro has played. It is set by the app; clear it to see it again.",
+  ui: launchUi("Intro played"),
+});
+const launchMs = intSetting({
+  id: "launch.durationMs",
+  default: 1600,
+  min: 200,
+  max: 6000,
+  description: "How long the intro takes, in milliseconds.",
+  ui: launchUi("Intro length"),
+});
+
+export const UI_SETTINGS = [
+  buttonSize,
+  headerSize,
+  minTarget,
+  minTargetRows,
+  minTargetColumns,
+  labels,
+  hints,
+  hintText,
+  attachLabel,
+  modelLabel,
+  motionScale,
+  launchMode,
+  launchPlayed,
+  launchMs,
+] as const;
+
+export { launchPlayed };
+
+export interface UiConfig {
+  readonly buttonSize: "regular" | "compact";
+  readonly headerSize: "auto" | "regular" | "compact";
+  readonly minTarget: "auto" | "always" | "never";
+  readonly minTargetRows: number;
+  readonly minTargetColumns: number;
+  readonly labels: "primary" | "all" | "none";
+  readonly hints: boolean;
+  readonly hintText: string;
+  readonly attachLabel: string;
+  readonly modelLabel: string;
+  readonly motionScale: number;
+}
+
+export interface LaunchConfig {
+  readonly mode: "first" | "every" | "off";
+  readonly played: boolean;
+  readonly durationMs: number;
+}
+
+export function uiConfig(get: <T>(definition: SettingDefinition<T>) => T): UiConfig {
+  return {
+    buttonSize: get(buttonSize),
+    headerSize: get(headerSize),
+    minTarget: get(minTarget),
+    minTargetRows: get(minTargetRows),
+    minTargetColumns: get(minTargetColumns),
+    labels: get(labels),
+    hints: get(hints),
+    hintText: get(hintText),
+    attachLabel: get(attachLabel),
+    modelLabel: get(modelLabel),
+    motionScale: get(motionScale),
+  };
+}
+
+export function launchConfig(get: <T>(definition: SettingDefinition<T>) => T): LaunchConfig {
+  return { mode: get(launchMode), played: get(launchPlayed), durationMs: get(launchMs) };
+}

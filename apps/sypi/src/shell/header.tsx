@@ -1,0 +1,75 @@
+import type { ReactElement } from "react";
+import { useRenderContext } from "sytui";
+import type { AppStore } from "../state/app-state.ts";
+import { useStore } from "../state/store.ts";
+import { useEnvironment } from "../theme/context.tsx";
+import { IconButton } from "../ui/button.tsx";
+import { useMetrics } from "../ui/metrics.ts";
+import { useShortcut } from "../ui/shortcut.ts";
+import { gap } from "../ui/space.ts";
+import { Chip } from "../ui/surfaces.tsx";
+import { GemMark } from "./gem-mark.tsx";
+import { PanelsButton } from "./sidebars.tsx";
+
+/**
+ * The header: the mark and the title at the left, the session and model as chips and the menu,
+ * panels and settings icon buttons at the right, every part centred on one line. Three rows tall
+ * (the height of a button), one row in a short window.
+ */
+export function Header({ app }: { readonly app: AppStore }): ReactElement {
+  const { theme, config, actions } = useEnvironment();
+  const runtime = useStore(app, (state) => state.runtime);
+  const { columns } = useRenderContext().viewport;
+  const metrics = useMetrics();
+  const menuKey = useShortcut("palette.open");
+  const settingsKey = useShortcut("settings.open");
+  const narrow = columns < config.responsive.narrowColumns;
+  const chips = [
+    // The tabs and the transcript already name the session on a narrow window.
+    config.header.showSession && !narrow ? runtime?.profile : undefined,
+    config.header.showModel ? runtime?.model : undefined,
+  ].filter((text): text is string => text !== undefined && text !== "");
+  const { menuButton, menuLabel } = config.responsive;
+  const menu = menuButton === "always" || (menuButton === "narrow" && narrow);
+  const regular = metrics.headerRows === 3;
+  const title = regular
+    ? `${theme.typography.title} ${theme.typography.strong}`
+    : `${theme.typography.body} ${theme.typography.strong}`;
+  return (
+    <div
+      className={`flex flex-row items-center shrink-0 bg-surface ${gap(1)} pl-${metrics.page * 2} pr-${Math.max(0, metrics.page - 1) * 2}`}
+      style={{ minHeight: `${metrics.headerRows}rem` }}
+    >
+      <GemMark rows={Math.min(config.gem.rows, metrics.headerRows)} />
+      <span className={`shrink-0 pr-2 ${title} text-ink`}>{config.labels.title}</span>
+      <div
+        className={`flex flex-row flex-1 min-w-0 items-center justify-end overflow-hidden ${gap(1)}`}
+      >
+        {chips.map((text) => (
+          <Chip key={text} text={text} />
+        ))}
+      </div>
+      <PanelsButton app={app} />
+      {menu && (
+        <IconButton
+          icon="menu"
+          variant="quiet"
+          tabStop={false}
+          label={menuLabel}
+          shortcut={menuKey}
+          onPress={() => void actions.run("palette.open")}
+        />
+      )}
+      {config.header.showSettings && (
+        <IconButton
+          icon="settings"
+          variant="quiet"
+          tabStop={false}
+          label={config.header.settingsLabel}
+          shortcut={settingsKey}
+          onPress={() => void actions.run("settings.open")}
+        />
+      )}
+    </div>
+  );
+}

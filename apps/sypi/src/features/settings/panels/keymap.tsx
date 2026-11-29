@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
+import { useMetrics } from "../../../ui/metrics.ts";
 import { parseOverrides } from "../../../actions/catalog.ts";
 import { buildKeymap } from "../../../actions/keymap.ts";
 import { equal } from "../../../config/files.ts";
@@ -12,8 +13,8 @@ import { catalogFor, rebind, reset, swap, type Holder, type Keymap } from "./key
 import type { Panel, PanelContext, PanelKey } from "./types.ts";
 
 const KEYMAP = "actions.keymap";
-/** Rows around the list: page title, search, tabs, panel title, notice, hints, buttons. */
-const CHROME_ROWS = 10;
+/** Rows around the list besides the header: page title, search, tabs, panel title, notice, hints, buttons. */
+const CHROME_ROWS = 9;
 
 interface State {
   readonly cursor: number;
@@ -74,11 +75,12 @@ export function createKeymapPanel(ctx: PanelContext): Panel {
     const { config } = useEnvironment();
     const editors = config.editors;
     const { rows: height } = useRenderContext().viewport;
+    const { headerRows } = useMetrics();
     useStore(page.state, (s) => s);
     const current = useStore(state, (s) => s);
     const list = rows();
     const at = Math.min(current.cursor, list.length - 1);
-    const fit = Math.max(3, height - CHROME_ROWS);
+    const fit = Math.max(3, height - CHROME_ROWS - headerRows);
     const first = Math.max(0, Math.min(at - Math.floor(fit / 2), list.length - fit));
     return (
       <PanelFrame title={editors.titleKeymap} hint={editors.hintKeymap}>

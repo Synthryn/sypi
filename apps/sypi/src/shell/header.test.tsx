@@ -14,8 +14,8 @@ import { BUILTIN_THEMES } from "../theme/themes/builtin.ts";
 
 const catalog = buildCatalog(BUILTIN_THEMES);
 
-async function mount() {
-  const config = testConfig();
+async function mountWith(settings: Record<string, Record<string, unknown>> = {}) {
+  const config = testConfig(settings);
   const configStore = createStore<SypiConfig>(config);
   const store = createAppStore({
     themeId: config.theme.id,
@@ -36,7 +36,7 @@ async function mount() {
   );
   const view = await render(app, {
     columns: 100,
-    rows: 20,
+    rows: 30,
     tailwind: { theme: tailwindThemeCss(first) },
   });
   return { view, configStore, settle: () => view.rerender(app) };
@@ -46,6 +46,11 @@ const withHeader = (config: SypiConfig, header: Partial<SypiConfig["header"]>): 
   ...config,
   header: { ...config.header, ...header },
 });
+
+const mount = () => mountWith();
+
+const markRow = (frame: string): number =>
+  frame.split("\n").findIndex((line) => line.includes("\u25c6"));
 
 describe("the header", () => {
   it("names the session and the model, each only while its setting is on", async () => {
@@ -62,6 +67,47 @@ describe("the header", () => {
       expect(t.view.frame()).not.toContain("Review work");
     } finally {
       await t.view.unmount();
+    }
+  });
+
+  it("centres the mark, title, chips and icon buttons on one line", async () => {
+    const t = await mount();
+    try {
+      const lines = t.view.frame().split("\n");
+      const row = lines.findIndex((line) => line.includes("SyPi"));
+      expect(lines[row]).toContain("Review work");
+      expect(lines[row]).toContain("\u2630");
+      expect(lines[row]).toContain("\u2699");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("offers the settings icon button only while its setting is on", async () => {
+    const t = await mount();
+    try {
+      expect(t.view.queryByRole("button", { name: "Settings" })).not.toBeNull();
+      t.configStore.set((current) => withHeader(current, { showSettings: false }));
+      await t.settle();
+      expect(t.view.queryByRole("button", { name: "Settings" })).toBeNull();
+      t.configStore.set((current) =>
+        withHeader(current, { showSettings: true, settingsLabel: "Prefs" }),
+      );
+      await t.settle();
+      expect(t.view.queryByRole("button", { name: "Prefs" })).not.toBeNull();
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("is three rows tall, or one when the header size is compact", async () => {
+    const regular = await mount();
+    const compact = await mountWith({ ui: { headerSize: "compact" } });
+    try {
+      expect(markRow(regular.view.frame())).toBeGreaterThan(markRow(compact.view.frame()));
+    } finally {
+      await regular.view.unmount();
+      await compact.view.unmount();
     }
   });
 });

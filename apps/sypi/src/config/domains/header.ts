@@ -1,4 +1,4 @@
-import { boolSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, textSetting, type SettingDefinition } from "../registry.ts";
 import { RESPONSIVE_SETTINGS } from "./responsive.ts";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Header", label });
@@ -16,18 +16,40 @@ export const headerShowModel = boolSetting({
   ui: ui("Show model"),
 });
 
+export const headerShowSettings = boolSetting({
+  id: "header.showSettings",
+  default: true,
+  description: "Show the settings icon button at the right of the header.",
+  ui: ui("Show settings button"),
+});
+export const headerSettingsLabel = textSetting({
+  id: "header.settingsLabel",
+  default: "Settings",
+  description: "The settings icon button's accessible name and tooltip.",
+  ui: ui("Settings button label"),
+});
+
 /** The header's chips, with the small-screen settings the chrome follows. */
 export const HEADER_SETTINGS: readonly SettingDefinition[] = [
   headerShowSession,
   headerShowModel,
+  headerShowSettings,
+  headerSettingsLabel,
   ...RESPONSIVE_SETTINGS,
 ];
 
 export interface HeaderConfig {
   readonly showSession: boolean;
   readonly showModel: boolean;
+  readonly showSettings: boolean;
+  readonly settingsLabel: string;
 }
 
 export function headerConfig(get: <T>(definition: SettingDefinition<T>) => T): HeaderConfig {
-  return { showSession: get(headerShowSession), showModel: get(headerShowModel) };
+  return {
+    showSession: get(headerShowSession),
+    showModel: get(headerShowModel),
+    showSettings: get(headerShowSettings),
+    settingsLabel: get(headerSettingsLabel),
+  };
 }

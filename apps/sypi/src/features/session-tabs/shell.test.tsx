@@ -22,7 +22,7 @@ it("the shell draws the strip above the header, and zen mode takes it away", asy
   const rows = m.view.frame().split("\n");
   expect(rows[0]).toContain("Default");
   expect(rows[0]).toContain("Other");
-  expect(rows[1]).toContain("SyPi");
+  expect(rows.findIndex((row) => row.includes("SyPi"))).toBeGreaterThan(0);
   m.app.set((state) => ({ ...state, zen: true }));
   await m.settle();
   expect(m.view.frame()).not.toContain("Other");

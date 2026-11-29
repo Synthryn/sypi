@@ -2,15 +2,8 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  density,
-  gemRows,
-  keyQuit,
-  labelTitle,
-  SETTINGS,
-  themeDirectory,
-  themeId,
-} from "./definitions.ts";
+import { density, keyQuit, labelTitle, SETTINGS, themeDirectory, themeId } from "./definitions.ts";
+import { gemRows } from "./domains/gem.ts";
 import { createStore } from "../state/store.ts";
 import { createAppStore } from "../state/app-state.ts";
 import { bindSettings } from "./bind.ts";

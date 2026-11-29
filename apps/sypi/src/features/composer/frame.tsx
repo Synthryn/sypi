@@ -1,0 +1,119 @@
+import type { ReactElement, ReactNode } from "react";
+import { useRenderContext } from "sytui";
+import { Slot } from "../../slots/slot.tsx";
+import { useEnvironment } from "../../theme/context.tsx";
+import { Button, IconButton } from "../../ui/button.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
+import { useShortcut } from "../../ui/shortcut.ts";
+import { gap, px, py } from "../../ui/space.ts";
+
+export interface FrameProps {
+  /** The completion popover, drawn above the card. */
+  readonly list: ReactNode;
+  /** The text field, in a box whose height follows the text. */
+  readonly field: ReactNode;
+  /** Collapsed pastes still in the draft, each expandable. */
+  readonly pastes: readonly { readonly token: string; readonly expand: () => void }[];
+  readonly notice: string | undefined;
+  readonly running: boolean;
+  readonly onSend: () => void;
+  readonly onStop: () => void;
+}
+
+/**
+ * The composer's card: attach and model icon buttons, the text field and a large Send button on one
+ * line (stacked above a toolbar on a narrow window), padded two columns by one row, with at most one
+ * quiet hint line under it.
+ */
+export function ComposerFrame(props: FrameProps): ReactElement {
+  const { config, actions } = useEnvironment();
+  const metrics = useMetrics();
+  const { columns } = useRenderContext().viewport;
+  const sendKey = useShortcut("session.send");
+  const newlineKey = useShortcut("composer.newline");
+  const { ui, composer } = config;
+  const narrow = columns < config.responsive.narrowColumns;
+  const hint = ui.hintText
+    .replaceAll("{send}", sendKey ?? "Enter")
+    .replaceAll("{newline}", newlineKey ?? "Shift+Enter");
+  const note = props.notice;
+  const attach = actions.get("images.attach") !== undefined;
+  const tools = (
+    <>
+      {attach && (
+        <IconButton
+          icon="attach"
+          variant="quiet"
+          label={ui.attachLabel}
+          onPress={() => void actions.run("images.attach")}
+        />
+      )}
+      <IconButton
+        icon="mode"
+        variant="quiet"
+        label={ui.modelLabel}
+        onPress={() => void actions.run("model.pick")}
+      />
+    </>
+  );
+  const send = props.running ? (
+    <Button
+      icon="stop"
+      variant="destructive"
+      iconOnly={false}
+      label={composer.stopLabel}
+      onPress={props.onStop}
+    />
+  ) : (
+    <Button icon="send" variant="primary" label={composer.sendLabel} onPress={props.onSend} />
+  );
+  return (
+    <div className={`flex flex-col ${px(metrics.page)} ${narrow ? "" : py(0)}`}>
+      {props.list}
+      <div className={`flex flex-col bg-raised rounded-xl ${px(2)} ${py(1)} ${gap(1)}`}>
+        <Slot id="composer.banner" />
+        {props.pastes.length === 0 ? null : (
+          <div className={`flex flex-row flex-wrap ${gap(1)}`}>
+            {props.pastes.map((paste) => (
+              <Button key={paste.token} size="compact" label={paste.token} onPress={paste.expand} />
+            ))}
+          </div>
+        )}
+        {narrow ? (
+          <>
+            <div className="flex flex-col min-h-[2rem]">{props.field}</div>
+            <Slot id="composer.attachments" />
+            <Slot id="composer.attachments.har" />
+            <div className={`flex flex-row items-center ${gap(1)}`}>
+              {tools}
+              <div className="flex-1" />
+              {send}
+            </div>
+          </>
+        ) : (
+          <>
+            <Slot id="composer.attachments" />
+            <Slot id="composer.attachments.har" />
+            <div className={`flex flex-row items-end ${gap(1)}`}>
+              {tools}
+              <div
+                className="flex flex-col flex-1 min-w-0 justify-center"
+                style={{ minHeight: `${metrics.buttonRows}rem` }}
+              >
+                {props.field}
+              </div>
+              {send}
+            </div>
+          </>
+        )}
+      </div>
+      {note === undefined && !(ui.hints && hint !== "" && !narrow) ? null : (
+        <span
+          className={`${px(2)} ${note === undefined ? "text-subtle text-sm" : "text-danger text-sm"}`}
+        >
+          {note ?? hint}
+        </span>
+      )}
+    </div>
+  );
+}

@@ -6,11 +6,11 @@ import { mount } from "./harness.tsx";
 const SHIFT_ENTER = "\u001b[13;2u";
 const paste = (text: string): string => `\u001b[200~${text}\u001b[201~`;
 
-/** Rows of the composer card, border to border. */
+/** Rows of the composer card, from its text to the row holding Send or Stop. */
 function cardRows(frame: string): number {
   const lines = frame.split("\n");
-  const top = lines.findIndex((l) => l.includes("\u256d"));
-  const bottom = lines.findLastIndex((l) => l.includes("\u2570"));
+  const top = lines.findIndex((l) => l.trim() !== "");
+  const bottom = lines.findLastIndex((l) => /Send|Stop/u.test(l));
   return bottom - top + 1;
 }
 
@@ -117,7 +117,7 @@ describe("composer", () => {
       await view.user.keyboard("x");
       expect(view.frame()).toContain("Stop");
       expect(view.frame()).not.toContain("Send");
-      await view.user.press(view.getByText("Stop"));
+      await view.user.press(view.getByRole("button", { name: "Stop" }));
       expect(stops).toEqual([1]);
       expect(sent).toEqual([]);
       client.push({ type: "run.finished", sessionId: "s1", seq: 3, runId: "r1", status: "done" });
@@ -262,7 +262,7 @@ describe("composer slash completion", () => {
       await view.user.keyboard("{Backspace}{Backspace}{ArrowDown}{Tab}");
       const frame = view.frame();
       expect(frame).not.toContain("Choose model");
-      expect(frame).toMatch(/\/[a-z]+ /u);
+      expect(frame).toMatch(/^\s+\/[a-z]+$/mu);
     } finally {
       await view.unmount();
     }
