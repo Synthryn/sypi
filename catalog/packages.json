@@ -823,16 +823,6 @@
       "artifactSha256": "sha256:db7632fb6aae69bc180dfc32637823c5318be59be8cb0b7b7b63fe044b18f767"
     },
     {
-      "id": "status-styles",
-      "origin": "local:sypi-status-styles",
-      "version": "0.1.0",
-      "provenance": "official",
-      "description": "Status line styles: git, clock, battery, cost, model, load and version segments, live-previewed presets and a focus timer.",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/2b249ad2e0322d14bc97e7d6d54c8764dae08b05/plugins/status-styles",
-      "manifestSha256": "sha256:ec9c8d31a31dd439804eebc4a9691a6d94a5688585082fc64181829a41a2be82",
-      "artifactSha256": "sha256:64832600f9292cf9b4d8ea6bb454ecb84198ae3d158087e454fe55c61672b53e"
-    },
-    {
       "id": "code-tour",
       "origin": "local:sypi-code-tour",
       "version": "0.1.0",
@@ -861,6 +851,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e2e0697c32b6ceca81ae1c49801b5b9eb5d178e6/plugins/docs-gen",
       "manifestSha256": "sha256:88ccbc83e0cfa2697f528a254c34d8a8fa5ebaeb75ca9636fe138c9ca753bf86",
       "artifactSha256": "sha256:fc0e923b10960858c231e7d407dc56c7610360e57225c75e0cbbb67bfa22e9b2"
+    },
+    {
+      "id": "status-styles",
+      "origin": "local:sypi-status-styles",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Status line styles: git, clock, battery, cost, model, load and version segments, live-previewed presets and a focus timer.",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/81206004adbe6bd74f626379a6ab42d6b0b1118f/plugins/status-styles",
+      "manifestSha256": "sha256:ec9c8d31a31dd439804eebc4a9691a6d94a5688585082fc64181829a41a2be82",
+      "artifactSha256": "sha256:78b6f5f2c091cf5f71ee8b0fb7ad15f3fb654b2c6993e9546f310c9bc298a5bf"
     }
   ]
 }
