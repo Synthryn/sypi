@@ -19,7 +19,8 @@ export function fakeEngine(name = "say", options: { seconds?: number; exit?: num
       `if [ "$1" = "-v" ] && [ "$2" = "?" ]; then echo "Zoe                 en_US    # Hello."; exit 0; fi`,
       `echo "PID $$" >> '${log}'`,
       `echo "ARGS $*" >> '${log}'`,
-      `printf 'STDIN ' >> '${log}'; cat >> '${log}'; echo >> '${log}'`,
+      // One write after stdin is read: a half-written "STDIN " line would swallow the next process's PID line.
+      `printf 'STDIN %s\n' "$(cat)" >> '${log}'`,
       options.exit === undefined
         ? `exec sleep ${options.seconds ?? 30}`
         : `echo 'boom' >&2; exit ${options.exit}`,

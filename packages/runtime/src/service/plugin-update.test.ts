@@ -689,6 +689,20 @@ it("pre-drain preserves standalone observer writes and already queued deliveries
           return observe.call(this, { ...args[0], remainingMs: 10000 }, args[1]);
         });
       const entered = once(barrier, "entered");
+      // The plugin subscribes its observers one by one after approval; an event published before its
+      // config.changed observer exists is simply not delivered, which left the held observer never entered.
+      const { subscriptions } = runtime.events as unknown as {
+        subscriptions: Map<string, { record: { descriptor: { phase?: string } } }>;
+      };
+      await vi.waitFor(
+        () =>
+          expect(
+            [...subscriptions.values()].some(
+              ({ record }) => record.descriptor.phase === "config.changed",
+            ),
+          ).toBe(true),
+        { timeout: 10000 },
+      );
       for (const eventId of ["first-write", "queued-write"])
         runtime.events.publish({
           origin: { profileId: "profile", configRevision: "config", submissionId: null },
