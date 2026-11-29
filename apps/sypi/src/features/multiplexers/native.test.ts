@@ -112,7 +112,7 @@ describe("a job's live output in a native pane", () => {
     const fallback = vi.fn<() => { ok: true }>(() => ({ ok: true }));
     const { client, control } = jobs("x");
     off.mux.route("off");
-    createNative({ config: off.config, mux: off.mux, client, control, cwd: () => "/w" }).open(
+    void createNative({ config: off.config, mux: off.mux, client, control, cwd: () => "/w" }).open(
       "jobs",
       "j1",
       "t",

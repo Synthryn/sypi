@@ -11,10 +11,9 @@ afterEach(async () => {
 
 const TAIL = "/localmodels pull [model] and /localmodels remove [model] ask first.";
 const describing = (length: number): string =>
-  `${"Manage local models, runtimes and their downloads. ".repeat(30)}`.slice(
-    0,
-    length - TAIL.length - 1,
-  ) + ` ${TAIL}`;
+  "Manage local models, runtimes and their downloads. "
+    .repeat(30)
+    .slice(0, length - TAIL.length - 1) + ` ${TAIL}`;
 
 async function open(title: string, settings: Record<string, Record<string, unknown>> = {}) {
   const m = await mountFeature(paletteFeature, ["palette"], { settings });
