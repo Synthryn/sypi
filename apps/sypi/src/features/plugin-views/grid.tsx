@@ -1,4 +1,5 @@
-import type { ReactElement, ReactNode } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
+import type { DirectLayoutEvent } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { columnWidths, segmentsOf, type Segment, type Tone } from "./text.ts";
 import { useTones } from "./tones.ts";
@@ -63,22 +64,35 @@ export function Line({ text }: { readonly text: string }): ReactElement {
   );
 }
 
-/** Rows in columns that line up: each column is as wide as its longest cell. */
+const JUSTIFY = { left: "justify-start", right: "justify-end", center: "justify-center" } as const;
+/** Columns between two table columns. */
+const COLUMN_GAP = 2;
+
+/**
+ * Rows in columns that line up: each column is as wide as its longest cell. When the columns do
+ * not fit the width the table is given (a phone, a sidebar) each row becomes a card of
+ * `label  value` lines instead, so nothing is cut off.
+ */
 export function Grid({
   header = [],
   rows,
+  align = [],
 }: {
   readonly header?: readonly string[];
   readonly rows: readonly (readonly string[])[];
+  readonly align?: readonly (keyof typeof JUSTIFY)[];
 }): ReactElement {
+  const [available, setAvailable] = useState<number | undefined>(undefined);
   const widths = columnWidths(rows, header);
   const last = widths.length - 1;
+  const needed = widths.reduce((sum, width) => sum + width, 0) + COLUMN_GAP * last;
+  const stacked = available !== undefined && needed > available;
   const row = (cells: readonly string[], head: boolean): ReactElement => (
     <div className="flex flex-row gap-2">
       {widths.map((width, at) => (
         <div
           key={at}
-          className={at === last ? "flex-1 min-w-0" : "shrink-0"}
+          className={`flex flex-row ${JUSTIFY[align[at] ?? "left"]} ${at === last ? "flex-1 min-w-0" : "shrink-0"}`}
           style={at === last ? undefined : { width: `${width}rem` }}
         >
           {head ? (
@@ -91,11 +105,28 @@ export function Grid({
     </div>
   );
   return (
-    <div className="flex flex-col">
-      {header.length > 0 && row(header, true)}
-      {rows.map((cells, at) => (
-        <div key={at}>{row(cells, false)}</div>
-      ))}
+    <div
+      className="flex flex-col w-full min-w-0"
+      onLayoutChange={(event: DirectLayoutEvent) => setAvailable(event.contentRect.width)}
+    >
+      {stacked
+        ? rows.map((cells, at) => (
+            <div key={at} className={`flex flex-col ${at === 0 ? "" : "pt-1"}`}>
+              {widths.map((_, column) => (
+                <div key={column} className="flex flex-row gap-2">
+                  {(header[column] ?? "") === "" ? null : (
+                    <span className="shrink-0 text-subtle">{header[column]}</span>
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <Line text={cells[column] ?? ""} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ))
+        : null}
+      {stacked ? null : header.length > 0 && row(header, true)}
+      {stacked ? null : rows.map((cells, at) => <div key={at}>{row(cells, false)}</div>)}
     </div>
   );
 }

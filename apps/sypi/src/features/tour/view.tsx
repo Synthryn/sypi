@@ -121,6 +121,10 @@ export function TourView({
     preventDefault(): void;
     stopPropagation(): void;
   }): void => {
+    // The catcher is a text field only for the focus: what is typed into it must not show.
+    if (event.key.length === 1 && !event.modifiers.some((m) => m !== "shift")) {
+      event.preventDefault();
+    }
     if (event.modifiers.length > 0) return;
     const move = FORWARD.has(event.key) ? "next" : (KEYS as Record<string, string>)[event.key];
     if (move === undefined) return;

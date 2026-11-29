@@ -24,6 +24,8 @@ export interface ActionMeta {
   readonly id: string;
   /** Palette label. */
   readonly title: string;
+  /** A line under the palette label saying more; plugin commands put their description here. */
+  readonly subtitle?: string;
   readonly icon?: string;
   /** Default chords, e.g. `ctrl+n`; the user's keymap replaces them. */
   readonly keys?: readonly string[];

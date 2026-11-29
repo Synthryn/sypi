@@ -150,7 +150,7 @@ const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
   commandHint: [
     "Command description",
     "{description}",
-    "How a package's slash command is described in the palette; {description} is its own text.",
+    "The line under a package's slash command in the palette; {description} is its own text.",
   ],
 });
 

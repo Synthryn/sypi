@@ -8,7 +8,7 @@ import { FileImage } from "../images/results.tsx";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { panelRows } from "../../shell/shell-classes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Chip, Line } from "./grid.tsx";
+import { Chip, Grid } from "./grid.tsx";
 
 type Of<K extends PublicClientNode["kind"]> = Extract<PublicClientNode, { kind: K }>;
 
@@ -35,8 +35,6 @@ export async function pictureWithin(
   return undefined;
 }
 
-const JUSTIFY = { left: "justify-start", right: "justify-end", center: "justify-center" } as const;
-
 function DiffNode({ node }: { readonly node: Of<"diff"> }): ReactElement {
   const { theme } = useEnvironment();
   return (
@@ -50,35 +48,12 @@ function DiffNode({ node }: { readonly node: Of<"diff"> }): ReactElement {
 }
 
 function TableNode({ node }: { readonly node: Of<"table"> }): ReactElement {
-  const widths = node.columns.map((column, at) =>
-    Math.min(
-      36,
-      node.rows.reduce((most, row) => Math.max(most, (row[at] ?? "").length), column.label.length),
-    ),
-  );
-  const last = widths.length - 1;
-  const cell = (at: number, content: ReactElement): ReactElement => (
-    <div
-      key={at}
-      className={`flex flex-row ${JUSTIFY[node.columns[at]?.align ?? "left"]} ${at === last ? "flex-1 min-w-0" : "shrink-0"}`}
-      style={at === last ? undefined : { width: `${widths[at] ?? 0}rem` }}
-    >
-      {content}
-    </div>
-  );
   return (
-    <div className="flex flex-col">
-      <div className="flex flex-row gap-2">
-        {node.columns.map((column, at) =>
-          cell(at, <span className="text-subtle">{column.label}</span>),
-        )}
-      </div>
-      {node.rows.map((row, index) => (
-        <div key={index} className="flex flex-row gap-2">
-          {node.columns.map((_, at) => cell(at, <Line text={row[at] ?? ""} />))}
-        </div>
-      ))}
-    </div>
+    <Grid
+      header={node.columns.map((column) => column.label)}
+      align={node.columns.map((column) => column.align ?? "left")}
+      rows={node.rows}
+    />
   );
 }
 

@@ -1,3 +1,4 @@
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import type { PluginViewsConfig } from "../../config/domains/plugin-views.ts";
 
@@ -151,4 +152,28 @@ export function blocksOf(text: string): readonly Block[] {
   if (code !== undefined) closeCode();
   if (plain.length > 0) blocks.push({ code: false, text: plain.join("\n") });
   return blocks;
+}
+
+const plain = (title: string): string => title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/** Whether two titles say the same thing: equal, or one the other plus a few letters (a plural). */
+export function sameTitle(a: string, b: string): boolean {
+  const [x, y] = [plain(a), plain(b)];
+  if (x === "" || y === "") return false;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  return long.startsWith(short) && long.length - short.length <= 2;
+}
+
+/** The children of a group, with each run of buttons gathered into one row. */
+export function runsOf(
+  children: readonly PublicClientNode[],
+): readonly (readonly PublicClientNode[])[] {
+  const runs: PublicClientNode[][] = [];
+  for (const child of children) {
+    const last = runs.at(-1);
+    if (last !== undefined && child.kind === "button" && last[0]?.kind === "button")
+      last.push(child);
+    else runs.push([child]);
+  }
+  return runs;
 }

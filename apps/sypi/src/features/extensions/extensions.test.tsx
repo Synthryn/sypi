@@ -339,6 +339,18 @@ describe("extension manager", () => {
     expect(m.view.frame()).not.toContain("Review before installing");
   });
 
+  it("Enter in the path field starts the review, and an install leaves the field empty", async () => {
+    const m = await mount(source());
+    await typePath(m, "/ext/clock");
+    await m.view.user.keyboard("{Enter}");
+    await m.settle();
+    expect(m.view.frame()).toContain("Review before installing");
+    await m.view.user.keyboard("{Enter}");
+    await m.settle();
+    expect(m.view.frame()).toContain("Installed Clock 1.0.0");
+    expect(m.view.frame()).not.toContain("/ext/clock");
+  });
+
   it("says Profile refreshed, not the runtime's wording, when a profile reply was superseded", async () => {
     const stale = {
       ...source(),

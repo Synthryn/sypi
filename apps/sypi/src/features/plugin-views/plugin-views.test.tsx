@@ -206,6 +206,39 @@ describe("portable plugin views", () => {
   });
 });
 
+const titled = (label: string, inner: string): PublicClientNode => ({
+  kind: "group",
+  nodeId: "root",
+  label,
+  children: [
+    {
+      kind: "group",
+      nodeId: "inner",
+      label: inner,
+      children: [{ kind: "text", nodeId: "t", text: "one line" }],
+    },
+  ],
+});
+
+describe("a panel's title", () => {
+  const count = async (root: PublicClientNode): Promise<number> => {
+    const fake = fakeViews();
+    fake.set({ deliveries: [delivery({ root })] });
+    const m = await mount(fake);
+    return m.view.frame().split("Backlog").length - 1;
+  };
+
+  it("is drawn once when the plugin's own group repeats it", async () => {
+    expect(await count(titled("Backlog", "Backlog"))).toBe(1);
+    await unmount?.();
+    expect(await count(titled("Backlog", "backlog:"))).toBe(1);
+  });
+
+  it("keeps a section with a different name", async () => {
+    expect(await count(titled("Backlog", "Backlog items"))).toBe(2);
+  });
+});
+
 describe("package commands", () => {
   it("a package command runs with the typed text as its argument and leaves with its package", async () => {
     const fake = fakeViews();
@@ -215,7 +248,8 @@ describe("package commands", () => {
     const m = await mount(fake);
     const action = m.actions.get("plugin.command.plan.plan");
     expect(action?.slash).toEqual(["plan"]);
-    expect(action?.title).toBe("Create or inspect a planning checklist");
+    expect(action?.title).toBe("Plan");
+    expect(action?.subtitle).toBe("Create or inspect a planning checklist");
     expect(await m.actions.run("plugin.command.plan.plan", "write the migration")).toEqual({
       ok: true,
     });

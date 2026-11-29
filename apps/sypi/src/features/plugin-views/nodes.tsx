@@ -25,7 +25,15 @@ import { ScrollBox } from "./scroll-box.tsx";
 import type { PluginViewsModel } from "./model.ts";
 import { ImageRoots, RichNode } from "./rich-nodes.tsx";
 import { isHiddenNode, payloadsOf } from "./payloads.ts";
-import { blocksOf, isDestructive, isDocked, newestPerView, tableOf } from "./text.ts";
+import {
+  blocksOf,
+  isDestructive,
+  isDocked,
+  newestPerView,
+  runsOf,
+  sameTitle,
+  tableOf,
+} from "./text.ts";
 
 /** `control` draws one live control; `tone` is the look the host chose for a button. */
 export type DrawControl = (node: PublicClientNode, tone: ButtonTone) => ReactNode;
@@ -39,20 +47,20 @@ export function Nodes({
   node,
   control,
   depth = 0,
-  untitled = false,
+  titles = [],
 }: {
   readonly node: PublicClientNode;
   /** Draws one control; `undefined` draws every control inert (a module with no handles). */
   readonly control: DrawControl | undefined;
   readonly depth?: number;
-  /** A group's own title is drawn elsewhere (the frame's header): leave it out. */
-  readonly untitled?: boolean;
+  /** Titles the frame already shows: a group named (nearly) the same leaves its own out. */
+  readonly titles?: readonly string[];
 }): ReactElement {
   switch (node.kind) {
     case "text":
       return isHiddenNode(node) ? <></> : <TextNode text={node.text} />;
     case "group":
-      return <Group node={node} control={control} depth={depth} untitled={untitled} />;
+      return <Group node={node} control={control} depth={depth} titles={titles} />;
     case "diff":
     case "table":
     case "code":
@@ -112,28 +120,16 @@ function Inert({ node }: { readonly node: PublicClientNode }): ReactElement {
 
 type GroupNode = Extract<PublicClientNode, { kind: "group" }>;
 
-/** The children of a group, with each run of buttons gathered into one row. */
-function runsOf(children: readonly PublicClientNode[]): readonly (readonly PublicClientNode[])[] {
-  const runs: PublicClientNode[][] = [];
-  for (const child of children) {
-    const last = runs.at(-1);
-    if (last !== undefined && child.kind === "button" && last[0]?.kind === "button")
-      last.push(child);
-    else runs.push([child]);
-  }
-  return runs;
-}
-
 function Group({
   node,
   control,
   depth,
-  untitled,
+  titles,
 }: {
   readonly node: GroupNode;
   readonly control: DrawControl | undefined;
   readonly depth: number;
-  readonly untitled: boolean;
+  readonly titles: readonly string[];
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const { gap } = theme.spacing[config.density];
@@ -166,19 +162,26 @@ function Group({
           </div>
         ) : (
           run.map((child) => (
-            <Nodes key={child.nodeId} node={child} control={control} depth={depth + 1} />
+            <Nodes
+              key={child.nodeId}
+              node={child}
+              control={control}
+              depth={depth + 1}
+              titles={titles}
+            />
           ))
         ),
       )
     );
+  const repeated = titles.some((title) => sameTitle(title, node.label));
   const stack = <div className={`flex flex-col ${gap}`}>{body}</div>;
   // The view's frame is the card: a group inside it is a headed section, never a card in a card.
   return (
     <div className={`flex flex-col ${depth > 1 ? "pl-2" : ""}`}>
-      {depth === 1 ? (
+      {repeated ? null : depth === 1 ? (
         <SectionHeader title={node.label} />
       ) : (
-        !untitled && <span className={`${theme.typography.headline} text-ink`}>{node.label}</span>
+        <span className={`${theme.typography.headline} text-ink`}>{node.label}</span>
       )}
       {stack}
     </div>
@@ -313,7 +316,7 @@ export function PortableView({
     <Card compact={config.density === "compact"} className={theme.typography.body}>
       <div className={`flex flex-row items-center ${gap}`}>
         <Chip text={maker} icon="tool" tone="info" />
-        {title !== "" && (
+        {title !== "" && !sameTitle(title, maker) && (
           <span className={`${theme.typography.strong} text-ink truncate`}>{title}</span>
         )}
         {labels.frameStart !== "" && (
@@ -323,7 +326,7 @@ export function PortableView({
       <div className={`flex flex-col ${gap}`}>
         <Table view={shown.view} />
         <ImageRoots.Provider value={roots}>
-          <Nodes node={shown.view.root} control={control} untitled />
+          <Nodes node={shown.view.root} control={control} titles={[maker, title]} />
         </ImageRoots.Provider>
         {state.status[deliveryId] !== undefined && (
           <span className={theme.typography.footnote}>{state.status[deliveryId]}</span>

@@ -80,15 +80,17 @@ export function Modules({
         />
       );
     };
+  const frameOf = (module: ModuleView): string =>
+    fill(labels.moduleFrame, {
+      origin: module.origin,
+      package: displayNameOf(names, module.packageId),
+    });
   return (
     <div className="flex flex-col gap-[16px]">
       {modules.map((module) => (
         <Card key={module.key} compact>
           <SectionHeader
-            title={fill(labels.moduleFrame, {
-              origin: module.origin,
-              package: displayNameOf(names, module.packageId),
-            })}
+            title={frameOf(module)}
             action={
               <Button
                 label={module.expanded ? labels.collapseLabel : labels.expandLabel}
@@ -102,7 +104,12 @@ export function Modules({
           />
           {module.expanded &&
             module.components.map((node) => (
-              <Nodes key={node.nodeId} node={node} control={controlOf(module)} />
+              <Nodes
+                key={node.nodeId}
+                node={node}
+                control={controlOf(module)}
+                titles={[frameOf(module), displayNameOf(names, module.packageId)]}
+              />
             ))}
         </Card>
       ))}

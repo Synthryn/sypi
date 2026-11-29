@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Host polish (plugins)
+
+- Palette: a plugin command is listed by its title ("Memory list") with its description as the line under it.
+- A plugin panel no longer repeats its title (the provenance chip, the view title and a same-named group collapse to one).
+- Extensions: Enter in the path field starts the review; a plugin table that does not fit the width shows each row as
+  `label value` lines instead of cutting columns off.
+- Tour: keys typed during the tour no longer appear in its hidden key field.
+
 ### Scheduled prompts and reminders
 
 - New official package `@sypi/scheduler`: `/schedule` (`/cron`, `/remind`) adds `every weekday 9:00 run: summarize open

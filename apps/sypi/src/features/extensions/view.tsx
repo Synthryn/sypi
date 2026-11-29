@@ -165,6 +165,8 @@ export function ExtensionsManager({
     (offer) => !state.installed.some((item) => item.id === offer.id),
   );
   const first = offers[0];
+  const reviewPath = (): void =>
+    void extensions.reviewTarget({ kind: "path", path: state.path.trim() });
   return (
     <div
       className={`flex flex-col ${gap} ${onClose === undefined ? "px-2" : px(page)} py-1 ${theme.typography.body}`}
@@ -205,13 +207,9 @@ export function ExtensionsManager({
               }
               value={state.path}
               onChange={extensions.setPath}
+              onSubmit={reviewPath}
             />
-            <Btn
-              label={labels.reviewLabel}
-              onClick={() =>
-                void extensions.reviewTarget({ kind: "path", path: state.path.trim() })
-              }
-            />
+            <Btn label={labels.reviewLabel} onClick={reviewPath} />
           </Row>
           <Heading>{labels.installedHeading}</Heading>
           {state.installed.length === 0 && state.status !== "loading" && (

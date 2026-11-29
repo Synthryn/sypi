@@ -45,6 +45,24 @@ describe("command palette", () => {
     expect(m.view.frame()).not.toContain("Choose model");
   });
 
+  it("lists a command by its title with its description as the line under it", async () => {
+    const m = await mount();
+    m.actions.register({
+      id: "plugin.command.pkg.memory-list",
+      title: "Memory list",
+      subtitle: "Show what the assistant remembers about this project",
+      slash: ["memory-list"],
+      owner: "plugin:commands",
+      run: () => undefined,
+    });
+    await m.actions.run(PALETTE_OPEN);
+    await m.settle();
+    const lines = m.view.frame().split("\n");
+    const at = lines.findIndex((line) => line.includes("Memory list"));
+    expect(at).toBeGreaterThan(-1);
+    expect(lines[at + 1]).toContain("Show what the assistant remembers");
+  });
+
   it("is as wide as palette.width says, centred", async () => {
     const closeAt = async (width: number) => {
       const m = await mount({ palette: { width } });

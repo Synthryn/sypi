@@ -61,7 +61,10 @@ export function Field({
   placeholder,
   autoFocus = false,
   reserve = 0,
+  onSubmit,
 }: {
+  /** Enter in the field: the form's default action. */
+  readonly onSubmit?: () => void;
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly placeholder: string;
@@ -84,6 +87,11 @@ export function Field({
         className={`flex-1 min-w-0 h-full ${rows > 1 ? py(1) : ""} text-ink`}
         placeholder={ellipsize(placeholder, columns - reserve - FIELD_CHROME - 1)}
         value={value}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.modifiers.length > 0 || onSubmit === undefined) return;
+          event.preventDefault();
+          onSubmit();
+        }}
         onChange={(next) => onChange(next.replaceAll("\n", ""))}
       />
     </div>

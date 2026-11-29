@@ -29,6 +29,12 @@ export const commandMetaOf = (
 ): CommandMeta =>
   new Map(extensions.flatMap((e) => e.commands.map((c) => [`${e.id}/${c.name}`, c] as const)));
 
+/** `memory-list` reads as "Memory list" in a list of commands. */
+export const titleOf = (name: string): string => {
+  const words = name.replace(/[-_.]+/g, " ").trim();
+  return words === "" ? name : words.charAt(0).toUpperCase() + words.slice(1);
+};
+
 const names = (list: string): ReadonlySet<string> =>
   new Set(
     list
@@ -71,7 +77,10 @@ export function syncCommands(
     for (const alias of aliases) claimed.add(alias);
     actions.register({
       id: commandActionId(record.package.id, descriptor.name),
-      title: fill(labels.commandHint, { description: descriptor.description || descriptor.name }),
+      title: titleOf(descriptor.name),
+      ...(descriptor.description === ""
+        ? {}
+        : { subtitle: fill(labels.commandHint, { description: descriptor.description }) }),
       ...(icon === undefined ? {} : { icon }),
       slash: [descriptor.name, ...aliases],
       owner: OWNER,

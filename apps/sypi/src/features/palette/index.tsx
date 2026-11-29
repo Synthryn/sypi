@@ -147,9 +147,12 @@ export function paletteSources(
             return {
               id: action.id,
               label: action.title,
+              ...(action.subtitle === undefined ? {} : { description: action.subtitle }),
               icon: actionIconId(actionIconOf(action.id, action.icon)),
               ...(shortcut === undefined ? {} : { shortcut }),
-              ...(action.slash === undefined ? {} : { keywords: action.slash.join(" ") }),
+              ...(action.slash === undefined && action.subtitle === undefined
+                ? {}
+                : { keywords: [...(action.slash ?? []), action.subtitle ?? ""].join(" ") }),
               ...(action.owner === undefined || action.owner === "core"
                 ? {}
                 : { owner: action.owner }),

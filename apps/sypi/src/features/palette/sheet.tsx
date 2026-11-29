@@ -132,7 +132,7 @@ export function PaletteSheet({
           {item.description}
         </span>
       )}
-      {item.owner === undefined ? null : (
+      {item.owner === undefined || metrics.touch ? null : (
         <span className={`shrink-0 ${theme.typography.footnote}`}>{item.owner}</span>
       )}
       {item.shortcut === undefined ? null : (

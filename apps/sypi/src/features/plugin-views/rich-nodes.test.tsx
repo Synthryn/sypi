@@ -79,6 +79,32 @@ describe("a package's rich panel nodes", () => {
     expect(end("Ms")).toBe(end("5"));
   });
 
+  it("never cuts a table's columns off on a narrow window: each row becomes label and value lines", async () => {
+    const root = group({
+      kind: "table",
+      nodeId: "t",
+      columns: ["Service", "Region", "Latency", "Owner"].map((label) => ({
+        label,
+        align: "left" as const,
+      })),
+      rows: [["checkout-api-gateway", "eu-central-1", "182 ms", "payments-platform-team"]],
+    });
+    const fake = fakeViews();
+    fake.set({ deliveries: [delivery({ root })] });
+    const release = holdBack(fake);
+    const m = await mountFeature(pluginViewsFeature({ views: fake.views }), ["plugin.views"], {
+      columns: 45,
+      rows: 60,
+    });
+    release(m);
+    unmount = () => m.view.unmount();
+    await m.settle();
+    const frame = m.view.frame();
+    for (const text of ["Service", "checkout-api-gateway", "Latency", "182 ms", "Owner"])
+      expect(frame).toContain(text);
+    expect(frame).toMatch(/Owner\s+payments-platform/u);
+  });
+
   it("draws code with its text", async () => {
     const m = await mountRoot(
       group({ kind: "code", nodeId: "c", language: "ts", text: "const answer = 42;" }),
