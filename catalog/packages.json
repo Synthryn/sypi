@@ -911,6 +911,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/154aeb6890db6f6709b2b51122e2d377296a3d66/plugins/notion",
       "manifestSha256": "sha256:c3ea32380b5f5c00a84f32a9ec8db356167c0db0c2c44bef72152361d7bcbc48",
       "artifactSha256": "sha256:3734b2ff0dd7a40a6cf3901225e1a50bbb2e7cfa3389a108f6fc24aac2c11d1c"
+    },
+    {
+      "id": "discord",
+      "origin": "local:sypi-discord",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Discord: read channels and threads, post with approval",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/b58578b17a78d33b613d0be854dc19c817b44a22/plugins/discord",
+      "manifestSha256": "sha256:54fe5396e3dcbc2a496aacd83a207b543095da970fd0cbbce60ea1d8b480f26a",
+      "artifactSha256": "sha256:1f785dbccd5b2a12094d24eb3cde754540bb79f0d695a8ef928da37916f0298d"
     }
   ]
 }
