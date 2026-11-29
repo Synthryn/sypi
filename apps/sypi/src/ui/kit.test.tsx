@@ -239,9 +239,9 @@ describe("fields", () => {
     try {
       const frame = t.view.frame();
       for (const name of names) expect(frame).toContain(name);
-      expect(Math.max(...frame.split("\n").map((line) => [...line].length))).toBeLessThanOrEqual(
-        40,
-      );
+      expect(
+        Math.max(...frame.split("\n").map((line) => Array.from(line).length)),
+      ).toBeLessThanOrEqual(40);
     } finally {
       await t.view.unmount();
     }

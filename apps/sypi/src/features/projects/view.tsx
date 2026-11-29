@@ -68,7 +68,7 @@ export function ProjectsSheet({
       event.preventDefault();
       run();
     };
-    if (plain && event.key === "Escape") act(projects.close);
+    if (plain && event.key === "Escape") act(() => projects.close());
     else if (plain && event.key === "ArrowDown")
       act(() => setAt(Math.min(selected + 1, all.length - 1)));
     else if (plain && event.key === "ArrowUp") act(() => setAt(Math.max(selected - 1, 0)));
@@ -79,7 +79,12 @@ export function ProjectsSheet({
     else if (matchesChord(event, "alt+x")) act(() => projects.remove(target.path));
   };
   return (
-    <ModalSheet label={words.title} title={words.title} onClose={projects.close} width={ui.width}>
+    <ModalSheet
+      label={words.title}
+      title={words.title}
+      onClose={() => projects.close()}
+      width={ui.width}
+    >
       <div className="flex flex-col gap-1">
         <SearchField
           label={words.title}

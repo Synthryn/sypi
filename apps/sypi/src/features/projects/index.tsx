@@ -68,7 +68,11 @@ export function projectsFeature(
         owner: "projects",
         op: { kind: "add" },
         render: (() =>
-          createElement(ProjectsCard, { projects, app, openSheet: projects.open })) as never,
+          createElement(ProjectsCard, {
+            projects,
+            app,
+            openSheet: () => projects.open(),
+          })) as never,
       });
       const undo = actions.provide({
         id: PROJECTS_OPEN,

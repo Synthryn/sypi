@@ -60,7 +60,9 @@ describe("theme studio on a phone", () => {
     await m.open();
     const frame = m.view.frame();
     for (const text of ["Status", "Hue +", "Export", "Save"]) expect(frame).toContain(text);
-    expect(Math.max(...frame.split("\n").map((line) => [...line].length))).toBeLessThanOrEqual(40);
+    expect(
+      Math.max(...frame.split("\n").map((line) => Array.from(line).length)),
+    ).toBeLessThanOrEqual(40);
   });
 });
 
