@@ -102,8 +102,6 @@ it("focus starts, counts down, finishes, and stops - with no timer", async () =>
   );
   await box.styles.focusCommand("occ", scopeOf(), "");
   expect(box.text("focus")).toBe(`focus {left:${NOON + 35 * 60_000 + 1000}}`);
-  await expect(box.styles.focusCommand("occ", scopeOf(), "start 0")).rejects.toThrow("Use /focus");
-  expect(box.text("focus")).toBe("focus 25m");
   await expect(box.styles.focusCommand("occ", scopeOf(), "start 0")).rejects.toThrow(
     "Use /focus-timer",
   );
