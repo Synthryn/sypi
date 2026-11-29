@@ -971,6 +971,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/e26f23a7f16f823ceb9181de25779fa6375a7888/plugins/bitbucket",
       "manifestSha256": "sha256:2650872de9cb71c6a5e7add9c81d2fbc6ac03d893c1d5023ad6f61ce31cc61d7",
       "artifactSha256": "sha256:6235cb22019618a48ac58454b2e141d09db06a7ed0a841b7f9b3988fbafdf405"
+    },
+    {
+      "id": "todoist",
+      "origin": "local:sypi-todoist",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Todoist: today, upcoming, projects, quick add, approved writes",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/b244ef1dd5de61e977a324441a82e2832cb6e5fc/plugins/todoist",
+      "manifestSha256": "sha256:78dde31345081c59a8f3f4469697a8c1b0743b90cc498b9b8a3d5618b4aee739",
+      "artifactSha256": "sha256:0015866b2dee1029b1774707d28d7dab475b8980deccc2f79aa911e6fc8ae9fc"
     }
   ]
 }
