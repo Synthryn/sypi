@@ -302,8 +302,14 @@ export class Consumer {
         // What the panel shows of an opened page is stale after a change to it.
         const shown = session.opened;
         if (shown) {
-          const fresh = await loadPage(api, shown.doc.id).catch(() => undefined);
-          if (fresh) this.open(session, fresh);
+          try {
+            this.open(session, await loadPage(api, shown.doc.id));
+          } catch (error) {
+            outcome = {
+              ...outcome,
+              message: `${outcome.message} The panel still shows the old version: ${error instanceof Error ? error.message : String(error)}`,
+            };
+          }
         }
       } catch (error) {
         outcome = {

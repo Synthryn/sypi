@@ -13,6 +13,28 @@ export interface Configuration {
   workspace: string;
   servers?: Record<string, { command: string; args: string[] }>;
 }
+const isRecord = (item: unknown): item is Record<string, unknown> =>
+  typeof item === "object" && item !== null && !Array.isArray(item);
+/** The settings the host passes in the environment; a malformed value stops the plugin with the reason instead of crashing later. */
+export function configuration(value: unknown): Configuration {
+  if (!isRecord(value) || typeof value["workspace"] !== "string" || value["workspace"] === "")
+    throw new Error("Plugin settings must be an object with a workspace folder");
+  const { servers } = value;
+  if (servers === undefined) return { workspace: value["workspace"] };
+  if (!isRecord(servers)) throw new Error("Plugin settings: servers must be an object");
+  const parsed: Record<string, { command: string; args: string[] }> = {};
+  for (const [language, server] of Object.entries(servers)) {
+    const { command, args } = isRecord(server) ? server : {};
+    if (
+      typeof command !== "string" ||
+      !Array.isArray(args) ||
+      !args.every((arg) => typeof arg === "string")
+    )
+      throw new Error(`Plugin settings: server "${language}" needs a command and a list of args`);
+    parsed[language] = { command, args };
+  }
+  return { workspace: value["workspace"], servers: parsed };
+}
 export interface Input {
   language?: string;
   file?: string;

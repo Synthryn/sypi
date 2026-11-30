@@ -22,14 +22,22 @@ export function envValue(text: string, key: string): string | undefined {
   return undefined;
 }
 
-/** The database address from the workspace's env files; the plugin has no environment of its own to ask. */
+/**
+ * The database address from the workspace's env files; the plugin has no environment of its own to
+ * ask. A file that is missing is skipped; one that cannot be read throws, because the production
+ * guard would otherwise run with no address to judge.
+ */
 export function databaseTarget(root: string, config: Configuration): Target | undefined {
   for (const file of config.envFiles) {
     let text: string;
     try {
       text = readFileSync(join(root, file), "utf8");
-    } catch {
-      continue;
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      if (code === "ENOENT") continue;
+      throw new Error(`${file} cannot be read (${code}), so the production check cannot run.`, {
+        cause: error,
+      });
     }
     const url = envValue(text, config.urlVariable);
     if (url !== undefined) return { url, source: file };

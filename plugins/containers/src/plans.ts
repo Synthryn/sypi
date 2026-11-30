@@ -1,6 +1,6 @@
 import type { PluginHostJson } from "sypi/sdk/host";
 import { argumentsOf, take } from "./args.ts";
-import { composeFile, inside, type Outcome } from "./cli.ts";
+import { composeFile, inside, Refusal, type Outcome } from "./cli.ts";
 import type { Configuration } from "./config.ts";
 import { containerFacts, masked, scalarFacts, type Doc } from "./inspect.ts";
 import { container, pick, records, text as field } from "./parse.ts";
@@ -162,7 +162,10 @@ const inspect: Planner = (input, { config }) => {
   );
   const name = take.name(args);
   return plan([kind, "inspect", name], (outcome, command) => {
-    const [first] = JSON.parse(outcome.stdout) as Doc[];
+    const parsed: unknown = JSON.parse(outcome.stdout);
+    if (!Array.isArray(parsed))
+      throw new Refusal("The runtime answered inspect with something other than a list.");
+    const [first]: (Doc | undefined)[] = parsed;
     if (!first) return printed("inspect", `${name}: nothing to show.`, command, "", outcome);
     const facts = kind === "container" ? containerFacts(first, config.showEnv) : scalarFacts(first);
     const document = JSON.stringify(masked(first, config.showEnv), null, 2);

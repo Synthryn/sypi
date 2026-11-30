@@ -91,6 +91,11 @@ it("reports an unreadable data file instead of overwriting it", () => {
   writeFileSync(join(dir, "collections.json"), "{not json");
   expect(() => store.collection("c")).toThrow("unreadable");
   expect(() => changeEnv(store, "c", { env: "e" })).toThrow("unreadable");
+  // Valid JSON of the wrong shape is just as unusable, and just as untouched.
+  writeFileSync(join(dir, "collections.json"), JSON.stringify({ collections: { c: { env: 1 } } }));
+  expect(() => store.collection("c")).toThrow("unreadable");
+  writeFileSync(join(dir, "history.json"), JSON.stringify({ runs: { k: {} } }));
+  expect(() => store.runs("k")).toThrow("unreadable");
 });
 
 it("imports requests renamed on a clash, a .http file's variables and none that look like credentials", () => {

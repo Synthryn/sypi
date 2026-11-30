@@ -10,6 +10,7 @@ import {
   instruction,
   label,
   ModeError,
+  OFF,
   parsePlan,
   refusal,
   revise,
@@ -135,8 +136,10 @@ export class PlanMode {
   }
 
   /**
-   * The request hooks. They never fail a request: anything unexpected leaves it unchanged. Only an
-   * active mode acts, by refusing one held call or adding the mode's instruction.
+   * The request hooks. Only an active mode acts, by refusing one held call or adding the mode's
+   * instruction. When the mode cannot be read the hold fails closed: the call is refused, because
+   * running an edit while the user believes plan mode is on is worse than a refused call. The
+   * advisory instruction phase degrades to a notice to the agent instead.
    */
   async hook(occurrenceId: string, input: PluginTransformInput): Promise<Outcome> {
     try {
@@ -156,7 +159,26 @@ export class PlanMode {
       return text === undefined || input.instructions.length >= 128
         ? UNCHANGED
         : { status: "replaced", value: { instructions: [...input.instructions, text] } };
-    } catch {
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      if (input.phase === "tool.before_effect")
+        return !holds(enter(OFF), input.tool)
+          ? UNCHANGED
+          : {
+              status: "refused",
+              reason: "policy",
+              message: `Plan mode could not be read (${why.slice(0, 120)}), so this call is held`,
+            };
+      if (input.phase === "model.before_request" && input.instructions.length < 128)
+        return {
+          status: "replaced",
+          value: {
+            instructions: [
+              ...input.instructions,
+              `Plan mode could not be read (${why.slice(0, 120)}). Its state is unknown: ask the user before editing or running commands.`,
+            ],
+          },
+        };
       return UNCHANGED;
     }
   }

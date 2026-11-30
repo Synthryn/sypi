@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Hooks } from "../src/hooks.ts";
 import { sandbox, settings } from "./helpers.ts";
 
@@ -178,11 +178,25 @@ describe("hooks", () => {
     expect(turns(box)).toEqual([]);
   });
 
-  it("never fails the request when its settings cannot be read", async () => {
-    const box = make({ "a.txt": "one\n" });
-    const hooks = new Hooks(box.checkpoints, async () => {
-      throw new Error("no config");
-    });
-    expect(await hooks.handle("occ", edit("a.txt"))).toEqual({ status: "unchanged" });
+  it("refuses an edit it cannot checkpoint, and lets other calls and requests through", async () => {
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      const box = make({ "a.txt": "one\n" });
+      const hooks = new Hooks(box.checkpoints, async () => {
+        throw new Error("no config");
+      });
+      expect(await hooks.handle("occ", edit("a.txt"))).toMatchObject({
+        status: "refused",
+        reason: "policy",
+        message: expect.stringContaining("no config"),
+      });
+      const read = input("tool.before_effect", {
+        batchId: "b0",
+        tool: { kind: "read", callId: "c0", path: "a.txt", range: null },
+      });
+      expect(await hooks.handle("occ", read)).toEqual({ status: "unchanged" });
+    } finally {
+      stderr.mockRestore();
+    }
   });
 });

@@ -2,6 +2,7 @@ import type { PluginHostMethodMap, PluginHostScope } from "sypi/sdk/host";
 import { raise } from "./alert.ts";
 import { loadChecklist } from "./checklist.ts";
 import { panelDelivery } from "./delivery.ts";
+import { clip } from "./nodes.ts";
 import type { Host } from "./host.ts";
 import { Publisher, type Registration } from "./publisher.ts";
 import { inWindow, nextBeat, opening, settingsOf, type Settings } from "./settings.ts";
@@ -19,8 +20,6 @@ interface Finished {
   readonly message: string;
 }
 
-const clip = (value: string, max: number) =>
-  value.length > max ? `${value.slice(0, max - 1)}…` : value;
 const FILLER = /[\s.,!:;*_`"'~-]/gu;
 const MODEL_MS = 120_000;
 

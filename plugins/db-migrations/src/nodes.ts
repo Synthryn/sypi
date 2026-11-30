@@ -40,7 +40,7 @@ export interface Drawn {
 }
 export const everything: Drawn = { badges: true, table: true, code: true };
 
-const clip = (value: string, limit: number) =>
+export const clip = (value: string, limit: number) =>
   value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 
 /** At most 8 columns, 64 rows and 1000 bytes a cell, which is what the host takes. */

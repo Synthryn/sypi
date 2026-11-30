@@ -278,12 +278,19 @@ it("a plan mode and its plan survive the package process restarting", async () =
   expect(second.last()).toMatchObject({ phase: "approved" });
 });
 
-it("an unreadable state never fails a request", async () => {
+it("an unreadable state holds edits and commands but not reads, and tells the agent", async () => {
+  const ok = app();
+  expect(await ok.tool(ok.edit)).toEqual({ status: "unchanged" });
   const effects = new FakeEffects();
   effects.failReads = true;
   const t = app(effects);
-  expect(await t.tool(t.edit)).toEqual({ status: "unchanged" });
-  expect(await t.model()).toEqual({ status: "unchanged" });
+  expect(await t.tool(t.edit)).toMatchObject({
+    status: "refused",
+    reason: "policy",
+    message: expect.stringContaining("state.read: refused"),
+  });
+  expect(await t.tool(t.read)).toEqual({ status: "unchanged" });
+  expect(added(await t.model())).toContain("Plan mode could not be read");
   await expect(t.said("")).rejects.toThrow("state.read");
 });
 

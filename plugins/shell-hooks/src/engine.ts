@@ -201,7 +201,11 @@ export class Engine {
     return { ...verdict, failed };
   }
 
-  /** The request hooks never fail a request: anything unexpected leaves it unchanged. */
+  /**
+   * The request hooks. A pre-tool hook is a guard, so when the settings or the engine fail the call
+   * is refused rather than run unchecked. The other phases are advisory: they leave the request
+   * unchanged and tell the agent on its next request that the hooks did not run.
+   */
   async handle(occurrenceId: string, input: PluginTransformInput): Promise<Reply> {
     try {
       const config = await this.config(occurrenceId, input.scope);
@@ -210,8 +214,18 @@ export class Engine {
       if (input.phase === "tool.before_effect") return await this.tool(config, input, live);
       if (input.phase === "message.before_request") return await this.prompt(config, input, live);
       return await this.context(config, input, live);
-    } catch {
-      return UNCHANGED;
+    } catch (error) {
+      const why = bounded(error instanceof Error ? error.message : String(error), 120);
+      if (input.phase === "tool.before_effect")
+        return refuse(`Shell hooks could not run (${why}), so the call is refused.`);
+      const notice = `Shell hooks did not run: ${why}`;
+      if (input.phase === "message.before_request") {
+        this.live(input.scope.sessionId).pending.push(notice);
+        return UNCHANGED;
+      }
+      return input.instructions.length >= 128
+        ? UNCHANGED
+        : { status: "replaced", value: { instructions: [...input.instructions, notice] } };
     }
   }
 

@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { app, cleanup, fixture } from "./helpers.ts";
 
 afterEach(cleanup);
@@ -255,9 +255,9 @@ describe("the request log", () => {
     const box = await started();
     await box.call("/v1/pets");
     expect(box.effects[0]).toMatchObject({ kind: "job.register", stoppable: true });
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    const output = box.jobs.map((job) => job.append ?? "").join("");
-    expect(output).toContain("GET /v1/pets 200");
+    await vi.waitFor(() =>
+      expect(box.jobs.map((job) => job.append ?? "").join("")).toContain("GET /v1/pets 200"),
+    );
   });
 
   it("is ended by the tray's stop: the port closes and the job reads cancelled", async () => {
@@ -265,8 +265,7 @@ describe("the request log", () => {
     const jobId = String(box.effects[0]?.["jobId"]);
     const url = box.consumer.server.url;
     box.consumer.stopFromHost(jobId);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    await expect(fetch(`${url}/v1/pets`)).rejects.toThrow("fetch failed");
+    await vi.waitFor(() => expect(fetch(`${url}/v1/pets`)).rejects.toThrow("fetch failed"));
     expect(box.jobs.at(-1)).toMatchObject({ status: "cancelled" });
   });
 });

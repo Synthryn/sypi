@@ -157,6 +157,22 @@ describe("read tools through the GitHub CLI", () => {
     expect(out.text).toBe("Steps: log in twice.");
   });
 
+  it("says when an issue's comments could not be loaded instead of showing none", async () => {
+    const h = harness({
+      routes: {
+        ...routes,
+        "GET /repos/acme/app/issues/9/comments?per_page=10&page=1": {
+          status: 500,
+          body: '{"message":"Server Error"}',
+        },
+      },
+    });
+    const out = await call(h, "github.issue.view", { number: 9 });
+    expect(out.rows).toEqual([]);
+    expect(out.notes).toEqual([expect.stringContaining("Comments could not be loaded")]);
+    expect(out.text).toBe("Steps: log in twice.");
+  });
+
   it("reads workflow runs and one run with how far each job got", async () => {
     const h = harness();
     const list = await call(h, "github.run.list", {});

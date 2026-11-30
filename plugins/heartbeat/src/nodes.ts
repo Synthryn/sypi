@@ -25,3 +25,6 @@ export function interactionsOf(nodes: readonly Node[]): NodeKind[] {
   walk(nodes);
   return [...kinds];
 }
+
+export const clip = (value: string, max: number) =>
+  value.length > max ? `${value.slice(0, max - 1)}…` : value;

@@ -207,15 +207,23 @@ export class Consumer {
       };
     const pinned = pins(config, provider).account !== "";
     const args = pinned || session.account === undefined ? {} : { account: session.account };
+    let accountsFailed = "";
     const [target, names, grid] = await Promise.all([
       this.identities.target(config, provider, args, undefined),
-      pinned ? [] : this.accounts(call, provider).catch(() => []),
+      pinned
+        ? []
+        : this.accounts(call, provider).catch((error: unknown) => {
+            accountsFailed = `Accounts could not be listed: ${message(error)}`;
+            return [];
+          }),
       items(call, provider, session.kind, args).catch((error: unknown) => message(error)),
     ]);
     const shape = typeof grid === "string" ? undefined : grid.shape;
     return {
       ...base,
-      notice: [session.notice, typeof grid === "string" ? grid : ""].filter(Boolean).join("\n"),
+      notice: [session.notice, typeof grid === "string" ? grid : "", accountsFailed]
+        .filter(Boolean)
+        .join("\n"),
       label: target.identity.label,
       region: target.identity.region,
       production: target.identity.production,

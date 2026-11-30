@@ -116,6 +116,41 @@ export const emptyBucket = (): Bucket => ({
   hours: Array.from({ length: 24 }, () => 0),
 });
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+/** Whether `value` has every field of `template` with the same kind of value (numbers finite). */
+const fits = (value: unknown, template: unknown): boolean => {
+  if (typeof template === "number") return Number.isFinite(value);
+  if (typeof template === "string") return typeof value === "string";
+  if (Array.isArray(template))
+    return (
+      Array.isArray(value) &&
+      value.length === template.length &&
+      value.every((item) => Number.isFinite(item))
+    );
+  return (
+    isRecord(template) &&
+    isRecord(value) &&
+    Object.entries(template).every(([key, kind]) => fits(value[key], kind))
+  );
+};
+const everyValue = (value: unknown, check: (item: unknown) => boolean) =>
+  isRecord(value) && Object.values(value).every(check);
+const isBucket = (value: unknown): boolean =>
+  isRecord(value) &&
+  fits(value, { ...emptyBucket(), req: {}, tool: {} }) &&
+  everyValue(value["req"], (req) => fits(req, emptyReq(""))) &&
+  everyValue(value["tool"], (tool) => fits(tool, emptyTool()));
+const isData = (value: unknown): value is Data =>
+  isRecord(value) &&
+  value["v"] === 1 &&
+  everyValue(value["days"], (projects) => everyValue(projects, isBucket)) &&
+  everyValue(value["sessions"], (session) =>
+    fits(session, { first: 0, last: 0, project: "", n: 0 }),
+  ) &&
+  Array.isArray(value["seen"]) &&
+  value["seen"].every((id) => typeof id === "string");
+
 const part = (value: number) => String(value).padStart(2, "0");
 /** Local (or UTC) calendar day of an instant: `YYYY-MM-DD`. */
 export function dayKey(at: number, utc: boolean): string {
@@ -134,12 +169,27 @@ export class Store {
 
   constructor(directory: string) {
     this.file = join(directory, "insights.json");
+    this.data = this.load() ?? this.data;
+  }
+
+  /** The stored ledger; none when there is no file. A file that is not a ledger is set aside as `.bad` so the next save cannot erase the history. */
+  private load(): Data | undefined {
+    let text: string;
     try {
-      const parsed = JSON.parse(readFileSync(this.file, "utf8")) as Data;
-      if (parsed.v === 1) this.data = parsed;
-    } catch {
-      // A missing or unreadable file is an empty ledger; the next record rewrites it.
+      text = readFileSync(this.file, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw error;
     }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = undefined;
+    }
+    if (isData(parsed)) return parsed;
+    renameSync(this.file, `${this.file}.bad`);
+    return undefined;
   }
 
   get days(): Readonly<Record<string, Readonly<Record<string, Bucket>>>> {

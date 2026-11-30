@@ -1,4 +1,5 @@
 import { Refusal } from "./cli.ts";
+import { ACTIONS } from "./config.ts";
 import { createHash, randomUUID } from "node:crypto";
 import {
   mkdirSync,
@@ -21,6 +22,16 @@ export interface Saved {
   readonly createdAt: number;
   readonly counts: Counts;
 }
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const isCounts = (value: unknown) =>
+  isRecord(value) && ACTIONS.every((action) => Number.isFinite(value[action]));
+const isSaved = (value: unknown): value is Saved =>
+  isRecord(value) &&
+  ["digest", "dir", "workspace", "tool"].every((key) => typeof value[key] === "string") &&
+  Number.isFinite(value["createdAt"]) &&
+  isCounts(value["counts"]);
 
 const DIGEST = /^[0-9a-f]{32}$/u;
 export const isDigest = (value: unknown): value is string =>
@@ -73,16 +84,18 @@ export class Plans {
 
   /** The saved plan for a digest, or why there is none (unknown, changed on disk, or too old). */
   load(digest: string, maxAgeMs: number): Saved {
-    let saved: Saved;
+    let record: unknown;
     let bytes: Buffer;
     try {
-      saved = JSON.parse(readFileSync(join(this.folder, `${digest}.json`), "utf8")) as Saved;
+      record = JSON.parse(readFileSync(join(this.folder, `${digest}.json`), "utf8"));
       bytes = readFileSync(this.file(digest));
     } catch {
       throw new Refusal(
         "There is no saved plan with that digest (it was never made, was applied already, or was pruned): run tf.plan again.",
       );
     }
+    if (!isSaved(record)) throw new Refusal("The saved plan record is damaged: run tf.plan again.");
+    const saved = record;
     if (saved.digest !== digest || Plans.digestOf(saved.dir, saved.workspace, bytes) !== digest)
       throw new Refusal("The saved plan file changed since it was made: run tf.plan again.");
     if (this.now() - saved.createdAt > maxAgeMs)

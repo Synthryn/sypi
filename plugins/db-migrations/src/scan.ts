@@ -3,6 +3,7 @@ import { commandEnv, launch } from "./exec.ts";
 import type { Entry, State } from "./files.ts";
 import { databaseTarget, productionReason, type Target } from "./guard.ts";
 import { Refusal } from "./jobs.ts";
+import { clip } from "./nodes.ts";
 import { ALL, kindOf, URL_ARG, type Detection, type Kind, type Migration } from "./kinds.ts";
 
 /** What the files and the tool say about the project's migrations. */
@@ -71,9 +72,6 @@ export function detect(root: string, config: Configuration) {
   });
   return { chosen: found[0], others: found.slice(1).map((one) => one.kind.label) };
 }
-
-const clip = (value: string, limit: number) =>
-  value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 
 async function states(
   kind: Kind,

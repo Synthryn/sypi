@@ -201,7 +201,9 @@ function convert(o, repl) {
     try {
       const text = JSON.stringify(o, null, 2);
       if (text !== undefined) return { kind: "text", text };
-    } catch (e) {}
+    } catch {
+      // JSON cannot hold a cycle or a BigInt; inspect() below prints those.
+    }
   }
   return { kind: "text", text: inspect(o) };
 }

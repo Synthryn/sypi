@@ -86,6 +86,13 @@ describe("/linear", () => {
     expect(panel).not.toContain("Move to In Progress");
   });
 
+  it("says when the other states could not be loaded instead of offering none silently", async () => {
+    const h = start({}, [{ match: "states(first", reply: { status: 502, body: "bad gateway" } }]);
+    await h.command("eng-1");
+    expect(h.panel()).toContain("states unavailable");
+    expect(buttons(h).some((id) => id.startsWith("move:"))).toBe(false);
+  });
+
   it("colours the chip by the settings: another tone for a type, or none at all", async () => {
     const custom = start({ stateTones: { started: "danger" } });
     await custom.command("ENG-1");

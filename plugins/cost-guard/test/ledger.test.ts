@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { meters } from "../src/budget.ts";
 import { DEFAULTS } from "../src/config.ts";
@@ -98,4 +101,29 @@ it("meters report percent, the highest threshold crossed and the level", () => {
   expect(at(3)).toMatchObject({ crossed: 80, level: "warn" });
   expect(at(1.5)).toMatchObject({ percent: 100, crossed: 100, level: "stop" });
   expect(meters({ ...DEFAULTS }, box.ledger, "m", DAY)).toEqual([]);
+});
+
+it("keeps a ledger file it cannot use as .bad instead of resetting the spend, and starts empty only when there is none", () => {
+  const directory = mkdtempSync(join(tmpdir(), "sypi-ledger-"));
+  try {
+    const file = join(directory, "ledger.json");
+    expect(new Ledger(directory).session("s").usd).toBe(0);
+    for (const text of [
+      "{not json",
+      JSON.stringify({ v: 1, days: { d: { m: {} } }, sessions: {}, seen: [], alerts: [] }),
+    ]) {
+      writeFileSync(file, text);
+      const ledger = new Ledger(directory);
+      expect(ledger.session("s").usd).toBe(0);
+      expect(readFileSync(`${file}.bad`, "utf8")).toBe(text);
+      ledger.raise("s", 1, 1, DAY);
+      expect(new Ledger(directory).session("s").raiseUsd).toBe(1);
+      rmSync(file);
+    }
+    // Not a missing file: a folder where the ledger should be is reported, not treated as empty.
+    mkdirSync(file);
+    expect(() => new Ledger(directory)).toThrow("EISDIR");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

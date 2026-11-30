@@ -1,4 +1,4 @@
-import { appendFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { app, cleanup, project, until } from "./helpers.ts";
@@ -48,6 +48,19 @@ it("a digest nobody planned, a plan file changed on disk and a plan for another 
   appendFileSync(join(box.data, "plans", `${digest}.tfplan`), "tampered");
   expect((await on.call("tf.apply", { digest })).text).toContain("changed since it was made");
   expect(box.applies()).toEqual([]);
+});
+
+it("a plan record that lost its fields is refused as damaged, and the intact plan still applies", async () => {
+  const box = project();
+  const on = app(box);
+  const digest = await on.planned();
+  const record = join(box.data, "plans", `${digest}.json`);
+  const saved = readFileSync(record, "utf8");
+  writeFileSync(record, JSON.stringify({ digest }));
+  expect((await on.call("tf.apply", { digest })).text).toContain("damaged");
+  expect(box.applies()).toEqual([]);
+  writeFileSync(record, saved);
+  expect(await on.call("tf.apply", { digest })).toMatchObject({ status: "ok" });
 });
 
 it("a plan older than planMaxAgeMinutes is refused", async () => {

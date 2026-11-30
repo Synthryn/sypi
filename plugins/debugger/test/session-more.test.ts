@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { createServer } from "node:http";
 import { dirname, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { DebugSession } from "../src/session.ts";
@@ -101,4 +102,27 @@ it("attaches to a running inspector and detaches without stopping it", async () 
   expect(await session.end()).toBe(true);
   await new Promise((done) => setTimeout(done, 300));
   expect(alive(target.pid ?? 0)).toBe(true);
+});
+
+it("refuses an inspector listing that points the debugger at another address", async () => {
+  const listing = createServer((_request, response) => {
+    response.end(JSON.stringify([{ webSocketDebuggerUrl: "ws://10.255.255.1:9229/abc" }]));
+  });
+  await new Promise<void>((done) => listing.listen(0, "127.0.0.1", done));
+  try {
+    const { port } = listing.address() as { port: number };
+    const session = new DebugSession();
+    sessions.push(session);
+    await expect(
+      session.begin(
+        nodeSpec(),
+        "attach",
+        nodeSpec().attach({ host: "127.0.0.1", port }),
+        dir,
+        "attach",
+      ),
+    ).rejects.toThrow("another address");
+  } finally {
+    listing.close();
+  }
 });

@@ -38,6 +38,21 @@ export interface Entry {
   readonly record?: Install;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const isText = (value: unknown) => typeof value === "string";
+const isInstall = (value: unknown): value is Install =>
+  isRecord(value) &&
+  ["name", "source", "digest", "installedAt"].every((key) => isText(value[key])) &&
+  ["origin", "commit"].every((key) => value[key] === undefined || isText(value[key]));
+const isRegistry = (value: unknown): value is Registry =>
+  isRecord(value) &&
+  value["version"] === 1 &&
+  isRecord(value["skills"]) &&
+  Object.values(value["skills"]).every(
+    (root) => isRecord(root) && Object.values(root).every(isInstall),
+  );
+
 /** The folder skills are installed into: absolute, or relative to the workspace; `~` is the home. */
 export function skillsRoot(workspace: string, setting: string): string {
   const text =
@@ -50,13 +65,23 @@ export class Store {
   private get file(): string {
     return join(this.stateDirectory, "installed.json");
   }
+  /** A registry that is not valid is set aside as `.bad`: it only holds update provenance, but the next write must not erase it. */
   private read(): Registry {
+    let text: string;
     try {
-      const parsed = JSON.parse(readFileSync(this.file, "utf8")) as Registry;
-      if (parsed.version === 1 && parsed.skills && typeof parsed.skills === "object") return parsed;
-    } catch {
-      // A missing or damaged registry only loses update provenance, never skills.
+      text = readFileSync(this.file, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, skills: {} };
+      throw error;
     }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = undefined;
+    }
+    if (isRegistry(parsed)) return parsed;
+    renameSync(this.file, `${this.file}.bad`);
     return { version: 1, skills: {} };
   }
   private write(next: Registry): void {

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, closeAll, KNEX_FILES, project, start, track, app, until } from "./helpers.ts";
 
@@ -177,6 +177,15 @@ describe("migrations.apply", () => {
     const box = start({ envFiles: ["config/prod.env"], urlVariable: "DB" }, files);
     const refused = await box.call("migrations.apply", { action: "apply" });
     expect(String(refused["text"])).toContain("db.example.com");
+  });
+
+  it("an env file that exists but cannot be read stops the run instead of skipping the production check", async () => {
+    const { ".env": _unused, ...rest } = PROD;
+    const box = start({}, { ...rest, ".env/unreadable-as-a-file": "" });
+    await expect(box.call("migrations.apply", { action: "apply" })).rejects.toThrow(
+      ".env cannot be read",
+    );
+    expect(existsSync(box.log)).toBe(false);
   });
 
   it("registers the run in the host's Jobs tray and reports its output and end", async () => {

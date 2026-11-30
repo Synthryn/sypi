@@ -2,7 +2,7 @@ import { extname } from "node:path";
 import type { Configuration, Tone } from "./config.ts";
 import { head, type State } from "./files.ts";
 import type { Migration } from "./kinds.ts";
-import { badgesNode, codeNode, tableNode, type Drawn, type Node } from "./nodes.ts";
+import { badgesNode, clip, codeNode, tableNode, type Drawn, type Node } from "./nodes.ts";
 import type { Scan } from "./scan.ts";
 import { cleanName } from "./tools.ts";
 
@@ -26,9 +26,6 @@ const LANGUAGES: Readonly<Record<string, string>> = {
   ".cjs": "javascript",
   ".mjs": "javascript",
 };
-
-const clip = (value: string, limit: number) =>
-  value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 
 /** A button id that puts `text` in the message; too long a text is cut to fit a node id. */
 export function insertId(text: string): string {

@@ -32,7 +32,11 @@ export async function mine(api: Linear, config: Configuration): Promise<Section[
 /** An issue with what the panel shows of it, and the states it can move to. */
 export async function opened(api: Linear, config: Configuration, detail: Detail): Promise<Opened> {
   const { issue } = detail;
-  const states = await api.states(issue.team.id).catch(() => []);
+  let unavailable: string | undefined;
+  const states = await api.states(issue.team.id).catch((error) => {
+    unavailable = error instanceof Error ? error.message : String(error);
+    return [];
+  });
   const person = issue.assignee?.name || issue.assignee?.email;
   return {
     identifier: detail.identifier,
@@ -46,6 +50,7 @@ export async function opened(api: Linear, config: Configuration, detail: Detail)
       ...(issue.labels.length > 0 ? [issue.labels.map((l) => l.name).join(", ")] : []),
       ...(issue.project ? [issue.project] : []),
       ...(issue.cycle ? [issue.cycle] : []),
+      ...(unavailable === undefined ? [] : [`states unavailable: ${clip(unavailable, 120)}`]),
     ],
     description: clip(issue.description, Math.min(config.descriptionChars, 800)),
     comments: detail.comments.map((c) => clip(`${c.author}: ${c.body}`, 300)),

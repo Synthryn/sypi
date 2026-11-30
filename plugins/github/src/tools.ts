@@ -168,10 +168,11 @@ export async function readTool(tool: string, args: Args, ctx: ToolContext): Prom
     case "github.issue.view": {
       const number = integer(args, "number");
       const found = await api.issue(repository, number);
-      const comments = await api.comments(repository, number, page(args, ctx)).catch(() => ({
-        items: [],
-        truncated: false,
-      }));
+      let unavailable: string | undefined;
+      const comments = await api.comments(repository, number, page(args, ctx)).catch((error) => {
+        unavailable = error instanceof Error ? error.message : String(error);
+        return { items: [], truncated: false };
+      });
       const detail = found.issue;
       return {
         output: finish(
@@ -189,6 +190,8 @@ export async function readTool(tool: string, args: Args, ctx: ToolContext): Prom
             ...commentRows(comments.items),
             text: clip(detail.body, 2000),
             truncated: found.truncated || comments.truncated,
+            notes:
+              unavailable === undefined ? [] : [`Comments could not be loaded: ${unavailable}`],
           }),
         ),
       };

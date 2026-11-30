@@ -229,11 +229,3 @@ const isFile = (path: string) => {
     return false;
   }
 };
-export const hasCompose = (workspace: string, config: Configuration): boolean => {
-  try {
-    composeFile(workspace, config);
-    return true;
-  } catch {
-    return false;
-  }
-};

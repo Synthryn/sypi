@@ -173,11 +173,21 @@ export class NodeAdapter {
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Failure("port is required");
     this.attached = true;
     this.stopOnEntry = true;
-    const list = (await (await fetch(`http://${host}:${port}/json/list`)).json()) as {
-      webSocketDebuggerUrl?: string;
-    }[];
-    const target = list.find((entry) => entry.webSocketDebuggerUrl)?.webSocketDebuggerUrl;
-    if (!target) throw new Failure(`No inspector target at ${host}:${port}`);
+    const list: unknown = await (await fetch(`http://${host}:${port}/json/list`)).json();
+    const urls = (Array.isArray(list) ? list : []).flatMap((entry: unknown) =>
+      typeof entry === "object" &&
+      entry !== null &&
+      "webSocketDebuggerUrl" in entry &&
+      typeof entry.webSocketDebuggerUrl === "string"
+        ? [entry.webSocketDebuggerUrl]
+        : [],
+    );
+    if (urls.length === 0) throw new Failure(`No inspector target at ${host}:${port}`);
+    // The listing is untrusted input: it must not send the debugger to another address.
+    const expected = new URL(`ws://${host}:${port}`).host;
+    const target = urls.find((url) => URL.canParse(url) && new URL(url).host === expected);
+    if (!target)
+      throw new Failure(`The inspector at ${host}:${port} listed a target on another address`);
     await this.connect(target);
     this.event("initialized");
   }

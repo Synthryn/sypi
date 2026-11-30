@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { matchesToolSchema } from "../../../packages/protocol/src/plugin-customization-contract.ts";
 import { Notion, NotionError } from "../src/api.ts";
 import manifest from "../sypi-plugin.json" with { type: "json" };
-import { DB, PAGE } from "./fixtures.ts";
+import { DB, PAGE, PAGE_OBJECT } from "./fixtures.ts";
 import { createHarness, failure, SETTINGS, type Route } from "./harness.ts";
 
 const tools = manifest.tools as unknown as { contributionId: string; outputSchema: never }[];
@@ -54,6 +54,31 @@ describe("notion_append", () => {
     });
     expect(h.writes()[0]?.headers["Notion-Version"]).toBe("2022-06-28");
     expect(h.panel()).toContain("Done: Append to page");
+  });
+
+  it("keeps the old page on screen and says so when it cannot be reloaded after a post", async () => {
+    let broken = false;
+    const h = createHarness({
+      routes: [
+        {
+          method: "GET",
+          match: `/v1/pages/${PAGE}`,
+          reply: () =>
+            broken
+              ? failure(500, "internal_server_error", "reload failed")
+              : { status: 200, body: PAGE_OBJECT },
+        },
+      ],
+    });
+    await h.command(PAGE);
+    const { done, approved } = settled(h, "notion_append", input);
+    await approved;
+    broken = true;
+    await h.press("approve-w1");
+    const out = await done;
+    expect(out).toMatchObject({ status: "posted" });
+    expect(String(out["note"])).toContain("The panel still shows the old version");
+    expect(String(out["note"])).toContain("reload failed");
   });
 
   it("sends nothing when discarded", async () => {

@@ -1,11 +1,9 @@
 import type { PluginHostScope } from "sypi/sdk/host";
 import { noticeDelivery } from "./delivery.ts";
+import { clip } from "./nodes.ts";
 import type { Host } from "./host.ts";
 import type { Publisher, Registration } from "./publisher.ts";
 import type { Settings } from "./settings.ts";
-
-const clip = (value: string, max: number) =>
-  value.length > max ? `${value.slice(0, max - 1)}…` : value;
 
 /** Posts `{text}` to the connected API (a Slack incoming webhook); the reason when it did not arrive. */
 async function post(

@@ -38,7 +38,11 @@ export async function run(
 /** An issue with what the panel shows of it, and the moves open to it. */
 export async function opened(api: Jira, config: Configuration, detail: Detail): Promise<Opened> {
   const { issue } = detail;
-  const moves = await api.transitions(issue.key).catch(() => []);
+  let unavailable: string | undefined;
+  const moves = await api.transitions(issue.key).catch((error) => {
+    unavailable = error instanceof Error ? error.message : String(error);
+    return [];
+  });
   return {
     identifier: detail.key,
     title: issue.summary,
@@ -51,6 +55,7 @@ export async function opened(api: Jira, config: Configuration, detail: Detail): 
       ...(issue.type ? [issue.type] : []),
       ...(issue.labels.length > 0 ? [issue.labels.join(", ")] : []),
       ...(issue.dueDate ? [`due ${issue.dueDate}`] : []),
+      ...(unavailable === undefined ? [] : [`moves unavailable: ${clip(unavailable, 120)}`]),
     ],
     description: clip(detail.description, Math.min(config.descriptionChars, 800)),
     comments: detail.comments.map((c) => clip(`${c.author}: ${c.body}`, 300)),

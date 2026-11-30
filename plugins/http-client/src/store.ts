@@ -39,6 +39,35 @@ interface History {
   runs: Record<string, Run[]>;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const allOf = (value: unknown, check: (item: unknown) => boolean) =>
+  isRecord(value) && Object.values(value).every(check);
+const isText = (value: unknown) => typeof value === "string";
+const hasKinds = (
+  value: unknown,
+  texts: readonly string[],
+  numbers: readonly string[] = [],
+): value is Record<string, unknown> =>
+  isRecord(value) &&
+  texts.every((key) => isText(value[key])) &&
+  numbers.every((key) => Number.isFinite(value[key]));
+const isRequest = (value: unknown) =>
+  hasKinds(value, ["name", "method", "url", "body", "description"]) &&
+  allOf(value["headers"], isText);
+const isCollection = (value: unknown) =>
+  hasKinds(value, ["env"]) &&
+  allOf(value["environments"], (variables) => allOf(variables, isText)) &&
+  allOf(value["requests"], isRequest);
+const isRun = (value: unknown) =>
+  hasKinds(value, ["method", "url", "env", "kind", "body"], ["n", "at", "status", "ms", "size"]) &&
+  typeof value["truncated"] === "boolean" &&
+  allOf(value["headers"], isText);
+const isFiles = (value: unknown): value is Files =>
+  isRecord(value) && allOf(value["collections"], isCollection);
+const isHistory = (value: unknown): value is History =>
+  isRecord(value) && allOf(value["runs"], (runs) => Array.isArray(runs) && runs.every(isRun));
+
 const LIMITS = { collections: 32, requests: 200, environments: 16, variables: 64, keys: 60 };
 export class StoreError extends Error {}
 
@@ -48,20 +77,25 @@ export class Store {
     mkdirSync(dir, { recursive: true });
   }
 
-  private read<T>(file: string, fresh: T): T {
+  private read<T>(file: string, fresh: T, valid: (value: unknown) => value is T): T {
     let text: string;
     try {
       text = readFileSync(join(this.dir, file), "utf8");
-    } catch {
-      return fresh;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return fresh;
+      throw error;
     }
+    let parsed: unknown;
     try {
-      return JSON.parse(text) as T;
+      parsed = JSON.parse(text);
     } catch {
+      parsed = undefined;
+    }
+    if (!valid(parsed))
       throw new StoreError(
         `${file} in the package's data folder is unreadable; move it aside to start fresh.`,
       );
-    }
+    return parsed;
   }
   private write(file: string, value: unknown) {
     const target = join(this.dir, file);
@@ -71,11 +105,11 @@ export class Store {
 
   collectionNames(): string[] {
     return Object.keys(
-      this.read<Files>("collections.json", { collections: {} }).collections,
+      this.read("collections.json", { collections: {} }, isFiles).collections,
     ).toSorted();
   }
   collection(name: string): Collection {
-    const found = this.read<Files>("collections.json", { collections: {} }).collections[name];
+    const found = this.read("collections.json", { collections: {} }, isFiles).collections[name];
     return found ?? { env: "", environments: {}, requests: {} };
   }
   /** Reads the collection, lets `change` edit it, and writes it back; a change that throws writes nothing. */
@@ -84,7 +118,7 @@ export class Store {
       throw new StoreError(
         `Collection name “${name}” is not allowed: use letters, digits, space, dot, dash or underscore.`,
       );
-    const files = this.read<Files>("collections.json", { collections: {} });
+    const files = this.read("collections.json", { collections: {} }, isFiles);
     const isNew = files.collections[name] === undefined;
     if (isNew && Object.keys(files.collections).length >= LIMITS.collections)
       throw new StoreError(`At most ${LIMITS.collections} collections are kept.`);
@@ -109,15 +143,15 @@ export class Store {
   }
 
   runs(key: string): readonly Run[] {
-    return this.read<History>("history.json", { runs: {} }).runs[key] ?? [];
+    return this.read("history.json", { runs: {} }, isHistory).runs[key] ?? [];
   }
   /** Request keys with runs, most recently run last. */
   keys(): string[] {
-    return Object.keys(this.read<History>("history.json", { runs: {} }).runs);
+    return Object.keys(this.read("history.json", { runs: {} }, isHistory).runs);
   }
   /** Adds a run under `key`, dropping the oldest beyond `keep` runs and the least recently used keys beyond the cap. */
   record(key: string, run: Omit<Run, "n" | "at">, keep: number): Run {
-    const history = this.read<History>("history.json", { runs: {} });
+    const history = this.read("history.json", { runs: {} }, isHistory);
     const list = history.runs[key] ?? [];
     // Runs are numbered per request, so "run #2" means that request's second run.
     const stored: Run = { ...run, n: (list.at(-1)?.n ?? 0) + 1, at: Date.now() };
@@ -129,7 +163,7 @@ export class Store {
     return stored;
   }
   forget(key: string) {
-    const history = this.read<History>("history.json", { runs: {} });
+    const history = this.read("history.json", { runs: {} }, isHistory);
     if (history.runs[key] === undefined) return;
     Reflect.deleteProperty(history.runs, key);
     this.write("history.json", history);

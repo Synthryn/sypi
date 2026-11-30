@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHarness, gitRepository, skillFile, write } from "./harness.ts";
 
 const cleanups: (() => void)[] = [];
@@ -183,8 +183,7 @@ describe("skill.create", () => {
   it("holds the draft for review and saves it only when the user confirms", async () => {
     const h = setup();
     const result = h.create(draft, 30000);
-    await new Promise((done) => setTimeout(done, 50));
-    expect(h.panel()).toContain("Save skill release-notes");
+    await vi.waitFor(() => expect(h.panel()).toContain("Save skill release-notes"));
     expect(h.panel()).toContain("templates/notes.md");
     expect(existsSync(join(h.skills, "release-notes"))).toBe(false);
     await h.press("Save skill release-notes");
@@ -200,7 +199,7 @@ describe("skill.create", () => {
   it("tells the model when the user cancels or does not answer", async () => {
     const h = setup();
     const cancelled = h.create(draft, 30000);
-    await new Promise((done) => setTimeout(done, 50));
+    await vi.waitFor(() => expect(h.hasButton("Cancel")).toBe(true));
     await h.press("Cancel");
     await expect(cancelled).resolves.toMatchObject({ status: "discarded" });
     expect(existsSync(join(h.skills, "release-notes"))).toBe(false);

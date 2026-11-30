@@ -98,16 +98,18 @@ const HIDDEN = (count: number) => (count === 0 ? "" : ` (${count} Node.js intern
 export async function report(call: Call, lead: string): Promise<Result> {
   const { session, config, workspace } = call;
   let table: ReturnType<typeof frameTable> | undefined;
+  let unavailable = "";
   if (session.state === "stopped") {
-    const { frames } = await session
-      .stack(Math.min(config.maxRows, 20))
-      .catch(() => ({ frames: [] }));
+    const { frames } = await session.stack(Math.min(config.maxRows, 20)).catch((error: unknown) => {
+      unavailable = `The stack could not be read: ${error instanceof Error ? error.message : String(error)}`;
+      return { frames: [] };
+    });
     table = frameTable(frames, call);
   }
   const text = table?.top ? context(table.top.file, table.top.line, config.contextLines) : "";
   const printed = outputText(session, config);
   return result(session, true, `${lead} ${whereIs(session, table?.top, workspace)}`.trim(), {
-    text: [text, printed].filter(Boolean).join("\n\n"),
+    text: [unavailable, text, printed].filter(Boolean).join("\n\n"),
     columns: table && table.rows.length > 0 ? ["#", "frame", "location", "frameId"] : [],
     rows: table?.rows ?? [],
   });

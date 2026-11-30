@@ -332,8 +332,14 @@ export class Consumer {
         // What the panel shows of an open item or pipeline is stale after a change to it.
         const shown = session.opened;
         if (shown && shown.kind !== "list") {
-          const fresh = await reload(api, config, session).catch(() => undefined);
-          if (fresh) session.opened = fresh;
+          try {
+            session.opened = await reload(api, config, session);
+          } catch (error) {
+            outcome = {
+              ...outcome,
+              message: `${outcome.message} The panel still shows the old version: ${error instanceof Error ? error.message : String(error)}`,
+            };
+          }
         }
       } catch (error) {
         outcome = {

@@ -128,7 +128,11 @@ export class Engine {
     return true;
   }
 
-  /** The request hooks never fail a request: anything unexpected leaves it unchanged. */
+  /**
+   * The request hooks. The tool phase can hold a call, so when the rules cannot be read or applied
+   * it fails closed and refuses the call. The message and reminder phases are advisory: they leave
+   * the request unchanged and queue a notice for the agent's next request.
+   */
   async handle(occurrenceId: string, input: PluginTransformInput): Promise<Outcome> {
     try {
       const { config, rules } = await this.rules(occurrenceId, input.scope);
@@ -137,8 +141,20 @@ export class Engine {
       if (input.phase === "message.before_request") return this.messages(input, rules, live);
       if (input.phase === "tool.before_effect") return this.tool(input, rules, live);
       return this.remind(input, live, config.maxReminderBytes);
-    } catch {
-      return UNCHANGED;
+    } catch (error) {
+      const why = (error instanceof Error ? error.message : String(error)).slice(0, 120);
+      if (input.phase === "tool.before_effect") {
+        const message = `Stream rules could not be read (${why}), so the call is held.`;
+        return { status: "refused", reason: "policy", message };
+      }
+      const notice = `Stream rules did not run: ${why}`;
+      if (input.phase === "message.before_request") {
+        this.live(input.scope.sessionId).pending.push(notice);
+        return UNCHANGED;
+      }
+      return input.instructions.length >= 128
+        ? UNCHANGED
+        : { status: "replaced", value: { instructions: [...input.instructions, notice] } };
     }
   }
 

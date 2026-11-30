@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { BrowserConsumer, configuration } from "../src/consumer.ts";
 import { detectEngine } from "../src/engine.ts";
 import { BrowserSession } from "../src/session.ts";
@@ -378,11 +378,19 @@ describe.skipIf(!engine)("with a locally installed browser", () => {
         };
         notes.push(result.note);
       }
-      await new Promise((done) => setTimeout(done, 1500));
-      const last = (await r.consumer.invoke("o", "browser.scroll", { to: "bottom" })) as {
-        note: string;
-      };
-      notes.push(last.note);
+      // The block is reported on a later call than the click that caused it; scroll until it is.
+      await vi.waitFor(
+        async () => {
+          const last = (await r.consumer.invoke("o", "browser.scroll", { to: "bottom" })) as {
+            note: string;
+          };
+          expect([...notes, last.note].join(" ").match(/Blocked 1 pop-up window/gu)).toHaveLength(
+            2,
+          );
+          notes.push(last.note);
+        },
+        { timeout: 5000 },
+      );
       expect(notes.join(" ").match(/Blocked 1 pop-up window/gu)).toHaveLength(2);
       expect(hits).toEqual([]);
       expect(r.session.list()).toHaveLength(1);

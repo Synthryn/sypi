@@ -134,6 +134,18 @@ describe("/jira", () => {
     ).toEqual(["Move to Start progress", "Move to Done", "Move to Send to review"]);
   });
 
+  it("says when the moves could not be loaded instead of offering none silently", async () => {
+    const h = start({}, [
+      {
+        match: /^GET \/issue\/[A-Z]+-\d+\/transitions$/u,
+        reply: { status: 500, body: { errorMessages: ["boom"] } },
+      },
+    ]);
+    await h.command("eng-1");
+    expect(h.panel()).toContain("moves unavailable");
+    expect(h.panelNodes("button").some((n) => n.nodeId.startsWith("move:"))).toBe(false);
+  });
+
   it("colours the chip by the settings: another tone for a category, or none at all", async () => {
     const custom = start({ stateTones: { indeterminate: "danger" } });
     await custom.command("ENG-1");

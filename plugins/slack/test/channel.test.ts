@@ -249,15 +249,16 @@ describe("messages in", () => {
     r.server.push({ type: "disconnect", reason: "refresh_requested" });
     r.server.push(dm("U1", "once"));
     r.server.push(dm("U1", "once"));
-    await until(() => posts(r).length >= 1, "the reply");
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(r.delivered).toEqual(["[via Slack from U1]\nonce"]);
+    // Frames are handled in order: once the last one is delivered, every earlier one was dropped or deduplicated.
+    r.server.push(dm("U1", "last"));
+    await until(() => r.delivered.length >= 2, "the last delivery");
+    expect(r.delivered).toEqual(["[via Slack from U1]\nonce", "[via Slack from U1]\nlast"]);
   });
 
   it("delivers nothing and says so when no member is listed", async () => {
     const r = await startRig({ settings: {} });
+    // Attaching decides synchronously whether to wake the package; with no listed sender it does not.
     r.hub.attach(instance);
-    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(r.h.calls("apps.connections.open")).toEqual([]);
     expect(r.server.connections()).toBe(0);
   });

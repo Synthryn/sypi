@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
-import { Backend } from "../src/backend.ts";
+import { Backend, configuration } from "../src/backend.ts";
 
 it("configured external stdio server responds, and cancellation kills a pending request process", async () => {
   const workspace = realpathSync(mkdtempSync(join(tmpdir(), "sypi-code-cancel-")));
@@ -47,4 +47,16 @@ it("configured external stdio server responds, and cancellation kills a pending 
     await backend.dispose();
     rmSync(workspace, { recursive: true, force: true });
   }
+});
+
+it("accepts well-formed plugin settings and refuses malformed ones with the reason", () => {
+  const servers = { rust: { command: "rls", args: ["--stdio"] } };
+  expect(configuration({ workspace: "/w", servers })).toEqual({ workspace: "/w", servers });
+  expect(configuration({ workspace: "/w" })).toEqual({ workspace: "/w" });
+  expect(() => configuration(null)).toThrow("workspace folder");
+  expect(() => configuration({ workspace: "" })).toThrow("workspace folder");
+  expect(() => configuration({ workspace: "/w", servers: [] })).toThrow("servers must be");
+  expect(() => configuration({ workspace: "/w", servers: { rust: { command: "x" } } })).toThrow(
+    'server "rust"',
+  );
 });

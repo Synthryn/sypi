@@ -333,3 +333,35 @@ describe("settings", () => {
     expect(grantOf({ ...base, event: "post-tool" })).not.toBe(grant);
   });
 });
+
+describe("unreadable settings", () => {
+  const guard = granted({
+    id: "guard",
+    event: "pre-tool",
+    matcher: ["src/**"],
+    command: ["check"],
+  });
+
+  it("refuse the call a pre-tool guard would have judged, and tell the agent the other phases did not run", async () => {
+    let broken = true;
+    const engine = new Engine({
+      workspace: "/work",
+      settings: async () => {
+        if (broken) throw new Error("settings unreadable");
+        return settings({ hooks: [guard] });
+      },
+      publish: async () => {},
+      run: async () => done(),
+    });
+    expect(await engine.handle("o", tool("c1", "src/a.ts"))).toMatchObject({
+      status: "refused",
+      message: expect.stringContaining("settings unreadable"),
+    });
+    expect(await engine.handle("o", prompt("m1", "hello"))).toEqual({ status: "unchanged" });
+    expect(instructions(await engine.handle("o", request("r1")))[0]).toContain(
+      "Shell hooks did not run: settings unreadable",
+    );
+    broken = false;
+    expect(await engine.handle("o", tool("c2", "src/a.ts"))).toEqual({ status: "unchanged" });
+  });
+});

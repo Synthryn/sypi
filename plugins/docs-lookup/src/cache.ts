@@ -21,6 +21,18 @@ export interface Caps {
   readonly maxEntries: number;
 }
 
+const isStored = (value: unknown): value is { key: string } & Entry =>
+  typeof value === "object" &&
+  value !== null &&
+  "key" in value &&
+  typeof value.key === "string" &&
+  "status" in value &&
+  Number.isFinite(value.status) &&
+  "body" in value &&
+  typeof value.body === "string" &&
+  "truncated" in value &&
+  typeof value.truncated === "boolean";
+
 /** Registry answers kept in the data folder: a file each, the least recently used dropped past the caps. */
 export class Cache {
   constructor(
@@ -37,8 +49,8 @@ export class Cache {
     try {
       const age = this.clock() - statSync(file).mtimeMs;
       if (age > ttlMs) return undefined;
-      const stored = JSON.parse(readFileSync(file, "utf8")) as { key: string } & Entry;
-      if (stored.key !== key) return undefined;
+      const stored: unknown = JSON.parse(readFileSync(file, "utf8"));
+      if (!isStored(stored) || stored.key !== key) return undefined;
       const now = new Date(this.clock());
       // Reading refreshes recency for eviction, not freshness: the age is from the fetch.
       utimesSync(file, now, statSync(file).mtime);

@@ -46,6 +46,28 @@ const add = (into: Totals, from: Totals) => {
   into.unpriced += from.unpriced;
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const hasNumbers = (value: unknown, keys: readonly string[]): value is Record<string, number> =>
+  isRecord(value) && keys.every((key) => Number.isFinite(value[key]));
+const TOTALS = Object.keys(empty());
+const isTotals = (value: unknown): value is Totals => hasNumbers(value, TOTALS);
+const isSession = (value: unknown): value is Session =>
+  hasNumbers(value, [...TOTALS, "at", "raiseUsd", "raiseTokens"]);
+const isStrings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+const isData = (value: unknown): value is Data =>
+  isRecord(value) &&
+  value["v"] === 1 &&
+  isRecord(value["days"]) &&
+  Object.values(value["days"]).every(
+    (models) => isRecord(models) && Object.values(models).every(isTotals),
+  ) &&
+  isRecord(value["sessions"]) &&
+  Object.values(value["sessions"]).every(isSession) &&
+  isStrings(value["seen"]) &&
+  isStrings(value["alerts"]);
+
 /** Local (or UTC) calendar day of an instant: `YYYY-MM-DD`. */
 const part = (value: number) => String(value).padStart(2, "0");
 export function dayKey(at: number, utc: boolean): string {
@@ -85,12 +107,27 @@ export class Ledger {
 
   constructor(directory: string) {
     this.file = join(directory, "ledger.json");
+    this.data = this.load() ?? this.data;
+  }
+
+  /** The stored ledger; none when there is no file. A file that is not a ledger is set aside as `.bad` so the next save cannot reset the spend history. */
+  private load(): Data | undefined {
+    let text: string;
     try {
-      const parsed = JSON.parse(readFileSync(this.file, "utf8")) as Data;
-      if (parsed.v === 1) this.data = parsed;
-    } catch {
-      // A missing or unreadable file is an empty ledger; the next record rewrites it.
+      text = readFileSync(this.file, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw error;
     }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = undefined;
+    }
+    if (isData(parsed)) return parsed;
+    renameSync(this.file, `${this.file}.bad`);
+    return undefined;
   }
 
   private save(): void {

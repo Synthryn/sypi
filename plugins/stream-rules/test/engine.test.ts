@@ -243,3 +243,43 @@ it("/rules shows counts, clears them, and reports invalid settings without break
     }),
   ).toEqual({ status: "unchanged" });
 });
+
+it("unreadable settings hold a tool call and queue a notice for the next request; readable ones let it through", async () => {
+  let broken = true;
+  const engine = new Engine({
+    settings: async () => {
+      if (broken) throw new Error("settings unreadable");
+      return settings(null);
+    },
+    publish: async () => {},
+    workspace: "/w",
+  });
+  const input = (phase: "tool.before_effect" | "model.before_request", id: string) =>
+    phase === "tool.before_effect"
+      ? ({
+          phase,
+          scope: scopeAt(id, "c1"),
+          run: { kind: "root" },
+          batchId: "b",
+          tool: write("/w/src/a.ts", id),
+        } as PluginTransformInput)
+      : ({
+          phase,
+          scope: scopeAt(id, "c1"),
+          run: { kind: "root" },
+          requestId: id,
+          instructions: ["base"],
+        } as PluginTransformInput);
+  expect(await engine.handle("occ", input("tool.before_effect", "c1"))).toMatchObject({
+    status: "refused",
+    reason: "policy",
+    message: expect.stringContaining("settings unreadable"),
+  });
+  expect(
+    instructionsOf((await engine.handle("occ", input("model.before_request", "q1"))) as never),
+  ).toEqual(["base", "Stream rules did not run: settings unreadable"]);
+  broken = false;
+  expect(await engine.handle("occ", input("tool.before_effect", "c2"))).toEqual({
+    status: "unchanged",
+  });
+});

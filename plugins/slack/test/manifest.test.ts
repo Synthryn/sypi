@@ -1,5 +1,4 @@
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
-import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -11,9 +10,7 @@ import { readPluginManifestImpact } from "../../../packages/runtime/src/plugins/
 import { ACTION, declarations, root } from "../src/declarations.ts";
 import { INTERACTIONS } from "../src/panel.ts";
 import manifest from "../sypi-plugin.json" with { type: "json" };
-import { placeholderValid } from "./harness.ts";
-
-const here = join(import.meta.dirname, "..");
+import { createHarness, placeholderValid } from "./harness.ts";
 
 describe("what the host is told", () => {
   it("is a manifest the host's own reader accepts, with the command's icon and alias", async () => {
@@ -90,13 +87,25 @@ describe("what the host is told", () => {
     expect(commands).toEqual(manifest.commands.map((command) => command.id));
   });
 
-  it("answers every tool the manifest declares, and nothing is declared that the package cannot answer", () => {
-    const source =
-      readFileSync(join(here, "src/consumer.ts"), "utf8") +
-      readFileSync(join(here, "src/tools.ts"), "utf8");
-    expect(manifest.tools).toHaveLength(3);
-    for (const tool of manifest.tools)
-      expect(source, tool.contributionId).toContain(tool.contributionId);
+  it("answers every tool the manifest declares, and a handler it does not declare is refused", async () => {
+    const inputs: Record<string, [Record<string, unknown>, Record<string, unknown>]> = {
+      slack_search: [{ query: "deploy" }, { type: "slack.search" }],
+      slack_read_channel: [{ channel: "general" }, { type: "slack.messages" }],
+      slack_post: [{ channel: "general", text: "hi" }, { status: "expired" }],
+    };
+    expect(manifest.tools.map((tool) => tool.contributionId).toSorted()).toEqual(
+      Object.keys(inputs).toSorted(),
+    );
+    const h = createHarness();
+    for (const tool of manifest.tools) {
+      const [input, answer] = inputs[tool.contributionId] ?? [];
+      // A short deadline settles the writing tool as expired without a user answer: still an answer.
+      expect(
+        await h.invoke(tool.contributionId, input as never, 3010),
+        tool.contributionId,
+      ).toMatchObject(answer as never);
+    }
+    await expect(h.invoke("slack_undeclared", {})).rejects.toThrow(/./u);
   });
 
   it("offers the share menus on a message and on code, through the command", () => {

@@ -8,7 +8,7 @@ import {
   type PluginHostJson,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
-import { Backend, type Configuration, type Input } from "./backend.ts";
+import { Backend, configuration, type Input } from "./backend.ts";
 import { declarations } from "./declarations.ts";
 import { present } from "./present.ts";
 import { REWRITE, REWRITE_APPLY, Rewriter } from "./rewriter.ts";
@@ -21,7 +21,7 @@ const FEATURES = [
 ] as const;
 
 const backend = new Backend(
-  JSON.parse(process.env["SYPI_PLUGIN_SETTINGS"] ?? "null") as Configuration,
+  configuration(JSON.parse(process.env["SYPI_PLUGIN_SETTINGS"] ?? "null")),
 );
 let serial = 0;
 let mode: ContributionMode | undefined;
