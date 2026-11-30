@@ -133,6 +133,93 @@ describe("rule files", () => {
     }
   });
 
+  describe("directory links and globs", () => {
+    let elsewhere = "";
+    beforeEach(() => {
+      elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "sypi-outside-")));
+    });
+    afterEach(() => rmSync(elsewhere, { recursive: true, force: true }));
+
+    it("refuses rule folders that are links leaving the workspace", async () => {
+      mkdirSync(join(elsewhere, "rules"));
+      writeFileSync(join(elsewhere, "rules", "a.mdc"), "---\nalwaysApply: true\n---\nleaked mdc");
+      writeFileSync(join(elsewhere, "rules", "b.md"), "leaked cline");
+      writeFileSync(join(elsewhere, "copilot-instructions.md"), "leaked github");
+      symlinkSync(join(elsewhere, "rules"), join(root, ".clinerules"));
+      mkdirSync(join(root, ".cursor"));
+      symlinkSync(join(elsewhere, "rules"), join(root, ".cursor", "rules"));
+      const rules = await loadRuleFiles(root, all);
+      expect(rules.text).toBe("");
+      expect(rules.sources).toContainEqual({
+        kind: "rule-file-skipped",
+        id: ".clinerules (outside workspace)",
+      });
+      expect(rules.sources).toContainEqual({
+        kind: "rule-file-skipped",
+        id: ".cursor/rules (outside workspace)",
+      });
+      rmSync(join(root, ".clinerules"));
+      symlinkSync(elsewhere, join(root, ".github"));
+      const github = await loadRuleFiles(root, [".github/copilot-instructions.md"]);
+      expect(github.text).toBe("");
+      expect(github.sources).toEqual([
+        { kind: "rule-file-skipped", id: ".github/copilot-instructions.md (outside workspace)" },
+      ]);
+    });
+
+    it("follows folder links that stay inside the workspace", async () => {
+      put("shared/a.mdc", "---\nalwaysApply: true\n---\nshared rule");
+      put("docs/b.md", "doc rule");
+      mkdirSync(join(root, ".cursor"));
+      symlinkSync(join(root, "shared"), join(root, ".cursor", "rules"));
+      symlinkSync(join(root, "docs"), join(root, ".clinerules"));
+      expect(used(await loadRuleFiles(root, all))).toEqual([
+        ".cursor/rules/a.mdc",
+        ".clinerules/b.md",
+      ]);
+    });
+
+    it("matches a pathological glob in linear time", async () => {
+      put(".cursor/rules/evil.mdc", `---\nglobs: ${"**e".repeat(12)}Q\n---\nevil`);
+      put(".cursor/rules/wild.mdc", `---\nglobs: ${"**e".repeat(60)}Q\n---\nwild`);
+      put(`${"e".repeat(40)}.txt`, "");
+      const started = performance.now();
+      const rules = await loadRuleFiles(root, [".cursor/rules"]);
+      expect(performance.now() - started).toBeLessThan(50);
+      expect(rules.sources).toContainEqual({
+        kind: "rule-file-skipped",
+        id: ".cursor/rules/evil.mdc (no file matches its globs)",
+      });
+      expect(rules.sources).toContainEqual({
+        kind: "rule-file-skipped",
+        id: ".cursor/rules/wild.mdc (invalid glob)",
+      });
+    });
+
+    it("matches brace globs and skips a malformed glob instead of failing", async () => {
+      put(".cursor/rules/brace.mdc", "---\nglobs: src/**/*.{ts,tsx}, *.md\n---\nbrace rule");
+      put(".cursor/rules/bad.mdc", "---\nglobs: src/{a,b\n---\nbad rule");
+      put(".cursor/rules/bad2.mdc", "---\nglobs: a}b\n---\nbad rule two");
+      put("src/x/view.tsx", "");
+      const rules = await loadRuleFiles(root, [".cursor/rules"]);
+      expect(used(rules)).toEqual([".cursor/rules/brace.mdc"]);
+      expect(rules.sources).toContainEqual({
+        kind: "rule-file-skipped",
+        id: ".cursor/rules/bad.mdc (invalid glob)",
+      });
+      expect(rules.sources).toContainEqual({
+        kind: "rule-file-skipped",
+        id: ".cursor/rules/bad2.mdc (invalid glob)",
+      });
+      rmSync(join(root, "src"), { recursive: true });
+      expect(used(await loadRuleFiles(root, [".cursor/rules"]))).toEqual([]);
+      put("src/y/a.ts", "");
+      expect(used(await loadRuleFiles(root, [".cursor/rules"]))).toEqual([
+        ".cursor/rules/brace.mdc",
+      ]);
+    });
+  });
+
   it("composes after the profile instructions, and alone", () => {
     const rules = { text: "RULES", sources: [] };
     expect(withRuleFiles("profile", rules)).toBe("profile\n\nRULES");

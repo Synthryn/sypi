@@ -11,6 +11,7 @@ import {
   contextChange,
   resolveProfile,
   rowsOf,
+  toggledRuleFiles,
   unescapeLines,
   type Row,
   type Target,
@@ -153,6 +154,13 @@ export function createEditorPage(deps: {
     const next = options[(options.indexOf(draft.context[key]) + 1) % options.length];
     if (next !== undefined)
       applied(await editor.setContext(draft.id, { updates: { [key]: next } }));
+  };
+
+  const toggleRuleFile = async (row: Row): Promise<void> => {
+    const draft = draftOf(state.get());
+    if (draft === undefined) return;
+    const ruleFiles = toggledRuleFiles(draft.context.ruleFiles, row.id);
+    applied(await editor.setContext(draft.id, { updates: { ruleFiles } }));
   };
 
   const commit = async (): Promise<void> => {
@@ -317,6 +325,7 @@ export function createEditorPage(deps: {
       if (row.kind === "grants") return deps.openGrants(s.selected);
       if (row.kind === "transfer") return startExport();
       if (row.kind === "cycle") return cycle(row);
+      if (row.kind === "toggle") return toggleRuleFile(row);
       if (row.edit !== undefined) return startInput(row.edit.target, row.edit.text);
       if (row.section !== undefined) return link("follow");
     },

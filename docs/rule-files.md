@@ -13,21 +13,27 @@ written, and they are untrusted guidance: they cannot grant tools or permissions
 | `.github/copilot-instructions.md` | the file                                                    |
 | `.clinerules`                     | the file, or `*.md` / `*.txt` inside it when it is a folder |
 
-**Which are on.** Settings, Profiles, the profile's Context rows, **Rule files to read**:
-a comma-separated list of the names above. The default is
-`AGENTS.md` only; the others are opt-in because they may be written for another tool.
-An empty value reads none. The value is part of the profile (so it exports and
-imports with it) and applies from the next message.
+**Which are on.** Settings, Profiles, the profile's Context rows: one **Read <name>**
+toggle per name above (Enter flips it). Only `AGENTS.md` is on by default; the others
+are opt-in because they may be written for another tool. All off reads none. The value
+is part of the profile (stored as a comma-separated list, so it exports and imports
+with it) and applies from the next message.
 
 **`.cursor/rules`.** A rule applies when its front matter has `alwaysApply: true`, or
 when one of its `globs` matches a file in the workspace (a bounded scan of at most
 4000 files, six folders deep, skipping hidden folders and `node_modules`). The files a
 turn touches are not known when the message is admitted, so "a matching file exists"
-stands in for "a matching file is in play". A rule with neither is skipped.
+stands in for "a matching file is in play". A rule with neither is skipped. Globs
+support `*`, `?`, `**` and one level of `{a,b}` (so `src/**/*.{ts,tsx}` works); a glob
+with no `/` matches at any depth. Matching is linear-time; a glob longer than 256
+characters, with more than 16 wildcards or with malformed braces skips the rule as
+`invalid glob`.
 
 **Limits.** 32 KiB per file (longer text is cut), 96 KiB in all, 64 files in a folder.
-Identical text appears once, under the first name that carried it. A link is followed
-only when it stays inside the workspace.
+Identical text appears once, under the first name that carried it. Every path is
+resolved first (links included, in any directory component): a file or rule folder
+whose real location is outside the workspace is skipped as `outside workspace`; links
+that stay inside are followed.
 
 **Where you see it.** `/instructions` lists each file as `rule-file: <path>`, with the
 reason in brackets when it was cut, left out as a copy of another, or skipped

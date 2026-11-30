@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, open, readdir, realpath } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
+import { open, readdir, realpath, stat } from "node:fs/promises";
+import { isAbsolute, join, relative, sep } from "node:path";
 
 /**
  * Rule files other tools keep in a project, read live and read-only (never written, never
@@ -60,17 +60,28 @@ interface Candidate {
   readonly truncated: boolean;
 }
 
-async function readCapped(root: string, relativePath: string): Promise<Candidate | undefined> {
+const OUTSIDE = "outside workspace";
+
+const outside = (root: string, real: string): boolean => {
+  const within = relative(root, real);
+  return within === ".." || within.startsWith(`..${sep}`) || isAbsolute(within);
+};
+
+/** The file's text, `OUTSIDE` when it resolves beyond the workspace, `undefined` when unreadable. */
+async function readCapped(
+  root: string,
+  relativePath: string,
+): Promise<Candidate | typeof OUTSIDE | undefined> {
   try {
-    const link = join(root, relativePath);
-    const info = await lstat(link);
-    // A link is followed only when it stays inside the workspace.
-    const real = info.isSymbolicLink() ? await realpath(link) : link;
-    const within = relative(root, real);
-    if (within === ".." || within.startsWith(`..${sep}`)) return undefined;
+    // Every component is resolved: a linked directory cannot lead out of the workspace.
+    const real = await realpath(join(root, relativePath));
+    if (outside(root, real)) return OUTSIDE;
     const file = await open(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     try {
-      if (!(await file.stat()).isFile()) return undefined;
+      const opened = await file.stat();
+      const named = await stat(real);
+      if (!opened.isFile() || opened.dev !== named.dev || opened.ino !== named.ino)
+        return undefined;
       const buffer = Buffer.allocUnsafe(MAX_RULE_FILE_BYTES + 1);
       let length = 0;
       while (length < buffer.length) {
@@ -91,9 +102,16 @@ async function readCapped(root: string, relativePath: string): Promise<Candidate
   }
 }
 
-async function folderFiles(root: string, folder: string, suffixes: readonly string[]) {
+/** The folder's rule files, `OUTSIDE` when the folder resolves beyond the workspace. */
+async function folderFiles(
+  root: string,
+  folder: string,
+  suffixes: readonly string[],
+): Promise<string[] | typeof OUTSIDE> {
   try {
-    const names = (await readdir(join(root, folder), { withFileTypes: true }))
+    const real = await realpath(join(root, folder));
+    if (outside(root, real)) return OUTSIDE;
+    const names = (await readdir(real, { withFileTypes: true }))
       .filter((entry) => !entry.isDirectory() && suffixes.some((s) => entry.name.endsWith(s)))
       .map((entry) => entry.name)
       .toSorted();
@@ -103,22 +121,110 @@ async function folderFiles(root: string, folder: string, suffixes: readonly stri
   }
 }
 
-function globPattern(glob: string): RegExp {
-  let source = "";
-  for (let at = 0; at < glob.length; at++) {
-    const c = glob[at] as string;
-    if (c === "*" && glob[at + 1] === "*") {
-      const slash = glob[at + 2] === "/";
-      source += slash ? "(?:.*/)?" : ".*";
-      at += slash ? 2 : 1;
-    } else if (c === "*") source += "[^/]*";
-    else if (c === "?") source += "[^/]";
-    else if (c === "{") source += "(?:";
-    else if (c === "}") source += ")";
-    else if (c === ",") source += glob.includes("{") ? "|" : ",";
-    else source += c.replace(/[.+^$()|[\]\\]/gu, "\\$&");
+const MAX_GLOB_LENGTH = 256;
+const MAX_GLOB_WILDCARDS = 16;
+const MAX_GLOB_ALTERNATIVES = 32;
+
+/** The globs of a front-matter value: commas inside `{}` stay with their glob. */
+function splitGlobs(text: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let at = 0; at < text.length; at++) {
+    const c = text[at];
+    if (c === "{") depth++;
+    else if (c === "}") depth = Math.max(0, depth - 1);
+    else if (c === "," && depth === 0) {
+      parts.push(text.slice(start, at));
+      start = at + 1;
+    }
   }
-  return new RegExp(`^${glob.includes("/") ? "" : "(?:.*/)?"}${source}$`, "u");
+  parts.push(text.slice(start));
+  return parts;
+}
+
+/** `{a,b}` alternation expanded (one level, bounded); throws on unbalanced or nested braces. */
+function expandBraces(glob: string): string[] {
+  const brace = glob.indexOf("{");
+  if (brace === -1) {
+    if (glob.includes("}")) throw new Error("unbalanced brace");
+    return [glob];
+  }
+  const close = glob.indexOf("}", brace);
+  if (close === -1 || glob.slice(0, brace).includes("}")) throw new Error("unbalanced brace");
+  if (glob.slice(brace + 1, close).includes("{")) throw new Error("nested braces");
+  const rest = expandBraces(glob.slice(close + 1));
+  const out: string[] = [];
+  for (const choice of glob.slice(brace + 1, close).split(","))
+    for (const tail of rest) {
+      out.push(glob.slice(0, brace) + choice + tail);
+      if (out.length > MAX_GLOB_ALTERNATIVES) throw new Error("too many alternatives");
+    }
+  return out;
+}
+
+/** `*` and `?` within one path segment, in O(text x pattern) without backtracking blowup. */
+function segmentMatches(pattern: string, text: string): boolean {
+  let p = 0;
+  let t = 0;
+  let star = -1;
+  let mark = 0;
+  while (t < text.length) {
+    if (p < pattern.length && (pattern[p] === "?" || pattern[p] === text[t])) {
+      p++;
+      t++;
+    } else if (p < pattern.length && pattern[p] === "*") {
+      star = p++;
+      mark = t;
+    } else if (star !== -1) {
+      p = star + 1;
+      t = ++mark;
+    } else return false;
+  }
+  while (pattern[p] === "*") p++;
+  return p === pattern.length;
+}
+
+/** A whole-segment `**` matches any number of segments; elsewhere `**` is a plain `*`. */
+function pathMatches(pattern: readonly string[], path: readonly string[]): boolean {
+  const width = path.length + 1;
+  const memo = new Uint8Array((pattern.length + 1) * width);
+  const at = (p: number, s: number): boolean => {
+    const key = p * width + s;
+    if (memo[key] !== 0) return memo[key] === 1;
+    let ok: boolean;
+    if (p === pattern.length) ok = s === path.length;
+    else if (pattern[p] === "**") {
+      ok = false;
+      // A trailing `**` needs at least one segment, like `dir/**`.
+      for (let n = p === pattern.length - 1 ? 1 : 0; s + n <= path.length && !ok; n++)
+        ok = at(p + 1, s + n);
+    } else
+      ok =
+        s < path.length &&
+        segmentMatches(pattern[p] as string, path[s] as string) &&
+        at(p + 1, s + 1);
+    memo[key] = ok ? 1 : 2;
+    return ok;
+  };
+  return at(0, 0);
+}
+
+/** A matcher for one glob; throws when the glob is too long, too wild or malformed. */
+function globMatcher(glob: string): (path: string) => boolean {
+  if (glob.length > MAX_GLOB_LENGTH || (glob.match(/\*+/gu)?.length ?? 0) > MAX_GLOB_WILDCARDS)
+    throw new Error("glob too large");
+  const patterns = expandBraces(glob).map((alternative) => {
+    const parts = alternative
+      .split("/")
+      .map((part) => (part === "**" ? part : part.replace(/\*{2,}/gu, "*")));
+    // A glob without a directory matches at any depth.
+    return parts.length === 1 ? ["**", ...parts] : parts;
+  });
+  return (path) => {
+    const segments = path.split("/");
+    return patterns.some((pattern) => pathMatches(pattern, segments));
+  };
 }
 
 /** Relative paths of the workspace's files, bounded in count and depth, without hidden folders. */
@@ -164,7 +270,7 @@ function parseRule(text: string): Rule {
   const line = /^globs:[ \t]*(.*)$/imu.exec(front);
   if (line !== null) {
     const inline = (line[1] as string).trim();
-    if (inline !== "") globs.push(...inline.replace(/^\[|\]$/gu, "").split(","));
+    if (inline !== "") globs.push(...splitGlobs(inline.replace(/^\[|\]$/gu, "")));
     else {
       const items = front.slice((line.index ?? 0) + line[0].length).split(/\r?\n/u);
       for (const item of items) {
@@ -215,15 +321,25 @@ export async function loadRuleFiles(
   };
   for (const name of RULE_FILE_SOURCES) {
     if (!enabled.includes(name)) continue;
-    const paths =
+    const folder =
       name === ".cursor/rules"
         ? await folderFiles(root, name, [".mdc", ".md"])
         : name === ".clinerules"
-          ? [name, ...(await folderFiles(root, name, [".md", ".txt"]))]
-          : [name];
+          ? await folderFiles(root, name, [".md", ".txt"])
+          : [];
+    if (folder === OUTSIDE) {
+      skip(name, OUTSIDE);
+      continue;
+    }
+    const paths =
+      name === ".cursor/rules" ? folder : name === ".clinerules" ? [name, ...folder] : [name];
     for (const path of paths) {
       const file = await readCapped(root, path);
       if (file === undefined) continue;
+      if (file === OUTSIDE) {
+        skip(path, OUTSIDE);
+        continue;
+      }
       if (name !== ".cursor/rules") {
         add(path, file.text, file.truncated);
         continue;
@@ -235,8 +351,14 @@ export async function loadRuleFiles(
       }
       if (!rule.always) {
         tree ??= await workspaceFiles(root);
-        const patterns = rule.globs.map(globPattern);
-        if (!tree.some((candidate) => patterns.some((p) => p.test(candidate)))) {
+        let matchers: ((path: string) => boolean)[];
+        try {
+          matchers = rule.globs.map(globMatcher);
+        } catch {
+          skip(path, "invalid glob");
+          continue;
+        }
+        if (!tree.some((candidate) => matchers.some((match) => match(candidate)))) {
           skip(path, "no file matches its globs");
           continue;
         }

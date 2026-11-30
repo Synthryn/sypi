@@ -323,7 +323,7 @@ describe("draft rules", () => {
   it("the footer keeps every control reachable with the longest page in a narrow terminal", async () => {
     const m = await mountProfiles(testAdmin(), { columns: 40 });
     await openPage(m);
-    await row(m, 15);
+    await row(m, 23);
     const frame = m.frame();
     expect(frame).toContain("New profile");
     expect(frame).toContain("Save");
@@ -375,7 +375,7 @@ describe("profile editor settings", () => {
     await openPage(m);
     await m.keys("{ArrowDown}");
     await m.keys("{Tab}");
-    await m.keys("{ArrowDown}".repeat(15));
+    await m.keys("{ArrowDown}".repeat(22));
     await m.keys("{Enter}");
     await new Promise((resolve) => setTimeout(resolve, 20));
     await m.settle();

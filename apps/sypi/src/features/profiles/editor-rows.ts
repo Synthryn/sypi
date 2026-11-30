@@ -1,3 +1,7 @@
+import {
+  parseRuleFileSetting,
+  RULE_FILE_SOURCES,
+} from "../../../../../packages/runtime/src/context/rule-files.ts";
 import type { ProfileEditorConfig } from "../../config/domains/profile-editor.ts";
 import type {
   Binding,
@@ -21,7 +25,7 @@ export type Target =
   | `context:${string}`
   | `package:${number}`;
 
-export type RowKind = "text" | "cycle" | "link" | "grants" | "transfer";
+export type RowKind = "text" | "cycle" | "toggle" | "link" | "grants" | "transfer";
 
 export interface Row {
   readonly id: string;
@@ -53,6 +57,16 @@ const NUMERIC_CONTEXT = new Set([
 export const contextChange = (key: string, value: string): ContextChange => ({
   updates: { [key]: NUMERIC_CONTEXT.has(key) ? Number(value) : unescapeLines(value) },
 });
+
+const RULE_ROW = "context.ruleFiles:";
+
+/** The stored rule-files value with the source of toggle row `rowId` switched, in source order. */
+export function toggledRuleFiles(current: string, rowId: string): string {
+  const on = new Set(parseRuleFileSetting(current));
+  const name = rowId.slice(RULE_ROW.length);
+  if (!on.delete(name)) on.add(name);
+  return RULE_FILE_SOURCES.filter((source) => on.has(source)).join(",");
+}
 
 /** An id, or a name only one profile has; `null` when the name is shared, `undefined` when unknown. */
 export function resolveProfile(
@@ -191,7 +205,15 @@ export function rowsOf(
       contextRow("maxModelRequestsPerTurn", labels.rowTurnBudget, "text", false),
       contextRow("maxModelRequestsPerChild", labels.rowChildBudget, "text", false),
       contextRow("maxContinuationsPerTurn", labels.rowContinuations, "text", false),
-      contextRow("ruleFiles", labels.rowRuleFiles, "text", false),
+      ...RULE_FILE_SOURCES.map(
+        (name): Row => ({
+          id: `context.ruleFiles:${name}`,
+          kind: "toggle",
+          label: fill(labels.rowRuleFile, { name }),
+          value: parseRuleFileSetting(context.ruleFiles)?.includes(name) ? labels.on : labels.off,
+          section: "context",
+        }),
+      ),
     ],
     grants: () => [
       { id: "grants", kind: "grants", label: labels.rowGrants, value: labels.rowGrantsValue },

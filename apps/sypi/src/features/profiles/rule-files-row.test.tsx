@@ -14,31 +14,26 @@ async function row(m: Mounted, n: number): Promise<void> {
   await m.keys("{Tab}");
   await m.keys("{ArrowDown}".repeat(n));
 }
-const retype = async (m: Mounted, old: string, next: string): Promise<void> => {
-  await m.keys("{Enter}");
-  await m.keys("{Backspace}".repeat(old.length));
-  await m.keys(next);
-  await m.keys("{Enter}");
-};
 
-describe("rule files row", () => {
-  it("names the workspace rule files to read, defaults to AGENTS.md and refuses unknown names", async () => {
-    const m = await mountProfiles(testAdmin(), { columns: 80 });
+describe("rule files rows", () => {
+  it("lists one toggle per known source, AGENTS.md on by default, and stores the same comma value", async () => {
+    const m = await mountProfiles(testAdmin(), { columns: 100 });
     await openPage(m);
     await row(m, 14);
-    expect(m.frame()).toContain("Rule files to read");
-    await retype(m, "AGENTS.md", "AGENTS.md,CLAUDE.md,.cursorrules");
+    expect(m.frame()).toMatch(/Read AGENTS\.md\s+on/u);
+    expect(m.frame()).toMatch(/Read CLAUDE\.md\s+off/u);
+    await m.keys("{ArrowDown}{Enter}");
+    await m.keys("{ArrowDown}".repeat(3));
+    await m.keys("{Enter}");
     await m.keys("s");
     expect(m.admin.editor.saved("main")?.context.ruleFiles).toBe(
       "AGENTS.md,CLAUDE.md,.cursorrules",
     );
+    await m.keys("{ArrowUp}".repeat(4));
     await m.keys("{Enter}");
-    await m.keys("{Backspace}".repeat(40));
-    await m.keys("notes.txt");
+    await m.keys("{ArrowDown}".repeat(4));
     await m.keys("{Enter}");
-    expect(m.frame()).toContain("invalid");
-    expect(m.admin.editor.saved("main")?.context.ruleFiles).toBe(
-      "AGENTS.md,CLAUDE.md,.cursorrules",
-    );
+    await m.keys("s");
+    expect(m.admin.editor.saved("main")?.context.ruleFiles).toBe("CLAUDE.md");
   });
 });
