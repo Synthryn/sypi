@@ -12,7 +12,6 @@ import { useReceiveFiles } from "../images/receive.ts";
 import { MESSAGE_EDIT_CANCEL, MESSAGE_RESEND } from "../prompt-history/ids.ts";
 import { userMessages } from "../prompt-history/model.ts";
 import {
-  collapsePaste,
   diffEdit,
   expandPastes,
   matchesChord,
@@ -34,6 +33,8 @@ import {
 import { composerKey } from "./preset-keys.ts";
 import { CompletionList } from "./completion-list.tsx";
 import { ComposerFrame } from "./frame.tsx";
+import { PasteMenu } from "./paste-menu-view.tsx";
+import { usePasteMenu } from "./use-paste-menu.ts";
 import { skillRoots } from "./shell.ts";
 import type { ComposerSources } from "./sources.ts";
 
@@ -259,12 +260,15 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     if (outcome.notice !== undefined) setNotice(outcome.notice);
   };
 
-  const expand = (token: string): void => {
-    const paste = remembered.pastes.find((p) => p.token === token);
-    if (paste === undefined) return;
-    remembered.pastes = remembered.pastes.filter((p) => p !== paste);
-    setDraft(draft.replace(token, () => paste.text));
-  };
+  const pasteMenu = usePasteMenu({
+    client,
+    sessionId,
+    draft,
+    memory: remembered,
+    config,
+    setDraft,
+    setNotice,
+  });
 
   const onKeyDown = (event: {
     readonly key: string;
@@ -277,6 +281,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
       event.stopPropagation();
     };
     const plain = NO_MODIFIERS(event.modifiers);
+    if (pasteMenu.key(event)) return consume();
     const shortcut = composerKey(event, { context, sessionId, running, catalog, config: app });
     if (shortcut !== undefined) return void [consume(), shortcut && actions.run(shortcut)];
     if (open && plain) {
@@ -340,14 +345,16 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     }
   };
 
-  const pastes = remembered.pastes
-    .filter((paste) => draft.includes(paste.token))
-    .map((paste) => ({ token: paste.token, expand: () => expand(paste.token) }));
-
   return (
     <ComposerFrame
-      list={open ? <CompletionList matches={matches} first={first} selected={selected} /> : null}
-      pastes={pastes}
+      list={
+        pasteMenu.open ? (
+          <PasteMenu selected={pasteMenu.picked} onPick={(choice) => void pasteMenu.pick(choice)} />
+        ) : open ? (
+          <CompletionList matches={matches} first={first} selected={selected} />
+        ) : null
+      }
+      pastes={pasteMenu.chips}
       notice={notice}
       running={running}
       onSend={() => void submit()}
@@ -370,7 +377,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
               const dropped =
                 intake?.paste(sessionId, workspace, inserted, receive) ??
                 hars?.paste(sessionId, workspace, inserted);
-              setDraft(collapsePaste(draft, value, remembered.pastes, config));
+              setDraft(pasteMenu.edit(value, inserted));
               if (dropped !== undefined) void dropped.then(attachDropped);
             }}
             onSelectionChange={(event) => {

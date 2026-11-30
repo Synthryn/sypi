@@ -1,6 +1,10 @@
 import { boolSetting, choiceSetting, intSetting, textSetting } from "../registry.ts";
 
-const ui = (group: string, label: string) => ({ tab: "Composer", group, label });
+const ui = (group: string, label: string) => ({
+  tab: "Composer",
+  group,
+  label,
+});
 
 export const composerBorder = choiceSetting({
   id: "composer.border",
@@ -62,6 +66,26 @@ export const composerPasteChars = intSetting({
   max: 10000000,
   description: "A paste of at least this many characters collapses into a chip.",
   ui: ui("Paste", "Collapse from characters"),
+});
+
+export const composerPasteMenuLines = intSetting({
+  id: "composer.pasteMenuLines",
+  default: 10,
+  min: 0,
+  max: 10000,
+  description:
+    "A paste of at least this many lines offers a menu: keep the chip, a code block, a tagged block or a file in the session's scratch folder. 0 turns the menu off.",
+  ui: ui("Paste", "Menu from lines"),
+});
+
+export const composerRawPasteKey = textSetting({
+  id: "composer.rawPasteKey",
+  default: "alt+u",
+  empty: true,
+  pattern: /^((ctrl|alt|shift|super)\+)*[a-z0-9]+$/iu,
+  expect: "a key chord such as alt+u, or empty",
+  description: "Press before pasting: the next paste is inserted as plain text, never collapsed.",
+  ui: ui("Paste", "Raw paste chord"),
 });
 
 export const composerPasteLabel = textSetting({

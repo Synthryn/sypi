@@ -57,6 +57,21 @@ A paste of at least `composer.pasteLines` lines (10) or `composer.pasteChars` ch
 collapses into a chip shown as `composer.pasteLabel` (`[pasted {lines} lines]`) and is sent in
 full. Slash-looking lines inside a paste never run as commands.
 
+A paste of at least `composer.pasteMenuLines` lines (10; `0` turns the menu off) also opens a small
+menu over the composer. The chip stays the default: plain Enter sends it as it is. Use the arrow
+keys then Enter, an Alt chord, or a tap to choose instead:
+
+| Choice         | Chord | Result                                                                                                                                                                          |
+| -------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Keep as chip   | Alt+C | The collapsed chip (also what Esc does).                                                                                                                                        |
+| Code block     | Alt+F | A fenced block, the language guessed when it is obvious.                                                                                                                        |
+| Quoted block   | Alt+Q | The text in a `<pasted-text lines="N">` tag, one attachment to the model.                                                                                                       |
+| Save to a file | Alt+S | The text is written to `scratch/<session>/` under the SyPi home and an `@` reference to it is inserted. Nothing is written until you choose this, and never into the workspace. |
+| Insert as text | Alt+R | The text itself, no collapse.                                                                                                                                                   |
+
+`composer.rawPasteKey` (Alt+U) arms the next paste to be inserted as plain text, with no chip and
+no menu.
+
 A pasted or dropped path to an image attaches the image instead of inserting the path
 (`images.attachOnPaste`); a `.har` path attaches a capture (`har.attachOnPaste`). Chips can be removed
 with their button (`images.chipRemove`, `har.chipRemove`).

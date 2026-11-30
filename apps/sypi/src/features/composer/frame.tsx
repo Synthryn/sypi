@@ -23,7 +23,11 @@ export interface FrameProps {
   readonly onStop: () => void;
 }
 
-const BORDER = { none: "", line: "border border-border", accent: "border border-accent" } as const;
+const BORDER = {
+  none: "",
+  line: "border border-border",
+  accent: "border border-accent",
+} as const;
 
 /**
  * The composer's card: attach and model icon buttons, the text field and a compact Send button (three rows on a touch screen) on one
@@ -97,7 +101,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
         )}
         {narrow ? (
           <>
-            <div className="flex flex-col min-h-[2rem]">{props.field}</div>
+            <div className="flex flex-col">{props.field}</div>
             <Slot id="composer.attachments" />
             <Slot id="composer.attachments.har" />
             <div className={`flex flex-row items-center ${gap(1)}`}>

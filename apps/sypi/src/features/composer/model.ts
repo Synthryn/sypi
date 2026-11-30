@@ -58,6 +58,10 @@ export function diffEdit(before: string, after: string): Edit {
 
 const countLines = (text: string): number => text.split("\n").length;
 
+/** Whether a paste of `text` is big enough for the paste menu. */
+export const pasteMenuOffered = (text: string, config: ComposerConfig): boolean =>
+  config.pasteMenuLines > 0 && countLines(text) >= config.pasteMenuLines;
+
 /**
  * Applies a user edit to the draft: a single insertion that reaches the paste thresholds becomes a
  * chip token and its text is remembered in `pastes`.
@@ -71,7 +75,9 @@ export function collapsePaste(
   const edit = diffEdit(before, after);
   const big =
     edit.inserted.length > edit.removed &&
-    (countLines(edit.inserted) >= config.pasteLines || edit.inserted.length >= config.pasteChars);
+    (countLines(edit.inserted) >= config.pasteLines ||
+      edit.inserted.length >= config.pasteChars ||
+      pasteMenuOffered(edit.inserted, config));
   if (!big) return after;
   const base = config.pasteLabel
     .replaceAll("{lines}", String(countLines(edit.inserted)))

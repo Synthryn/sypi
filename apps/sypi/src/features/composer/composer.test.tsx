@@ -79,8 +79,8 @@ describe("composer", () => {
       const five = cardRows(view.frame());
       await view.user.keyboard(`${SHIFT_ENTER}${numbered(14)}`);
       const frame = view.frame();
-      expect(five).toBe(empty + 3);
-      expect(cardRows(frame)).toBe(empty + 6);
+      expect(five).toBe(empty + 4);
+      expect(cardRows(frame)).toBe(empty + 7);
       expect(frame).toContain("row14");
       expect(frame).not.toContain("row1\n");
     } finally {
@@ -118,7 +118,7 @@ describe("composer", () => {
       const before = cardRows(view.frame());
       configStore.set(testConfig({ composer: { minRows: 5 } }));
       await settle();
-      expect(cardRows(view.frame())).toBe(before + 3);
+      expect(cardRows(view.frame())).toBe(before + 4);
       await view.user.keyboard(numbered(12));
       const capped = cardRows(view.frame());
       configStore.set(testConfig({ composer: { minRows: 5, maxRows: 6 } }));
