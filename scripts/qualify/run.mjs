@@ -18,7 +18,6 @@ import * as database from "./database.mjs";
 import * as dbMigrations from "./db-migrations.mjs";
 import * as debuggerScenario from "./debugger.mjs";
 import * as depUpdates from "./dep-updates.mjs";
-import * as diagramsScenario from "./diagrams.mjs";
 import * as docsLookup from "./docs-lookup.mjs";
 import * as docsPreview from "./docs-preview.mjs";
 import * as editCard from "./edit-card.mjs";
@@ -115,11 +114,6 @@ const SCENARIOS = {
   "dep-updates": { run: depUpdates.depUpdates, scripts: depUpdates.scripts },
   "db-migrations": { run: dbMigrations.dbMigrations, scripts: dbMigrations.scripts },
   debugger: { run: debuggerScenario.debuggerScenario, scripts: debuggerScenario.scripts },
-  diagrams: {
-    run: diagramsScenario.diagrams,
-    scripts: diagramsScenario.scripts,
-    modelEnv: { QUALIFY_SYSTEM_MARK: "diagram.render tool" },
-  },
   "docs-lookup": { run: docsLookup.docsLookup, scripts: docsLookup.scripts },
   "docs-preview": { run: docsPreview.docsPreview, scripts: docsPreview.scripts },
   "port-manager": { run: portManager.portManager, scripts: portManager.scripts },
