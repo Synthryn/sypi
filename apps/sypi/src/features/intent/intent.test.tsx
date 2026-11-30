@@ -188,4 +188,17 @@ describe("intent line", () => {
     await settle();
     expect(view.frame()).toContain("bash 0.0s");
   });
+
+  it("holds the counter still between slow ticks while a tool waits for approval", async () => {
+    const { view, emit, settle } = await mount({ progress: { tickMs: 50, waitingTickMs: 10_000 } });
+    emit(
+      { type: "run.started", sessionId: "s1", seq: 1, runId: "r1" },
+      { type: "tool.started", sessionId: "s1", seq: 2, callId: "c1", tool: "bash", startedAt: 1 },
+      { type: "approval.requested", sessionId: "s1", seq: 3, approvalId: "a1", prompt: "run" },
+    );
+    await settle();
+    await new Promise((done) => setTimeout(done, 300));
+    await settle();
+    expect(view.frame()).toContain("bash 0.0s");
+  });
 });

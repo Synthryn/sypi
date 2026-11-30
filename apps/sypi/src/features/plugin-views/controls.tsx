@@ -57,11 +57,16 @@ export function ViewButton({
   const [armed, setArmed] = useState(false);
   const glyph = iconOf(icon);
   const asks = tone === "danger" && config.pluginViews.confirmDestructive;
+  // A secondary or danger button with an icon names itself where there is room (Discard, Remove);
+  // on a phone the icon stands for it, with the label as its accessible name and tooltip.
+  const narrow = useRenderContext().viewport.columns < config.responsive.narrowColumns;
+  const words =
+    glyph !== undefined && tone !== "primary" && config.ui.labels !== "none" ? !narrow : undefined;
   return (
     <Button
       label={armed ? config.pluginViews.confirmText || label : label}
       // An icon-only button shows the question in words, or nothing would say it is waiting.
-      {...(armed ? { iconOnly: false } : {})}
+      {...(armed ? { iconOnly: false } : words === undefined ? {} : { iconOnly: !words })}
       variant={VARIANT[tone]}
       disabled={disabled}
       {...(glyph === undefined ? {} : { icon: glyph })}

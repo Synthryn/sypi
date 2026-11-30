@@ -252,7 +252,7 @@ export function ReviewButtons({
       <Button
         label={settings.deny}
         icon="danger"
-        variant="destructive"
+        variant="secondary"
         size="compact"
         iconOnly={false}
         onPress={() => void approvals.decide(approvalId, "deny")}

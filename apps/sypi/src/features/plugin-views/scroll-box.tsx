@@ -2,6 +2,7 @@ import { useRef, type ReactElement, type ReactNode } from "react";
 import { useRenderContext, type DirectHandle } from "sytui";
 import { panelRows } from "../../shell/shell-classes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { revealIn } from "../extensions/reveal.ts";
 import { Reveal } from "../ui.tsx";
 
@@ -52,14 +53,19 @@ export function ScrollBox({
     columns < config.responsive.narrowColumns,
     focused,
   );
+  const more = useMoreBelow();
   return (
     <Reveal.Provider value={(target) => revealInPanel(box.current, target)}>
-      <div
-        ref={box}
-        {...within}
-        className={`flex flex-col shrink min-h-0 overflow-y-auto px-1 max-h-[${max}rem]`}
-      >
-        {children}
+      <div className={`flex flex-col shrink min-h-0 max-h-[${max}rem]`}>
+        <div
+          ref={box}
+          {...within}
+          {...more.track}
+          className="flex flex-col shrink min-h-0 overflow-y-auto px-1"
+        >
+          {children}
+        </div>
+        {more.below && <MoreBelow />}
       </div>
     </Reveal.Provider>
   );

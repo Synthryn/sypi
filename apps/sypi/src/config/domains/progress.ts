@@ -46,6 +46,15 @@ const tickMs = intSetting({
   description: "Milliseconds between redraws of a running counter. Nothing ticks while idle.",
   ui: ui("Counter interval"),
 });
+const waitingTickMs = intSetting({
+  id: "progress.waitingTickMs",
+  default: 1000,
+  min: 50,
+  max: 10_000,
+  description:
+    "Milliseconds between redraws of a counter and spinner while the tool waits for your approval, so a remote screen goes quiet.",
+  ui: ui("Counter interval while waiting"),
+});
 
 const typingMark = boolSetting({
   id: "progress.typingMark",
@@ -87,6 +96,7 @@ export const PROGRESS_SETTINGS = [
   pulseMs,
   smoothElapsed,
   tickMs,
+  waitingTickMs,
   typingMark,
   messageFade,
   cardMotion,
@@ -100,6 +110,7 @@ export interface ProgressConfig {
   readonly pulseMs: number;
   readonly smoothElapsed: boolean;
   readonly tickMs: number;
+  readonly waitingTickMs: number;
   readonly typingMark: boolean;
   readonly messageFade: boolean;
   readonly cardMotion: boolean;
@@ -114,6 +125,7 @@ export function progressConfig(get: <T>(definition: SettingDefinition<T>) => T):
     pulseMs: get(pulseMs),
     smoothElapsed: get(smoothElapsed),
     tickMs: get(tickMs),
+    waitingTickMs: get(waitingTickMs),
     typingMark: get(typingMark),
     messageFade: get(messageFade),
     cardMotion: get(cardMotion),

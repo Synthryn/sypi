@@ -181,6 +181,8 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
         key={step}
         alt={hero.alt}
         bounds={box}
+        // Under load the cell route shows first: keep the reserved slot blank where pixels are coming.
+        {...(graphics ? { cellFallback: <></> } : {})}
         source={{ mimeType: "image/png", data: png, ...DRAWING }}
       />,
     );
@@ -211,6 +213,7 @@ function UserArtView({
       <Image
         alt={config.hero.alt}
         bounds={box}
+        cellFallback={<></>}
         source={{ mimeType: art.mimeType, data: art.data, ...pngSize(art.data) }}
       />
     );

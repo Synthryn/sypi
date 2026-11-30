@@ -144,4 +144,20 @@ describe("a package's panel", () => {
     const bare = (await show(button("send"), { ui: { labels: "none" } })).join("\n");
     expect(bare).not.toContain("Run it");
   });
+  it("names a secondary icon button where there is room and leaves the icon alone on a phone", async () => {
+    const pair: PublicClientNode = {
+      kind: "group",
+      nodeId: "root",
+      label: "Actions",
+      children: [
+        { kind: "button", nodeId: "go", label: "Run it", icon: "send" },
+        { kind: "button", nodeId: "drop", label: "Discard", icon: "close" },
+      ],
+    };
+    expect((await show(pair)).join("\n")).toContain("Discard");
+    await unmount?.();
+    expect((await show(pair, { responsive: { narrowColumns: 200 } })).join("\n")).not.toContain(
+      "Discard",
+    );
+  });
 });

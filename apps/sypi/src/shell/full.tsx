@@ -10,6 +10,7 @@ import { useEnvironment } from "../theme/context.tsx";
 import { Header } from "./header.tsx";
 import { panesBeside } from "./responsive.ts";
 import { Drawer, useDrawn, useWindowWidth } from "./sidebars.tsx";
+import { MoreBelow, useMoreBelow } from "../ui/more-below.tsx";
 import { regionRef, type TourRegion } from "../features/tour/regions.ts";
 import { conversationOpacity, stageLayout, useStaged } from "./stage.ts";
 
@@ -28,10 +29,14 @@ function Sidebar({
   region: TourRegion;
 }): ReactElement | null {
   const drawn = useDrawn(id);
+  const more = useMoreBelow();
   if (!drawn) return null;
   return (
     <div ref={regionRef(region)} className={sidebarClass(width)}>
-      <Slot id={id} />
+      <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto">
+        <Slot id={id} />
+      </div>
+      {more.below && <MoreBelow />}
     </div>
   );
 }
@@ -154,17 +159,24 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
             {show.dock && (!zen || config.zen.todos) && <Slot id="intent" />}
             <Slot id="stop" />
             <Slot id="session.dock" />
-            <Capped
-              min={1}
-              max={panelRows(
-                config.pluginViews,
-                rows,
-                columns < config.responsive.narrowColumns,
-                panelFocused,
-              )}
+            <div
+              className={`flex flex-col shrink min-h-0 w-full ${staged === undefined ? "" : "self-center"}`}
+              {...(staged === undefined
+                ? {}
+                : { style: { maxWidth: `${staged.composerWidth}ch` } })}
             >
-              <Slot id="plugin.views" />
-            </Capped>
+              <Capped
+                min={1}
+                max={panelRows(
+                  config.pluginViews,
+                  rows,
+                  columns < config.responsive.narrowColumns,
+                  panelFocused,
+                )}
+              >
+                <Slot id="plugin.views" />
+              </Capped>
+            </div>
             <Capped min={config.ask.minRows} max={config.ask.maxRows} scroll={false} keep>
               <Slot id="ask" />
             </Capped>

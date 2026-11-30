@@ -160,7 +160,7 @@ export function ApprovalDock({
           >
             <div className={`flex flex-row items-center shrink-0 ${gap}`}>
               <Icon name="warning" className="text-warning" />
-              <span className={`${theme.typography.strong} text-ink`}>
+              <span className={`min-w-0 truncate shrink ${theme.typography.strong} text-ink`}>
                 {detail?.tool ?? current.prompt}
               </span>
               {change !== undefined && !narrow ? (
@@ -280,7 +280,7 @@ export function ApprovalDock({
                 <Button
                   label={chordLabel("deny")}
                   icon="danger"
-                  variant="destructive"
+                  variant="secondary"
                   size="compact"
                   iconOnly={false}
                   onPress={() => void approvals.decide(current.id, "deny")}

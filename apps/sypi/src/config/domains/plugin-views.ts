@@ -127,6 +127,11 @@ const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
     "Line under a cell's outputs when they hold pictures; {n} is how many.",
   ],
   emptyResult: ["Empty result text", "No details", "Shown for a result with nothing to list."],
+  moreBelow: [
+    "More below cue",
+    "More below",
+    "The line under a panel that is taller than its frame, while more of it waits below; it goes when you reach the end.",
+  ],
   historyShow: [
     "Earlier panel line",
     "{package}: panel from an earlier session (show)",

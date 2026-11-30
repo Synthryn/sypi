@@ -70,7 +70,11 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const names = useStore(pluginNames, (s) => s);
   const target = useContextTarget("tool", { toolCallId });
   const running = call?.status === "running";
-  const spinner = useSpinner(running, t.spinnerFrames, t.spinnerMs);
+  const spinner = useSpinner(
+    running,
+    t.spinnerFrames,
+    waiting ? config.progress.waitingTickMs : t.spinnerMs,
+  );
   if (call === undefined || sessionId === undefined) return <></>;
 
   const kind = fixed ?? kindOf(call.name);

@@ -7,6 +7,7 @@ import type { AppStore } from "../state/app-state.ts";
 import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { IconButton } from "../ui/button.tsx";
+import { MoreBelow, useMoreBelow } from "../ui/more-below.tsx";
 import { useShortcut } from "../ui/shortcut.ts";
 import { regionsFor } from "./regions.ts";
 
@@ -107,6 +108,7 @@ export function PanelsButton({
 export function Drawer({ side }: { readonly side: Side }): ReactElement {
   const { theme, config, actions } = useEnvironment();
   const words = config.responsive;
+  const more = useMoreBelow();
   return (
     <div
       ref={regionRef(side === "left" ? "sidebarLeft" : "sidebarRight")}
@@ -121,9 +123,10 @@ export function Drawer({ side }: { readonly side: Side }): ReactElement {
           onPress={() => void actions.run(SIDEBAR_TOGGLE[side])}
         />
       </div>
-      <div className="flex flex-col flex-1 min-h-0 overflow-y-auto">
+      <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto">
         <Slot id={`sidebar.${side}`} />
       </div>
+      {more.below && <MoreBelow />}
     </div>
   );
 }

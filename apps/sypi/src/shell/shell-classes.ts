@@ -13,7 +13,7 @@ export const cappedClass = (min: number, max: number, scroll = true, keep = fals
   `flex flex-col ${keep ? "shrink-0" : "shrink"} min-h-[${min}rem] empty:min-h-0 ${scroll ? "overflow-y-auto" : ""} max-h-[${max}rem]`;
 
 export const sidebarClass = (width: number): string =>
-  `flex flex-col shrink-0 min-h-0 overflow-y-auto border-border bg-surface w-[${width}ch]`;
+  `flex flex-col shrink-0 min-h-0 border-border bg-surface w-[${width}ch]`;
 
 /**
  * The plugin panel's tallest size: its row setting, held to its share of a short window (a smaller

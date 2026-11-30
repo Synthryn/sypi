@@ -13,18 +13,21 @@ export function IntentLine({ client }: { readonly client: ClientStore }): ReactE
   const { touch } = useMetrics();
   const model = useStore(client, selectIntent, sameIntent);
   const { spinner, spinnerMs } = config.intent;
-  const { reduceMotion, smoothElapsed, tickMs } = config.progress;
+  const { reduceMotion, smoothElapsed, tickMs, waitingTickMs } = config.progress;
   const active = model !== undefined && !reduceMotion;
-  const frame = useTicker(active && spinner.length > 1, spinnerMs);
+  // While an approval is open the tool is paused on the person: a slow clock keeps a remote screen quiet.
+  const waiting = model?.waiting === true;
+  const frame = useTicker(active && spinner.length > 1, waiting ? waitingTickMs : spinnerMs);
   // The runtime reports a tool's time in steps; between them the counter runs on this clock.
   const smooth = active && smoothElapsed && model.tool !== undefined;
-  useTicker(smooth, tickMs);
+  const step = waiting ? waitingTickMs : tickMs;
+  useTicker(smooth, step);
   const seen = useRef({ elapsedMs: -1, at: 0 });
   if (model !== undefined && seen.current.elapsedMs !== model.elapsedMs) {
     seen.current = { elapsedMs: model.elapsedMs, at: Date.now() };
   }
   if (!config.intent.enabled || model === undefined) return null;
-  const run = smooth ? Math.floor((Date.now() - seen.current.at) / 100) * 100 : 0;
+  const run = smooth ? Math.floor((Date.now() - seen.current.at) / step) * step : 0;
   const glyph = spinner.length === 0 ? "" : (spinner[frame % spinner.length] ?? "");
   // One row: what is happening, and at the right how to stop it (a phone has the Stop button).
   return (

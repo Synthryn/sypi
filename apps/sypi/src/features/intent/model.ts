@@ -5,6 +5,8 @@ export interface IntentModel {
   readonly intent: string;
   readonly tool: string | undefined;
   readonly elapsedMs: number;
+  /** An approval for this session is waiting: nothing runs until the person answers. */
+  readonly waiting: boolean;
 }
 
 export const sameIntent = (a: IntentModel | undefined, b: IntentModel | undefined): boolean =>
@@ -13,7 +15,8 @@ export const sameIntent = (a: IntentModel | undefined, b: IntentModel | undefine
     b !== undefined &&
     a.intent === b.intent &&
     a.tool === b.tool &&
-    a.elapsedMs === b.elapsedMs);
+    a.elapsedMs === b.elapsedMs &&
+    a.waiting === b.waiting);
 
 /**
  * What the agent is doing in the active session: the newest running tool, else the stated intent
@@ -29,11 +32,14 @@ export function selectIntent(state: ClientState): IntentModel | undefined {
     if (timing.sessionId !== sessionId || timing.status !== "running") continue;
     if (tool === undefined || timing.startedAt >= tool.startedAt) tool = timing;
   }
-  if (tool !== undefined) return { intent, tool: tool.tool, elapsedMs: tool.elapsedMs };
+  const waiting = Object.values(entities.approvals).some(
+    (approval) => approval.sessionId === sessionId && approval.status === "pending",
+  );
+  if (tool !== undefined) return { intent, tool: tool.tool, elapsedMs: tool.elapsedMs, waiting };
   const runIds = entities.sessions[sessionId]?.runIds ?? [];
   const last = runIds.at(-1);
   if (last === undefined || entities.runs[last]?.status !== "running") return undefined;
-  return { intent, tool: undefined, elapsedMs: 0 };
+  return { intent, tool: undefined, elapsedMs: 0, waiting };
 }
 
 export function formatElapsed(ms: number, config: IntentConfig): string {

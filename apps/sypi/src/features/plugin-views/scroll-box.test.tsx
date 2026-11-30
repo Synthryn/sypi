@@ -158,3 +158,16 @@ describe("a long plugin panel", () => {
     expect(more).toBeGreaterThan(count + 10);
   });
 });
+
+describe("the more-below cue", () => {
+  it("shows while rows wait below the panel's frame and goes at the end", async () => {
+    const m = await mountLong(40);
+    expect(visible(m.view.frame(), "More below")).toBe(true);
+    await m.view.user.press(m.view.getByRole("textbox"));
+    await m.view.user.keyboard("{Tab}{Tab}");
+    await m.settle();
+    expect(visible(m.view.frame(), "Last action")).toBe(true);
+    expect(visible(m.view.frame(), "More below")).toBe(false);
+    await m.view.unmount();
+  });
+});

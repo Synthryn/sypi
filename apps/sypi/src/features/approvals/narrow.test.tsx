@@ -30,6 +30,18 @@ describe("the approval dock on a narrow window", () => {
     expect(once).toContain("Deny");
     expect(once).toContain("\u2026");
   });
+
+  it("keeps a long tool title on one row", async () => {
+    const t = await mount({}, 24, 45);
+    try {
+      await t.ask("n1", { ...COMMAND, tool: "gitlab: network.request" });
+      const lines = t.view.frame().split("\n");
+      expect(lines.some((line) => line.includes("gitlab:"))).toBe(true);
+      expect(lines.filter((line) => /^\s*(network\.request|request)\s*$/u.test(line))).toEqual([]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
 });
 
 /** Rows between the first two answers of the menu: how tall one answer is. */
