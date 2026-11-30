@@ -56,13 +56,15 @@ it("every official command has an icon, and aliases are slash names no other com
     ...Object.keys(COMMAND_ALIASES),
   ]);
   const owners = new Map<string, string[]>();
-  for (const { id } of catalog.packages) {
-    for (const command of declared(id)) {
-      expect(command.icon, `${id}/${command.name}`).toMatch(/^[a-z][A-Za-z0-9.-]*$/u);
-      for (const name of [command.name, ...(command.aliases ?? [])]) {
-        expect(name).toMatch(/^[a-z][a-z0-9-]{0,63}$/u);
-        owners.set(name, [...(owners.get(name) ?? []), `${id}/${command.name}`]);
-      }
+  const commands = catalog.packages.flatMap(({ id }) =>
+    declared(id).map((command) => ({ id, command })),
+  );
+  expect(commands.length).toBeGreaterThan(0);
+  for (const { id, command } of commands) {
+    expect(command.icon, `${id}/${command.name}`).toMatch(/^[a-z][A-Za-z0-9.-]*$/u);
+    for (const name of [command.name, ...(command.aliases ?? [])]) {
+      expect(name).toMatch(/^[a-z][a-z0-9-]{0,63}$/u);
+      owners.set(name, [...(owners.get(name) ?? []), `${id}/${command.name}`]);
     }
   }
   expect([...owners].filter(([, ids]) => ids.length > 1)).toEqual([]);

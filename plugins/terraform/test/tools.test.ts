@@ -17,6 +17,7 @@ it("only apply asks on every call; the read tools are read-only and plan runs th
     "tf.plan": {},
     "tf.workspace.select": {},
   };
+  expect(manifest.tools.length).toBeGreaterThan(0);
   for (const tool of manifest.tools)
     expect(tool.consent, tool.contributionId).toEqual({
       family: "plugin",
@@ -157,6 +158,7 @@ it("fmt lists the files it would reformat with the diff, never writing; fmtDiff 
   expect(result.rows).toEqual([["main.tf"]]);
   expect(result.text).toContain("+a = 1");
   expect(result.summary).toContain("nothing was changed");
+  expect(box.calls().length).toBeGreaterThan(0);
   expect(box.calls().every((line) => line.includes("|-check|"))).toBe(true);
   expect((await app(box, { fmtDiff: false }).call("tf.fmt")).text).toBe("");
   expect((await app(project()).call("tf.fmt")).summary).toBe("Every file is formatted.");

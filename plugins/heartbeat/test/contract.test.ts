@@ -11,9 +11,9 @@ import { app, at, cleanup } from "./helpers.ts";
 afterEach(cleanup);
 
 it("declares a command, a notice and a view the host accepts", () => {
+  expect(declarations.map((item) => item.kind)).toEqual(["command", "notification", "view"]);
   for (const descriptor of declarations)
     expect(isContributionDescriptor(descriptor, portableContributionMode)).toBe(true);
-  expect(declarations.map((item) => item.kind)).toEqual(["command", "notification", "view"]);
   expect(manifest.requestedCapabilities).toEqual([
     "presentation.publish",
     "model.submit",
