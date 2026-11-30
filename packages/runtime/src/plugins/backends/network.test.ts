@@ -862,7 +862,7 @@ it("a stored token is sent as a token header and never comes back in the respons
     const destination = s.store.setFromUser({
       ...s.input,
       method: "GET",
-      credentialReference: "forgejo",
+      credentialReference: "git-api",
       returnCredentialedResponseBody: true,
     });
     const backend = new NetworkRequestBackend(
@@ -920,7 +920,7 @@ it("a PATCH destination at a folder prefix sends its body and returns the answer
     });
     const backend = new NetworkRequestBackend(
       s.store,
-      async () => ({ "X-API-Key": "plane_api_secret" }),
+      async () => ({ "X-API-Key": "tracker_api_secret" }),
       s.resolver,
     );
     const dispatch = async (method: "PATCH" | "POST", path: string) => {
@@ -946,7 +946,7 @@ it("a PATCH destination at a folder prefix sends its body and returns the answer
       body: '{"ok":true}',
     });
     expect(seen).toEqual([
-      { method: "PATCH", url: "/api/items/7/", body: '{"state":"x"}', key: "plane_api_secret" },
+      { method: "PATCH", url: "/api/items/7/", body: '{"state":"x"}', key: "tracker_api_secret" },
     ]);
     // The destination's method is part of its authority.
     await expect(dispatch("POST", "items/7/")).rejects.toBeInstanceOf(EffectRefusal);

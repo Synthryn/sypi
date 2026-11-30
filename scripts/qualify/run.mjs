@@ -26,13 +26,10 @@ import * as evalKernel from "./eval-kernel.mjs";
 import * as failureCards from "./failure-cards.mjs";
 import * as fixtureSurfaces from "./fixture-surfaces.mjs";
 import * as fileExplorer from "./file-explorer.mjs";
-import * as forgejo from "./forgejo.mjs";
 import * as github from "./github.mjs";
 import * as httpClient from "./http-client.mjs";
-import * as errorTracker from "./error-tracker.mjs";
 import * as init from "./init.mjs";
 import * as cloud from "./cloud.mjs";
-import * as revertScenario from "./revert.mjs";
 import * as kubernetes from "./kubernetes.mjs";
 import * as leftovers from "./leftovers.mjs";
 import * as linear from "./linear.mjs";
@@ -46,7 +43,6 @@ import * as logsSearch from "./logs-search.mjs";
 import * as notebook from "./notebook.mjs";
 import * as openapiScenario from "./openapi.mjs";
 import * as plan from "./plan.mjs";
-import * as plane from "./plane.mjs";
 import * as pluginPanels from "./plugin-panels.mjs";
 import * as gitGraph from "./git-graph.mjs";
 import * as mergeConflictsScenario from "./merge-conflicts.mjs";
@@ -138,16 +134,9 @@ const SCENARIOS = {
     runtimeArgs: ["--allow-files", ".", "--allow-file-writes", "."],
   },
   "fixture-surfaces": { run: fixtureSurfaces.fixtureSurfaces, scripts: fixtureSurfaces.scripts },
-  forgejo: { run: forgejo.forgejo, scripts: forgejo.scripts },
   github: { run: github.github, scripts: github.scripts },
   "http-client": { run: httpClient.httpClient, scripts: httpClient.scripts },
-  "error-tracker": { run: errorTracker.errorTracker, scripts: errorTracker.scripts },
   init: { run: init.initScenario, scripts: init.scripts },
-  revert: {
-    run: revertScenario.revertScenario,
-    scripts: revertScenario.scripts,
-    runtimeArgs: ["--allow-files", ".", "--allow-file-writes", "."],
-  },
   research: { run: researchScenario.research, scripts: researchScenario.scripts },
   cloud: { run: cloud.cloud, scripts: cloud.scripts },
   kubernetes: { run: kubernetes.kubernetes, scripts: kubernetes.scripts },
@@ -170,7 +159,6 @@ const SCENARIOS = {
   leftovers: { run: leftovers.leftovers, scripts: leftovers.scripts },
   "plugin-panels": { run: pluginPanels.pluginPanels, scripts: pluginPanels.scripts },
   plan: { run: plan.plan, scripts: plan.scripts },
-  plane: { run: plane.plane, scripts: plane.scripts },
   linear: { run: linear.linear, scripts: linear.scripts },
   slack: { run: slackScenario.slack, scripts: slackScenario.scripts },
   notion: { run: notionScenario.notion, scripts: notionScenario.scripts },

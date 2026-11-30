@@ -19,7 +19,7 @@ export const NETWORK_SECRET_SCHEMES = [
 export type NetworkSecretScheme = (typeof NETWORK_SECRET_SCHEMES)[number];
 
 /**
- * Secrets a user stores for a network destination's `credentialReference` (for example a Forgejo
+ * Secrets a user stores for a network destination's `credentialReference` (for example an API
  * access token). They are read only by the network backend at send time and become one
  * Authorization header; no plugin ever sees the value.
  */

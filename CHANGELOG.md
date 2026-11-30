@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Removed
+
+- The `forgejo`, `plane`, `error-tracker` and `mcp-market` plugins are removed from the catalog, the bundles and the source tree. Diagrams, the file explorer and revert leave the catalog and bundles: they are part of the core app now.
+
 ### Headless
 
 - `sypi -p "prompt"` runs one prompt in a new session and streams the answer to stdout; piped stdin

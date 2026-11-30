@@ -20,7 +20,7 @@ describe("a package tool's card label", () => {
 
   it("does not repeat the package when the tool id already starts with it", () => {
     expect(pluginToolLabel("git", "git.status")).toBe("git.status");
-    expect(pluginToolLabel("forgejo", "forgejo.pr.list")).toBe("forgejo.pr.list");
+    expect(pluginToolLabel("git", "git.pr.list")).toBe("git.pr.list");
   });
 
   it("keeps a package that only shares a prefix with the tool", () => {

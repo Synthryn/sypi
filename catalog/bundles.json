@@ -16,7 +16,6 @@
         "test-runner",
         "review",
         "task-runner",
-        "file-explorer",
         "auto-format",
         "init"
       ]
@@ -62,9 +61,8 @@
       "id": "on-call",
       "title": "On-call",
       "icon": "oncall",
-      "description": "Triage a live incident: errors, logs, clusters, containers, cloud, hosts, jobs, alerts, Slack and GitHub",
+      "description": "Triage a live incident: logs, clusters, containers, cloud, hosts, jobs, alerts, Slack and GitHub",
       "plugins": [
-        "error-tracker",
         "logs-search",
         "kubernetes",
         "containers",
@@ -88,14 +86,14 @@
       "title": "Writing and docs",
       "icon": "docs",
       "description": "Documentation lookup and preview, diagrams and exports",
-      "plugins": ["docs-lookup", "docs-preview", "diagrams", "export"]
+      "plugins": ["docs-lookup", "docs-preview", "export"]
     },
     {
       "id": "git-hosting",
       "title": "Git hosting",
       "icon": "git",
-      "description": "Pull requests, issues and CI runs on GitHub or Forgejo, plus a history graph",
-      "plugins": ["git", "github", "forgejo", "git-graph"]
+      "description": "Pull requests, issues and CI runs on GitHub, plus a history graph",
+      "plugins": ["git", "github", "git-graph"]
     },
     {
       "id": "team",
@@ -109,7 +107,7 @@
       "title": "Minimal",
       "icon": "minimal",
       "description": "Just the essentials: a file tree, undo for edits and desktop notifications",
-      "plugins": ["file-explorer", "checkpoints", "notifications"]
+      "plugins": ["checkpoints", "notifications"]
     }
   ]
 }

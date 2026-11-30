@@ -31,9 +31,9 @@ it("a destination token is stored by the user only, never read back, and cleared
       });
       connections.push(connection);
       for (const [method, params] of [
-        ["client.network.credential.set", { reference: "forgejo", value: SECRET, scheme: "token" }],
-        ["client.network.credential.status", { reference: "forgejo" }],
-        ["client.network.credential.clear", { reference: "forgejo" }],
+        ["client.network.credential.set", { reference: "git-api", value: SECRET, scheme: "token" }],
+        ["client.network.credential.status", { reference: "git-api" }],
+        ["client.network.credential.clear", { reference: "git-api" }],
       ] as const) {
         const reply = parseRpcEnvelope(
           await connection.sendFrame(encodeRpcRequest(method, method, params)),
@@ -49,30 +49,30 @@ it("a destination token is stored by the user only, never read back, and cleared
     const peer = createRemoteProfilePeer(user);
     if (!peer.setNetworkCredential || !peer.networkCredentialStored || !peer.clearNetworkCredential)
       throw new Error("credential methods unavailable");
-    expect(await peer.networkCredentialStored("forgejo")).toBe(false);
-    expect(await peer.setNetworkCredential("forgejo", SECRET, "token")).toBe(true);
-    expect(await peer.networkCredentialStored("forgejo")).toBe(true);
+    expect(await peer.networkCredentialStored("git-api")).toBe(false);
+    expect(await peer.setNetworkCredential("git-api", SECRET, "token")).toBe(true);
+    expect(await peer.networkCredentialStored("git-api")).toBe(true);
     expect(await peer.networkCredentialStored("other")).toBe(false);
-    expect(await peer.setNetworkCredential("forgejo", SECRET, "plain")).toBe(true);
-    await expect(peer.setNetworkCredential("forgejo", SECRET, "digest" as never)).rejects.toThrow(
+    expect(await peer.setNetworkCredential("git-api", SECRET, "plain")).toBe(true);
+    await expect(peer.setNetworkCredential("git-api", SECRET, "digest" as never)).rejects.toThrow(
       "invalid network credential",
     );
     // Basic takes `user:token`: a bare token, an empty user or an empty token is refused.
     for (const bad of [SECRET, ":tok", "me@example.com:"])
-      await expect(peer.setNetworkCredential("forgejo", bad, "basic")).rejects.toThrow(
+      await expect(peer.setNetworkCredential("git-api", bad, "basic")).rejects.toThrow(
         "invalid network credential",
       );
-    expect(await peer.setNetworkCredential("forgejo", `me@example.com:${SECRET}`, "basic")).toBe(
+    expect(await peer.setNetworkCredential("git-api", `me@example.com:${SECRET}`, "basic")).toBe(
       true,
     );
-    await expect(peer.setNetworkCredential("forgejo", "has space", "token")).rejects.toThrow(
+    await expect(peer.setNetworkCredential("git-api", "has space", "token")).rejects.toThrow(
       "invalid network credential",
     );
-    expect(await peer.networkCredentialStored("forgejo")).toBe(true);
+    expect(await peer.networkCredentialStored("git-api")).toBe(true);
     // Never listed or echoed: destinations carry only the reference.
     expect(JSON.stringify(await peer.listNetworkDestinations?.())).not.toContain(SECRET);
-    expect(await peer.clearNetworkCredential("forgejo")).toBe(false);
-    expect(await peer.networkCredentialStored("forgejo")).toBe(false);
+    expect(await peer.clearNetworkCredential("git-api")).toBe(false);
+    expect(await peer.networkCredentialStored("git-api")).toBe(false);
   } finally {
     for (const connection of connections) await connection.close();
     await app.close();

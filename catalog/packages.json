@@ -133,16 +133,6 @@
       "artifactSha256": "sha256:dedd9cc7ad5d55f64ce3a5992a477f5c88078279966967ce765cbf69c597dc8d"
     },
     {
-      "id": "forgejo",
-      "origin": "local:sypi-forgejo",
-      "version": "0.1.0",
-      "provenance": "official",
-      "description": "Forgejo pull requests, issues and Actions runs with approval-gated comments and PR creation",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f04c68d890a053a55b67080644d2139b56a32383/plugins/forgejo",
-      "manifestSha256": "sha256:7028f339c4463d02aa560256e5c0627c087f82cae2d34389a2352209fc3e0bdf",
-      "artifactSha256": "sha256:cb4ee42908f7532b9c36a8cea22be1835167778715813e20864f2d54af0d11ae"
-    },
-    {
       "id": "advisor",
       "origin": "local:sypi-advisor",
       "version": "0.1.0",
@@ -293,26 +283,6 @@
       "artifactSha256": "sha256:4a087a270d6ccd67864e7fcdda17ed183de9bcf37bdca10811f26bc97f62284a"
     },
     {
-      "id": "diagrams",
-      "origin": "local:sypi-diagrams",
-      "version": "0.1.0",
-      "provenance": "official",
-      "description": "Draw Mermaid, dot and PlantUML diagrams as themed inline pictures",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f04c68d890a053a55b67080644d2139b56a32383/plugins/diagrams",
-      "manifestSha256": "sha256:09bfc4c03bfcb012d0e90d9efc0cd5abc91e9ef0daa99e6de207dc09444cdd76",
-      "artifactSha256": "sha256:c40ce44b7658bc67bc77844bad80a2f528a850e6042108de50c0ed53c70f9cdc"
-    },
-    {
-      "id": "plane",
-      "origin": "local:sypi-plane",
-      "version": "0.1.0",
-      "provenance": "official",
-      "description": "Plane work items: list, search, view, approved create/update/comment, /plane panel and a session link",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f04c68d890a053a55b67080644d2139b56a32383/plugins/plane",
-      "manifestSha256": "sha256:f29aef524e3805803d91238a42ae2d2cdc600fc0c736d616890e2706424b3fad",
-      "artifactSha256": "sha256:91ebb3996110b42969be360c98e8a2c0f4cb3563577749daad4102103c0abb59"
-    },
-    {
       "id": "task-runner",
       "origin": "local:sypi-task-runner",
       "version": "0.1.0",
@@ -321,16 +291,6 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f04c68d890a053a55b67080644d2139b56a32383/plugins/task-runner",
       "manifestSha256": "sha256:a3d3e2bd65899ca5728eb38acfcf0592ac1787b8a7477417492d900e628f9405",
       "artifactSha256": "sha256:1c6a07a92dfddcba76a69bfd88c079d55863a51e70c36100a7afd83599bbfa28"
-    },
-    {
-      "id": "file-explorer",
-      "origin": "local:sypi-file-explorer",
-      "version": "0.1.0",
-      "provenance": "official",
-      "description": "Browse the workspace as a tree with git markers, the agent's edits, a filter, preview and attach/open/copy buttons",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f04c68d890a053a55b67080644d2139b56a32383/plugins/file-explorer",
-      "manifestSha256": "sha256:d0c1bd731f900717d8a6a32ecdfa04795549be264a4a69f99b94ceb468a76086",
-      "artifactSha256": "sha256:4bae93fffe5e9cf77f6a3c42b8d87f4e099f8ae67790fa24b59cf9544725e6df"
     },
     {
       "id": "http-client",
@@ -473,16 +433,6 @@
       "artifactSha256": "sha256:99ed58a586baa12506b66cbd2ba24a7786b595231d81e449144da1f6d14c551c"
     },
     {
-      "id": "revert",
-      "origin": "local:sypi-revert",
-      "version": "0.1.0",
-      "provenance": "official",
-      "description": "Provides hunk-revert for the Review changes page: undo one change through an approved write",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f04c68d890a053a55b67080644d2139b56a32383/plugins/revert",
-      "manifestSha256": "sha256:f3dbf7e8735e92454b1930cf8313347ff40fc64e6ade5708d67b57796d00fa2c",
-      "artifactSha256": "sha256:204a83f437eb58574b813fee99f3e533b8dabc40f91ca353b331457d7eee3003"
-    },
-    {
       "id": "web-preview",
       "origin": "local:sypi-web-preview",
       "version": "0.1.0",
@@ -501,16 +451,6 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f04c68d890a053a55b67080644d2139b56a32383/plugins/openapi",
       "manifestSha256": "sha256:0ce73f112f2ab8e08c142eeae2e1302a66c75af229dd889f7e3e29d586b7a530",
       "artifactSha256": "sha256:df5f343eda3821036f1e9bbfbd5e844062de07d87ee7fc694fba4697d655fc1e"
-    },
-    {
-      "id": "error-tracker",
-      "origin": "local:sypi-error-tracker",
-      "version": "0.1.0",
-      "provenance": "official",
-      "description": "Error tracker issues (Sentry-style REST API): stack frames mapped to your files, approved resolve/assign, /errors",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f04c68d890a053a55b67080644d2139b56a32383/plugins/error-tracker",
-      "manifestSha256": "sha256:cf79caad76e63b9823fbbf9fa5affbb727e82bd45e6a6dbbcebd3fd39e8041a5",
-      "artifactSha256": "sha256:c01904aadfd79e5e1f2fa4d2841f1a53eb1cc5b9fcf05efc128fee9fe1c9bd8c"
     },
     {
       "id": "git-graph",
@@ -571,16 +511,6 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f04c68d890a053a55b67080644d2139b56a32383/plugins/code-tour",
       "manifestSha256": "sha256:053f88e75394c41cea0a53f6606ebc3f7fed34f025800333b4e2af3165cfad05",
       "artifactSha256": "sha256:082098860b34968306f49398cc274cbda6253190609d197af1aa7e342241ea34"
-    },
-    {
-      "id": "mcp-market",
-      "origin": "local:sypi-mcp-market",
-      "version": "0.1.0",
-      "provenance": "official",
-      "description": "Browse the MCP registry and a curated list; install servers into .mcp.json with an approved write, nothing run at install.",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f04c68d890a053a55b67080644d2139b56a32383/plugins/mcp-market",
-      "manifestSha256": "sha256:1a70112ab8a55e6c832dbc944feacca993893ee94e0f88d322c35f493f95f5b2",
-      "artifactSha256": "sha256:155f9c64b5be586f6cc839670bf2a119f7f2b64c9ca22f1f22d7cc646ce97bd1"
     },
     {
       "id": "docs-gen",

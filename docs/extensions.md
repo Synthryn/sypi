@@ -11,7 +11,7 @@ tool has its own consent.
 state, and the catalog's packages that are not installed yet (`extensions.showCatalog`). The
 bundled catalog holds the official packages (all unsigned, pinned by digest): `goal`, `memory`,
 `plan`, `search-fetch`, `notifications`, `code-intelligence`, `subagents`, `reducer`, `browser`,
-`export`, `git`, `reader-formats`, `ssh-hosts`, `forgejo`, `advisor`,
+`export`, `git`, `reader-formats`, `ssh-hosts`, `advisor`,
 `skills-registry`, `eval-kernel`, `security-scan`, `debugger` and `stream-rules` (see
 [Official packages](#official-packages)).
 
@@ -44,7 +44,7 @@ arguments** when it already draws them in words. A tool that runs arbitrary code
 session or saved grant. A tool a package declares read-only is the only kind of package tool plan
 mode lets run.
 
-**Plugin tokens.** A package that talks to a service you choose (Forgejo, an image endpoint, a
+**Plugin tokens.** A package that talks to a service you choose (a Git host, an image endpoint, a
 search engine) uses a network destination you create under **Network destinations**
 (`destinations.open`); that destination may name a credential. **Plugin tokens**
 (`plugin-credentials.open`, also at the foot of the Destinations tab) lists each named token with a
@@ -114,20 +114,19 @@ Each is a separate, optional package: core neither imports nor bundles it, insta
 nothing, and each tool or command asks for its own consent. Evidence per package is in the
 [capability inventory](capability-support.md#separately-installed-official-packages).
 
-| Package           | Adds                                                                                                                                                                                                                                                                                                 |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `export`          | `/export [path] [--format html\|md]`: previews, then writes the session as one self-contained HTML page or Markdown inside the workspace, with secrets masked; never overwrites a file                                                                                                               |
-| `git`             | Read-only tools `git.status`, `git.diff`, `git.log`, `git.show`, `git.blame`, `git.branch`, and `/commit`: stages a checklist, drafts a Conventional Commit message with the selected model and commits only on your press                                                                           |
-| `reader-formats`  | Read-only, bounded `pdf.read`, `archive.list`, `archive.read` (zip, tar, tar.gz), `sqlite.query` and `json.query`; no network                                                                                                                                                                        |
-| `ssh-hosts`       | `ssh.hosts`, `ssh.exec`, `ssh.read`, `ssh.ls` through your system `ssh`, and a `/ssh` panel; a host is unusable until you approve it there, and ssh never prompts (`BatchMode`)                                                                                                                      |
-| `forgejo`         | Pull requests (diff, reviews, merge), issues and Actions runs (jobs, logs, re-run) of a Forgejo or Gitea instance you choose: read tools, write tools that wait for your **Post** press, the `/forge` panel and the commit status of HEAD in the status line; needs a destination and a stored token |
-| `advisor`         | `/advisor ask`, `advisor.consult` and an optional auto mode: a bounded, redacted summary of the turn goes to a separately configured model whose advice is untrusted context; loop and token budget limits apply                                                                                     |
-| `skills-registry` | `/skills` panel and commands to search, install, update and remove skills from a git repository or folder after a review sheet, plus `skill.create` for a model-drafted skill you review                                                                                                             |
-| `eval-kernel`     | `eval.run`, `eval.reset` and `/eval`: Python and JavaScript kernels that keep their variables between cells; tables, JSON and PNG figures come back as typed results; every `eval.run` asks and shows the code                                                                                       |
-| `security-scan`   | `security.scan` and `/security`: an offline scan for secrets (masked), and risky code patterns (dependency advisories: `dep-updates` `/vulns`)                                                                                                                                                       |
-| `debugger`        | `debug.*` tools and `/debug`: breakpoints, stepping, stack, variables and evaluate through the Debug Adapter Protocol (built-in Node adapter, `debugpy` for Python); launch and evaluate ask on every call                                                                                           |
-| `stream-rules`    | `/rules`: declarative rules over replies and tool calls that `remind` the model, `hold` a call until you answer or `stop` the turn; a stop reads `Stopped by Stream rules: <message>`                                                                                                                |
-| `checkpoints`     | `/rewind`, `/undo`, `/redo`: the bytes of every file the agent edits or writes are kept per turn (no git needed); restore a turn or single files, a file you changed since is never overwritten without your word                                                                                    |
+| Package           | Adds                                                                                                                                                                                                                       |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `export`          | `/export [path] [--format html\|md]`: previews, then writes the session as one self-contained HTML page or Markdown inside the workspace, with secrets masked; never overwrites a file                                     |
+| `git`             | Read-only tools `git.status`, `git.diff`, `git.log`, `git.show`, `git.blame`, `git.branch`, and `/commit`: stages a checklist, drafts a Conventional Commit message with the selected model and commits only on your press |
+| `reader-formats`  | Read-only, bounded `pdf.read`, `archive.list`, `archive.read` (zip, tar, tar.gz), `sqlite.query` and `json.query`; no network                                                                                              |
+| `ssh-hosts`       | `ssh.hosts`, `ssh.exec`, `ssh.read`, `ssh.ls` through your system `ssh`, and a `/ssh` panel; a host is unusable until you approve it there, and ssh never prompts (`BatchMode`)                                            |
+| `advisor`         | `/advisor ask`, `advisor.consult` and an optional auto mode: a bounded, redacted summary of the turn goes to a separately configured model whose advice is untrusted context; loop and token budget limits apply           |
+| `skills-registry` | `/skills` panel and commands to search, install, update and remove skills from a git repository or folder after a review sheet, plus `skill.create` for a model-drafted skill you review                                   |
+| `eval-kernel`     | `eval.run`, `eval.reset` and `/eval`: Python and JavaScript kernels that keep their variables between cells; tables, JSON and PNG figures come back as typed results; every `eval.run` asks and shows the code             |
+| `security-scan`   | `security.scan` and `/security`: an offline scan for secrets (masked), and risky code patterns (dependency advisories: `dep-updates` `/vulns`)                                                                             |
+| `debugger`        | `debug.*` tools and `/debug`: breakpoints, stepping, stack, variables and evaluate through the Debug Adapter Protocol (built-in Node adapter, `debugpy` for Python); launch and evaluate ask on every call                 |
+| `stream-rules`    | `/rules`: declarative rules over replies and tool calls that `remind` the model, `hold` a call until you answer or `stop` the turn; a stop reads `Stopped by Stream rules: <message>`                                      |
+| `checkpoints`     | `/rewind`, `/undo`, `/redo`: the bytes of every file the agent edits or writes are kept per turn (no git needed); restore a turn or single files, a file you changed since is never overwritten without your word          |
 
 Several older packages grew with these. `plan` adds **plan mode**: `/plan` holds every edit, write,
 command and non-read-only package or MCP tool until you approve a plan the agent submits (`/plan
@@ -140,7 +139,7 @@ Packages that call a service need a destination you create under **Network desti
 for authenticated ones, a token under **Plugin tokens**; their READMEs give the exact settings:
 [export](../plugins/export/README.md),
 [git](../plugins/git/README.md), [reader-formats](../plugins/reader-formats/README.md),
-[ssh-hosts](../plugins/ssh-hosts/README.md), [forgejo](../plugins/forgejo/README.md),
+[ssh-hosts](../plugins/ssh-hosts/README.md),
 [advisor](../plugins/advisor/README.md),
 [skills-registry](../plugins/skills-registry/README.md), [eval-kernel](../plugins/eval-kernel/README.md),
 [security-scan](../plugins/security-scan/README.md), [debugger](../plugins/debugger/README.md),

@@ -28,10 +28,7 @@ export const DEFAULT_TOOL_DEADLINES: ToolDeadlinePolicy = Object.freeze({
   userWaitMs: 600_000,
   maxMs: PLUGIN_HOST_MAX_DEADLINE_MS,
   packages: Object.freeze({
-    // A staged write waits for Post or Discard; ssh.exec may run for the longest allowed command.
-    forgejo: {
-      waitsForUser: ["forgejo.pr.comment", "forgejo.issue.comment", "forgejo.pr.create"],
-    },
+    // ssh.exec may run for the longest allowed command.
     "ssh-hosts": { tools: { "ssh.exec": 630_000 } },
     // Several children work in parallel and each may run for minutes.
     subagents: { tools: { "delegate-tool": 900_000 } },

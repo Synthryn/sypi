@@ -125,7 +125,7 @@ Runtime and package reference:
   [memory](plugins/memory/README.md), [subagents](plugins/subagents/README.md),
   [export](plugins/export/README.md),
   [git](plugins/git/README.md), [reader formats](plugins/reader-formats/README.md),
-  [ssh hosts](plugins/ssh-hosts/README.md), [forgejo](plugins/forgejo/README.md),
+  [ssh hosts](plugins/ssh-hosts/README.md),
   [advisor](plugins/advisor/README.md),
   [skills registry](plugins/skills-registry/README.md), [plan](plugins/plan/README.md),
   [code kernels](plugins/eval-kernel/README.md), [security scan](plugins/security-scan/README.md),

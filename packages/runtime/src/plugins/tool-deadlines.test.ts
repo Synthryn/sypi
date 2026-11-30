@@ -10,9 +10,7 @@ import {
 
 it("defaults give a tool a minute, a call that waits for the user ten, and a long ssh command its time", () => {
   expect(toolCallMs(DEFAULT_TOOL_DEADLINES, "other", "other.tool")).toBe(60_000);
-  expect(toolCallMs(DEFAULT_TOOL_DEADLINES, "forgejo", "forgejo.pr.view")).toBe(60_000);
-  for (const write of ["forgejo.pr.comment", "forgejo.issue.comment", "forgejo.pr.create"])
-    expect(toolCallMs(DEFAULT_TOOL_DEADLINES, "forgejo", write)).toBe(600_000);
+  expect(toolCallMs(DEFAULT_TOOL_DEADLINES, "screenshot", "screenshot.capture")).toBe(600_000);
   // ssh.exec accepts commands of up to 600 s, plus the margin the plugin keeps to answer.
   expect(toolCallMs(DEFAULT_TOOL_DEADLINES, "ssh-hosts", "ssh.exec")).toBeGreaterThanOrEqual(
     602_000,

@@ -265,7 +265,7 @@ destinations and keeps the rest of the package settings.
 
 A manifest may add `displayName` (1 to 64 characters, no leading or trailing space), how people read
 the package: panel headers, the extension manager and tool cards name it instead of its id. It may
-also add `toolTitles`, a map from a tool's contribution id to a human title of the same bounds (the key may carry the package prefix, `plane.item.list`, or not, `item.list`; both find the title)
+also add `toolTitles`, a map from a tool's contribution id to a human title of the same bounds (the key may carry the package prefix, `ssh.exec`, or not, `exec`; both find the title)
 (`"ssh.exec": "Run on host"`); an id that names no tool in the manifest refuses it. A card's title
 reads `<display name> · <tool title>` (`tools.pluginToolTitle`). Both are display text: they are not
 part of the tool's identity, schema or consent.
