@@ -50,6 +50,7 @@ import * as plane from "./plane.mjs";
 import * as pluginPanels from "./plugin-panels.mjs";
 import * as gitGraph from "./git-graph.mjs";
 import * as mergeConflictsScenario from "./merge-conflicts.mjs";
+import * as gitSplitScenario from "./git-split.mjs";
 import * as webPreviewScenario from "./web-preview.mjs";
 import * as portManager from "./port-manager.mjs";
 import * as readerFormats from "./reader-formats.mjs";
@@ -190,6 +191,7 @@ const SCENARIOS = {
     scripts: mergeConflictsScenario.scripts,
     runtimeArgs: ["--allow-files", ".", "--allow-file-writes", "."],
   },
+  "git-split": { run: gitSplitScenario.gitSplit, scripts: gitSplitScenario.scripts },
   "api-mock": {
     run: apiMock.apiMock,
     scripts: apiMock.scripts,

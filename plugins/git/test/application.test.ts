@@ -34,6 +34,12 @@ import { makeRepo, sh, write } from "./repo.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const PROPOSAL = { type: "feat", scope: "files", subject: "update a and add b", body: "Because." };
+const SPLIT = {
+  commits: [
+    { type: "feat", subject: "add d", units: ["u1"] },
+    { type: "fix", scope: "a", subject: "rewrite a", units: ["u0"] },
+  ],
+};
 
 function reply(block: ControlObject): Response {
   const events = [
@@ -143,6 +149,8 @@ it("installs, lets the model read the repo, stages a checklist, previews and com
             if (!tool) throw new Error("git.status was not offered to the model");
             return reply({ type: "tool_use", id: "status-call", name: tool.name, input: {} });
           }
+          if (text.includes("Split the working-tree changes"))
+            return reply({ type: "text", text: JSON.stringify(SPLIT) });
           return reply({
             type: "text",
             text: text.includes("Conventional Commit") ? JSON.stringify(PROPOSAL) : "Done",
@@ -225,10 +233,10 @@ it("installs, lets the model read the repo, stages a checklist, previews and com
     let operationId: string | undefined;
     const snapshot = async () =>
       JSON.stringify((await peer.contributionSnapshot("git-panel")).snapshot);
-    const command = async () => {
+    const command = async (name = "commit") => {
       const current = await peer.contributionSnapshot("git-panel");
       const record = current.snapshot.records.find(
-        (entry) => entry.descriptor.kind === "command" && entry.descriptor.name === "commit",
+        (entry) => entry.descriptor.kind === "command" && entry.descriptor.name === name,
       );
       if (!record) throw new Error("commit command missing");
       const before = calls.mock.results.length;
@@ -325,6 +333,30 @@ it("installs, lets the model read the repo, stages a checklist, previews and com
     expect(await act("discard")).toContain("nothing was committed");
     expect(commits()).toBe(2);
     expect(staged()).toEqual(["a.txt"]);
+
+    // Split: the model proposes two commits for staged + untracked work; only Commit all writes history.
+    write(repo.root, "d.txt", "dee\n");
+    const plan = await command("commit-split");
+    expect(plan).toContain("Commit 1 of 2");
+    expect(plan).toContain("feat: add d");
+    expect(plan).toContain("fix(a): rewrite a");
+    expect(requests.at(-1)).toContain("+dee");
+    expect(commits()).toBe(2);
+    expect(await act("a1", { kind: "choice", optionId: "up" })).toContain(
+      "Commit 1 of 2: 1 change  +1 -3  a.txt",
+    );
+    expect(await act("m0", { kind: "input", text: "wip" })).toContain("wip");
+    expect(await act("commitall")).toContain("not a Conventional Commit header");
+    expect(commits()).toBe(2);
+    expect(staged()).toEqual(["a.txt"]);
+    await act("m0", { kind: "input", text: "fix(a): rewrite a first" });
+    expect(await act("commitall")).toContain("Committed 2 commits");
+    expect(commits()).toBe(4);
+    expect(sh(repo.root, "log", "-2", "--format=%s").trim().split("\n")).toEqual([
+      "feat: add d",
+      "fix(a): rewrite a first",
+    ]);
+    expect(sh(repo.root, "status", "--porcelain")).toBe("");
   } finally {
     calls.mockRestore();
     detachApproval?.();

@@ -5,6 +5,7 @@ const manifest: { tools: readonly ContributionDescriptor[] } = JSON.parse(
   readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
 );
 const commandHandler = { id: "commit", inputContract: "json-v1", outputContract: "json-v1" };
+const splitHandler = { id: "commit-split", inputContract: "json-v1", outputContract: "json-v1" };
 const actionHandler = {
   id: "commit-action",
   inputContract: "json-v1",
@@ -47,6 +48,15 @@ export const declarations: readonly ContributionDescriptor[] = [
       "Propose a Conventional Commit message for the staged changes and commit on approval",
     handler: commandHandler,
     placement: { surface: "command-palette", position: 0 },
+  },
+  {
+    kind: "command",
+    contributionId: "commit-split",
+    name: "commit-split",
+    description:
+      "Split the working-tree changes into several atomic commits and commit on approval",
+    handler: splitHandler,
+    placement: { surface: "command-palette", position: 1 },
   },
   {
     kind: "view",

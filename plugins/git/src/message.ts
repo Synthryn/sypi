@@ -44,8 +44,13 @@ export function compose(reply: string): string {
   } catch {
     throw new Error("the model reply was not JSON");
   }
-  if (!parsed || typeof parsed !== "object") throw new Error("the model reply was not JSON");
-  const { type, scope, subject, body } = parsed as Record<string, unknown>;
+  return composeParts(parsed);
+}
+
+/** A commit message from `{type, scope, subject, body}` parts, or why they cannot be used. */
+export function composeParts(parts: unknown): string {
+  if (!parts || typeof parts !== "object") throw new Error("the model reply was not JSON");
+  const { type, scope, subject, body } = parts as Record<string, unknown>;
   if (typeof type !== "string" || !(TYPES as readonly string[]).includes(type))
     throw new Error("the proposed type is not a Conventional Commit type");
   if (
@@ -62,4 +67,18 @@ export function compose(reply: string): string {
   if (body !== undefined && (typeof body !== "string" || body.length > BODY_LIMIT))
     throw new Error("the proposed body is too long");
   return typeof body === "string" && body.trim() !== "" ? `${header}\n\n${body.trim()}` : header;
+}
+
+const HEADER = new RegExp(`^(${TYPES.join("|")})(\\([\\w./-]{1,32}\\))?!?: \\S.*$`, "u");
+/** Refuses a message whose first line is not a Conventional Commit header within the limit. */
+export function checkMessage(message: string): void {
+  const header = message.trim().split("\n")[0] ?? "";
+  if (!HEADER.test(header))
+    throw new Error(
+      `"${header.slice(0, 80)}" is not a Conventional Commit header (type(scope): subject)`,
+    );
+  if (header.length > HEADER_LIMIT)
+    throw new Error(
+      `the header "${header.slice(0, 40)}…" is ${header.length} characters, over ${HEADER_LIMIT}`,
+    );
 }

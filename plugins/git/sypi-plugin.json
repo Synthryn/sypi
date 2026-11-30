@@ -36,6 +36,12 @@
       "name": "commit",
       "description": "Propose a Conventional Commit message for the staged changes and commit on approval",
       "icon": "branch"
+    },
+    {
+      "id": "commit-split",
+      "name": "commit-split",
+      "description": "Split the working-tree changes into several atomic commits and commit on approval",
+      "icon": "branch"
     }
   ],
   "tools": [

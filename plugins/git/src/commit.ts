@@ -10,6 +10,9 @@ import { INTERACTIONS, root } from "./declarations.ts";
 import { git, run, GitError } from "./git.ts";
 import { compose, prompt } from "./message.ts";
 import { parseStatus, label, isStaged, type Entry } from "./status.ts";
+import { commitGroups, readChanges, type Changes } from "./split-apply.ts";
+import { mergeUp, move, parsePlan, splitLast, splitPrompt, type Group } from "./split.ts";
+import { splitNodes } from "./split-view.ts";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
@@ -24,13 +27,15 @@ interface Choice {
 interface Context {
   viewRevision: string;
   status: string;
-  phase: "idle" | "select" | "preview";
+  phase: "idle" | "select" | "preview" | "split";
   choices: Choice[];
   /** Staged file lines and totals shown above the message. */
   staged: string;
   message: string;
   /** Tree of the index when the message was proposed; a commit is refused if it moved. */
   tree: string;
+  /** The proposed split into several commits, once requested. */
+  split?: { changes: Changes; groups: Group[] } | undefined;
 }
 
 export class CommitConsumer {
@@ -103,6 +108,13 @@ export class CommitConsumer {
         { kind: "button" as const, nodeId: "commit", label: "Commit" },
         { kind: "button" as const, nodeId: "discard", label: "Discard" },
       ];
+    if (context.phase === "split" && context.split)
+      return [
+        status,
+        ...splitNodes(context.split.changes.units, context.split.groups),
+        { kind: "button" as const, nodeId: "commitall", label: "Commit all" },
+        { kind: "button" as const, nodeId: "discard", label: "Cancel" },
+      ];
     return [status];
   }
   private async publish(occurrenceId: string, scope: PluginHostScope, context: Context) {
@@ -156,8 +168,8 @@ export class CommitConsumer {
     );
     return parseStatus(stdout);
   }
-  /** Reads the index, then either offers a stage checklist or proposes a message for the staged diff. */
-  async command(occurrenceId: string, scope: PluginHostScope) {
+  /** Reads the index, then either offers a stage checklist or proposes a message (or, with `split`, several commits). */
+  async command(occurrenceId: string, scope: PluginHostScope, split = false) {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     const key = this.key(scope);
     const context: Context = {
@@ -176,9 +188,12 @@ export class CommitConsumer {
         throw new GitError(
           "Resolve the merge conflicts first; /commit does not commit unmerged files.",
         );
-      const staged = entries.filter(isStaged);
-      if (staged.length === 0) this.offerStaging(context, entries);
-      else await this.propose(occurrenceId, context, staged);
+      if (split) await this.startSplit(occurrenceId, context);
+      else {
+        const staged = entries.filter(isStaged);
+        if (staged.length === 0) this.offerStaging(context, entries);
+        else await this.propose(occurrenceId, context, staged);
+      }
     } catch (error) {
       context.phase = "idle";
       context.status = error instanceof Error ? error.message : String(error);
@@ -197,7 +212,7 @@ export class CommitConsumer {
       .slice(0, MAX_LISTED)
       .map((entry) => ({ entry, selected: entry.worktree !== "?" }));
     const more = changed.length - context.choices.length;
-    context.status = `Nothing is staged. Choose files to stage, then run /commit again for a message.${more > 0 ? ` ${more} more changed files are not listed; stage them with git.` : ""}`;
+    context.status = `Nothing is staged. Choose files to stage, then run /commit again for a message (or /commit-split for several commits).${more > 0 ? ` ${more} more changed files are not listed; stage them with git.` : ""}`;
   }
   private async propose(occurrenceId: string, context: Context, staged: readonly Entry[]) {
     const [stat, patch, branch, recent, shortstat, tree] = await Promise.all([
@@ -261,9 +276,14 @@ export class CommitConsumer {
         context.status =
           context.phase === "preview"
             ? "Discarded; nothing was committed. Staged files stay staged."
-            : "Cancelled; nothing was staged.";
+            : context.phase === "split"
+              ? "Cancelled; nothing was committed and the index is unchanged."
+              : "Cancelled; nothing was staged.";
         context.phase = "idle";
-      } else if (value.kind === "press" && nodeId === "stage" && context.phase === "select")
+        context.split = undefined;
+      } else if (context.phase === "split" && context.split)
+        await this.splitAction(context, params);
+      else if (value.kind === "press" && nodeId === "stage" && context.phase === "select")
         await this.stage(context);
       else if (value.kind === "press" && nodeId === "commit" && context.phase === "preview")
         await this.commit(context);
@@ -283,6 +303,62 @@ export class CommitConsumer {
     context.status = `Staged ${paths.length} ${paths.length === 1 ? "file" : "files"}. Run /commit again to write the message.`;
     context.phase = "idle";
     context.choices = [];
+  }
+  private async startSplit(occurrenceId: string, context: Context) {
+    const changes = await readChanges(this.workspace);
+    if (changes.units.length < 2)
+      throw new Error("Only one change to commit; use Commit instead of splitting.");
+    const [branch, recent] = await Promise.all([
+      run(this.workspace, ["branch", "--show-current"]),
+      run(this.workspace, ["log", "-n5", "--format=%s"]),
+    ]);
+    const submitted = await this.effect(occurrenceId, {
+      kind: "model.submit",
+      admission: "read-only",
+      text: splitPrompt(
+        changes.units,
+        branch.stdout.trim().slice(0, 200) || "(detached)",
+        recent.stdout.trim().slice(0, 800) || "(none)",
+      ),
+    });
+    const reply = (submitted as { text?: unknown } | null)?.text;
+    if (typeof reply !== "string") throw new Error("the model returned no text");
+    const groups = (() => {
+      try {
+        return parsePlan(changes.units, reply);
+      } catch (error) {
+        throw new Error(
+          `No usable split was proposed (${error instanceof Error ? error.message : String(error)}).`,
+          { cause: error },
+        );
+      }
+    })();
+    context.split = { changes, groups };
+    context.phase = "split";
+    context.status = `${groups.length} commits proposed from ${changes.units.length} changes. Review, edit or reorder them, then choose Commit all. Nothing is committed until you do.`;
+  }
+  private async splitAction(
+    context: Context,
+    { nodeId, value }: PluginHostMethodMap["plugin.view.action"]["params"],
+  ) {
+    const { changes, groups } = context.split ?? { changes: { units: [], digest: "" }, groups: [] };
+    const at = Number(nodeId.slice(1));
+    const group = groups[at];
+    if (value.kind === "input" && /^m\d+$/u.test(nodeId) && group) group.message = value.text;
+    else if (value.kind === "choice" && /^a\d+$/u.test(nodeId) && group) {
+      if (value.optionId === "toggle") group.open = !group.open;
+      else if (value.optionId === "up" && at > 0) move(groups, at, -1);
+      else if (value.optionId === "down" && at < groups.length - 1) move(groups, at, 1);
+      else if (value.optionId === "merge" && at > 0) mergeUp(groups, at);
+      else if (value.optionId === "split") splitLast(groups, at);
+      else throw new Error("Unsupported commit action");
+      context.status = `${groups.length} ${groups.length === 1 ? "commit" : "commits"} proposed. Review, edit or reorder them, then choose Commit all. Nothing is committed until you do.`;
+    } else if (value.kind === "press" && nodeId === "commitall") {
+      const done = await commitGroups(this.workspace, changes, groups);
+      context.status = `Committed ${done.length} ${done.length === 1 ? "commit" : "commits"}:\n${done.join("\n")}`;
+      context.phase = "idle";
+      context.split = undefined;
+    } else throw new Error("Unsupported commit action");
   }
   private async commit(context: Context) {
     const message = context.message.trim();

@@ -79,8 +79,12 @@ async function handle(frame: PluginHostRequest) {
       const output =
         frame.method === "plugin.view.action"
           ? await consumer.action(frame.params)
-          : frame.params.handler.id === "commit"
-            ? await consumer.command(p.occurrenceId, p.scope)
+          : frame.params.handler.id === "commit" || frame.params.handler.id === "commit-split"
+            ? await consumer.command(
+                p.occurrenceId,
+                p.scope,
+                frame.params.handler.id === "commit-split",
+              )
             : await tool(frame.params.handler.id, frame.params.input);
       send({
         jsonrpc: "2.0",
@@ -212,7 +216,7 @@ initialized = (async () => {
     mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
   });
   if (described.status !== "described") throw new Error(described.reason);
-  const view = described.results[1];
+  const view = described.results[2];
   if (!view) throw new Error("Missing commit view registration");
   const root = process.env["SYPI_PLUGIN_WORKSPACE"];
   if (!root) throw new Error("Missing plugin workspace location");

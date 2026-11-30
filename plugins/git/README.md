@@ -28,6 +28,14 @@ The package runs the locally installed `git` itself, in the workspace, with a fi
 
 Merge conflicts, a clean tree and a missing repository are reported instead of previewed.
 
+## Split into commits
+
+`/commit-split` is a second command that opens the same panel (a host model turn can only start from a command, so a button inside the panel could not ask the model). `/commit` stays the single-commit flow and mentions `/commit-split` when nothing is staged. It reads every change against `HEAD` (staged, unstaged and untracked) as hunk-level changes, asks the session's read-only model to group them into dependency-ordered Conventional Commits, and shows the plan. The grouping prompt carries the changes only, and the reply is checked before anything is shown: every change in exactly one commit, no empty commit, every header a valid Conventional Commit subject of at most 72 characters, and a lockfile (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `Cargo.lock`, `go.sum`, `poetry.lock`, `uv.lock`, `Gemfile.lock`, `composer.lock`, ...) in the same commit as its manifest change. A bad reply is reported and nothing is shown.
+
+Each proposed commit shows its diffstat; its choice lists **Show hunks**, **Move up/down**, **Merge into previous** and **Split off last change**, and its message is editable. New, deleted, renamed, binary and mode-changed files, and lockfiles, are never split across commits; hunks of ordinary modified files are.
+
+**Commit all** applies the commits in order: the index is reset to `HEAD`, then per commit `git apply --cached` for that commit's hunks and `git commit` (hooks run, `--no-verify` is never used). The model cannot commit; only that press does, and only if the working tree is still the one that was proposed. If any step fails (a hook, a patch git refuses) the commits made so far are removed and the index file is restored byte for byte, so the repository is as it was before the press; files in the working tree are never touched. Limits: 200 files, 400 changes, 400 KB per file diff; a repository needs at least one commit.
+
 ## Authority and limits
 
 Requested capabilities: `presentation.publish` and user-command-only `model.submit` (read-only admission). SyPi does not sandbox arbitrary Node process code: the package spawns `git` directly, which is how it reads and commits; it holds no state and no credentials. Only the first 24 changed files are offered in the checklist; stage others with git. Binary and very large diffs are cut before the model sees them.
