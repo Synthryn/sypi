@@ -2074,7 +2074,7 @@ function assertRequests(format: Format, requests: readonly CapturedRequest[]): v
       },
       {
         name: "todo",
-        description: expect.stringContaining("phased todo list"),
+        description: expect.stringMatching(/phased todo list/iu),
       },
       { name: "har", description: expect.stringContaining("HAR capture") },
       // An interactive client's root run may ask the person a question.

@@ -49,11 +49,11 @@ export const modelsRecent = sensitive(
   }),
 );
 
-export const MODELS_EXTRA_SETTINGS: readonly SettingDefinition<unknown>[] = [
+export const MODELS_EXTRA_SETTINGS: readonly SettingDefinition[] = [
   ...Object.values(EXTRA_TEXT),
   modelsCycleFavourites,
   modelsRecent,
-] as readonly SettingDefinition<unknown>[];
+] as readonly SettingDefinition[];
 
 export type ModelsExtraConfig = TextValues<typeof EXTRA_TEXT> & {
   readonly cycleFavourites: boolean;
