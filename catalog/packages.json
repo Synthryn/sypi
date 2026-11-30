@@ -611,6 +611,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/f04c68d890a053a55b67080644d2139b56a32383/plugins/merge-conflicts",
       "manifestSha256": "sha256:bf10b723ce1a24d4902eaac3b9a278f383328e687814557b2b68463ec9599744",
       "artifactSha256": "sha256:09a2b35b3236f0c5f0e2ac2dd39d1763b858a090980b0302d0b07e19d1424f31"
+    },
+    {
+      "id": "heartbeat",
+      "origin": "local:sypi-heartbeat",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Periodic background check-ins against your checklist; quiet when all is well, alerts when not",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d605bbda66b78eb27da33ed7c2f72601eec07e4d/plugins/heartbeat",
+      "manifestSha256": "sha256:ccb2892e20986d9affe9e094a7c75c2fc8ace29f4ff069ae5f0710241141aa90",
+      "artifactSha256": "sha256:5797cce1922213fd8c8677dea2b5e63b4484152a55bfe9514accdfa4daeab951"
     }
   ]
 }
