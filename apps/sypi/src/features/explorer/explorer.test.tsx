@@ -7,6 +7,7 @@ import { CHANGES_REVIEW_OPEN } from "../changes-review/index.tsx";
 import { cleanup, project } from "./fixture.ts";
 import { explorerFeature } from "./index.tsx";
 import { lazyExplorer } from "./lazy.ts";
+import { folder, mount as mountPanes, PROBE, script } from "../panes/harness.tsx";
 import { EXPLORER_OPEN, mentionOf } from "./model.ts";
 
 let mounted: Awaited<ReturnType<typeof mountFeature>> | undefined;
@@ -142,6 +143,39 @@ describe("the file tree", () => {
     await until(m, "Open");
     await m.view.user.press(m.view.getByRole("button", { name: "Open" }));
     await vi.waitFor(() => expect(opened).toEqual(["README.md"]));
+  });
+
+  it("Open starts a real editor pane in the app layout and closes the sheet", async () => {
+    const bin = folder();
+    const t = await mountPanes(
+      { panes: { nvimCommand: script(bin, "fakenvim", PROBE), onExit: "keep" } },
+      undefined,
+      project(FILES),
+      [explorerFeature],
+    );
+    try {
+      t.client.switchSession("s1");
+      await t.actions.run(EXPLORER_OPEN);
+      await vi.waitFor(async () => {
+        await t.settle();
+        expect(t.view.frame()).toContain("README.md");
+      });
+      // A press landing before the new rows are placed misses; press again until the file's card shows.
+      await vi.waitFor(async () => {
+        await t.settle();
+        await t.view.user.press(t.view.getByText("README.md"));
+        await t.settle();
+        expect(t.view.frame()).toContain("Open");
+      });
+      await t.view.user.press(t.view.getByRole("button", { name: "Open" }));
+      await vi.waitFor(async () => {
+        await t.settle();
+        expect(t.view.frame()).toContain("args=README.md");
+      });
+      expect(t.view.frame()).not.toContain("Attach");
+    } finally {
+      await t.view.unmount();
+    }
   });
 
   it("marks what the agent edited and reveals it on the review page", async () => {

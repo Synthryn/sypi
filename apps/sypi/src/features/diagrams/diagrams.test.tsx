@@ -35,9 +35,11 @@ function fakeDot(): { program: string; runs: () => number } {
 const fs = require("node:fs");
 const runs = join => fs.existsSync(join) ? Number(fs.readFileSync(join, "utf8")) : 0;
 const file = ${JSON.stringify(join(home, "runs"))};
-fs.writeFileSync(file, String(runs(file) + 1));
-process.stdin.resume();
-process.stdin.on("end", () => process.stdout.write(fs.readFileSync(${JSON.stringify(join(home, "dot.png"))})));
+const canon = process.argv.includes("-Tcanon");
+if (!canon) fs.writeFileSync(file, String(runs(file) + 1));
+let source = "";
+process.stdin.on("data", (c) => (source += c));
+process.stdin.on("end", () => process.stdout.write(canon ? source : fs.readFileSync(${JSON.stringify(join(home, "dot.png"))})));
 `,
   );
   chmodSync(program, 0o755);

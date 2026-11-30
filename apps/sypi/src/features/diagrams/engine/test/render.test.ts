@@ -10,6 +10,7 @@ import {
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { encodePng } from "../canvas.ts";
+import { find } from "../engines.ts";
 import { detectKind, prune, render } from "../render.ts";
 import { count, decode, dominant, optionsOf, paletteOf, pixel, scratch } from "./helpers.ts";
 
@@ -154,7 +155,7 @@ describe("external renderers", () => {
     const program = fake(
       dir,
       "dot",
-      `let s = ""; process.stdin.on("data", (c) => (s += c)); process.stdin.on("end", () => { fs.writeFileSync(dir + "/stdin", s); process.stdout.write(fs.readFileSync(dir + "/dot.png")); });`,
+      `let s = ""; process.stdin.on("data", (c) => (s += c)); process.stdin.on("end", () => { if (process.argv.includes("-Tcanon")) return process.stdout.write(s); fs.writeFileSync(dir + "/stdin", s); process.stdout.write(fs.readFileSync(dir + "/dot.png")); });`,
       blank(300, 200),
     );
     const done = await draw("digraph G { a -> b [color=red] }", { dotPath: program, scale: 2 });
@@ -165,7 +166,8 @@ describe("external renderers", () => {
     expect(sent.indexOf(`fillcolor="${paletteOf("synthryn").surface}"`)).toBeLessThan(
       sent.indexOf("a -> b"),
     );
-    expect(JSON.parse(read(dir, "dot.args0"))).toEqual(
+    expect(JSON.parse(read(dir, "dot.args0"))).toEqual(["-Tcanon"]);
+    expect(JSON.parse(read(dir, "dot.args1"))).toEqual(
       expect.arrayContaining(["-Tpng", "-Gdpi=192"]),
     );
     expect(
@@ -241,10 +243,68 @@ describe("external renderers", () => {
 
   it("does not claim a picture when the program printed something else", async () => {
     const dir = scratch("junk");
-    const program = fake(dir, "dot", `process.stdout.write("hello");`);
+    const program = fake(
+      dir,
+      "dot",
+      `process.stdin.resume(); process.stdin.on("end", () => process.stdout.write(process.argv.includes("-Tcanon") ? "digraph G { a }" : "hello"));`,
+    );
     await expect(draw("digraph { a }", { dotPath: program })).rejects.toThrow(
       /did not produce a PNG/u,
     );
+  });
+
+  it("refuses dot graphs that make Graphviz read a local file, even when the name is built from pieces", async () => {
+    const dir = scratch("dotfile");
+    const program = fake(
+      dir,
+      "dot",
+      `let s = ""; process.stdin.on("data", (c) => (s += c)); process.stdin.on("end", () => process.stdout.write('digraph G { a [image="/etc/hosts"] }'));`,
+      blank(10, 10),
+    );
+    await expect(
+      draw('digraph G { a [image="/etc/hosts"] }', { dotPath: program }),
+    ).rejects.toThrow(/may not use image, shapefile/u);
+    expect(read(dir, "dot.calls")).toBe("1");
+  });
+
+  it.skipIf(find("dot") === undefined)(
+    "does not embed a local file named by image=, shapefile= or <IMG> in the real dot",
+    async () => {
+      const dir = scratch("realdot");
+      const secret = join(dir, "secret.png");
+      writeFileSync(secret, blank(50, 50));
+      for (const source of [
+        `digraph G { a [shape=box, image="${secret}"] }`,
+        `digraph G { a [shape=box, "ima" + "ge"="${secret}"] }`,
+        `digraph G { a [shape=custom, shapefile="${secret}"] }`,
+        `digraph G { a [shape=none, label=<<TABLE><TR><TD><IMG SRC="${secret}"/></TD></TR></TABLE>>] }`,
+      ])
+        await expect(draw(source, {}, dir, "dot")).rejects.toThrow(/may not use image/u);
+      const ok = await draw("digraph G { a -> b }", {}, scratch("realdot-ok"), "dot");
+      expect(ok.engine).toBe("dot");
+    },
+  );
+
+  it("refuses Mermaid that embeds markup, and tells mermaid-cli to sanitise strictly", async () => {
+    const dir = scratch("mmdc-embed");
+    const program = fake(
+      dir,
+      "mmdc",
+      `fs.writeFileSync(dir + "/config", fs.readFileSync(process.argv[process.argv.indexOf("-c") + 1])); fs.copyFileSync(dir + "/mmdc.png", process.argv[process.argv.indexOf("-o") + 1]);`,
+      blank(100, 80),
+    );
+    await expect(
+      draw("flowchart TD\n A[\"<img src='file:///etc/hosts'>\"]", {
+        mmdcPath: program,
+        mermaidEngine: "mmdc",
+      }),
+    ).rejects.toThrow(/may not embed/u);
+    expect(existsSync(join(dir, "mmdc.calls"))).toBe(false);
+    await draw(FLOW, { mmdcPath: program, mermaidEngine: "mmdc" });
+    expect(JSON.parse(read(dir, "config"))).toMatchObject({
+      securityLevel: "strict",
+      flowchart: { htmlLabels: false },
+    });
   });
 
   it("stops the program when the call is cancelled", async () => {

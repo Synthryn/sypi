@@ -165,14 +165,37 @@ export function themedDot(source: string, palette: Palette): string {
   return `${source.slice(0, open + 1)} ${defaults} ${source.slice(open + 1)}`;
 }
 
+/** Attributes and tags that make a renderer open a file or fetch a URL named in the diagram. */
+const DOT_FILE_ATTRIBUTES = /\b(?:image|shapefile|imagepath|fontpath|stylesheet)"?\s*=|<\s*img\b/iu;
+const MERMAID_EMBEDS = /<\s*(?:img|image|iframe|object|embed|svg|use|link|script|style)\b/iu;
+
+/**
+ * Graphviz reads any file `image=`, `shapefile=` or `<IMG>` names, and its SERVER_NAME sandbox is gone in
+ * current releases. So the source is parsed once with `-Tcanon` (no layout, no file access; string
+ * concatenation and quoting are resolved) and refused when the canonical form names such an attribute.
+ */
 export async function renderDot(request: Request, program: string): Promise<Buffer> {
   const { config, palette } = request;
   const dpi = Math.round(96 * config.scale * request.factor);
   const size = `${(config.maxWidth / dpi).toFixed(2)},${(config.maxHeight / dpi).toFixed(2)}`;
+  const parsed = await execute(
+    program,
+    ["-Tcanon"],
+    request.source,
+    config.timeoutSeconds,
+    request.signal,
+  );
+  if (parsed.code !== 0)
+    throw new RenderProblem(`dot rejected the graph: ${firstLines(parsed.stderr)}`);
+  const canonical = parsed.stdout.toString("utf8");
+  if (DOT_FILE_ATTRIBUTES.test(canonical))
+    throw new RenderProblem(
+      "dot graphs may not use image, shapefile, imagepath, fontpath, stylesheet or <IMG>: they read local files",
+    );
   const run = await execute(
     program,
     ["-Tpng", `-Gdpi=${dpi}`, `-Gsize=${size}`],
-    themedDot(request.source, palette),
+    themedDot(canonical, palette),
     config.timeoutSeconds,
     request.signal,
   );
@@ -221,6 +244,10 @@ export async function renderPlantuml(request: Request, program: string): Promise
 
 export async function renderMmdc(request: Request, program: string): Promise<Buffer> {
   const { config, palette } = request;
+  if (MERMAID_EMBEDS.test(request.source))
+    throw new RenderProblem(
+      "mermaid diagrams may not embed <img>, <svg>, <iframe> or similar: the browser would load local files",
+    );
   const base = join(request.scratch, randomUUID());
   mkdirSync(base, { recursive: true });
   const input = join(base, "diagram.mmd");
@@ -232,6 +259,9 @@ export async function renderMmdc(request: Request, program: string): Promise<Buf
       settings,
       JSON.stringify({
         theme: "base",
+        // Directives cannot override these: strict sanitises labels, plain SVG text takes no HTML.
+        securityLevel: "strict",
+        flowchart: { htmlLabels: false },
         themeVariables: {
           darkMode: palette.scheme === "dark",
           background: palette.canvas,

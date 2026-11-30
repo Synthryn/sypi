@@ -19,6 +19,7 @@ import { tailwindThemeCss } from "../../theme/css.ts";
 import { buildCatalog } from "../../theme/registry.ts";
 import { builtinThemes } from "../../theme/themes/builtin.ts";
 import { composerFeature } from "../composer/index.ts";
+import type { Feature } from "../feature.ts";
 import { installFeatures } from "../index.ts";
 import { toolCards } from "../tool-cards/index.tsx";
 import { panesFeature } from "./index.tsx";
@@ -83,6 +84,7 @@ export async function mount(
   settings: Record<string, Record<string, unknown>> = {},
   size: { columns: number; rows: number } = { columns: 120, rows: 40 },
   workspace = folder(),
+  extra: readonly Feature[] = [],
 ) {
   const config = testConfig(settings);
   const configStore = createStore<SypiConfig>(config);
@@ -99,6 +101,7 @@ export async function mount(
     composerFeature,
     toolCards,
     panesFeature,
+    ...extra,
   ]);
   const first = catalog.get(config.theme.id);
   if (first === undefined) throw new Error("theme missing");
