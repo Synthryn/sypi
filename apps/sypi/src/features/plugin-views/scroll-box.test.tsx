@@ -10,11 +10,11 @@ import { createStore, useStore } from "../../state/store.ts";
 import { testConfig } from "../../testing/settings.ts";
 import { tailwindThemeCss } from "../../theme/css.ts";
 import { buildCatalog } from "../../theme/registry.ts";
-import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { builtinThemes } from "../../theme/themes/builtin.ts";
 import { ViewButton } from "./controls.tsx";
 import { ScrollBox } from "./scroll-box.tsx";
 
-const catalog = buildCatalog(BUILTIN_THEMES);
+const catalog = buildCatalog(builtinThemes());
 
 /** A long panel inside the real shell whose last row holds two buttons. */
 async function mountLong(

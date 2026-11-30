@@ -16,7 +16,7 @@ import { tailwindThemeCss } from "./css.ts";
 import { useEnvironment } from "./context.tsx";
 import { publishThemesDirectory, watchThemes, type ThemeWatch } from "./live.ts";
 import { buildCatalog } from "./registry.ts";
-import { BUILTIN_THEMES } from "./themes/builtin.ts";
+import { builtinThemes } from "./themes/builtin.ts";
 import { userThemesDirectory } from "../../../../packages/runtime/src/plugins/user-themes.ts";
 
 const folders: string[] = [];
@@ -28,16 +28,16 @@ const folder = (): string => {
 };
 const watch = (directory: string): ThemeWatch => {
   const made = watchThemes({
-    builtin: BUILTIN_THEMES,
+    builtin: builtinThemes(),
     directory: () => directory,
-    initial: buildCatalog(BUILTIN_THEMES),
+    initial: buildCatalog(builtinThemes()),
     pollMs: 20,
   });
   watches.push(made);
   return made;
 };
 const aurora = (name = "Aurora") =>
-  JSON.stringify({ id: "aurora", name, extends: BUILTIN_THEMES[0]?.id });
+  JSON.stringify({ id: "aurora", name, extends: builtinThemes()[0]?.id });
 const until = async (done: () => boolean): Promise<void> => {
   for (let tries = 0; tries < 200 && !done(); tries++) await sleep(10);
   expect(done()).toBe(true);
@@ -100,7 +100,7 @@ describe("applying a theme installed while the app runs", () => {
     expect(() => actions.run("theme.set", "aurora")).toThrow("unknown theme");
     const slots = createSlotRegistry();
     slots.declare("transcript", () => <NameProbe />);
-    const first = buildCatalog(BUILTIN_THEMES).themes[0];
+    const first = buildCatalog(builtinThemes()).themes[0];
     if (first === undefined) throw new Error("no built-in theme");
     const app = (
       <App

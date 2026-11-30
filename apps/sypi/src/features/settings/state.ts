@@ -193,7 +193,7 @@ export function createSettingsPage(
       const tab = tabs[(at + delta + tabs.length) % tabs.length] ?? state.get().tab;
       state.set((s) => settle({ ...s, tab, query: "", editing: undefined }));
     },
-    openPanel: (panel) => patch({ panel, editing: undefined }),
+    openPanel: (panel) => patch({ panel, editing: undefined, query: "" }),
     get(id) {
       const definition = registry.get(id);
       return definition === undefined ? undefined : current(definition);

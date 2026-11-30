@@ -11,11 +11,11 @@ import { createStore } from "../../state/store.ts";
 import { testConfig } from "../../testing/settings.ts";
 import { tailwindThemeCss } from "../../theme/css.ts";
 import { buildCatalog } from "../../theme/registry.ts";
-import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { builtinThemes } from "../../theme/themes/builtin.ts";
 import { pluginViewsFeature } from "./index.tsx";
 import { delivery, fakeViews, holdBack } from "./testing.ts";
 
-const catalog = buildCatalog(BUILTIN_THEMES);
+const catalog = buildCatalog(builtinThemes());
 const text = (nodeId: string, body: string): PublicClientNode => ({
   kind: "text",
   nodeId,

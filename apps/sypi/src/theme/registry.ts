@@ -9,11 +9,26 @@ export interface ThemeCatalog {
   readonly problems: readonly string[];
   /** Icon packs from the user folder (the client's own are built in). */
   readonly iconPacks: readonly IconPack[];
+  /** Ids the user folder defines: their own themes and the built-ins they edited. */
+  readonly userIds: ReadonlySet<string>;
   get(id: string): Theme | undefined;
 }
 
 /**
- * Register built-in then user specs (a user spec with a built-in id replaces it). A theme resolves
+ * Adds `spec` to `specs`. A user theme with a built-in id replaces it; when it also `extends` its
+ * own id it is an edit of that built-in and lays its tokens over it (deleting the file resets it).
+ */
+export function layer(specs: Map<string, ThemeSpec>, spec: ThemeSpec): void {
+  const base = specs.get(spec.id);
+  if (spec.extends === spec.id && base !== undefined) {
+    const alias = `${spec.id}#built-in`;
+    specs.set(alias, base);
+    specs.set(spec.id, { ...spec, extends: alias });
+  } else specs.set(spec.id, spec);
+}
+
+/**
+ * Register built-in then user specs (see `layer`). A theme resolves
  * the first time it is asked for, so a start resolves only the active one. A theme that cannot
  * resolve is left out; one whose authored colours miss AA is kept and reported, because the owner
  * of a theme may want it anyway. `problems` covers the user's themes: the built-ins ship audited
@@ -25,8 +40,8 @@ export function buildCatalog(
   loadProblems: readonly string[] = [],
   iconPacks: readonly IconPack[] = [],
 ): ThemeCatalog {
-  const specs = new Map<string, ThemeSpec>();
-  for (const spec of [...builtin, ...user]) specs.set(spec.id, spec);
+  const specs = new Map<string, ThemeSpec>(builtin.map((spec) => [spec.id, spec]));
+  for (const spec of user) layer(specs, spec);
   const userIds = new Set(user.map((spec) => spec.id));
   const outcomes = new Map<string, { theme?: Theme; problems: string[] }>();
   const outcome = (id: string): { theme?: Theme; problems: string[] } => {
@@ -46,8 +61,11 @@ export function buildCatalog(
   let problems: readonly string[] | undefined;
   return {
     iconPacks,
+    userIds,
     get themes() {
-      themes ??= [...specs.keys()].flatMap((id) => outcome(id).theme ?? []);
+      themes ??= [...specs.keys()]
+        .filter((id) => !id.includes("#"))
+        .flatMap((id) => outcome(id).theme ?? []);
       return themes;
     },
     get problems() {

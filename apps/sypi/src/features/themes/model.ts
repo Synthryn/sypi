@@ -1,5 +1,6 @@
 import { ensureContrast, isHexColor, mix, parseHex, toHex, withAlpha } from "../../theme/color.ts";
 import { contrastPairs, INK, MINIMUM_TEXT_CONTRAST, resolveTheme } from "../../theme/derive.ts";
+import { layer } from "../../theme/registry.ts";
 import type { ColorRole, ColorScheme, Theme, ThemeSpec } from "../../theme/tokens.ts";
 import type { StudioConfig } from "../../config/domains/studio.ts";
 
@@ -172,7 +173,9 @@ export function draftSpec(draft: Draft): ThemeSpec {
 
 /** The draft resolved over `specs`; throws when it cannot (unknown base, no canvas/surface/accent). */
 export function resolveDraft(specs: ReadonlyMap<string, ThemeSpec>, draft: Draft): Theme {
-  return resolveTheme(draft.id, new Map(specs).set(draft.id, draftSpec(draft)));
+  const all = new Map(specs);
+  layer(all, draftSpec(draft));
+  return resolveTheme(draft.id, all);
 }
 
 export function slug(name: string): string {

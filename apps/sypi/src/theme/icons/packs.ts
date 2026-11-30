@@ -1,5 +1,6 @@
 import { ASCII_COMMAND_ICONS, EMOJI_COMMAND_ICONS } from "./command-icons.ts";
 import type { IconPack } from "./table.ts";
+import { EXTRA_ICON_PACKS } from "./extra-packs.ts";
 import { NERD_FONT } from "./nerd-font.ts";
 
 const UNICODE: IconPack = { id: "unicode", name: "Unicode", icons: {} };
@@ -245,4 +246,11 @@ const MINIMAL: IconPack = {
 };
 
 /** The packs that ship with the client; a user pack with the same id replaces one. */
-export const BUILTIN_ICON_PACKS: readonly IconPack[] = [UNICODE, NERD_FONT, ASCII, EMOJI, MINIMAL];
+export const BUILTIN_ICON_PACKS: readonly IconPack[] = [
+  UNICODE,
+  NERD_FONT,
+  ASCII,
+  EMOJI,
+  MINIMAL,
+  ...EXTRA_ICON_PACKS,
+];

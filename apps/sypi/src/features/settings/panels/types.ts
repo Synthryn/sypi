@@ -35,6 +35,8 @@ export interface Panel {
   title(config: SypiConfig): string;
   /** The chord that opens it from anywhere on the page. */
   chord(config: SypiConfig): string;
+  /** Makes the page's search field filter this panel (`page.state.query`); returns its placeholder. */
+  search?(config: SypiConfig): string;
   /** Called when it opens. */
   enter(): void;
   /** A key pressed while it is open; true when the panel used it. */

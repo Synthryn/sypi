@@ -9,7 +9,7 @@ import { createStore } from "../../state/store.ts";
 import { fakeQueuePort, queueOf, queuedRow, type TestQueue } from "../../testing/queue.ts";
 import { testConfig } from "../../testing/settings.ts";
 import { buildCatalog } from "../../theme/registry.ts";
-import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { builtinThemes } from "../../theme/themes/builtin.ts";
 import { configWith, mountFeature } from "../testing.tsx";
 import { queueFeature } from "./index.ts";
 import { oneLine } from "./model.ts";
@@ -246,7 +246,7 @@ function install(initial: TestQueue) {
   const source = createQueueSource(runtime.port);
   source.follow(initial);
   const actions = createActionRegistry();
-  const catalog = buildCatalog(BUILTIN_THEMES);
+  const catalog = buildCatalog(builtinThemes());
   const store = createAppStore({ themeId: catalog.themes[0]?.id ?? "", runtime: undefined });
   registerDefaultActions(actions, { store, catalog, exit: () => undefined });
   const { feature } = queueFeature({ source });

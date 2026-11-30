@@ -16,13 +16,13 @@ import { createStore, useStore } from "../../state/store.ts";
 import { testConfig } from "../../testing/settings.ts";
 import { tailwindThemeCss } from "../../theme/css.ts";
 import { buildCatalog } from "../../theme/registry.ts";
-import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { builtinThemes } from "../../theme/themes/builtin.ts";
 import { composerFeature } from "../composer/index.ts";
 import { installFeatures } from "../index.ts";
 import { toolCards } from "../tool-cards/index.tsx";
 import { panesFeature } from "./index.tsx";
 
-const catalog = buildCatalog(BUILTIN_THEMES);
+const catalog = buildCatalog(builtinThemes());
 
 /** A stand-in transcript: a marker and the card of every tool call. */
 function Transcript({ client }: { client: ClientStore }): ReactElement {

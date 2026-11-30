@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { testConfig } from "../testing/settings.ts";
-import { BUILTIN_THEMES } from "../theme/themes/builtin.ts";
+import { builtinThemes } from "../theme/themes/builtin.ts";
 import { buildCatalog } from "../theme/registry.ts";
 import { curve, durationMs, lerpCells } from "./motion.ts";
 
-const [theme] = buildCatalog(BUILTIN_THEMES).themes;
+const [theme] = buildCatalog(builtinThemes()).themes;
 if (theme === undefined) throw new Error("no built-in theme");
 
 describe("motion curves", () => {

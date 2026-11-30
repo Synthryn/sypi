@@ -1,12 +1,7 @@
-/** Icon packs in the file format SyPi reads from `<themes folder>/icons/<id>.json`. */
-export interface PackIcons {
-  readonly id: string;
-  readonly name: string;
-  readonly icons: Readonly<Record<string, string>>;
-}
+import type { IconPack } from "./table.ts";
 
 /** Quiet outline marks: open shapes for every state that has not finished. */
-const outline: PackIcons = {
+const OUTLINE: IconPack = {
   id: "outline",
   name: "Outline",
   icons: {
@@ -37,7 +32,7 @@ const outline: PackIcons = {
 };
 
 /** Heavy solid marks for small, low-resolution or high-contrast displays. */
-const heavy: PackIcons = {
+const HEAVY: IconPack = {
   id: "heavy",
   name: "Heavy",
   icons: {
@@ -64,7 +59,7 @@ const heavy: PackIcons = {
 };
 
 /** Letters in brackets for tools and files: no symbol font needed, still scannable. */
-const tags: PackIcons = {
+const TAGS: IconPack = {
   id: "tags",
   name: "Tags",
   icons: {
@@ -95,4 +90,5 @@ const tags: PackIcons = {
   },
 };
 
-export const ICON_PACKS: readonly PackIcons[] = [outline, heavy, tags];
+/** Further packs that ship with the client, after the base five; choosing glyphs is customization. */
+export const EXTRA_ICON_PACKS: readonly IconPack[] = [OUTLINE, HEAVY, TAGS];

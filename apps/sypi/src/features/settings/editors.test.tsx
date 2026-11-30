@@ -4,11 +4,11 @@ import { buildKeymap } from "../../actions/keymap.ts";
 import { SETTINGS } from "../../config/definitions.ts";
 import { contrast } from "../../theme/color.ts";
 import { buildCatalog } from "../../theme/registry.ts";
-import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { builtinThemes } from "../../theme/themes/builtin.ts";
 import { ALT, CTRL_S, SEED, mountEditors } from "./editors-harness.tsx";
 import { catalogFor } from "./panels/keymap-model.ts";
 
-const themes = buildCatalog(BUILTIN_THEMES).themes;
+const themes = buildCatalog(builtinThemes()).themes;
 const CTRL = (key: string): string => `{Control>}${key}{/Control}`;
 const DOWN = (times: number): string => "{ArrowDown}".repeat(times);
 
@@ -211,6 +211,46 @@ describe("themes and appearance editor", () => {
     expect(colours(m.frame())).toEqual(original);
     await m.keys("{Escape}");
     expect(m.frame()).toContain("hello draft");
+  });
+
+  it("groups the themes as Dark and Light and previews one from the Light group", async () => {
+    const m = await mountEditors();
+    await m.open();
+    await m.keys(ALT("t"));
+    expect(m.frame()).toContain("Dark (25)");
+    expect(m.frame()).not.toContain("Light (25)");
+    await m.keys(DOWN(26));
+    expect(m.frame()).toContain("Light (25)");
+    const hovered = m.app.get().themeId;
+    expect(themes.find((theme) => theme.id === hovered)?.scheme).toBe("light");
+    await m.keys("{Escape}");
+    expect(m.app.get().themeId).toBe(themes[0]?.id);
+  });
+
+  it("narrows the list as you type, previews the first match and keeps it on Enter", async () => {
+    const m = await mountEditors();
+    await m.open();
+    await m.keys(ALT("t"));
+    await m.keys("nord");
+    expect(m.frame()).toContain("Nord");
+    expect(m.frame()).not.toContain("Dracula");
+    expect(m.frame()).not.toContain("Density");
+    expect(m.app.get().themeId).toBe("nord");
+    await m.keys("{Enter}");
+    await m.keys(CTRL_S);
+    expect(m.saved()).toContain('id = "nord"');
+    await m.keys("zzzz");
+    expect(m.frame()).toContain("No theme matches");
+  });
+
+  it("opens the theme under the cursor in the studio with Ctrl+E", async () => {
+    const m = await mountEditors();
+    await m.open();
+    await m.keys(ALT("t"));
+    await m.keys("dracula");
+    await m.keys(CTRL("e"));
+    expect(m.frame()).toContain("Theme studio");
+    expect(m.frame()).toContain("#21222c");
   });
 
   it("keeps the chosen theme through Save", async () => {

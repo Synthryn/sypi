@@ -5,13 +5,13 @@ import { describe, expect, it } from "vitest";
 import { testConfig } from "../../testing/settings.ts";
 import { watchThemes } from "../live.ts";
 import { buildCatalog } from "../registry.ts";
-import { BUILTIN_THEMES } from "../themes/builtin.ts";
+import { builtinThemes } from "../themes/builtin.ts";
 import { applyIconPack } from "./apply.ts";
 import { loadIconPacks, parseIconPack } from "./load.ts";
 import { BUILTIN_ICON_PACKS } from "./packs.ts";
 import { fileIconKey, ICON_KEYS, UNICODE_ICONS } from "./table.ts";
 
-const theme = buildCatalog(BUILTIN_THEMES).themes[0];
+const theme = buildCatalog(builtinThemes()).themes[0];
 if (theme === undefined) throw new Error("no theme");
 
 const drawn = (settings: Record<string, Record<string, unknown>>, packs = BUILTIN_ICON_PACKS) =>
@@ -40,6 +40,9 @@ describe("icon pack table", () => {
       "ascii",
       "emoji",
       "minimal",
+      "outline",
+      "heavy",
+      "tags",
     ]);
   });
 
@@ -74,6 +77,17 @@ describe("applying a pack", () => {
     const nerd = drawn({ appearance: { icons: "nerd-font" } });
     expect(nerd.config.tools.icons.bash).not.toBe("");
     expect(nerd.config.icons["folder"]).toBe("\uf07b");
+  });
+
+  it("the outline, heavy and tags packs draw their own marks and leave the rest unicode", () => {
+    const outline = drawn({ appearance: { icons: "outline" } });
+    expect(outline.theme.icons.success).toBe("\u25cb");
+    expect(outline.theme.icons.tool).toBe("\u25ab");
+    expect(drawn({ appearance: { icons: "heavy" } }).theme.icons.success).toBe("\u2714");
+    const tags = drawn({ appearance: { icons: "tags" } });
+    expect(tags.config.icons["file"]).toBe("[f]");
+    expect(tags.config.tools.icons.bash).toBe("[$]");
+    expect(tags.theme.icons.success).toBe(UNICODE_ICONS["success"]);
   });
 
   it("a glyph the pack lacks stays unicode", () => {
@@ -154,9 +168,9 @@ describe("icon pack files", () => {
 describe("icon pack folder", () => {
   it("is followed live: a pack file dropped into <themes>/icons shows up without a restart", async () => {
     const folder = mkdtempSync(join(tmpdir(), "sypi-icons-live-"));
-    const initial = buildCatalog(BUILTIN_THEMES);
+    const initial = buildCatalog(builtinThemes());
     const watch = watchThemes({
-      builtin: BUILTIN_THEMES,
+      builtin: builtinThemes(),
       directory: () => folder,
       initial,
       pollMs: 20,

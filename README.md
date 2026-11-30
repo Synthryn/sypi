@@ -122,7 +122,7 @@ Runtime and package reference:
 - Optional packages: [search and fetch](plugins/search-fetch/README.md),
   [browser](plugins/browser/README.md), [goal](plugins/goal/README.md),
   [memory](plugins/memory/README.md), [subagents](plugins/subagents/README.md),
-  [export](plugins/export/README.md), [theme pack](plugins/theme-pack/README.md),
+  [export](plugins/export/README.md),
   [git](plugins/git/README.md), [reader formats](plugins/reader-formats/README.md),
   [ssh hosts](plugins/ssh-hosts/README.md), [forgejo](plugins/forgejo/README.md),
   [advisor](plugins/advisor/README.md),

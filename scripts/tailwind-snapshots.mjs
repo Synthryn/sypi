@@ -25,7 +25,7 @@ function classesIn(directory) {
 /** Writes `<key>.json` for every built-in theme into `<clientDirectory>/tailwind`. */
 export async function writeTailwindSnapshots({ clientDirectory, moduleDirectory }) {
   const load = (path) => import(pathToFileURL(join(moduleDirectory, path)).href);
-  const [{ BUILTIN_THEMES }, { applyOverrides, buildCatalog }, { tailwindThemeCss }, shell, tests] =
+  const [{ builtinThemes }, { applyOverrides, buildCatalog }, { tailwindThemeCss }, shell, tests] =
     await Promise.all([
       load("theme/themes/builtin.js"),
       load("theme/registry.js"),
@@ -49,7 +49,7 @@ export async function writeTailwindSnapshots({ clientDirectory, moduleDirectory 
   ];
   const out = join(clientDirectory, "tailwind");
   mkdirSync(out, { recursive: true });
-  for (const theme of buildCatalog(BUILTIN_THEMES).themes) {
+  for (const theme of buildCatalog(builtinThemes()).themes) {
     const css = tailwindThemeCss(applyOverrides(theme, {}));
     const snapshot = await compileTailwindSnapshot({ theme: css }, classes);
     writeFileSync(join(out, `${snapshot.key}.json`), JSON.stringify(snapshot));

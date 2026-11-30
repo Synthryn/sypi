@@ -7,18 +7,20 @@ icons from the active theme, so a theme changes the whole interface at once.
 
 ## Built-in themes
 
-| Id         | Name           | Scheme | Notes                     |
-| ---------- | -------------- | ------ | ------------------------- |
-| `synthryn` | Synthryn Dark  | dark   | The default               |
-| `paper`    | Synthryn Paper | light  | Extends `synthryn`        |
-| `midnight` | Midnight       | dark   | Blue-violet accent        |
-| `mono`     | Monochrome     | dark   | Grey accent               |
-| `forest`   | Forest         | dark   | Green canvas, warm accent |
-| `ember`    | Ember          | dark   | Warm canvas               |
-| `slate`    | Slate          | dark   | Blue-grey canvas          |
+Fifty themes ship with the client, 25 dark and 25 light. Every one passes the contrast audit
+(text roles at WCAG AA on canvas, surface and raised; layers at least a visible step apart; the
+focus ring at 3:1). `synthryn` (Synthryn Dark) is the default.
+
+**Dark:** Synthryn Dark (`synthryn`), Midnight (`midnight`), Monochrome (`mono`), Forest (`forest`), Ember (`ember`), Slate (`slate`), GitHub Dark (`github-dark`), Nord (`nord`), Catppuccin Mocha (`catppuccin-mocha`), Tokyo Night (`tokyo-night`), Gruvbox Dark (`gruvbox-dark`), Rosé Pine (`rose-pine`), Dracula (`dracula`), Solarized Dark (`solarized-dark`), One Dark (`one-dark`), Kanagawa Wave (`kanagawa-wave`), Everforest Dark (`everforest-dark`), Ayu Mirage (`ayu-mirage`), Monokai (`monokai`), Nightfox (`nightfox`), Material Palenight (`material-palenight`), Obsidian (`obsidian`), Plum Dusk (`plum-dusk`), High Contrast Dark (`high-contrast-dark`), Colorblind Safe Dark (`colorblind-safe-dark`).
+
+**Light:** Synthryn Paper (`paper`), GitHub Light (`github-light`), Catppuccin Latte (`catppuccin-latte`), Tokyo Night Day (`tokyo-night-day`), Gruvbox Light (`gruvbox-light`), Rosé Pine Dawn (`rose-pine-dawn`), Solarized Light (`solarized-light`), One Light (`one-light`), Kanagawa Lotus (`kanagawa-lotus`), Everforest Light (`everforest-light`), Monochrome Light (`mono-light`), Harbor (`harbor`), Indigo Paper (`indigo-paper`), High Contrast Light (`high-contrast-light`), Daylight (`daylight`), Sand Dune (`sand-dune`), Mint Cream (`mint-cream`), Lavender Mist (`lavender-mist`), Rose Quartz (`rose-quartz`), Sky Glass (`sky-glass`), Lagoon (`lagoon`), Citrus (`citrus`), High Contrast Cream (`high-contrast-cream`), Colorblind Safe Light (`colorblind-safe-light`), Apricot (`apricot`).
+
+The palettes beyond the first seven are parsed the first time a list of themes is needed, so a
+start does not pay for them. Colour palettes that recreate another project's are written from
+that project's published colour values.
 
 Switch with Ctrl+T (`keys.themeNext`, next theme in the list), the `/theme <id>` command, the
-palette entry **Switch theme**, the theme editor on the settings page, `theme.id` in a settings
+palette entry **Switch theme**, the theme picker on the settings page, `theme.id` in a settings
 file, or `--theme <id>` for one launch. The status line shows the active theme name (segment
 `theme`).
 
@@ -26,7 +28,8 @@ file, or `--theme <id>` for one launch. The status line shows the active theme n
 
 Put one JSON file per theme in `<home>/themes/` (`theme.directory` moves the folder; it is read at
 start). A theme that states only what differs can `extends` another theme; a user theme with a
-built-in id replaces that built-in.
+built-in id replaces that built-in, unless it also `extends` its own id, which lays its tokens over
+the built-in instead (what editing a built-in saves).
 
 ```json
 {
@@ -63,10 +66,26 @@ role is never altered. Text roles are audited against WCAG AA (4.5:1); a theme t
 still loaded and the finding is reported at start (`theme <id>: ...`) on stderr. A file that
 cannot be parsed is skipped and reported the same way; the other themes keep working.
 
+## Picking and editing themes
+
+**Settings > Appearance > Themes and appearance** (Alt+T) lists the themes in a Dark and a Light
+group. Type to search by name or id, Up and Down preview the theme under the cursor on the whole
+interface (nothing is kept until Enter), and Left and Right change the options below the list
+(density, ASCII mode, high contrast). The row says `selected` for the staged theme, `edited` for a
+built-in you changed and `yours` for a theme you made.
+
+Any theme edits in the theme studio: **Edit theme** (Ctrl+E) opens the theme under the cursor.
+Editing a built-in saves your copy as `<themes folder>/<id>.json` with the built-in's own id and
+`"extends"` set to that id; the file holds only the tokens you changed, so the rest keeps following
+the built-in, and the picker marks the theme `edited`. **Reset to built-in** in the studio (press
+twice) deletes the file. **New theme** (Ctrl+N), or **Duplicate** in the studio, starts a theme of
+your own from the colours at hand; give it a name and Save. **Delete** removes one of your own.
+
 ## Theme studio
 
 `/theme studio` (also `/studio`, the palette entry **Theme studio**, and the button on Settings >
-Appearance) edits the design tokens of the current theme with a live preview: a sample
+Appearance) starts a new theme from the current one; the picker above edits a theme in place. The
+studio edits the design tokens with a live preview: a sample
 conversation, a tool card, a diff, highlighted code, buttons and the whole palette drawn in the
 colours being edited.
 
@@ -85,9 +104,9 @@ colours being edited.
   flips between a dark and a light palette and derives again.
 - **Save** (Ctrl+S) writes `<themes folder>/<id>.json` with `extends` set to the theme you began
   from and only the tokens you set. The live catalog reloads the file and the app switches to the
-  saved theme without a restart; reopening the studio on a saved theme edits it in place. A
-  built-in id, or the id of another saved theme, is refused. **Delete** removes the saved file
-  (press twice).
+  saved theme without a restart; reopening the studio on a saved theme edits it in place. A new
+  theme with a built-in id, or the id of another saved theme, is refused. **Delete** removes the
+  saved file (press twice); on an edited built-in it reads **Reset to built-in**.
 - **Export** writes a self-contained theme file (all colour roles, no `extends`) to the path in the
   File field (default `<home>/theme-exports/<id>.json`, `studio.exportDirectory`); **Import** loads
   such a file into the editor, and Save keeps it.
@@ -115,9 +134,10 @@ the settings page previews a theme before you keep it.
 ## Icon packs
 
 `appearance.icons` picks the pack every glyph is drawn from: `unicode` (default), `nerd-font`
-(needs a patched font), `ascii`, `emoji`, `minimal`, or a pack a package adds as
-`<themes folder>/icons/<id>.json` (`{ "id", "name", "icons": { ... } }`; the optional theme pack
-ships three). A pack covers theme icons (`success`), glyph settings by path (`todos.glyphs.done`,
+(needs a patched font), `ascii`, `emoji`, `minimal`, `outline`, `heavy`, `tags`, or a pack you add as
+`<themes folder>/icons/<id>.json` (`{ "id", "name", "icons": { ... } }`). `outline` (open shapes
+for unfinished states), `heavy` (solid marks for small or low-resolution displays) and `tags`
+(letters in brackets for tools and files, no symbol font) ship with the client. A pack covers theme icons (`success`), glyph settings by path (`todos.glyphs.done`,
 `jobs.glyphs.running`, `tools.icons.bash`, `center.iconRun`...) and file glyphs for `@` mentions
 (`file`, `folder`, `skill`, `fileCode`, `fileImage`...). A glyph the pack lacks is drawn in unicode;
 a glyph you set in its own setting is kept; `appearance.iconOverrides` sets single glyphs by name

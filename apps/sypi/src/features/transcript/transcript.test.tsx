@@ -15,13 +15,13 @@ import { EnvironmentProvider } from "../../theme/context.tsx";
 import { tailwindThemeCss, themeVariables } from "../../theme/css.ts";
 import type { Theme } from "../../theme/tokens.ts";
 import { buildCatalog } from "../../theme/registry.ts";
-import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { builtinThemes } from "../../theme/themes/builtin.ts";
 import { installFeatures } from "../index.ts";
 import { toolCards } from "../tool-cards/index.tsx";
 import { transcriptFeature } from "./index.ts";
 
 const S = "s1";
-const found = buildCatalog(BUILTIN_THEMES).themes[0];
+const found = buildCatalog(builtinThemes()).themes[0];
 if (found === undefined) throw new Error("no theme");
 const theme: Theme = found;
 

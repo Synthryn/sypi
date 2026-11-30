@@ -4,7 +4,7 @@ import { testConfig } from "../../testing/settings.ts";
 import { applyIconPack } from "../../theme/icons/apply.ts";
 import { BUILTIN_ICON_PACKS } from "../../theme/icons/packs.ts";
 import { buildCatalog } from "../../theme/registry.ts";
-import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { builtinThemes } from "../../theme/themes/builtin.ts";
 import { mount } from "./harness.tsx";
 import { slashCandidates } from "./providers.ts";
 
@@ -23,7 +23,7 @@ it("a slash row leads with its command's icon, then the name and the other names
 });
 
 it("the icon the row names is drawn from the active pack", () => {
-  const catalog = buildCatalog(BUILTIN_THEMES);
+  const catalog = buildCatalog(builtinThemes());
   const theme = catalog.themes[0];
   if (theme === undefined) throw new Error("no theme");
   const { config } = applyIconPack(

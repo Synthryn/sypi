@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createAppStore } from "../state/app-state.ts";
 import { buildCatalog } from "../theme/registry.ts";
-import { BUILTIN_THEMES } from "../theme/themes/builtin.ts";
+import { builtinThemes } from "../theme/themes/builtin.ts";
 import { defaultConfig } from "../config/schema.ts";
 import { defaultCatalog, registerDefaultActions } from "./defaults.ts";
 import { createActionRegistry } from "./registry.ts";
@@ -12,7 +12,7 @@ function setup() {
   let exited = 0;
   registerDefaultActions(registry, {
     store,
-    catalog: buildCatalog(BUILTIN_THEMES),
+    catalog: buildCatalog(builtinThemes()),
     exit: () => void (exited += 1),
   });
   return { store, registry, exited: () => exited };
@@ -29,21 +29,14 @@ describe("theme actions", () => {
 
   it("theme.next walks the catalog in order and wraps around", async () => {
     const { store, registry } = setup();
+    const ids = buildCatalog(builtinThemes()).themes.map((theme) => theme.id);
     const seen: string[] = [];
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < ids.length + 1; i++) {
       await registry.run("theme.next");
       seen.push(store.get().themeId);
     }
-    expect(seen).toEqual([
-      "paper",
-      "midnight",
-      "mono",
-      "forest",
-      "ember",
-      "slate",
-      "synthryn",
-      "paper",
-    ]);
+    expect(ids).toHaveLength(50);
+    expect(seen).toEqual([...ids.slice(1), ids[0], ids[1]]);
   });
 
   it("app.quit exits", async () => {

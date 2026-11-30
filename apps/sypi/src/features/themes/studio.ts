@@ -4,8 +4,8 @@ import type { SypiConfig } from "../../config/schema.ts";
 import { createStore, type Store } from "../../state/store.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { LiveCatalog } from "../../theme/live.ts";
-import type { ThemeCatalog } from "../../theme/registry.ts";
-import { BUILTIN_THEMES, DEFAULT_THEME_ID } from "../../theme/themes/builtin.ts";
+import { layer, type ThemeCatalog } from "../../theme/registry.ts";
+import { builtinThemes, DEFAULT_THEME_ID } from "../../theme/themes/builtin.ts";
 import type { ColorRole, Theme, ThemeSpec } from "../../theme/tokens.ts";
 import { fill } from "../session-commands/model.ts";
 import {
@@ -61,13 +61,20 @@ const CLOSED: StudioState = {
   saved: new Set(),
 };
 
-const BUILTIN_IDS = new Set(BUILTIN_THEMES.map((spec) => spec.id));
+const builtinSpec = (id: string): ThemeSpec | undefined =>
+  builtinThemes().find((spec) => spec.id === id);
+export const isBuiltinTheme = (id: string): boolean => builtinSpec(id) !== undefined;
 const sameColors = (a: Theme["colors"], b: Theme["colors"]): boolean =>
   (Object.keys(a) as ColorRole[]).every((role) => a[role] === b[role]);
 
 export interface Studio {
   readonly state: Store<StudioState>;
-  open(): void;
+  /**
+   * Opens the studio. With no `id` it starts on a copy of the current theme (a saved theme of the
+   * user's opens itself); with one it edits that theme in place, a built-in as a user copy under
+   * the same id that `remove` resets.
+   */
+  open(id?: string): void;
   close(): void;
   select(row: number): void;
   move(step: 1 | -1): void;
@@ -78,6 +85,8 @@ export interface Studio {
   nudge(change: "lighten" | "darken" | "hueDown" | "hueUp"): void;
   reset(): void;
   derive(): void;
+  /** Turns the draft into a new theme of its colours, named after it, still to be saved. */
+  duplicate(): void;
   /** Switches between the dark and the light ladder and derives the palette again from the accent. */
   flipScheme(): void;
   setName(name: string): void;
@@ -197,21 +206,33 @@ export function createStudio(deps: {
 
   return {
     state,
-    open() {
+    open(id) {
       const userFiles = listThemeFiles(directory());
-      specs = new Map([...BUILTIN_THEMES, ...userFiles.map((f) => f.spec)].map((s) => [s.id, s]));
+      const current = id !== undefined && catalog.get(id) !== undefined ? id : app.get().themeId;
+      const own = userFiles.find((f) => f.spec.id === current)?.spec;
+      // The theme being edited sits on what it overrides, not on its own saved edits.
+      specs = new Map(builtinThemes().map((spec) => [spec.id, spec]));
+      for (const { spec } of userFiles) {
+        if (spec.id !== current || spec.extends !== spec.id) layer(specs, spec);
+      }
       const saved = new Set(userFiles.map((f) => f.spec.id));
-      const current = app.get().themeId;
-      const own = specs.get(current);
       const base = catalog.get(current);
       let draft: Draft;
-      if (saved.has(current) && own !== undefined) {
+      if (own !== undefined) {
         draft = {
           id: own.id,
           name: own.name,
           ...(own.extends === undefined ? {} : { extends: own.extends }),
           ...(own.scheme === undefined ? {} : { scheme: own.scheme }),
           edits: { ...own.colors },
+          fresh: false,
+        };
+      } else if (id !== undefined && builtinSpec(current) !== undefined) {
+        draft = {
+          id: current,
+          name: base?.name ?? current,
+          extends: current,
+          edits: {},
           fresh: false,
         };
       } else {
@@ -261,6 +282,20 @@ export function createStudio(deps: {
       setDraft({ ...draft, edits }, { notice: undefined });
     },
     derive: () => derive(false),
+    duplicate() {
+      const { draft, theme } = state.get();
+      if (draft === undefined || theme === undefined) return;
+      const name = fill(text().copyName, { name: draft.name });
+      const copy: Draft = {
+        id: slug(name),
+        name,
+        scheme: theme.scheme,
+        edits: { ...theme.colors },
+        fresh: true,
+      };
+      const file = join(config.get().studio.exportDirectory, `${copy.id}.json`);
+      if (setDraft(copy, { notice: undefined, confirmRemove: false })) patch({ file });
+    },
     flipScheme: () => derive(true),
     setName(name) {
       const { draft } = state.get();
@@ -275,7 +310,7 @@ export function createStudio(deps: {
       const name = draft.name.trim();
       const id = draft.fresh ? slug(name) : draft.id;
       if (name === "" || id === "") return say(false, text().nameRequired);
-      if (BUILTIN_IDS.has(id) && !saved.has(id)) {
+      if (draft.fresh && builtinSpec(id) !== undefined) {
         return say(false, fill(text().builtinRefused, { id }));
       }
       if (draft.fresh && saved.has(id)) return say(false, fill(text().exists, { id }));
@@ -328,9 +363,22 @@ export function createStudio(deps: {
       if (draft === undefined || !saved.has(draft.id)) return say(false, text().notSaved);
       if (!confirmRemove) return patch({ confirmRemove: true });
       deleteThemeFile(directory(), draft.id);
-      specs.delete(draft.id);
       const rest = new Set(saved);
       rest.delete(draft.id);
+      const original = builtinSpec(draft.id);
+      if (original !== undefined) {
+        // A built-in goes back to what it shipped as; the app keeps showing it.
+        patch({ saved: rest });
+        setDraft(
+          { id: draft.id, name: original.name, extends: draft.id, edits: {}, fresh: false },
+          {
+            notice: { ok: true, text: fill(text().resetDone, { name: original.name }) },
+            confirmRemove: false,
+          },
+        );
+        return;
+      }
+      specs.delete(draft.id);
       if (app.get().themeId === draft.id) {
         const fallback =
           draft.extends !== undefined && specs.has(draft.extends)

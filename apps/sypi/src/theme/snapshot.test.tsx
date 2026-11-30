@@ -7,9 +7,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { tailwindThemeCss } from "./css.ts";
 import { buildCatalog } from "./registry.ts";
 import { tailwindOptions } from "./snapshot.ts";
-import { BUILTIN_THEMES } from "./themes/builtin.ts";
+import { builtinThemes } from "./themes/builtin.ts";
 
-const catalog = buildCatalog(BUILTIN_THEMES);
+const catalog = buildCatalog(builtinThemes());
 
 function themeCss(id: string): string {
   const theme = catalog.get(id);

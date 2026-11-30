@@ -8,7 +8,7 @@ import { configFrom } from "../../config/schema.ts";
 import { Settings } from "../../config/settings.ts";
 import { createStore } from "../../state/store.ts";
 import { buildCatalog } from "../../theme/registry.ts";
-import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { builtinThemes } from "../../theme/themes/builtin.ts";
 import type { Feature } from "../feature.ts";
 import { mountFeature } from "../testing.tsx";
 import { settingsFeature, SETTINGS_OPEN } from "./index.tsx";
@@ -58,7 +58,7 @@ export async function mountSettings(
   if (still === true && motion !== undefined) settings.set(motion, true, "live");
   const config = createStore(configFrom(settings, home));
   const mounted = await mountFeature(
-    together(settingsFeature({ settings, catalog: buildCatalog(BUILTIN_THEMES) }), also),
+    together(settingsFeature({ settings, catalog: buildCatalog(builtinThemes()) }), also),
     ["transcript", "composer"],
     {
       config,

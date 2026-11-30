@@ -13,7 +13,7 @@ import { testConfig, testSettings } from "../../testing/settings.ts";
 import { EnvironmentProvider } from "../../theme/context.tsx";
 import { tailwindThemeCss } from "../../theme/css.ts";
 import { buildCatalog } from "../../theme/registry.ts";
-import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { builtinThemes } from "../../theme/themes/builtin.ts";
 import { installFeatures } from "../index.ts";
 import { runControlFeature } from "./index.ts";
 
@@ -188,7 +188,7 @@ describe("stop", () => {
 });
 
 describe("stop slot", () => {
-  const catalog = buildCatalog(BUILTIN_THEMES);
+  const catalog = buildCatalog(builtinThemes());
 
   async function mount(harness: ReturnType<typeof setup>) {
     const { client, feature, configStore } = harness;

@@ -3,9 +3,9 @@ import { testConfig } from "../testing/settings.ts";
 import { asciiConfig, asciify, asciiTheme, highContrastTheme } from "./appearance.ts";
 import { contrast, flatten } from "./color.ts";
 import { buildCatalog } from "./registry.ts";
-import { BUILTIN_THEMES } from "./themes/builtin.ts";
+import { builtinThemes } from "./themes/builtin.ts";
 
-const { themes } = buildCatalog(BUILTIN_THEMES);
+const { themes } = buildCatalog(builtinThemes());
 
 describe("ASCII mode", () => {
   it("replaces mapped characters and falls back for the rest", () => {

@@ -8,7 +8,7 @@ import { createStore } from "../../state/store.ts";
 import { testConfig } from "../../testing/settings.ts";
 import { watchThemes, type ThemeWatch } from "../../theme/live.ts";
 import { buildCatalog } from "../../theme/registry.ts";
-import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { builtinThemes } from "../../theme/themes/builtin.ts";
 import { failing, FLAT, warned } from "./model.ts";
 import { createStudio } from "./studio.ts";
 import { listThemeFiles } from "./files.ts";
@@ -37,9 +37,9 @@ function setup(settings: Record<string, Record<string, unknown>> = {}, themeId =
   }));
   const app = createAppStore({ themeId, runtime: undefined });
   const live = watchThemes({
-    builtin: BUILTIN_THEMES,
+    builtin: builtinThemes(),
     directory: () => themes,
-    initial: buildCatalog(BUILTIN_THEMES),
+    initial: buildCatalog(builtinThemes()),
     pollMs: 20,
   });
   watches.push(live);
@@ -233,6 +233,98 @@ describe("saving, loading and deleting", () => {
     studio.remove();
     expect(studio.state.get().notice?.ok).toBe(false);
     expect(studio.state.get().confirmRemove).toBe(false);
+  });
+});
+
+describe("editing built-in themes and adding your own", () => {
+  it("edits a built-in in place as a user copy under its id that holds only the changes", async () => {
+    const { studio, themes, app, live } = setup({}, "nord");
+    const shipped = live.catalog.get("nord");
+    studio.open("nord");
+    expect(studio.state.get().draft).toMatchObject({
+      id: "nord",
+      name: "Nord",
+      extends: "nord",
+      edits: {},
+      fresh: false,
+    });
+    studio.select(row("accent"));
+    studio.typeHex("#ff8800");
+    studio.save();
+    expect(JSON.parse(readFileSync(join(themes, "nord.json"), "utf8"))).toEqual({
+      id: "nord",
+      name: "Nord",
+      extends: "nord",
+      colors: { accent: "#ff8800" },
+    });
+    await until(() => live.catalog.get("nord")?.colors.accent === "#ff8800");
+    const edited = live.catalog.get("nord");
+    expect(edited?.colors.canvas).toBe(shipped?.colors.canvas);
+    expect(edited?.colors.selected).not.toBe(shipped?.colors.selected);
+    expect(live.catalog.userIds.has("nord")).toBe(true);
+    expect(live.catalog.themes.filter((theme) => theme.id === "nord")).toHaveLength(1);
+    expect(app.get().themeId).toBe("nord");
+  });
+
+  it("resets an edited built-in on the second press and keeps showing it", async () => {
+    const { studio, themes, app, live } = setup({}, "nord");
+    studio.open("nord");
+    studio.select(row("accent"));
+    studio.typeHex("#ff8800");
+    studio.save();
+    await until(() => live.catalog.get("nord")?.colors.accent === "#ff8800");
+    studio.close();
+    studio.open("nord");
+    expect(studio.state.get().draft?.edits).toEqual({ accent: "#ff8800" });
+    studio.remove();
+    expect(studio.state.get().confirmRemove).toBe(true);
+    expect(listThemeFiles(themes)).toHaveLength(1);
+    studio.remove();
+    expect(listThemeFiles(themes)).toEqual([]);
+    expect(studio.state.get().notice).toMatchObject({ ok: true });
+    expect(studio.state.get().draft).toMatchObject({ id: "nord", edits: {}, fresh: false });
+    expect(app.get().themeId).toBe("nord");
+    await until(() => !live.catalog.userIds.has("nord"));
+    expect(live.catalog.get("nord")?.colors.accent).toBe("#88c0d0");
+  });
+
+  it("duplicates a theme into a new one of the same colours without touching the original", async () => {
+    const { studio, themes, live } = setup({}, "nord");
+    studio.open("nord");
+    studio.duplicate();
+    const { draft, theme } = studio.state.get();
+    expect(draft).toMatchObject({ id: "nord-copy", name: "Nord copy", fresh: true });
+    expect(theme?.colors).toEqual(live.catalog.get("nord")?.colors);
+    studio.setName("Nord Night");
+    studio.select(row("accent"));
+    studio.typeHex("#aa66ff");
+    studio.save();
+    const saved = JSON.parse(readFileSync(join(themes, "nord-night.json"), "utf8"));
+    expect(saved).toMatchObject({ id: "nord-night", name: "Nord Night", scheme: "dark" });
+    expect(saved.extends).toBeUndefined();
+    expect(saved.colors.accent).toBe("#aa66ff");
+    await until(() => live.catalog.get("nord-night") !== undefined);
+    expect(live.catalog.get("nord")?.colors.accent).toBe("#88c0d0");
+    expect(live.catalog.userIds.has("nord")).toBe(false);
+    studio.remove();
+    studio.remove();
+    expect(listThemeFiles(themes)).toEqual([]);
+  });
+
+  it("still refuses a new theme named after a built-in", () => {
+    const { studio, themes } = setup({}, "nord");
+    studio.open("nord");
+    studio.duplicate();
+    studio.setName("Dracula");
+    studio.save();
+    expect(studio.state.get().notice).toMatchObject({ ok: false });
+    expect(existsSync(themes)).toBe(false);
+  });
+
+  it("opens the current theme as a copy when no theme is named", () => {
+    const { studio } = setup({}, "nord");
+    studio.open();
+    expect(studio.state.get().draft).toMatchObject({ extends: "nord", fresh: true });
   });
 });
 

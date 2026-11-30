@@ -3,12 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildCatalog } from "../../theme/registry.ts";
-import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { builtinThemes } from "../../theme/themes/builtin.ts";
 import { mountFeature } from "../testing.tsx";
 import { themeStudioFeature, THEME_STUDIO_OPEN } from "./index.tsx";
 import { nudge } from "./model.ts";
 
-const catalog = buildCatalog(BUILTIN_THEMES);
+const catalog = buildCatalog(builtinThemes());
 const roots: string[] = [];
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {

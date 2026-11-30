@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { BUILTIN_ICON_PACKS } from "../theme/icons/packs.ts";
 import { ICON_IDS } from "../theme/tokens.ts";
-import { BUILTIN_THEMES } from "../theme/themes/builtin.ts";
+import { builtinThemes } from "../theme/themes/builtin.ts";
 import { buildCatalog } from "../theme/registry.ts";
 import { testConfig } from "../testing/settings.ts";
 import { ACTION_ICONS, actionIconId } from "./action-icons.ts";
@@ -34,7 +34,7 @@ it("an unknown icon id falls back to the generic command glyph", () => {
   expect(actionIconId("no-such-icon")).toBe("command");
   expect(actionIconId(undefined)).toBe("command");
   expect(actionIconId("memory")).toBe("memory");
-  const theme = buildCatalog(BUILTIN_THEMES).themes[0];
+  const theme = buildCatalog(builtinThemes()).themes[0];
   if (theme === undefined) throw new Error("no theme");
   expect(actionGlyph(theme.icons, "no-such-icon")).toBe(theme.icons.command);
 });

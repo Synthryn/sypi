@@ -4,19 +4,23 @@ import { DIFF_CLASSES } from "../features/tool-cards/diff-body.tsx";
 import { contrast, flatten } from "./color.ts";
 import { auditContrast, MINIMUM_LAYER_STEP, resolveTheme } from "./derive.ts";
 import { buildCatalog } from "./registry.ts";
-import { BUILTIN_THEMES } from "./themes/builtin.ts";
+import { builtinThemes } from "./themes/builtin.ts";
 import { BASE_DESIGN, type ThemeSpec } from "./tokens.ts";
 
 const AA = 4.5;
-const catalog = buildCatalog(BUILTIN_THEMES);
+const catalog = buildCatalog(builtinThemes());
 const role = (token: string) =>
   token.replace(/-(\w)/gu, (_all, letter: string) => letter.toUpperCase());
 
 describe("theme token derivation", () => {
-  it("resolves all seven shipped themes without problems", () => {
+  it("resolves all fifty shipped themes without problems: 25 dark, 25 light, distinct ids", () => {
     // `problems` covers user themes only; the built-ins are audited here instead of on every start.
     expect(catalog.themes.flatMap((theme) => auditContrast(theme))).toEqual([]);
-    expect(catalog.themes.map((theme) => theme.id)).toEqual([
+    const ids = catalog.themes.map((theme) => theme.id);
+    expect(new Set(ids).size).toBe(50);
+    expect(catalog.themes.filter((theme) => theme.scheme === "dark")).toHaveLength(25);
+    expect(catalog.themes.filter((theme) => theme.scheme === "light")).toHaveLength(25);
+    expect(ids.slice(0, 7)).toEqual([
       "synthryn",
       "paper",
       "midnight",

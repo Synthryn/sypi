@@ -22,7 +22,7 @@ import { Card, Toolbar } from "../../ui/surfaces.tsx";
 import { gapY } from "../../ui/space.ts";
 import { FLAT, GROUPS, failing, pairsOf, warned } from "./model.ts";
 import { Preview } from "./preview.tsx";
-import type { Studio } from "./studio.ts";
+import { isBuiltinTheme, type Studio } from "./studio.ts";
 
 const CLIP = "overflow-hidden whitespace-nowrap text-ellipsis";
 
@@ -75,6 +75,14 @@ function Editor({
   const { draft, theme, selected } = state;
   if (draft === undefined || theme === undefined) return null;
   const row = FLAT[selected];
+  const reset = isBuiltinTheme(draft.id) && state.saved.has(draft.id);
+  const removeLabel = reset
+    ? state.confirmRemove
+      ? text.confirmReset
+      : text.resetBuiltin
+    : state.confirmRemove
+      ? text.confirmRemove
+      : text.remove;
   const group = GROUPS.find((g) => g.id === row?.group) ?? GROUPS[0];
   const flagged = warned(theme);
   const pairs = row === undefined ? [] : pairsOf(theme, row.role);
@@ -206,10 +214,11 @@ function Editor({
           />
           <Button size="compact" label={text.export} onPress={() => studio.exportFile()} />
           <Button size="compact" label={text.import} onPress={() => studio.importFile()} />
+          <Button size="compact" label={text.duplicate} onPress={() => studio.duplicate()} />
           <Button
             size="compact"
             variant="destructive"
-            label={state.confirmRemove ? text.confirmRemove : text.remove}
+            label={removeLabel}
             onPress={() => studio.remove()}
           />
         </Toolbar>

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { applyOverrides, buildCatalog } from "./registry.ts";
 import { loadUserThemes } from "./spec.ts";
-import { BUILTIN_THEMES } from "./themes/builtin.ts";
+import { builtinThemes } from "./themes/builtin.ts";
 import type { ThemeSpec } from "./tokens.ts";
 
 describe("theme catalog", () => {
@@ -16,7 +16,7 @@ describe("theme catalog", () => {
       typography: { body: "text-lg" },
       icons: { gem: "G" },
     };
-    const catalog = buildCatalog(BUILTIN_THEMES, [child]);
+    const catalog = buildCatalog(builtinThemes(), [child]);
     const theme = catalog.get("synthryn-large");
     expect(theme?.typography.body).toBe("text-lg");
     expect(theme?.typography.title).toBe("text-xl");
@@ -27,7 +27,7 @@ describe("theme catalog", () => {
   it("leaves out a theme that extends itself or a missing theme and keeps the rest", () => {
     const loop: ThemeSpec = { id: "loop", name: "Loop", extends: "loop" };
     const orphan: ThemeSpec = { id: "orphan", name: "Orphan", extends: "nowhere" };
-    const catalog = buildCatalog(BUILTIN_THEMES, [loop, orphan]);
+    const catalog = buildCatalog(builtinThemes(), [loop, orphan]);
     expect(catalog.get("loop")).toBeUndefined();
     expect(catalog.get("orphan")).toBeUndefined();
     expect(catalog.get("synthryn")).toBeDefined();
@@ -42,18 +42,34 @@ describe("theme catalog", () => {
       extends: "synthryn",
       colors: { subtle: "#2a2a2a" },
     };
-    const catalog = buildCatalog(BUILTIN_THEMES, [faint]);
+    const catalog = buildCatalog(builtinThemes(), [faint]);
     expect(catalog.get("faint")).toBe(catalog.get("faint"));
     expect(catalog.themes).toContain(catalog.get("faint"));
     expect(catalog.themes.map((theme) => theme.id)).toEqual(
-      [...BUILTIN_THEMES, faint].map((spec) => spec.id),
+      [...builtinThemes(), faint].map((spec) => spec.id),
     );
     expect(catalog.problems.join("\n")).toMatch(/theme faint:/u);
     expect(catalog.get("nowhere")).toBeUndefined();
   });
 
+  it("a user theme that extends its own id lays its tokens over the built-in instead of looping", () => {
+    const edit: ThemeSpec = {
+      id: "midnight",
+      name: "Midnight",
+      extends: "midnight",
+      colors: { accent: "#ff8800" },
+    };
+    const catalog = buildCatalog(builtinThemes(), [edit]);
+    const base = buildCatalog(builtinThemes()).get("midnight");
+    expect(catalog.get("midnight")?.colors.accent).toBe("#ff8800");
+    expect(catalog.get("midnight")?.colors.canvas).toBe(base?.colors.canvas);
+    expect(catalog.userIds.has("midnight")).toBe(true);
+    expect(catalog.themes.map((theme) => theme.id)).toEqual(builtinThemes().map((spec) => spec.id));
+    expect(catalog.problems).toEqual([]);
+  });
+
   it("applies the user's token overrides over the active theme", () => {
-    const base = buildCatalog(BUILTIN_THEMES).get("midnight");
+    const base = buildCatalog(builtinThemes()).get("midnight");
     if (base === undefined) throw new Error("midnight missing");
     const themed = applyOverrides(base, {
       typography: { title: "text-2xl" },
@@ -92,7 +108,7 @@ describe("user themes directory", () => {
         1,
       );
       expect(loaded.problems.some((line) => line.startsWith("broken.json"))).toBe(true);
-      const catalog = buildCatalog(BUILTIN_THEMES, loaded.specs, loaded.problems);
+      const catalog = buildCatalog(builtinThemes(), loaded.specs, loaded.problems);
       expect(catalog.get("dusk")?.colors.accent).toBe("#ff8800");
       expect(catalog.get("dusk")?.colors.canvas).toBe("#191b22");
       expect((await loadUserThemes(join(directory, "absent"))).problems).toEqual([]);

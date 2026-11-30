@@ -57,7 +57,7 @@ import { tailwindOptions } from "./theme/snapshot.ts";
 import { applyOverrides, buildCatalog } from "./theme/registry.ts";
 import { followThemeFolder, publishThemesDirectory } from "./theme/live.ts";
 import { loadUserThemes } from "./theme/spec.ts";
-import { BUILTIN_THEMES } from "./theme/themes/builtin.ts";
+import { builtinThemes } from "./theme/themes/builtin.ts";
 import { connectRuntimeFor, fixtureName, stateDirectoryFor } from "./runtime/open.ts";
 
 /** What SyTUI reads once at start: the keymap and the copy-on-select policy; a change remounts. */
@@ -89,7 +89,7 @@ async function main(): Promise<void> {
   const loadingThemes = loadUserThemes(config.theme.directory); // overlaps the runtime's start; a failure later cancels it
   if (fixture === undefined) {
     const state = stateDirectoryFor(args);
-    publishThemesDirectory(state, config.theme.directory); // the runtime hands it to the theme pack
+    publishThemesDirectory(state, config.theme.directory); // the runtime hands it to plugins that draw in a user theme
     beginEarlyLaunch(
       state,
       workspace,
@@ -104,7 +104,7 @@ async function main(): Promise<void> {
     );
   }
   const user = await loadingThemes;
-  const initial = buildCatalog(BUILTIN_THEMES, user.specs, user.problems);
+  const initial = buildCatalog(builtinThemes(), user.specs, user.problems);
   const active = initial.get(config.theme.id);
   if (active === undefined) {
     throw new Error(

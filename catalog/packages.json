@@ -103,16 +103,6 @@
       "artifactSha256": "sha256:43fa723d3d8e8b8ae0f4a4fabd39dd8b902519601e8e2bf58f46dc5f64fed396"
     },
     {
-      "id": "theme-pack",
-      "origin": "local:sypi-theme-pack",
-      "version": "0.1.0",
-      "provenance": "official",
-      "description": "Eight extra themes: GitHub, Nord, Catppuccin, Tokyo Night, Solarized",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/09f4fdc15fe9a5c0c1747884751c8cd7d7f62c73/plugins/theme-pack",
-      "manifestSha256": "sha256:41e05b53566924675db9623c91d5ce52b10eb4c5120a34dff97834ed76b280a1",
-      "artifactSha256": "sha256:be425747945fe4dc877870b86406362a6a6d91a9fb09754eec09b36f8f8e9431"
-    },
-    {
       "id": "git",
       "origin": "local:sypi-git",
       "version": "0.1.0",

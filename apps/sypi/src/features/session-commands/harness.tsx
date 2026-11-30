@@ -25,11 +25,11 @@ import { testConfig } from "../../testing/settings.ts";
 import { EnvironmentProvider } from "../../theme/context.tsx";
 import { tailwindThemeCss, themeVariables } from "../../theme/css.ts";
 import { applyOverrides, buildCatalog } from "../../theme/registry.ts";
-import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { builtinThemes } from "../../theme/themes/builtin.ts";
 import { sessionCommandsFeature } from "./index.ts";
 
 export const SESSION = "s1";
-const catalog = buildCatalog(BUILTIN_THEMES);
+const catalog = buildCatalog(builtinThemes());
 type Draft<E> = E extends UiEvent ? Omit<E, "sessionId" | "seq"> : never;
 
 /** A runtime control whose answers the test decides, recording what it was asked. */

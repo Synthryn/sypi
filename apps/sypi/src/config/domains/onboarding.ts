@@ -27,11 +27,12 @@ export const onboardingSteps = textSetting({
 });
 export const onboardingThemes = textSetting({
   id: "onboarding.themes",
-  default: "",
+  default: "synthryn,paper,midnight,forest,nord,catppuccin-mocha,tokyo-night,github-light",
   empty: true,
   pattern: ACTIONS,
   expect: "a comma-separated list of theme ids",
-  description: "Themes the theme step offers, in order; empty offers every theme.",
+  description:
+    "Themes the theme step offers, in order; empty offers every built-in and user theme (Settings > Appearance lists them grouped, with search).",
   ui: ui("Onboarding", "Themes offered"),
 });
 export const onboardingStarters = textSetting({

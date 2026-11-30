@@ -16,7 +16,7 @@ import { createStore, useStore } from "../../state/store.ts";
 import { EnvironmentProvider } from "../../theme/context.tsx";
 import { tailwindThemeCss, themeVariables } from "../../theme/css.ts";
 import { buildCatalog } from "../../theme/registry.ts";
-import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { builtinThemes } from "../../theme/themes/builtin.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { createHarIntake, harFeature } from "../har/index.tsx";
 import { createImageIntake, imagesFeature, localImageSource } from "../images/index.tsx";
@@ -34,7 +34,7 @@ const never = (): never => {
   throw new Error("no theme");
 };
 
-const theme = buildCatalog(BUILTIN_THEMES).themes[0] ?? never();
+const theme = buildCatalog(builtinThemes()).themes[0] ?? never();
 
 interface RootProps {
   readonly configStore: ReturnType<typeof createStore<SypiConfig>>;
@@ -90,7 +90,7 @@ export async function mount(
   };
   registerDefaultActions(registry, {
     store: createAppStore({ themeId: theme.id, runtime: undefined }),
-    catalog: buildCatalog(BUILTIN_THEMES),
+    catalog: buildCatalog(builtinThemes()),
     exit: () => undefined,
   });
   const sent: string[] = [];

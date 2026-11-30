@@ -5,7 +5,7 @@ import type { Store } from "../state/store.ts";
 import { buildCatalog, type ThemeCatalog } from "./registry.ts";
 import { loadIconPacks } from "./icons/load.ts";
 import { loadUserThemes } from "./spec.ts";
-import { BUILTIN_THEMES } from "./themes/builtin.ts";
+import { builtinThemes } from "./themes/builtin.ts";
 import type { ThemeSpec } from "./tokens.ts";
 
 /** A catalog that follows the user themes folder; views re-read it when `subscribe` calls back. */
@@ -96,6 +96,9 @@ export function watchThemes(options: {
     get iconPacks() {
       return current.iconPacks;
     },
+    get userIds() {
+      return current.userIds;
+    },
     get: (id) => current.get(id),
     subscribe(listener) {
       listeners.add(listener);
@@ -112,7 +115,7 @@ export function watchThemes(options: {
   };
 }
 
-/** Tells the runtime where the user themes live, so the theme pack installs where they are read. */
+/** Tells the runtime where the user themes live, for plugins that draw in a user theme. */
 export function publishThemesDirectory(stateDirectory: string, directory: string): void {
   mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
   const file = join(stateDirectory, "user-themes.json");
@@ -132,7 +135,7 @@ export function followThemeFolder(options: {
 }): ThemeWatch {
   const folder = (): string => options.config.get().theme.directory;
   const watch = watchThemes({
-    builtin: BUILTIN_THEMES,
+    builtin: builtinThemes(),
     directory: folder,
     initial: options.initial,
   });

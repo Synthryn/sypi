@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { contrast, parseHex } from "../../theme/color.ts";
 import { resolveTheme } from "../../theme/derive.ts";
-import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { builtinThemes } from "../../theme/themes/builtin.ts";
 import { COLOR_ROLES } from "../../theme/tokens.ts";
 import { deriveFromAccent, FLAT, GROUPS, nudge, normalizeHex, pairsOf, warned } from "./model.ts";
 
-const specs = new Map(BUILTIN_THEMES.map((spec) => [spec.id, spec]));
+const specs = new Map(builtinThemes().map((spec) => [spec.id, spec]));
 const synthryn = resolveTheme("synthryn", specs);
 const lightness = (hex: string): number => {
   const { r, g, b } = parseHex(hex);

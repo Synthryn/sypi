@@ -41,7 +41,7 @@ const TEXTS = {
     "Key hints of the status line editor.",
   ],
   hintThemes: [
-    "Up/Down preview a theme  Enter keep it  Left/Right change an option  Esc back",
+    "Type to search  Up/Down preview  Enter keep  Ctrl+E edit  Ctrl+N new  Left/Right option  Esc back",
     "Themes hints",
     "Key hints of the themes editor.",
   ],
@@ -83,8 +83,36 @@ const TEXTS = {
   contrastLabel: ["High contrast", "Contrast label", "Names the high contrast option."],
   on: ["on", "On word", "Shown for an enabled option."],
   off: ["off", "Off word", "Shown for a disabled option."],
-  dark: ["dark", "Dark word", "Names a dark theme."],
-  light: ["light", "Light word", "Names a light theme."],
+  dark: ["Dark", "Dark heading", "Heading of the dark themes in the themes editor."],
+  light: ["Light", "Light heading", "Heading of the light themes in the themes editor."],
+  searchThemes: [
+    "Search themes",
+    "Theme search placeholder",
+    "Placeholder of the search field while the themes editor is open.",
+  ],
+  noThemes: ["No theme matches", "No themes line", "Shown when the search finds no theme."],
+  edited: ["edited", "Edited word", "Marks a built-in theme you changed."],
+  yours: ["yours", "Yours word", "Marks a theme you made."],
+  keyEditTheme: [
+    "ctrl+e",
+    "Edit theme key",
+    "Edits the theme under the cursor in the theme studio.",
+  ],
+  keyNewTheme: [
+    "ctrl+n",
+    "New theme key",
+    "Starts a new theme from the one under the cursor in the theme studio.",
+  ],
+  buttonEditTheme: [
+    "Edit theme",
+    "Edit theme button",
+    "Button editing the theme under the cursor.",
+  ],
+  buttonNewTheme: [
+    "New theme",
+    "New theme button",
+    "Button starting a new theme from the one under the cursor.",
+  ],
   options: [
     "Options",
     "Options heading",

@@ -39,6 +39,16 @@
 - Observer events: `model.usage` also carries `provider` and `cacheWriteTokens`; the new `tool.finished` phase reports
   every tool call's kind, duration, outcome, whether it named a file and how many lines it wrote (never arguments).
 
+### Themes are core
+
+- 50 built-in themes (25 dark, 25 light) ship with the client, every one meeting the contrast audit, and the three extra
+  icon packs (outline, heavy, tags) join the base five. The theme pack plugin is removed: its themes and icon packs are
+  built in, and the catalog no longer lists it. A theme file the pack installed keeps working.
+- Settings > Appearance lists themes in Dark and Light groups with search and a live preview. Any theme, built-in or
+  yours, edits in place in the theme studio (Ctrl+E on the list): a built-in is saved as your copy under the same id
+  and "Reset to built-in" deletes it. "Duplicate" in the studio and "New theme" start a theme of your own.
+- The palettes are parsed on first use, so a start that never lists themes does not build them.
+
 ### Removed plugins
 
 - Removed the skill-like and niche official plugins env-doctor, output-styles, release-notes, env-files, a11y-audit, benchmarks, bundle-size, code-metrics, data-explorer, dep-graph, deploy, experiments, graphql, i18n, licenses, prose-lint, scratchpad, search-replace, snippets, todo-scan, profiler, image-gen, local-models, log-tail, secrets-scan and regex-lab.

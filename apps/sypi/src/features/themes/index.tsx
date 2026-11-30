@@ -9,7 +9,8 @@ const OWNER = "theme-studio";
 
 /**
  * The theme studio: edits the design tokens of the current theme with a live preview and saves
- * them as a user theme file (`/theme studio`, the palette, and Settings > Appearance). The live
+ * them as a user theme file (`/theme studio`, the palette, and Settings > Appearance; the theme
+ * picker there edits any theme in place). The live
  * catalog hot-reloads the saved file, so the app switches to it without a restart.
  */
 export function themeStudioFeature(deps: { readonly catalog: ThemeCatalog }): Feature {
@@ -33,7 +34,7 @@ export function themeStudioFeature(deps: { readonly catalog: ThemeCatalog }): Fe
         id: THEME_STUDIO_OPEN,
         title: "Theme studio",
         slash: ["studio"],
-        run: () => studio.open(),
+        run: (id) => studio.open(id),
       });
       // `/theme studio` is the switch command with the word `studio`; a theme with that id wins.
       const original = actions.get("theme.set");

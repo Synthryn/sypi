@@ -16,11 +16,11 @@ import { testConfig } from "../../testing/settings.ts";
 import { EnvironmentProvider } from "../context.tsx";
 import { tailwindThemeCss } from "../css.ts";
 import { buildCatalog } from "../registry.ts";
-import { BUILTIN_THEMES } from "../themes/builtin.ts";
+import { builtinThemes } from "../themes/builtin.ts";
 import { applyIconPack } from "./apply.ts";
 import { BUILTIN_ICON_PACKS } from "./packs.ts";
 
-const catalog = buildCatalog(BUILTIN_THEMES);
+const catalog = buildCatalog(builtinThemes());
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const step of cleanups.splice(0).toReversed()) await step();

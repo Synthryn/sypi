@@ -80,6 +80,7 @@ export function SettingsView({
   const error = page.editError(state);
   const shownPanel = panels.all.find((p) => p.id === state.panel);
   const Active = shownPanel?.View;
+  const panelSearch = shownPanel?.search !== undefined;
   const field = useRef<DirectHandle>(null);
   // The page took the composer's place: the field takes its focus, again after each mode switch.
   useEffect(() => field.current?.focus(), [editing]);
@@ -142,7 +143,8 @@ export function SettingsView({
       consume();
       chord[1]();
     } else if (shownPanel !== undefined) {
-      consume();
+      // A panel with a search keeps the typing for the field.
+      if (!panelSearch || event.key === "Escape" || event.key === "Tab") consume();
       if (event.key === "Escape" && plain) page.openPanel(undefined);
     } else if (event.key === "Escape" && plain) {
       consume();
@@ -184,7 +186,7 @@ export function SettingsView({
   const selected = page.selectedDefinition(state);
   const metrics = useMetrics();
   const narrow = useRenderContext().viewport.columns < config.responsive.narrowColumns;
-  const searching = state.query.trim() !== "";
+  const searching = state.query.trim() !== "" && state.panel === undefined;
   const pad = px(metrics.page);
   const { columns, rows } = useRenderContext().viewport;
   const tall = rows >= 30;
@@ -250,11 +252,19 @@ export function SettingsView({
       fieldRef={field}
       fieldKey={editing ? "edit" : "search"}
       icon={editing ? "prompt" : "search"}
-      placeholder={editing ? "" : ui.placeholder}
+      placeholder={editing ? "" : (shownPanel?.search?.(config) ?? ui.placeholder)}
       rows={editing ? 4 : undefined}
-      value={state.panel !== undefined ? "" : editing ? (state.editing ?? "") : state.query}
+      value={
+        panelSearch
+          ? state.query
+          : state.panel !== undefined
+            ? ""
+            : editing
+              ? (state.editing ?? "")
+              : state.query
+      }
       onChange={(value) => {
-        if (state.panel !== undefined) return;
+        if (state.panel !== undefined && !panelSearch) return;
         if (editing) page.setEditText(value);
         else page.setQuery(value);
       }}
@@ -287,7 +297,7 @@ export function SettingsView({
         </div>
         {narrow && <div className={`flex flex-row ${pad}`}>{search}</div>}
         {editing && error !== undefined && <span className={`${pad} text-danger`}>{error}</span>}
-        {searching && state.panel === undefined && (
+        {searching && (
           <span className={`${pad} ${theme.typography.footnote}`}>
             {`${list.length} / ${page.definitions.length}  ${ui.placeholder}`}
           </span>

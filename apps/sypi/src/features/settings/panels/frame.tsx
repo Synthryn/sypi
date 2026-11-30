@@ -35,9 +35,12 @@ export function PanelRow({
   selected,
   text,
   note,
+  lead,
   onClick,
 }: {
   readonly selected: boolean;
+  /** Drawn before the text (a colour swatch). */
+  readonly lead?: ReactNode;
   readonly text: string;
   readonly note: string;
   readonly onClick: () => void;
@@ -48,6 +51,7 @@ export function PanelRow({
       className={`flex flex-row gap-2 px-2 ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
       onClick={onClick}
     >
+      {lead}
       <span className="flex-1 truncate text-ink">{text}</span>
       <span className={`shrink-0 ${theme.typography.footnote}`}>{note}</span>
     </div>

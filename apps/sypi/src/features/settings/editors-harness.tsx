@@ -16,12 +16,13 @@ import { createClientStore } from "../../state/client-store.ts";
 import { createStore } from "../../state/store.ts";
 import { tailwindThemeCss } from "../../theme/css.ts";
 import { buildCatalog } from "../../theme/registry.ts";
-import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { builtinThemes } from "../../theme/themes/builtin.ts";
 import { FEATURES } from "../all.ts";
 import { installFeatures } from "../index.ts";
+import { themeStudioFeature } from "../themes/index.tsx";
 import { settingsFeature, SETTINGS_OPEN } from "./index.tsx";
 
-const catalog = buildCatalog(BUILTIN_THEMES);
+const catalog = buildCatalog(builtinThemes());
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const undo of cleanups.splice(0).toReversed()) await undo();
@@ -57,6 +58,7 @@ export async function mountEditors(files: { global?: string } = {}, rows = 36, c
   const slots = createSlotRegistry();
   const undo = installFeatures({ slots, client, app, config, actions }, [
     ...FEATURES,
+    themeStudioFeature({ catalog }),
     settingsFeature({ settings, catalog }),
   ]);
   slots.register({

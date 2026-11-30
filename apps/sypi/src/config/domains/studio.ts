@@ -139,6 +139,31 @@ const TEXT = textTable(
       "Label of the button that loads a shared theme file into the editor.",
     ],
     remove: ["Delete", "Delete button", "Label of the button that deletes the saved user theme."],
+    duplicate: [
+      "Duplicate",
+      "Duplicate button",
+      "Label of the button that turns the edit into a new theme of the same colours.",
+    ],
+    copyName: [
+      "{name} copy",
+      "Copy name",
+      "Name a duplicated theme starts with; {name} is the theme it was copied from.",
+    ],
+    resetBuiltin: [
+      "Reset to built-in",
+      "Reset button",
+      "Label of the button that deletes your edits of a built-in theme.",
+    ],
+    confirmReset: [
+      "Reset for good?",
+      "Confirm reset button",
+      "Label of the reset button after it was pressed once.",
+    ],
+    resetDone: [
+      "{name} is back to the built-in theme",
+      "Reset notice",
+      "Shown after a built-in theme's edits were deleted; {name} is the theme.",
+    ],
     confirmRemove: [
       "Delete for good?",
       "Confirm delete button",

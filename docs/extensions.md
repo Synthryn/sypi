@@ -11,7 +11,7 @@ tool has its own consent.
 state, and the catalog's packages that are not installed yet (`extensions.showCatalog`). The
 bundled catalog holds the official packages (all unsigned, pinned by digest): `goal`, `memory`,
 `plan`, `search-fetch`, `notifications`, `code-intelligence`, `subagents`, `reducer`, `browser`,
-`export`, `theme-pack`, `git`, `reader-formats`, `ssh-hosts`, `forgejo`, `advisor`,
+`export`, `git`, `reader-formats`, `ssh-hosts`, `forgejo`, `advisor`,
 `skills-registry`, `eval-kernel`, `security-scan`, `debugger` and `stream-rules` (see
 [Official packages](#official-packages)).
 
@@ -117,7 +117,6 @@ nothing, and each tool or command asks for its own consent. Evidence per package
 | Package           | Adds                                                                                                                                                                                                                                                                                                 |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `export`          | `/export [path] [--format html\|md]`: previews, then writes the session as one self-contained HTML page or Markdown inside the workspace, with secrets masked; never overwrites a file                                                                                                               |
-| `theme-pack`      | `/themes [folder]`: previews, then installs eight theme files (GitHub, Nord, Catppuccin, Tokyo Night, Solarized) into your themes folder without replacing a file of yours; SyPi picks them up without a restart                                                                                     |
 | `git`             | Read-only tools `git.status`, `git.diff`, `git.log`, `git.show`, `git.blame`, `git.branch`, and `/commit`: stages a checklist, drafts a Conventional Commit message with the selected model and commits only on your press                                                                           |
 | `reader-formats`  | Read-only, bounded `pdf.read`, `archive.list`, `archive.read` (zip, tar, tar.gz), `sqlite.query` and `json.query`; no network                                                                                                                                                                        |
 | `ssh-hosts`       | `ssh.hosts`, `ssh.exec`, `ssh.read`, `ssh.ls` through your system `ssh`, and a `/ssh` panel; a host is unusable until you approve it there, and ssh never prompts (`BatchMode`)                                                                                                                      |
@@ -139,7 +138,7 @@ diffs) for every tool. `search-fetch` tries several engines in order (above).
 
 Packages that call a service need a destination you create under **Network destinations** and,
 for authenticated ones, a token under **Plugin tokens**; their READMEs give the exact settings:
-[export](../plugins/export/README.md), [theme-pack](../plugins/theme-pack/README.md),
+[export](../plugins/export/README.md),
 [git](../plugins/git/README.md), [reader-formats](../plugins/reader-formats/README.md),
 [ssh-hosts](../plugins/ssh-hosts/README.md), [forgejo](../plugins/forgejo/README.md),
 [advisor](../plugins/advisor/README.md),
