@@ -40,6 +40,16 @@ export function resolveModelRoles(value: unknown): ModelRoles | undefined {
   return Object.freeze(roles);
 }
 
+/** The roles a profile's Context setting holds (JSON text); `undefined` when it is not valid roles. */
+export function parseRoleSetting(text: string): ModelRoles | undefined {
+  if (Buffer.byteLength(text) > 4096) return undefined;
+  try {
+    return resolveModelRoles(JSON.parse(text));
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The provider a role is bound to, or `undefined` when the role is unset or its account no longer
  * offers the model (callers then keep the profile's own binding).
@@ -55,6 +65,24 @@ export function bindingForRole<
           provider.credentialReference === bound.credentialReference &&
           provider.modelReference === bound.modelReference,
       );
+}
+
+/**
+ * The provider a request for `role` goes to: the role's own, else the profile's `own` binding. A
+ * profile with no usable binding of its own (draft error, stale pin, no model) gets no role
+ * route either, so a role never reaches an account the profile itself could not use.
+ */
+export function routeForRole<
+  P extends { readonly credentialReference: string; readonly modelReference: string },
+>(
+  own: P | undefined,
+  roles: ModelRoles,
+  providers: readonly P[],
+  role: ModelRole | undefined,
+): P | undefined {
+  return own === undefined || role === undefined
+    ? own
+    : (bindingForRole(roles, providers, role) ?? own);
 }
 
 /**

@@ -1,4 +1,8 @@
-import { contextSettings, type ContextSettings } from "./context-settings.ts";
+import {
+  contextSettings,
+  DEFAULT_CONTEXT_SETTINGS,
+  type ContextSettings,
+} from "./context-settings.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import { parseAppearanceSettingsPatch, type AppearanceColorRole } from "./appearance-settings.ts";
 import { isSkillName, MAX_SKILL_SELECTIONS } from "../skills/discovery.ts";
@@ -178,6 +182,9 @@ export function parsePortableCoreProfile(
     };
     for (const [field, value] of Object.entries(raw)) {
       try {
+        // Roles name this machine's accounts, like the auth bindings a transfer leaves out.
+        if (field === "modelRoles" && value !== DEFAULT_CONTEXT_SETTINGS.modelRoles)
+          throw new TypeError(INVALID);
         contextSettings({ [field]: value } as ControlObject);
       } catch {
         throw new TypeError(
@@ -247,7 +254,11 @@ export function exportCoreProfile(
       ),
       instructions: { text: unsafe ? "" : rawText },
       skills: profile.sections.skills.values,
-      context: contextSettings(profile.sections.context.values),
+      context: Object.fromEntries(
+        Object.entries(contextSettings(profile.sections.context.values)).filter(
+          ([key]) => key !== "modelRoles",
+        ),
+      ),
     },
     knownSecrets,
   );

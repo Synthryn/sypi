@@ -68,8 +68,8 @@ interface ChildWorkOwnerOptions {
   readonly publish: (snapshot: ChildWorkSnapshot) => void;
   /** The user's live fallback chains; a role listed here uses them in place of the profile's. */
   readonly fallbacks?: () => HostChildWork["fallbacks"];
-  /** The user's `task` model: roles still on their suggested model use it. */
-  readonly taskModel?: () => ChildModelRef | undefined;
+  /** The `task` model of the parent's own profile: roles still on their suggested model use it. */
+  readonly taskModel?: (parent: Admitted) => ChildModelRef | undefined;
   /** Where isolated children's git worktrees live; absent: isolation is refused. */
   readonly worktrees?: ChildWorktrees;
   /** The user's live bound on children running at once; overrides the profile's `active` limit. */
@@ -172,7 +172,7 @@ export class RuntimeChildWork {
           candidate.roleId === effect.roleId &&
           candidate.revision === effect.expectedRoleBindingRevision,
       );
-      const role = found && withTaskRole(found, this.input.taskModel?.());
+      const role = found && withTaskRole(found, this.input.taskModel?.(family.parent));
       if (!role)
         throw new EffectRefusal(
           "not-authorized",

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { notification } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer.ts";
@@ -45,6 +45,10 @@ afterEach(async () => {
 const requests: string[] = [];
 /** What the second account (the one a model role can bind) received. */
 const roleRequests: string[] = [];
+/** While set, the profile's own model holds its reply, so a later message queues behind it. */
+let hold: Promise<void> | undefined;
+/** What the third account (a second profile's role) received. */
+const otherRequests: string[] = [];
 
 async function start() {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-policy-"));
@@ -56,6 +60,16 @@ async function start() {
     stateDirectory,
     workspaceDirectory: workspace,
     additionalProviders: [
+      {
+        label: "Other",
+        credentialReference: "other-credential",
+        modelReference: "other-model",
+        selection: { accountId: "other-account", apiKey: "other-key", model: "other-model" },
+        fetcher: async (_url, init) => {
+          otherRequests.push(typeof init?.body === "string" ? init.body : "");
+          return finalReply();
+        },
+      },
       {
         label: "Roles",
         credentialReference: "role-credential",
@@ -74,6 +88,7 @@ async function start() {
       selection: { accountId: "fixture-account", apiKey: "synthetic-key", model: "fixture-model" },
       fetcher: async (_url, init) => {
         requests.push(typeof init?.body === "string" ? init.body : "");
+        await hold;
         return finalReply();
       },
     },
@@ -91,30 +106,35 @@ async function start() {
   const profileId = (await peer.openWorkspace()).runtime.profile.id;
   await peer.selectProviderBinding(profileId, "fixture-credential", "fixture-model");
   await peer.loadDraft(profileId);
-  const revision = peer.getSelectionRevision?.(profileId);
   cleanup = async () => {
     await client.close();
     await application.close();
     rmSync(root, { recursive: true, force: true });
   };
-  /** Sends one message and returns the assistant's text as the transcript shows it. */
-  async function say(images: readonly ControlObject[] = []): Promise<string> {
+  /** Submits one message: `accepted` settles when the runtime took it, `done` when its run ends. */
+  function send(images: readonly ControlObject[] = []) {
     const id = `say-${++sequence}`;
     const done = notification(
       client,
       "runtime.session.terminal",
       (notice) => (notice.params as ControlObject)["submissionId"] === id,
     );
-    await call("client.session.submit", {
+    const accepted = call("client.session.submit", {
       sequenceId: id,
       payload: { text: "plan", ...(images.length === 0 ? {} : { images }) },
-      selectionRevision: revision as string,
+      selectionRevision: peer.getSelectionRevision?.(profileId) as string,
     });
-    await done;
+    return { accepted, done };
+  }
+  /** Sends one message and returns the assistant's text as the transcript shows it. */
+  async function say(images: readonly ControlObject[] = []): Promise<string> {
+    const sent = send(images);
+    await sent.accepted;
+    await sent.done;
     const transcript = (await peer.openWorkspace()).runtime.transcript;
     return transcript.filter((entry) => entry.kind === "assistant").at(-1)?.content ?? "";
   }
-  return { call, say, profileId };
+  return { call, say, send, profileId, peer };
 }
 
 const policy = (over: ControlObject = {}): ControlObject => ({
@@ -245,38 +265,37 @@ const role = (credentialReference: string, modelReference: string) => ({
 });
 const PIXEL = { name: "dot.png", mimeType: "image/png", data: "iVBORw0KGgo=" };
 
+type Run = Awaited<ReturnType<typeof start>>;
+/** Binds roles in the profile's draft, the only place the runtime reads them from. */
+const bindRoles = (run: Run, profileId: string, roles: Record<string, unknown>) =>
+  run.peer.setContextSettings(profileId, { updates: { modelRoles: JSON.stringify(roles) } });
+/** Where a `/side` ask of the profile went: the profile's own model, or each role account. */
+async function side(run: Run, profileId = run.profileId) {
+  for (const sent of [requests, roleRequests, otherRequests]) sent.length = 0;
+  const reply = await run.call("client.side.ask", {
+    profileId,
+    askId: `ask-${Math.random().toString(36).slice(2)}`,
+    question: "what is 6 times 7?",
+  });
+  return {
+    reply,
+    main: requests.length,
+    role: roleRequests.length,
+    other: otherRequests.length,
+  };
+}
+
 it("a bound role routes /side and an image turn to its own model; unset, every request keeps the profile's", async () => {
   const run = await start();
-  const side = async () => {
-    requests.length = 0;
-    roleRequests.length = 0;
-    const reply = await run.call("client.side.ask", {
-      profileId: run.profileId,
-      askId: `ask-${requests.length}-${roleRequests.length}-${Math.random().toString(36).slice(2)}`,
-      question: "what is 6 times 7?",
-    });
-    expect(reply).toMatchObject({ result: { status: "answered" } });
-    return { main: requests.length, role: roleRequests.length };
-  };
-  expect(await side()).toEqual({ main: 1, role: 0 });
-  await run.call(
-    "client.runtime.policy.set",
-    policy({ modelRoles: { fast: role("role-credential", "role-model") } }),
-  );
-  expect(await side()).toEqual({ main: 0, role: 1 });
+  expect(await side(run)).toMatchObject({ main: 1, role: 0 });
+  await bindRoles(run, run.profileId, { fast: role("role-credential", "role-model") });
+  expect(await side(run)).toMatchObject({ main: 0, role: 1 });
   // A role bound to an account that is gone falls back to the profile's model.
-  await run.call(
-    "client.runtime.policy.set",
-    policy({ modelRoles: { fast: role("gone", "gone") } }),
-  );
-  expect(await side()).toEqual({ main: 1, role: 0 });
+  await bindRoles(run, run.profileId, { fast: role("gone", "gone") });
+  expect(await side(run)).toMatchObject({ main: 1, role: 0 });
 
-  await run.call(
-    "client.runtime.policy.set",
-    policy({ modelRoles: { vision: role("role-credential", "role-model") } }),
-  );
-  requests.length = 0;
-  roleRequests.length = 0;
+  await bindRoles(run, run.profileId, { vision: role("role-credential", "role-model") });
+  for (const sent of [requests, roleRequests]) sent.length = 0;
   await run.say();
   expect([requests.length > 0, roleRequests.length]).toEqual([true, 0]);
   requests.length = 0;
@@ -284,16 +303,65 @@ it("a bound role routes /side and an image turn to its own model; unset, every r
   expect([requests.length, roleRequests.length > 0]).toEqual([0, true]);
 });
 
-it.each([
-  ["an unknown role", { turbo: role("a", "b") }],
-  ["a role with extra keys", { fast: { ...role("a", "b"), effort: "high" } }],
-  ["roles that are not a table", [role("a", "b")]],
-])("refuses %s without changing anything", async (_name, modelRoles) => {
+it("a vision role whose account is gone refuses the image turn instead of using another model", async () => {
+  const run = await start();
+  await bindRoles(run, run.profileId, { vision: role("gone", "gone") });
+  for (const sent of [requests, roleRequests]) sent.length = 0;
+  expect(await run.say([PIXEL])).toContain("vision model bound for this profile is not available");
+  expect([requests.length, roleRequests.length]).toEqual([0, 0]);
+  // Text turns never use the vision role and keep the profile's model.
+  await run.say();
+  expect(requests.length).toBeGreaterThan(0);
+});
+
+it("two profiles each use their own roles, and a profile that binds none keeps its own model", async () => {
+  const run = await start();
+  const copy = await run.peer.saveDraftAsCopy(run.profileId, "other");
+  if (copy.status !== "copied") throw new Error("the copy was refused");
+  await bindRoles(run, run.profileId, { fast: role("role-credential", "role-model") });
+  await bindRoles(run, copy.profile.id, { fast: role("other-credential", "other-model") });
+  expect(await side(run)).toMatchObject({ main: 0, role: 1, other: 0 });
+  expect(await side(run, copy.profile.id)).toMatchObject({ main: 0, role: 0, other: 1 });
+  await bindRoles(run, copy.profile.id, {});
+  expect(await side(run, copy.profile.id)).toMatchObject({ main: 1, role: 0, other: 0 });
+  expect(await side(run)).toMatchObject({ main: 0, role: 1 });
+});
+
+it("a queued message keeps the roles of the profile it was admitted with", async () => {
+  const run = await start();
+  await bindRoles(run, run.profileId, { vision: role("role-credential", "role-model") });
+  let release!: () => void; // lib target predates Promise.withResolvers
+  hold = new Promise<void>((resolve) => (release = resolve));
+  for (const sent of [requests, roleRequests]) sent.length = 0;
+  const first = run.send();
+  await first.accepted;
+  await vi.waitFor(() => expect(requests.length).toBe(1));
+  const queued = run.send([PIXEL]);
+  await queued.accepted;
+  await bindRoles(run, run.profileId, {}); // the person unbinds the role while it waits
+  hold = undefined;
+  release();
+  await first.done;
+  await queued.done;
+  expect([requests.length, roleRequests.length]).toEqual([1, 1]);
+});
+
+it("the runtime-wide policy no longer takes model roles", async () => {
   const run = await start();
   expect(
     await run.call(
       "client.runtime.policy.set",
-      policy({ modelRoles: modelRoles as ControlObject }),
+      policy({ modelRoles: { fast: role("role-credential", "role-model") } }),
     ),
   ).toMatchObject({ error: { code: -32602 } });
+});
+
+it.each([
+  ["an unknown role", { turbo: role("a", "b") }],
+  ["a role with extra keys", { fast: { ...role("a", "b"), effort: "high" } }],
+  ["roles that are not a table", [role("a", "b")]],
+])("a profile refuses %s", async (_name, roles) => {
+  const run = await start();
+  await expect(bindRoles(run, run.profileId, roles as never)).rejects.toThrow(/invalid/i);
+  expect(await side(run)).toMatchObject({ main: 1, role: 0 });
 });

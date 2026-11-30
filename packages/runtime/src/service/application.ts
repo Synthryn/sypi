@@ -55,7 +55,8 @@ import { resolveChildWork, resolveFallbacks } from "../profiles/child-work.ts";
 import {
   bindingForRole,
   isModelRole,
-  resolveModelRoles,
+  parseRoleSetting,
+  routeForRole,
   type ModelRoles,
 } from "../profiles/model-roles.ts";
 import { userImages } from "../sessions/image-parts.ts";
@@ -1351,6 +1352,11 @@ function providerBindingFor(
   return withModelControls(selected, JSON.parse(references["modelControls"]));
 }
 
+/** The roles an admitted profile snapshot binds; never another profile's or window's. */
+function rolesOf(profile: ResolvedProfile): ModelRoles {
+  return parseRoleSetting(contextSettings(profile.sections.context.values).modelRoles) ?? {};
+}
+
 function providerBindingForReferences(
   credentialReference: string,
   modelReference: string,
@@ -1592,6 +1598,8 @@ function connectionNeverMade(error: unknown): boolean {
 const FAILURE_MESSAGES: Readonly<Record<string, string>> = {
   "no-model-bound":
     "No model is selected for this profile, so no request was sent. Open Settings → Models & accounts, choose your account, press Use, then Save the profile and retry.",
+  "role-unavailable":
+    "The vision model bound for this profile is not available (its account is signed out or no longer offers the model), so the images were not sent to another model. Choose a vision model again under Settings → Models, or unbind the role to use the profile's own model.",
   "provider-unauthorized":
     "The provider rejected the API key (HTTP 401/403). Check the key under Choose model → Provider login, then retry.",
   "provider-rate-limited":
@@ -5134,11 +5142,9 @@ export async function startPrivateRuntimeApplication(
   let childFallbacks: HostChildWork["fallbacks"];
   let childParallel: number | undefined;
   let editFormats: EditFormatPolicy | undefined;
-  let modelRoles: ModelRoles | undefined;
-  /** The role's bound provider, else the profile's own: roles never leave the admitted profile's reach. */
+  /** The role's provider, else the profile's own; both come from the admitted profile alone. */
   const providerForRole = (profile: ResolvedProfile, role: ModelRole | undefined) =>
-    (role === undefined ? undefined : bindingForRole(modelRoles, providers, role)) ??
-    providerBindingFor(profile, providers);
+    routeForRole(providerBindingFor(profile, providers), rolesOf(profile), providers, role);
   const childWorktrees = new ChildWorktrees(workspaceDirectory, join(stateDirectory, "worktrees"));
   // Worktrees a crashed predecessor left behind: settled ones are gone, the rest await the user.
   const worktreeLeftovers = new Map<string, ChildWorktreeLeftover>();
@@ -5148,7 +5154,7 @@ export async function startPrivateRuntimeApplication(
   })();
   const childWork = new RuntimeChildWork({
     fallbacks: () => childFallbacks,
-    taskModel: () => modelRoles?.task,
+    taskModel: (parent) => rolesOf(parent.admission.profile.profile).task,
     parallel: () => childParallel,
     worktrees: childWorktrees,
     runtime,
@@ -5477,7 +5483,12 @@ export async function startPrivateRuntimeApplication(
         ? "vision"
         : undefined);
     const selectedProvider = providerForRole(admittedProfile, turnRole);
-    const selection = selectionFor(selectedProvider);
+    // A bound vision model that is gone must not hand the images to a model that cannot read them.
+    const roleGone =
+      turnRole === "vision" &&
+      rolesOf(admittedProfile).vision !== undefined &&
+      bindingForRole(rolesOf(admittedProfile), providers, "vision") === undefined;
+    const selection = selectionFor(roleGone ? undefined : selectedProvider);
     if (!selection || !selectedProvider) {
       let status: "context-unavailable" | "reconciliation-required" = "context-unavailable";
       try {
@@ -5488,7 +5499,15 @@ export async function startPrivateRuntimeApplication(
       } catch {
         status = "reconciliation-required";
       }
-      await storeView(current, admitted, status, undefined, journal, views, "no-model-bound");
+      await storeView(
+        current,
+        admitted,
+        status,
+        undefined,
+        journal,
+        views,
+        roleGone ? "role-unavailable" : "no-model-bound",
+      );
       finishTurn(current, admitted, actualExecution, "failed", undefined, sendFrame, connectionId);
       return;
     }
@@ -7758,19 +7777,16 @@ export async function startPrivateRuntimeApplication(
               "approvals",
               "pluginToolDeadlines",
               "childParallel",
-              "modelRoles",
             ],
           );
           const backoff = params?.["unstatedBackoffSeconds"];
           const rules = params?.["redaction"];
           const seconds = params?.["resumeJitterSeconds"];
           let fallbacks: HostChildWork["fallbacks"];
-          let roles: ModelRoles | undefined;
           try {
             fallbacks = resolveFallbacks(params?.["childFallbacks"]);
-            roles = resolveModelRoles(params?.["modelRoles"]);
           } catch {
-            return rpcError(call, -32602, "invalid child fallbacks or model roles");
+            return rpcError(call, -32602, "invalid child fallbacks");
           }
           let formats: EditFormatPolicy | undefined;
           try {
@@ -7843,7 +7859,6 @@ export async function startPrivateRuntimeApplication(
           }
           accounts.pause.setJitter(seconds * 1000);
           childFallbacks = fallbacks;
-          modelRoles = roles;
           childParallel = parallel;
           editFormats = formats;
           if (deadlines)

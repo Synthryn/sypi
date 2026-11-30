@@ -8,8 +8,15 @@
   that ask for it), `plan` (plan review), `vision` (any turn with images) and `task` (sub-agents still on their
   suggested model). Enter on a
   role opens the model picker; an unset role uses the profile's own model, and so does a role whose account is gone.
-  Roles are `[modelRoles]` settings (any layer, including a profile's) and reach the runtime with the other policy,
-  so a change applies to the next request. Package `model.submit` effects may carry a `role` hint.
+  Roles are `[modelRoles]` settings (any layer, including a profile's). They belong to a profile: the window writes
+  the roles its settings bind into the draft of the profile it is attached to (the profile's Context setting
+  `modelRoles`), and the runtime reads them only from the profile snapshot a run, `/side`, handoff or sub-agent is
+  admitted with. They are no longer part of `client.runtime.policy.set`, so one window's roles cannot steer another
+  profile, a channel run or a background wake, and a queued message keeps the roles it was admitted with. A profile
+  with no usable model of its own gets no role route either, and an image turn whose bound `vision` model is gone
+  is refused with a message instead of going to a model that cannot read images. Roles name this machine's
+  accounts, so profile export leaves them out and import refuses them. Package `model.submit` effects may carry a
+  `role` hint.
 - `/effort <low|medium|high|max|default>` sets the session model's reasoning effort, `/effort <level> next` only
   until the next prompt is admitted (`/think` is the same command). `max` is the highest level the model lists; the
   header and the status line's model segment show the effort (`[effort] format`).

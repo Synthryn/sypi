@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import { profileRoles } from "./profile-roles.ts";
+import type { RuntimePolicy } from "./connect-shared.ts";
+
+const ref = (id: string) => ({ credentialReference: `acct-${id}`, modelReference: `m-${id}` });
+const policy = (modelRoles: RuntimePolicy["modelRoles"]): RuntimePolicy => ({
+  resumeJitterSeconds: 0,
+  unstatedBackoffSeconds: [],
+  redaction: { transcript: true, log: true, patterns: [], secretFiles: [] },
+  editFormats: { profiles: {}, models: {} },
+  childFallbacks: {},
+  modelRoles,
+  approvals: { unattendedMinutes: 0 },
+  childParallel: 1,
+  ask: { enabled: true, timeoutSeconds: 0, unattendedMinutes: 0 },
+});
+
+/** Drafts held per profile, as the runtime keeps them for this connection. */
+function runtime(drafts: Record<string, string> = {}) {
+  const writes: string[] = [];
+  const peer = {
+    loadDraft: (id: string) =>
+      Promise.resolve({ sections: { context: { values: { modelRoles: drafts[id] ?? "{}" } } } }),
+    setContextSettings: (id: string, patch: { updates?: { modelRoles?: string } }) => {
+      drafts[id] = patch.updates?.modelRoles ?? "{}";
+      writes.push(id);
+      return Promise.resolve({});
+    },
+  };
+  return { peer: peer as never, drafts, writes };
+}
+
+describe("model roles in the attached profile", () => {
+  it("goes into the draft of the profile served, and the runtime policy carries none", async () => {
+    const { peer, drafts } = runtime();
+    const roles = profileRoles(peer, () => "main");
+    const sent = roles.split(policy({ fast: ref("a") }));
+    await roles.sync();
+    expect(sent).not.toHaveProperty("modelRoles");
+    expect(JSON.parse(drafts["main"] ?? "")).toEqual({ fast: ref("a") });
+  });
+
+  it("follows the profile switched to, never leaving the roles in the other one", async () => {
+    const { peer, drafts } = runtime({ other: JSON.stringify({ slow: ref("z") }) });
+    let served = "main";
+    const roles = profileRoles(peer, () => served);
+    roles.split(policy({ fast: ref("a") }));
+    await roles.sync();
+    served = "other";
+    await roles.sync();
+    expect(JSON.parse(drafts["other"] ?? "")).toEqual({ slow: ref("z"), fast: ref("a") });
+    roles.split(policy({}));
+    await roles.sync();
+    expect(JSON.parse(drafts["other"] ?? "")).toEqual({ slow: ref("z") });
+    expect(JSON.parse(drafts["main"] ?? "")).toEqual({ fast: ref("a") });
+  });
+
+  it("writes nothing when the draft already holds the roles, or when no profile is open", async () => {
+    const { peer, writes } = runtime({ main: JSON.stringify({ fast: ref("a") }) });
+    let served: string | undefined;
+    const roles = profileRoles(peer, () => served);
+    roles.split(policy({ fast: ref("a") }));
+    await roles.sync();
+    served = "main";
+    await roles.sync();
+    await roles.sync();
+    expect(writes).toEqual([]);
+  });
+});

@@ -75,7 +75,10 @@ export interface RuntimePolicy {
       readonly { readonly credentialReference: string; readonly modelReference: string }[]
     >
   >;
-  /** The model each bound role uses, by the runtime's references; an unbound role is absent. */
+  /**
+   * The model each bound role uses, by the runtime's references; an unbound role is absent. Roles
+   * are the attached profile's, so they go into its draft (`profileRoles`), not to the runtime.
+   */
   readonly modelRoles: Readonly<
     Record<string, { readonly credentialReference: string; readonly modelReference: string }>
   >;

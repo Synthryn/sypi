@@ -1,6 +1,12 @@
 import { expect, it } from "vitest";
 import type { ChildRoleBinding } from "../../../protocol/src/child-work-contract.ts";
-import { bindingForRole, resolveModelRoles, withTaskRole } from "./model-roles.ts";
+import {
+  bindingForRole,
+  parseRoleSetting,
+  resolveModelRoles,
+  routeForRole,
+  withTaskRole,
+} from "./model-roles.ts";
 
 const provider = (id: string) => ({ credentialReference: `acct-${id}`, modelReference: `m-${id}` });
 const providers = [provider("a"), provider("b")];
@@ -22,6 +28,21 @@ it("two profiles with different roles resolve independently", () => {
   const two = resolveModelRoles({ fast: ref("b") });
   expect(bindingForRole(one, providers, "fast")).toBe(providers[0]);
   expect(bindingForRole(two, providers, "fast")).toBe(providers[1]);
+});
+
+it("a profile with no usable binding of its own gets no role route (fails closed)", () => {
+  const roles = resolveModelRoles({ vision: ref("b") }) ?? {};
+  expect(routeForRole(undefined, roles, providers, "vision")).toBeUndefined();
+  expect(routeForRole(providers[0], roles, providers, "vision")).toBe(providers[1]);
+  expect(routeForRole(providers[0], roles, providers, "fast")).toBe(providers[0]);
+  expect(routeForRole(providers[0], roles, providers, undefined)).toBe(providers[0]);
+});
+
+it("the profile setting is JSON roles; anything else is not roles", () => {
+  expect(parseRoleSetting("{}")).toEqual({});
+  expect(parseRoleSetting(JSON.stringify({ fast: ref("a") }))).toEqual({ fast: ref("a") });
+  for (const bad of ["", "null", "[]", "{", '{"turbo":{}}', `{"fast":"${"x".repeat(5000)}"}`])
+    expect(parseRoleSetting(bad)).toBeUndefined();
 });
 
 it.each([

@@ -46,6 +46,7 @@ import { peerQueue } from "./queue-peer.ts";
 import { peerQuit } from "./quit.ts";
 import { childEntries, followQueue } from "./queue-follow.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
+import { profileRoles } from "./profile-roles.ts";
 import { sideControl } from "./side-control.ts";
 import { agentControls } from "./agent-controls.ts";
 import { contextViewOf, libraryControl } from "./catalog.ts";
@@ -125,13 +126,12 @@ export async function connectRuntime(
         if (session.snapshot !== undefined) feed(session.snapshot);
       },
     );
-    const apply = (
-      opened: RemoteWorkspaceSnapshot,
-      command?: PrivateRuntimeCommandApproval,
-    ): void => {
+    const roles = profileRoles(peer, () => session.snapshot?.profile.id);
+    const apply = (opened: RemoteWorkspaceSnapshot, command?: PrivateRuntimeCommandApproval) => {
       pending = opened.pendingApproval;
       pendingCommand = command;
       session.replaceSnapshot(opened.snapshotFrame, opened.runtime);
+      void roles.sync(); // the profile now served holds the roles the settings bind
     };
     /** The workspace plus the command approval waiting, if any (a failed second read means none). */
     const read = async (): Promise<
@@ -182,9 +182,8 @@ export async function connectRuntime(
     const subagents = createSubagentSource(call, childEntries(request));
     const queue = peerQueue(peer, subagents, () => activeTarget());
     const [opened, openCommand] = await read();
-    if (opened.runtime.selectionRevision !== undefined) {
+    if (opened.runtime.selectionRevision !== undefined)
       await peer.loadDraft(opened.runtime.profile.id);
-    }
     session.setConnection("connected");
     const contextListeners = new Set<() => void>();
     const opens = pluginOpenFeed(() => session.snapshot?.projection.identity.sessionId);
@@ -366,7 +365,7 @@ export async function connectRuntime(
           { profile: () => session.snapshot?.profile.id, workspace: () => workspace },
           files,
         ),
-      setPolicy: (policy) => call("client.runtime.policy.set", policy as unknown as ControlObject),
+      setPolicy: (policy) => call("client.runtime.policy.set", roles.split(policy)),
       readback: () => exclusive(async () => apply(...(await read()))),
       get sessionId() {
         return session.snapshot?.projection.identity.sessionId;
