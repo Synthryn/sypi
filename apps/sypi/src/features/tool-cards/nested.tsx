@@ -38,7 +38,11 @@ function NestedRow({
     client,
     (s) => sessionId !== undefined && toolCallId in selectSessionUi(s, sessionId).expanded,
   );
-  const spinner = useSpinner(call?.status === "running", t.spinnerFrames, t.spinnerMs);
+  const spinner = useSpinner(
+    call?.status === "running" && !config.progress.reduceMotion,
+    t.spinnerFrames,
+    t.spinnerMs,
+  );
   if (call === undefined || sessionId === undefined) return <></>;
   const kind = kindOf(call.name);
   const parsed = parseCall(call.name, call.input);
