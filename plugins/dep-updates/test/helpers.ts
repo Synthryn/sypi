@@ -97,26 +97,34 @@ type Reply = (effect: Record<string, unknown>) => unknown;
 export function app(root: string, config: unknown = null, network?: Reply, refuseJobs = false) {
   const panels: { children: Node[]; fallback: string }[] = [];
   const effects: { kind: string; [key: string]: unknown }[] = [];
-  let admitted: { kind: string; [key: string]: unknown } = { kind: "" };
+  const admissions = new Map<string, { kind: string; [key: string]: unknown }>();
   let revision = 0;
   const request = (async (method: string, params: Record<string, unknown>) => {
     if (method === "host.configuration.read")
       return { configRevision: `rev-${revision}`, configuration: config };
     if (method === "host.effect.admit") {
-      admitted = params["effect"] as typeof admitted;
+      const admitted = params["effect"] as { kind: string; [key: string]: unknown };
+      const actionId = `a${admissions.size}`;
+      admissions.set(actionId, admitted);
       effects.push(admitted);
       const delivery = (admitted as { delivery?: { view: never } }).delivery;
       if (delivery) {
         const view = delivery.view as { root: { children: Node[] }; fallback: { text: string } };
         panels.push({ children: view.root.children, fallback: view.fallback.text });
       }
-      return { actionId: "a", actionRevision: "r", remainingMs: 1000 };
+      return { actionId, actionRevision: "r", remainingMs: 1000 };
     }
     if (method === "host.effect.execute") {
+      const admitted = admissions.get(String(params["actionId"])) ?? { kind: "" };
       if (admitted.kind === "job.register" && refuseJobs)
         return { status: "refused", reason: "not-authorized" };
-      if (admitted.kind === "network.request" && network)
-        return { status: "completed", value: network(admitted) };
+      if (admitted.kind === "network.request" && network) {
+        const value = network(admitted);
+        // A reply of `null` is the host refusing the request (consent denied).
+        return value === null
+          ? { status: "refused", reason: "not-authorized" }
+          : { status: "completed", value };
+      }
       return { status: "completed", value: { revision: "v2", status: "started" } };
     }
     throw new Error(`Unexpected host call ${method}`);
@@ -151,6 +159,7 @@ export function app(root: string, config: unknown = null, network?: Reply, refus
         Record<string, unknown>
       >,
     command: (text = "") => consumer.command("occ", scope("run"), text),
+    vulns: (text = "") => consumer.command("occ", scope("run"), text, undefined, "vulns"),
     press: (nodeId: string) => act(nodeId, { kind: "press" }),
     choose: (nodeId: string, optionId: string) => act(nodeId, { kind: "choice", optionId }),
     type: (nodeId: string, text: string) => act(nodeId, { kind: "input", text }),

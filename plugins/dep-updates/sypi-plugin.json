@@ -3,7 +3,8 @@
   "displayName": "Dependency updates",
   "toolTitles": {
     "deps.outdated": "List outdated dependencies",
-    "deps.upgrade": "Upgrade a dependency"
+    "deps.upgrade": "Upgrade a dependency",
+    "vulns_check": "Check dependency vulnerabilities"
   },
   "identity": {
     "origin": "local:sypi-dep-updates",
@@ -33,6 +34,13 @@
       "description": "Outdated dependencies per ecosystem with patch/minor/major chips, changelog links and security advisories: filter, ask the agent to upgrade, or /deps upgrade <package> [latest|wanted|version]. /deps [filter]",
       "icon": "box",
       "aliases": ["dependencies"]
+    },
+    {
+      "id": "vulns",
+      "name": "vulns",
+      "description": "Known vulnerabilities (OSV, optionally CISA KEV) of the locked dependencies: severity, fixed versions, open the advisory. /vulns [filter]",
+      "icon": "shield",
+      "aliases": ["vulnerabilities"]
     }
   ],
   "tools": [
@@ -232,6 +240,112 @@
         "family": "plugin",
         "capability": "tool.invoke"
       }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "vulns_check",
+      "description": "Look up the known vulnerabilities of the workspace's locked dependencies on OSV.dev (package-lock.json, pnpm-lock.yaml, yarn.lock, Cargo.lock, poetry.lock, uv.lock, go.sum). Each row has the package, the installed version, the advisory id with its CVE/GHSA aliases, the severity (CVSS 3 score when OSV gives a vector), the versions that fix it and whether CISA lists it as exploited (only when the kev setting is on). severity is the lowest level to list, filter narrows by package name, refresh asks OSV again instead of reusing the result kept for this lockfile. Only package names and versions leave the machine, through the consented OSV destination; notes say what was skipped.",
+      "handler": {
+        "id": "vulns_check",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "severity": {
+            "type": "string",
+            "maxLength": 32,
+            "enum": ["low", "moderate", "high", "critical"]
+          },
+          "filter": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "refresh": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "checked": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5000
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "checked",
+          "count",
+          "columns",
+          "rows",
+          "notes",
+          "truncated"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
     }
   ],
   "loops": [],
@@ -250,7 +364,8 @@
     "child.delegate",
     "job.register",
     "presentation.publish",
-    "network.request"
+    "network.request",
+    "url.open"
   ],
   "guidedSetup": "http-api",
   "impact": {

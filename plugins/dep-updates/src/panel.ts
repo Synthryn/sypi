@@ -1,7 +1,10 @@
 import type { Configuration, Ecosystem, Jump, Tone } from "./config.ts";
+import type { Level } from "./cvss.ts";
 import { linkOf } from "./links.ts";
 import type { Outdated } from "./parse.ts";
 import type { Scan } from "./scan.ts";
+import { vulnChildren } from "./vuln-panel.ts";
+import type { Report } from "./vulns.ts";
 import {
   advisoryText,
   countOf,
@@ -47,6 +50,13 @@ export interface View {
   security: boolean;
   filter: string;
   offset: number;
+  /** Which list the panel draws: outdated packages or OSV advisories. */
+  mode: "outdated" | "vulns";
+  /** The smallest advisory severity shown. */
+  floor: Level;
+  /** The last vulnerability lookup, or why there is none. */
+  report: Report | undefined;
+  error: string;
 }
 export const FILTER_BYTES = 128;
 /** A node id is at most 256 bytes. */
@@ -224,6 +234,7 @@ function controls(input: PanelInput, scan: Scan): Node[] {
 
 export function panelChildren(input: PanelInput): Node[] {
   const { scan, view, config } = input;
+  if (view.mode === "vulns") return vulnChildren(input);
   const out: Node[] = [];
   if (input.notice !== "") out.push({ kind: "text", nodeId: "notice", text: input.notice });
   if (scan === undefined) {
@@ -311,5 +322,6 @@ export function panelChildren(input: PanelInput): Node[] {
   if (view.offset > 0) out.push({ kind: "button", nodeId: "prev", label: "Previous" });
   if (items.length > end) out.push({ kind: "button", nodeId: "next", label: "Next" });
   out.push({ kind: "button", nodeId: "refresh", label: "Rescan" });
+  out.push({ kind: "button", nodeId: "mode:vulns", label: "Vulnerabilities" });
   return out;
 }

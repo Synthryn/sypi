@@ -5,6 +5,7 @@ export const VIEW = "deps";
 export const IDLE = "Use /deps to see which dependencies are outdated.";
 export const ACTION = { id: "deps-action", inputContract: "json-v1", outputContract: "json-v1" };
 export const COMMAND = "deps";
+export const VULNS = "vulns";
 export const root = {
   kind: "group" as const,
   nodeId: "deps",
@@ -25,6 +26,14 @@ export const declarations: readonly ContributionDescriptor[] = [
     description: manifest.commands[0]?.description ?? "Outdated dependencies",
     handler: { id: COMMAND, inputContract: "json-v1", outputContract: "json-v1" },
     placement: { surface: "command-palette", position: 0 },
+  },
+  {
+    kind: "command",
+    contributionId: VULNS,
+    name: VULNS,
+    description: manifest.commands[1]?.description ?? "Known vulnerabilities",
+    handler: { id: VULNS, inputContract: "json-v1", outputContract: "json-v1" },
+    placement: { surface: "command-palette", position: 1 },
   },
   {
     kind: "view",

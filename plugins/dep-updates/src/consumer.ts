@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-import type { ContributionDelivery } from "sypi/sdk/contributions";
 import type {
   PluginHostEffectSpec,
   PluginHostInstance,
@@ -8,13 +6,14 @@ import type {
   PluginHostScope,
 } from "sypi/sdk/host";
 import { configuration, ECOSYSTEMS, JUMPS, type Configuration } from "./config.ts";
-import { IDLE, root, VIEW } from "./declarations.ts";
 import { HostJobs, Jobs, Refusal, type Notify } from "./jobs.ts";
-import { crateRegistry, within } from "./registry.ts";
-import { ALL, interactionsOf, panelChildren, FILTER_BYTES, type View } from "./panel.ts";
+import { crateRegistry, within, type Effect } from "./registry.ts";
+import { Panels } from "./panels.ts";
+import { ALL, FILTER_BYTES, type View } from "./panel.ts";
 import { Scanner, type Scan } from "./scan.ts";
 import { argumentsOf, jobResult, listResult, parse, refused, resolve } from "./tools.ts";
 import { targetVersion, upgradeArgv } from "./upgrade.ts";
+import { VulnSide } from "./vuln-actions.ts";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
@@ -34,20 +33,23 @@ const STILL = "The checks are still running; press Rescan in a moment.";
 /** The tools, the /deps command and its panel. */
 export class Consumer {
   private readonly configs = new Map<string, Configuration>();
-  private readonly revisions = new Map<string, string>();
-  /** Sessions whose person opened /deps, with what they chose: the panel follows the tool calls. */
-  private readonly views = new Map<string, View>();
   private hostJobs: HostJobs | undefined;
+  private readonly vulns: VulnSide;
+  private readonly panels: Panels;
 
   constructor(
     readonly instance: PluginHostInstance,
     private readonly request: Request,
-    private readonly view: { registrationId: string; revision: string },
+    view: { registrationId: string; revision: string },
     private readonly workspace: string,
     readonly scanner = new Scanner(workspace),
     readonly jobs = new Jobs(workspace),
     private readonly clock: () => number = Date.now,
   ) {
+    this.vulns = new VulnSide(workspace);
+    this.panels = new Panels(instance, view, workspace, (occurrenceId, spec) =>
+      this.effect(occurrenceId, spec),
+    );
     jobs.onOutput = (job, text) => this.hostJobs?.output(job.id, text);
     jobs.onEnd = (job) => {
       // The tools will say something different now.
@@ -114,6 +116,10 @@ export class Consumer {
     return result.value;
   }
 
+  private effectOf(occurrenceId: string): Effect {
+    return (spec, remainingMs) => this.effect(occurrenceId, spec, remainingMs);
+  }
+
   /** The scan, or undefined when it needs longer than `ms`: it keeps running and is reused. */
   private scanned(
     occurrenceId: string,
@@ -133,75 +139,12 @@ export class Consumer {
     return within(scan, ms);
   }
 
-  private viewOf(session: string): View {
-    const known = this.views.get(session);
-    if (known) return known;
-    const fresh: View = { ecosystem: "", jump: "", security: false, filter: "", offset: 0 };
-    this.views.set(session, fresh);
-    return fresh;
-  }
-
-  private async publish(
-    occurrenceId: string,
-    scope: PluginHostScope,
-    config: Configuration,
-    scan: Scan | undefined,
-    notice: string,
-  ) {
-    const children = panelChildren({
-      scan,
-      view: this.viewOf(scope.sessionId),
-      config,
-      workspace: this.workspace,
-      notice,
-    });
-    const key = JSON.stringify([scope.operationId, scope.runId]);
-    const text = (notice === "" ? IDLE : notice).slice(0, 1024);
-    const delivery: ContributionDelivery = {
-      kind: "panel",
-      view: {
-        target: {
-          identity: {
-            runtimeId: scope.runtimeId,
-            historyId: scope.historyId,
-            sessionId: scope.sessionId,
-          },
-          operationId: scope.operationId,
-        },
-        execution: {
-          profileId: scope.profileId,
-          runId: scope.runId,
-          generation: scope.generation,
-          configRevision: scope.configRevision,
-        },
-        scope: {
-          pluginId: this.instance.package.id,
-          pluginGeneration: this.instance.generation,
-          viewId: VIEW,
-          viewRevision: randomUUID(),
-        },
-        requiredInteractions: interactionsOf(children),
-        fallback: { kind: "text", text },
-        root: { ...root, children } as never,
-      },
-    };
-    const result = await this.effect(occurrenceId, {
-      kind: "presentation.publish",
-      registrationId: this.view.registrationId,
-      expectedRevision: this.revisions.get(key) ?? this.view.revision,
-      delivery,
-    });
-    const revision = (result as { revision?: unknown } | null)?.revision;
-    if (typeof revision !== "string") throw new Error("Invalid presentation response");
-    this.revisions.set(key, revision);
-  }
-
   /** Draws the panel again after an upgrade changed what it tells, if the person has it open. */
   private async refreshPanel(occurrenceId: string, scope: PluginHostScope, config: Configuration) {
-    if (!this.views.has(scope.sessionId)) return;
+    if (!this.panels.views.has(scope.sessionId)) return;
     try {
       const scan = await this.scanned(occurrenceId, config, 0);
-      await this.publish(occurrenceId, scope, config, scan, "");
+      await this.panels.publish(occurrenceId, scope, config, scan, "");
     } catch {
       // The upgrade already ran; a stale panel must not turn its result into a failure.
     }
@@ -220,11 +163,13 @@ export class Consumer {
     try {
       if (!config.enabled) throw new Refusal(OFF);
       const budget = Math.max(0, remainingMs - MARGIN_MS);
+      if (tool === "vulns_check")
+        return await this.vulns.check(this.effectOf(occurrenceId), config, input, signal);
       if (tool === "deps.outdated")
         return await this.outdated(occurrenceId, config, input, budget, signal);
       return await this.upgrade(occurrenceId, scope, config, input, budget, signal);
     } catch (error) {
-      if (!(error instanceof Refusal) || tool === "deps.outdated") throw error;
+      if (!(error instanceof Refusal) || tool !== "deps.upgrade") throw error;
       return refused(error.message);
     }
   }
@@ -301,6 +246,7 @@ export class Consumer {
     scope: PluginHostScope,
     argument: unknown,
     remainingMs = ACTION_MS + MARGIN_MS,
+    mode: View["mode"] = "outdated",
   ) {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     if (
@@ -311,7 +257,15 @@ export class Consumer {
       throw new Error("Use /deps [filter] or /deps upgrade <package> [latest|wanted|version]");
     const text = typeof argument === "string" ? argument.trim() : "";
     const config = await this.settings(occurrenceId, scope);
-    const view = this.viewOf(scope.sessionId);
+    const view = this.panels.viewOf(scope.sessionId);
+    view.mode = mode;
+    if (mode === "vulns") {
+      view.offset = 0;
+      view.filter = text.slice(0, FILTER_BYTES);
+      if (config.enabled) await this.vulns.refresh(this.effectOf(occurrenceId), config, view);
+      await this.panels.publish(occurrenceId, scope, config, undefined, config.enabled ? "" : OFF);
+      return { status: "shown" };
+    }
     const [verb = "", ref = "", to = "", ...extra] = text.split(/\s+/u);
     let notice = "";
     if (verb.toLowerCase() === "upgrade") {
@@ -334,10 +288,10 @@ export class Consumer {
       view.filter = text.slice(0, FILTER_BYTES);
       view.offset = 0;
     }
-    if (!config.enabled) await this.publish(occurrenceId, scope, config, undefined, OFF);
+    if (!config.enabled) await this.panels.publish(occurrenceId, scope, config, undefined, OFF);
     else {
       const scan = await this.scanned(occurrenceId, config, Math.max(0, remainingMs - MARGIN_MS));
-      await this.publish(occurrenceId, scope, config, scan, scan ? notice : STILL);
+      await this.panels.publish(occurrenceId, scope, config, scan, scan ? notice : STILL);
     }
     return { status: notice === "" ? "shown" : "started" };
   }
@@ -347,11 +301,18 @@ export class Consumer {
     const { occurrenceId, scope, nodeId, value } = params;
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     const config = await this.settings(occurrenceId, scope);
-    const view = this.viewOf(scope.sessionId);
+    const view = this.panels.viewOf(scope.sessionId);
     let notice = "";
     let force = false;
     if (!config.enabled) notice = OFF;
-    else if (
+    else if (nodeId === "mode:vulns" || (view.mode === "vulns" && nodeId !== "mode:outdated")) {
+      notice = await this.vulns.action(this.effectOf(occurrenceId), config, view, nodeId, value);
+      await this.panels.publish(occurrenceId, scope, config, undefined, notice);
+      return { status: notice.slice(0, 256) };
+    } else if (nodeId === "mode:outdated") {
+      view.mode = "outdated";
+      view.offset = 0;
+    } else if (
       value.kind === "choice" &&
       nodeId === "jump" &&
       (JUMPS as readonly string[]).includes(value.optionId)
@@ -379,7 +340,7 @@ export class Consumer {
     const scan = config.enabled
       ? await this.scanned(occurrenceId, config, ACTION_MS, force)
       : undefined;
-    await this.publish(
+    await this.panels.publish(
       occurrenceId,
       scope,
       config,

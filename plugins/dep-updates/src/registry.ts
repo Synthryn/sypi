@@ -8,13 +8,17 @@ const CRATES = "https://crates.io/api/v1/crates/";
 /** Runs one admitted effect and answers its value. */
 export type Effect = (spec: PluginHostEffectSpec, remainingMs: number) => Promise<unknown>;
 
+/** The consented destination that covers `url` for `method`: the longest matching prefix wins. */
+export const destinationFor = (config: Configuration, method: string, url: string) =>
+  config.destinations
+    .filter((entry) => entry.method === method && url.startsWith(entry.url))
+    .toSorted((a, b) => b.url.length - a.url.length)[0];
+
 /** The newest release of a crate, asked of crates.io through a consented GET destination. */
 export function crateRegistry(effect: Effect, config: Configuration): Registry {
   return async (name) => {
     const url = `${CRATES}${encodeURIComponent(name)}`;
-    const destination = config.destinations
-      .filter((entry) => entry.method === "GET" && url.startsWith(entry.url))
-      .toSorted((a, b) => b.url.length - a.url.length)[0];
+    const destination = destinationFor(config, "GET", url);
     if (!destination) throw new Error(SETUP);
     const value = await effect(
       {

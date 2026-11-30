@@ -8,7 +8,7 @@ import {
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { Consumer, type Request } from "./consumer.ts";
-import { COMMAND, declarations } from "./declarations.ts";
+import { COMMAND, declarations, VULNS } from "./declarations.ts";
 import { Refusal } from "./jobs.ts";
 
 const FEATURES = [
@@ -77,12 +77,13 @@ type Invocation = Extract<PluginHostRequest, { method: "plugin.invoke" | "plugin
 function answer(frame: Invocation, occurrenceId: string, signal: AbortSignal) {
   if (frame.method === "plugin.view.action") return consumer.action(frame.params);
   const p = frame.params;
-  if (p.handler.id === COMMAND)
+  if (p.handler.id === COMMAND || p.handler.id === VULNS)
     return consumer.command(
       occurrenceId,
       p.scope,
       (p.input as { arguments?: { text?: unknown } } | null)?.arguments?.text,
       p.remainingMs,
+      p.handler.id === VULNS ? "vulns" : "outdated",
     );
   return consumer.invoke(occurrenceId, p.scope, p.handler.id, p.input, p.remainingMs, signal);
 }

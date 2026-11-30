@@ -1,4 +1,5 @@
 import { isPluginHostId } from "sypi/sdk/host";
+import { LEVELS, type Level } from "./cvss.ts";
 
 export const ECOSYSTEMS = ["node", "cargo", "python", "go"] as const;
 export type Ecosystem = (typeof ECOSYSTEMS)[number];
@@ -70,6 +71,17 @@ export interface Configuration {
   readonly advisoryPrompt: string;
   readonly jumpTones: Readonly<Record<Jump, Tone>>;
   readonly securityTone: Tone;
+  /** Whether CVEs in CISA's known-exploited list are marked (one large download per lookup). */
+  readonly kev: boolean;
+  /** Lockfile releases asked of OSV at most per lookup. */
+  readonly vulnPackages: number;
+  /** Advisories read in full (severity, fixed versions) at most per lookup. */
+  readonly vulnDetails: number;
+  readonly vulnTones: Readonly<Record<Level, Tone>>;
+  /** Where OSV is asked (a folder URL ending in `/`); a self-hosted mirror goes here. */
+  readonly osvUrl: string;
+  /** The CISA known-exploited feed (or a mirror of it). */
+  readonly kevUrl: string;
 }
 
 export const DEFAULTS: Configuration = {
@@ -103,11 +115,29 @@ export const DEFAULTS: Configuration = {
     "{name} ({ecosystem}) has a security advisory ({advisory}): find the fix, apply it and run the tests.",
   jumpTones: { major: "danger", minor: "warning", patch: "info" },
   securityTone: "danger",
+  kev: false,
+  vulnPackages: 1500,
+  vulnDetails: 100,
+  osvUrl: "https://api.osv.dev/v1/",
+  kevUrl: "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+  vulnTones: {
+    critical: "danger",
+    high: "danger",
+    moderate: "warning",
+    low: "info",
+    unknown: "neutral",
+  },
 };
 
 export const SETUP =
   "crates.io is not connected. Run the palette action “Connect an HTTP API” for https://crates.io/api/v1/crates/, " +
   'or list a consented GET destination under "destinations" in the package settings.';
+
+export const vulnSetup = (config: Pick<Configuration, "osvUrl">) =>
+  `OSV is not connected. Run the palette action “Connect an HTTP API” for ${config.osvUrl} (GET and POST), ` +
+  'or list consented GET and POST destinations under "destinations" in the package settings.';
+export const kevSetup = (config: Pick<Configuration, "kevUrl">) =>
+  `CISA's known-exploited list is not connected: run “Connect an HTTP API” for ${config.kevUrl.slice(0, config.kevUrl.lastIndexOf("/") + 1)}, or turn kev off.`;
 
 const RANGES: Readonly<Record<string, readonly [number, number]>> = {
   registryLimit: [1, 100],
@@ -118,6 +148,8 @@ const RANGES: Readonly<Record<string, readonly [number, number]>> = {
   outputBytes: [1000, 24000],
   maxRunning: [1, 8],
   rowsShown: [1, 12],
+  vulnPackages: [1, 5000],
+  vulnDetails: [1, 300],
   toolRows: [1, 200],
 };
 const FLAGS = [
@@ -127,6 +159,7 @@ const FLAGS = [
   "registryLookups",
   "hostJobs",
   "showLinks",
+  "kev",
 ] as const;
 const LABELS = { askLabel: 32, upgradeLabel: 32, askPrompt: 240, advisoryPrompt: 240 } as const;
 
@@ -150,6 +183,22 @@ const oneOf = <T extends string>(value: unknown, key: string, allowed: readonly 
     throw fail(`${key} must be one of ${allowed.join(", ")}`);
   return value as T;
 };
+
+function tonesOf<K extends string>(
+  given: unknown,
+  key: string,
+  keys: readonly K[],
+  defaults: Readonly<Record<K, Tone>>,
+): Record<K, Tone> {
+  if (!given || typeof given !== "object" || Array.isArray(given))
+    throw fail(`${key} must be an object`);
+  const tones: Record<string, Tone> = { ...defaults };
+  for (const [name, tone] of Object.entries(given)) {
+    if (!(keys as readonly string[]).includes(name)) throw fail(`${key} has unknown ${name}`);
+    tones[name] = oneOf(tone, `${key}.${name}`, TONES);
+  }
+  return tones as Record<K, Tone>;
+}
 
 function destinationsOf(value: unknown): Destination[] {
   if (!Array.isArray(value) || value.length > 64) throw fail("destinations must be a list");
@@ -183,6 +232,9 @@ export function configuration(value: unknown): Configuration {
     "destinations",
     "jumpTones",
     "securityTone",
+    "vulnTones",
+    "osvUrl",
+    "kevUrl",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
   const out: Record<string, unknown> = { ...DEFAULTS };
@@ -222,17 +274,30 @@ export function configuration(value: unknown): Configuration {
     out["upgradeTo"] = oneOf(input["upgradeTo"], "upgradeTo", TARGETS);
   if (input["securityTone"] !== undefined)
     out["securityTone"] = oneOf(input["securityTone"], "securityTone", TONES);
-  if (input["jumpTones"] !== undefined) {
-    const given = input["jumpTones"];
-    if (!given || typeof given !== "object" || Array.isArray(given))
-      throw fail("jumpTones must be an object");
-    const tones: Record<string, Tone> = { ...DEFAULTS.jumpTones };
-    for (const [jump, tone] of Object.entries(given)) {
-      if (!(JUMPS as readonly string[]).includes(jump)) throw fail(`jumpTones has unknown ${jump}`);
-      tones[jump] = oneOf(tone, `jumpTones.${jump}`, TONES);
-    }
-    out["jumpTones"] = tones;
+  if (input["jumpTones"] !== undefined)
+    out["jumpTones"] = tonesOf(input["jumpTones"], "jumpTones", JUMPS, DEFAULTS.jumpTones);
+  for (const key of ["osvUrl", "kevUrl"] as const) {
+    const given = input[key];
+    if (given === undefined) continue;
+    const text = typeof given === "string" ? given : "";
+    const url = URL.canParse(text) ? new URL(text) : undefined;
+    if (
+      !url ||
+      text.length > 512 ||
+      !/^https?:$/u.test(url.protocol) ||
+      url.username !== "" ||
+      url.password !== "" ||
+      url.search !== "" ||
+      url.hash !== "" ||
+      (key === "osvUrl" && !url.pathname.endsWith("/"))
+    )
+      throw fail(
+        `${key} must be an http(s) URL without credentials or query${key === "osvUrl" ? ", ending in /" : ""}`,
+      );
+    out[key] = given;
   }
+  if (input["vulnTones"] !== undefined)
+    out["vulnTones"] = tonesOf(input["vulnTones"], "vulnTones", LEVELS, DEFAULTS.vulnTones);
   if (input["destinations"] !== undefined)
     out["destinations"] = destinationsOf(input["destinations"]);
   return out as unknown as Configuration;

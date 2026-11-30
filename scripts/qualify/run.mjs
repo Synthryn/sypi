@@ -41,6 +41,7 @@ import * as notionScenario from "./notion.mjs";
 import * as confluenceScenario from "./confluence.mjs";
 import * as discordScenario from "./discord.mjs";
 import * as gitlabScenario from "./gitlab.mjs";
+import * as vulnsScenario from "./vulns.mjs";
 import * as logsSearch from "./logs-search.mjs";
 import * as notebook from "./notebook.mjs";
 import * as openapiScenario from "./openapi.mjs";
@@ -175,6 +176,7 @@ const SCENARIOS = {
   confluence: { run: confluenceScenario.confluence, scripts: confluenceScenario.scripts },
   discord: { run: discordScenario.discord, scripts: discordScenario.scripts },
   gitlab: { run: gitlabScenario.gitlab, scripts: gitlabScenario.scripts },
+  vulns: { run: vulnsScenario.vulns, scripts: vulnsScenario.scripts },
   stats: { run: stats.stats, scripts: stats.scripts },
   "stream-rules": { run: streamRules.streamRules, scripts: streamRules.scripts },
   terraform: { run: terraform.terraform, scripts: terraform.scripts },
