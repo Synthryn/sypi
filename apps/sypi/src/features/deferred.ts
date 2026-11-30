@@ -1,5 +1,6 @@
 import { cheatsheetFeature } from "./cheatsheet/index.tsx";
 import { changes } from "./changes/index.tsx";
+import { lazyExplorer } from "./explorer/lazy.ts";
 import { contextMenuFeature } from "./context-menu/index.tsx";
 import type { Feature } from "./feature.ts";
 import { lazyMultiplexers, lazyPanes } from "./lazy-features.ts";
@@ -20,6 +21,7 @@ import { zenFeature } from "../shell/zen.ts";
  */
 export const DEFERRED: readonly Feature[] = [
   outline,
+  lazyExplorer(),
   changes,
   contextMenuFeature,
   messageActionsFeature,

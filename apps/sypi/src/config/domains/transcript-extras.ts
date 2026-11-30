@@ -1,4 +1,5 @@
 import { CHAT_SETTINGS } from "./chat.ts";
+import { EXPLORER_SETTINGS } from "./explorer.ts";
 import { FIND_SETTINGS } from "./find.ts";
 import { HERO_SETTINGS } from "./hero.ts";
 import { KEY_PRESETS_SETTINGS } from "./key-presets.ts";
@@ -18,4 +19,5 @@ export const TRANSCRIPT_EXTRAS_SETTINGS = [
   ...SESSION_TABS_SETTINGS,
   ...HERO_SETTINGS,
   ...KEY_PRESETS_SETTINGS,
+  ...EXPLORER_SETTINGS,
 ] as const;

@@ -156,7 +156,6 @@ function configFor(pathFromRoot) {
       "plugins/usage-insights/test/",
       "plugins/database/test/",
       "plugins/http-client/test/",
-      "plugins/file-explorer/test/",
       "plugins/task-runner/test/",
       "plugins/test-runner/test/",
       "plugins/review/test/",

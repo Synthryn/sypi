@@ -21,6 +21,7 @@ import {
   lazySplit,
   lazyStats,
 } from "./lazy-features.ts";
+import { lazyExplorer } from "./explorer/lazy.ts";
 import { lazyTour } from "./tour/lazy.ts";
 
 const roots: string[] = [];
@@ -57,6 +58,8 @@ const entries = (actions: ActionRegistry) =>
 /** The real feature of each lazy one, built the way the client builds it. */
 async function real(name: string, home: string): Promise<Feature> {
   switch (name) {
+    case "explorer":
+      return (await import("./explorer/index.tsx")).explorerFeature;
     case "panes":
       return (await import("./panes/index.tsx")).panesFeature;
     case "multiplexers":
@@ -84,6 +87,7 @@ async function real(name: string, home: string): Promise<Feature> {
 const home = root();
 const lazy: Record<string, () => Feature> = {
   panes: lazyPanes,
+  explorer: lazyExplorer,
   multiplexers: lazyMultiplexers,
   replay: lazyReplay,
   split: () => lazySplit({ control }),

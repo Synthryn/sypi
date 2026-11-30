@@ -34,6 +34,10 @@
 
 ### Panels, approvals and slash commands
 
+- The file explorer is part of the client: `/files [filter]` (settings `explorer.*`) shows the workspace tree with git
+  markers and the agent's edits, optionally in the left sidebar, with attach `@path`, open in the editor, reveal in
+  review and copy. The `file-explorer` package is removed.
+
 - A card a package adds to its panel (a staged request to approve, a reply) is scrolled into view when you pressed
   something in the panel, even when it lands above the part you were looking at.
 - On the empty home screen the plugin panel may use `pluginViews.homeShare` (default 80 %) of the window's rows,

@@ -1,0 +1,238 @@
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
+import { textTable, textValues, type TextValues } from "../text-table.ts";
+
+const ui = (label: string) => ({ tab: "Interface", group: "File explorer", label });
+
+export const EXPLORER_SORTS = ["name", "modified", "size"] as const;
+export const EXPLORER_MARKER_STYLES = ["letters", "symbols"] as const;
+
+const TEXT = textTable(
+  "explorer",
+  { tab: "Interface", group: "File explorer" },
+  {
+    title: ["Files", "Title", "Heading of the file tree."],
+    placeholder: ["Filter files", "Filter placeholder", "Hint in the file tree's filter box."],
+    summary: ["{root}/", "Summary", "Line under the heading; {root} is the workspace folder."],
+    matches: [
+      "{n} files match",
+      "Match count",
+      "Summary while a filter is typed; {n} files, a trailing + says the list was cut.",
+    ],
+    changed: ["{n} changed", "Changed count", "Added to the summary in a git repository; {n}."],
+    clean: ["no changes", "No changes", "Added to the summary when git sees no change."],
+    empty: [
+      "Nothing to list here (check the hidden files and ignore settings).",
+      "Empty folder",
+      "Shown when the tree has nothing to list.",
+    ],
+    noMatch: ['No file matches "{filter}".', "No match", "Shown when the filter finds nothing."],
+    moreHere: [
+      "\u2026 {n} more here (narrow with the filter)",
+      "Cut folder",
+      "Row in a folder that lists only its first entries; {n} entries left.",
+    ],
+    above: ["\u25b4 {n} above", "Rows above", "Row that scrolls the list up; {n} rows."],
+    below: ["\u25be {n} below", "Rows below", "Row that scrolls the list down; {n} rows."],
+    attach: ["Attach", "Attach button", "Puts the selected file in the message as @path."],
+    open: ["Open", "Open button", "Opens the selected file in the editor pane."],
+    review: ["Review", "Review button", "Shows the selected file's changes on the review page."],
+    copy: ["Copy path", "Copy button", "Copies the selected file's path."],
+    refresh: ["Refresh", "Refresh button", "Reads the folders and git again."],
+    collapse: ["Collapse all", "Collapse button", "Closes every opened folder."],
+    attached: ["Attached {path}", "Attached text", "Said after Attach; {path}."],
+    gone: ["{path} is not inside the workspace.", "Refused text", "Said when a path is refused."],
+  },
+);
+
+const enabled = boolSetting({
+  id: "explorer.enabled",
+  default: true,
+  description: "Offer /files, the file tree with git markers.",
+  ui: ui("Enable file explorer"),
+});
+const sidebar = boolSetting({
+  id: "explorer.sidebar",
+  default: false,
+  description: "Keep the file tree in the left sidebar (where it is wide enough to show).",
+  ui: ui("File tree in the sidebar"),
+});
+const showHidden = boolSetting({
+  id: "explorer.showHidden",
+  default: false,
+  description: "List names that start with a dot (git's own folder is never listed).",
+  ui: ui("Show hidden files"),
+});
+const respectGitignore = boolSetting({
+  id: "explorer.respectGitignore",
+  default: true,
+  description: "Leave out what git ignores, inside a git repository.",
+  ui: ui("Hide git-ignored files"),
+});
+const ignore = textSetting({
+  id: "explorer.ignore",
+  default: "node_modules,.DS_Store",
+  empty: true,
+  description:
+    "Comma-separated names or paths never listed. * and ? match inside a name, ** across folders; a pattern without / is a name at any depth.",
+  ui: ui("Ignored names"),
+});
+const sort = choiceSetting({
+  id: "explorer.sort",
+  default: "name",
+  options: EXPLORER_SORTS,
+  description: "Order of entries: name, modified (newest first) or size (largest first).",
+  ui: ui("Sort entries by"),
+});
+const foldersFirst = boolSetting({
+  id: "explorer.foldersFirst",
+  default: true,
+  description: "List folders before files.",
+  ui: ui("Folders first"),
+});
+const maxDepth = intSetting({
+  id: "explorer.maxDepth",
+  default: 8,
+  min: 1,
+  max: 16,
+  description: "How deep folders open.",
+  ui: ui("Deepest folder"),
+});
+const maxEntries = intSetting({
+  id: "explorer.maxEntries",
+  default: 500,
+  min: 50,
+  max: 5000,
+  description: "Entries listed per folder; the rest are counted.",
+  ui: ui("Entries per folder"),
+});
+const rowsShown = intSetting({
+  id: "explorer.rowsShown",
+  default: 40,
+  min: 5,
+  max: 200,
+  description: "Rows the tree draws at once in the sidebar; the cursor and the arrow rows move it.",
+  ui: ui("Rows drawn"),
+});
+const width = intSetting({
+  id: "explorer.width",
+  default: 80,
+  min: 30,
+  max: 200,
+  description:
+    "Columns the /files sheet takes on a window that has room (a phone gets a full-width sheet).",
+  ui: ui("Sheet width"),
+});
+const markers = boolSetting({
+  id: "explorer.markers",
+  default: true,
+  description: "Draw git status markers (a closed folder with a change inside shows a dot).",
+  ui: ui("Git markers"),
+});
+const markerStyle = choiceSetting({
+  id: "explorer.markerStyle",
+  default: "letters",
+  options: EXPLORER_MARKER_STYLES,
+  description: "Letters (M A ?) or symbols for the git markers.",
+  ui: ui("Marker style"),
+});
+const highlightAgent = boolSetting({
+  id: "explorer.highlightAgent",
+  default: true,
+  description: "Mark the files the agent edited in this session, and the folders above them.",
+  ui: ui("Mark the agent's edits"),
+});
+const glyph = (key: string, value: string, label: string, description: string) =>
+  textSetting({
+    id: `explorer.${key}`,
+    default: value,
+    empty: true,
+    description,
+    ui: ui(label),
+  });
+const agentGlyph = glyph(
+  "agentGlyph",
+  "\u25c6",
+  "Agent mark",
+  "Drawn after a file the agent edited.",
+);
+const openGlyph = glyph("openGlyph", "\u25be", "Open folder caret", "Caret of an opened folder.");
+const closedGlyph = glyph(
+  "closedGlyph",
+  "\u25b8",
+  "Closed folder caret",
+  "Caret of a closed folder.",
+);
+
+export const EXPLORER_SETTINGS = [
+  enabled,
+  sidebar,
+  showHidden,
+  respectGitignore,
+  ignore,
+  sort,
+  foldersFirst,
+  maxDepth,
+  maxEntries,
+  rowsShown,
+  width,
+  markers,
+  markerStyle,
+  highlightAgent,
+  agentGlyph,
+  openGlyph,
+  closedGlyph,
+  ...Object.values(TEXT),
+] as const;
+
+export type ExplorerConfig = TextValues<typeof TEXT> & {
+  readonly enabled: boolean;
+  readonly sidebar: boolean;
+  readonly showHidden: boolean;
+  readonly respectGitignore: boolean;
+  /** The ignore patterns, split from the comma-separated setting. */
+  readonly ignore: readonly string[];
+  readonly sort: (typeof EXPLORER_SORTS)[number];
+  readonly foldersFirst: boolean;
+  readonly maxDepth: number;
+  readonly maxEntries: number;
+  readonly rowsShown: number;
+  readonly width: number;
+  readonly markers: boolean;
+  readonly markerStyle: (typeof EXPLORER_MARKER_STYLES)[number];
+  readonly highlightAgent: boolean;
+  readonly agentGlyph: string;
+  readonly openGlyph: string;
+  readonly closedGlyph: string;
+};
+
+export function explorerConfig(get: <T>(definition: SettingDefinition<T>) => T): ExplorerConfig {
+  return {
+    ...textValues(TEXT, get),
+    enabled: get(enabled),
+    sidebar: get(sidebar),
+    showHidden: get(showHidden),
+    respectGitignore: get(respectGitignore),
+    ignore: get(ignore)
+      .split(",")
+      .map((part) => part.trim())
+      .filter((part) => part !== ""),
+    sort: get(sort),
+    foldersFirst: get(foldersFirst),
+    maxDepth: get(maxDepth),
+    maxEntries: get(maxEntries),
+    rowsShown: get(rowsShown),
+    width: get(width),
+    markers: get(markers),
+    markerStyle: get(markerStyle),
+    highlightAgent: get(highlightAgent),
+    agentGlyph: get(agentGlyph),
+    openGlyph: get(openGlyph),
+    closedGlyph: get(closedGlyph),
+  };
+}

@@ -1,23 +1,29 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 
 const LIMITS = { timeout: 5000, maxBuffer: 32 * 1024 * 1024 } as const;
 
 /** Runs git in `cwd`; `undefined` when git is missing, the folder is no repository or it takes too long. */
-function git(cwd: string, args: readonly string[], input?: string): Buffer | undefined {
-  try {
-    return execFileSync("git", ["-c", "core.quotepath=off", ...args], {
-      cwd,
-      ...(input === undefined ? {} : { input }),
-      ...LIMITS,
-      stdio: ["pipe", "pipe", "ignore"],
-      // A read must not take the index lock a running agent's git command may want.
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
-    });
-  } catch (error) {
-    // `check-ignore` exits 1 when nothing was ignored: that is an answer, not a failure.
-    const failure = error as { status?: number; stdout?: Buffer };
-    return failure.status === 1 && failure.stdout ? failure.stdout : undefined;
-  }
+function git(cwd: string, args: readonly string[], input = ""): Promise<Buffer | undefined> {
+  return new Promise((resolve) => {
+    const child = execFile(
+      "git",
+      ["-c", "core.quotepath=off", ...args],
+      {
+        cwd,
+        ...LIMITS,
+        encoding: "buffer",
+        // A read must not take the index lock a running agent's git command may want.
+        env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
+      },
+      (error, stdout) => {
+        // `check-ignore` exits 1 when nothing was ignored: that is an answer, not a failure.
+        const status = (error as { code?: unknown } | null)?.code;
+        resolve(error === null || status === 1 ? stdout : undefined);
+      },
+    );
+    child.stdin?.on("error", () => undefined);
+    child.stdin?.end(input);
+  });
 }
 
 const split = (out: Buffer | undefined): string[] | undefined =>
@@ -37,7 +43,7 @@ function letterOf(x: string, y: string): string {
 }
 
 /** The folders above `paths`, for a closed folder to say something changed inside. */
-export function changedFolders(paths: Iterable<string>): Set<string> {
+export function foldersAbove(paths: Iterable<string>): Set<string> {
   const folders = new Set<string>();
   for (const path of paths)
     for (let slash = path.lastIndexOf("/"); slash > 0; slash = path.lastIndexOf("/", slash - 1))
@@ -48,19 +54,19 @@ export function changedFolders(paths: Iterable<string>): Set<string> {
 export interface Repo {
   /** Workspace-relative path to marker letter. */
   readonly marks: ReadonlyMap<string, string>;
-  /** Folders that hold a marked path, so a closed folder can say something changed inside. */
+  /** Folders that hold a marked path. */
   readonly dirty: ReadonlySet<string>;
 }
 
 /** The working tree's changes as the workspace sees them; `undefined` outside a git repository. */
-export function repoStatus(workspace: string): Repo | undefined {
+export async function repoStatus(workspace: string): Promise<Repo | undefined> {
   const [inside, prefix = ""] =
-    git(workspace, ["rev-parse", "--is-inside-work-tree", "--show-prefix"])
+    (await git(workspace, ["rev-parse", "--is-inside-work-tree", "--show-prefix"]))
       ?.toString("utf8")
       .split("\n") ?? [];
   if (inside !== "true") return undefined;
   const entries = split(
-    git(workspace, ["status", "--porcelain=v1", "-z", "--untracked-files=normal"]),
+    await git(workspace, ["status", "--porcelain=v1", "-z", "--untracked-files=normal"]),
   );
   if (entries === undefined) return undefined;
   const marks = new Map<string, string>();
@@ -72,23 +78,26 @@ export function repoStatus(workspace: string): Repo | undefined {
     const full = entry.slice(3).replace(/\/$/u, "");
     if (!full.startsWith(prefix)) continue;
     const path = full.slice(prefix.length);
-    if (path === "") continue;
-    marks.set(path, letterOf(x, y));
+    if (path !== "") marks.set(path, letterOf(x, y));
   }
-  return { marks, dirty: changedFolders(marks.keys()) };
+  return { marks, dirty: foldersAbove(marks.keys()) };
 }
 
 /** Of `paths` (a folder ends in `/`), the ones git ignores; `undefined` when git cannot say. */
-export function ignoredBy(
+export async function ignoredBy(
   workspace: string,
   paths: readonly string[],
-): ReadonlySet<string> | undefined {
+): Promise<ReadonlySet<string> | undefined> {
   if (paths.length === 0) return new Set();
-  const out = split(git(workspace, ["check-ignore", "-z", "--stdin"], `${paths.join("\0")}\0`));
+  const out = split(
+    await git(workspace, ["check-ignore", "-z", "--stdin"], `${paths.join("\0")}\0`),
+  );
   return out === undefined ? undefined : new Set(out);
 }
 
 /** Every tracked and untracked file that is not ignored, as workspace-relative paths. */
-export function listedFiles(workspace: string): string[] | undefined {
-  return split(git(workspace, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]));
+export async function listedFiles(workspace: string): Promise<string[] | undefined> {
+  return split(
+    await git(workspace, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]),
+  );
 }

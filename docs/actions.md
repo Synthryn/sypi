@@ -47,6 +47,7 @@ Type `/` at the start of a prompt for the command list. Typing narrows it (fuzzy
 | `/prompts`                 | `prompts.open`         | Insert one of your prompt templates                                                                                        |
 | `/older`                   | `transcript.older`     | Load older saved messages                                                                                                  |
 | `/outline`                 | `outline.open`         | Search the turns of the conversation and jump to one                                                                       |
+| `/files [filter]`          | `explorer.open`        | The workspace file tree with git markers: attach `@path`, open in the editor, reveal in review (`explorer.*`)              |
 | `/timeline`                | `session.timeline`     | Timeline of the session: turns, tool calls with durations, approvals, edits and failures; scrub, filter, jump (`replay.*`) |
 | `/find`                    | `find.open`            | Find in the conversation: highlights every match, Enter steps, Esc closes (`find.*` settings, Ctrl+F)                      |
 | `/continue-queue`          | `queue.continue`       | Resume the paused queue of this session                                                                                    |

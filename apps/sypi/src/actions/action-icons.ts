@@ -99,6 +99,7 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "session.fork.pick": "branch",
   "session.tree": "tree",
   "outline.open": "tree",
+  "explorer.open": "workspace",
   "message.edit.last": "edit",
   "message.edit": "edit",
   "message.edit.cancel": "close",
