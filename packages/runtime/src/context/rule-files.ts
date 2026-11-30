@@ -124,6 +124,9 @@ async function folderFiles(
 const MAX_GLOB_LENGTH = 256;
 const MAX_GLOB_WILDCARDS = 16;
 const MAX_GLOB_ALTERNATIVES = 32;
+/** Globs one rule may list, and the brace-expanded choices all of them may add up to. */
+const MAX_RULE_GLOBS = 32;
+const MAX_RULE_CHOICES = 128;
 
 /** The globs of a front-matter value: commas inside `{}` stay with their glob. */
 function splitGlobs(text: string): string[] {
@@ -210,11 +213,14 @@ function pathMatches(pattern: readonly string[], path: readonly string[]): boole
   return at(0, 0);
 }
 
-/** A matcher for one glob; throws when the glob is too long, too wild or malformed. */
-function globMatcher(glob: string): (path: string) => boolean {
+/** A matcher for one glob; throws when the glob is too long, too wild or malformed, or the rule's choice budget is spent. */
+function globMatcher(glob: string, budget: { left: number }): (path: string) => boolean {
   if (glob.length > MAX_GLOB_LENGTH || (glob.match(/\*+/gu)?.length ?? 0) > MAX_GLOB_WILDCARDS)
     throw new Error("glob too large");
-  const patterns = expandBraces(glob).map((alternative) => {
+  const choices = expandBraces(glob);
+  budget.left -= choices.length;
+  if (budget.left < 0) throw new Error("too many alternatives");
+  const patterns = choices.map((alternative) => {
     const parts = alternative
       .split("/")
       .map((part) => (part === "**" ? part : part.replace(/\*{2,}/gu, "*")));
@@ -353,7 +359,9 @@ export async function loadRuleFiles(
         tree ??= await workspaceFiles(root);
         let matchers: ((path: string) => boolean)[];
         try {
-          matchers = rule.globs.map(globMatcher);
+          if (rule.globs.length > MAX_RULE_GLOBS) throw new Error("too many globs");
+          const budget = { left: MAX_RULE_CHOICES };
+          matchers = rule.globs.map((glob) => globMatcher(glob, budget));
         } catch {
           skip(path, "invalid glob");
           continue;

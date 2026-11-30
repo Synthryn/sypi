@@ -19,6 +19,8 @@ const EDIT_ACTION = "panes.nvim.open";
 const ATTACH_ACTION = "images.attach";
 const FOCUS_ACTION = "composer.focus";
 const TOAST_ACTION = "toast.show";
+/** What a package's command name may be; it cannot hold the dot that separates package from command. */
+const COMMAND_NAME = /^[a-z][a-z0-9-]{0,63}$/u;
 
 export type Intent = {
   readonly verb:
@@ -97,7 +99,9 @@ export async function runIntent(
   if (intent.verb === "run") {
     const [command = "", ...rest] = intent.text.split(" ");
     const action = commandActionId(deps.packageId, command);
-    if (actions.get(action) === undefined) return labels.intentRefusedText;
+    // A dotted name would address another package's command (`acme` + `tools.x` is `acme.tools`' `x`).
+    if (!COMMAND_NAME.test(command) || actions.get(action) === undefined)
+      return labels.intentRefusedText;
     const result = await actions.run(action, rest.join(" "));
     return result.ok ? "" : result.reason;
   }
@@ -171,7 +175,8 @@ async function shareText(intent: Intent, deps: Parameters<typeof runIntent>[1]):
   const mode = clipboard ? labels.clipboardRead : labels.selectionRead;
   const name = displayNameOf(pluginNames.get(), deps.packageId);
   const action = commandActionId(deps.packageId, intent.text);
-  if (mode === "never" || actions.get(action) === undefined) return labels.clipboardRefusedText;
+  if (mode === "never" || !COMMAND_NAME.test(intent.text) || actions.get(action) === undefined)
+    return labels.clipboardRefusedText;
   if (mode === "ask" && deps.pending.current !== intent.nodeId) {
     deps.pending.current = intent.nodeId;
     return fill(clipboard ? labels.clipboardAskText : labels.selectionAskText, { package: name });

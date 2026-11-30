@@ -20,18 +20,36 @@ export function profileRoles(peer: Peer, profile: () => string | undefined) {
   let done = "";
   let turn: Promise<unknown> = Promise.resolve();
   const written = new Map<string, readonly string[]>();
+  /** The profile's own value of a role this window overwrote, put back when the settings stop binding it. */
+  const overwritten = new Map<string, Record<string, Roles[string]>>();
   const apply = async (): Promise<ControlResult> => {
     const id = profile();
     if (id === undefined) return { ok: true };
-    const key = `${id}\n${JSON.stringify(wanted)}`;
+    const roles = wanted;
+    const key = `${id}\n${JSON.stringify(roles)}`;
     if (key === done) return { ok: true };
     try {
       const stored = (await peer.loadDraft(id)).sections.context.values["modelRoles"];
+      // The snapshot moved to another profile while its draft loaded: that profile gets its own turn.
+      if (profile() !== id) return { ok: true };
       const held: Roles = (typeof stored === "string" ? parseRoleSetting(stored) : undefined) ?? {};
       const next: Record<string, Roles[string]> = { ...held };
-      for (const role of written.get(id) ?? []) Reflect.deleteProperty(next, role);
-      Object.assign(next, wanted);
-      written.set(id, Object.keys(wanted));
+      const mine = written.get(id) ?? [];
+      const own = overwritten.get(id) ?? {};
+      for (const role of mine) {
+        if (role in roles) continue;
+        const before = own[role];
+        if (before === undefined) Reflect.deleteProperty(next, role);
+        else next[role] = before;
+        Reflect.deleteProperty(own, role);
+      }
+      for (const role of Object.keys(roles)) {
+        const current = held[role];
+        if (current !== undefined && !mine.includes(role)) own[role] = current;
+      }
+      overwritten.set(id, own);
+      Object.assign(next, roles);
+      written.set(id, Object.keys(roles));
       if (!isDeepStrictEqual(next, held))
         await peer.setContextSettings(id, { updates: { modelRoles: JSON.stringify(next) } });
       done = key;

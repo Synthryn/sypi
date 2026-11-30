@@ -196,6 +196,21 @@ describe("rule files", () => {
       });
     });
 
+    it("skips a rule listing too many globs, or too many brace choices, quickly", async () => {
+      const choices = `{${Array.from({ length: 30 }, (_, i) => `x${i}`).join(",")}}`;
+      put(".cursor/rules/many.mdc", `---\nglobs: ${"a,".repeat(10_000)}b\n---\nmany`);
+      put(".cursor/rules/choices.mdc", `---\nglobs: ${Array(5).fill(choices).join(", ")}\n---\nc`);
+      put("a", "");
+      const started = performance.now();
+      const rules = await loadRuleFiles(root, [".cursor/rules"]);
+      expect(performance.now() - started).toBeLessThan(200);
+      for (const name of ["many", "choices"])
+        expect(rules.sources).toContainEqual({
+          kind: "rule-file-skipped",
+          id: `.cursor/rules/${name}.mdc (invalid glob)`,
+        });
+    });
+
     it("matches brace globs and skips a malformed glob instead of failing", async () => {
       put(".cursor/rules/brace.mdc", "---\nglobs: src/**/*.{ts,tsx}, *.md\n---\nbrace rule");
       put(".cursor/rules/bad.mdc", "---\nglobs: src/{a,b\n---\nbad rule");

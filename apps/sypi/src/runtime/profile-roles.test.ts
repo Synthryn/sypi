@@ -16,11 +16,13 @@ const policy = (modelRoles: RuntimePolicy["modelRoles"]): RuntimePolicy => ({
 });
 
 /** Drafts held per profile, as the runtime keeps them for this connection. */
-function runtime(drafts: Record<string, string> = {}) {
+function runtime(drafts: Record<string, string> = {}, hold?: Promise<void>) {
   const writes: string[] = [];
   const peer = {
-    loadDraft: (id: string) =>
-      Promise.resolve({ sections: { context: { values: { modelRoles: drafts[id] ?? "{}" } } } }),
+    loadDraft: async (id: string) => {
+      if (id === "old") await hold;
+      return { sections: { context: { values: { modelRoles: drafts[id] ?? "{}" } } } };
+    },
     setContextSettings: (id: string, patch: { updates?: { modelRoles?: string } }) => {
       drafts[id] = patch.updates?.modelRoles ?? "{}";
       writes.push(id);
@@ -65,5 +67,33 @@ describe("model roles in the attached profile", () => {
     await roles.sync();
     await roles.sync();
     expect(writes).toEqual([]);
+  });
+
+  it("puts back the profile's own role value the window overwrote once the setting is unbound", async () => {
+    const { peer, drafts } = runtime({
+      main: JSON.stringify({ fast: ref("own"), slow: ref("s") }),
+    });
+    const roles = profileRoles(peer, () => "main");
+    roles.split(policy({ fast: ref("window") }));
+    await roles.sync();
+    expect(JSON.parse(drafts["main"] ?? "")).toEqual({ fast: ref("window"), slow: ref("s") });
+    roles.split(policy({ fast: ref("window2") }));
+    await roles.sync();
+    roles.split(policy({}));
+    await roles.sync();
+    expect(JSON.parse(drafts["main"] ?? "")).toEqual({ fast: ref("own"), slow: ref("s") });
+  });
+
+  it("writes nothing into a profile the snapshot left while its draft was loading", async () => {
+    const opens: (() => void)[] = [];
+    const gate = new Promise<void>((resolve) => opens.push(resolve));
+    const { peer, writes } = runtime({}, gate);
+    let served = "old";
+    const roles = profileRoles(peer, () => served);
+    roles.split(policy({ fast: ref("a") }));
+    served = "new";
+    opens.forEach((open) => open());
+    await roles.sync();
+    expect(writes).toEqual(["new"]);
   });
 });

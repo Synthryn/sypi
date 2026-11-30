@@ -168,6 +168,41 @@ export function themedDot(source: string, palette: Palette): string {
 /** Attributes and tags that make a renderer open a file or fetch a URL named in the diagram. */
 const DOT_FILE_ATTRIBUTES = /\b(?:image|shapefile|imagepath|fontpath|stylesheet)"?\s*=|<\s*img\b/iu;
 const MERMAID_EMBEDS = /<\s*(?:img|image|iframe|object|embed|svg|use|link|script|style)\b/iu;
+const MERMAID_SECURE = [
+  "secure",
+  "securityLevel",
+  "startOnLoad",
+  "maxTextSize",
+  "maxEdges",
+  "suppressErrorRendering",
+  "themeCSS",
+  "themeVariables",
+  "fontFamily",
+  "htmlLabels",
+  "flowchart",
+  "look",
+  "theme",
+] as const;
+
+/**
+ * Why a Mermaid source may not be rendered, or undefined. The renderer is a browser: an `img`/`icon` shape,
+ * a `url(` in CSS, an embedded tag, or any directive / front-matter `config:` (which can set themeCSS and
+ * more) could make it load a local file or a URL, so they are refused before mmdc starts.
+ */
+export function mermaidRefusal(source: string): string | undefined {
+  if (MERMAID_EMBEDS.test(source))
+    return "mermaid diagrams may not embed <img>, <svg>, <iframe> or similar: the browser would load local files";
+  if (source.includes("%%{"))
+    return "mermaid diagrams may not use %%{ }%% directives: they can override the renderer's settings";
+  const front = /^\s*---\r?\n([\s\S]*?)\r?\n\s*---/u.exec(source);
+  if (front !== null && /^\s*config\s*:/mu.test(front[1] as string))
+    return "mermaid diagrams may not set `config:` in front matter";
+  if (/@\{[^}]*\b(?:img|icon)\b/iu.test(source))
+    return "mermaid diagrams may not use img or icon shapes: the browser would load their address";
+  if (/url\s*\(/iu.test(source))
+    return "mermaid diagrams may not use url(...): the browser would load its address";
+  return undefined;
+}
 
 /**
  * Graphviz reads any file `image=`, `shapefile=` or `<IMG>` names, and its SERVER_NAME sandbox is gone in
@@ -244,10 +279,8 @@ export async function renderPlantuml(request: Request, program: string): Promise
 
 export async function renderMmdc(request: Request, program: string): Promise<Buffer> {
   const { config, palette } = request;
-  if (MERMAID_EMBEDS.test(request.source))
-    throw new RenderProblem(
-      "mermaid diagrams may not embed <img>, <svg>, <iframe> or similar: the browser would load local files",
-    );
+  const refused = mermaidRefusal(request.source);
+  if (refused !== undefined) throw new RenderProblem(refused);
   const base = join(request.scratch, randomUUID());
   mkdirSync(base, { recursive: true });
   const input = join(base, "diagram.mmd");
@@ -259,9 +292,11 @@ export async function renderMmdc(request: Request, program: string): Promise<Buf
       settings,
       JSON.stringify({
         theme: "base",
-        // Directives cannot override these: strict sanitises labels, plain SVG text takes no HTML.
         securityLevel: "strict",
         flowchart: { htmlLabels: false },
+        // Mermaid lets a diagram's directives and front matter override any key not listed here
+        // (its own default list is only securityLevel and a few limits).
+        secure: [...MERMAID_SECURE],
         themeVariables: {
           darkMode: palette.scheme === "dark",
           background: palette.canvas,

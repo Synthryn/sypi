@@ -305,6 +305,40 @@ describe("external renderers", () => {
       securityLevel: "strict",
       flowchart: { htmlLabels: false },
     });
+    expect(JSON.parse(read(dir, "config")).secure).toEqual(
+      expect.arrayContaining([
+        "securityLevel",
+        "themeCSS",
+        "themeVariables",
+        "fontFamily",
+        "htmlLabels",
+        "flowchart",
+        "look",
+        "theme",
+      ]),
+    );
+  });
+
+  it("refuses Mermaid directives, front-matter config, image shapes and url() before mmdc starts", async () => {
+    const dir = scratch("mmdc-bypass");
+    const program = fake(
+      dir,
+      "mmdc",
+      `fs.copyFileSync(dir + "/mmdc.png", process.argv[process.argv.indexOf("-o") + 1]);`,
+      blank(100, 80),
+    );
+    const sources = [
+      'flowchart TD\n A@{ img: "file:///etc/hosts", label: "x" }',
+      'flowchart TD\n A@{ icon: "fa:car" }',
+      '%%{init: {"themeCSS": ".node{background:url(file:///etc/hosts)}"}}%%\nflowchart TD\n A-->B',
+      "---\nconfig:\n  themeCSS: x\n---\nflowchart TD\n A-->B",
+      "flowchart TD\n A-->B\n classDef c background:url(http://x/y)",
+    ];
+    for (const source of sources)
+      await expect(draw(source, { mmdcPath: program, mermaidEngine: "mmdc" })).rejects.toThrow(
+        /may not/u,
+      );
+    expect(existsSync(join(dir, "mmdc.calls"))).toBe(false);
   });
 
   it("stops the program when the call is cancelled", async () => {
