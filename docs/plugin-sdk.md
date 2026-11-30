@@ -306,7 +306,9 @@ and `client:selection:<command>` read the terminal clipboard (or its primary sel
 terminal has one) through the terminal's clipboard-read protocol and run the package's own command
 `<command>` with that text as its argument. Per `pluginViews.clipboardRead` / `selectionRead` the
 person is asked first (a second press of the button), always allows, or never allows it; a terminal
-that cannot hand the text over is reported in the panel's status line.
+that cannot hand the text over is reported in the panel's status line. `client:run:<command> <argument>`
+runs the package's own command at once, as if its slash command were typed and sent (no model turn
+unless the command starts one).
 
 A `toast` intent's text is either plain words or a JSON object `{text, title?, tone?, durationMs?,
 actionId?, argument?, buttons?}` (`buttons`: up to three `{label, actionId, argument?}` that run a

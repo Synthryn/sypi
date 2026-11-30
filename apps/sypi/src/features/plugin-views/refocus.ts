@@ -12,6 +12,8 @@ export interface PendingFocus {
   readonly at: number;
   /** A live field: the keyboard goes back to it, whatever else the new view added. */
   readonly live?: true;
+  /** Views still to come before this one's own answer (the typed fields sent first): each only refocuses. */
+  readonly more?: number;
 }
 
 /** A press that never brings a new view must not take the keyboard from whatever the person moved to since. */

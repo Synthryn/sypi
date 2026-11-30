@@ -1,5 +1,5 @@
 import { useRef, type ReactElement, type ReactNode } from "react";
-import { useRenderContext, type DirectHandle } from "sytui";
+import { useRenderContext, type DirectHandle, type DirectLayoutEvent } from "sytui";
 import { panelRows } from "../../shell/shell-classes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
@@ -60,10 +60,33 @@ export function ScrollBox({
   const box = useRef<DirectHandle>(null);
   const { config } = useEnvironment();
   const { columns, rows } = useRenderContext().viewport;
+  // The focused control and the screen row it had in the box before the last layout: a republish that
+  // changes the height of what sits above it must not move it away from the person's finger.
+  const anchor = useRef<
+    { target: DirectHandle; row: number | undefined; offset: number } | undefined
+  >(undefined);
+  const more = useMoreBelow();
   // Typed loosely like the other hosts of these two: the host element has them, its prop type does not list them.
   const within = {
     onFocusWithin: () => onFocusChange(true),
-    onBlurWithin: () => onFocusChange(false),
+    onBlurWithin: () => {
+      anchor.current = undefined;
+      onFocusChange(false);
+    },
+    onLayoutChange: (event: DirectLayoutEvent) => {
+      more.track.onLayoutChange(event);
+      const held = anchor.current;
+      const rect = held?.target.getRect();
+      if (held === undefined || !rect) return;
+      const row = rect.row - event.contentRect.row;
+      // Same scroll offset but the control moved: the content above it changed, so scroll by as much.
+      if (held.row !== undefined && event.scrollOffset.row === held.offset && row !== held.row)
+        box.current?.scrollTo(Math.max(0, event.scrollOffset.row + row - held.row), {
+          smooth: false,
+        });
+      else held.row = row;
+      held.offset = event.scrollOffset.row;
+    },
   };
   const max = panelRows(
     config.pluginViews,
@@ -72,11 +95,16 @@ export function ScrollBox({
     focused,
     home,
   );
-  const more = useMoreBelow();
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
   return (
-    <Reveal.Provider value={(target) => revealInPanel(box.current, target)}>
+    <Reveal.Provider
+      value={(target) => {
+        // A control that takes the keyboard is revealed, and from then on kept where it is.
+        anchor.current = { target, row: undefined, offset: 0 };
+        revealInPanel(box.current, target);
+      }}
+    >
       <RevealNew.Provider
         value={(target) => !focusedRef.current || revealCard(box.current, target)}
       >
@@ -84,7 +112,7 @@ export function ScrollBox({
           <div
             ref={box}
             {...within}
-            {...more.track}
+            onScroll={more.track.onScroll}
             className="flex flex-col shrink min-h-0 overflow-y-auto px-1"
           >
             {children}

@@ -1,5 +1,6 @@
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
+import type { ButtonTone } from "./controls.tsx";
 import { isHiddenNode } from "./payloads.ts";
 import type { PluginViewsConfig } from "../../config/domains/plugin-views.ts";
 
@@ -59,6 +60,18 @@ export function isDestructive(label: string, config: PluginViewsConfig): boolean
   return words(config.destructiveWords).some((word) => word.toLowerCase() === first);
 }
 
+/** The look the host gives a button: danger for a destructive word, primary for the view's one, else secondary. */
+export const toneOf = (
+  button: PublicClientNode,
+  primary: string | undefined,
+  config: PluginViewsConfig,
+): ButtonTone =>
+  isDestructive(button.kind === "button" ? button.label : "", config)
+    ? "danger"
+    : button.nodeId === primary
+      ? "primary"
+      : "secondary";
+
 const CELL_SPLIT = /\s{2,}|\s·\s/u;
 
 /**
@@ -93,7 +106,8 @@ export function columnWidths(
   );
 }
 
-const keyOf = ({ deliveryId, delivery }: ViewDelivery): string =>
+/** One place per view whatever its revision (a notice is its own): what a republish must not remount. */
+export const keyOf = ({ deliveryId, delivery }: ViewDelivery): string =>
   delivery.kind === "notification"
     ? deliveryId
     : `${delivery.view.scope.pluginId}/${delivery.view.scope.viewId}`;

@@ -26,6 +26,8 @@ const ROOT: PublicClientNode = {
     { kind: "button", nodeId: "client:copy:payload:gone", label: "Copy gone" },
     { kind: "button", nodeId: "client:clipboard:grab", label: "Grab clipboard" },
     { kind: "button", nodeId: "client:selection:grab", label: "Grab selection" },
+    { kind: "button", nodeId: "client:run:grab now", label: "Run grab" },
+    { kind: "button", nodeId: "client:run:missing", label: "Run missing" },
   ],
 };
 
@@ -144,5 +146,21 @@ describe("a package button that asks for the clipboard or the selection", () => 
     await press(failing.m, /^Grab clipboard$/u);
     expect(failing.grabbed).toEqual([]);
     expect(failing.m.view.frame()).toContain("no access");
+  });
+});
+
+describe("a package button that runs the package's own command", () => {
+  it("runs it at once with the rest of the id as its argument, without touching the draft", async () => {
+    const { m, grabbed } = await mount();
+    await press(m, /^Run grab$/u);
+    expect(grabbed).toEqual(["now"]);
+    expect(draftOf(m)).toBe("");
+  });
+
+  it("refuses a command the package does not have", async () => {
+    const { m, grabbed } = await mount();
+    await press(m, /^Run missing$/u);
+    expect(grabbed).toEqual([]);
+    expect(m.view.frame()).toContain("That request is not available here");
   });
 });

@@ -77,7 +77,7 @@ export function panelChildren(shown: Shown): Node[] {
     data.paused
       ? button("resume", data.started ? "Resume" : "Start", "jobs")
       : button("pause", "Pause", "stop"),
-    button("client:insert:/heartbeat now", "Run now", "bolt"),
+    button("client:run:heartbeat now", "Run now", "bolt"),
     {
       kind: "group",
       nodeId: "history",

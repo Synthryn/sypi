@@ -97,7 +97,7 @@ export function Grid({
         <div
           key={at}
           className={`flex flex-row ${JUSTIFY[align[at] ?? "left"]} ${at === last ? "flex-1 min-w-0" : "shrink-0"}`}
-          style={at === last ? undefined : { width: `${width}rem` }}
+          style={at === last ? undefined : { width: `${width}ch` }}
         >
           {head ? (
             <span className="text-subtle">{cells[at] ?? ""}</span>

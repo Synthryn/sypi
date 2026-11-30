@@ -5,7 +5,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { PluginViewsModel } from "./model.ts";
 import { PortableView } from "./nodes.tsx";
-import { isDocked, newestPerView } from "./text.ts";
+import { isDocked, keyOf, newestPerView } from "./text.ts";
 
 /** The live views of the packages the person docked: what a sidebar shows beside the conversation. */
 export function dockedOf(
@@ -33,11 +33,7 @@ export function DockedViews({
       {dockedOf(model, deliveries, config.pluginViews.dockedPanels).map((delivery) => (
         <PortableView
           // One place per view, whatever its revision: a pick republishes it and must not drop the keyboard.
-          key={
-            delivery.delivery.kind === "notification"
-              ? delivery.deliveryId
-              : `${delivery.delivery.view.scope.pluginId}/${delivery.delivery.view.scope.viewId}`
-          }
+          key={keyOf(delivery)}
           model={model}
           delivery={delivery}
           client={client}

@@ -32,8 +32,9 @@ import {
 } from "./controls.tsx";
 import { ButtonRun, PrimaryButton } from "./button-run.tsx";
 import {
-  isDestructive,
+  toneOf,
   isDocked,
+  keyOf,
   newestPerView,
   primaryButtonId,
   runsOf,
@@ -131,32 +132,25 @@ function Group({
                 : 0,
             )}
           >
-            {run.map((button) => {
-              const tone: ButtonTone = isDestructive(
-                button.kind === "button" ? button.label : "",
-                views,
-              )
-                ? "danger"
-                : button.nodeId === primary
-                  ? "primary"
-                  : "secondary";
-              return (
-                <Fragment key={button.nodeId}>
-                  {control?.(button, tone) ?? <Inert node={button} />}
-                </Fragment>
-              );
-            })}
+            {run.map((button) => (
+              <Fragment key={button.nodeId}>
+                {control?.(button, toneOf(button, primary, views)) ?? <Inert node={button} />}
+              </Fragment>
+            ))}
           </ButtonRun>
         ) : (
-          run.map((child) => (
-            <Nodes
-              key={child.nodeId}
-              node={child}
-              control={control}
-              depth={depth + 1}
-              titles={titles}
-            />
-          ))
+          // Keyed by the node, not by its place: a node that gains or loses neighbours keeps its field and focus.
+          <Fragment key={run[0]?.nodeId ?? ""}>
+            {run.map((child) => (
+              <Nodes
+                key={child.nodeId}
+                node={child}
+                control={control}
+                depth={depth + 1}
+                titles={titles}
+              />
+            ))}
+          </Fragment>
         ),
       )
     );
@@ -375,7 +369,7 @@ export function ViewsSurface({
         const history = model.isHistory(delivery);
         const open = opened.includes(delivery.deliveryId);
         return (
-          <Fragment key={delivery.deliveryId}>
+          <Fragment key={keyOf(delivery)}>
             {history && (
               <HistoryToggle
                 packageId={packageId}

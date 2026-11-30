@@ -29,7 +29,8 @@ export type Intent = {
     | "attach"
     | "clipboard"
     | "selection"
-    | "open";
+    | "open"
+    | "run";
   readonly text: string;
   readonly nodeId: string;
 };
@@ -61,7 +62,8 @@ export function parseIntent(nodeId: string): Intent | undefined {
       verb !== "attach" &&
       verb !== "clipboard" &&
       verb !== "selection" &&
-      verb !== "open")
+      verb !== "open" &&
+      verb !== "run")
   )
     return undefined;
   return { verb, text, nodeId };
@@ -92,6 +94,13 @@ export async function runIntent(
     deps.pending.current = undefined;
   if (shared) return shareText(intent, deps);
   if (intent.verb === "open") return openAddress(intent, deps);
+  if (intent.verb === "run") {
+    const [command = "", ...rest] = intent.text.split(" ");
+    const action = commandActionId(deps.packageId, command);
+    if (actions.get(action) === undefined) return labels.intentRefusedText;
+    const result = await actions.run(action, rest.join(" "));
+    return result.ok ? "" : result.reason;
+  }
   const ref =
     intent.verb === "insert" || intent.verb === "copy" ? payloadRef(intent.text) : undefined;
   const held = ref === undefined ? undefined : deps.payloads.get(ref);

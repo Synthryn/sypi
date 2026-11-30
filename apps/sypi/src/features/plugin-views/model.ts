@@ -306,7 +306,12 @@ export function createPluginViews(
       // The edits are read once, before anything is sent: a package that answers each field with a
       // new view (new delivery, new handles, typed text reset) cannot take the rest away.
       const newest = (): ViewDelivery | undefined => newestOf(state.get().deliveries, shown);
-      for (const edit of editedFields(shown.delivery.view.root, deliveryId, state.get())) {
+      const edits = editedFields(shown.delivery.view.root, deliveryId, state.get());
+      // Each field's answer is a new view too: the keyboard waits for the button's own, which comes last.
+      const pressed = model.pendingFocus.current;
+      if (pressed !== undefined && edits.length > 0)
+        model.pendingFocus.current = { ...pressed, more: edits.length };
+      for (const edit of edits) {
         const now = newest();
         const live = now?.binding?.actions.find((a) => a.nodeId === edit.nodeId)?.handle;
         if (now === undefined || !live || state.get().used.includes(live.actionId)) continue;

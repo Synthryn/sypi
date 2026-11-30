@@ -3,12 +3,13 @@ import { labelSettings } from "./label-table.ts";
 
 const icon = (label: string, glyph: string) =>
   [label, glyph, "Glyph on the card of a bundle that uses this icon."] as const;
-// Icon names the shipped bundles use; each glyph is also an icon-pack key.
+// Icon names the shipped bundles use; each glyph is also an icon-pack key. None may be a glyph a font
+// draws as a colour emoji (the cloud, U+2601, came out white on a light theme's tile).
 const icons = {
   bundleIconCode: icon("Coding icon", "\u03bb"),
   bundleIconAgent: icon("Agent icon", "\u2726"),
   bundleIconWeb: icon("Web icon", "\u25cd"),
-  bundleIconCloud: icon("Cloud icon", "\u2601"),
+  bundleIconCloud: icon("Cloud icon", "\u2394"),
   bundleIconData: icon("Data icon", "\u25a4"),
   bundleIconDocs: icon("Docs icon", "\u270e"),
   bundleIconGit: icon("Git icon", "\u2387"),
