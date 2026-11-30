@@ -100,30 +100,35 @@ const labels = labelSettings("forgeSetup", "Destinations", "Git host setup", {
   failed: ["Failure text", "{reason}", "Shown when a step is refused; {reason} is its words."],
 });
 
-export const forgeSetupReference = textSetting({
-  id: "forgeSetup.credentialReference",
-  default: "forgejo",
-  pattern: /^[a-zA-Z0-9._-]{1,128}$/u,
-  expect: "letters, digits, dot, dash and underscore",
-  description: "Credential reference the setup's destinations name and the token is stored under.",
-  ui: {
-    tab: "Destinations",
-    group: "Git host setup",
-    label: "Credential reference",
-  },
-});
-export const forgeSetupPrefix = textSetting({
-  id: "forgeSetup.destinationPrefix",
-  default: "forgejo",
-  pattern: /^[a-zA-Z0-9._-]{1,100}$/u,
-  expect: "letters, digits, dot, dash and underscore",
-  description: "Prefix of the ids of the destinations the setup creates.",
-  ui: {
-    tab: "Destinations",
-    group: "Git host setup",
-    label: "Destination prefix",
-  },
-});
+export const forgeSetupReference = sensitive(
+  textSetting({
+    id: "forgeSetup.credentialReference",
+    default: "forgejo",
+    pattern: /^[a-zA-Z0-9._-]{1,128}$/u,
+    expect: "letters, digits, dot, dash and underscore",
+    description:
+      "Credential reference the setup's destinations name and the token is stored under.",
+    ui: {
+      tab: "Destinations",
+      group: "Git host setup",
+      label: "Credential reference",
+    },
+  }),
+);
+export const forgeSetupPrefix = sensitive(
+  textSetting({
+    id: "forgeSetup.destinationPrefix",
+    default: "forgejo",
+    pattern: /^[a-zA-Z0-9._-]{1,100}$/u,
+    expect: "letters, digits, dot, dash and underscore",
+    description: "Prefix of the ids of the destinations the setup creates.",
+    ui: {
+      tab: "Destinations",
+      group: "Git host setup",
+      label: "Destination prefix",
+    },
+  }),
+);
 export const forgeSetupApiReference = sensitive(
   textSetting({
     id: "forgeSetup.apiCredentialReference",

@@ -57,7 +57,14 @@ Five layers combine, lowest precedence first:
     `maxArgumentLines`, `codeRows`, `showDiff`, `diffLines`, `redactMask`, `unattendedMinutes`;
     `models.confirmDestination`, `session.cdConfirm`, `memory.confirmForget`,
     `extensions.confirmRemove`, `mcp.confirmRemove`, `mcpContext.hold`,
-    `pluginViews.clipboardRead`, `selectionRead`, `confirmDestructive`
+    `pluginViews.clipboardRead`, `selectionRead`, `confirmDestructive`;
+    `actions.keymap`, `actions.commands` (they can rebind or hide approval answers);
+    the approval answer labels (`approvals.once`, `session`, `always`, `deny`, `alwaysPositions`,
+    `alwaysProgram`, `moreLabel`, `scopeLabel`);
+    the guided-setup credential references and destination prefixes
+    (`forgeSetup.credentialReference`, `trackerSetup.credentialReference`,
+    `forgeSetup.destinationPrefix`, `trackerSetup.destinationPrefix`,
+    `httpSetup.destinationPrefix`)
 - Package (plugin) settings are not in any project file: they are saved in the active profile, so a
   repository cannot set them.
 - An unknown key, a wrong type or an out-of-range value is rejected with the file, line and key

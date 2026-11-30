@@ -1,4 +1,4 @@
-import { intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { intSetting, sensitive, textSetting, type SettingDefinition } from "../registry.ts";
 import { LOADING_LABEL, labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("trackerSetup", "Destinations", "Work tracker setup", {
@@ -54,23 +54,27 @@ const labels = labelSettings("trackerSetup", "Destinations", "Work tracker setup
   failed: ["Failure text", "{reason}", "Shown when a step is refused; {reason} is its words."],
 });
 
-export const trackerSetupReference = textSetting({
-  id: "trackerSetup.credentialReference",
-  default: "tracker",
-  pattern: /^[a-zA-Z0-9._-]{1,128}$/u,
-  expect: "letters, digits, dot, dash and underscore",
-  description:
-    "Credential reference the setup's destinations name and the API key is stored under.",
-  ui: { tab: "Destinations", group: "Work tracker setup", label: "Credential reference" },
-});
-export const trackerSetupPrefix = textSetting({
-  id: "trackerSetup.destinationPrefix",
-  default: "tracker",
-  pattern: /^[a-zA-Z0-9._-]{1,100}$/u,
-  expect: "letters, digits, dot, dash and underscore",
-  description: "Prefix of the ids of the destinations the setup creates.",
-  ui: { tab: "Destinations", group: "Work tracker setup", label: "Destination prefix" },
-});
+export const trackerSetupReference = sensitive(
+  textSetting({
+    id: "trackerSetup.credentialReference",
+    default: "tracker",
+    pattern: /^[a-zA-Z0-9._-]{1,128}$/u,
+    expect: "letters, digits, dot, dash and underscore",
+    description:
+      "Credential reference the setup's destinations name and the API key is stored under.",
+    ui: { tab: "Destinations", group: "Work tracker setup", label: "Credential reference" },
+  }),
+);
+export const trackerSetupPrefix = sensitive(
+  textSetting({
+    id: "trackerSetup.destinationPrefix",
+    default: "tracker",
+    pattern: /^[a-zA-Z0-9._-]{1,100}$/u,
+    expect: "letters, digits, dot, dash and underscore",
+    description: "Prefix of the ids of the destinations the setup creates.",
+    ui: { tab: "Destinations", group: "Work tracker setup", label: "Destination prefix" },
+  }),
+);
 export const trackerSetupResponseBytes = intSetting({
   id: "trackerSetup.maxResponseBytes",
   default: 32768,

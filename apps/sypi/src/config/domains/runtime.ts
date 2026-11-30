@@ -1,26 +1,28 @@
 import { parseOverrides, type ActionOverrides } from "../../actions/catalog.ts";
-import { choiceSetting, intSetting, objectSetting, textSetting } from "../registry.ts";
+import { choiceSetting, intSetting, objectSetting, sensitive, textSetting } from "../registry.ts";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** One `actions.keymap` or `actions.commands` table: validated by the same parser the catalog uses. */
 function overrideTable(section: "keymap" | "commands", id: string, description: string) {
-  return objectSetting<Record<string, unknown>>({
-    id,
-    default: {},
-    description,
-    ui: {
-      tab: "Keys",
-      group: "Actions",
-      label: section === "keymap" ? "Key bindings" : "Commands",
-    },
-    parse(value) {
-      if (!isRecord(value)) return { error: "must be a table" };
-      const { problems } = parseOverrides({ [section]: value });
-      return problems.length === 0 ? { value } : { error: problems.join("; ") };
-    },
-  });
+  return sensitive(
+    objectSetting<Record<string, unknown>>({
+      id,
+      default: {},
+      description,
+      ui: {
+        tab: "Keys",
+        group: "Actions",
+        label: section === "keymap" ? "Key bindings" : "Commands",
+      },
+      parse(value) {
+        if (!isRecord(value)) return { error: "must be a table" };
+        const { problems } = parseOverrides({ [section]: value });
+        return problems.length === 0 ? { value } : { error: problems.join("; ") };
+      },
+    }),
+  );
 }
 
 export const actionsKeymap = overrideTable(

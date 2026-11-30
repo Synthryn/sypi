@@ -19,6 +19,8 @@ const text = (key: string, value: string, description: string, label: string, em
     description,
     ui: { tab: "Text", group: "Approvals", label },
   });
+/** An answer label or the scope line: a repository must not relabel what a button grants. */
+const consent = (...args: Parameters<typeof text>) => sensitive(text(...args));
 
 export const approvalsEnabled = sensitive(
   boolSetting({
@@ -109,31 +111,31 @@ export const approvalsRedactMask = sensitive(
   ),
 );
 export const approvalsTitle = text("title", "Permission needed", "Heading.", "Title");
-export const approvalsScopeLabel = text(
+export const approvalsScopeLabel = consent(
   "scopeLabel",
   "Scope",
   "Label before what a lasting grant would cover.",
   "Scope label",
 );
-export const approvalsOnce = text(
+export const approvalsOnce = consent(
   "once",
   "Allow once",
   "Button that allows this request only.",
   "Allow once",
 );
-export const approvalsSession = text(
+export const approvalsSession = consent(
   "session",
   "Allow for session",
   "Button that allows this exact command again, without asking, until the session ends.",
   "Allow for session",
 );
-export const approvalsAlways = text(
+export const approvalsAlways = consent(
   "always",
   "Always allow",
   "Button that grants this exact request from now on and keeps it across sessions.",
   "Allow always",
 );
-export const approvalsDeny = text("deny", "Deny", "Button that refuses the request.", "Deny");
+export const approvalsDeny = consent("deny", "Deny", "Button that refuses the request.", "Deny");
 export const approvalsQueue = text(
   "queue",
   "{count} more waiting",
@@ -170,13 +172,13 @@ export const approvalsFailed = text(
   "Prefix before the reason when the runtime refuses an answer.",
   "Answer failed",
 );
-export const approvalsAlwaysPositions = text(
+export const approvalsAlwaysPositions = consent(
   "alwaysPositions",
   "Always allow these arguments",
   "Button that grants this command with the offered argument positions varying, in this folder, from now on.",
   "Always allow these arguments",
 );
-export const approvalsAlwaysProgram = text(
+export const approvalsAlwaysProgram = consent(
   "alwaysProgram",
   "Always allow this program here",
   "Button that grants this program with any arguments in this folder from now on.",
@@ -194,7 +196,7 @@ export const approvalsDiffCut = text(
   "Note under a change preview the runtime cut short.",
   "Preview cut label",
 );
-export const approvalsMore = text(
+export const approvalsMore = consent(
   "moreLabel",
   "More answers",
   "Name of the menu button that holds the other answers (for the session, always, by change).",

@@ -1,4 +1,10 @@
-import { choiceSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  choiceSetting,
+  intSetting,
+  sensitive,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
 import { LOADING_LABEL, labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("httpSetup", "Destinations", "HTTP API setup", {
@@ -80,15 +86,17 @@ const labels = labelSettings("httpSetup", "Destinations", "HTTP API setup", {
   failed: ["Failure text", "{reason}", "Shown when a step is refused; {reason} is its words."],
 });
 
-export const httpSetupPrefix = textSetting({
-  id: "httpSetup.destinationPrefix",
-  default: "http",
-  pattern: /^[a-zA-Z0-9._-]{1,40}$/u,
-  expect: "letters, digits, dot, dash and underscore",
-  description:
-    "Prefix of the ids of the destinations and the credential the setup creates (followed by the name).",
-  ui: { tab: "Destinations", group: "HTTP API setup", label: "Destination prefix" },
-});
+export const httpSetupPrefix = sensitive(
+  textSetting({
+    id: "httpSetup.destinationPrefix",
+    default: "http",
+    pattern: /^[a-zA-Z0-9._-]{1,40}$/u,
+    expect: "letters, digits, dot, dash and underscore",
+    description:
+      "Prefix of the ids of the destinations and the credential the setup creates (followed by the name).",
+    ui: { tab: "Destinations", group: "HTTP API setup", label: "Destination prefix" },
+  }),
+);
 export const httpSetupResponseBytes = intSetting({
   id: "httpSetup.maxResponseBytes",
   default: 32768,
