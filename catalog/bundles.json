@@ -25,7 +25,16 @@
       "title": "Agent",
       "icon": "agent",
       "description": "Autonomous coding: sub-agents, goals, plans, checkpoints, a second opinion and a spending guard",
-      "plugins": ["subagents", "goal", "plan", "checkpoints", "advisor", "cost-guard", "review"]
+      "plugins": [
+        "subagents",
+        "goal",
+        "plan",
+        "checkpoints",
+        "advisor",
+        "cost-guard",
+        "review",
+        "codemode"
+      ]
     },
     {
       "id": "assistant",
@@ -101,7 +110,7 @@
       "title": "Team",
       "icon": "team",
       "description": "Work with your team: Linear, Jira, Confluence, Notion, Slack, GitHub and plans",
-      "plugins": ["linear", "jira", "confluence", "notion", "slack", "github", "plan"]
+      "plugins": ["linear", "jira", "confluence", "notion", "slack", "discord", "github", "plan"]
     },
     {
       "id": "minimal",
