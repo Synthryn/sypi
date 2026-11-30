@@ -32,7 +32,7 @@ const keymapRow = (m: Mounted, id: string): number =>
 
 describe("status line editor", () => {
   it("moving a segment to the other group and saving redraws the status line", async () => {
-    const m = await mountEditors();
+    const m = await mountEditors({}, 48);
     const bar = () => lineWith(m.frame(), "project");
     expect(bar().indexOf("Default")).toBeLessThan(bar().indexOf("project"));
     await m.open();
@@ -50,7 +50,7 @@ describe("status line editor", () => {
   });
 
   it("previews the staged layout before anything is saved", async () => {
-    const m = await mountEditors();
+    const m = await mountEditors({}, 48);
     await m.open();
     await m.keys(ALT("s"));
     await m.keys(DOWN(1));
@@ -63,8 +63,24 @@ describe("status line editor", () => {
     // the preview line follows the staged layout, the live bar still the saved one
     expect(preview.map((line) => line.indexOf("Default") > line.indexOf("/work/proj"))).toEqual([
       true,
+      true,
       false,
     ]);
+  });
+
+  it("a preset stages its layout and style, and saving writes them", async () => {
+    const m = await mountEditors({}, 48);
+    await m.open();
+    await m.keys(ALT("s"));
+    await m.view.user.press(m.view.getByText("Chips"));
+    await m.settle();
+    expect(m.frame()).toContain("Centre (0)");
+    expect(m.saved()).toBe(SEED);
+    await m.view.user.press(m.view.getByText("Save"));
+    await m.settle();
+    expect(m.saved()).toContain("chips = true");
+    expect(m.saved()).toContain('left = "runtime,workspace"');
+    expect(m.config.get().statusline.chips).toBe(true);
   });
 
   it.each([70, 90, 120])(

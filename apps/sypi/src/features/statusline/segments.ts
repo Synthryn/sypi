@@ -3,6 +3,7 @@ import type { AppState } from "../../state/app-state.ts";
 import type { ClientState } from "../../state/client-store.ts";
 import type { Theme } from "../../theme/tokens.ts";
 import type { SegmentTone } from "./layout.ts";
+import { clockSegment, focusSegment } from "./time-segments.ts";
 
 /** What a segment may show. Plain data: segments are pure functions of it. */
 export interface SegmentData {
@@ -69,5 +70,7 @@ export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
       run === "running" || run === "failed" || run === "cancelled" ? run : "idle"
     ],
   theme: ({ theme }) => theme.name,
+  clock: clockSegment,
+  focus: focusSegment,
   host: ({ host, config }) => (host.length === 0 ? null : host.join(config.statusline.hostJoin)),
 };

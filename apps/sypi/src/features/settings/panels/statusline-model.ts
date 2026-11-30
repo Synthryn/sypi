@@ -1,9 +1,10 @@
 /** Where a segment sits: in a bar group or nowhere. Order of `GROUPS` is the direction of "next". */
-export const GROUPS = ["left", "right", "hidden"] as const;
+export const GROUPS = ["left", "center", "right", "hidden"] as const;
 export type Group = (typeof GROUPS)[number];
 
 export interface Layout {
   readonly left: readonly string[];
+  readonly center: readonly string[];
   readonly right: readonly string[];
   readonly hidden: readonly string[];
   /** Every segment, most important first; the status line drops from the end on a narrow terminal. */
@@ -25,26 +26,28 @@ const unique = (ids: readonly string[]): string[] => [...new Set(ids)];
  */
 export function layoutOf(input: {
   readonly left: readonly string[];
+  readonly center: readonly string[];
   readonly right: readonly string[];
   readonly priority: readonly string[];
   readonly unlisted: string;
   readonly builtin: readonly string[];
   readonly contributed: readonly string[];
 }): Layout {
-  const listed = [...input.left, ...input.right];
+  const listed = [...input.left, ...input.center, ...input.right];
   const extra = input.contributed.filter((id) => !listed.includes(id));
   const left = unique(input.unlisted === "left" ? [...input.left, ...extra] : input.left);
   const right = unique(input.unlisted === "right" ? [...input.right, ...extra] : input.right);
-  const shown = [...left, ...right];
+  const center = unique(input.center);
+  const shown = [...left, ...center, ...right];
   const hidden = unique([...input.builtin, ...input.contributed]).filter(
     (id) => !shown.includes(id),
   );
-  const all = [...left, ...right, ...hidden];
+  const all = [...left, ...center, ...right, ...hidden];
   const rank = [
     ...unique(input.priority).filter((id) => all.includes(id)),
     ...all.filter((id) => !input.priority.includes(id)),
   ];
-  return { left, right, hidden, rank };
+  return { left, center, right, hidden, rank };
 }
 
 export const groupOf = (layout: Layout, id: string): Group | undefined =>
@@ -89,8 +92,11 @@ export const reprioritize = (layout: Layout, id: string, delta: 1 | -1): Layout 
 });
 
 /** The setting values that draw the layout. */
-export const valuesOf = (layout: Layout): Record<"left" | "right" | "priority", string> => ({
+export const valuesOf = (
+  layout: Layout,
+): Record<"left" | "center" | "right" | "priority", string> => ({
   left: layout.left.join(","),
+  center: layout.center.join(","),
   right: layout.right.join(","),
   priority: layout.rank.join(","),
 });

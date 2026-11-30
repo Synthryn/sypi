@@ -5,6 +5,11 @@ import {
   textSetting,
   type SettingDefinition,
 } from "../registry.ts";
+import {
+  STATUSLINE_STYLE_SETTINGS,
+  statuslineStyleConfig,
+  type StatuslineStyleConfig,
+} from "./statusline-style.ts";
 
 const IDS = /^(\s*[a-z][a-z0-9.-]*\s*(,\s*[a-z][a-z0-9.-]*\s*)*)?$/u;
 
@@ -140,9 +145,10 @@ export const STATUSLINE_SETTINGS = [
   statuslineRunRunning,
   statuslineRunFailed,
   statuslineRunCancelled,
+  ...STATUSLINE_STYLE_SETTINGS,
 ] as const;
 
-export interface StatuslineConfig {
+export interface StatuslineConfig extends StatuslineStyleConfig {
   readonly left: readonly string[];
   readonly right: readonly string[];
   readonly priority: readonly string[];
@@ -172,6 +178,7 @@ export function statuslineConfig(
   get: <T>(definition: SettingDefinition<T>) => T,
 ): StatuslineConfig {
   return {
+    ...statuslineStyleConfig(get),
     left: list(get(statuslineLeft)),
     right: list(get(statuslineRight)),
     priority: list(get(statuslinePriority)),

@@ -8,18 +8,24 @@ import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import type { SypiConfig } from "../../config/schema.ts";
+import type { StatuslineConfig } from "../../config/domains/statusline.ts";
 import { fitSegments, type Placed, type SegmentTone } from "./layout.ts";
 import { latestRun, type SegmentData, type SegmentRender, type TonedText } from "./segments.ts";
 import { useMinuteTick } from "./minute.ts";
 import { useNow } from "../subscription/clock.ts";
+import { focusEnd } from "./focus.ts";
 
-/** Cells the bar's own horizontal padding (`px-2`) takes. */
-const PADDING = 4;
+/** Horizontal padding of the bar by `density`: the cells at each end and the class that draws them. */
+const PADDING = {
+  compact: [1, "px-1"],
+  comfortable: [2, "px-2"],
+  spacious: [3, "px-3"],
+} as const;
 
 /** The theme colours of a tone: text on the bar, and a soft fill for a chip. */
 const TEXT: Readonly<Record<SegmentTone, string>> = {
   neutral: "",
+  accent: "text-accent",
   info: "text-info",
   success: "text-success",
   warning: "text-warning",
@@ -27,24 +33,23 @@ const TEXT: Readonly<Record<SegmentTone, string>> = {
 };
 const FILL: Readonly<Record<SegmentTone, string>> = {
   neutral: "bg-raised",
+  accent: "bg-raised text-accent",
   info: "bg-info-soft text-info",
   success: "bg-success-soft text-success",
   warning: "bg-warning-soft text-warning",
   danger: "bg-danger-soft text-danger",
 };
 
-/** The groups and priority a bar lays out; the editor previews staged values through it. */
-export type Layout = Pick<SypiConfig["statusline"], "left" | "right" | "priority" | "unlisted">;
-
 export function StatusLine({
   app,
   client,
-  layout,
+  settings,
   width,
 }: {
   readonly app: AppStore;
   readonly client: ClientStore;
-  readonly layout?: Layout;
+  /** The status line settings to draw; the editor previews staged values through it. */
+  readonly settings?: StatuslineConfig;
   /** Columns the bar has when it is not the window's width: a preview inside a page fits to its own room. */
   readonly width?: number;
 }): ReactElement {
@@ -56,12 +61,15 @@ export function StatusLine({
   );
   const appState = useStore(app, (state) => state);
   const run = useStore(client, latestRun);
+  useStore(focusEnd, (end) => end);
   const { viewport } = useRenderContext();
   const terminal = useTerminalEnvironment();
   const now = useNow((appState.subscription?.length ?? 0) > 0, config.subscription.tickMs);
   let minute = false;
   const host = hostSegments(terminal, hostname(), config.environment.sshLabel);
   const data: SegmentData = { app: appState, run, host, theme, config, now };
+  const sc = settings ?? config.statusline;
+  const columns = width ?? viewport.columns;
   const place = (id: string): Placed | undefined => {
     const parts = slots
       .resolve(`statusline.segment.${id}`)
@@ -71,34 +79,43 @@ export function StatusLine({
       )
       .filter((part): part is TonedText => typeof part.text === "string" && part.text !== "");
     if (parts.some((part) => part.refresh === "minute")) minute = true;
-    const tone = config.statusline.tones
-      ? parts.find((part) => part.tone !== "neutral")?.tone
-      : undefined;
-    return parts.length === 0
-      ? undefined
-      : {
-          id,
-          text: parts.map((part) => part.text).join(" "),
-          ...(tone === undefined ? {} : { tone }),
-        };
+    if (parts.length === 0) return undefined;
+    const asked = parts.find((part) => part.tone !== "neutral")?.tone;
+    const tone = (sc.segmentTones[id] as SegmentTone | undefined) ?? (sc.tones ? asked : undefined);
+    const icon = sc.segmentIcons[id];
+    return {
+      id,
+      text: `${icon === undefined ? "" : `${icon} `}${parts.map((part) => part.text).join(" ")}`,
+      ...(tone === undefined ? {} : { tone }),
+    };
   };
   const group = (ids: readonly string[]): Placed[] =>
     ids.map(place).filter((item): item is Placed => item !== undefined);
 
-  const { chips } = config.statusline;
+  const { chips } = sc;
   // A chip is its text between a cell of padding each side, with a cell between chips.
-  const separator = chips ? "   " : config.statusline.separator;
-  const { priority, left, right, unlisted } = layout ?? config.statusline;
+  const separator = chips ? "   " : sc.separator;
+  const [pad, padClass] = PADDING[sc.density];
+  const narrow =
+    columns < sc.narrowBelow &&
+    sc.narrowLeft.length + sc.narrowCenter.length + sc.narrowRight.length > 0;
+  const lists = narrow
+    ? [sc.narrowLeft, sc.narrowCenter, sc.narrowRight]
+    : [sc.left, sc.center, sc.right];
+  const [left = [], center = [], right = []] = lists;
   const extra = slots
     .contributedUnder("statusline.segment.")
     .map((slot) => slot.slice("statusline.segment.".length))
-    .filter((id) => !left.includes(id) && !right.includes(id));
-  const fit = fitSegments(
-    group(unlisted === "left" ? [...left, ...extra] : left),
-    group(unlisted === "right" ? [...right, ...extra] : right),
-    priority,
+    .filter((id) => !lists.some((ids) => ids.includes(id)));
+  const [fitLeft = [], fitCenter = [], fitRight = []] = fitSegments(
+    [
+      group(sc.unlisted === "left" ? [...left, ...extra] : left),
+      group(center),
+      group(sc.unlisted === "right" ? [...right, ...extra] : right),
+    ],
+    sc.priority,
     separator,
-    (width ?? viewport.columns) - PADDING - (chips ? 4 : 0),
+    columns - 2 * pad - (chips ? 4 : 0),
   );
   useMinuteTick(minute);
   const draw = (items: readonly Placed[]): ReactElement =>
@@ -126,10 +143,16 @@ export function StatusLine({
       <Prose text={items.map((item) => item.text).join(separator)} />
     );
   return (
-    <div className={`flex flex-row bg-surface px-2 ${theme.typography.chrome} text-subtle`}>
-      {draw(fit.left)}
+    <div className={`flex flex-row bg-surface ${padClass} ${theme.typography.chrome} text-subtle`}>
+      {draw(fitLeft)}
       <div className="flex-1" />
-      {draw(fit.right)}
+      {fitCenter.length > 0 && (
+        <>
+          {draw(fitCenter)}
+          <div className="flex-1" />
+        </>
+      )}
+      {draw(fitRight)}
     </div>
   );
 }

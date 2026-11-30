@@ -1,8 +1,11 @@
-import { useState, type ReactElement } from "react";
-import type { DirectLayoutEvent } from "sytui";
+import { useEffect, useRef, useState, type ReactElement } from "react";
+import type { DirectHandle, DirectLayoutEvent } from "sytui";
+import { revealIn } from "../../extensions/reveal.ts";
 import type { SypiConfig } from "../../../config/schema.ts";
 import { createStore, useStore } from "../../../state/store.ts";
 import { useEnvironment } from "../../../theme/context.tsx";
+import { statuslineConfig } from "../../../config/domains/statusline.ts";
+import { PRESETS } from "../../statusline/presets.ts";
 import { BUILTIN_SEGMENTS } from "../../statusline/segments.ts";
 import { StatusLine } from "../../statusline/view.tsx";
 import { pressed } from "./chords.ts";
@@ -22,6 +25,9 @@ import type { Panel, PanelContext, PanelKey } from "./types.ts";
 
 const PREFIX = "statusline.segment.";
 const LEFT = "statusline.left";
+const CENTER = "statusline.center";
+/** Columns of the phone preview. */
+const PHONE = 45;
 const RIGHT = "statusline.right";
 const PRIORITY = "statusline.priority";
 const UNLISTED = "statusline.unlisted";
@@ -52,6 +58,7 @@ export function createStatuslinePanel(ctx: PanelContext): Panel {
   const layout = (): Layout =>
     layoutOf({
       left: parseIds(page.get(LEFT)),
+      center: parseIds(page.get(CENTER)),
       right: parseIds(page.get(RIGHT)),
       priority: parseIds(page.get(PRIORITY)),
       unlisted: String(page.get(UNLISTED)),
@@ -69,6 +76,7 @@ export function createStatuslinePanel(ctx: PanelContext): Panel {
     const hidesPlugin = next.hidden.some((id) => contributed().includes(id));
     const wanted: [string, string][] = [
       [LEFT, values.left],
+      [CENTER, values.center],
       [RIGHT, values.right],
       ...(withPriority ? [[PRIORITY, values.priority] as [string, string]] : []),
       [UNLISTED, hidesPlugin ? "hidden" : savedUnlisted()],
@@ -102,38 +110,37 @@ export function createStatuslinePanel(ctx: PanelContext): Panel {
     useStore(page.state, (state) => state);
     useStore(cursor, (id) => id);
     const [room, setRoom] = useState<number>();
+    const box = useRef<DirectHandle>(null);
+    const row = useRef<DirectHandle>(null);
     const shown = layout();
     const rows = rowsOf(shown);
     const at = current(rows);
-    const preview = {
-      left: parseIds(page.get(LEFT)),
-      right: parseIds(page.get(RIGHT)),
-      priority: parseIds(page.get(PRIORITY)),
-      unlisted: String(page.get(UNLISTED)) as "left" | "right" | "hidden",
-    };
+    /** Every status line setting as staged in this page, so the previews show unsaved choices. */
+    const preview = statuslineConfig((definition) => page.get(definition.id) as never);
+    useEffect(() => {
+      if (row.current !== null) revealIn(box.current, row.current);
+    }, [at]);
     const heading = {
       left: editors.groupLeft,
+      center: editors.groupCenter,
       right: editors.groupRight,
       hidden: editors.groupHidden,
     };
     return (
       <PanelFrame title={editors.titleStatusline} hint={editors.hintStatusline}>
-        {GROUPS.map((group) => (
-          <div key={group} className="flex flex-col">
-            <span className={`px-2 ${theme.typography.strong} text-accent`}>
-              {`${heading[group]} (${shown[group].length})`}
-            </span>
-            {shown[group].map((id) => (
-              <PanelRow
-                key={id}
-                selected={id === at}
-                text={id}
-                note={`${editors.priority} ${shown.rank.indexOf(id) + 1}`}
-                onClick={() => cursor.set(id)}
-              />
-            ))}
-          </div>
-        ))}
+        <span className="px-2 text-subtle">{editors.presets}</span>
+        <div className="flex flex-row flex-wrap gap-2 px-2">
+          {PRESETS.map((preset) => (
+            <PanelButton
+              key={preset.id}
+              label={preset.name}
+              onClick={() => {
+                for (const [key, value] of Object.entries(preset.values))
+                  if (page.get(`statusline.${key}`) !== value) page.set(`statusline.${key}`, value);
+              }}
+            />
+          ))}
+        </div>
         <span className="px-2 text-subtle">{editors.preview}</span>
         <div
           className="flex flex-col"
@@ -142,9 +149,34 @@ export function createStatuslinePanel(ctx: PanelContext): Panel {
           <StatusLine
             app={ctx.app}
             client={ctx.client}
-            layout={preview}
+            settings={preview}
             {...(room === undefined ? {} : { width: room })}
           />
+        </div>
+        <span className="px-2 text-subtle">
+          {editors.previewNarrow.replace("{columns}", String(PHONE))}
+        </span>
+        <div className="flex flex-col" style={{ width: `${PHONE}rem`, maxWidth: "100%" }}>
+          <StatusLine app={ctx.app} client={ctx.client} settings={preview} width={PHONE} />
+        </div>
+        <div ref={box} className="flex flex-col flex-1 min-h-0 overflow-y-auto">
+          {GROUPS.map((group) => (
+            <div key={group} className="flex flex-col">
+              <span className={`px-2 ${theme.typography.strong} text-accent`}>
+                {`${heading[group]} (${shown[group].length})`}
+              </span>
+              {shown[group].map((id) => (
+                <div key={id} ref={id === at ? row : null}>
+                  <PanelRow
+                    selected={id === at}
+                    text={id}
+                    note={`${editors.priority} ${shown.rank.indexOf(id) + 1}`}
+                    onClick={() => cursor.set(id)}
+                  />
+                </div>
+              ))}
+            </div>
+          ))}
         </div>
         <div className="flex flex-row gap-2 px-2">
           <PanelButton label={editors.buttonLeft} onClick={() => apply("left")} />
@@ -152,6 +184,7 @@ export function createStatuslinePanel(ctx: PanelContext): Panel {
           <PanelButton label={editors.buttonUp} onClick={() => apply("up")} />
           <PanelButton label={editors.buttonDown} onClick={() => apply("down")} />
         </div>
+        <span className="px-2 text-subtle">{editors.moreSettings}</span>
       </PanelFrame>
     );
   }

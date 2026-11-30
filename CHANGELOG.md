@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Status line
+
+- The status line is customizable in core Settings > Status line with a live wide and phone preview: presets
+  (Minimal, Developer, Full, Chips), a centre group, per-segment colour and icon, density, separate narrow
+  layouts below a column width, plus new `clock` and `focus` segments and `/focus-timer`. The `status-styles`
+  package is removed; its git, battery, cost, load and version segments are not carried over.
+
 ### Removed plugins
 
 - Removed the skill-like and niche official plugins env-doctor, output-styles, release-notes, env-files, a11y-audit, benchmarks, bundle-size, code-metrics, data-explorer, dep-graph, deploy, experiments, graphql, i18n, licenses, prose-lint, scratchpad, search-replace, snippets, todo-scan, profiler, image-gen, local-models, log-tail, secrets-scan and regex-lab.

@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { configWith, mountFeature } from "../testing.tsx";
+import { focusCommand } from "./focus.ts";
 import { statusline } from "./index.tsx";
 import { shortenPath } from "./segments.ts";
 
 type Mounted = Awaited<ReturnType<typeof mountFeature>>;
 let mounted: Mounted | undefined;
 async function mount(settings: Record<string, Record<string, unknown>> = {}, columns = 100) {
-  mounted = await mountFeature(statusline, ["statusline"], { settings, columns });
+  mounted = await mountFeature(statusline, ["statusline"], {
+    settings,
+    columns,
+  });
   return mounted;
 }
 afterEach(async () => {
@@ -16,7 +20,9 @@ afterEach(async () => {
 
 describe("status line", () => {
   it("draws the segments in the configured order", async () => {
-    const { view } = await mount({ statusline: { left: "theme,profile", right: "workspace" } });
+    const { view } = await mount({
+      statusline: { left: "theme,profile", right: "workspace" },
+    });
     const frame = view.frame();
     const at = (word: string) => frame.indexOf(word);
     const [theme, profile, workspace] = [
@@ -31,7 +37,9 @@ describe("status line", () => {
   });
 
   it("is quiet text joined by the separator, and draws each segment as its own chip when asked", async () => {
-    const t = await mount({ statusline: { left: "theme,profile", right: "", chips: true } });
+    const t = await mount({
+      statusline: { left: "theme,profile", right: "", chips: true },
+    });
     const row = () =>
       t.view
         .frame()
@@ -63,7 +71,9 @@ describe("status line", () => {
   });
 
   it("a plugin contribution to a segment slot appears, and removing it hides the segment", async () => {
-    const { view, slots, settle } = await mount({ statusline: { right: "run,theme,x" } });
+    const { view, slots, settle } = await mount({
+      statusline: { right: "run,theme,x" },
+    });
     expect(view.frame()).not.toContain("from-plugin");
     const result = slots.register({
       slot: "statusline.segment.x",
@@ -84,7 +94,9 @@ describe("status line", () => {
   });
 
   it("a plugin segment no group lists follows the unlisted setting", async () => {
-    const { view, slots, config, settle } = await mount({ statusline: { right: "run" } });
+    const { view, slots, config, settle } = await mount({
+      statusline: { right: "run" },
+    });
     slots.register({
       slot: "statusline.segment.weather",
       owner: "plugin:demo",
@@ -129,5 +141,87 @@ describe("status line", () => {
     expect(shortenPath("/a/b/c/project", 12, "…")).toBe("…/c/project");
     expect(shortenPath("/short", 14, "…")).toBe("/short");
     expect(shortenPath("/verylongfoldername", 8, "…")).toBe("…dername");
+  });
+});
+
+describe("status line styling", () => {
+  it("draws a centre group between the left and right groups", async () => {
+    const { view } = await mount({
+      statusline: { left: "theme", center: "profile", right: "run" },
+    });
+    const frame = view.frame();
+    expect(frame.indexOf("Default")).toBeGreaterThan(frame.indexOf("Synthryn Dark"));
+    expect(frame.indexOf("idle")).toBeGreaterThan(frame.indexOf("Default"));
+  });
+
+  it("changing the density, an icon or a colour redraws live", async () => {
+    const { view, config, settle } = await mount({
+      statusline: { left: "theme", right: "" },
+    });
+    const row = () =>
+      view
+        .frame()
+        .split("\n")
+        .find((l) => l.includes("Synthryn")) ?? "";
+    const base = row().indexOf("Synthryn");
+    config.set(
+      configWith({
+        statusline: { left: "theme", right: "", density: "spacious" },
+      }),
+    );
+    await settle();
+    expect(row().indexOf("Synthryn")).toBe(base + 1);
+    config.set(
+      configWith({
+        statusline: {
+          left: "theme",
+          right: "",
+          segmentIcons: "theme=✦",
+          segmentTones: "theme=accent",
+        },
+      }),
+    );
+    await settle();
+    expect(row()).toContain("✦ Synthryn Dark");
+  });
+
+  it("below the narrow width the narrow lists replace the wide ones", async () => {
+    const wide = {
+      left: "theme",
+      right: "run",
+      narrowLeft: "run",
+      narrowBelow: 60,
+    };
+    const phone = await mount({ statusline: wide }, 45);
+    expect(phone.view.frame()).not.toContain("Synthryn Dark");
+    expect(phone.view.frame()).toContain("idle");
+    await phone.view.unmount();
+    const desk = await mount({ statusline: wide }, 100);
+    expect(desk.view.frame()).toContain("Synthryn Dark");
+  });
+
+  it("the clock follows the 24-hour setting", async () => {
+    const t = await mount({ statusline: { left: "clock", right: "" } });
+    expect(t.view.frame()).toMatch(/\b\d{2}:\d{2}\b/u);
+    expect(t.view.frame()).not.toMatch(/AM|PM/u);
+    t.config.set(configWith({ statusline: { left: "clock", right: "", clock24h: false } }));
+    await t.settle();
+    expect(t.view.frame()).toMatch(/AM|PM/u);
+  });
+
+  it("the focus timer shows minutes left and is started and stopped by its command", async () => {
+    const t = await mount({ statusline: { left: "focus", right: "run" } });
+    expect(t.view.frame()).not.toContain("focus");
+    expect(focusCommand("start 12", 25, Date.now())).toMatchObject({
+      ok: true,
+    });
+    await t.settle();
+    expect(t.view.frame()).toContain("focus 12m");
+    expect(focusCommand("start 400", 25, Date.now())).toMatchObject({
+      ok: false,
+    });
+    focusCommand("stop", 25, Date.now());
+    await t.settle();
+    expect(t.view.frame()).not.toContain("focus");
   });
 });

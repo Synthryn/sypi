@@ -28,6 +28,7 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "sidebar.left.toggle": "panels",
   "sidebar.right.toggle": "panels",
   "focus.next": "tab",
+  "statusline.focus": "clock",
   "focus.previous": "tab",
   "session.new": "plus",
   "center.open": "inbox",

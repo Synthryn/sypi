@@ -180,7 +180,6 @@ function configFor(pathFromRoot) {
       "plugins/git/test/",
       "plugins/export/test/",
       "plugins/theme-pack/test/",
-      "plugins/status-styles/test/",
     ].some((root) => pathFromRoot.startsWith(root))
   ) {
     return { id: "s00", root: ROOT, config: join(ROOT, "vitest.base.ts"), runner: VITEST };

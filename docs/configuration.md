@@ -83,22 +83,22 @@ the theme, the key map and the status line, and the pages of plugins (slot
 The settings page is the complete, always-correct list; this is the map. Group names are the TOML
 table names. Counts of keys vary as features grow, so only the shape is listed.
 
-| Group                                                                       | What it configures                                                                        |
-| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `theme`, `appearance`                                                       | Active theme, user theme folder, token overrides; ASCII mode, high contrast               |
-| `layout`, `gem`                                                             | Density, composition, sidebar widths and breakpoints, dock heights; the header gem        |
-| `labels`, `transcript`                                                      | Title and placeholders; bubble style, width, spacing, role labels, thinking blocks        |
-| `composer`, `history`                                                       | Prefixes, completion, paste chips, history size; paging of older messages                 |
-| `statusline`                                                                | Segment order, truncation priority, separators, labels (see [status line](statusline.md)) |
-| `keys`, `actions`                                                           | Global chords; `actions.keymap` and `actions.commands` (see [keyboard](keyboard.md))      |
-| `tools`, `diff`, `edits`, `search`, `har`, `images`                         | Tool cards, diffs, edit formats, search and fetch cards, HAR captures, images             |
-| `todos`, `intent`, `goal`, `queue`, `memory`, `subagents`                   | Surfaces of the work in progress                                                          |
-| `approvals`, `grants`, `redaction`, `destinations`, `originals`, `receipts` | Permissions and what is kept (see [security](security.md))                                |
-| `session`, `runtime`, `runControl`, `quit`, `switching`                     | Context usage, compaction, `/cd`, stop and continue, quitting                             |
-| `models`, `profiles`, `profileEditor`, `onboarding`, `subscription`         | Model picker and sign-in, profiles, first run, paused subscriptions                       |
-| `notifications`, `environment`, `copy`, `panes`                             | Alerts, host detection labels, copy buttons and copy on select, lazygit and Neovim panes  |
-| `extensions`, `extensionOps`, `mcp`, `mcpContext`, `skills`, `pluginViews`  | Packages, MCP, skills (see [extensions](extensions.md))                                   |
-| `palette`, `library`, `prompts`, `usage`, `settingsUi`                      | Palette, session library, prompt templates, usage view, this page                         |
+| Group                                                                       | What it configures                                                                                                                                    |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `theme`, `appearance`                                                       | Active theme, user theme folder, token overrides; ASCII mode, high contrast                                                                           |
+| `layout`, `gem`                                                             | Density, composition, sidebar widths and breakpoints, dock heights; the header gem                                                                    |
+| `labels`, `transcript`                                                      | Title and placeholders; bubble style, width, spacing, role labels, thinking blocks                                                                    |
+| `composer`, `history`                                                       | Prefixes, completion, paste chips, history size; paging of older messages                                                                             |
+| `statusline`                                                                | Segment groups and order, truncation priority, presets, separators, colours, icons, density, narrow layout, labels (see [status line](statusline.md)) |
+| `keys`, `actions`                                                           | Global chords; `actions.keymap` and `actions.commands` (see [keyboard](keyboard.md))                                                                  |
+| `tools`, `diff`, `edits`, `search`, `har`, `images`                         | Tool cards, diffs, edit formats, search and fetch cards, HAR captures, images                                                                         |
+| `todos`, `intent`, `goal`, `queue`, `memory`, `subagents`                   | Surfaces of the work in progress                                                                                                                      |
+| `approvals`, `grants`, `redaction`, `destinations`, `originals`, `receipts` | Permissions and what is kept (see [security](security.md))                                                                                            |
+| `session`, `runtime`, `runControl`, `quit`, `switching`                     | Context usage, compaction, `/cd`, stop and continue, quitting                                                                                         |
+| `models`, `profiles`, `profileEditor`, `onboarding`, `subscription`         | Model picker and sign-in, profiles, first run, paused subscriptions                                                                                   |
+| `notifications`, `environment`, `copy`, `panes`                             | Alerts, host detection labels, copy buttons and copy on select, lazygit and Neovim panes                                                              |
+| `extensions`, `extensionOps`, `mcp`, `mcpContext`, `skills`, `pluginViews`  | Packages, MCP, skills (see [extensions](extensions.md))                                                                                               |
+| `palette`, `library`, `prompts`, `usage`, `settingsUi`                      | Palette, session library, prompt templates, usage view, this page                                                                                     |
 
 Most groups also hold the text the surface shows: titles, button labels, notices. Texts that take
 values name them in braces, for example `session.contextLabel = "ctx {percent}%"`.

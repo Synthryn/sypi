@@ -11,6 +11,7 @@ import {
 
 const base = {
   left: ["a", "b"],
+  center: [],
   right: ["c"],
   priority: ["c", "a"],
   unlisted: "right",
@@ -34,10 +35,12 @@ describe("status line layout", () => {
 
   it("moves a segment to the start of the group on its right and the end of the one on its left", () => {
     const layout = layoutOf(base);
-    const right = moveGroup(layout, "b", 1);
-    expect(right.left).toEqual(["a"]);
+    const center = moveGroup(layout, "b", 1);
+    expect(center.left).toEqual(["a"]);
+    expect(center.center).toEqual(["b"]);
+    const right = moveGroup(center, "b", 1);
     expect(right.right).toEqual(["b", "c", "plug"]);
-    expect(moveGroup(layout, "c", -1).left).toEqual(["a", "b", "c"]);
+    expect(moveGroup(layout, "c", -1).center).toEqual(["c"]);
     expect(moveGroup(layout, "a", -1)).toBe(layout);
     const gone = moveGroup(layout, "plug", 1);
     expect(groupOf(gone, "plug")).toBe("hidden");
@@ -52,9 +55,10 @@ describe("status line layout", () => {
   });
 
   it("writes the groups and the priority as the settings read them", () => {
-    const next = reprioritize(moveGroup(layoutOf(base), "b", 1), "a", -1);
+    const next = reprioritize(moveGroup(moveGroup(layoutOf(base), "b", 1), "b", 1), "a", -1);
     expect(valuesOf(next)).toEqual({
       left: "a",
+      center: "",
       right: "b,c,plug",
       priority: "a,c,b,plug,d",
     });
