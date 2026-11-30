@@ -1,5 +1,11 @@
 import { join } from "node:path";
-import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+  sensitive,
+} from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Appearance", group, label });
@@ -45,14 +51,16 @@ export const studioStackBelow = intSetting({
   description: "Studios narrower than this draw the preview under the editor instead of beside it.",
   ui: ui("Theme studio look", "Stack preview below (columns)"),
 });
-export const studioExportDirectory = textSetting({
-  id: "studio.exportDirectory",
-  default: "",
-  empty: true,
-  description:
-    "Folder a shareable theme file is exported to; empty means <home>/theme-exports. Keep it apart from the user themes folder, which loads every file in it.",
-  ui: ui("Theme studio", "Export folder"),
-});
+export const studioExportDirectory = sensitive(
+  textSetting({
+    id: "studio.exportDirectory",
+    default: "",
+    empty: true,
+    description:
+      "Folder a shareable theme file is exported to; empty means <home>/theme-exports. Keep it apart from the user themes folder, which loads every file in it.",
+    ui: ui("Theme studio", "Export folder"),
+  }),
+);
 
 const TEXT = textTable(
   "studio",

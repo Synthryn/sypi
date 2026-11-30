@@ -1,4 +1,10 @@
-import { boolSetting, choiceSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  type SettingDefinition,
+  sensitive,
+} from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("extensions", "Extensions", "Extension manager", {
@@ -190,12 +196,14 @@ const labels = labelSettings("extensions", "Extensions", "Extension manager", {
   ],
 });
 
-export const extensionsConfirmRemove = boolSetting({
-  id: "extensions.confirmRemove",
-  default: true,
-  description: "Ask before an extension is removed.",
-  ui: { tab: "Extensions", group: "Extension manager", label: "Confirm removal" },
-});
+export const extensionsConfirmRemove = sensitive(
+  boolSetting({
+    id: "extensions.confirmRemove",
+    default: true,
+    description: "Ask before an extension is removed.",
+    ui: { tab: "Extensions", group: "Extension manager", label: "Confirm removal" },
+  }),
+);
 export const extensionsShowCatalog = boolSetting({
   id: "extensions.showCatalog",
   default: true,

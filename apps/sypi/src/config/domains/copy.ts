@@ -1,4 +1,10 @@
-import { boolSetting, choiceSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  textSetting,
+  type SettingDefinition,
+  sensitive,
+} from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Copy" } as const;
@@ -93,14 +99,16 @@ const showLanguage = boolSetting({
     "Name the fence's language at the start of the row above each code block. Off leaves the row to the toolbar.",
   ui: { ...TOOLBAR, label: "Show the language" },
 });
-const runMode = choiceSetting({
-  id: "copy.runMode",
-  default: "insert",
-  options: ["insert", "run"] as const,
-  description:
-    "What Run does: insert puts the command in the prompt behind the shell prefix for you to check and send; run starts it at once as your own shell command, under the same approvals as any command.",
-  ui: { ...TOOLBAR, label: "Run mode" },
-});
+const runMode = sensitive(
+  choiceSetting({
+    id: "copy.runMode",
+    default: "insert",
+    options: ["insert", "run"] as const,
+    description:
+      "What Run does: insert puts the command in the prompt behind the shell prefix for you to check and send; run starts it at once as your own shell command, under the same approvals as any command.",
+    ui: { ...TOOLBAR, label: "Run mode" },
+  }),
+);
 const shellLanguages = textSetting({
   id: "copy.shellLanguages",
   default: "sh,bash,zsh,fish,shell,console,shell-session,terminal",

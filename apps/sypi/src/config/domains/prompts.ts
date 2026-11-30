@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { boolSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, textSetting, type SettingDefinition, sensitive } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Prompt templates" } as const;
@@ -18,7 +18,7 @@ export const promptsDirectory = textSetting({
   ui: { ...UI, label: "Folder" },
 });
 
-const PROMPTS_TEXT = textTable("prompts", UI, {
+const PROMPTS_TABLE = textTable("prompts", UI, {
   projectDirectory: [
     ".sypi/prompts",
     "Project folder",
@@ -47,6 +47,10 @@ const PROMPTS_TEXT = textTable("prompts", UI, {
     "Shown when no folder holds a template.",
   ],
 });
+const PROMPTS_TEXT = {
+  ...PROMPTS_TABLE,
+  openCommand: sensitive(PROMPTS_TABLE.openCommand),
+};
 
 export const PROMPTS_SETTINGS = [
   promptsEnabled,

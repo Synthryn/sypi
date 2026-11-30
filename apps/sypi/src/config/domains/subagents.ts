@@ -5,6 +5,7 @@ import {
   objectSetting,
   textSetting,
   type SettingDefinition,
+  sensitive,
 } from "../registry.ts";
 import { TODO_COLORS, type TodoColor } from "./todos.ts";
 
@@ -218,8 +219,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Role id to its ordered fallback models, e.g. `review = [{ credential = "work", model = "small" }]`. */
-export const subagentsFallbacks = objectSetting<Readonly<Record<string, readonly FallbackModel[]>>>(
-  {
+export const subagentsFallbacks = sensitive(
+  objectSetting<Readonly<Record<string, readonly FallbackModel[]>>>({
     id: "subagents.fallbacks",
     default: {},
     description:
@@ -250,7 +251,7 @@ export const subagentsFallbacks = objectSetting<Readonly<Record<string, readonly
       }
       return { value: chains };
     },
-  },
+  }),
 );
 
 export const SUBAGENTS_SETTINGS = [

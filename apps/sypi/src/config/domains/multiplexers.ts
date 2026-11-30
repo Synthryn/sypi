@@ -4,6 +4,7 @@ import {
   intSetting,
   textSetting,
   type SettingDefinition,
+  sensitive,
 } from "../registry.ts";
 
 const MODES = ["auto", "on", "off"] as const;
@@ -113,11 +114,13 @@ export const multiplexersStatusIdle = text(
   "Idle status",
   "Title status while nothing runs.",
 );
-export const multiplexersShell = text(
-  "shellCommand",
-  "",
-  "Shell command",
-  "Program of the shell pane; empty is your login shell.",
+export const multiplexersShell = sensitive(
+  text(
+    "shellCommand",
+    "",
+    "Shell command",
+    "Program of the shell pane; empty is your login shell.",
+  ),
 );
 export const multiplexersLayoutEditor = boolSetting({
   id: "multiplexers.layoutEditor",

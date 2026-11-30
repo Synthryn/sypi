@@ -1,5 +1,12 @@
 import { MODEL_ROLE_SETTINGS } from "./model-roles.ts";
-import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { modelsDefaultAccount, modelsKeyMask, modelsSignInModels } from "./models-signin.ts";
+import {
+  boolSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+  sensitive,
+} from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const MODELS_TEXT = textTable(
@@ -216,13 +223,15 @@ export const modelsSetAsDefault = boolSetting({
   description: "Choosing a model also saves it to the profile, so new sessions start on it.",
   ui: { tab: "Behaviour", group: "Models", label: "Save choice as default" },
 });
-export const modelsConfirmDestination = boolSetting({
-  id: "models.confirmDestination",
-  default: true,
-  description:
-    "Before the history is sent to a different provider or account after a model switch, say so and ask.",
-  ui: { tab: "Behaviour", group: "Models", label: "Confirm account change" },
-});
+export const modelsConfirmDestination = sensitive(
+  boolSetting({
+    id: "models.confirmDestination",
+    default: true,
+    description:
+      "Before the history is sent to a different provider or account after a model switch, say so and ask.",
+    ui: { tab: "Behaviour", group: "Models", label: "Confirm account change" },
+  }),
+);
 export const modelsAskReasoning = boolSetting({
   id: "models.askReasoning",
   default: true,
@@ -298,29 +307,6 @@ export const modelsDetailsWidth = intSetting({
   max: 120,
   description: "Width of the details column of the model picker in cells; longer details are cut.",
   ui: { tab: "Appearance", group: "Models", label: "Details width" },
-});
-export const modelsSignInModels = textSetting({
-  id: "models.signInModels",
-  default: "anthropic=claude-sonnet-4-6",
-  empty: true,
-  description:
-    "Model the sign-in form starts with per provider, as provider=model pairs separated by commas.",
-  ui: { tab: "Behaviour", group: "Models", label: "Sign-in starting models" },
-});
-export const modelsDefaultAccount = textSetting({
-  id: "models.defaultAccount",
-  default: "default",
-  description: "Account name the sign-in form starts with.",
-  ui: { tab: "Behaviour", group: "Models", label: "Starting account name" },
-});
-export const modelsKeyMask = textSetting({
-  id: "models.keyMask",
-  default: "*",
-  pattern: /^[\x21-\x7e]$/u,
-  expect: "one printable ASCII character",
-  description:
-    "Character drawn in place of each character of a typed key; pick one that keys never contain.",
-  ui: { tab: "Appearance", group: "Models", label: "Key mask character" },
 });
 
 export const MODELS_SETTINGS = [

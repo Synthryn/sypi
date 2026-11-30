@@ -6,6 +6,7 @@ import {
   objectSetting,
   textSetting,
   type SettingDefinition,
+  sensitive,
 } from "../registry.ts";
 
 const TEXT_TAB = "Text";
@@ -121,37 +122,43 @@ const surface = (key: "transcript" | "log" | "display", description: string, lab
     ui: { tab: "Runtime", group: "Secret masking", label },
   });
 
-export const redactionTranscript = surface(
-  "transcript",
-  "Mask secrets in the activity and tool results the runtime sends to the transcript.",
-  "Mask in transcript",
+export const redactionTranscript = sensitive(
+  surface(
+    "transcript",
+    "Mask secrets in the activity and tool results the runtime sends to the transcript.",
+    "Mask in transcript",
+  ),
 );
-export const redactionLog = surface(
-  "log",
-  "Mask secrets in runtime logs and failure messages.",
-  "Mask in logs",
+export const redactionLog = sensitive(
+  surface("log", "Mask secrets in runtime logs and failure messages.", "Mask in logs"),
 );
-export const redactionDisplay = surface(
-  "display",
-  "Mask secrets in this client's panels, such as permission arguments.",
-  "Mask in panels",
+export const redactionDisplay = sensitive(
+  surface(
+    "display",
+    "Mask secrets in this client's panels, such as permission arguments.",
+    "Mask in panels",
+  ),
 );
-export const redactionPatterns = objectSetting<readonly string[]>({
-  id: "redaction.patterns",
-  default: [],
-  description:
-    "Extra regular expressions whose matches are masked, beside the built-in key, token and password shapes.",
-  ui: { tab: "Runtime", group: "Secret masking", label: "Extra patterns" },
-  parse: list("regular expressions"),
-});
-export const redactionSecretFiles = objectSetting<readonly string[]>({
-  id: "redaction.secretFiles",
-  default: DEFAULT_SECRET_FILES,
-  description:
-    "Globs of files whose every value is masked in permission panels, diffs and tool cards (keys stay visible). A glob without a slash matches the file name in any folder.",
-  ui: { tab: "Runtime", group: "Secret masking", label: "Secret files" },
-  parse: list("file globs"),
-});
+export const redactionPatterns = sensitive(
+  objectSetting<readonly string[]>({
+    id: "redaction.patterns",
+    default: [],
+    description:
+      "Extra regular expressions whose matches are masked, beside the built-in key, token and password shapes.",
+    ui: { tab: "Runtime", group: "Secret masking", label: "Extra patterns" },
+    parse: list("regular expressions"),
+  }),
+);
+export const redactionSecretFiles = sensitive(
+  objectSetting<readonly string[]>({
+    id: "redaction.secretFiles",
+    default: DEFAULT_SECRET_FILES,
+    description:
+      "Globs of files whose every value is masked in permission panels, diffs and tool cards (keys stay visible). A glob without a slash matches the file name in any folder.",
+    ui: { tab: "Runtime", group: "Secret masking", label: "Secret files" },
+    parse: list("file globs"),
+  }),
+);
 
 export const SUBSCRIPTION_SETTINGS: readonly SettingDefinition[] = [
   subscriptionEnabled,

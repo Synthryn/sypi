@@ -1,4 +1,4 @@
-import { boolSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, textSetting, type SettingDefinition, sensitive } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("mcpContext", "MCP", "MCP context", {
@@ -171,13 +171,15 @@ const labels = labelSettings("mcpContext", "MCP", "MCP context", {
   ],
 });
 
-export const mcpContextHold = boolSetting({
-  id: "mcpContext.hold",
-  default: true,
-  description:
-    "Keep an unknown slash command from reaching the model while MCP prompt mappings load or failed to load.",
-  ui: { tab: "MCP", group: "MCP context", label: "Hold possible prompt commands" },
-});
+export const mcpContextHold = sensitive(
+  boolSetting({
+    id: "mcpContext.hold",
+    default: true,
+    description:
+      "Keep an unknown slash command from reaching the model while MCP prompt mappings load or failed to load.",
+    ui: { tab: "MCP", group: "MCP context", label: "Hold possible prompt commands" },
+  }),
+);
 export const mcpContextInsert = boolSetting({
   id: "mcpContext.insertPrompts",
   default: true,

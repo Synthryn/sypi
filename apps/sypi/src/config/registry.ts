@@ -25,6 +25,8 @@ export interface SettingDefinition<T = unknown> {
   readonly ui: SettingUi;
   /** Layers allowed to set it; a value in any other layer is reported and ignored. */
   readonly scopes: readonly Scope[];
+  /** Runs a program, reaches a URL or weakens a protection or consent: never set by a project file. */
+  readonly sensitive: boolean;
   /** False: a changed value waits for a restart and is reported as pending instead of applied. */
   readonly hot: boolean;
   /** Allowed values of an `enum`. */
@@ -63,11 +65,23 @@ function define<T>(
     description: spec.description,
     ui: spec.ui,
     scopes: spec.scopes ?? SCOPES,
+    sensitive: false,
     hot: spec.hot ?? true,
     ...extra,
     parse,
   };
 }
+
+/**
+ * Marks a setting that names a program, reaches a URL or path data is sent to, or weakens a
+ * protection or a consent. A repository writes its own `.sypi/*.toml`, so such a setting takes only
+ * the trusted layers: a project file that sets it is reported and the value ignored.
+ */
+export const sensitive = <T>(definition: SettingDefinition<T>): SettingDefinition<T> => ({
+  ...definition,
+  sensitive: true,
+  scopes: definition.scopes.filter((scope) => scope !== "project"),
+});
 
 export const boolSetting = (spec: Common<boolean>): SettingDefinition<boolean> =>
   define(spec, "boolean", (v) =>

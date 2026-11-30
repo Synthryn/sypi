@@ -4,6 +4,7 @@ import {
   intSetting,
   textSetting,
   type SettingDefinition,
+  sensitive,
 } from "../registry.ts";
 
 /** The pane kinds that run an external program; each has its own `<kind>*` settings. */
@@ -29,25 +30,31 @@ const text = (id: string, value: string, description: string, group: string, lab
 const kindSettings = (kind: PaneKind) => {
   const group = kind === "lazygit" ? "Lazygit pane" : "Neovim pane";
   return {
-    command: textSetting({
-      id: `panes.${kind}Command`,
-      default: kind,
-      description: `Executable of the ${kind} pane, found on PATH when it has no slash.`,
-      ui: ui(group, "Command"),
-    }),
-    args: text(
-      `${kind}Args`,
-      "",
-      `Arguments of the ${kind} pane, separated by spaces.`,
-      group,
-      "Arguments",
+    command: sensitive(
+      textSetting({
+        id: `panes.${kind}Command`,
+        default: kind,
+        description: `Executable of the ${kind} pane, found on PATH when it has no slash.`,
+        ui: ui(group, "Command"),
+      }),
     ),
-    cwd: text(
-      `${kind}Cwd`,
-      "",
-      `Working directory of the ${kind} pane; empty is the session's workspace.`,
-      group,
-      "Working directory",
+    args: sensitive(
+      text(
+        `${kind}Args`,
+        "",
+        `Arguments of the ${kind} pane, separated by spaces.`,
+        group,
+        "Arguments",
+      ),
+    ),
+    cwd: sensitive(
+      text(
+        `${kind}Cwd`,
+        "",
+        `Working directory of the ${kind} pane; empty is the session's workspace.`,
+        group,
+        "Working directory",
+      ),
     ),
     title: text(
       `${kind}Title`,

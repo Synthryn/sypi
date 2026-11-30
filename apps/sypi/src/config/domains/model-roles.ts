@@ -2,7 +2,7 @@ import {
   MODEL_ROLES,
   type ModelRole,
 } from "../../../../../packages/protocol/src/model-controls.ts";
-import { objectSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { objectSetting, textSetting, type SettingDefinition, sensitive } from "../registry.ts";
 
 /** A model and account bound to one role, by the runtime's references; `label` is only for display. */
 export interface RoleBinding {
@@ -32,23 +32,29 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const role = (id: ModelRole): SettingDefinition<RoleBinding> =>
-  objectSetting<RoleBinding>({
-    id: `modelRoles.${id}`,
-    default: UNBOUND,
-    description: `Model for ${WHAT[id].says}. Enter chooses one.`,
-    ui: { tab: "Models", group: "Roles", label: WHAT[id].label },
-    parse(value) {
-      if (!isRecord(value) || Object.keys(value).some((key) => !(key in UNBOUND))) {
-        return { error: "must be a table of credential, model and label" };
-      }
-      const { credential = "", model = "", label = "" } = value;
-      if (typeof credential !== "string" || typeof model !== "string" || typeof label !== "string")
-        return { error: "credential, model and label must be text" };
-      if ((credential === "") !== (model === ""))
-        return { error: "credential and model are set together or not at all" };
-      return { value: { credential, model, label } };
-    },
-  });
+  sensitive(
+    objectSetting<RoleBinding>({
+      id: `modelRoles.${id}`,
+      default: UNBOUND,
+      description: `Model for ${WHAT[id].says}. Enter chooses one.`,
+      ui: { tab: "Models", group: "Roles", label: WHAT[id].label },
+      parse(value) {
+        if (!isRecord(value) || Object.keys(value).some((key) => !(key in UNBOUND))) {
+          return { error: "must be a table of credential, model and label" };
+        }
+        const { credential = "", model = "", label = "" } = value;
+        if (
+          typeof credential !== "string" ||
+          typeof model !== "string" ||
+          typeof label !== "string"
+        )
+          return { error: "credential, model and label must be text" };
+        if ((credential === "") !== (model === ""))
+          return { error: "credential and model are set together or not at all" };
+        return { value: { credential, model, label } };
+      },
+    }),
+  );
 
 export const modelRoleSettings = Object.fromEntries(
   MODEL_ROLES.map((id) => [id, role(id)]),

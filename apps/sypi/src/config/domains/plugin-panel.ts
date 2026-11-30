@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, type SettingDefinition, sensitive } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const group = "Plugin panel";
@@ -64,13 +64,15 @@ export const pluginViewsHomeShare = intSetting({
     "Tallest the plugin panel grows, as a percentage of the window's rows, on the empty home screen, where no conversation needs the room. The larger of this and the panel's other shares applies.",
   ui: { tab: "Plugins", group, label: "Panel max height on the home screen (%)" },
 });
-export const pluginViewsConfirmDestructive = boolSetting({
-  id: "pluginViews.confirmDestructive",
-  default: true,
-  description:
-    "A package button that deletes, removes or discards (see the destructive words) asks for a second tap before it sends.",
-  ui: { tab: "Plugins", group, label: "Confirm destructive buttons" },
-});
+export const pluginViewsConfirmDestructive = sensitive(
+  boolSetting({
+    id: "pluginViews.confirmDestructive",
+    default: true,
+    description:
+      "A package button that deletes, removes or discards (see the destructive words) asks for a second tap before it sends.",
+    ui: { tab: "Plugins", group, label: "Confirm destructive buttons" },
+  }),
+);
 
 export const PLUGIN_PANEL_SETTINGS = [
   ...labels.list,

@@ -38,6 +38,28 @@ Five layers combine, lowest precedence first:
 - A setting's `scopes` limit where it may be set. `theme.directory` and `profiles.active` are
   global or live only, `runtime.toolHeartbeatMs` is global only; a value in another layer is
   reported and ignored.
+- A repository writes its own `<workspace>/.sypi/*.toml`, so a **project file cannot set a setting
+  that names a program, reaches a URL or path your data goes to, or weakens a protection or
+  consent**. Such a key is dropped on its own (the rest of the file still applies), the default or
+  your own value stays in force, and the Settings page shows a warning under that row
+  (`settings.toml:2 cannot be set in project files; ignored`); the same line goes to stderr at
+  start. Set them in the global file, a profile file, or on the Settings page. These settings are
+  flagged `sensitive` in the registry; a test fails when a new program, path or URL setting is left
+  open to project files:
+  - programs and their arguments: `diagrams.mmdcPath`, `dotPath`, `plantumlPath`,
+    `mmdcBrowserConfig`, `mermaidEngine`, `mmdcSandbox`; `panes.lazygitCommand`, `lazygitArgs`,
+    `lazygitCwd`, `nvimCommand`, `nvimArgs`, `nvimCwd`; `multiplexers.shellCommand`;
+    `prompts.openCommand`; `copy.runMode`
+  - where data goes: `notifications.channelNtfy`, `ntfyUrl`, `ntfyTokenEnv`; `modelRoles.*`;
+    `subagents.fallbacks`; `forgeSetup.apiCredentialReference`, `directoryWrites`;
+    `studio.exportDirectory`
+  - protections and consents: `redaction.*`; `approvals.enabled`, `showArguments`,
+    `maxArgumentLines`, `codeRows`, `showDiff`, `diffLines`, `redactMask`, `unattendedMinutes`;
+    `models.confirmDestination`, `session.cdConfirm`, `memory.confirmForget`,
+    `extensions.confirmRemove`, `mcp.confirmRemove`, `mcpContext.hold`,
+    `pluginViews.clipboardRead`, `selectionRead`, `confirmDestructive`
+- Package (plugin) settings are not in any project file: they are saved in the active profile, so a
+  repository cannot set them.
 - An unknown key, a wrong type or an out-of-range value is rejected with the file, line and key
   (`file:line [group.key]: message`). A layer with problems keeps contributing its last valid
   values, so a typo never resets the interface.

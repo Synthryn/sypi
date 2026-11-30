@@ -4,6 +4,7 @@ import {
   intSetting,
   textSetting,
   type SettingDefinition,
+  sensitive,
 } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
@@ -209,12 +210,14 @@ export const mcpMaskGlyph = textSetting({
   description: "Character shown in place of each character of a secret.",
   ui: { tab: "MCP", group: "MCP servers", label: "Secret mask" },
 });
-export const mcpConfirmRemove = boolSetting({
-  id: "mcp.confirmRemove",
-  default: true,
-  description: "Ask before a server is removed.",
-  ui: { tab: "MCP", group: "MCP servers", label: "Confirm removal" },
-});
+export const mcpConfirmRemove = sensitive(
+  boolSetting({
+    id: "mcp.confirmRemove",
+    default: true,
+    description: "Ask before a server is removed.",
+    ui: { tab: "MCP", group: "MCP servers", label: "Confirm removal" },
+  }),
+);
 export const mcpMaxTools = intSetting({
   id: "mcp.maxTools",
   default: 20,

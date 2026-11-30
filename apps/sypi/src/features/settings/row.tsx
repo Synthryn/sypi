@@ -4,6 +4,7 @@ import type { SettingDefinition } from "../../config/registry.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useOnCard } from "../../ui/ground.ts";
+import { basename } from "node:path";
 import { Chip } from "../../ui/surfaces.tsx";
 import { bindingName, describeSource, shownValue, show } from "./model.ts";
 import type { SettingsPage } from "./state.ts";
@@ -63,6 +64,7 @@ export function SettingRow({
       : []),
     ...(definition.type === "integer" ? [`${definition.min}..${definition.max}`] : []),
   ].join("  |  ");
+  const ignored = page.settings.problems.filter((problem) => problem.key === definition.id);
   return (
     <div
       className={`flex flex-col px-2 ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
@@ -96,6 +98,14 @@ export function SettingRow({
       <span className={`pl-3 ${theme.typography.footnote}`}>
         {ui.descriptions ? definition.description : definition.id}
       </span>
+      {ignored.map((problem) => (
+        <div key={`${problem.file}:${problem.line ?? 0}`} className="pl-3 flex flex-row">
+          <Chip
+            tone="warning"
+            text={`${basename(problem.file)}${problem.line === undefined ? "" : `:${problem.line}`} ${problem.message}`}
+          />
+        </div>
+      ))}
       {selected && (
         <span className={`pl-3 break-words ${theme.typography.footnote}`}>{detail}</span>
       )}

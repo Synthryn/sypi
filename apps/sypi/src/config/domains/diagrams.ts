@@ -5,6 +5,7 @@ import {
   intSetting,
   textSetting,
   type SettingDefinition,
+  sensitive,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
@@ -51,46 +52,58 @@ const rows = intSetting({
   description: "Tallest a diagram is drawn in the transcript, in rows.",
   ui: ui("Diagrams", "Maximum rows"),
 });
-const mermaidEngine = choiceSetting({
-  id: "diagrams.mermaidEngine",
-  default: "auto",
-  options: ["auto", "builtin", "mmdc"] as const,
-  description:
-    "Which program draws Mermaid: auto uses the built-in renderer for flowcharts, state and sequence diagrams and mermaid-cli (mmdc) for the rest; builtin never starts mmdc; mmdc always does.",
-  ui: ui("Diagram renderers", "Mermaid renderer"),
-});
-const mmdcPath = textSetting({
-  id: "diagrams.mmdcPath",
-  default: "mmdc",
-  description: "mermaid-cli program name (looked up on PATH) or absolute path.",
-  ui: ui("Diagram renderers", "mermaid-cli path"),
-});
-const dotPath = textSetting({
-  id: "diagrams.dotPath",
-  default: "dot",
-  description: "Graphviz program name (looked up on PATH) or absolute path.",
-  ui: ui("Diagram renderers", "Graphviz path"),
-});
-const plantumlPath = textSetting({
-  id: "diagrams.plantumlPath",
-  default: "plantuml",
-  description: "PlantUML program name (looked up on PATH) or absolute path.",
-  ui: ui("Diagram renderers", "PlantUML path"),
-});
-const mmdcBrowserConfig = textSetting({
-  id: "diagrams.mmdcBrowserConfig",
-  default: "",
-  empty: true,
-  description: "Puppeteer config file given to mermaid-cli (-p), for browsers that need flags.",
-  ui: ui("Diagram renderers", "mermaid-cli browser config"),
-});
-const mmdcSandbox = boolSetting({
-  id: "diagrams.mmdcSandbox",
-  default: true,
-  description:
-    "macOS: run mermaid-cli in a sandbox with no network and no access to your files; turn off only if your mermaid-cli install cannot start in it.",
-  ui: ui("Diagram renderers", "Sandbox mermaid-cli (macOS)"),
-});
+const mermaidEngine = sensitive(
+  choiceSetting({
+    id: "diagrams.mermaidEngine",
+    default: "auto",
+    options: ["auto", "builtin", "mmdc"] as const,
+    description:
+      "Which program draws Mermaid: auto uses the built-in renderer for flowcharts, state and sequence diagrams and mermaid-cli (mmdc) for the rest; builtin never starts mmdc; mmdc always does.",
+    ui: ui("Diagram renderers", "Mermaid renderer"),
+  }),
+);
+const mmdcPath = sensitive(
+  textSetting({
+    id: "diagrams.mmdcPath",
+    default: "mmdc",
+    description: "mermaid-cli program name (looked up on PATH) or absolute path.",
+    ui: ui("Diagram renderers", "mermaid-cli path"),
+  }),
+);
+const dotPath = sensitive(
+  textSetting({
+    id: "diagrams.dotPath",
+    default: "dot",
+    description: "Graphviz program name (looked up on PATH) or absolute path.",
+    ui: ui("Diagram renderers", "Graphviz path"),
+  }),
+);
+const plantumlPath = sensitive(
+  textSetting({
+    id: "diagrams.plantumlPath",
+    default: "plantuml",
+    description: "PlantUML program name (looked up on PATH) or absolute path.",
+    ui: ui("Diagram renderers", "PlantUML path"),
+  }),
+);
+const mmdcBrowserConfig = sensitive(
+  textSetting({
+    id: "diagrams.mmdcBrowserConfig",
+    default: "",
+    empty: true,
+    description: "Puppeteer config file given to mermaid-cli (-p), for browsers that need flags.",
+    ui: ui("Diagram renderers", "mermaid-cli browser config"),
+  }),
+);
+const mmdcSandbox = sensitive(
+  boolSetting({
+    id: "diagrams.mmdcSandbox",
+    default: true,
+    description:
+      "macOS: run mermaid-cli in a sandbox with no network and no access to your files; turn off only if your mermaid-cli install cannot start in it.",
+    ui: ui("Diagram renderers", "Sandbox mermaid-cli (macOS)"),
+  }),
+);
 const maxWidth = intSetting({
   id: "diagrams.maxWidth",
   default: 1600,

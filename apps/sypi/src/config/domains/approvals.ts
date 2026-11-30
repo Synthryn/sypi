@@ -1,4 +1,10 @@
-import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+  sensitive,
+} from "../registry.ts";
 import {
   APPROVAL_REVIEW_SETTINGS,
   approvalReviewConfig,
@@ -14,59 +20,73 @@ const text = (key: string, value: string, description: string, label: string, em
     ui: { tab: "Text", group: "Approvals", label },
   });
 
-export const approvalsEnabled = boolSetting({
-  id: "approvals.enabled",
-  default: true,
-  description: "Show the approval panel above the composer when the agent asks for permission.",
-  ui: { tab: "Appearance", group: "Approvals", label: "Show approval panel" },
-});
-export const approvalsUnattendedMinutes = intSetting({
-  id: "approvals.unattendedMinutes",
-  default: 60,
-  min: 0,
-  max: 1440,
-  description:
-    "Minutes a run that waits for an approval keeps waiting while no SyPi window is attached (after you quit and keep it running) before the approval is cancelled and the runtime exits. 0 waits until a window returns.",
-  ui: { tab: "Behaviour", group: "Approvals", label: "Wait when unattended (minutes)" },
-});
-export const approvalsShowArguments = boolSetting({
-  id: "approvals.showArguments",
-  default: true,
-  description: "Show the exact arguments of the request; off shows only the tool and its scope.",
-  ui: { tab: "Appearance", group: "Approvals", label: "Show arguments" },
-});
-export const approvalsMaxArgumentLines = intSetting({
-  id: "approvals.maxArgumentLines",
-  default: 8,
-  min: 1,
-  max: 200,
-  description:
-    "Longest list of argument lines drawn; the rest is summarised by the overflow label.",
-  ui: { tab: "Appearance", group: "Approvals", label: "Argument lines" },
-});
-export const approvalsCodeRows = intSetting({
-  id: "approvals.codeRows",
-  default: 5,
-  min: 1,
-  max: 100,
-  description:
-    "Rows the arguments box shows before a long command is cut; a button then shows all of it.",
-  ui: { tab: "Appearance", group: "Approvals", label: "Argument box rows" },
-});
-export const approvalsShowDiff = boolSetting({
-  id: "approvals.showDiff",
-  default: true,
-  description: "Show the change a file edit would make as a diff before it is allowed.",
-  ui: { tab: "Appearance", group: "Approvals", label: "Show edit diff" },
-});
-export const approvalsDiffLines = intSetting({
-  id: "approvals.diffLines",
-  default: 24,
-  min: 1,
-  max: 2000,
-  description: "Longest diff drawn before the rest is cut; a button then shows all of it.",
-  ui: { tab: "Appearance", group: "Approvals", label: "Diff lines" },
-});
+export const approvalsEnabled = sensitive(
+  boolSetting({
+    id: "approvals.enabled",
+    default: true,
+    description: "Show the approval panel above the composer when the agent asks for permission.",
+    ui: { tab: "Appearance", group: "Approvals", label: "Show approval panel" },
+  }),
+);
+export const approvalsUnattendedMinutes = sensitive(
+  intSetting({
+    id: "approvals.unattendedMinutes",
+    default: 60,
+    min: 0,
+    max: 1440,
+    description:
+      "Minutes a run that waits for an approval keeps waiting while no SyPi window is attached (after you quit and keep it running) before the approval is cancelled and the runtime exits. 0 waits until a window returns.",
+    ui: { tab: "Behaviour", group: "Approvals", label: "Wait when unattended (minutes)" },
+  }),
+);
+export const approvalsShowArguments = sensitive(
+  boolSetting({
+    id: "approvals.showArguments",
+    default: true,
+    description: "Show the exact arguments of the request; off shows only the tool and its scope.",
+    ui: { tab: "Appearance", group: "Approvals", label: "Show arguments" },
+  }),
+);
+export const approvalsMaxArgumentLines = sensitive(
+  intSetting({
+    id: "approvals.maxArgumentLines",
+    default: 8,
+    min: 1,
+    max: 200,
+    description:
+      "Longest list of argument lines drawn; the rest is summarised by the overflow label.",
+    ui: { tab: "Appearance", group: "Approvals", label: "Argument lines" },
+  }),
+);
+export const approvalsCodeRows = sensitive(
+  intSetting({
+    id: "approvals.codeRows",
+    default: 5,
+    min: 1,
+    max: 100,
+    description:
+      "Rows the arguments box shows before a long command is cut; a button then shows all of it.",
+    ui: { tab: "Appearance", group: "Approvals", label: "Argument box rows" },
+  }),
+);
+export const approvalsShowDiff = sensitive(
+  boolSetting({
+    id: "approvals.showDiff",
+    default: true,
+    description: "Show the change a file edit would make as a diff before it is allowed.",
+    ui: { tab: "Appearance", group: "Approvals", label: "Show edit diff" },
+  }),
+);
+export const approvalsDiffLines = sensitive(
+  intSetting({
+    id: "approvals.diffLines",
+    default: 24,
+    min: 1,
+    max: 2000,
+    description: "Longest diff drawn before the rest is cut; a button then shows all of it.",
+    ui: { tab: "Appearance", group: "Approvals", label: "Diff lines" },
+  }),
+);
 export const approvalsSmoothScroll = boolSetting({
   id: "approvals.smoothScroll",
   default: true,
@@ -79,12 +99,14 @@ export const approvalsShowKeys = boolSetting({
   description: "Show the key of each answer next to its button.",
   ui: { tab: "Appearance", group: "Approvals", label: "Show keys" },
 });
-export const approvalsRedactMask = text(
-  "redactMask",
-  "[redacted]",
-  "Replaces the value of a secret-looking argument (token, password, key...) in the panel.",
-  "Redaction mask",
-  false,
+export const approvalsRedactMask = sensitive(
+  text(
+    "redactMask",
+    "[redacted]",
+    "Replaces the value of a secret-looking argument (token, password, key...) in the panel.",
+    "Redaction mask",
+    false,
+  ),
 );
 export const approvalsTitle = text("title", "Permission needed", "Heading.", "Title");
 export const approvalsScopeLabel = text(

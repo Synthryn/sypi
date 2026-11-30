@@ -4,6 +4,7 @@ import {
   intSetting,
   textSetting,
   type SettingDefinition,
+  sensitive,
 } from "../registry.ts";
 
 const text = (key: string, label: string, fallback: string, description: string) =>
@@ -141,12 +142,14 @@ export const memoryDiscardLabel = text(
   "Discard",
   "Label of the button that drops the proposed summary without saving it.",
 );
-export const memoryConfirmForget = boolSetting({
-  id: "memory.confirmForget",
-  default: true,
-  description: "Ask before a memory is forgotten.",
-  ui: { tab: "Behaviour", group: "Memory", label: "Confirm forgetting" },
-});
+export const memoryConfirmForget = sensitive(
+  boolSetting({
+    id: "memory.confirmForget",
+    default: true,
+    description: "Ask before a memory is forgotten.",
+    ui: { tab: "Behaviour", group: "Memory", label: "Confirm forgetting" },
+  }),
+);
 export const memoryShowProvenance = boolSetting({
   id: "memory.showProvenance",
   default: true,

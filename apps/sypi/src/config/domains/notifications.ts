@@ -4,6 +4,7 @@ import {
   intSetting,
   textSetting,
   type SettingDefinition,
+  sensitive,
 } from "../registry.ts";
 
 type Get = <T>(definition: SettingDefinition<T>) => T;
@@ -88,7 +89,7 @@ export const notificationChannels = {
     true,
     "Notify through the operating system (osascript or notify-send); only used when running locally.",
   ),
-  ntfy: channelFlag("ntfy", false, "Send a push message to the ntfy topic below."),
+  ntfy: sensitive(channelFlag("ntfy", false, "Send a push message to the ntfy topic below.")),
 };
 export const notificationMinRunSeconds = intSetting({
   id: "notifications.minRunSeconds",
@@ -120,25 +121,29 @@ export const notificationQuietTo = textSetting({
   description: "Local time quiet hours end; earlier than the start means overnight.",
   ui: ui("Quiet until"),
 });
-export const notificationNtfyUrl = textSetting({
-  id: "notifications.ntfyUrl",
-  default: "",
-  empty: true,
-  pattern: /^https?:\/\/[^\s/]+\/[^\s/]+\/?$/u,
-  expect: "a topic URL such as https://ntfy.sh/my-topic, or empty",
-  description: "The ntfy topic URL.",
-  ui: ui("ntfy topic URL"),
-});
-export const notificationNtfyTokenEnv = textSetting({
-  id: "notifications.ntfyTokenEnv",
-  default: "SYPI_NTFY_TOKEN",
-  empty: true,
-  pattern: /^[A-Za-z_][A-Za-z0-9_]*$/u,
-  expect: "an environment variable name",
-  description:
-    "Name of the environment variable holding the ntfy access token; the token itself never lives in settings.",
-  ui: ui("ntfy token variable"),
-});
+export const notificationNtfyUrl = sensitive(
+  textSetting({
+    id: "notifications.ntfyUrl",
+    default: "",
+    empty: true,
+    pattern: /^https?:\/\/[^\s/]+\/[^\s/]+\/?$/u,
+    expect: "a topic URL such as https://ntfy.sh/my-topic, or empty",
+    description: "The ntfy topic URL.",
+    ui: ui("ntfy topic URL"),
+  }),
+);
+export const notificationNtfyTokenEnv = sensitive(
+  textSetting({
+    id: "notifications.ntfyTokenEnv",
+    default: "SYPI_NTFY_TOKEN",
+    empty: true,
+    pattern: /^[A-Za-z_][A-Za-z0-9_]*$/u,
+    expect: "an environment variable name",
+    description:
+      "Name of the environment variable holding the ntfy access token; the token itself never lives in settings.",
+    ui: ui("ntfy token variable"),
+  }),
+);
 export const notificationNtfyPriority = choiceSetting({
   id: "notifications.ntfyPriority",
   default: "default",

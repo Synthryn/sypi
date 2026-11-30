@@ -1,4 +1,4 @@
-import { choiceSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { choiceSetting, intSetting, type SettingDefinition, sensitive } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("pluginViews", "Plugins", "Package buttons", {
@@ -52,15 +52,19 @@ const read = (id: string, label: string, description: string) =>
     description,
     ui: { tab: "Plugins", group: "Package buttons", label },
   });
-export const pluginViewsClipboardRead = read(
-  "pluginViews.clipboardRead",
-  "Packages reading the clipboard",
-  "Whether a package button may hand the text on your clipboard to its own command: ask first (press again), always allow, or never.",
+export const pluginViewsClipboardRead = sensitive(
+  read(
+    "pluginViews.clipboardRead",
+    "Packages reading the clipboard",
+    "Whether a package button may hand the text on your clipboard to its own command: ask first (press again), always allow, or never.",
+  ),
 );
-export const pluginViewsSelectionRead = read(
-  "pluginViews.selectionRead",
-  "Packages reading the selection",
-  "Whether a package button may hand your selected text (the terminal's primary selection, where it has one) to its own command: ask first, always allow, or never.",
+export const pluginViewsSelectionRead = sensitive(
+  read(
+    "pluginViews.selectionRead",
+    "Packages reading the selection",
+    "Whether a package button may hand your selected text (the terminal's primary selection, where it has one) to its own command: ask first, always allow, or never.",
+  ),
 );
 export const pluginViewsMaxPayloads = intSetting({
   id: "pluginViews.maxPayloads",

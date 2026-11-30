@@ -1,0 +1,124 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { SETTINGS } from "./definitions.ts";
+import { formatProblem, Settings } from "./settings.ts";
+
+/** Settings that name a program, reach a URL or weaken a protection: a repository's own files must never set them. */
+const MUST_EXCLUDE_PROJECT = [
+  "diagrams.mmdcSandbox",
+  "diagrams.mmdcPath",
+  "diagrams.dotPath",
+  "diagrams.plantumlPath",
+  "diagrams.mmdcBrowserConfig",
+  "diagrams.mermaidEngine",
+  "panes.lazygitCommand",
+  "panes.lazygitArgs",
+  "panes.lazygitCwd",
+  "panes.nvimCommand",
+  "panes.nvimArgs",
+  "panes.nvimCwd",
+  "multiplexers.shellCommand",
+  "prompts.openCommand",
+  "copy.runMode",
+  "notifications.channelNtfy",
+  "notifications.ntfyUrl",
+  "notifications.ntfyTokenEnv",
+  "redaction.transcript",
+  "redaction.log",
+  "redaction.display",
+  "redaction.patterns",
+  "redaction.secretFiles",
+  "approvals.enabled",
+  "approvals.showArguments",
+  "approvals.showDiff",
+  "approvals.redactMask",
+  "models.confirmDestination",
+  "modelRoles.fast",
+  "subagents.fallbacks",
+  "pluginViews.clipboardRead",
+  "pluginViews.selectionRead",
+  "pluginViews.confirmDestructive",
+  "forgeSetup.apiCredentialReference",
+  "studio.exportDirectory",
+];
+
+/** A key that ends like this names a program, a place or a protection; it is flagged or reviewed below. */
+const RISKY_KEY = /(Command|Path|Cwd|Args|Sandbox|Engine|Url|Endpoint|Env|Redact\w*|Secret\w*)$/u;
+/** Reviewed: matches the pattern but is only a label or a display switch. */
+const REVIEWED_SAFE = [
+  "skills.showPath",
+  "search.showUrl",
+  "search.showEngine",
+  "search.fetchShowUrl",
+  "forgeSetup.badUrl",
+  "trackerSetup.badUrl",
+  "httpSetup.badUrl",
+  "onboarding.importSecrets",
+  "prompts.newCommand",
+  "prompts.editCommand",
+];
+
+describe("sensitive settings", () => {
+  it("never accept a project file", () => {
+    for (const definition of SETTINGS.definitions.filter((d) => d.sensitive)) {
+      expect(definition.scopes, definition.id).not.toContain("project");
+      expect(definition.scopes, definition.id).toContain("global");
+    }
+  });
+
+  it("include every setting a project file must not set", () => {
+    for (const id of MUST_EXCLUDE_PROJECT) {
+      const definition = SETTINGS.get(id);
+      expect(definition, id).toBeDefined();
+      expect(definition?.scopes, id).not.toContain("project");
+    }
+  });
+
+  it("leave no program, path or URL setting open to a project file unreviewed", () => {
+    const open = SETTINGS.definitions
+      .filter((d) => d.scopes.includes("project") && d.type !== "enum")
+      .filter((d) => RISKY_KEY.test(d.id.split(".")[1] ?? "") && !REVIEWED_SAFE.includes(d.id))
+      .map((d) => d.id);
+    expect(open).toEqual([]);
+  });
+});
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+describe("a repository's project file", () => {
+  it("cannot set a program or turn off the sandbox, and says so", () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-sensitive-"));
+    roots.push(root);
+    const home = join(root, "home");
+    const workspace = join(root, "work");
+    mkdirSync(join(home, "config"), { recursive: true });
+    mkdirSync(join(workspace, ".sypi"), { recursive: true });
+    const file = join(workspace, ".sypi", "settings.toml");
+    writeFileSync(
+      file,
+      "[diagrams]\nmmdcPath = 'python3'\nmmdcSandbox = false\nmermaidEngine = 'mmdc'\nscale = 3\n",
+    );
+    const settings = new Settings({ registry: SETTINGS, home, workspace });
+    const get = (id: string) => {
+      const definition = SETTINGS.get(id);
+      if (definition === undefined) throw new Error(id);
+      return settings.effective(definition);
+    };
+    expect(get("diagrams.mmdcPath").value).toBe("mmdc");
+    expect(get("diagrams.mmdcSandbox").value).toBe(true);
+    expect(get("diagrams.mermaidEngine").value).toBe("auto");
+    // Only the refused keys are dropped; the rest of the file still applies.
+    expect(get("diagrams.scale").source.layer).toBe("project");
+    expect(settings.problems.map(formatProblem)).toEqual([
+      `${file}:2 [diagrams.mmdcPath]: cannot be set in project files; ignored`,
+      `${file}:3 [diagrams.mmdcSandbox]: cannot be set in project files; ignored`,
+      `${file}:4 [diagrams.mermaidEngine]: cannot be set in project files; ignored`,
+    ]);
+    settings.close();
+  });
+});

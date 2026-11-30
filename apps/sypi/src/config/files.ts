@@ -99,7 +99,7 @@ export function readSettingsFile(
     return undefined;
   }
   const entries = new Map<string, Entry>();
-  const before = problems.length;
+  let before = problems.length;
   const reject = (group: string, key: string, message: string) => {
     const line = locateKey(text, group, key);
     problems.push({
@@ -119,7 +119,9 @@ export function readSettingsFile(
       const definition = registry.get(id);
       if (definition === undefined) reject(group, key, "is not a setting");
       else if (!definition.scopes.includes(scope)) {
-        reject(group, key, `cannot be set in ${scope} files`);
+        // Only this key is dropped: a repository's file must not lose its other settings, and the Settings page shows the notice.
+        reject(group, key, `cannot be set in ${scope} files; ignored`);
+        before += 1;
       } else {
         const checked = definition.parse(raw);
         if ("error" in checked) reject(group, key, checked.error);

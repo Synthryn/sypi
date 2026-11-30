@@ -1,4 +1,10 @@
-import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+  sensitive,
+} from "../registry.ts";
 import { LOADING_LABEL, labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("forgeSetup", "Destinations", "Git host setup", {
@@ -118,19 +124,21 @@ export const forgeSetupPrefix = textSetting({
     label: "Destination prefix",
   },
 });
-export const forgeSetupApiReference = textSetting({
-  id: "forgeSetup.apiCredentialReference",
-  default: "git-api",
-  pattern: /^[a-zA-Z0-9._-]{1,128}$/u,
-  expect: "letters, digits, dot, dash and underscore",
-  description:
-    "Credential reference the API setup's destinations name and its token is stored under.",
-  ui: {
-    tab: "Destinations",
-    group: "Git host setup",
-    label: "API credential reference",
-  },
-});
+export const forgeSetupApiReference = sensitive(
+  textSetting({
+    id: "forgeSetup.apiCredentialReference",
+    default: "git-api",
+    pattern: /^[a-zA-Z0-9._-]{1,128}$/u,
+    expect: "letters, digits, dot, dash and underscore",
+    description:
+      "Credential reference the API setup's destinations name and its token is stored under.",
+    ui: {
+      tab: "Destinations",
+      group: "Git host setup",
+      label: "API credential reference",
+    },
+  }),
+);
 export const forgeSetupApiPrefix = textSetting({
   id: "forgeSetup.apiDestinationPrefix",
   default: "git-api",
@@ -143,17 +151,19 @@ export const forgeSetupApiPrefix = textSetting({
     label: "API destination prefix",
   },
 });
-export const forgeSetupDirectoryWrites = boolSetting({
-  id: "forgeSetup.directoryWrites",
-  default: true,
-  description:
-    "Whether the API setup starts with the repository's directory write destination turned on (offered only when the package takes it).",
-  ui: {
-    tab: "Destinations",
-    group: "Git host setup",
-    label: "Directory writes by default",
-  },
-});
+export const forgeSetupDirectoryWrites = sensitive(
+  boolSetting({
+    id: "forgeSetup.directoryWrites",
+    default: true,
+    description:
+      "Whether the API setup starts with the repository's directory write destination turned on (offered only when the package takes it).",
+    ui: {
+      tab: "Destinations",
+      group: "Git host setup",
+      label: "Directory writes by default",
+    },
+  }),
+);
 export const forgeSetupResponseBytes = intSetting({
   id: "forgeSetup.maxResponseBytes",
   default: 32768,

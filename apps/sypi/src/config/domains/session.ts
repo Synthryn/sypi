@@ -4,6 +4,7 @@ import {
   intSetting,
   textSetting,
   type SettingDefinition,
+  sensitive,
 } from "../registry.ts";
 
 const text = (key: string, value: string, description: string, label: string, empty = true) =>
@@ -127,14 +128,16 @@ export const sessionCompactCancel = text(
   "Cancel queued",
 );
 
-export const sessionCdConfirm = choiceSetting({
-  id: "session.cdConfirm",
-  default: "dirty",
-  options: CD_CONFIRM,
-  description:
-    "When /cd asks before moving: always, only when the session has messages or a draft, or never.",
-  ui: { tab: "Behaviour", group: "Session commands", label: "Confirm /cd" },
-});
+export const sessionCdConfirm = sensitive(
+  choiceSetting({
+    id: "session.cdConfirm",
+    default: "dirty",
+    options: CD_CONFIRM,
+    description:
+      "When /cd asks before moving: always, only when the session has messages or a draft, or never.",
+    ui: { tab: "Behaviour", group: "Session commands", label: "Confirm /cd" },
+  }),
+);
 export const sessionCdTitle = text(
   "cdTitle",
   "Move this session?",

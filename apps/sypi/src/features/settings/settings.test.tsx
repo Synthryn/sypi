@@ -51,6 +51,14 @@ describe("settings page", () => {
     expect(frame).toContain("default 50");
   });
 
+  it("says a project file's program setting is ignored and keeps the default", async () => {
+    const m = await mountSettings({ project: "[diagrams]\nmmdcPath = 'python3'\n" });
+    await m.open("diagrams.mmdcPath");
+    const frame = m.frame();
+    expect(frame).toContain("settings.toml:2 cannot be set in project files; ignored");
+    expect(frame).toContain("set in default");
+  });
+
   it("stages a toggle and an integer step, writes them on Save and applies them live", async () => {
     const m = await mountSettings();
     await m.open("palette.sessions");
