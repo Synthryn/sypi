@@ -311,7 +311,28 @@
     "schema": 1,
     "concurrentGenerationWrites": true
   },
-  "requestedCapabilities": ["network.request", "presentation.publish", "secret.read"],
+  "requestedCapabilities": ["network.request", "presentation.publish", "secret.read", "channel"],
+  "channels": [
+    {
+      "id": "slack",
+      "label": "Slack",
+      "hosts": ["*.slack.com"]
+    }
+  ],
+  "settings": [
+    {
+      "id": "slackSenders",
+      "kind": "text",
+      "label": "Slack members who may message the app",
+      "help": "Slack member ids (U…), comma separated. Messages from anyone else are dropped and reported. Leave empty to turn receiving off."
+    },
+    {
+      "id": "slackApprovers",
+      "kind": "text",
+      "label": "Slack members who may answer approvals",
+      "help": "Member ids (a subset of the above) who may press Approve or Deny on an approval the app posts. Leave empty to approve only on this screen."
+    }
+  ],
   "secretSettings": [
     {
       "id": "token",

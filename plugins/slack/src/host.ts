@@ -58,6 +58,16 @@ export class Host {
     this.cache.set(key, parsed);
     return parsed;
   }
+  /** The package settings for a wake, reply or offer the host issued: no session scope exists to compare. */
+  async channelSettings(occurrenceId: string): Promise<Configuration> {
+    const captured = await this.request("host.configuration.read", {
+      instanceId: this.instance.instanceId,
+      occurrenceId,
+    });
+    const parsed = configuration(captured.configuration);
+    if (!parsed) throw new SlackError(SETUP);
+    return parsed;
+  }
   async required(occurrenceId: string, scope: PluginHostScope): Promise<Configuration> {
     const config = await this.settings(occurrenceId, scope);
     if (!config) throw new SlackError(SETUP);
@@ -96,7 +106,11 @@ export class Host {
     const url = `${config.endpoint}/${request.method}`;
     const destination = Host.destination(config, url);
     if (!destination) throw new SlackError(coverage(config));
-    const token = await this.token(occurrenceId);
+    // Socket Mode refuses a token in the form: the host signs that one call from its own credential store.
+    const hostSigned = request.method === SOCKET_METHOD;
+    if (hostSigned && destination.url.replace(/\/+$/u, "") !== url)
+      throw new SlackError(socketSetup(config));
+    const token = hostSigned ? undefined : await this.token(occurrenceId);
     const result = await this.effect(
       occurrenceId,
       {
@@ -109,7 +123,9 @@ export class Host {
           Accept: "application/json",
           "Content-Type": "application/x-www-form-urlencoded; charset=utf-8",
         },
-        body: new URLSearchParams({ ...request.params, token }).toString(),
+        body: new URLSearchParams(
+          token === undefined ? request.params : { ...request.params, token },
+        ).toString(),
         responseHeaders: true,
       },
       config.timeoutSeconds * 1000,
@@ -136,6 +152,11 @@ export class Host {
     };
   }
 }
+
+/** The one Web API method that opens the Socket Mode link. */
+export const SOCKET_METHOD = "apps.connections.open";
+export const socketSetup = (config: Configuration): string =>
+  `Receiving messages needs the app-level token (xapp-…, scope connections:write) held by the host: run the palette action “Connect an HTTP API” with the address ${config.endpoint}/${SOCKET_METHOD}, scheme Bearer and that token.`;
 
 export const coverage = (config: Configuration): string =>
   `No POST destination covers ${config.endpoint}/. ${SETUP}`;

@@ -192,6 +192,7 @@ A manifest (`plugin-manifest.json`) is a closed object: an unknown key refuses i
 | `hostValues`            | no       | Values the host hands the process at start: `userThemesDirectory`, `sshAgentSocket`, `packageSettings`, `dataDirectory`                                                                                                                                                                                                           |
 | `secretSettings`        | no       | Secrets the person enters in Settings: `{id, label, keyed}` (at most 16; [Host APIs](#host-apis-jobs-secrets-and-files))                                                                                                                                                                                                          |
 | `settings`              | no       | The package's own settings, drawn as a form in Settings > Plugins and saved to its profile settings: `{id, kind, label, help?, default?}` with `kind` one of `text` (`maxLength`), `url`, `integer` (`min`, `max`), `boolean`, `choice` (`choices`); at most 32; an id that looks like a secret is refused (use `secretSettings`) |
+| `channels`              | no       | Messaging channels the package holds: `{id, label, hosts}` (at most 4; needs the `channel` capability and the text settings `<id>Senders`, `<id>Approvers`; [Channels](#channels-inbound-messages-and-remote-approvals))                                                                                                          |
 | `maxResponseBytes`      | no       | The package's default cap on a network GET body, 1024 to 49152 (default 16384); a destination's own cap wins                                                                                                                                                                                                                      |
 | `guidedSetup`           | no       | `"git-host"`, `"git-host-api"`, `"git-host-api-directory"` or `"work-tracker"`: the client's guided setup for that recipe writes into this package                                                                                                                                                                                |
 | `displayName`           | no       | How people read the package (at most 64 characters)                                                                                                                                                                                                                                                                               |
@@ -1013,3 +1014,105 @@ consent, per destination **origin** (`https://vercel.com`): the approval dock na
 or session grant covers that origin for the package, not other origins. A local client hands the address to
 `open` (macOS) or `xdg-open`; a client reached over SSH or mosh never starts a browser on the remote
 machine: it shows the address in a toast and copies it to the terminal's clipboard instead.
+
+## Channels: inbound messages and remote approvals
+
+A package that talks to people on a messaging service (a chat app, a mail box) declares a **channel**. The host
+holds the long-lived link for it, decides who may reach the agent through it, and keeps every approval decision
+itself: the package only moves text. There is no listening socket anywhere: the host connects out, and nothing
+reaches the machine that it did not ask for.
+
+### Declare it
+
+```json
+{
+  "requestedCapabilities": ["network.request", "channel"],
+  "channels": [{ "id": "chat", "label": "Chat", "hosts": ["*.chat.example"] }],
+  "settings": [
+    { "id": "chatSenders", "kind": "text", "label": "Members who may message the app" },
+    { "id": "chatApprovers", "kind": "text", "label": "Members who may answer approvals" }
+  ]
+}
+```
+
+- `channel` in `requestedCapabilities` is reviewed and granted like any capability. Without the grant (or when the
+  package is disabled in the profile) the host drops every channel frame and opens nothing.
+- `hosts` are the only hosts the link may reach: an exact name or `*.suffix` (never a bare `*`). The address must be
+  `wss:`, without a user name or password (`ws:` only on loopback, for tests).
+- `<id>Senders` and `<id>Approvers` are **text package settings you must declare** (the host refuses the manifest
+  otherwise): ids separated by commas or spaces, up to 64 each. The person edits them in Settings > Plugins; the host
+  reads them from the profile **at the moment of each message or answer**, so removing an id takes effect at once.
+
+### What the package does
+
+All of it is notifications; each carries `instanceId` and `channelId`.
+
+| Direction      | Method                    | Params                                                                                       | Meaning                                                                                            |
+| -------------- | ------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| host → package | `plugin.channel.wake`     | `occurrenceId`, `remainingMs`                                                                | Connect now. The occurrence lets the package use effects (a secret, a network call).               |
+| package → host | `plugin.channel.connect`  | `url`                                                                                        | Open the link at `url` (checked against `hosts`). One link per channel; a new one replaces it.     |
+| host → package | `plugin.channel.event`    | `kind` (`open`, `message`, `closed`), `data?`                                                | What the link did; `data` is one text frame from the far end (at most 32 KiB, larger are dropped). |
+| package → host | `plugin.channel.send`     | `data`                                                                                       | One text frame to the far end (for example an acknowledgement).                                    |
+| package → host | `plugin.channel.close`    |                                                                                              | End the link; it is not retried.                                                                   |
+| package → host | `plugin.channel.inbound`  | `sender`, `conversation`, `text`                                                             | A person's message. `sender` is the service's own member id; `conversation` says where to answer.  |
+| host → package | `plugin.channel.reply`    | `conversation`, `text`, `occurrenceId`, `remainingMs`                                        | The agent's answer to a routed message.                                                            |
+| host → package | `plugin.channel.approval` | `conversation`, `approvalId`, `nonce`, `summary`, `expiresAt`, `occurrenceId`, `remainingMs` | Offer the approval with Approve and Deny. The package quotes `approvalId` and `nonce` back.        |
+| package → host | `plugin.channel.answer`   | `sender`, `conversation`, `approvalId`, `nonce`, `decision`                                  | A person pressed Approve or Deny (`approve` or `deny`).                                            |
+
+A package cannot start effects on its own (there is no session or call to hold them), so the host issues a short
+occurrence (60 s) with each wake, reply and offer, and the package makes its secret reads and network requests under it
+as usual (consent for a network destination still applies; save it as "always" so a wake is not left waiting for a
+screen). After a link closes the host sends another `wake` after 2, 10, 30, 60 and 120 seconds, then stops until the
+package starts again; while a link is open or no sender is listed there is no timer at all.
+
+### Routing
+
+A message is routed to the profile the package runs in when its `sender` is in that profile's `<id>Senders`. It becomes a
+turn of the open session (only when that session is the profile's): the text is marked
+`[via <label> from <sender>]` and the turn runs under the profile's ordinary tool and approval policy, exactly as if the
+person had typed it. Nothing else runs on its own. The assistant's final text goes back through `plugin.channel.reply`.
+
+- A sender who is not listed is **dropped without any answer** (the channel must not confirm who is listening) and the
+  drop is recorded with the sender id, never the text.
+- At most 4 routed messages are in progress per package; more are dropped with a "busy" reply to the (listed) sender.
+- A package that is not enabled, lacks the grant, or names a channel it did not declare is ignored and recorded.
+
+### Remote approvals
+
+An approval can be answered from a channel only when **all** of these hold, each checked again at the answer:
+
+1. The approval belongs to a run a channel message started, and that message's sender is in `<id>Approvers`.
+2. The offer carries a fresh 128-bit code (`nonce`), good for 5 minutes, bound to the approval, the package, the channel
+   and the conversation it was offered to. The package only displays it in the buttons.
+3. The answer quotes the exact `approvalId` and `nonce`, comes from a sender who is in `<id>Approvers` **now**, from that
+   conversation. The code is compared in constant time.
+4. The code is **single use**: it is spent before the decision is made. Three wrong codes void the offer; so does the
+   approval being decided on the screen, a stop, or the package ending. There is no timer: expiry is checked when an answer
+   arrives.
+
+A remote answer is **allow-once or deny** through the same consent path as the screen: it never creates a saved grant,
+never "allow for the session", and it only covers file and command approvals of that run. Every offer, answer and refusal is
+recorded (event `approval-offered`, `approval-answered`, `approval-refused`; the reason, the sender, never a message text or
+code) and shown in the session's Jobs tray as a finished line (for example `slack: approved once (U123)`), and sent to
+clients as the `runtime.plugin.channel.record` notification. A sender who is not listed hears nothing about a refusal.
+
+### Threat model
+
+| Threat                                              | Defence                                                                                                                                                                                                                                                                                           |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An inbound listener on the machine                  | None exists. The host opens one outbound `wss:` connection per channel to a host the reviewed manifest names; a package has no way to bind a port through the host.                                                                                                                               |
+| A package connecting somewhere it did not declare   | `connect` is checked against `channels[].hosts` (exact or `*.suffix`), `wss:` only (loopback `ws:` for tests), no credentials in the address, a granted `channel` capability and a non-empty sender list.                                                                                         |
+| A stranger messaging the agent                      | Messages are routed only for senders in the profile's own `<id>Senders`; others are dropped silently and recorded. The allow-list is read live from the profile, not cached by the package.                                                                                                       |
+| Prompt injection by a listed sender or a thread     | The sender is the person who would otherwise type the same text; the turn runs under the profile's normal approval policy. Other people's text in a channel is data the model reads, not routed input.                                                                                            |
+| Approving from the wrong place or person            | Needs the exact approval id and 128-bit single-use code, an enabled approver, and the offer's own conversation; refusals are recorded. An unlisted sender gets no feedback.                                                                                                                       |
+| Guessing or replaying a code                        | 128-bit random code, constant-time compare, 3 wrong tries void the offer, spent before deciding (a replay finds nothing), 5-minute expiry checked on arrival.                                                                                                                                     |
+| A stale approval after the person decided on screen | The code is voided when the approval settles anywhere, the run stops or the package ends.                                                                                                                                                                                                         |
+| Remote approval widening permission                 | Only `allow-once` or `deny`; never an `always` grant, never for plugin or MCP approvals; the decision goes through the grant service like the screen.                                                                                                                                             |
+| Token leakage                                       | A channel secret lives in `secretSettings` or in a network destination's credential (the host adds it; the package never sees it) and is masked in everything the package publishes. Records hold ids and fixed reasons, never texts, codes or addresses (a link address often carries a ticket). |
+| A runaway or hostile package                        | Frames are bounded (text 8 KiB, link frame 32 KiB), at most 4 messages in flight, one link per channel, offers capped at 64, occurrences last 60 s and die with the package.                                                                                                                      |
+| Spoofing another package's frames                   | A channel frame must carry its own instance id, or the host ends the package. Routing uses the host's instance, never an id in the payload.                                                                                                                                                       |
+
+Known limits: a sender allow-list entry is trusted as the service reports it (the service authenticates the link and the
+member); a person who controls a listed account controls the agent as that person would. A message is delivered into the
+open session only: with no session of the routed profile open it gets "Could not complete that." Remote approvals cover
+file and command approvals, not plugin consent or MCP approvals.

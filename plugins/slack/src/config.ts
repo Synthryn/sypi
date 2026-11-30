@@ -54,7 +54,15 @@ const RANGES: Readonly<Record<string, readonly [number, number]>> = {
   timeoutSeconds: [1, 110],
   retryWaitSeconds: [0, 60],
 };
-const KNOWN = ["destinations", "endpoint", "channelTypes", ...Object.keys(RANGES)];
+/** `slackSenders` and `slackApprovers` are read by the host (who may message the app, who may answer approvals). */
+const KNOWN = [
+  "destinations",
+  "endpoint",
+  "channelTypes",
+  "slackSenders",
+  "slackApprovers",
+  ...Object.keys(RANGES),
+];
 
 const bad = (what: string): never => {
   throw new Error(`Invalid Slack configuration: ${what}`);

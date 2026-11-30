@@ -522,6 +522,110 @@ export type PluginHostNotification =
     }
   | {
       readonly jsonrpc: "2.0";
+      /** The package asks the host to open its declared outbound connection; the host answers with `plugin.channel.event`. */
+      readonly method: "plugin.channel.connect";
+      readonly params: {
+        readonly instanceId: PluginHostId;
+        readonly channelId: PluginHostId;
+        readonly url: string;
+      };
+    }
+  | {
+      readonly jsonrpc: "2.0";
+      readonly method: "plugin.channel.send";
+      readonly params: {
+        readonly instanceId: PluginHostId;
+        readonly channelId: PluginHostId;
+        readonly data: string;
+      };
+    }
+  | {
+      readonly jsonrpc: "2.0";
+      readonly method: "plugin.channel.close";
+      readonly params: { readonly instanceId: PluginHostId; readonly channelId: PluginHostId };
+    }
+  | {
+      readonly jsonrpc: "2.0";
+      /** A message from a person on the channel; the host routes it by channel and sender or drops it. */
+      readonly method: "plugin.channel.inbound";
+      readonly params: {
+        readonly instanceId: PluginHostId;
+        readonly channelId: PluginHostId;
+        readonly sender: string;
+        readonly conversation: string;
+        readonly text: string;
+      };
+    }
+  | {
+      readonly jsonrpc: "2.0";
+      /** A person's answer to an approval the host offered on the channel (`plugin.channel.approval`). */
+      readonly method: "plugin.channel.answer";
+      readonly params: {
+        readonly instanceId: PluginHostId;
+        readonly channelId: PluginHostId;
+        readonly sender: string;
+        readonly conversation: string;
+        readonly approvalId: PluginHostId;
+        readonly nonce: string;
+        readonly decision: "approve" | "deny";
+      };
+    }
+  | {
+      readonly jsonrpc: "2.0";
+      /** What the host's connection did: it opened, carried a text message from the far end, or ended. */
+      readonly method: "plugin.channel.event";
+      readonly params: {
+        readonly instanceId: PluginHostId;
+        readonly channelId: PluginHostId;
+        readonly kind: "open" | "message" | "closed";
+        readonly data?: string;
+      };
+    }
+  | {
+      readonly jsonrpc: "2.0";
+      /** The reply to deliver to the conversation a routed message came from; effects use `occurrenceId` for `remainingMs`. */
+      readonly method: "plugin.channel.reply";
+      readonly params: {
+        readonly instanceId: PluginHostId;
+        readonly channelId: PluginHostId;
+        readonly conversation: string;
+        readonly text: string;
+        readonly occurrenceId: PluginHostId;
+        readonly remainingMs: number;
+      };
+    }
+  | {
+      readonly jsonrpc: "2.0";
+      /** An approval to offer with Approve and Deny; the answer must quote `approvalId` and `nonce` before `expiresAt` (epoch ms). */
+      readonly method: "plugin.channel.approval";
+      readonly params: {
+        readonly instanceId: PluginHostId;
+        readonly channelId: PluginHostId;
+        readonly conversation: string;
+        readonly approvalId: PluginHostId;
+        readonly nonce: string;
+        readonly summary: string;
+        readonly expiresAt: number;
+        readonly occurrenceId: PluginHostId;
+        readonly remainingMs: number;
+      };
+    }
+  | {
+      readonly jsonrpc: "2.0";
+      /**
+       * The host wants the channel connected: the package opens its link (reading its secret and
+       * calling its service through effects under `occurrenceId`) and sends `plugin.channel.connect`.
+       */
+      readonly method: "plugin.channel.wake";
+      readonly params: {
+        readonly instanceId: PluginHostId;
+        readonly channelId: PluginHostId;
+        readonly occurrenceId: PluginHostId;
+        readonly remainingMs: number;
+      };
+    }
+  | {
+      readonly jsonrpc: "2.0";
       readonly method: "host.authority.changed";
       readonly params: { readonly instanceId: PluginHostId; readonly grants: PluginHostGrants };
     }
@@ -1261,6 +1365,9 @@ const results: Partial<Record<PluginHostMethod, Guard>> = {
   "plugin.shutdown": (value) =>
     shape(value, { instanceId: isPluginHostId, status: oneOf("accepted") }),
 };
+/** Largest text frame a channel carries either way, and the largest message a person's text may be. */
+export const CHANNEL_DATA_BYTES = 32768;
+export const CHANNEL_TEXT_BYTES = 8192;
 const jobStatus = oneOf("running", "exited", "failed", "cancelled", "timed_out");
 const notifications: Record<PluginHostNotification["method"], Guard> = {
   "plugin.job.update": (value) =>
@@ -1274,6 +1381,76 @@ const notifications: Record<PluginHostNotification["method"], Guard> = {
       },
     ),
   "plugin.job.stop": (value) => shape(value, { instanceId: isPluginHostId, jobId: isPluginHostId }),
+  "plugin.channel.connect": (value) =>
+    shape(value, {
+      instanceId: isPluginHostId,
+      channelId: isPluginHostId,
+      url: (u) => text(u, 2048, 1),
+    }),
+  "plugin.channel.send": (value) =>
+    shape(value, {
+      instanceId: isPluginHostId,
+      channelId: isPluginHostId,
+      data: (d) => text(d, CHANNEL_DATA_BYTES, 1),
+    }),
+  "plugin.channel.close": (value) =>
+    shape(value, { instanceId: isPluginHostId, channelId: isPluginHostId }),
+  "plugin.channel.inbound": (value) =>
+    shape(value, {
+      instanceId: isPluginHostId,
+      channelId: isPluginHostId,
+      sender: isPluginHostId,
+      conversation: isPluginHostId,
+      text: (t) => text(t, CHANNEL_TEXT_BYTES, 1),
+    }),
+  "plugin.channel.answer": (value) =>
+    shape(value, {
+      instanceId: isPluginHostId,
+      channelId: isPluginHostId,
+      sender: isPluginHostId,
+      conversation: isPluginHostId,
+      approvalId: isPluginHostId,
+      nonce: (n) => text(n, 128, 1),
+      decision: oneOf("approve", "deny"),
+    }),
+  "plugin.channel.event": (value) =>
+    shape(
+      value,
+      {
+        instanceId: isPluginHostId,
+        channelId: isPluginHostId,
+        kind: oneOf("open", "message", "closed"),
+      },
+      { data: (d) => text(d, CHANNEL_DATA_BYTES) },
+    ),
+  "plugin.channel.reply": (value) =>
+    shape(value, {
+      instanceId: isPluginHostId,
+      channelId: isPluginHostId,
+      conversation: isPluginHostId,
+      text: (t) => text(t, CHANNEL_TEXT_BYTES, 1),
+      occurrenceId: isPluginHostId,
+      remainingMs: integer(1, 600000),
+    }),
+  "plugin.channel.wake": (value) =>
+    shape(value, {
+      instanceId: isPluginHostId,
+      channelId: isPluginHostId,
+      occurrenceId: isPluginHostId,
+      remainingMs: integer(1, 600000),
+    }),
+  "plugin.channel.approval": (value) =>
+    shape(value, {
+      instanceId: isPluginHostId,
+      channelId: isPluginHostId,
+      conversation: isPluginHostId,
+      approvalId: isPluginHostId,
+      nonce: (n) => text(n, 128, 1),
+      summary: (t) => text(t, 2048, 1),
+      expiresAt: integer(0, Number.MAX_SAFE_INTEGER),
+      occurrenceId: isPluginHostId,
+      remainingMs: integer(1, 600000),
+    }),
   "host.events.closed": (value) =>
     shape(value, {
       instanceId: isPluginHostId,
@@ -1493,8 +1670,24 @@ function validate(value: unknown, context: PluginHostDecodeContext): PluginHostE
     } else {
       const allowed =
         context.direction === "plugin-to-host"
-          ? ["plugin.diagnostic", "plugin.job.update"]
-          : ["host.authority.changed", "host.events.closed", "plugin.job.stop"];
+          ? [
+              "plugin.diagnostic",
+              "plugin.job.update",
+              "plugin.channel.connect",
+              "plugin.channel.send",
+              "plugin.channel.close",
+              "plugin.channel.inbound",
+              "plugin.channel.answer",
+            ]
+          : [
+              "host.authority.changed",
+              "host.events.closed",
+              "plugin.job.stop",
+              "plugin.channel.event",
+              "plugin.channel.wake",
+              "plugin.channel.reply",
+              "plugin.channel.approval",
+            ];
       if (
         !allowed.includes(method) ||
         !shape(value, {

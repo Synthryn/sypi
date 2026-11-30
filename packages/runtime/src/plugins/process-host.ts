@@ -31,6 +31,7 @@ import { PluginCallbackGuard, type PluginEventPublisher } from "./hooks.ts";
 import type { PluginGenerationRegistry, GenerationLease } from "./generations.ts";
 import { pluginStateWriterIdentity } from "./state-migration.ts";
 import type { PluginJobRegistry } from "./host-services.ts";
+import type { ChannelFrame, ChannelNotice } from "./channels.ts";
 import { sessionRegistryDirectory } from "../commands/session-registry.ts";
 import { viewViolation } from "./view-violation.ts";
 import { parseControlFrame } from "../../../protocol/src/session-contract.ts";
@@ -62,6 +63,10 @@ export interface ProcessPluginHostInput {
   readonly childWork?: boolean;
   /** Where a package's reports on the jobs it registered go. */
   readonly jobs?: Pick<PluginJobRegistry, "update">;
+  /** Where a package's channel frames go (the instance is already this host's). */
+  readonly channels?: (frame: ChannelFrame) => void;
+  /** Trusted capture for the occurrences the host issues a channel package to answer with. */
+  readonly captureChannel?: (deadline: number) => EffectOccurrenceInput;
   /** Masks the secrets the package read in what it publishes back. */
   readonly scrub?: <T extends PluginHostJson>(value: T) => T;
   readonly contributionMode?: ContributionMode;
@@ -315,6 +320,29 @@ export class ProcessPluginHost {
       params: { instanceId: this.input.instance.instanceId, jobId },
     });
   }
+  /** Tells the package something about its channel; dropped while it cannot take it. */
+  notifyChannel(notice: ChannelNotice): void {
+    if (this.failed || this.fenced) return;
+    try {
+      this.write({
+        jsonrpc: "2.0",
+        method: notice.method,
+        params: { instanceId: this.input.instance.instanceId, ...notice.params },
+      } as PluginHostEnvelope);
+    } catch {
+      // Backpressure: the package is not keeping up, and a channel message is not worth failing it for.
+    }
+  }
+  /** An effect occurrence the package may use for `ms` to answer one channel wake, reply or offer. */
+  channelOccurrence(ms: number): string | undefined {
+    if (this.failed || this.fenced || !this.input.effects || !this.input.captureChannel)
+      return undefined;
+    const deadline = performance.now() + ms;
+    const id = this.input.effects.issue(this.input.captureChannel(deadline));
+    this.wake();
+    this.occurrences.set(`channel:${id}`, { id, deadline });
+    return id;
+  }
   private send(request: PluginHostRequest): void {
     this.wake();
     const outgoing = this.model.markSent(request.id, Math.floor(performance.now()));
@@ -431,6 +459,11 @@ export class ProcessPluginHost {
             if (instanceId !== this.input.instance.instanceId)
               throw new Error("job report identity mismatch");
             this.input.jobs?.update(instanceId, jobId, update);
+          } else if ("method" in frame && frame.method.startsWith("plugin.channel.")) {
+            const channelFrame = frame as ChannelFrame;
+            if (channelFrame.params.instanceId !== this.input.instance.instanceId)
+              throw new Error("channel frame identity mismatch");
+            this.input.channels?.(channelFrame);
           } else {
             this.model.receive(raw, now);
             if (!("method" in frame) && frame.id) {

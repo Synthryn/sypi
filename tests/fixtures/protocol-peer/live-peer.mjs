@@ -585,7 +585,26 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
           append: "stopped\n",
         },
       });
+    } else if (request.method === "plugin.channel.reply") {
+      // A channel reply: the package sends it straight back so a test sees both directions.
+      send({
+        jsonrpc: "2.0",
+        method: "plugin.channel.send",
+        params: { instanceId, channelId: request.params.channelId, data: request.params.text },
+      });
     } else if (request.method === "plugin.invoke") {
+      if (request.params.input === "channel" || request.params.input === "channel-spoof")
+        send({
+          jsonrpc: "2.0",
+          method: "plugin.channel.inbound",
+          params: {
+            instanceId: request.params.input === "channel" ? instanceId : "someone-else",
+            channelId: "chat",
+            sender: "U1",
+            conversation: "D1",
+            text: "hello",
+          },
+        });
       if (request.params.input === "report")
         send({
           jsonrpc: "2.0",

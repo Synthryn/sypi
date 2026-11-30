@@ -30,6 +30,8 @@ import {
   type PluginConsentTarget,
 } from "./dispatch.ts";
 import { PluginEventPublisher } from "./hooks.ts";
+import { ChannelHub, openWebSocket, type ChannelInstance } from "./channels.ts";
+import { admittedPackageConfiguration } from "../profiles/plugin-packages.ts";
 import { describeWrite } from "./backends/workspace-files.ts";
 import {
   PluginJobRegistry,
@@ -95,6 +97,7 @@ const effectCapabilities: readonly EffectCapability[] = [
   "url.open",
   "workspace.write",
   "secret.read",
+  "channel",
   "model.submit",
   "original.read",
   "child.roles",
@@ -107,6 +110,13 @@ const effectCapabilities: readonly EffectCapability[] = [
   "child.handoff",
 ];
 const packageKey = (origin: string, id: string) => JSON.stringify([origin, id]);
+const channelOf = (instance: PluginHostInstance): ChannelInstance => ({
+  instanceId: instance.instanceId,
+  digest: instance.package.digest,
+  profileId: instance.profileId,
+  origin: instance.package.origin,
+  packageId: instance.package.id,
+});
 
 const selector = (
   origin: string,
@@ -277,6 +287,50 @@ export function createPluginRuntime(input: {
           review.manifest.identity.origin === origin && review.manifest.identity.id === packageId,
       )
       ?.review.manifest.secretSettings?.find((setting) => setting.id === secretId);
+  /** The live instance a channel frame concerns, only while it is enabled and holds the `channel` grant. */
+  const channelHost = (channel: ChannelInstance) => {
+    const target = hosts.get(channel.instanceId);
+    return target && admitting(target.instance) && granted(target.instance, "channel")
+      ? target
+      : undefined;
+  };
+  const channelServices = input.services?.channels;
+  const channels = channelServices
+    ? new ChannelHub({
+        now: Date.now,
+        declared: (channel) =>
+          channelHost(channel) === undefined
+            ? []
+            : (generations
+                .current()
+                .graph.packages.find(
+                  ({ review }) =>
+                    review.manifest.identity.origin === channel.origin &&
+                    review.manifest.identity.id === channel.packageId,
+                )?.review.manifest.channels ?? []),
+        settings: (channel) => {
+          const profile = input.profiles().find(({ profileId }) => profileId === channel.profileId);
+          try {
+            return profile
+              ? admittedPackageConfiguration(
+                  profile.config,
+                  channel.profileId,
+                  channel.origin,
+                  channel.packageId,
+                )
+              : null;
+          } catch {
+            return null;
+          }
+        },
+        deliver: channelServices.deliver,
+        decide: channelServices.decide,
+        record: channelServices.record,
+        open: channelServices.open ?? openWebSocket,
+        notify: (instanceId, notice) => hosts.get(instanceId)?.host.notifyChannel(notice),
+        occurrence: (instanceId, ms) => hosts.get(instanceId)?.host.channelOccurrence(ms),
+      })
+    : undefined;
   const jobs = input.services?.jobs
     ? new PluginJobRegistry(input.services.jobs, (instanceId, jobId) =>
         hosts.get(instanceId)?.host.notifyJobStop(jobId),
@@ -845,6 +899,15 @@ export function createPluginRuntime(input: {
             handlers: [],
             effects: await effectLedger(),
             ...(jobs ? { jobs } : {}),
+            ...(channels && manifest.channels
+              ? {
+                  channels: (frame) => {
+                    if (channelHost(channelOf(binding.instance)))
+                      channels.handle(channelOf(binding.instance), frame);
+                  },
+                  captureChannel: capture,
+                }
+              : {}),
             scrub: (value) =>
               scrubber.scrub(binding.instance.package.origin, binding.instance.package.id, value),
             childWork: true,
@@ -891,6 +954,7 @@ export function createPluginRuntime(input: {
         void host.completed.then(() => {
           endedHosts.add(host);
           jobs?.closeInstance(binding.instance.instanceId);
+          channels?.closeInstance(binding.instance.instanceId);
           noteExit(host, binding.instance);
           return undefined;
         });
@@ -911,6 +975,7 @@ export function createPluginRuntime(input: {
         } finally {
           clearTimeout(timer);
         }
+        if (channels && manifest.channels) channels.attach(channelOf(binding.instance));
       }
     } catch (error) {
       await discard(graph, created);
@@ -1499,6 +1564,7 @@ export function createPluginRuntime(input: {
   const api = {
     dispatcher,
     events,
+    channels,
     generations,
     host,
     destinations,

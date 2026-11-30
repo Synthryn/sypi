@@ -977,6 +977,82 @@ it("job reports and stops are notifications that refuse unknown fields, bad stat
   expect(() => decodePluginHostFrame(frame(update), outbound)).toThrow("invalid plugin host frame");
 });
 
+const badInbound = (params: object) => ({
+  jsonrpc: "2.0",
+  method: "plugin.channel.inbound",
+  params,
+});
+
+it("channel traffic is notifications with a fixed direction, bounded text and no extra fields", () => {
+  const outbound = { ...inbound, direction: "host-to-plugin" } as const;
+  const base = { instanceId: "instance", channelId: "slack" };
+  const toHost = [
+    { method: "plugin.channel.connect", params: { ...base, url: "wss://wss.example/link" } },
+    { method: "plugin.channel.send", params: { ...base, data: "{}" } },
+    { method: "plugin.channel.close", params: base },
+    {
+      method: "plugin.channel.inbound",
+      params: { ...base, sender: "U1", conversation: "D1", text: "hello" },
+    },
+    {
+      method: "plugin.channel.answer",
+      params: {
+        ...base,
+        sender: "U1",
+        conversation: "D1",
+        approvalId: "a1",
+        nonce: "n1",
+        decision: "approve",
+      },
+    },
+  ] as const;
+  const toPlugin = [
+    { method: "plugin.channel.event", params: { ...base, kind: "message", data: "{}" } },
+    {
+      method: "plugin.channel.reply",
+      params: { ...base, conversation: "D1", text: "done", occurrenceId: "o1", remainingMs: 1000 },
+    },
+    { method: "plugin.channel.wake", params: { ...base, occurrenceId: "o1", remainingMs: 1000 } },
+    {
+      method: "plugin.channel.approval",
+      params: {
+        ...base,
+        conversation: "D1",
+        approvalId: "a1",
+        nonce: "n1",
+        summary: "Run tests",
+        expiresAt: 1,
+        occurrenceId: "o1",
+        remainingMs: 1000,
+      },
+    },
+  ] as const;
+  for (const [list, right, wrong] of [
+    [toHost, inbound, outbound],
+    [toPlugin, outbound, inbound],
+  ] as const)
+    for (const note of list) {
+      const full = { jsonrpc: "2.0", ...note } as const;
+      expect(decodePluginHostFrame(frame(full), right)).toEqual(full);
+      expect(() => decodePluginHostFrame(frame(full), wrong)).toThrow("invalid plugin host frame");
+      expect(() =>
+        decodePluginHostFrame(frame({ ...full, params: { ...note.params, extra: 1 } }), right),
+      ).toThrow("invalid plugin host frame");
+    }
+  expect(() =>
+    decodePluginHostFrame(
+      frame(badInbound({ ...base, sender: "U1", conversation: "D1", text: "x".repeat(8193) })),
+      inbound,
+    ),
+  ).toThrow("invalid plugin host frame");
+  expect(() =>
+    decodePluginHostFrame(
+      frame(badInbound({ ...base, sender: "U1", conversation: "D1", text: "" })),
+      inbound,
+    ),
+  ).toThrow("invalid plugin host frame");
+});
+
 it("workspace.write refuses a malformed digest and an empty oldText", () => {
   const request = (effect: object) => ({
     jsonrpc: "2.0",

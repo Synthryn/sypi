@@ -36,7 +36,9 @@ describe("what the host is told", () => {
         "network.request",
         "presentation.publish",
         "secret.read",
+        "channel",
       ]);
+      expect(found?.channels).toEqual([{ id: "slack", label: "Slack", hosts: ["*.slack.com"] }]);
     } finally {
       await rm(work, { recursive: true, force: true });
     }

@@ -7,6 +7,7 @@ import {
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { SlackError } from "./api.ts";
+import { CHANNEL, SlackChannel } from "./channel.ts";
 import { Consumer } from "./consumer.ts";
 import { declarations } from "./declarations.ts";
 import { Host, type Request } from "./host.ts";
@@ -67,7 +68,10 @@ const diagnostic = (error: unknown) => {
     });
 };
 let consumer: Consumer;
+let channel: SlackChannel;
 let initialized: Promise<void>;
+/** A channel notification is handled once the package is ready; a failure is reported, never fatal. */
+const later = (work: () => Promise<void> | void) => void initialized.then(work).catch(diagnostic);
 const cancelled = new Set<string>();
 type Invocation = Extract<PluginHostRequest, { method: "plugin.invoke" | "plugin.view.action" }>;
 
@@ -175,6 +179,18 @@ process.stdin.on("data", (bytes: Buffer) => {
           id: frame.id,
           result: { instanceId: frame.params.instanceId, invocationId: id, status: "accepted" },
         });
+      } else if (frame.method === "plugin.channel.wake") {
+        const wake = frame.params;
+        later(() => channel.wake(wake));
+      } else if (frame.method === "plugin.channel.event") {
+        const { kind, data } = frame.params;
+        if (kind === "message" && data !== undefined) later(() => channel.receive(data));
+      } else if (frame.method === "plugin.channel.reply") {
+        const reply = frame.params;
+        later(() => channel.reply(reply));
+      } else if (frame.method === "plugin.channel.approval") {
+        const offer = frame.params;
+        later(() => channel.approval(offer));
       } else if ("id" in frame) {
         // Concurrent: a write tool waits for the user's Post, which arrives as a view action.
         void handle(frame).catch(diagnostic);
@@ -223,7 +239,15 @@ initialized = (async () => {
   if (described.status !== "described") throw new Error(described.reason);
   const view = described.results[declarations.length - 1];
   if (!view) throw new Error("Missing slack view registration");
-  consumer = new Consumer(new Host(handshake.instance, request), view);
+  const host = new Host(handshake.instance, request);
+  consumer = new Consumer(host, view);
+  channel = new SlackChannel(host, (method, params) =>
+    send({
+      jsonrpc: "2.0",
+      method,
+      params: { instanceId: handshake.instance.instanceId, channelId: CHANNEL, ...params },
+    } as never),
+  );
 })();
 void initialized.catch((error) => {
   diagnostic(error);

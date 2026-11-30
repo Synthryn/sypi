@@ -164,10 +164,16 @@ export function createHarness(options: HarnessOptions = {}) {
     if (effect["method"] !== "POST")
       throw new Error(`Slack is only ever POSTed: ${String(effect["method"])}`);
     const form = new URLSearchParams(body);
-    if (form.get("token") !== token) throw new Error("the token must travel as a form field");
-    form.delete("token");
     const url = String(effect["url"]);
     const call = url.slice(ENDPOINT.length + 1);
+    if (call === "apps.connections.open") {
+      // Socket Mode refuses a token in the form: the host signs it from a credentialed destination.
+      if (form.has("token")) throw new Error("the app-level token must not travel in the form");
+      if (effect["destinationId"] !== "slack-socket")
+        throw new Error("the socket call needs its own credentialed destination");
+    } else if (form.get("token") !== token)
+      throw new Error("the token must travel as a form field");
+    form.delete("token");
     const fields = Object.fromEntries(form) as Params;
     sent.push({
       method: call,
@@ -210,6 +216,7 @@ export function createHarness(options: HarnessOptions = {}) {
   const latest = () => panels.at(-1)?.root ?? { kind: "text", nodeId: "x", text: "" };
   return {
     consumer,
+    host: hostHelper,
     sent,
     panels,
     secretReads: () => secretReads,

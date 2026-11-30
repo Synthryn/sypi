@@ -17,6 +17,16 @@
   due while the runtime was down runs once on the next start, logged as late. `sypi-runtime --background` keeps the
   runtime alive with no client until it is signalled. The client no longer keeps a wake timer.
 
+### Channels
+
+- Plugins can declare a messaging **channel**: the host holds one outbound `wss:` link for them (no listening socket), routes
+  messages from the listed senders of the profile into the open session under its normal approval policy, and sends the
+  answer back through the same package. Unlisted senders are dropped and reported.
+- Approvals can be answered from a channel only for senders enabled for it, with the exact approval id and a single-use,
+  5-minute code; every remote answer is recorded and shown in the Jobs tray. Allow-once or deny only.
+- Slack: receive direct messages and mentions and answer them over Socket Mode, with Approve and Deny buttons. See
+  [Channels](docs/plugin-sdk.md#channels-inbound-messages-and-remote-approvals).
+
 ### Status line
 
 - The status line is customizable in core Settings > Status line with a live wide and phone preview: presets

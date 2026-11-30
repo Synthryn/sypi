@@ -10,6 +10,7 @@ import type { PluginSecretSetting } from "../../../protocol/src/schemas/plugin-m
 import type { PluginSecrets } from "./backends/plugin-secrets.ts";
 import { parseOpenableUrl } from "../../../protocol/src/open-url.ts";
 import { EffectRefusal, type EffectBackend } from "./effects.ts";
+import type { ChannelPorts } from "./channels.ts";
 
 /** The session a package's call belongs to. */
 export interface PluginSessionIdentity {
@@ -53,6 +54,9 @@ export interface PluginHostServices {
     readonly url: string;
   }) => boolean;
   readonly secrets?: PluginSecrets;
+  /** What the application does for channel packages; absent where it cannot run a message as a turn. */
+  readonly channels?: Pick<ChannelPorts, "deliver" | "decide" | "record"> &
+    Partial<Pick<ChannelPorts, "open">>;
 }
 
 const MAX_LIVE_JOBS = 16;

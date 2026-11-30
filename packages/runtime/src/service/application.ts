@@ -109,6 +109,7 @@ import { ApprovalReviews } from "./approval-review.ts";
 import { TodoStore, todoSessionKey } from "../tools/todo.ts";
 import { createPluginRuntime } from "../plugins/runtime.ts";
 import type { PluginHostServices, PluginSessionIdentity } from "../plugins/host-services.ts";
+import type { ChannelDelivery, ChannelRecord } from "../plugins/channels.ts";
 import { parseToolDeadlinePolicy } from "../plugins/tool-deadlines.ts";
 import { PrivateNetworkDestinations } from "../plugins/backends/destinations.ts";
 import { consentMcpTools, type McpConsentTarget } from "../mcp/tool-consent.ts";
@@ -2984,6 +2985,98 @@ export async function startPrivateRuntimeApplication(
       },
     };
   }
+  /** The connection id a channel message is submitted under: no screen needs to be attached. */
+  const CHANNEL_CONNECTION = "channel-runtime";
+  /** Longest a routed message may wait for its turn before the channel is told it could not be completed. */
+  const CHANNEL_TURN_LIMIT_MS = 30 * 60_000;
+  const channelSubmissions = new Map<string, () => void>();
+  /** What the application does for channel packages: run a routed message, answer an approval once, show what happened. */
+  function pluginChannelServices(): NonNullable<PluginHostServices["channels"]> {
+    return {
+      // A message becomes a turn of the open session, and only when that session is the routed profile's.
+      deliver: async (input: ChannelDelivery, started) => {
+        const current = session;
+        if (current.profile.id !== input.instance.profileId) return undefined;
+        const clientId = clientInstances.get(CHANNEL_CONNECTION) ?? CLIENT_ID;
+        const submissionId = randomUUID();
+        started(submissionId);
+        let settle!: () => void;
+        const completed = new Promise<void>((finish) => {
+          settle = finish;
+        });
+        channelSubmissions.set(submissionId, settle);
+        const limit = setTimeout(settle, CHANNEL_TURN_LIMIT_MS);
+        try {
+          const submitted = await dispatchCore(
+            encodeRpcRequest("client.session.submit", submissionId, {
+              sequenceId: submissionId,
+              selectionRevision: issueClientSelectionToken(
+                trustedSelection(current, CHANNEL_CONNECTION),
+              ),
+              payload: { text: input.text },
+            }),
+            "user",
+            () => false,
+            CHANNEL_CONNECTION,
+          );
+          const result = submitted && parseRpcEnvelope(submitted);
+          if (!result || result.kind !== "response" || "error" in result) return undefined;
+          await completed;
+          if (
+            views.readSessionView(current.identity, clientId, submissionId)?.status !== "completed"
+          )
+            return undefined;
+          return await journal.conversation.readLatestAssistantText({
+            identity: current.identity,
+            clientId,
+            submissionId,
+            profileId: input.instance.profileId,
+          });
+        } finally {
+          clearTimeout(limit);
+          channelSubmissions.delete(submissionId);
+        }
+      },
+      // Only once or deny, through the same consent path as the screen; never a saved grant.
+      decide: (approvalId, decision) =>
+        serializeQueue(async () => {
+          const entry = approvalRecords.get(approvalId);
+          const command = pendingCommandApprovals.has(approvalId);
+          if (!entry || entry.receipt || (!command && !pendingApprovals.has(approvalId)))
+            return false;
+          const choice = decision === "approve" ? "allow-once" : "deny";
+          if (!command) approvalReviews.admit(approvalId, choice, undefined);
+          await grantRoutes(command ? "client.command.approval.decide" : "client.approval.decide", {
+            [command ? "target" : "approval"]: entry.target,
+            decision: choice,
+          });
+          return true;
+        }).catch(() => false),
+      record: (entry: ChannelRecord) => {
+        notify(fanout, "runtime.plugin.channel.record", { ...entry });
+        if (!entry.event.startsWith("approval-")) return;
+        // The Jobs tray is where the person sees it: one finished line per remote answer.
+        const target = sessions.get(entry.profileId) ?? session;
+        const submissionId = randomUUID();
+        const snapshot = runTools.jobs.startExternal({
+          sessionKey: todoSessionKey(target.identity),
+          scope: { clientId: `channel:${entry.channel}`, submissionId },
+          callId: `channel-${submissionId}`,
+          label: redactor.text(
+            "transcript",
+            `${entry.channel}: ${entry.detail}${entry.sender === undefined ? "" : ` (${entry.sender})`}`,
+          ),
+          sink: (event) => appendEvent(target, event, fanout),
+          stop: undefined,
+        });
+        if (snapshot)
+          void runTools.jobs.report(snapshot.jobId, {
+            status: entry.event === "approval-refused" ? "failed" : "exited",
+            exitCode: entry.event === "approval-refused" ? 1 : 0,
+          });
+      },
+    };
+  }
   const managedPlugins =
     options.pluginManagement || options.pluginRoute
       ? undefined
@@ -2997,6 +3090,7 @@ export async function startPrivateRuntimeApplication(
           services: {
             secrets: pluginSecrets,
             ...pluginSessionServices(),
+            channels: pluginChannelServices(),
           },
           grants: journal.grants,
           credentials: async (reference, _destination, context) => {
@@ -3898,6 +3992,7 @@ export async function startPrivateRuntimeApplication(
           approvalId,
         );
       entry.settle(receipt.decision);
+      managedPlugins?.channels?.approvalSettled(approvalId);
       notify(fanout, "runtime.approval.resolved", receipt);
       publishQueue();
     }
@@ -4303,6 +4398,11 @@ export async function startPrivateRuntimeApplication(
         pluginEvent(owner, "run.blocked", "pending", approvalId);
       }
       notify(fanout, "runtime.approval.pending", projected);
+      managedPlugins?.channels?.offerApproval({
+        submissionId: target.journalScope.submissionId,
+        approvalId,
+        summary: redactor.text("transcript", `${operation} ${request.target.path}`),
+      });
       publishQueue();
     });
   };
@@ -4418,6 +4518,14 @@ export async function startPrivateRuntimeApplication(
         pluginEvent(owner, "run.blocked", "pending", request.approvalId);
       }
       notify(fanout, "runtime.command.approval.pending", request);
+      managedPlugins?.channels?.offerApproval({
+        submissionId: channel.scope.submissionId,
+        approvalId: request.approvalId,
+        summary: redactor.text(
+          "transcript",
+          `Run ${[consentAction.executable, ...consentAction.argv].join(" ")}`.slice(0, 1000),
+        ),
+      });
       publishQueue();
     });
   const mcpAdmission = new RuntimeSubmissionAdmission({ profiles: profileCatalog, journal });
@@ -10990,6 +11098,7 @@ export async function startPrivateRuntimeApplication(
                       releaseCustomization?.();
                       packageSubmissions.get(admitted.admission.scope.submissionId)?.settle();
                       packageDelegations.get(admitted.admission.scope.submissionId)?.settle();
+                      channelSubmissions.get(admitted.admission.scope.submissionId)?.();
                     }),
                 });
                 untransferredLease = undefined;

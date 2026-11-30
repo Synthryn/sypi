@@ -23,6 +23,7 @@ import {
   type PluginGuidedSetup,
   type PluginHostValue,
   type PluginManifest,
+  type PluginManifestChannel,
   type PluginManifestChildRole,
   type PluginManifestContributionDeclaration,
   type PluginManifestIdentity,
@@ -32,7 +33,10 @@ import {
   type PluginMenuTarget,
   type PluginSecretSetting,
 } from "../../../protocol/src/schemas/plugin-manifest.ts";
-import { parsePluginSettings } from "../../../protocol/src/schemas/plugin-settings.ts";
+import {
+  parsePluginSettings,
+  type PluginSettingField,
+} from "../../../protocol/src/schemas/plugin-settings.ts";
 import {
   projectStaticPluginImpact,
   type PluginIdentity,
@@ -480,6 +484,7 @@ function parseManifest(value: ControlValue): PluginManifest {
       "guidedSetup",
       "provides",
       "secretSettings",
+      "channels",
       "settings",
       "maxResponseBytes",
       "displayName",
@@ -574,6 +579,12 @@ function parseManifest(value: ControlValue): PluginManifest {
   const settings =
     fields["settings"] === undefined ? undefined : parsePluginSettings(fields["settings"]);
   if (fields["settings"] !== undefined && settings === undefined) reject("invalid-metadata");
+
+  const channels =
+    fields["channels"] === undefined
+      ? undefined
+      : parseChannels(fields["channels"], settings, requestedCapabilities);
+  if (fields["channels"] !== undefined && channels === undefined) reject("invalid-metadata");
 
   const displayName =
     fields["displayName"] === undefined ? undefined : text(fields["displayName"], 64);
@@ -735,6 +746,7 @@ function parseManifest(value: ControlValue): PluginManifest {
     ...(guidedSetup === undefined ? {} : { guidedSetup: guidedSetup as PluginGuidedSetup }),
     ...(secretSettings === undefined ? {} : { secretSettings }),
     ...(settings === undefined ? {} : { settings }),
+    ...(channels === undefined ? {} : { channels }),
     ...(maxResponseBytes === undefined ? {} : { maxResponseBytes: maxResponseBytes as number }),
     ...(displayName === undefined ? {} : { displayName }),
     ...(Object.hasOwn(fields, "toolTitles") ? { toolTitles } : {}),
@@ -768,6 +780,43 @@ function parseSecretSettings(value: unknown): readonly PluginSecretSetting[] | u
     )
       return undefined;
     parsed.push({ id, label: label as string, keyed });
+  }
+  return parsed;
+}
+
+const CHANNEL_HOST = /^(\*\.)?[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/u;
+
+/**
+ * Up to 4 channels with unique ids, hosts the connection may reach, and the two text settings
+ * (`<id>Senders`, `<id>Approvers`) that say who may talk to it; needs the `channel` capability.
+ */
+function parseChannels(
+  value: unknown,
+  settings: readonly PluginSettingField[] | undefined,
+  capabilities: readonly string[],
+): readonly PluginManifestChannel[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 4) return undefined;
+  if (!capabilities.includes("channel")) return undefined;
+  const parsed: PluginManifestChannel[] = [];
+  for (const item of value) {
+    const fields = object(item);
+    if (!fields || !exactKeys(fields, ["id", "label", "hosts"])) return undefined;
+    const { id, label, hosts } = fields;
+    if (
+      typeof id !== "string" ||
+      !/^[a-z][a-z0-9]{0,31}$/u.test(id) ||
+      text(label, 64) === undefined ||
+      !Array.isArray(hosts) ||
+      hosts.length === 0 ||
+      hosts.length > 8 ||
+      !hosts.every((host) => typeof host === "string" && CHANNEL_HOST.test(host)) ||
+      new Set(hosts).size !== hosts.length ||
+      parsed.some((known) => known.id === id)
+    )
+      return undefined;
+    for (const name of [`${id}Senders`, `${id}Approvers`])
+      if (!settings?.some((field) => field.id === name && field.kind === "text")) return undefined;
+    parsed.push({ id, label: label as string, hosts: hosts as string[] });
   }
   return parsed;
 }

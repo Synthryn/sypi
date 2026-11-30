@@ -152,6 +152,20 @@ export interface PluginSecretSetting {
   readonly keyed: boolean;
 }
 
+/**
+ * A two-way messaging channel the package holds: one outbound connection the host opens for it, to a
+ * host listed here, carrying people's messages in and the agent's replies out. Who may talk to it and
+ * who may answer approvals are package settings the manifest must declare as text fields named
+ * `<id>Senders` and `<id>Approvers` (comma separated sender ids).
+ */
+export interface PluginManifestChannel {
+  /** Lower case letters and digits, starting with a letter. */
+  readonly id: string;
+  readonly label: string;
+  /** Hosts the connection may reach: an exact name, or `*.suffix` for subdomains of suffix. */
+  readonly hosts: readonly string[];
+}
+
 /** Bounds of a package's declared default network response cap, in bytes: one host frame carries at most the maximum. */
 export const PLUGIN_RESPONSE_BYTES = { min: 1024, max: 48 * 1024 } as const;
 
@@ -209,6 +223,8 @@ export interface PluginManifest {
   readonly provides?: readonly PluginManifestProvision[];
   /** Secrets the package asks the person to enter in Settings; absent means none. */
   readonly secretSettings?: readonly PluginSecretSetting[];
+  /** Messaging channels the package holds (needs the `channel` capability); absent means none. */
+  readonly channels?: readonly PluginManifestChannel[];
   /** The package's own settings, drawn as a form in Settings > Plugins and saved to its profile package settings; absent means none. */
   readonly settings?: readonly PluginSettingField[];
   /** The package's default cap on a GET response body, within `PLUGIN_RESPONSE_BYTES`; a destination's own cap wins. */

@@ -38,6 +38,7 @@ export type EffectCapability =
   | "url.open"
   | "workspace.write"
   | "secret.read"
+  | "channel"
   | "model.submit"
   | "model.request"
   | "tool.call"

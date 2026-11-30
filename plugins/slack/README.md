@@ -48,6 +48,26 @@ delivered, so check Slack before retrying. A code block is wrapped in a fence, a
 broken so it cannot end the block early. Slack formats `*bold*`, `<@U…>` mentions and `<!channel>` in what you
 send; read the card before you press Post.
 
+## Talk to SyPi from Slack (Socket Mode)
+
+Direct messages and mentions of your app reach the open session, and the answer comes back in the same conversation.
+SyPi connects **out** to Slack (Socket Mode): no public address, no listening port.
+
+1. In the Slack app turn on **Socket Mode**, create an **app-level token** (`xapp-…`, scope `connections:write`), subscribe
+   to the bot events `message.im` and `app_mention`, and turn on **Interactivity** (buttons need it). Bot scopes: `chat:write`
+   plus `im:history` and `app_mentions:read`.
+2. Run **Connect an HTTP API** again with the address `https://slack.com/api/apps.connections.open`, scheme **Bearer** and the
+   `xapp-…` token. The host keeps the token and adds it to that one call; the package never sees it.
+3. In **Settings → Plugins → Slack** list your Slack member id (`U…`, in your profile's ⋯ menu) under **members who may
+   message the app**. Messages from anyone else are dropped and reported, and get no answer. Leave it empty to keep receiving off.
+4. To approve from Slack, also list your id under **members who may answer approvals**.
+
+A message becomes a turn of the open session (the profile this package runs in), marked `[via Slack from U…]`, under the
+profile's usual tool and approval rules. When that turn waits for an approval of a file change or a command, Slack shows it with
+**Approve** and **Deny** buttons. A button works once, for 5 minutes, only for a listed approver in that conversation; it
+answers _allow once_ or _deny_ (never a saved grant). Each remote answer is listed in the Jobs tray. See
+[Channels](../../docs/plugin-sdk.md#channels-inbound-messages-and-remote-approvals) for the full rules and threat model.
+
 ## Rate limits
 
 A `429` is answered by waiting out `Retry-After` (at most twice per call, and only up to `retryWaitSeconds`);
