@@ -300,16 +300,22 @@ export function createPluginRuntime(input: {
   const channels = channelServices
     ? new ChannelHub({
         now: Date.now,
-        declared: (channel) =>
-          channelHost(channel) === undefined
-            ? []
-            : (generations
-                .current()
-                .graph.packages.find(
-                  ({ review }) =>
-                    review.manifest.identity.origin === channel.origin &&
-                    review.manifest.identity.id === channel.packageId,
-                )?.review.manifest.channels ?? []),
+        declared: (channel) => {
+          if (channelHost(channel) === undefined) return [];
+          let selected;
+          try {
+            selected = generations.current();
+          } catch {
+            return []; // first start: attach runs while packages register, before a graph is selected
+          }
+          return (
+            selected.graph.packages.find(
+              ({ review }) =>
+                review.manifest.identity.origin === channel.origin &&
+                review.manifest.identity.id === channel.packageId,
+            )?.review.manifest.channels ?? []
+          );
+        },
         settings: (channel) => {
           const profile = input.profiles().find(({ profileId }) => profileId === channel.profileId);
           try {
@@ -1714,6 +1720,8 @@ export function createPluginRuntime(input: {
         committed = true;
         registry.publish(graph.revision);
         activate();
+        // Packages that were installed before this start ask for their channel links now.
+        attachRunning();
       } finally {
         await resources.release(committed);
       }

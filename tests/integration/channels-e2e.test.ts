@@ -209,3 +209,20 @@ it("senders listed after the package is installed open its link on the next save
     await j.close();
   }
 }, 30_000);
+
+it("quitting and relaunching with the package installed starts the runtime and reopens its link", async () => {
+  const j = await channelJourney({
+    respond: () => modelReply({ type: "text", text: "Back again." }),
+  });
+  try {
+    await j.server.next((frame) => frame["kind"] === "hello");
+    const seen = j.server.received.length;
+    await j.restart();
+    const hello = await j.server.next(
+      (frame) => frame["kind"] === "hello" && j.server.received.length > seen,
+    );
+    expect(hello["kind"]).toBe("hello");
+  } finally {
+    await j.close();
+  }
+}, 40_000);

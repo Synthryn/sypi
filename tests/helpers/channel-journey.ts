@@ -168,39 +168,41 @@ export async function channelJourney(options: JourneyOptions) {
   const node = realpathSync(process.execPath);
   let calls = 0;
   const bodies: ControlObject[] = [];
-  const application = await startPrivateRuntimeApplication({
-    stateDirectory,
-    workspaceDirectory,
-    channelLoopbackDevelopment: true,
-    ...(options.commands
-      ? {
-          commandPolicy: {
-            grants: [{ id: "fixture-node", executable: node, directory: "." }],
-            limits: {
-              deadlineMs: 5_000,
-              cleanupBudgetMs: 1_000,
-              terminationGraceMs: 100,
-              maxStdoutBytes: 1024,
-              maxStderrBytes: 1024,
+  const startApplication = () =>
+    startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      channelLoopbackDevelopment: true,
+      ...(options.commands
+        ? {
+            commandPolicy: {
+              grants: [{ id: "fixture-node", executable: node, directory: "." }],
+              limits: {
+                deadlineMs: 5_000,
+                cleanupBudgetMs: 1_000,
+                terminationGraceMs: 100,
+                maxStdoutBytes: 1024,
+                maxStderrBytes: 1024,
+              },
             },
-          },
-        }
-      : {}),
-    provider: {
-      kind: "messages",
-      label: "Offline",
-      credentialReference: "credential",
-      modelReference: "model",
-      selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic" },
-      maxOutputTokens: 128,
-      fetcher: async (_url, init) => {
-        if (typeof init?.body !== "string") throw new Error("missing provider body");
-        const body = JSON.parse(init.body) as ControlObject;
-        bodies.push(body);
-        return options.respond(++calls, body);
+          }
+        : {}),
+      provider: {
+        kind: "messages",
+        label: "Offline",
+        credentialReference: "credential",
+        modelReference: "model",
+        selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic" },
+        maxOutputTokens: 128,
+        fetcher: async (_url, init) => {
+          if (typeof init?.body !== "string") throw new Error("missing provider body");
+          const body = JSON.parse(init.body) as ControlObject;
+          bodies.push(body);
+          return options.respond(++calls, body);
+        },
       },
-    },
-  });
+    });
+  let application = await startApplication();
   const connections: PrivateLocalConnection[] = [];
   /** A new client of the runtime, in the session of the routed profile. */
   const connect = async () => {
@@ -235,7 +237,16 @@ export async function channelJourney(options: JourneyOptions) {
     workspaceDirectory,
     stateDirectory,
     server,
-    application,
+    get application() {
+      return application;
+    },
+    /** Stops the runtime and starts it again on the same state, the way quitting and relaunching does. */
+    async restart() {
+      await Promise.allSettled(connections.splice(0).map((client) => client.close()));
+      await application.waitForActiveDispatches();
+      await application.close();
+      application = await startApplication();
+    },
     ...first,
     connect,
     connections: () => connections,
