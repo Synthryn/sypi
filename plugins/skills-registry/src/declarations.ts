@@ -22,7 +22,7 @@ export const declarations: readonly ContributionDescriptor[] = [
     contributionId: "skills",
     name: "skills",
     description:
-      "Find, install and manage skills: /skills [search <words> | install <source> | installed | update [name] | remove <name>]",
+      "Find, install and manage skills: /skills [search <words> | market [words] | install <source> | installed | update [name] | remove <name>]",
     handler: handler("skills"),
     placement: { surface: "command-palette", position: 0 },
   },

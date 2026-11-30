@@ -1,0 +1,51 @@
+{
+  "skills": [
+    {
+      "source": "vercel-labs/skills",
+      "skillId": "find-skills",
+      "name": "find-skills",
+      "installs": 4598223,
+      "weeklyInstalls": [107199, 110524, 121189, 121665, 115285, 110096, 109742, 112607],
+      "isOfficial": true
+    },
+    {
+      "source": "vercel-labs/agent-browser",
+      "skillId": "agent-browser",
+      "name": "agent-browser",
+      "installs": 1770156,
+      "weeklyInstalls": [70638, 67374, 75456, 78806, 86942, 103297, 102954, 111582],
+      "isOfficial": true
+    },
+    {
+      "source": "heygen-com/hyperframes",
+      "skillId": "hyperframes-cli",
+      "name": "hyperframes-cli",
+      "installs": 1763828,
+      "weeklyInstalls": [96486, 146752, 158584, 144957, 125767, 103285, 103703, 95042]
+    },
+    {
+      "source": "heygen-com/hyperframes",
+      "skillId": "hyperframes",
+      "name": "hyperframes",
+      "installs": 1732304,
+      "weeklyInstalls": [95609, 137375, 155691, 156397, 121306, 103215, 104944, 97471]
+    },
+    {
+      "source": "designed-by-ai/skills",
+      "skillId": "design-mobile-apps",
+      "name": "design-mobile-apps",
+      "installs": 1716937,
+      "weeklyInstalls": [142502, 140054, 140289, 136799, 136787, 138882, 136332, 138427]
+    },
+    {
+      "source": "heygen-com/hyperframes",
+      "skillId": "media-use",
+      "name": "media-use",
+      "installs": 1638974,
+      "weeklyInstalls": [98863, 146510, 147528, 150801, 125622, 104156, 103911, 96441]
+    }
+  ],
+  "total": 9907,
+  "hasMore": true,
+  "page": 0
+}

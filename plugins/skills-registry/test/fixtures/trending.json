@@ -1,0 +1,43 @@
+{
+  "skills": [
+    {
+      "source": "uxpilot-ai/frontend-design-skill",
+      "skillId": "ui-design",
+      "name": "ui-design",
+      "installs": 33406
+    },
+    {
+      "source": "beltsh/superpowers",
+      "skillId": "ai-video-generation",
+      "name": "ai-video-generation",
+      "installs": 29684
+    },
+    {
+      "source": "beltsh/superpowers",
+      "skillId": "ai-image-generation",
+      "name": "ai-image-generation",
+      "installs": 29677
+    },
+    {
+      "source": "beltsh/superpowers",
+      "skillId": "twitter-automation",
+      "name": "twitter-automation",
+      "installs": 29676
+    },
+    {
+      "source": "beltsh/superpowers",
+      "skillId": "ai-avatar-video",
+      "name": "ai-avatar-video",
+      "installs": 29676
+    },
+    {
+      "source": "designed-by-ai/skills",
+      "skillId": "design-mobile-apps",
+      "name": "design-mobile-apps",
+      "installs": 18134
+    }
+  ],
+  "total": 9970,
+  "hasMore": true,
+  "page": 0
+}

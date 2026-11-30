@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Act, Hit } from "./cards.ts";
 import type { Configuration } from "./config.ts";
 import type { Context, Outcome } from "./context.ts";
+import { cloneUrl } from "./market.ts";
 import { describe, fetchSkills, locate } from "./source.ts";
 import { skillsRoot, type Entry, type Store } from "./store.ts";
 
@@ -96,6 +97,15 @@ export class Operations {
       this.stage(context, config, only);
       if (note) context.status += note;
     }
+  }
+
+  /** Stages the review for the open marketplace detail: clones its repository, finds the skill, shows files and digest. */
+  async installListed(context: Context, config: Configuration) {
+    const listing = context.market.detail?.listing;
+    const url = listing && cloneUrl(config.repositoryBase, listing.source);
+    if (!listing || !url) throw new Error("This skill cannot be installed from here");
+    await this.install(context, config, url, listing.skillId);
+    delete context.market.detail;
   }
 
   /** Opens the review sheet for one hit; the skill folder is untouched until the user confirms. */

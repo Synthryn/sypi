@@ -7,7 +7,7 @@ import {
 import type { PluginViewsConfig } from "../../config/domains/plugin-views.ts";
 import type { PluginViews, ViewDelivery } from "../../runtime/plugin-views.ts";
 import { createStore, type Store } from "../../state/store.ts";
-import type { PendingFocus } from "./refocus.ts";
+import { buttonIds, groupIds, type PendingFocus } from "./refocus.ts";
 import { panelDeliveries } from "./status.ts";
 
 export interface ViewsState {
@@ -22,13 +22,17 @@ export interface ViewsState {
 
 export interface PluginViewsModel {
   readonly state: Store<ViewsState>;
-  readonly setField: (deliveryId: string, nodeId: string, text: string) => void;
+  /** Records the text typed into a field; a `live` field also sends it after a short pause (search as you type). */
+  readonly setField: (deliveryId: string, nodeId: string, text: string, live?: boolean) => void;
   /** Send `value` for the control `nodeId` of the view shown as `deliveryId`; refused when stale. */
   readonly dispatch: (
     deliveryId: string,
     nodeId: string,
     value: PublicActionValue,
+    quiet?: true,
   ) => Promise<boolean>;
+  /** Sends a live field's text now rather than after the pause. */
+  readonly flushLive: (deliveryId: string, nodeId: string) => void;
   /** Presses the button `nodeId`, first sending the fields (one line or many) typed into and not yet sent. */
   readonly press: (deliveryId: string, nodeId: string) => Promise<boolean>;
   /** Shows `text` under the view shown as `deliveryId`. */
@@ -52,6 +56,12 @@ function publishedInputs(
   return into;
 }
 
+/** The ids of the fields that send as you type. */
+const liveIds = (node: PublicClientNode, into = new Set<string>()): Set<string> => {
+  if (node.kind === "group") for (const child of node.children) liveIds(child, into);
+  else if (node.kind === "input" && node.live === true) into.add(node.nodeId);
+  return into;
+};
 /** The text fields of a view whose typed text differs from what the package published. */
 function editedFields(
   root: PublicClientNode,
@@ -66,6 +76,9 @@ function editedFields(
 
 /** How long a button waits for the package's new view after sending it a field; most answer at once. */
 const REPLACEMENT_WAIT_MS = 400;
+/** The pause after the last keystroke before a live field sends, and how many replacement views one send waits for. */
+const LIVE_DEBOUNCE_MS = 250;
+const LIVE_ATTEMPTS = 3;
 
 /** Resolves once a change `subscribe` reports leaves `done` true, or after the wait when none does. */
 async function changedUntil(
@@ -118,14 +131,18 @@ function carriedFields(
     )
       continue;
     const published = publishedInputs(next.delivery.view.root);
+    const live = liveIds(old.delivery.view.root);
     for (const [nodeId, was] of publishedInputs(old.delivery.view.root)) {
+      // A live field keeps what was typed after the text it last sent.
       const text = before.fields[`${old.deliveryId}/${nodeId}`];
       const handle = old.binding?.actions.find((a) => a.nodeId === nodeId)?.handle;
       // Text already sent is not waiting for a button: the package published what it made of it.
       const unsent =
         handle !== undefined && handle !== null && !before.used.includes(handle.actionId);
-      if (text !== undefined && unsent && published.get(nodeId) === was)
-        carried[`${next.deliveryId}/${nodeId}`] = text;
+      const keep = live.has(nodeId)
+        ? text !== published.get(nodeId)
+        : unsent && published.get(nodeId) === was;
+      if (text !== undefined && keep) carried[`${next.deliveryId}/${nodeId}`] = text;
     }
   }
   return carried;
@@ -183,16 +200,67 @@ export function createPluginViews(
   });
   const say = (deliveryId: string, text: string): void =>
     patch({ status: { ...state.get().status, [deliveryId]: text } });
+  const liveTimers = new Map<string, NodeJS.Timeout>();
+  /** Sends what is typed into a live field once its newest view has a fresh handle; the typed text stays in the box. */
+  async function sendLive(from: ViewDelivery, nodeId: string) {
+    for (let attempt = 0; attempt < LIVE_ATTEMPTS; attempt++) {
+      if (disposed) return;
+      const now = newestOf(state.get().deliveries, from);
+      if (now === undefined || now.delivery.kind === "notification") return;
+      const view = now.delivery.view;
+      const typed = state.get().fields[`${now.deliveryId}/${nodeId}`];
+      if (typed === undefined || typed === publishedInputs(view.root).get(nodeId)) return;
+      const handle = now.binding?.actions.find((a) => a.nodeId === nodeId)?.handle;
+      if (handle !== undefined && handle !== null && !state.get().used.includes(handle.actionId)) {
+        model.pendingFocus.current = {
+          panel: viewOf(now),
+          nodeId,
+          order: buttonIds(view.root),
+          groups: groupIds(view.root),
+          at: Date.now(),
+          live: true,
+        };
+        await model.dispatch(now.deliveryId, nodeId, { kind: "input", text: typed }, true);
+        return;
+      }
+      // The last text is still being answered: wait for the replacement view, then look again.
+      const sentFrom = identityOf(now);
+      await changedUntil(
+        (listener) => views.subscribe(listener),
+        () => {
+          const next = newestOf(state.get().deliveries, from);
+          return next !== undefined && identityOf(next) !== sentFrom;
+        },
+      );
+    }
+  }
+  /** Sends a live field's text after `delay` ms, replacing any send still waiting for the same field. */
+  function schedule(deliveryId: string, nodeId: string, delay: number): void {
+    const shown = state.get().deliveries.find((d) => d.deliveryId === deliveryId);
+    if (shown === undefined || shown.delivery.kind === "notification") return;
+    const key = `${viewOf(shown)}/${nodeId}`;
+    clearTimeout(liveTimers.get(key));
+    liveTimers.set(
+      key,
+      setTimeout(() => {
+        liveTimers.delete(key);
+        void sendLive(shown, nodeId);
+      }, delay),
+    );
+  }
 
-  return {
+  const model: PluginViewsModel = {
     state,
     pendingFocus: { current: undefined },
     ...(dataRoot === undefined ? {} : { dataRoot }),
     say,
     isHistory: (delivery) => earlierRun.has(identityOf(delivery)),
-    setField: (deliveryId, nodeId, text) =>
-      patch({ fields: { ...state.get().fields, [`${deliveryId}/${nodeId}`]: text } }),
-    async dispatch(deliveryId, nodeId, value) {
+    setField: (deliveryId, nodeId, text, live = false) => {
+      patch({ fields: { ...state.get().fields, [`${deliveryId}/${nodeId}`]: text } });
+      if (live) schedule(deliveryId, nodeId, LIVE_DEBOUNCE_MS);
+    },
+    flushLive: (deliveryId, nodeId) => schedule(deliveryId, nodeId, 0),
+    async dispatch(deliveryId, nodeId, value, quiet) {
       const labels = config();
       const found = state.get().deliveries.find((d) => d.deliveryId === deliveryId);
       const { delivery, binding } = found ?? {};
@@ -225,7 +293,7 @@ export function createPluginViews(
         return false;
       }
       patch({ used: [...state.get().used, handle.actionId] });
-      say(deliveryId, labels.sentText);
+      if (quiet !== true) say(deliveryId, labels.sentText);
       const result = await views.action(request);
       if (!result.ok) say(deliveryId, labels.unknownText);
       return result.ok;
@@ -259,6 +327,8 @@ export function createPluginViews(
     dispose() {
       disposed = true;
       stop();
+      for (const timer of liveTimers.values()) clearTimeout(timer);
     },
   };
+  return model;
 }

@@ -309,6 +309,7 @@ it("shared public view validation rejects invalid controls and preserves their i
   const field = { kind: "input", nodeId: "area", label: "Notes", value: "a\nb", maxBytes: 8 };
   expect(isPublicClientNode(field)).toBe(true);
   expect(isPublicClientNode({ ...field, multiline: true, rows: 4 })).toBe(true);
+  expect(isPublicClientNode({ ...field, live: true })).toBe(true);
   for (const bad of [
     { ...field, multiline: true },
     { ...field, rows: 4 },
@@ -317,6 +318,8 @@ it("shared public view validation rejects invalid controls and preserves their i
     { ...field, multiline: true, rows: 17 },
     { ...field, multiline: true, rows: 2.5 },
     { ...field, multiline: true, rows: 4, maxBytes: 2 },
+    { ...field, live: false },
+    { ...field, live: true, multiline: true, rows: 4 },
   ])
     expect(isPublicClientNode(bad)).toBe(false);
   const pressable = { kind: "button", nodeId: "go", label: "Go" };

@@ -22,7 +22,14 @@ import { useClipboardText, useCopy } from "../tool-cards/copy.ts";
 import { parseIntent, runIntent } from "./intents.ts";
 import { PanelHeader } from "./panel-header.tsx";
 import { useRefocus } from "./use-refocus.ts";
-import { ChoiceControl, InputControl, ViewButton, iconOf, type ButtonTone } from "./controls.tsx";
+import {
+  ChoiceControl,
+  InputControl,
+  Inert,
+  ViewButton,
+  iconOf,
+  type ButtonTone,
+} from "./controls.tsx";
 import { ButtonRun, PrimaryButton } from "./button-run.tsx";
 import {
   isDestructive,
@@ -38,7 +45,7 @@ import { TextNode } from "./text-node.tsx";
 import { TextAreaControl } from "./text-area.tsx";
 import { Grid } from "./grid.tsx";
 import { NoticeCard } from "./notice.tsx";
-import { Card, Chip, SectionHeader } from "../../ui/surfaces.tsx";
+import { Card, SectionHeader } from "../../ui/surfaces.tsx";
 import { ScrollBox } from "./scroll-box.tsx";
 import type { PluginViewsModel } from "./model.ts";
 import { ImageRoots, RichNode } from "./rich-nodes.tsx";
@@ -86,17 +93,6 @@ export function Nodes({
     default:
       return <>{control?.(node, "secondary") ?? <Inert node={node} />}</>;
   }
-}
-
-function Inert({ node }: { readonly node: PublicClientNode }): ReactElement {
-  const label =
-    node.kind === "button" || node.kind === "input" || node.kind === "choice" ? node.label : "";
-  const glyph = node.kind === "button" ? iconOf(node.icon) : undefined;
-  return node.kind === "button" ? (
-    <Chip text={label} {...(glyph === undefined ? {} : { icon: glyph })} />
-  ) : (
-    <span className="text-subtle">{label}</span>
-  );
 }
 
 type GroupNode = Extract<PublicClientNode, { kind: "group" }>;
@@ -281,13 +277,17 @@ export function PortableView({
         );
       case "input": {
         const text = state.fields[`${deliveryId}/${node.nodeId}`] ?? node.value;
+        const live = node.live === true;
         const field = {
           label: node.label,
           value: text,
           apply: fill(labels.applyLabel, { label: node.label }),
-          disabled: isUsed(node.nodeId),
-          onChange: (next: string) => model.setField(deliveryId, node.nodeId, next),
-          onApply: () => send(node.nodeId, { kind: "input", text }),
+          disabled: !live && isUsed(node.nodeId),
+          onChange: (next: string) => model.setField(deliveryId, node.nodeId, next, live),
+          onApply: () =>
+            live
+              ? model.flushLive(deliveryId, node.nodeId)
+              : send(node.nodeId, { kind: "input", text }),
           handle: refocus.handle(node.nodeId),
         };
         if (node.multiline === true && node.rows !== undefined)

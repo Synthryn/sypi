@@ -1,3 +1,4 @@
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import { useContext, useRef, useState, type ReactElement, type RefCallback } from "react";
 import { TextArea, useRenderContext, type DirectHandle } from "sytui";
 import { ICON_IDS, type IconId } from "../../theme/tokens.ts";
@@ -17,6 +18,18 @@ const VARIANT = { primary: "primary", secondary: "secondary", danger: "destructi
 /** The pack icon a package named, when this client has one; an unknown id draws the words alone. */
 export function iconOf(id: string | undefined): IconId | undefined {
   return ICON_IDS.find((known) => known === id);
+}
+
+/** A control with no live handle: its label, a button as a chip. */
+export function Inert({ node }: { readonly node: PublicClientNode }): ReactElement {
+  const label =
+    node.kind === "button" || node.kind === "input" || node.kind === "choice" ? node.label : "";
+  const glyph = node.kind === "button" ? iconOf(node.icon) : undefined;
+  return node.kind === "button" ? (
+    <Chip text={label} {...(glyph === undefined ? {} : { icon: glyph })} />
+  ) : (
+    <span className="text-subtle">{label}</span>
+  );
 }
 
 /**

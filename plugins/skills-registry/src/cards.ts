@@ -5,7 +5,15 @@ import type { Entry } from "./store.ts";
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
   | { kind: "button"; nodeId: string; label: string }
-  | { kind: "input"; nodeId: string; label: string; value: string; maxBytes: number }
+  | { kind: "input"; nodeId: string; label: string; value: string; maxBytes: number; live?: true }
+  | {
+      kind: "choice";
+      nodeId: string;
+      label: string;
+      options: { id: string; label: string }[];
+      selectedId: string | null;
+    }
+  | { kind: "code"; nodeId: string; language: string; text: string }
   | { kind: "group"; nodeId: string; label: string; children: Node[] };
 
 /** What a button does; the panel keeps one per button it drew. */
@@ -14,7 +22,17 @@ export type Act =
   | { kind: "update"; name: string }
   | { kind: "ask-remove"; name: string }
   | { kind: "accept"; review: string }
-  | { kind: "cancel"; review: string };
+  | { kind: "cancel"; review: string }
+  | { kind: "details"; index: number }
+  | { kind: "close-details" }
+  | { kind: "market-install" };
+
+/** The interaction kinds a tree uses: the host requires a view to name exactly these. */
+export const kindsOf = (node: Node, into = new Set<Node["kind"]>()): Node["kind"][] => {
+  into.add(node.kind);
+  if (node.kind === "group") for (const child of node.children) kindsOf(child, into);
+  return [...into];
+};
 
 export interface Hit {
   readonly pkg: SkillPackage;

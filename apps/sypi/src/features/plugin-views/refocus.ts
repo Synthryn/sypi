@@ -10,6 +10,8 @@ export interface PendingFocus {
   /** Every group of the view that was pressed in: one the next view adds is new content to go to. */
   readonly groups: readonly string[];
   readonly at: number;
+  /** A live field: the keyboard goes back to it, whatever else the new view added. */
+  readonly live?: true;
 }
 
 /** A press that never brings a new view must not take the keyboard from whatever the person moved to since. */

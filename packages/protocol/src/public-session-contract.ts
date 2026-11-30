@@ -229,6 +229,8 @@ type InputNode = {
   readonly maxBytes: number;
   /** A text area: Enter inserts a new line, `rows` lines show and the rest scrolls. */
   readonly multiline?: true;
+  /** Single line only: the client sends the text a moment after each edit instead of waiting for Enter (search as you type). */
+  readonly live?: true;
   readonly rows?: number;
 };
 type ButtonNode = {
@@ -344,6 +346,7 @@ const node: Schema<PublicNode> = (value) => {
         const base = { kind: literal("input"), nodeId: id, label, value: content };
         result = union(
           object({ ...base, maxBytes: integer(1, 65_536) }),
+          object({ ...base, maxBytes: integer(1, 65_536), live: literal(true) }),
           object({
             ...base,
             maxBytes: integer(1, 65_536),

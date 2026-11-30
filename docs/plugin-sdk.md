@@ -401,6 +401,16 @@ the negotiated frame limit bounds further. Without `multiline` the node is exact
 package that never sets it is unchanged, and a client that predates the field refuses the tree
 rather than drawing it as one line.
 
+#### Fields that send as you type
+
+A one-line `input` node may add `live: true` (not together with `multiline`). The client then sends
+`{kind: "input", text}` about a quarter of a second after the last edit, with no Enter, and keeps the keyboard in the
+field when the package publishes its answer; text typed while an answer is on its way is kept and sent next, never
+twice for the same view. The field stays editable while a send waits for its new view, and Enter sends at once. Use it
+for search boxes; a package should answer with a new view as it does for any input, and keep its own request count
+low (the client already waits for a pause). Without `live` the node is exactly as before, and a client that predates
+the field refuses the tree.
+
 The key that sends a text area is the setting `pluginViews.submitKey` (`ctrl+enter` by default, `alt+enter`,
 `shift+enter`, `ctrl+s` or `never`, which leaves only the Apply button). The Enter
 chords need a terminal that reports modified Enter (the enhanced keyboard protocol, which the

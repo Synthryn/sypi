@@ -8,6 +8,12 @@
   (Minimal, Developer, Full, Chips), a centre group, per-segment colour and icon, density, separate narrow
   layouts below a column width, plus new `clock` and `focus` segments and `/focus-timer`. The `status-styles`
   package is removed; its git, battery, cost, load and version segments are not carried over.
+### Skills
+
+- The Skills package browses the public skills index that `npx skills` uses: `/skills market` (search as you type,
+  popular, trending), a detail with publisher, installs, source and a `SKILL.md` preview, and install through the same
+  review sheet with its digest. The index is read through a consented `GET` destination (the guided "Connect an HTTP API"
+  form); a panel with no buttons no longer breaks the host's frame contract.
 
 ### Removed plugins
 
@@ -22,6 +28,8 @@
 
 ### Plugin panels
 
+- A one-line field may send as you type (`live: true` on an `input` node): the client sends the text a moment after the
+  last edit and keeps the keyboard in the field when the panel answers.
 - A panel the keyboard is in grows to a larger share of the window (Settings: Focused panel max height, and the phone
   one), so a form can be filled in without scrolling; it returns to its resting height when the keyboard leaves.
 - The landing's artwork and the suggestions under the composer step aside while a plugin panel is open above the composer,

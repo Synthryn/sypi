@@ -25,6 +25,7 @@ export function useRefocus(
     model.pendingFocus.current = undefined;
     if (Date.now() - pending.at > REFOCUS_WINDOW_MS) return;
     const target =
+      (pending.live === true && handles.current.has(pending.nodeId) ? pending.nodeId : undefined) ??
       freshTarget(pending, view.root, (id) => handles.current.has(id)) ??
       refocusTarget(
         pending,

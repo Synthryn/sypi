@@ -19,7 +19,7 @@
     {
       "id": "skills",
       "name": "skills",
-      "description": "Find, install and manage skills: /skills [search <words> | install <source> | installed | update [name] | remove <name>]",
+      "description": "Find, install and manage skills: /skills [search <words> | market [words] | install <source> | installed | update [name] | remove <name>]",
       "icon": "book",
       "aliases": ["skill"]
     }
@@ -94,7 +94,8 @@
   "hooks": [],
   "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },
   "state": { "schema": 1, "concurrentGenerationWrites": true },
-  "requestedCapabilities": ["presentation.publish"],
+  "requestedCapabilities": ["network.request", "presentation.publish"],
+  "guidedSetup": "http-api",
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],

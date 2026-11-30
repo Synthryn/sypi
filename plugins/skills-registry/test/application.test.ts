@@ -98,7 +98,10 @@ it("installs the packaged plugin, reviews a git skill and writes it only after c
       },
     );
     const review = await peer.reviewPlugin(artifact, digest);
-    expect(review.binding.manifest.requestedCapabilities).toEqual(["presentation.publish"]);
+    expect(review.binding.manifest.requestedCapabilities).toEqual([
+      "network.request",
+      "presentation.publish",
+    ]);
     expect((await peer.approvePlugin(review.reviewId)).packages[0]).toMatchObject({
       state: "active",
     });

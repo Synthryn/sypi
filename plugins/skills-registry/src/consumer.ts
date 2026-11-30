@@ -8,7 +8,9 @@ import type {
 } from "sypi/sdk/host";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
 import { IDLE, root } from "./declarations.ts";
-import { hitCard, installedCard, reviewCard, type Act, type Node } from "./cards.ts";
+import { hitCard, installedCard, kindsOf, reviewCard, type Act, type Node } from "./cards.ts";
+import { browseNodes, MODES, marketNodes } from "./market-cards.ts";
+import { closeDetail, openDetail, refresh } from "./market-ops.ts";
 import { configuration, type Configuration } from "./config.ts";
 import { draft } from "./draft.ts";
 import { MAX_REVIEWS, Operations, nextReviewId } from "./ops.ts";
@@ -24,7 +26,7 @@ const REVIEW_MARGIN_MS = 3000;
 const MAX_HITS = 10;
 const MAX_NODES = 30;
 
-const SUBCOMMANDS = ["search", "install", "installed", "update", "remove"];
+const SUBCOMMANDS = ["search", "install", "installed", "update", "remove", "market"];
 const looksLikeSource = (text: string) => /[/:\\]|^[~.]/u.test(text);
 
 export class SkillsConsumer {
@@ -64,6 +66,8 @@ export class SkillsConsumer {
         status: "",
         query: "",
         hits: [],
+        mode: "mine",
+        market: { query: "", heading: "", listings: [] },
         reviews: this.reviewsOf(scope.sessionId),
         acts: new Map(),
       };
@@ -82,11 +86,11 @@ export class SkillsConsumer {
     return configuration(captured.configuration);
   }
 
-  private async effect(occurrenceId: string, effect: PluginHostEffectSpec) {
+  private async effect(occurrenceId: string, effect: PluginHostEffectSpec, remainingMs = 5000) {
     const admitted = await this.request("host.effect.admit", {
       instanceId: this.instance.instanceId,
       occurrenceId,
-      remainingMs: 5000,
+      remainingMs,
       effect,
     });
     const result = await this.request("host.effect.execute", {
@@ -106,17 +110,28 @@ export class SkillsConsumer {
     const directory = skillsRoot(this.environment.workspace, config.skillsDirectory);
     const installed = this.store.list(directory);
     const children: Node[] = [
-      {
-        kind: "input",
-        nodeId: "search",
-        label: "Search",
-        value: context.query,
-        maxBytes: 512,
-      },
+      ...browseNodes(context),
       { kind: "text", nodeId: "status", text: context.status || IDLE },
     ];
     for (const [id, entry] of [...context.reviews].slice(0, MAX_REVIEWS))
       children.push(reviewCard(id, entry.review, acts));
+    if (context.mode !== "mine") {
+      const byName = new Map(installed.map((entry) => [entry.name, entry]));
+      children.push(
+        ...marketNodes(
+          context,
+          (listing) => {
+            const here = byName.get(listing.skillId);
+            return !here ? "new" : here.record ? "installed" : "unmanaged";
+          },
+          acts,
+          config.repositoryBase,
+        ),
+      );
+      context.acts = acts;
+      return children;
+    }
+
     for (const [index, hit] of context.hits.slice(0, MAX_HITS).entries())
       children.push(hitCard(index, hit, acts));
     const room = MAX_NODES - children.length - 1;
@@ -178,7 +193,7 @@ export class SkillsConsumer {
           viewId: "skills",
           viewRevision: randomUUID(),
         },
-        requiredInteractions: ["group", "text", "input", "button"],
+        requiredInteractions: kindsOf({ ...root, children }),
         fallback: { kind: "text", text: context.status || IDLE },
         root: { ...root, children },
       },
@@ -209,7 +224,7 @@ export class SkillsConsumer {
     const text = (input as { arguments?: { text?: unknown } } | null)?.arguments?.text;
     if (text !== undefined && text !== null && (typeof text !== "string" || text.length > 2048))
       throw new Error(
-        "Use /skills [search <words> | install <source> | installed | update [name] | remove <name>]",
+        "Use /skills [search <words> | market [words] | install <source> | installed | update [name] | remove <name>]",
       );
     const context = this.context(scope);
     await this.run(
@@ -239,6 +254,13 @@ export class SkillsConsumer {
           ? "install"
           : "search";
     const args = SUBCOMMANDS.includes(first) ? rest : line.split(/\s+/u);
+    if (sub === "market") {
+      context.mode = "market";
+      context.market.query = args.join(" ");
+      await this.market(occurrenceId, scope, context, config);
+      return;
+    }
+    context.mode = "mine";
     try {
       if (sub === "search") await this.ops.search(context, config, args.join(" "));
       else if (sub === "install") await this.ops.install(context, config, args[0] ?? "", args[1]);
@@ -308,13 +330,33 @@ export class SkillsConsumer {
     if (!context || params.scope.profileId !== this.instance.profileId)
       throw new Error("Open /skills first");
     const config = await this.configure(occurrenceId, params.scope);
+    const text = params.value.kind === "input" ? params.value.text.trim() : "";
     if (params.value.kind === "input" && params.nodeId === "search") {
-      await this.run(occurrenceId, params.scope, context, config, params.value.text.trim());
+      if (context.mode === "mine")
+        await this.run(occurrenceId, params.scope, context, config, text);
+      else {
+        // Enter in Trending searches the whole index.
+        context.mode = "market";
+        context.market.query = text;
+        await this.market(occurrenceId, params.scope, context, config);
+      }
+      return { status: context.status };
+    }
+    if (params.value.kind === "choice" && params.nodeId === "mode") {
+      const picked = params.value.optionId;
+      const mode = MODES.find((option) => option.id === picked)?.id;
+      if (!mode) throw new Error("Unknown browse tab");
+      context.mode = mode;
+      if (mode === "mine") {
+        delete context.market.detail;
+        await this.publish(occurrenceId, params.scope, context, config);
+      } else await this.market(occurrenceId, params.scope, context, config);
       return { status: context.status };
     }
     const act = params.value.kind === "press" ? context.acts.get(params.nodeId) : undefined;
     if (!act) throw new Error("Unsupported skills action");
     const directory = skillsRoot(this.environment.workspace, config.skillsDirectory);
+    const effect = (spec: PluginHostEffectSpec, ms?: number) => this.effect(occurrenceId, spec, ms);
     try {
       if (act.kind === "review") {
         const hit = context.hits[act.hit];
@@ -322,11 +364,25 @@ export class SkillsConsumer {
         this.ops.stage(context, config, hit);
       } else if (act.kind === "update") await this.ops.update(context, config, act.name);
       else if (act.kind === "ask-remove") this.ops.askRemove(context, config, act.name);
+      else if (act.kind === "details") await openDetail(effect, context, config, act.index);
+      else if (act.kind === "close-details") closeDetail(context);
+      else if (act.kind === "market-install") await this.ops.installListed(context, config);
       else await this.ops.decide(context, config, directory, act);
     } catch (error) {
       context.status = `Not done: ${error instanceof Error ? error.message : String(error)}`;
     }
     await this.publish(occurrenceId, params.scope, context, config);
     return { status: context.status };
+  }
+
+  /** Fills the marketplace tab and publishes; a failure becomes the status line, the old list stays. */
+  private async market(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    context: Context,
+    config: Configuration,
+  ) {
+    await refresh((spec, ms) => this.effect(occurrenceId, spec, ms), context, config);
+    await this.publish(occurrenceId, scope, context, config);
   }
 }

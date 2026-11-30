@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { portableContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
+import { captureContributionDelivery } from "../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import { SkillsConsumer, type Request } from "../src/consumer.ts";
 
 export const scope = {
@@ -20,6 +22,7 @@ export interface Node {
   nodeId: string;
   text?: string;
   label?: string;
+  live?: boolean;
   children?: Node[];
 }
 const flatten = (node: Node): string[] => [
@@ -31,6 +34,10 @@ const find = (node: Node, label: string): Node | undefined =>
   node.kind === "button" && node.label === label
     ? node
     : (node.children ?? []).map((child) => find(child, label)).find(Boolean);
+const byId = (node: Node, nodeId: string): Node | undefined =>
+  node.nodeId === nodeId
+    ? node
+    : (node.children ?? []).map((child) => byId(child, nodeId)).find(Boolean);
 
 /** Writes `files` (path to text) under `root`. */
 export function write(root: string, files: Record<string, string>): void {
@@ -48,8 +55,8 @@ const git = (cwd: string, ...args: string[]) =>
     stdio: "pipe",
   });
 /** A git repository with `files` committed; returns its `file://` URL and a way to commit more. */
-export function gitRepository(root: string, files: Record<string, string>) {
-  const path = join(root, "remote");
+export function gitRepository(root: string, files: Record<string, string>, name = "remote") {
+  const path = join(root, name);
   mkdirSync(path, { recursive: true });
   git(path, "init", "-q", "-b", "main");
   const commit = (next: Record<string, string>) => {
@@ -61,14 +68,29 @@ export function gitRepository(root: string, files: Record<string, string>) {
   return { url: `file://${path}`, path, commit };
 }
 
-/** A host that records published panels and answers configuration reads. */
-export function createHarness(initial: unknown = null) {
+export interface IndexAnswer {
+  readonly statusCode: number;
+  readonly body: string;
+  readonly truncated?: boolean;
+}
+/** Answers a GET to the skills index: the path below the API root, e.g. `search?q=react`. */
+export type FakeIndex = (path: string) => IndexAnswer;
+export const GET_DESTINATION = {
+  destinationId: "skills-index",
+  destinationRevision: "d1",
+  method: "GET",
+  url: "https://skills.sh/api/",
+};
+
+/** A host that records published panels, answers configuration reads and (optionally) GETs to the skills index. */
+export function createHarness(initial: unknown = null, index?: FakeIndex) {
   let settings = initial;
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-skills-")));
   const workspace = join(root, "workspace");
   const stateDirectory = join(root, "state");
   mkdirSync(workspace);
   const panels: { root: Node }[] = [];
+  const requests: string[] = [];
   const pending = new Map<string, Record<string, unknown>>();
   let serial = 0;
   const host = async (method: string, params: Record<string, unknown>) => {
@@ -81,7 +103,18 @@ export function createHarness(initial: unknown = null) {
     }
     if (method !== "host.effect.execute") throw new Error(`unexpected ${method}`);
     const effect = pending.get(String(params["actionId"])) ?? {};
+    if (effect["kind"] === "network.request") {
+      const url = String(effect["url"]);
+      requests.push(url.replace("https://skills.sh/api/", ""));
+      const answer = index?.(requests.at(-1) ?? "") ?? { statusCode: 404, body: "" };
+      return { status: "completed", value: answer };
+    }
     const delivery = effect["delivery"] as { view: { root: Node } };
+    // The host refuses a view its frame contract rejects: every published panel must pass the check it runs.
+    if (captureContributionDelivery(effect["delivery"], portableContributionMode) === undefined)
+      throw new Error(
+        `The panel breaks the host frame contract:\n${JSON.stringify(delivery.view.root, null, 1)}`,
+      );
     panels.push({ root: delivery.view.root });
     return { status: "completed", value: { revision: `rev-${panels.length}` } };
   };
@@ -126,6 +159,11 @@ export function createHarness(initial: unknown = null) {
       return action(button.nodeId, { kind: "press" });
     },
     type: (text: string) => action("search", { kind: "input", text }),
+    pick: (optionId: string) => action("mode", { kind: "choice", optionId }),
+    pressId: (nodeId: string) => action(nodeId, { kind: "press" }),
+    node: (nodeId: string) => byId(last(), nodeId),
+    /** The index paths requested so far. */
+    requests,
     panel: () => flatten(last()).join("\n"),
     hasButton: (label: string) => find(last(), label) !== undefined,
     cleanup: () => rmSync(root, { recursive: true, force: true }),
