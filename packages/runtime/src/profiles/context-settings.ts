@@ -1,4 +1,5 @@
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import { DEFAULT_RULE_FILES, parseRuleFileSetting } from "../context/rule-files.ts";
 import type { FieldSchema } from "./resolve.ts";
 
 export const DEFAULT_SUMMARY_PROMPT =
@@ -15,6 +16,8 @@ export interface ContextSettings {
   readonly maxModelRequestsPerChild: number;
   /** Times a plugin may keep one turn going when it is about to settle; 0 never lets one. */
   readonly maxContinuationsPerTurn: number;
+  /** Comma-separated names of the other tools' rule files read into the instructions. */
+  readonly ruleFiles: string;
 }
 export const DEFAULT_CONTEXT_SETTINGS = Object.freeze({
   compaction: "ask",
@@ -25,6 +28,7 @@ export const DEFAULT_CONTEXT_SETTINGS = Object.freeze({
   maxModelRequestsPerTurn: 100,
   maxModelRequestsPerChild: 30,
   maxContinuationsPerTurn: 3,
+  ruleFiles: DEFAULT_RULE_FILES,
 } as const satisfies ContextSettings);
 export const CONTEXT_SCHEMA: FieldSchema = {
   kind: "object",
@@ -37,6 +41,7 @@ export const CONTEXT_SCHEMA: FieldSchema = {
     maxModelRequestsPerTurn: { kind: "number" },
     maxModelRequestsPerChild: { kind: "number" },
     maxContinuationsPerTurn: { kind: "number" },
+    ruleFiles: { kind: "string" },
   },
 };
 const isContinuationBudget = (value: unknown): boolean =>
@@ -65,7 +70,9 @@ export function contextSettings(values: ControlObject): ContextSettings {
     Buffer.byteLength(settings.summaryPrompt) > 16_384 ||
     !isRequestBudget(settings.maxModelRequestsPerTurn) ||
     !isRequestBudget(settings.maxModelRequestsPerChild) ||
-    !isContinuationBudget(settings.maxContinuationsPerTurn)
+    !isContinuationBudget(settings.maxContinuationsPerTurn) ||
+    typeof settings.ruleFiles !== "string" ||
+    parseRuleFileSetting(settings.ruleFiles) === undefined
   )
     throw new TypeError("invalid Context settings");
   return Object.freeze(settings as ContextSettings);

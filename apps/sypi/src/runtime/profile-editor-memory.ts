@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { DEFAULT_CONTEXT_SETTINGS } from "../../../../packages/runtime/src/profiles/context-settings.ts";
+import { parseRuleFileSetting } from "../../../../packages/runtime/src/context/rule-files.ts";
 import {
   type Binding,
   type ContextSettings,
@@ -136,7 +137,8 @@ export function inMemoryProfileEditor(options: {
           Number.isInteger(next.maxContinuationsPerTurn) &&
           next.maxContinuationsPerTurn >= 0 &&
           next.maxContinuationsPerTurn <= 32
-        )
+        ) ||
+        parseRuleFileSetting(next.ruleFiles) === undefined
       )
         return Promise.resolve({ ok: false, reason: "invalid Context settings" });
       return change(id, { context: next }, "context");

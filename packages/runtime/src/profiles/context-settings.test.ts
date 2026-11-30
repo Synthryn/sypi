@@ -74,6 +74,7 @@ it("inherited auto settings remain explicit and admitted resolved snapshots do n
     summaryPrompt: "Preserve the task.",
     maxModelRequestsPerTurn: 100,
     maxModelRequestsPerChild: 30,
+    ruleFiles: "AGENTS.md",
     maxContinuationsPerTurn: 3,
   });
   expect(admitted.sections.context.provenance["/compaction"]).toMatchObject({

@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InstructionPreview, InstructionPreviewControl } from "../../runtime/instructions.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
@@ -181,6 +184,53 @@ describe("instruction preview", () => {
     expect(m.frame()).toMatch(/line 60\b/u);
     await m.keys("{PageUp}".repeat(40));
     expect(m.frame()).toMatch(/line 1\b/u);
+  });
+
+  it("shows each rule file as a source, with why one was cut or left out", async () => {
+    const m = await mountPreview(() =>
+      Promise.resolve(
+        ready("Workspace rule files", {
+          sources: [
+            { kind: "profile-instructions", id: "snap-1" },
+            { kind: "rule-file", id: "AGENTS.md" },
+            { kind: "rule-file", id: ".clinerules/a.md (truncated at 32 KiB)" },
+            { kind: "rule-file-skipped", id: "CLAUDE.md (same text as AGENTS.md)" },
+          ],
+        }),
+      ),
+    );
+    await m.open();
+    expect(m.flat()).toContain("rule-file: AGENTS.md");
+    expect(m.flat()).toContain("rule-file: .clinerules/a.md (truncated at 32 KiB)");
+    expect(m.flat()).toContain("rule-file-skipped: CLAUDE.md (same text as AGENTS.md)");
+  });
+
+  it("reads again when a rule file in the workspace changes, without polling", async () => {
+    const workspace = mkdtempSync(join(tmpdir(), "sypi-instructions-watch-"));
+    try {
+      let text = "before";
+      const reads = vi.fn<() => Promise<InstructionPreview>>(() => Promise.resolve(ready(text)));
+      const m = await mountPreview(reads);
+      m.app.set((s) => ({ ...s, runtime: { profile: "main", workspace } }));
+      await m.open();
+      expect(reads).toHaveBeenCalledTimes(1);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(reads).toHaveBeenCalledTimes(1);
+      text = "after";
+      writeFileSync(join(workspace, "CLAUDE.md"), "changed");
+      await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(2), { timeout: 2000 });
+      await m.settle();
+      expect(m.frame()).toContain("after");
+      writeFileSync(join(workspace, "unrelated.txt"), "x");
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(reads).toHaveBeenCalledTimes(2);
+      await m.keys("{Escape}");
+      writeFileSync(join(workspace, "AGENTS.md"), "closed");
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(reads).toHaveBeenCalledTimes(2);
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
   });
 
   it("follows its wording, keys and the sources setting", async () => {

@@ -174,6 +174,7 @@ export function parsePortableCoreProfile(
       maxModelRequestsPerTurn: "use a whole number from 0 (unbounded) to 10000",
       maxModelRequestsPerChild: "use a whole number from 0 (unbounded) to 10000",
       maxContinuationsPerTurn: "use a whole number from 0 (never) to 32",
+      ruleFiles: "list known rule file names separated by commas",
     };
     for (const [field, value] of Object.entries(raw)) {
       try {

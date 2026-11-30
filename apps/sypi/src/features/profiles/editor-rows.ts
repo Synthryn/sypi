@@ -191,6 +191,7 @@ export function rowsOf(
       contextRow("maxModelRequestsPerTurn", labels.rowTurnBudget, "text", false),
       contextRow("maxModelRequestsPerChild", labels.rowChildBudget, "text", false),
       contextRow("maxContinuationsPerTurn", labels.rowContinuations, "text", false),
+      contextRow("ruleFiles", labels.rowRuleFiles, "text", false),
     ],
     grants: () => [
       { id: "grants", kind: "grants", label: labels.rowGrants, value: labels.rowGrantsValue },

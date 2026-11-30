@@ -1,4 +1,5 @@
 import { imageParts, userContent } from "../sessions/image-parts.ts";
+import { withRuleFiles } from "./rule-files.ts";
 import { SIMPLE_CHAT_SERVICES } from "../providers/_dialects/simple-services.ts";
 import { projectToolResult } from "../plugins/result-projection.ts";
 import { derivedContextItem } from "./compaction.ts";
@@ -428,7 +429,11 @@ async function instructionsOf(admitted: AdmittedSubmission): Promise<string> {
       "Selected Skill instructions are unavailable or their read authority was revoked; this message was not sent.",
     );
   }
-  return composeInstructions(instructions, selected.skills, admitted.skillResources !== undefined);
+  return composeInstructions(
+    withRuleFiles(instructions, admitted.ruleFiles),
+    selected.skills,
+    admitted.skillResources !== undefined,
+  );
 }
 
 export function composeInstructions(

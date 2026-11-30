@@ -96,6 +96,11 @@ const labels = labelSettings("profileEditor", "Profiles", "Profile editor", {
     "Plugin continuations per turn (0 = never)",
     "Label of how many times a plugin may keep one turn going when it is about to finish.",
   ],
+  rowRuleFiles: [
+    "Rule files row",
+    "Rule files to read",
+    "Label of the row that names which rule files (AGENTS.md, CLAUDE.md, GEMINI.md, .cursor/rules, .cursorrules, .windsurfrules, .github/copilot-instructions.md, .clinerules) are read from the workspace, comma-separated; empty reads none.",
+  ],
   rowGrants: ["Grants row", "Permissions", "Label of the row that opens the profile's grants."],
   rowGrantsValue: ["Grants value", "review effective grants", "Text of the grants row."],
   rowTransfer: ["Transfer row", "Portable copy", "Label of the row for export and import."],

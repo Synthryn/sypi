@@ -69,6 +69,7 @@ import { describeRejection, describeTransportFailure } from "./provider-failure.
 import { createContextControl } from "./context-control.ts";
 import { askSide } from "./side-question.ts";
 import { modelContextLimits, type ModelContextLimits } from "../context/capacity.ts";
+import { loadRuleFiles, parseRuleFileSetting, withRuleFiles } from "../context/rule-files.ts";
 import { MAX_FORK_EXCERPT } from "../../../protocol/src/session-fork.ts";
 import { forkSession } from "./session-fork.ts";
 import {
@@ -9465,7 +9466,17 @@ export async function startPrivateRuntimeApplication(
               )
             )
               return unavailable();
-            const instructions = composeInstructions(text, skills.skills, skills.skills.length > 0);
+            const rules = await loadRuleFiles(
+              workspaceDirectory,
+              parseRuleFileSetting(
+                contextSettings(snapshot.profile.sections.context.values).ruleFiles,
+              ) ?? [],
+            );
+            const instructions = composeInstructions(
+              withRuleFiles(text, rules),
+              skills.skills,
+              skills.skills.length > 0,
+            );
             const preview = {
               status: "ready",
               scope: "current-draft-configuration-snapshot",
@@ -9474,6 +9485,7 @@ export async function startPrivateRuntimeApplication(
               settingsRevision: captured.settings.revision,
               sources: [
                 { kind: "profile-instructions", id: profileId },
+                ...rules.sources,
                 ...skills.skills.map((skill) => ({
                   kind: "skill-instructions",
                   id: skill.skillId,

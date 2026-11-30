@@ -375,7 +375,7 @@ describe("profile editor settings", () => {
     await openPage(m);
     await m.keys("{ArrowDown}");
     await m.keys("{Tab}");
-    await m.keys("{ArrowDown}".repeat(14));
+    await m.keys("{ArrowDown}".repeat(15));
     await m.keys("{Enter}");
     await new Promise((resolve) => setTimeout(resolve, 20));
     await m.settle();

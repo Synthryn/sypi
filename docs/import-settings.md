@@ -77,6 +77,8 @@ the running profile stays the same until you choose **Use**.
 
 Labels, marks and the preview length are settings under Profiles, Import sheet.
 
+To read these rule files live instead of importing a copy, see [rule-files.md](rule-files.md).
+
 ## Safety and supported translation
 
 JSON, JSONC comments/trailing commas and YAML mappings are inert data. Reads are

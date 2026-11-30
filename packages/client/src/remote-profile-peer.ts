@@ -4211,7 +4211,10 @@ export function createRemoteProfilePeer(
         const kind = source["kind"];
         const id = source["id"];
         if (
-          (kind !== "profile-instructions" && kind !== "skill-instructions") ||
+          (kind !== "profile-instructions" &&
+            kind !== "skill-instructions" &&
+            kind !== "rule-file" &&
+            kind !== "rule-file-skipped") ||
           typeof id !== "string"
         )
           throw new Error("private runtime returned an invalid instruction preview source");

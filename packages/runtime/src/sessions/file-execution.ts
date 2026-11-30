@@ -1,3 +1,5 @@
+import { loadRuleFiles, parseRuleFileSetting, type RuleFiles } from "../context/rule-files.ts";
+import { contextSettings } from "../profiles/context-settings.ts";
 import { resolveChildWork } from "../profiles/child-work.ts";
 import type { ChildAdmissionRecord } from "../storage/child-work.ts";
 import type { ChildModelRef, ChildRoleBinding } from "../../../protocol/src/child-work-contract.ts";
@@ -57,6 +59,8 @@ export type RuntimeFileExecutionResult =
       readonly commandAuthorityAvailable?: boolean;
       readonly skillInstructions: RuntimeSkillInstructions;
       readonly skillResources?: ManagedFileToolPort["skillResources"];
+      /** Rule files of other tools read at admission; a queued message keeps what it saw. */
+      readonly ruleFiles?: RuleFiles;
     }
   | Exclude<RuntimeSubmissionAdmissionResult, { readonly status: "admitted" }>;
 
@@ -928,6 +932,12 @@ export class RuntimeFileExecutionOwner {
             admission.receipt.queue?.enqueue.child === undefined &&
             runToolsFor(this.#journal)?.asks.settings.enabled === true,
         });
+        const ruleFiles = await loadRuleFiles(
+          frozen?.workspaceRoot ?? this.#workspaceRoot,
+          parseRuleFileSetting(
+            contextSettings(admission.profile.profile.sections.context.values).ruleFiles,
+          ) ?? [],
+        );
         return Object.freeze({
           status: "admitted" as const,
           admission,
@@ -937,6 +947,7 @@ export class RuntimeFileExecutionOwner {
           ...(frozen?.grantAuthority ? { grantAuthority: frozen.grantAuthority } : {}),
           commandAuthorityAvailable: frozen?.commandAuthorityAvailable === true,
           skillInstructions,
+          ruleFiles,
           ...(tools.skillResources ? { skillResources: tools.skillResources } : {}),
         });
       })
