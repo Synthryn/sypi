@@ -21,7 +21,7 @@ const SECTION_KEYS: Record<string, readonly string[]> = {
     "footnote",
     "caption",
   ],
-  radius: ["control", "card", "dialog"],
+  radius: ["control", "card", "dialog", "pill"],
   elevation: ["card", "popover", "modal"],
   motion: ["message", "card", "popover", "drawer", "micro", "standard", "large"],
   colors: COLOR_ROLES,

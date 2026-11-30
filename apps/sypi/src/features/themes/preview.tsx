@@ -12,6 +12,7 @@ const SWATCH: Readonly<Record<ColorRole, string>> = {
   canvas: "bg-canvas",
   surface: "bg-surface",
   raised: "bg-raised",
+  overlay: "bg-overlay",
   ink: "bg-ink",
   subtle: "bg-subtle",
   border: "bg-border",

@@ -158,7 +158,7 @@ export function StatusLine({
       <Prose text={items.map((item) => item.text).join(separator)} />
     );
   return (
-    <div className={`flex flex-row bg-surface ${padClass} ${theme.typography.chrome} text-subtle`}>
+    <div className={`flex flex-row bg-canvas ${padClass} ${theme.typography.chrome} text-subtle`}>
       {centres(fit, separator, room) ? (
         <>
           <div className="flex flex-row flex-1 min-w-0">{draw(fitLeft)}</div>

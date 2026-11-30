@@ -88,7 +88,7 @@ describe("theme studio", () => {
       "Syntax",
       "Diff",
       "canvas",
-      "#191919",
+      "#131316",
       "Every text pair reaches AA",
       "Preview",
       "Refactor the parser",
@@ -104,24 +104,24 @@ describe("theme studio", () => {
     const small = await mount({ studio: { nudge: 5 } });
     await small.open();
     await small.keys("{PageUp}");
-    expect(small.view.frame()).toContain(nudge("#191919", { lightness: 5 }));
+    expect(small.view.frame()).toContain(nudge("#131316", { lightness: 5 }));
     await small.view.unmount();
     unmount = undefined;
 
     const large = await mount({ studio: { nudge: 20 } });
     await large.open();
     await large.keys("{PageUp}");
-    expect(large.view.frame()).toContain(nudge("#191919", { lightness: 20 }));
-    expect(large.view.frame()).not.toContain(nudge("#191919", { lightness: 5 }));
+    expect(large.view.frame()).toContain(nudge("#131316", { lightness: 20 }));
+    expect(large.view.frame()).not.toContain(nudge("#131316", { lightness: 5 }));
     await large.keys("{PageDown}");
-    expect(large.view.frame()).toContain("#191919");
+    expect(large.view.frame()).toContain("#131316");
   });
 
   it("typing a colour redraws the token and a text pair below AA is warned about", async () => {
     const m = await mount();
     await m.open();
-    await m.keys("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}");
-    expect(m.view.frame()).toMatch(/ink\s+derived\s+#ededed/u);
+    await m.keys("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}");
+    expect(m.view.frame()).toMatch(/ink\s+derived\s+#ececf0/u);
     await m.keys(
       "{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}#262626",
     );
@@ -138,7 +138,7 @@ describe("theme studio", () => {
       "{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}{Backspace}#12",
     );
     expect(m.view.frame()).toContain("#12 is not a #rrggbb colour");
-    expect(m.view.frame()).toMatch(/canvas\s+derived\s+#191919/u);
+    expect(m.view.frame()).toMatch(/canvas\s+derived\s+#131316/u);
   });
 
   it("draws the preview beside the editor when wide and under it when below the stack width", async () => {

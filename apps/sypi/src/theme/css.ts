@@ -5,6 +5,8 @@ const COMPONENT_ALIASES: Record<string, ColorRole> = {
   background: "canvas",
   foreground: "ink",
   card: "surface",
+  popover: "overlay",
+  "popover-foreground": "ink",
   primary: "accent",
   "primary-foreground": "onAccent",
   secondary: "raised",

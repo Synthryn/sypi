@@ -96,7 +96,7 @@ export function PanelsButton({
       icon="panels"
       {...(size === undefined ? {} : { size })}
       tabStop={false}
-      variant={show.drawer === undefined ? "secondary" : "primary"}
+      variant={show.drawer === undefined ? "quiet" : "secondary"}
       label={config.responsive.panelsLabel}
       shortcut={keys[side]}
       onPress={() => void actions.run(SIDEBAR_TOGGLE[side])}

@@ -74,7 +74,7 @@ describe("a turn's messages", () => {
 describe("a long turn", () => {
   const LONG = [
     row("u1", { kind: "user", content: "run it" }),
-    ...Array.from({ length: 12 }, (_, i) => row(`a${i}`, { content: `step ${i}` })),
+    ...Array.from({ length: 16 }, (_, i) => row(`a${i}`, { content: `step ${i}` })),
   ];
   async function showLong(settings = {}) {
     const m = await mountFeature(transcriptFeature, ["transcript"], { settings, columns: 100 });
@@ -87,15 +87,15 @@ describe("a long turn", () => {
   }
 
   it("is cut into pieces under one label, and the piece size is a setting", async () => {
-    const m = await showLong({ transcript: { groupChunk: 5 } });
+    const m = await showLong({ transcript: { groupChunk: 8 } });
     const frame = m.view.frame();
-    expect(frame).toContain("step 11");
-    expect(frame).toContain("step 10");
-    // The visible piece (steps 10-11) continues the turn: no label of its own.
+    expect(frame).toContain("step 15");
+    expect(frame).toContain("step 14");
+    // The visible piece (steps 8-15) continues the turn: no label of its own.
     expect(labels(frame)).toBe(0);
     m.config.set(configWith({ transcript: { groupChunk: 1000 } }));
     await m.settle();
-    await m.view.user.scroll(m.view.getByText("step 11"), -50);
+    await m.view.user.scroll(m.view.getByText("step 15"), -50);
     expect(labels(m.view.frame())).toBe(1);
   });
 });

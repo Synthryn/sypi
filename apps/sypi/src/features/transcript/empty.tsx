@@ -29,14 +29,14 @@ export function ModelButton({ app, actions }: Omit<HomeProps, "client">): ReactE
   const chooseModel = (): void => void actions.run("model.pick");
   return model === undefined ? (
     <button
-      className={`px-2 bg-accent text-on-accent focus-visible:ring-2 focus-visible:ring-accent ${theme.radius.control}`}
+      className={`self-center px-4 bg-raised text-ink focus-visible:ring-2 focus-visible:ring-accent ${theme.radius.pill}`}
       onClick={chooseModel}
     >
       {text.chooseModel}
     </button>
   ) : (
     <button
-      className={`px-2 bg-raised text-ink focus-visible:ring-2 focus-visible:ring-accent ${theme.radius.control}`}
+      className={`self-center px-4 bg-raised text-ink focus-visible:ring-2 focus-visible:ring-accent ${theme.radius.pill}`}
       onClick={chooseModel}
     >
       {fill(text.model, { model })}

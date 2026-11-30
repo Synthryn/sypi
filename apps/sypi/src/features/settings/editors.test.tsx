@@ -298,7 +298,6 @@ describe("themes and appearance editor", () => {
     const m = await mountEditors();
     const canvas = themes[0]?.colors.canvas ?? "";
     const before = colours(m.frame());
-    expect(contrast(before.subtle, canvas)).toBeLessThan(7);
     await m.open();
     await m.keys(ALT("t"));
     await m.keys(DOWN(themes.length + 2));
@@ -306,6 +305,7 @@ describe("themes and appearance editor", () => {
     const after = colours(m.frame());
     expect(after.subtle).not.toBe(before.subtle);
     expect(contrast(after.subtle, canvas)).toBeGreaterThanOrEqual(7);
+    expect(contrast(after.subtle, canvas)).toBeGreaterThan(contrast(before.subtle, canvas));
     expect(after.ink).toBe("#ffffff");
   });
 

@@ -11,9 +11,6 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { segments, type CodeBlock as Block } from "./code-blocks.ts";
 import { DiagramBlock, diagramKind } from "../diagrams/view.tsx";
 
-/** The widest a code block asks its bubble to be; the bubble's own maximum still wins. */
-const MAX_CELLS = 100;
-
 /**
  * One fenced block under its header row: the language at the start and, while the pointer is over
  * the block or it has focus, the context menu's code items as small buttons.
@@ -58,14 +55,12 @@ function Fenced({
   });
   const named = ui.showLanguage && block.language !== "";
   const header = named || buttons.length > 0 || (on && ui.toolbarReserveRow);
-  // A bubble is as wide as its prose; the code view adds nothing to that, so say how wide it needs to be.
-  const lines = block.code.split("\n");
-  const gutter = config.transcript.codeLineNumbers ? String(lines.length).length + 2 : 0;
-  const cells = Math.min(MAX_CELLS, gutter + 2 + Math.max(...lines.map((line) => line.length)));
   const side = ui.toolbarAlign === "end" ? "justify-between" : "justify-start";
+  // The header row and the code share one rounded surface, like a card with a title strip.
+  const surface = { card: "bg-card", sunk: "bg-canvas", none: "" }[config.chat.codeBackground];
   return (
     <div
-      className={`flex flex-col w-full max-w-full ${config.chat.codeWrap ? "" : `min-w-[${cells}ch]`}`}
+      className={`flex flex-col w-full max-w-full overflow-hidden ${surface} ${theme.radius.card}`}
       {...(on
         ? {
             ...(ui.toolbar === "focus" ? { tabIndex: 0 } : {}),
@@ -78,7 +73,7 @@ function Fenced({
     >
       {header && (
         <div
-          className={`flex flex-row w-full ${side} ${theme.spacing[config.density].gap}`}
+          className={`flex flex-row w-full px-2 ${side} ${theme.spacing[config.density].gap}`}
           aria-label={ui.toolbarLabel}
         >
           <span className={`${theme.typography.chrome} text-subtle`}>

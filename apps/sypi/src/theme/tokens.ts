@@ -6,6 +6,7 @@ export const COLOR_ROLES = [
   "canvas",
   "surface",
   "raised",
+  "overlay",
   "ink",
   "subtle",
   "border",
@@ -78,6 +79,8 @@ export interface Radius {
   readonly control: string;
   readonly card: string;
   readonly dialog: string;
+  /** Chips, badges and round icon buttons. */
+  readonly pill: string;
 }
 
 export interface Elevation {
@@ -145,7 +148,12 @@ export const BASE_DESIGN = {
     comfortable: { gap: "gap-2", pad: "p-2", padCard: "p-3" },
     compact: { gap: "gap-1", pad: "px-1", padCard: "px-2" },
   },
-  radius: { control: "rounded-md", card: "rounded-xl", dialog: "rounded-2xl" },
+  radius: {
+    control: "rounded-md",
+    card: "rounded-xl",
+    dialog: "rounded-2xl",
+    pill: "rounded-full",
+  },
   elevation: { card: "shadow-sm", popover: "shadow-lg", modal: "shadow-xl" },
   motion: {
     message: 150,

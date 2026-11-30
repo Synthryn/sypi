@@ -118,7 +118,7 @@ describe("older history", () => {
 
   it("keeps at most the configured pages of text and fetches the dropped ones again by cursor", async () => {
     const history = new StoredHistory(100);
-    const t = await mount(history, 5, { history: { maxPages: 2 } });
+    const t = await mount(history, 30, { history: { maxPages: 2 } });
     for (let page = 0; page < 3; page++) {
       await t.actions.run(OLDER_ACTION);
       await t.settle();

@@ -54,7 +54,7 @@ describe("editing tokens", () => {
     const { draft, theme } = studio.state.get();
     expect(draft).toMatchObject({ extends: "synthryn", edits: {}, fresh: true });
     expect(draft?.id).toBe("synthryn-dark-custom");
-    expect(theme?.colors.canvas).toBe("#191919");
+    expect(theme?.colors.canvas).toBe("#131316");
   });
 
   it("applies a typed colour at once, keeps the typed text and ignores half-typed ones", () => {
@@ -131,7 +131,7 @@ describe("editing tokens", () => {
     const dark = studio.state.get().theme;
     expect(dark?.scheme).toBe("dark");
     expect(dark?.colors.accent).toBe("#2a9d8f");
-    expect(dark?.colors.canvas).not.toBe("#191919");
+    expect(dark?.colors.canvas).not.toBe("#131316");
     studio.flipScheme();
     const light = studio.state.get().theme;
     expect(light?.scheme).toBe("light");
@@ -340,7 +340,7 @@ describe("export and import", () => {
     const shared = JSON.parse(readFileSync(file, "utf8"));
     expect(shared).toMatchObject({ id: "shared-look", name: "Shared Look", scheme: "dark" });
     expect(shared.extends).toBeUndefined();
-    expect(Object.keys(shared.colors)).toHaveLength(19);
+    expect(Object.keys(shared.colors)).toHaveLength(20);
 
     const second = setup({}, "paper");
     second.studio.open();

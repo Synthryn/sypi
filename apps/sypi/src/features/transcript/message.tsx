@@ -153,12 +153,14 @@ function Frame({
   // mark stands in the margin at the bubble's side, so both sides keep the same margin to the
   // content column.
   const user = role === "user";
-  const tint = failed
-    ? "bg-danger-soft"
-    : user || (live && livePulse === "pulse" && beat % 2 === 1)
-      ? "bg-raised"
-      : "bg-surface";
-  const bubble = `flex flex-col ${wide ? "flex-1 min-w-0 " : ""}${BUBBLE_WIDTH[t.bubbleWidth]} ${theme.radius.card} ${padCard.replace(/^p-/u, "px-")} ${PADDING_Y[t.bubblePaddingY] ?? ""} ${tint}`;
+  // Yours is the one soft bubble; the reply is the page itself: text on the canvas, code and tool
+  // cards on their own surfaces. Only a failed reply is boxed (a tinted card).
+  const flat = !user && !failed;
+  const tint = failed ? "bg-danger-soft" : user ? "bg-raised" : "";
+  const shape = flat
+    ? "max-w-full"
+    : `${BUBBLE_WIDTH[t.bubbleWidth]} ${user ? theme.radius.dialog : theme.radius.card} ${padCard.replace(/^p-/u, "px-")} ${PADDING_Y[t.bubblePaddingY] ?? ""}`;
+  const bubble = `flex flex-col ${wide || flat ? "flex-1 min-w-0 " : ""}${shape} ${tint}`;
   const note = !continued && header(false);
   const right = user && config.chat.userAlign === "right";
   const side = right ? "justify-end" : "justify-start";

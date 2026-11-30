@@ -95,13 +95,20 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
     (contrast(canvas, "#ffffff") > contrast(canvas, "#000000") ? "dark" : "light");
   const ink = authored.ink ?? INK[scheme];
   const raised = authored.raised ?? layerAbove(ink, surface);
-  const grounds = [canvas, surface, raised].map((c) => flatten(c, canvas));
+  // Menus and the palette float above everything: a lighter step in the dark, the top white in the light.
+  const lifted = scheme === "dark" ? layerAbove(ink, raised) : raised;
+  const readable = [ink, authored.subtle ?? ink].every(
+    (text) => contrast(flatten(text, lifted), lifted) >= MINIMUM_TEXT_CONTRAST,
+  );
+  const overlay = authored.overlay ?? (readable ? lifted : raised);
+  const grounds = [canvas, surface, raised, overlay].map((c) => flatten(c, canvas));
   const subtle =
     authored.subtle ?? ensureContrast(mix(ink, surface, 0.62), grounds, MINIMUM_TEXT_CONTRAST);
   const colors: Partial<Record<ColorRole, string>> = {
     ...authored,
     ink,
     raised,
+    overlay,
     subtle,
     border: authored.border ?? withAlpha(ink, 0.1),
     mist: authored.mist ?? withAlpha(ink, 0.05),
@@ -171,7 +178,9 @@ export function contrastPairs(theme: Theme): ContrastPair[] {
   const flat = (role: ColorRole): string => flatten(colors[role], colors.canvas);
   const pairs: [ColorRole, ColorRole][] = [];
   for (const text of ["ink", "subtle", "success", "warning", "danger", "info"] as const) {
-    for (const ground of ["canvas", "surface", "raised"] as const) pairs.push([text, ground]);
+    for (const ground of ["canvas", "surface", "raised", "overlay"] as const) {
+      pairs.push([text, ground]);
+    }
   }
   pairs.push(["onAccent", "accent"]);
   for (const text of ["ink", "subtle"] as const) pairs.push([text, "selected"]);

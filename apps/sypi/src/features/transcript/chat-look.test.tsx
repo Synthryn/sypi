@@ -82,7 +82,8 @@ describe("chat.userAlign", () => {
     expect(right).toBeGreaterThan(40);
     await apply(m, { chat: { userAlign: "left" } });
     expect(columnOf(m, "hello")).toBeLessThan(10);
-    expect(columnOf(m, "hello")).toBe(columnOf(m, "sure"));
+    // Your bubble's edge is level with the reply, which has no bubble: only the bubble's padding sits between.
+    expect(columnOf(m, "hello") - columnOf(m, "sure")).toBe(2);
   });
 });
 

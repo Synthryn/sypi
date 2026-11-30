@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { BUILTIN_ICON_PACKS } from "./icons/packs.ts";
 import { parseThemeSpec } from "./spec.ts";
+import { buildCatalog } from "./registry.ts";
+import { builtinThemes } from "./themes/builtin.ts";
 import { BASE_DESIGN, ICON_IDS } from "./tokens.ts";
 
 const UI_ICONS = [
@@ -49,5 +51,66 @@ describe("the type roles and motion sizes", () => {
   it("refuse a role or size nobody defines", () => {
     const parsed = parseThemeSpec({ id: "bad", name: "Bad", motion: { huge: 1 } });
     expect("problems" in parsed && parsed.problems.join()).toContain("motion.huge");
+  });
+});
+
+/** DESIGN.md states these values; the default themes must equal them. */
+describe("the default themes", () => {
+  const catalog = buildCatalog(builtinThemes());
+
+  it("are the tokens of DESIGN.md (dark)", () => {
+    expect(catalog.get("synthryn")?.colors).toEqual({
+      canvas: "#131316",
+      surface: "#222227",
+      raised: "#2f2f35",
+      overlay: "#3a3a41",
+      ink: "#ececf0",
+      subtle: "#aaaab4",
+      border: "#ffffff17",
+      accent: "#f16a46",
+      onAccent: "#111111",
+      selected: "#523a38",
+      focus: "#a6a0f5",
+      mist: "#ffffff0d",
+      success: "#43ba54",
+      warning: "#d39b26",
+      danger: "#fa827c",
+      info: "#5ba8ff",
+      successSoft: "#27372d",
+      warningSoft: "#3b3327",
+      dangerSoft: "#402f33",
+      infoSoft: "#2a3545",
+    });
+  });
+
+  it("are the tokens of DESIGN.md (light)", () => {
+    expect(catalog.get("paper")?.colors).toEqual({
+      canvas: "#e1dacc",
+      surface: "#f0eadf",
+      raised: "#ffffff",
+      overlay: "#ffffff",
+      ink: "#1d1b18",
+      subtle: "#5e584f",
+      border: "#1d1b181a",
+      accent: "#b8482b",
+      onAccent: "#ffffff",
+      selected: "#eac8bf",
+      focus: "#6659b8",
+      mist: "#1d1b180d",
+      success: "#24692d",
+      warning: "#785714",
+      danger: "#a23530",
+      info: "#325e91",
+      successSoft: "#d3d8c6",
+      warningSoft: "#dfd5c3",
+      dangerSoft: "#e5d1c7",
+      infoSoft: "#d5d6d4",
+    });
+  });
+
+  it("give every theme an overlay layer that carries body text", () => {
+    for (const theme of catalog.themes) {
+      expect(theme.colors.overlay, theme.id).toMatch(/^#[0-9a-f]{6}/u);
+    }
   });
 });

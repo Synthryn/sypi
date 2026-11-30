@@ -1,7 +1,7 @@
 import type { ThemeSpec } from "../tokens.ts";
 import { paletteThemes } from "./palettes.ts";
 
-/** Synthryn Dark and Paper author all nine appearance roles (plan 6.1); the rest derive the rest.
+/** Synthryn Dark and Paper author every appearance role and are the tokens of DESIGN.md (plan 6.1); the rest derive the rest.
  * Every theme keeps canvas, surface and raised at least `MINIMUM_LAYER_STEP` apart in luminance. */
 const CORE_THEMES: readonly ThemeSpec[] = [
   {
@@ -9,12 +9,13 @@ const CORE_THEMES: readonly ThemeSpec[] = [
     name: "Synthryn Dark",
     scheme: "dark",
     colors: {
-      canvas: "#191919",
-      surface: "#272727",
-      raised: "#323232",
-      ink: "#ededed",
-      subtle: "#a0a0a0",
-      border: "#ffffff1a",
+      canvas: "#131316",
+      surface: "#222227",
+      raised: "#2f2f35",
+      overlay: "#3a3a41",
+      ink: "#ececf0",
+      subtle: "#aaaab4",
+      border: "#ffffff17",
       accent: "#f16a46",
       focus: "#a6a0f5",
       mist: "#ffffff0d",
@@ -29,6 +30,7 @@ const CORE_THEMES: readonly ThemeSpec[] = [
       canvas: "#e1dacc",
       surface: "#f0eadf",
       raised: "#ffffff",
+      overlay: "#ffffff",
       ink: "#1d1b18",
       subtle: "#5e584f",
       border: "#1d1b181a",
