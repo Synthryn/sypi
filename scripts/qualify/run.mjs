@@ -48,12 +48,6 @@ import * as notionScenario from "./notion.mjs";
 import * as confluenceScenario from "./confluence.mjs";
 import * as discordScenario from "./discord.mjs";
 import * as gitlabScenario from "./gitlab.mjs";
-import * as bitbucketScenario from "./bitbucket.mjs";
-import * as incidentsScenario from "./incidents.mjs";
-import * as asanaScenario from "./asana.mjs";
-import * as clickupScenario from "./clickup.mjs";
-import * as todoistScenario from "./todoist.mjs";
-import * as airtableScenario from "./airtable.mjs";
 import * as localModels from "./local-models.mjs";
 import * as logTail from "./log-tail.mjs";
 import * as logsSearch from "./logs-search.mjs";
@@ -231,12 +225,6 @@ const SCENARIOS = {
   confluence: { run: confluenceScenario.confluence, scripts: confluenceScenario.scripts },
   discord: { run: discordScenario.discord, scripts: discordScenario.scripts },
   gitlab: { run: gitlabScenario.gitlab, scripts: gitlabScenario.scripts },
-  bitbucket: { run: bitbucketScenario.bitbucket, scripts: bitbucketScenario.scripts },
-  incidents: { run: incidentsScenario.incidents, scripts: incidentsScenario.scripts },
-  asana: { run: asanaScenario.asana, scripts: asanaScenario.scripts },
-  clickup: { run: clickupScenario.clickup, scripts: clickupScenario.scripts },
-  todoist: { run: todoistScenario.todoist, scripts: todoistScenario.scripts },
-  airtable: { run: airtableScenario.airtable, scripts: airtableScenario.scripts },
   stats: { run: stats.stats, scripts: stats.scripts },
   "stream-rules": { run: streamRules.streamRules, scripts: streamRules.scripts },
   experiments: {

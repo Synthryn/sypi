@@ -941,66 +941,6 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6049f1b910612bcf95a31510e8eceb8de98bc5b6/plugins/confluence",
       "manifestSha256": "sha256:5356cbe03f77f06445a3a9230a18a9db9dae4b2f41ae0083fa043de9c950bc5f",
       "artifactSha256": "sha256:1abd0c5e2555c15cd3d9e183fb0aee33edb491069498825158469d2375e6f037"
-    },
-    {
-      "id": "incidents",
-      "origin": "local:sypi-incidents",
-      "version": "0.1.0",
-      "provenance": "official",
-      "description": "PagerDuty incidents: list, on-call, acknowledge, resolve, notes",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6049f1b910612bcf95a31510e8eceb8de98bc5b6/plugins/incidents",
-      "manifestSha256": "sha256:351ee41d15b5ce645288c47051dc20fd63edf1fa1ce9c318c294e4ce3a500b61",
-      "artifactSha256": "sha256:6197f563bb08d27d5760d62bb5fc753c99739369dda95d31d814e9ede3f0e9f0"
-    },
-    {
-      "id": "asana",
-      "origin": "local:sypi-asana",
-      "version": "0.1.0",
-      "provenance": "official",
-      "description": "Asana: my tasks, projects, task detail, complete, comment, create",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6049f1b910612bcf95a31510e8eceb8de98bc5b6/plugins/asana",
-      "manifestSha256": "sha256:99b8d7ce569344f166566397bef0483c8144ee3ff8c8523efed68027730cc010",
-      "artifactSha256": "sha256:51ba9e1a307463c0d88810ce452bba9e0cfe7d62370378ff5dced78702b69d6b"
-    },
-    {
-      "id": "bitbucket",
-      "origin": "local:sypi-bitbucket",
-      "version": "0.1.0",
-      "provenance": "official",
-      "description": "Bitbucket Cloud: repos, pull requests, pipelines, approved writes",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6049f1b910612bcf95a31510e8eceb8de98bc5b6/plugins/bitbucket",
-      "manifestSha256": "sha256:2650872de9cb71c6a5e7add9c81d2fbc6ac03d893c1d5023ad6f61ce31cc61d7",
-      "artifactSha256": "sha256:6235cb22019618a48ac58454b2e141d09db06a7ed0a841b7f9b3988fbafdf405"
-    },
-    {
-      "id": "todoist",
-      "origin": "local:sypi-todoist",
-      "version": "0.1.0",
-      "provenance": "official",
-      "description": "Todoist: today, upcoming, projects, quick add, approved writes",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6049f1b910612bcf95a31510e8eceb8de98bc5b6/plugins/todoist",
-      "manifestSha256": "sha256:78dde31345081c59a8f3f4469697a8c1b0743b90cc498b9b8a3d5618b4aee739",
-      "artifactSha256": "sha256:0bd09c67ac70f9b4be36eafbdb45c6a239b6d4a1042249f28cd341a663be9f88"
-    },
-    {
-      "id": "clickup",
-      "origin": "local:sypi-clickup",
-      "version": "0.1.0",
-      "provenance": "official",
-      "description": "ClickUp: my tasks, workspaces to tasks, approved status/due/comment/create",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6a945e14d8aa2b2bc430265c74bbecba907ed55c/plugins/clickup",
-      "manifestSha256": "sha256:1e40126902e6822c70d746ed2b939503a8d75f6bc8e4e76dc1d66f44c1c05a7a",
-      "artifactSha256": "sha256:f8e500e06fb125a4dc79af48936ee665325063547469ef14019400aa2e101876"
-    },
-    {
-      "id": "airtable",
-      "origin": "local:sypi-airtable",
-      "version": "0.1.0",
-      "provenance": "official",
-      "description": "Airtable: bases, tables, records, search, approved writes",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/544bdb64312d0d5b580d73a4f7d001fc43709b24/plugins/airtable",
-      "manifestSha256": "sha256:2d381142bfe29216768b25a6f512e02d0a205f2dba8f33e78e6dfdcdc10f4ff1",
-      "artifactSha256": "sha256:586f9da31b6f6ebffdb99cc7d78f57ad14f4522830e8c30eb36c8700e316ecff"
     }
   ]
 }

@@ -78,7 +78,7 @@ and DNS is validated/pinned. GET results report `sourceUrl`, `contentType` and
 `truncated`; bodies are capped at 16 KiB by default and the occurrence deadline
 bounds all work (see below for raising or lowering the cap). Reaching the cap conservatively reports truncation. Credentialed
 bodies remain withheld by default and credentialed content-type headers are hidden.
-A stored destination token is sent as `Authorization: token <value>`, `Bearer <value>`, `Bot <value>` (Discord bots) or `Token token=<value>` (scheme `Token token=`, PagerDuty), as the bare
+A stored destination token is sent as `Authorization: token <value>`, `Bearer <value>`, `Bot <value>` (Discord bots) or `Token token=<value>` (scheme `Token token=`), as the bare
 `Authorization: <value>` (scheme `plain`, for services whose personal API keys take no prefix), as
 `Authorization: Basic base64(user:token)` (scheme `basic`: the guided HTTP API setup asks for the email or user
 name and the token separately, for example Jira Cloud; the pair is stored as one secret `user:token` and the user
