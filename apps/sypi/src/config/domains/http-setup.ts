@@ -76,6 +76,11 @@ const labels = labelSettings("httpSetup", "Destinations", "HTTP API setup", {
     "Choose which package these destinations are for",
     "Shown when Connect is pressed before a package is chosen.",
   ],
+  loading: [
+    "Loading text",
+    "Waiting for the runtime to list its extensions…",
+    "Shown while the runtime is still starting and has not yet listed the installed packages.",
+  ],
   failed: ["Failure text", "{reason}", "Shown when a step is refused; {reason} is its words."],
 });
 

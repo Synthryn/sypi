@@ -2879,7 +2879,25 @@ function validateConversationSchema(database: Database): void {
   }
 }
 
+/**
+ * Two runtimes opening one fresh home both see an empty schema and race to create it; the loser fails
+ * with "already exists" or a lock timeout. Reopening sees the winner's finished schema, so retry those.
+ */
 async function openDatabase(
+  databasePath: string,
+): Promise<{ database: Database; build: JournalBuild }> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await openDatabaseOnce(databasePath);
+    } catch (error) {
+      const raced = error instanceof Error && /already exists|locked|busy/iu.test(error.message);
+      if (!raced || attempt >= 6) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 25 * attempt));
+    }
+  }
+}
+
+async function openDatabaseOnce(
   databasePath: string,
 ): Promise<{ database: Database; build: JournalBuild }> {
   const { DatabaseSync } = await import("node:sqlite");

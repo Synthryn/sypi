@@ -34,6 +34,8 @@ export interface HttpSetupState {
   readonly targets: readonly HttpTarget[];
   /** The chosen package (`origin id`); unset until chosen when more than one is offered. */
   readonly target: string | undefined;
+  /** True until the runtime has answered with its extension list (a cold runtime takes seconds). */
+  readonly loading: boolean;
   readonly busy: boolean;
   readonly form: HttpForm;
   readonly notice: string | undefined;
@@ -83,6 +85,7 @@ export function createHttpSetup(
     open: false,
     targets: [],
     target: undefined,
+    loading: false,
     busy: false,
     form: { url: "", name: "", token: "", username: "", scheme: config().defaultScheme },
     notice: undefined,
@@ -113,6 +116,8 @@ export function createHttpSetup(
       patch({ targets, target });
     } catch (error) {
       patch({ error: fill(config().failed, { reason: (error as Error).message }) });
+    } finally {
+      patch({ loading: false });
     }
   }
 
@@ -204,7 +209,7 @@ export function createHttpSetup(
   return {
     state,
     open() {
-      patch({ open: true });
+      patch({ open: true, loading: true });
       void load();
     },
     close: () => patch({ open: false, error: undefined }),
@@ -223,7 +228,7 @@ export function createHttpSetup(
       if (next !== undefined) patch({ target: keyOf(next) });
     },
     async connect() {
-      if (state.get().busy) return;
+      if (state.get().busy || state.get().loading) return;
       patch({ busy: true, error: undefined, notice: undefined });
       try {
         const notice = await run();

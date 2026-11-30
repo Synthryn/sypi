@@ -273,6 +273,24 @@ describe("guided HTTP API setup", () => {
     expect(m.editor.saved("main")?.packages.map((p) => p.packageId)).toEqual(["other-client"]);
   });
 
+  it("waits for a slow runtime's extension list instead of claiming there is none", async () => {
+    const real = await installed();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const m = await mount({}, { ...real, list: () => gate.then(() => real.list()) });
+    expect(m.view.frame()).toContain("Waiting for the runtime to list its extensions");
+    expect(m.view.frame()).not.toContain("does not expose");
+    // Connect does nothing while the list is pending.
+    await fill(m, ["https://api.example.invalid/v1", "x", "key"]);
+    await press(m, /Connect$/u);
+    expect(await listed(m)).toEqual([]);
+    release();
+    await m.settle();
+    expect(m.view.frame()).not.toContain("Waiting for the runtime");
+    await press(m, /Connect$/u);
+    expect(await listed(m)).not.toEqual([]);
+  });
+
   it("Escape closes the form while its first field has the focus", async () => {
     const m = await mount();
     expect(m.view.frame()).toContain("Connect an HTTP API");

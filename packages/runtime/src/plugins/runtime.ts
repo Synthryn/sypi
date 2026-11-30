@@ -209,6 +209,8 @@ export function createPluginRuntime(input: {
   // and says so until a refresh (a profile change, enabling it again) retries it.
   const CRASH_BUDGET = 3;
   const CRASH_WINDOW_MS = 60_000;
+  // A package gets this long to register after it is spawned; a loaded machine boots slowly.
+  const REGISTRATION_DEADLINE_MS = 30_000;
   const crashes = new Map<string, number[]>();
   const crashHalts = new Map<string, string>();
   const crashed = new Set<string>();
@@ -485,9 +487,10 @@ export function createPluginRuntime(input: {
     });
   };
   const recover = async () => {
-    for (let attempt = 1; attempt <= 5 && crashed.size; attempt++) {
-      // Let a shutdown we started finish removing its host before judging which ones died.
-      await new Promise((wake) => setTimeout(wake, 50 * attempt));
+    for (let attempt = 1; attempt <= 6 && crashed.size; attempt++) {
+      // Let a shutdown we started finish removing its host before judging which ones died; a
+      // loaded machine can fail several starts in a row, so back off to ~3 s in total.
+      await new Promise((wake) => setTimeout(wake, 50 * 2 ** (attempt - 1)));
       if (closed) return;
       const keys = [...crashed].filter((key) => !disabled.has(key) && !removing.has(key));
       crashed.clear();
@@ -497,7 +500,7 @@ export function createPluginRuntime(input: {
       } catch (error) {
         // A busy activation or a failed start: try again, then say why it stayed down.
         for (const key of keys) crashed.add(key);
-        if (attempt === 5)
+        if (attempt === 6)
           for (const key of keys)
             crashHalts.set(key, `could not be restarted: ${String(error)}; restart it to retry`);
       }
@@ -971,7 +974,10 @@ export function createPluginRuntime(input: {
           await Promise.race([
             host.ready.then(() => host.registered),
             new Promise<never>((_, reject) => {
-              timer = setTimeout(() => reject(new Error("package registration deadline")), 10000);
+              timer = setTimeout(
+                () => reject(new Error("package registration deadline")),
+                REGISTRATION_DEADLINE_MS,
+              );
             }),
           ]);
         } finally {
