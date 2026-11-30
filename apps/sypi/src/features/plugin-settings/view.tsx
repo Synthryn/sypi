@@ -38,7 +38,7 @@ function FieldRow({
     control = (
       <Segmented
         label={field.label}
-        value={String(effective ?? "")}
+        value={typeof effective === "string" ? effective : ""}
         segments={field.choices.map((choice) => ({
           id: choice,
           label: choice,
