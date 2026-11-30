@@ -8,12 +8,12 @@ import type {
 } from "../../runtime/control.ts";
 import type { SessionForkLink } from "../../runtime/fork-control.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
-import { fill } from "../session-commands/model.ts";
 import { changeEach } from "./bulk.ts";
 import { parseFilter, remoteKey } from "./filter.ts";
 import type { SavedItem, SavedView } from "./recorded.ts";
 import { createSaved } from "./saved.ts";
 import { arrange, loadForks, type Arranged } from "./order.ts";
+import { fill } from "../../text/template.ts";
 
 export type LibraryOrder = LibraryConfig["order"];
 export type LibraryView = LibraryConfig["view"];

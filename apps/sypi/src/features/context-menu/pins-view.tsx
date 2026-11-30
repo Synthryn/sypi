@@ -6,9 +6,9 @@ import { useStore } from "../../state/store.ts";
 import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { LIST_CLASSES } from "../palette/classes.ts";
-import { fill } from "../session-commands/model.ts";
 import { REVEAL_ACTION } from "../transcript/index.ts";
 import type { Pins } from "./pins.ts";
+import { fill } from "../../text/template.ts";
 
 /**
  * The pinned messages of the open session as a searchable list. Choosing one scrolls to it (even

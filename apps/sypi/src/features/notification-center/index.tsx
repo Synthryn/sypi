@@ -4,7 +4,6 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { observeNotices } from "../notifications/observers.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
-import { fill } from "../todos/model.ts";
 import { gateToasts, showToast } from "../toasts/hub.ts";
 import {
   append,
@@ -16,6 +15,7 @@ import {
   type Entry,
 } from "./model.ts";
 import { CenterPanel, type PanelProps } from "./view.tsx";
+import { fill } from "../../text/template.ts";
 
 export const CENTER_OPEN = "center.open";
 export const CENTER_DND = "center.dnd";

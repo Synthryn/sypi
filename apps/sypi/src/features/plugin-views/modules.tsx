@@ -4,7 +4,6 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fill } from "../extensions/kit.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Card, SectionHeader } from "../../ui/surfaces.tsx";
 import { useClipboardText, useCopy } from "../tool-cards/copy.ts";
@@ -14,6 +13,7 @@ import { parseIntent, runIntent } from "./intents.ts";
 import { payloadsOf } from "./payloads.ts";
 import { Nodes, type DrawControl } from "./nodes.tsx";
 import type { SidebarSide } from "./sidebar.ts";
+import { fill } from "../../text/template.ts";
 
 /** One sidebar module as drawn: the host's frame around what the package's components say. */
 export interface ModuleView {

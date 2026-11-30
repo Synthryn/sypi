@@ -5,9 +5,9 @@ import { useStore } from "../../state/store.ts";
 import { type Store } from "../../state/create-store.ts";
 import { Prose } from "../../text/prose.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fill } from "../session-commands/model.ts";
 import { Card } from "../ui.tsx";
 import { sameTurns, selectTurns, toolsText, type Turn } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 interface PickerProps {
   readonly client: ClientStore;

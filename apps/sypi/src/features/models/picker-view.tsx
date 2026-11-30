@@ -5,11 +5,11 @@ import { Button } from "../../ui/button.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { PaletteSheet } from "../palette/sheet.tsx";
 import { destinationName, levelSources, pickerSources } from "./model.ts";
-import { fill } from "../session-commands/model.ts";
 import { ROLE_LABEL } from "../../config/domains/model-roles.ts";
 
 import type { ModelRole } from "../../../../../packages/protocol/src/model-controls.ts";
 import type { Picker } from "./picker.ts";
+import { fill } from "../../text/template.ts";
 
 /** The model picker: a searchable list, then a reasoning level for a model that takes one. */
 export function PickerView({

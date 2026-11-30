@@ -2,8 +2,8 @@ import type { ReactElement } from "react";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fill } from "../images/intake.ts";
 import type { HarAttachment, HarIntake } from "./intake.ts";
+import { fill } from "../../text/template.ts";
 
 const NONE: readonly HarAttachment[] = [];
 

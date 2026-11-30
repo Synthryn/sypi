@@ -1,11 +1,11 @@
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectDraft } from "../../state/selectors.ts";
-import { fill } from "../session-commands/model.ts";
 import { commandOf } from "../transcript/code-blocks.ts";
 import { appendToDraft, replaceDraft } from "./draft.ts";
 import type { CodeTarget } from "./items-refs.ts";
 import type { MenuEntry } from "./registry.ts";
+import { fill } from "../../text/template.ts";
 
 /** The action the composer provides to run a line as the user's own shell command. */
 export const SHELL_ACTION = "composer.shell";

@@ -1,9 +1,9 @@
 import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fill } from "../session-commands/model.ts";
 import { bucketKinds } from "./model.ts";
 import type { Frame } from "./state.ts";
 import { toneOf } from "./present.ts";
+import { fill } from "../../text/template.ts";
 
 /** A strip with a cell per run of events, coloured by what the run holds; pressing a cell selects its first event. */
 export function Scrubber({

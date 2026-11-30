@@ -3,7 +3,8 @@ import type { FileRef, ImagePart, RuntimeControl } from "../../runtime/control.t
 import type { ModelsSource } from "../../runtime/models.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
-import { fill, type ImageAttachment, type ImageIntake } from "./intake.ts";
+import { type ImageAttachment, type ImageIntake } from "./intake.ts";
+import { fill } from "../../text/template.ts";
 
 /** The model the session uses and whether it reads images (`null`: the provider did not say). */
 export interface ModelVision {

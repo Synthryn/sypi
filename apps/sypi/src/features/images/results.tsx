@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fill, localImageSource } from "./intake.ts";
+import { localImageSource } from "./intake.ts";
 import type { ImagesConfig } from "../../config/domains/images.ts";
 import { absolutePath, describeImage, extensionSet, isImagePath, type ImageData } from "./media.ts";
 import { imageFilesInOutput, imagesInOutput, type ImageResult } from "./result.ts";
 import { ImageView } from "./view.tsx";
 import { basename } from "node:path";
+import { fill } from "../../text/template.ts";
 
 /** Reading a file for display only; a bigger file is drawn as a card without reading its bytes. */
 const DISPLAY_BYTES = 8 * 1024 * 1024;

@@ -3,8 +3,9 @@ import type { PluginSettingField } from "../../../../../packages/protocol/src/sc
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Segmented } from "../../ui/list.tsx";
-import { Btn, Card, Field, fill, Row } from "../extensions/kit.tsx";
+import { Btn, Card, Field, Row } from "../extensions/kit.tsx";
 import { cardKey, inputKey, type PluginSettings, type SettingsCard } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 function FieldRow({
   settings,

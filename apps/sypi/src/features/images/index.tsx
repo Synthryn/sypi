@@ -1,6 +1,7 @@
 import type { Feature } from "../feature.ts";
-import { fill, type ImageIntake } from "./intake.ts";
+import { type ImageIntake } from "./intake.ts";
 import { AttachmentTray } from "./tray.tsx";
+import { fill } from "../../text/template.ts";
 
 export { modelVision, splitImageMentions, withImages, type ModelVision } from "./control.ts";
 export { createImageIntake, localImageSource, type ImageIntake } from "./intake.ts";

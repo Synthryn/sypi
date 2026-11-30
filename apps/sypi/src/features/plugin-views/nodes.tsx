@@ -15,7 +15,6 @@ import type {
 import { useStore } from "../../state/store.ts";
 import { displayNameOf, pluginNames } from "../tool-cards/plugin-names.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fill } from "../extensions/kit.tsx";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useClipboardText, useCopy } from "../tool-cards/copy.ts";
@@ -44,6 +43,7 @@ import { FreshView, Revealed } from "./fresh.tsx";
 import type { PluginViewsModel } from "./model.ts";
 import { ImageRoots, RichNode } from "./rich-nodes.tsx";
 import { isHiddenNode, payloadsOf } from "./payloads.ts";
+import { fill } from "../../text/template.ts";
 
 /** `control` draws one live control; `tone` is the look the host chose for a button. */
 export type DrawControl = (node: PublicClientNode, tone: ButtonTone) => ReactNode;

@@ -10,11 +10,11 @@ import { revealIn } from "../extensions/reveal.ts";
 import { HintLine } from "../hint-line.tsx";
 import { wrapRows } from "../page-shell.tsx";
 import { Reveal } from "../ui.tsx";
-import { fill } from "../session-commands/model.ts";
 import { BundlesStep } from "./bundles-step.tsx";
 import { GrantsBody, ImportPreview } from "./bodies.tsx";
 import type { OnboardingPage } from "./page.ts";
 import { Btn, OptionCard, Panel, Refocus, StepDots } from "./parts.tsx";
+import { fill } from "../../text/template.ts";
 
 interface KeyEvent {
   readonly key: string;

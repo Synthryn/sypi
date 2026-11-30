@@ -5,7 +5,7 @@ import type { LibrarySession } from "../../runtime/control.ts";
 import type { SessionForkLink } from "../../runtime/fork-control.ts";
 import type { ClientState } from "../../state/client-store.ts";
 import { selectMessageIds } from "../../state/selectors.ts";
-import { fill } from "../session-commands/model.ts";
+import { fill } from "../../text/template.ts";
 
 const flat = (text: string): string => text.replace(/\s+/gu, " ").trim();
 

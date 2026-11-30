@@ -2,9 +2,9 @@ import type { Registration } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
 import { CHANGES_REVIEW_OPEN } from "../changes-review/index.tsx";
-import { fill } from "../session-commands/model.ts";
 import { sameChanges, selectChanges, totalsOf, type FileChange } from "./model.ts";
 import { ChangesList } from "./view.tsx";
+import { fill } from "../../text/template.ts";
 
 /**
  * Files the agent changed: a status line segment with the totals and a right-sidebar module

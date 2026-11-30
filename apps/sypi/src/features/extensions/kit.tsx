@@ -196,10 +196,3 @@ export function chipsFit(
 export function Heading({ children }: { readonly children: string }): ReactElement {
   return <SectionHeader title={children} />;
 }
-
-/** `text` with each `{name}` replaced by its value. */
-export function fill(text: string, values: Readonly<Record<string, string | number>>): string {
-  return text.replace(/\{(\w+)\}/gu, (whole, name: string) =>
-    name in values ? String(values[name]) : whole,
-  );
-}

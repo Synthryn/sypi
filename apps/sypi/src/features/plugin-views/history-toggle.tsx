@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fill } from "../extensions/kit.tsx";
+import { fill } from "../../text/template.ts";
 
 /** The line that folds what a package published before this run in or out of the panel. */
 export function HistoryToggle({

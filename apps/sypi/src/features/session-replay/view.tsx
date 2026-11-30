@@ -6,7 +6,6 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { formatElapsed } from "../intent/model.ts";
 import { PageShell, type PageKey } from "../page-shell.tsx";
-import { fill } from "../session-commands/model.ts";
 import { Button } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { px } from "../../ui/space.ts";
@@ -18,6 +17,7 @@ import { kindChords, kindName } from "./present.ts";
 import { Scrubber } from "./scrubber.tsx";
 import type { Replay } from "./state.ts";
 import { StatsPanel } from "./stats-panel.tsx";
+import { fill } from "../../text/template.ts";
 
 /** Rows the page keeps for everything but the list: header, shell, summary, scrubber, filters, hints. */
 const CHROME_ROWS = 9;

@@ -2,8 +2,8 @@ import type { SypiConfig } from "../../config/schema.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
-import { fill } from "../todos/model.ts";
 import { showToast } from "./hub.ts";
+import { fill } from "../../text/template.ts";
 
 /**
  * A toast when a background job ends: well (success) or not (danger), and a click opens the job.

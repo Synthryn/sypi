@@ -9,7 +9,6 @@ import { useEnvironment } from "../../theme/context.tsx";
 import {
   COLLAPSED,
   currentPhase,
-  fill,
   flipDrawer,
   phaseCollapsed,
   phaseDone,
@@ -19,6 +18,7 @@ import { Prose } from "../../text/prose.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Card } from "../../ui/surfaces.tsx";
 import { BOARD_OPEN } from "./board/model.ts";
+import { fill } from "../../text/template.ts";
 
 const NONE: readonly TodoPhase[] = [];
 const NO_DRAWERS: Readonly<Record<string, true>> = {};

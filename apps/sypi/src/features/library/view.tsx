@@ -13,11 +13,11 @@ import { ListRow } from "../../ui/list.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { gapY, px } from "../../ui/space.ts";
-import { fill } from "../session-commands/model.ts";
 import { linkLine } from "../fork/model.ts";
 import { windowOf } from "./order.ts";
 import { SavedList, previewRows } from "./saved-view.tsx";
 import type { Library } from "./state.ts";
+import { fill } from "../../text/template.ts";
 
 interface KeyEvent {
   readonly key: string;

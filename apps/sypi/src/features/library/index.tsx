@@ -4,12 +4,12 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { recordedEvents } from "../../runtime/recorded.ts";
 import { postNotice } from "../../state/notice.ts";
 import type { SwitchingConfig } from "../../config/domains/switching.ts";
-import { fill } from "../todos/model.ts";
 import type { Feature } from "../feature.ts";
 import { bindPage } from "../page.ts";
 import type { SavedItem } from "./recorded.ts";
 import { createLibrary } from "./state.ts";
 import { LibraryView } from "./view.tsx";
+import { fill } from "../../text/template.ts";
 
 /** The declared action behind `/resume` and its key. */
 export const LIBRARY_OPEN = "session.switch";

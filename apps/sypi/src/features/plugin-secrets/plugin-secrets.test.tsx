@@ -1,9 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  inMemoryPluginSecrets,
-  type PluginSecretRow,
-  type PluginSecretsSource,
-} from "../../runtime/plugin-secrets.ts";
+import type { PluginSecretRow, PluginSecretsSource } from "../../runtime/plugin-secrets.ts";
+import { inMemoryPluginSecrets } from "./harness.ts";
 import { configWith, mountFeature } from "../testing.tsx";
 import { pluginSecretsFeature } from "./index.tsx";
 

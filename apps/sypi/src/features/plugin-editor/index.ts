@@ -1,5 +1,7 @@
 import type { PluginOpenFile, RuntimeControl } from "../../runtime/control.ts";
+import { fill } from "../../text/template.ts";
 import type { Feature } from "../feature.ts";
+import { showToast } from "../toasts/hub.ts";
 import { PANES_NVIM } from "../panes/model.ts";
 
 /** What the editor pane's action takes for a package's request: `path`, or `path:line`. */
@@ -13,12 +15,20 @@ export const editorArgument = (request: PluginOpenFile, withLine: boolean): stri
 export function pluginEditorFeature(deps: { readonly control: RuntimeControl }): Feature {
   return {
     id: "plugin-editor",
-    install({ actions, config }) {
+    install({ actions, app, config }) {
       return (
         deps.control.onPluginOpenFile?.((request) => {
           const settings = config.get().pluginEditor;
           if (!settings.enabled) return;
-          void actions.run(PANES_NVIM, editorArgument(request, settings.line));
+          void (async () => {
+            const result = await actions.run(PANES_NVIM, editorArgument(request, settings.line));
+            if (!result.ok) {
+              showToast(app, {
+                tone: "danger",
+                text: fill(config.get().toasts.pluginFailed, { message: result.reason }),
+              });
+            }
+          })();
         }) ?? (() => undefined)
       );
     },

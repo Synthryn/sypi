@@ -8,10 +8,10 @@ import { useStore } from "../../state/store.ts";
 import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Field } from "../extensions/kit.tsx";
-import { fill } from "../session-commands/model.ts";
 import { Button } from "../../ui/button.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { saveCode } from "./save-file.ts";
+import { fill } from "../../text/template.ts";
 
 /** The save-to-file sheet: the code, the name being typed, and what the last try said. */
 export interface SaveSheet {

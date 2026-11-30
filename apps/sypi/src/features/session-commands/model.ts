@@ -8,6 +8,7 @@ import type { UiEvent } from "../../state/events.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { resolveDirectory } from "./directory.ts";
 import { compactionText } from "./marker.ts";
+import { fill } from "../../text/template.ts";
 
 /** The side thread's panel: one question at a time, never part of the conversation. */
 export interface SideUi {
@@ -70,10 +71,6 @@ const unsupported = (what: string) => ({
 /** The share of the window in use as a whole percent, or `undefined` when the model's limit is unknown. */
 export const percentOf = (ratio: number | null): number | undefined =>
   ratio === null ? undefined : Math.round(ratio * 100);
-
-/** `{name}` placeholders replaced from `values`. */
-export const fill = (template: string, values: Readonly<Record<string, string | number>>): string =>
-  template.replace(/\{(\w+)\}/gu, (whole, name: string) => String(values[name] ?? whole));
 
 /** The receipt line under a side answer; empty when the template is empty or nothing was reported. */
 export function sideReceipt(

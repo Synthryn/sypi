@@ -8,10 +8,10 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { ListRow } from "../../ui/list.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
-import { fill } from "../session-commands/model.ts";
 import { PROMPT_SEARCH } from "./ids.ts";
 import { keyName, loadedPrompts, rankPrompts, type Prompt } from "./model.ts";
 import type { Recall, SearchState } from "./recall.ts";
+import { fill } from "../../text/template.ts";
 
 /** How long typing pauses before the saved sessions are searched. */
 const SAVED_DELAY_MS = 150;

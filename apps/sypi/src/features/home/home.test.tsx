@@ -104,6 +104,13 @@ describe("home dashboard sessions", () => {
     expect(t.view.frame()).toContain("No earlier sessions yet");
   });
 
+  it("says the list could not be read, not that there are no sessions", async () => {
+    const t = await open({ listFailure: "catalogue offline" });
+    const frame = t.view.frame();
+    expect(frame).toContain("Could not list sessions: catalogue offline");
+    expect(frame).not.toContain("No earlier sessions yet");
+  });
+
   it("lists as many sessions as the setting allows", async () => {
     const t = await open({ sessions, activity, settings: { home: { sessionCount: 1 } } });
     expect(t.view.frame()).toContain("Draft the release notes");

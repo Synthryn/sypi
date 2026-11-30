@@ -3,12 +3,12 @@ import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { formatElapsed } from "../intent/model.ts";
-import { fill } from "../session-commands/model.ts";
 import { Prose } from "../../text/prose.tsx";
 import type { Frame } from "./state.ts";
 import type { TimelineEvent } from "./model.ts";
 import { Bar } from "./bar.tsx";
 import { iconOf, titleOf, toneOf } from "./present.ts";
+import { fill } from "../../text/template.ts";
 
 /** The first row of a window of `rows` rows that keeps `at` in the middle without leaving the list. */
 export const windowStart = (at: number, total: number, rows: number): number =>

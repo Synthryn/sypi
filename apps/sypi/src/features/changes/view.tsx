@@ -2,9 +2,9 @@ import type { ReactElement } from "react";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fill } from "../session-commands/model.ts";
 import { Card } from "../ui.tsx";
 import { sameChanges, selectChanges, totalsOf } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 /**
  * The sidebar module: every changed file with its added and removed lines, under a totals heading.

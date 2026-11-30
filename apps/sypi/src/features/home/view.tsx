@@ -139,21 +139,23 @@ export function HomeView(props: HomeViewProps): ReactElement {
       ? []
       : [{ id, label: label === "" ? spec.title : label, run: () => void actions.run(id) }];
   });
-  const sessionCard = (heading: string, rows: typeof recent) => (
+  const sessionCard = (heading: string, rows: typeof recent, error?: string) => (
     <SessionsCard
       heading={heading}
       rows={state.sessions === undefined ? undefined : rows}
+      error={error}
       words={ui.text}
       parts={ui.metaParts}
       now={opened}
       open={open}
     />
   );
+  const failed = state.sessionsError !== undefined;
   const shown = [
     // The landing has no use for an empty list: the suggestions above are what to do.
     ui.show.sessions &&
-      !(landing && state.sessions !== undefined && recent.length === 0) &&
-      sessionCard(ui.text.sessionsTitle, recent),
+      !(landing && state.sessions !== undefined && recent.length === 0 && !failed) &&
+      sessionCard(ui.text.sessionsTitle, recent, state.sessionsError),
     ui.show.pinned && pinned.length > 0 && sessionCard(ui.text.pinnedTitle, pinned),
     config.projects.card && <Slot id={PROJECTS_CARD} />,
     // A phone's landing is the suggestions; the rest is a tap on the menu away.

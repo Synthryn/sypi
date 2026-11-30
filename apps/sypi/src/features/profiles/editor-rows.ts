@@ -11,7 +11,7 @@ import type {
   ProfileSummary,
   SectionId,
 } from "../../runtime/profile-editor.ts";
-import { fill } from "../session-commands/model.ts";
+import { fill } from "../../text/template.ts";
 
 /** What typing into the page's field edits. */
 export type Target =

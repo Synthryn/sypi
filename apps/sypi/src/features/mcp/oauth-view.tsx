@@ -2,9 +2,10 @@ import type { ReactElement } from "react";
 import type { McpServerView } from "../../runtime/mcp.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, Field, fill, Row } from "../extensions/kit.tsx";
+import { Btn, Field, Row } from "../extensions/kit.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import type { Mcp } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 /** Who is signed in to a remote server, or that the sign-in lapsed; nothing when there is none. */
 export function SignInStatus({ server }: { readonly server: McpServerView }): ReactElement | null {

@@ -5,11 +5,11 @@ import { Button } from "../../ui/button.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { gapY } from "../../ui/space.ts";
 import { Card as Raised, Chip } from "../../ui/surfaces.tsx";
-import { fill } from "../session-commands/model.ts";
 import type { SessionRow } from "./data.ts";
 import type { WorkspaceInfo } from "./workspace.ts";
 import type { Today } from "./today.ts";
 import { formatCost, formatTokens } from "../stats/format.ts";
+import { fill } from "../../text/template.ts";
 
 type Words = HomeConfig["text"];
 
@@ -95,6 +95,7 @@ export function SessionCard({
 export function SessionsCard({
   heading,
   rows,
+  error,
   words,
   parts,
   now,
@@ -103,6 +104,8 @@ export function SessionsCard({
   readonly heading: string;
   /** `undefined` while the sessions are being read. */
   readonly rows: readonly SessionRow[] | undefined;
+  /** Why the list could not be read: shown instead of an empty-list message. */
+  readonly error?: string | undefined;
   readonly words: Words;
   readonly parts: readonly string[];
   readonly now: number;
@@ -114,7 +117,12 @@ export function SessionsCard({
     <Card heading={heading}>
       <div className={`flex flex-col ${gap}`}>
         {rows === undefined && <Sub>{words.loading}</Sub>}
-        {rows?.length === 0 && <Sub>{words.noSessions}</Sub>}
+        {error !== undefined && (
+          <span className="text-danger break-words">
+            {fill(words.sessionsFailed, { reason: error })}
+          </span>
+        )}
+        {rows?.length === 0 && error === undefined && <Sub>{words.noSessions}</Sub>}
         {rows?.map((row) => (
           <SessionCard key={row.id} row={row} now={now} words={words} parts={parts} open={open} />
         ))}

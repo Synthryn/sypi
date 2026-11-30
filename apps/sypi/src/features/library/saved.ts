@@ -5,8 +5,8 @@ import type {
   Paged,
   RecordedControl,
 } from "../../runtime/control.ts";
-import { fill } from "../session-commands/model.ts";
 import { admissionItem, emptyView, hitItem, type SavedItem, type SavedView } from "./recorded.ts";
+import { fill } from "../../text/template.ts";
 
 const NONE = "this runtime keeps no saved admissions";
 const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error));

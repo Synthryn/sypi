@@ -10,7 +10,7 @@ import type { Feature } from "../feature.ts";
 import { statusline } from "../statusline/index.tsx";
 import { configWith, mountFeature } from "../testing.tsx";
 import { EXTENSIONS_OPEN, extensionsFeature } from "./index.tsx";
-import { framesWhileScrolling } from "./scroll-frames.ts";
+import { framesWhileScrolling } from "./harness.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {

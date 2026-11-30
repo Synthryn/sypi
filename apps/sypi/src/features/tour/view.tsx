@@ -8,11 +8,11 @@ import { useSlots } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { HintLine } from "../hint-line.tsx";
-import { fill } from "../session-commands/model.ts";
 import { Button } from "../../ui/button.tsx";
 import { Refocus } from "../ui.tsx";
 import { actionLabel, fillActions, type Tour } from "./model.ts";
 import { regionRect, type TourRegion } from "./regions.ts";
+import { fill } from "../../text/template.ts";
 
 type StepId = TourConfig["steps"][number];
 type Anchor = "center" | "top" | "bottom" | "left" | "right";

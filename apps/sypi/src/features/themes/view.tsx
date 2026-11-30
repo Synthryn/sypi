@@ -4,7 +4,6 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { MINIMUM_TEXT_CONTRAST } from "../../theme/derive.ts";
 import { matchesChord } from "../composer/model.ts";
-import { fill } from "../session-commands/model.ts";
 import { HintLine } from "../hint-line.tsx";
 import { Refocus } from "../ui.tsx";
 import { Button } from "../../ui/button.tsx";
@@ -16,6 +15,7 @@ import { FLAT, GROUPS, failing, pairsOf, warned } from "./model.ts";
 import { Actions, Field, GroupTabs } from "./parts.tsx";
 import { Preview } from "./preview.tsx";
 import { isBuiltinTheme, type Studio } from "./studio.ts";
+import { fill } from "../../text/template.ts";
 
 const CLIP = "overflow-hidden whitespace-nowrap text-ellipsis";
 

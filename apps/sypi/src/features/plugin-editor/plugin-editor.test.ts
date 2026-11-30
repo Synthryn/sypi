@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { PluginOpenFile, RuntimeControl } from "../../runtime/control.ts";
 import { PANES_NVIM } from "../panes/model.ts";
 import { configWith, mountFeature } from "../testing.tsx";
+import { toastsFeature } from "../toasts/index.tsx";
+import type { Feature } from "../feature.ts";
 import { pluginEditorFeature } from "./index.ts";
 
 let unmount: (() => Promise<void>) | undefined;
@@ -10,7 +12,7 @@ afterEach(async () => {
   unmount = undefined;
 });
 
-async function mount(settings: Record<string, Record<string, unknown>> = {}) {
+async function mount(settings: Record<string, Record<string, unknown>> = {}, refusal?: string) {
   let ask: ((request: PluginOpenFile) => void) | undefined;
   const control = {
     onPluginOpenFile: (listener: (request: PluginOpenFile) => void) => {
@@ -19,13 +21,24 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}) {
     },
   } as unknown as RuntimeControl;
   const opened: (string | undefined)[] = [];
-  const m = await mountFeature(pluginEditorFeature({ control }), [], {
+  const editor = pluginEditorFeature({ control });
+  const both: Feature = {
+    id: "plugin-editor-test",
+    install(context) {
+      const stops = [toastsFeature.install(context), editor.install(context)];
+      return () => stops.toReversed().forEach((stop) => stop());
+    },
+  };
+  const m = await mountFeature(both, ["toasts"], {
     settings,
     before: ({ actions }) => {
       actions.provide({
         id: PANES_NVIM,
         title: "Open Neovim",
-        run: (argument) => void opened.push(argument),
+        run: (argument) => {
+          opened.push(argument);
+          return refusal === undefined ? { ok: true } : { ok: false, reason: refusal };
+        },
       });
     },
   });
@@ -48,5 +61,12 @@ describe("a package's request to open a file", () => {
     m.config.set(configWith({ pluginEditor: { enabled: false } }));
     ask({ path: "/work/project/src/b.ts", line: 3 });
     expect(opened).toEqual(["/work/project/src/a.ts"]);
+  });
+
+  it("says so in a toast when the editor pane refuses to open the file", async () => {
+    const { m, ask } = await mount({}, "no editor is installed");
+    ask({ path: "/work/project/src/a.ts" });
+    await m.settle();
+    expect(m.view.frame()).toContain("no editor is installed");
   });
 });

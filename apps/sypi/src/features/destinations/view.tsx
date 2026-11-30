@@ -2,10 +2,11 @@ import { useEffect, type ReactElement } from "react";
 import { DESTINATION_METHODS } from "../../runtime/destinations.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, Card, Field, fill, Row } from "../extensions/kit.tsx";
+import { Btn, Card, Field, Row } from "../extensions/kit.tsx";
 import { SheetPage } from "../sheet-page.tsx";
 import { Button, Chip, EmptyState } from "../ui.tsx";
 import type { Destinations } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 function Form({ destinations }: { readonly destinations: Destinations }): ReactElement | null {
   const { config } = useEnvironment();

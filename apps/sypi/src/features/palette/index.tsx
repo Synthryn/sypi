@@ -10,7 +10,6 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Feature } from "../feature.ts";
 import { SESSION_RESUME } from "../library/index.tsx";
-import { fill } from "../todos/model.ts";
 import { REVEAL_ACTION } from "../transcript/index.ts";
 import { formatChord } from "../../ui/shortcut.ts";
 import { actionIconId, actionIconOf } from "../../actions/action-icons.ts";
@@ -34,6 +33,7 @@ import {
   scopeWords,
   type ScopeId,
 } from "./scopes.ts";
+import { fill } from "../../text/template.ts";
 
 export const PALETTE_OPEN = "palette.open";
 export const PALETTE_CLEAR_RECENTS = "palette.clearRecents";

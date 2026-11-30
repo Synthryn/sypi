@@ -5,7 +5,6 @@ import type { DraftResult, ProfileDraft, SectionId } from "../../runtime/profile
 import { createStore, type Store } from "../../state/create-store.ts";
 import { draftOf, START, type EditorState } from "./editor-state.ts";
 import { chosen, moved, toggled } from "./sources-model.ts";
-import { fill } from "../session-commands/model.ts";
 import {
   CONTEXT_CHOICES,
   contextChange,
@@ -16,6 +15,7 @@ import {
   type Row,
   type Target,
 } from "./editor-rows.ts";
+import { fill } from "../../text/template.ts";
 
 export type { EditorState, Preview } from "./editor-state.ts";
 

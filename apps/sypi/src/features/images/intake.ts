@@ -12,6 +12,7 @@ import {
 import { basename } from "node:path";
 import type { SytuiPasteReceipt } from "sytui";
 import { formatSize } from "../tool-cards/web-model.ts";
+import { fill } from "../../text/template.ts";
 
 /** An image waiting to go with the next prompt of a session. */
 export interface ImageAttachment extends ImageData {
@@ -43,9 +44,6 @@ export const localImageSource: ImageSource = {
     }
   },
 };
-
-export const fill = (template: string, values: Readonly<Record<string, string | number>>): string =>
-  template.replace(/\{(\w+)\}/gu, (match, key: string) => String(values[key] ?? match));
 
 /** The terminal's answer for a pasted path: the file bytes over the clipboard protocol (SyTUI `receivePaste`). */
 export type ReceiveFiles = (pasted: string, maxBytes: number) => Promise<SytuiPasteReceipt>;

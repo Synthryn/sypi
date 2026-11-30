@@ -12,11 +12,11 @@ import { Slot } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fill } from "../session-commands/model.ts";
 import { Button, IconButton } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Card } from "../../ui/surfaces.tsx";
 import { PANE_ESCAPE, type PaneHost, type PaneInstance } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 /** Row of the tab strip plus the border above and below it. */
 const CHROME_ROWS = 3;

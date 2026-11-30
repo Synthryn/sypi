@@ -13,8 +13,8 @@ import { ModalSheet } from "../modal-sheet.tsx";
 import { messageMarkdown, plainText } from "../context-menu/text.ts";
 import { parseSlash } from "../composer/model.ts";
 import type { Feature } from "../feature.ts";
-import { fill } from "../session-commands/model.ts";
 import { useCopy } from "../tool-cards/copy.ts";
+import { fill } from "../../text/template.ts";
 
 export const SLASH_ACTIONS = {
   logout: "session.logout",

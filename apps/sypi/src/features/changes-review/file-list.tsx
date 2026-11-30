@@ -1,8 +1,8 @@
 import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fill } from "../session-commands/model.ts";
 import type { ReviewFile } from "./model.ts";
 import type { Decision } from "./review.ts";
+import { fill } from "../../text/template.ts";
 
 /** The changed files with their counts; the selected one is filled, a file whose changes are all kept says so. */
 export function FileList({

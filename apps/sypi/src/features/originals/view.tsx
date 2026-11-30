@@ -15,11 +15,11 @@ import {
   type HeaderLine,
   type PageKey,
 } from "../page-shell.tsx";
-import { fill } from "../session-commands/model.ts";
 import { Button } from "../ui.tsx";
 import type { OriginalMessage, Originals } from "./model.ts";
 import { storedOf } from "./stored.ts";
 import { StoredHeader, StoredBody } from "./stored-view.tsx";
+import { fill } from "../../text/template.ts";
 
 const captureText = (ui: OriginalsConfig, note: CaptureNote): string =>
   note.limitBytes === undefined

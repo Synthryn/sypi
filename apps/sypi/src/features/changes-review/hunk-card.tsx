@@ -4,10 +4,10 @@ import type { ChangesReviewConfig } from "../../config/domains/changes-review.ts
 import { columnGap, useNarrow } from "../../shell/responsive.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
-import { fill } from "../session-commands/model.ts";
 import { Button, Chip, Refocus } from "../ui.tsx";
 import type { ReviewHunk } from "./model.ts";
 import type { Decision } from "./review.ts";
+import { fill } from "../../text/template.ts";
 
 export type HunkAction = "keep" | "revert" | "copy" | "open" | "rework";
 

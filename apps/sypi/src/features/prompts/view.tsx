@@ -10,9 +10,9 @@ import { Card, Chip, Toolbar } from "../../ui/surfaces.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { windowOf } from "../library/order.ts";
 import { ModalSheet } from "../modal-sheet.tsx";
-import { fill } from "../session-commands/model.ts";
 import { filterTemplates, type Edit, type Library } from "./library.ts";
 import { argumentHint, type PromptTemplate } from "./templates.ts";
+import { fill } from "../../text/template.ts";
 
 /** Rows the sheet's title, search field, preview, buttons and hint take away from the window. */
 const CHROME_ROWS = 22;

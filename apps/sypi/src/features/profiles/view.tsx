@@ -3,12 +3,12 @@ import { TextArea, type DirectHandle } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { show } from "../settings/model.ts";
-import { fill } from "../session-commands/model.ts";
 import type { ProfilesPage } from "./page.ts";
 import type { ProfileStore } from "./store.ts";
 import { Button, IconButton } from "../../ui/button.tsx";
 import { Refocus } from "../ui.tsx";
 import { Tabs } from "./tabs.tsx";
+import { fill } from "../../text/template.ts";
 
 interface KeyEvent {
   readonly key: string;

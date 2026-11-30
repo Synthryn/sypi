@@ -1,4 +1,4 @@
-import type { ControlResult } from "./control.ts";
+import type { ControlResult } from "../../runtime/control.ts";
 import type {
   McpConsent,
   McpContextItem,
@@ -8,7 +8,7 @@ import type {
   McpGrantDecision,
   McpOriginal,
   McpPromptCommand,
-} from "./mcp-context.ts";
+} from "../../runtime/mcp-context.ts";
 
 interface Held {
   readonly item: McpContextItem;
@@ -17,7 +17,7 @@ interface Held {
   readonly content: string;
 }
 
-/** MCP context held in this process, for the scripted fixture and tests. */
+/** MCP context held in this process. */
 export interface MemoryMcpContext extends McpContextSource {
   /** Switch the active profile, as the runtime does when another profile is opened. */
   setOwner(owner: string | undefined): void;

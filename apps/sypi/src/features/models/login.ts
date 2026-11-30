@@ -7,7 +7,7 @@ import type {
   SignInAccount,
 } from "../../runtime/models.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
-import { fill } from "../session-commands/model.ts";
+import { fill } from "../../text/template.ts";
 
 export interface LoginState {
   readonly stage: "closed" | "providers" | "form" | "challenge" | "done";

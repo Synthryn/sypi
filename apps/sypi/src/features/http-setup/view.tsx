@@ -3,10 +3,11 @@ import { useStore } from "../../state/store.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { Btn, Card, Field, fill } from "../extensions/kit.tsx";
+import { Btn, Card, Field } from "../extensions/kit.tsx";
 import { editMasked } from "../mcp/model.ts";
 import { SheetPage } from "../sheet-page.tsx";
 import type { HttpSetup } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 /** Columns of the window the sheet, the form and its card take beside a field. */
 const FIELD_RESERVE = 12;

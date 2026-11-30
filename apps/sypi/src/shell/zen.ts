@@ -1,6 +1,6 @@
-import { fill } from "../features/todos/model.ts";
 import type { Feature } from "../features/feature.ts";
 import { showToast } from "../features/toasts/hub.ts";
+import { fill } from "../text/template.ts";
 
 export const ZEN_TOGGLE = "zen.toggle";
 

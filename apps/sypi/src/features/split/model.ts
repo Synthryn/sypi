@@ -6,8 +6,8 @@ import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { resumeSession } from "../library/index.tsx";
-import { fill } from "../todos/model.ts";
 import { showToast } from "../toasts/hub.ts";
+import { fill } from "../../text/template.ts";
 
 /** The second pane: which stored or live session it shows, and how much room it takes. */
 export interface SplitState {
@@ -62,7 +62,7 @@ export interface Split {
   setShare(percent: number): void;
   /** Make the pane's session the one the composer continues; the pane shows the one it replaces. */
   swap(): Promise<ActionResult>;
-  /** The sessions the runtime keeps; empty when it cannot list them. */
+  /** The sessions the runtime keeps; empty, with a toast saying why, when it cannot list them. */
   saved(): Promise<readonly LibrarySession[]>;
 }
 
@@ -128,7 +128,8 @@ export function createSplit(deps: SplitDeps): Split {
     async saved() {
       try {
         return (await control.library?.list()) ?? [];
-      } catch {
+      } catch (error) {
+        fail(config.get().split.listFailed, error instanceof Error ? error.message : String(error));
         return [];
       }
     },

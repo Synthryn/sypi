@@ -4,13 +4,11 @@ import type { QueueRow, QueueSource } from "../../runtime/queue.ts";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
+import { fill } from "../../text/template.ts";
 
 export const QUEUE_CONTINUE = "queue.continue";
 /** Declared with its key in `actions/defaults.ts`; this feature gives it its handler. */
 export const STOP_CONTINUE = "run.stopContinue";
-
-const fill = (template: string, values: Readonly<Record<string, string>>): string =>
-  template.replace(/\{(\w+)\}/gu, (whole, name: string) => values[name] ?? whole);
 
 /** One line of text, cut to `max` characters with an ellipsis. */
 export function oneLine(text: string, max: number): string {

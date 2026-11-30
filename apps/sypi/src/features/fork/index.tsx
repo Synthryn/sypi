@@ -6,9 +6,9 @@ import { postNotice } from "../../state/notice.ts";
 import { useStore } from "../../state/store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
-import { fill } from "../session-commands/model.ts";
 import { resumeSession } from "../library/index.tsx";
 import { linkLine, pickItems, sessionFamily } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 /** The declared actions behind `/fork`, the palette's "fork from a message" and `/tree`. */
 export const SESSION_FORK = "session.fork";

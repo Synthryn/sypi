@@ -1,6 +1,6 @@
 import type { ReceiptsConfig } from "../../config/domains/receipts.ts";
 import type { Allowance, Receipt } from "../../runtime/saved-requests.ts";
-import { fill } from "../session-commands/model.ts";
+import { fill } from "../../text/template.ts";
 
 /** The lines that describe one call of a receipt, then the spend of the whole request. */
 export function callLines(ui: ReceiptsConfig, receipt: Receipt, index: number): string[] {

@@ -3,7 +3,6 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { maskForDisplay, maskPatchForDisplay, maskResultForDisplay } from "../../redaction.ts";
 import { useStore } from "../../state/store.ts";
 import { Chip } from "../plugin-views/grid.tsx";
-import { fill } from "../session-commands/model.ts";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { CommandResult } from "../tool-cards/command-result.tsx";
 import { StructuredResult } from "../tool-cards/structured.tsx";
@@ -20,6 +19,7 @@ import {
   textOf,
   type Stored,
 } from "./stored.ts";
+import { fill } from "../../text/template.ts";
 
 type Props = { readonly page: Originals; readonly stored: Stored };
 

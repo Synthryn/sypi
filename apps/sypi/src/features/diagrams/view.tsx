@@ -3,11 +3,11 @@ import { join } from "node:path";
 import { sypiHome } from "../../config/home.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { fill } from "../images/intake.ts";
 import { ImageView, undrawable } from "../images/view.tsx";
 import type { Drawn } from "./draw.ts";
 import type { Kind } from "./engine/render.ts";
 import type { CodeBlock } from "../transcript/code-blocks.ts";
+import { fill } from "../../text/template.ts";
 
 const KINDS: Readonly<Record<string, Kind>> = {
   mermaid: "mermaid",

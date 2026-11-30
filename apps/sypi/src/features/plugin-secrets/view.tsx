@@ -4,10 +4,11 @@ import type { PluginSecretRow } from "../../runtime/plugin-secrets.ts";
 import { useStore } from "../../state/store.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, Card, fill, Row } from "../extensions/kit.tsx";
+import { Btn, Card, Row } from "../extensions/kit.tsx";
 import { Chip } from "../plugin-views/grid.tsx";
 import { EmptyState } from "../ui.tsx";
 import { rowKey, type PluginSecrets } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 function SecretCard({
   secrets,

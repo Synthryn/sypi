@@ -4,10 +4,10 @@ import { selectSessionUi } from "../../state/selectors.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fill } from "../session-commands/model.ts";
 import { IconButton } from "../../ui/button.tsx";
 import { MESSAGE_EDIT, MESSAGE_EDIT_CANCEL } from "./ids.ts";
 import { keyName } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 /** The line above the composer while a past message is being edited, with a Cancel button. */
 export function EditBanner({ client }: { readonly client: ClientStore }): ReactElement | null {

@@ -1,10 +1,10 @@
 import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { describeSelector } from "../grants/describe.ts";
-import { fill } from "../session-commands/model.ts";
 import type { Flow } from "./flow.ts";
 import type { OnboardingPage } from "./page.ts";
 import { Btn, Panel } from "./parts.tsx";
+import { fill } from "../../text/template.ts";
 
 /** What the starter asked for, what is granted now, and the button that confirms it. */
 export function GrantsBody({

@@ -3,9 +3,10 @@ import type { McpContextConfig } from "../../config/domains/mcp-context.ts";
 import type { McpGrantDecision } from "../../runtime/mcp-context.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, Card, Field, fill, Heading, Row } from "../extensions/kit.tsx";
+import { Btn, Card, Field, Heading, Row } from "../extensions/kit.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { offerFor, type ConsentState, type McpContext } from "./context.ts";
+import { fill } from "../../text/template.ts";
 
 const DECISIONS: readonly (readonly [McpGrantDecision, keyof McpContextConfig])[] = [
   ["allow-once", "onceLabel"],

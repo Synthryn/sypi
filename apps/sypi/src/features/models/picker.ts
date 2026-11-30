@@ -12,8 +12,8 @@ import type {
   ProviderEntry,
 } from "../../runtime/models.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
-import { fill } from "../session-commands/model.ts";
 import { isFavourite, levelOf, takesReasoning } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 export interface PickerState {
   /** Set while choosing the model of a role (Settings) instead of switching the session. */

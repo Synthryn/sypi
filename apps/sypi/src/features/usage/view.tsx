@@ -5,11 +5,11 @@ import { useStore } from "../../state/store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { PageShell } from "../page-shell.tsx";
-import { fill } from "../session-commands/model.ts";
 import { Labelled } from "../ui.tsx";
 import { Card, Chip, SectionHeader, type Tone } from "../../ui/surfaces.tsx";
 import { gapY, px } from "../../ui/space.ts";
 import { useMetrics } from "../../ui/metrics.ts";
+import { fill } from "../../text/template.ts";
 
 export interface UsagePage {
   readonly open: boolean;

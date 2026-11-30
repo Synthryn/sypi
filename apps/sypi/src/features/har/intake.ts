@@ -2,7 +2,8 @@ import { isAbsolute, basename, relative } from "node:path";
 import type { SypiConfig } from "../../config/schema.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { absolutePath, droppedImagePaths } from "../images/media.ts";
-import { fill, type PasteOutcome } from "../images/intake.ts";
+import { type PasteOutcome } from "../images/intake.ts";
+import { fill } from "../../text/template.ts";
 
 /** A HAR capture waiting to go with the next prompt of a session. */
 export interface HarAttachment {

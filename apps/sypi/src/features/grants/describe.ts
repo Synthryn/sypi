@@ -1,6 +1,6 @@
 import type { GrantsConfig } from "../../config/domains/grants.ts";
 import type { GrantRecord } from "../../runtime/grants.ts";
-import { fill } from "../session-commands/model.ts";
+import { fill } from "../../text/template.ts";
 
 type Selector = GrantRecord["selector"];
 

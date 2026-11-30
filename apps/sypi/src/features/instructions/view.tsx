@@ -14,8 +14,8 @@ import {
   type HeaderLine,
   type PageKey,
 } from "../page-shell.tsx";
-import { fill } from "../session-commands/model.ts";
 import type { Instructions, InstructionsState } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 const noteOf = (ui: InstructionsConfig, read: InstructionsState["read"]): string | undefined =>
   ({

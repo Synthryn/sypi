@@ -8,9 +8,9 @@ import { Button } from "../../ui/button.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { PaletteSheet } from "../palette/sheet.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
-import { fill } from "../session-commands/model.ts";
 import { signInId } from "./model.ts";
 import { routeSettingsOf, type Login } from "./login.ts";
+import { fill } from "../../text/template.ts";
 
 const FLOW_LABEL = {
   oauth: "flowOauth",

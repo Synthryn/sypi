@@ -8,12 +8,11 @@ import {
   type ExtensionUpdateProgress,
   type RemoveOptions,
 } from "../../runtime/extensions.ts";
-import { inMemoryPluginProfile } from "../../runtime/plugin-profile.ts";
 import { configWith, mountFeature } from "../testing.tsx";
 import { fakeViews, layoutRecord, componentRecord } from "../plugin-views/testing.ts";
 import { EXTENSIONS_OPEN, extensionsFeature } from "./index.tsx";
 import { createPluginProfile } from "./profile.ts";
-import { framesWhileScrolling } from "./scroll-frames.ts";
+import { inMemoryPluginProfile, framesWhileScrolling } from "./harness.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {

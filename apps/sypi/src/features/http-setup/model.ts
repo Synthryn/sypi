@@ -8,7 +8,7 @@ import {
 import type { ExtensionsSource } from "../../runtime/extensions.ts";
 import type { ProfileEditorSource } from "../../runtime/profile-editor.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
-import { fill } from "../extensions/kit.tsx";
+import { fill } from "../../text/template.ts";
 
 export interface HttpForm {
   readonly url: string;

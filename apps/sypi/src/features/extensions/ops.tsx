@@ -10,8 +10,9 @@ import type { PluginViews } from "../../runtime/plugin-views.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { LayoutAction } from "../plugin-views/layout.ts";
-import { Btn, Card, fill, Heading, Row } from "./kit.tsx";
+import { Btn, Card, Heading, Row } from "./kit.tsx";
 import { orderLabel, type PluginProfile } from "./profile.ts";
+import { fill } from "../../text/template.ts";
 
 /** An update that is settling or has settled, with the two ways to end the old version's work. */
 export function UpdateProgress({

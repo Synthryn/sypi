@@ -3,9 +3,9 @@ import { Image, type DirectHandle } from "sytui";
 import type { ImagesConfig } from "../../config/domains/images.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { formatSize } from "../tool-cards/web-model.ts";
-import { fill } from "./intake.ts";
 import type { ImageData } from "./media.ts";
 import { openImage } from "./open.ts";
+import { fill } from "../../text/template.ts";
 
 /** The terminal's image decoder takes at most this many bytes of a picture. */
 const DRAWABLE_BYTES = 1024 * 1024;

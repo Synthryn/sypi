@@ -3,8 +3,9 @@ import type { RuntimeControl } from "../../runtime/control.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { Feature } from "../feature.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
-import { createSessionCommands, fill, SESSION_ACTIONS, type SessionActionId } from "./model.ts";
+import { createSessionCommands, SESSION_ACTIONS, type SessionActionId } from "./model.ts";
 import { SessionDock } from "./view.tsx";
+import { fill } from "../../text/template.ts";
 
 /** Context usage worded by how sure it is; an empty label hides that case. */
 const usage: SegmentRender = ({ app: appState, config: settings }) => {

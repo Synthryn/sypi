@@ -5,12 +5,12 @@ import { createStore } from "../../state/create-store.ts";
 import { commandActionId } from "../plugin-views/commands.ts";
 import { selectDraft } from "../../state/selectors.ts";
 import { replaceDraft } from "./draft.ts";
-import { fill } from "../session-commands/model.ts";
 import { displayNameOf, pluginNames } from "../tool-cards/plugin-names.ts";
 import type { CodeTarget, LinkTarget, PathTarget } from "./items-refs.ts";
 import type { MessageTarget } from "./items-message.ts";
 import type { MenuEntry } from "./registry.ts";
 import { messageMarkdown } from "./text.ts";
+import { fill } from "../../text/template.ts";
 
 /** The context menu items an installed package declares, by package id. */
 export interface PluginMenus {

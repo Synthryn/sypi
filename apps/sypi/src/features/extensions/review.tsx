@@ -10,7 +10,8 @@ import { useCopy } from "../tool-cards/copy.ts";
 import { Chip } from "../../ui/surfaces.tsx";
 import { Reveal } from "../ui.tsx";
 import type { Extensions } from "./model.ts";
-import { Btn, fill, Heading, Row } from "./kit.tsx";
+import { Btn, Heading, Row } from "./kit.tsx";
+import { fill } from "../../text/template.ts";
 
 /**
  * A line of a review section: plain text, a name (in code type) with its description under it, a

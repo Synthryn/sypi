@@ -8,9 +8,9 @@ import { Button } from "../../ui/button.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { revealIn } from "../extensions/reveal.ts";
 import { KeyHints } from "../key-hints.tsx";
-import { fill } from "../session-commands/model.ts";
 import { PermissionCard } from "./permission.tsx";
 import { sameQueue, selectAskQueue, timeLeft, type Asks } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 interface KeyEvent {
   readonly key: string;

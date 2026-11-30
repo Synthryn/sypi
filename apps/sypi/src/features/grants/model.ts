@@ -1,7 +1,7 @@
 import type { GrantsConfig } from "../../config/domains/grants.ts";
 import type { GrantRecord, GrantsSource, ProfileGrants } from "../../runtime/grants.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
-import { fill } from "../session-commands/model.ts";
+import { fill } from "../../text/template.ts";
 
 export interface GrantsState {
   readonly open: boolean;

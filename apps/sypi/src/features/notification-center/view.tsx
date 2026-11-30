@@ -5,7 +5,6 @@ import { useStore } from "../../state/store.ts";
 import { type Store } from "../../state/create-store.ts";
 import { Prose } from "../../text/prose.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fill } from "../todos/model.ts";
 import type { ToastTone } from "../toasts/hub.ts";
 import { useNarrow } from "../../shell/responsive.ts";
 import { Button } from "../../ui/button.tsx";
@@ -26,6 +25,7 @@ import {
   type Entry,
   type Filter,
 } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 const TONE_TEXT: Readonly<Record<ToastTone, string>> = {
   info: "text-info",

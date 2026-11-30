@@ -2,11 +2,11 @@ import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import type { ExternalItem, ExternalSource } from "../../runtime/profile-transfer.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fill } from "../session-commands/model.ts";
 import { Button } from "../../ui/button.tsx";
 import type { EditorPage } from "./editor-model.ts";
 import type { Sheet } from "./sources-model.ts";
 import { List } from "./transfer-view.tsx";
+import { fill } from "../../text/template.ts";
 
 type Entry = { readonly header: string } | { readonly item: ExternalItem; readonly index: number };
 

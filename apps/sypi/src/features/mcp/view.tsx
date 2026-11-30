@@ -4,12 +4,13 @@ import type { McpServerView } from "../../runtime/mcp.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, Card, Field, fill, Heading, Row } from "../extensions/kit.tsx";
+import { Btn, Card, Field, Heading, Row } from "../extensions/kit.tsx";
 import type { McpContext } from "./context.ts";
 import { joinArgs, type Mcp, type McpForm } from "./model.ts";
 import { SheetPage } from "../sheet-page.tsx";
 import { EmptyState } from "../ui.tsx";
 import { SignInButtons, SignInPanel, SignInStatus } from "./oauth-view.tsx";
+import { fill } from "../../text/template.ts";
 
 const statusText = (server: McpServerView, labels: McpConfig): string =>
   !server.enabled

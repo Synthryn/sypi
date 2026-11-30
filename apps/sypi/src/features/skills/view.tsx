@@ -2,9 +2,10 @@ import { useEffect, type ReactElement } from "react";
 import type { SkillEntry } from "../../runtime/skill-settings.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, Card, fill, Row } from "../extensions/kit.tsx";
+import { Btn, Card, Row } from "../extensions/kit.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import type { Skills } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 function Skill({
   skills,

@@ -5,12 +5,12 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { SESSION_HANDOFF } from "../handoff/model.ts";
 import {
-  fill,
   SESSION_ACTIONS,
   sideReceipt,
   type SessionActionId,
   type SessionCommands,
 } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 function useRun(actions: ActionRegistry): (id: SessionActionId) => void {
   return (id) => void actions.run(id);

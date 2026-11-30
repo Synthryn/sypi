@@ -5,9 +5,9 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { replaceDraft } from "../context-menu/draft.ts";
 import { PANES_NVIM } from "../panes/model.ts";
-import { fill } from "../session-commands/model.ts";
 import { selectReview, type ReviewFile, type ReviewHunk } from "./model.ts";
 import { planRevert, writeRevert } from "./revert.ts";
+import { fill } from "../../text/template.ts";
 
 export type Decision =
   | { readonly kind: "kept" }

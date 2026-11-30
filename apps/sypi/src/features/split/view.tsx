@@ -7,12 +7,12 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { LIST_CLASSES } from "../palette/classes.ts";
 import { rank } from "../palette/scopes.ts";
-import { fill } from "../todos/model.ts";
 import { createGrouper } from "../transcript/groups.ts";
 import { MessageItem } from "../transcript/message.tsx";
 import { IconButton } from "../../ui/button.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { chooserItems, paneColumns, shareOf, type Split } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 /** What the shell passes the `split` slot. */
 export interface SplitProps {

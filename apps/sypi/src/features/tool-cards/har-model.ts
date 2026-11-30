@@ -1,5 +1,5 @@
 import type { HarConfig } from "../../config/domains/har.ts";
-import { fill } from "../images/intake.ts";
+import { fill } from "../../text/template.ts";
 
 type Json = Record<string, unknown>;
 

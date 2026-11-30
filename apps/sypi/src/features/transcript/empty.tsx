@@ -11,7 +11,7 @@ import { Button } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { gap as gapOf } from "../../ui/space.ts";
 import { KeyHints } from "../key-hints.tsx";
-import { fill } from "../session-commands/model.ts";
+import { fill } from "../../text/template.ts";
 
 export interface HomeProps {
   readonly client: ClientStore;

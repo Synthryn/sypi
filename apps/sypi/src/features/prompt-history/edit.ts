@@ -6,9 +6,9 @@ import type { Store } from "../../state/create-store.ts";
 import { COMPOSER_SEND } from "../composer/index.ts";
 import { SESSION_FORK } from "../fork/index.tsx";
 import { SESSION_NEW } from "../library/index.tsx";
-import { fill } from "../session-commands/model.ts";
 import { joinBlocks } from "../transcript/failure.ts";
 import { messageBefore, messageNumber, userMessages } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 /**
  * Editing a past message: its text goes back in the composer, and sending it forks the session

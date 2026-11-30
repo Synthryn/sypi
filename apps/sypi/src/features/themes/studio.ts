@@ -7,7 +7,6 @@ import type { LiveCatalog } from "../../theme/live.ts";
 import { layer, type ThemeCatalog } from "../../theme/registry.ts";
 import { builtinThemes, DEFAULT_THEME_ID } from "../../theme/themes/builtin.ts";
 import type { ColorRole, Theme, ThemeSpec } from "../../theme/tokens.ts";
-import { fill } from "../session-commands/model.ts";
 import {
   deleteThemeFile,
   listThemeFiles,
@@ -25,6 +24,7 @@ import {
   slug,
   type Draft,
 } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 export interface Notice {
   readonly ok: boolean;

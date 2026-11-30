@@ -33,6 +33,8 @@ export function memoryStorage(
 
 export interface Options {
   readonly sessions?: readonly LibrarySession[];
+  /** The session list fails with this message. */
+  readonly listFailure?: string;
   readonly activity?: unknown;
   readonly workspace?: WorkspaceInfo;
   readonly ledger?: string;
@@ -46,7 +48,12 @@ export interface Options {
 /** The transcript surface with the dashboard installed over its welcome card. */
 export async function openHome(options: Options = {}) {
   const control = {
-    library: { list: () => Promise.resolve(options.sessions ?? []) },
+    library: {
+      list: () =>
+        options.listFailure === undefined
+          ? Promise.resolve(options.sessions ?? [])
+          : Promise.reject(new Error(options.listFailure)),
+    },
   } as unknown as RuntimeControl;
   const home = homeFeature({
     control,

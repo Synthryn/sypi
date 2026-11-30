@@ -8,7 +8,7 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import { postNotice } from "../../state/notice.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { resolveDirectory } from "../session-commands/directory.ts";
-import { fill } from "../session-commands/model.ts";
+import { fill } from "../../text/template.ts";
 
 export const DIRS_OPEN = "session.dirs";
 export const DIRS_ADD = "session.dirs.add";

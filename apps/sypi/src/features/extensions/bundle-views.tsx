@@ -7,8 +7,9 @@ import { Chip } from "../../ui/surfaces.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { Refocus, Reveal } from "../ui.tsx";
 import { bundleCoverage, type BundleOutcome, type Bundles } from "./bundles.ts";
-import { Button, fill, Heading, Row } from "./kit.tsx";
+import { Button, Heading, Row } from "./kit.tsx";
 import { ReviewBody } from "./review.tsx";
+import { fill } from "../../text/template.ts";
 
 /** The glyph a bundle's icon name maps to, from the text settings an icon pack restyles. */
 export function bundleGlyph(text: Readonly<Record<string, string>>, icon: string): string {

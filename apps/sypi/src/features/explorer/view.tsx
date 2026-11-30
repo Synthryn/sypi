@@ -8,10 +8,10 @@ import { useMetrics } from "../../ui/metrics.ts";
 import { Card, SectionHeader } from "../../ui/surfaces.tsx";
 import { windowOf } from "../library/order.ts";
 import { ModalSheet } from "../modal-sheet.tsx";
-import { fill } from "../session-commands/model.ts";
 import { useCopy } from "../tool-cards/copy.ts";
 import type { Explorer, ExplorerState } from "./model.ts";
 import type { Row } from "./tree.ts";
+import { fill } from "../../text/template.ts";
 
 const MARKS: Readonly<Record<string, { letter: string; symbol: string; tone: string }>> = {
   M: { letter: "M", symbol: "\u25cf", tone: "text-warning" },

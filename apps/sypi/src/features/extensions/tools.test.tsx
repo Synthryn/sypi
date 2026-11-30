@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { inMemoryExtensions, type ExtensionDetails } from "../../runtime/extensions.ts";
-import { inMemoryPluginProfile, type PluginProfileSource } from "../../runtime/plugin-profile.ts";
+import type { PluginProfileSource } from "../../runtime/plugin-profile.ts";
 import { mountFeature } from "../testing.tsx";
 import { fakeViews, toolRecord } from "../plugin-views/testing.ts";
 import { EXTENSIONS_OPEN, extensionsFeature } from "./index.tsx";
+import { inMemoryPluginProfile } from "./harness.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {

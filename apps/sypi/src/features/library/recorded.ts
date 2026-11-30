@@ -1,6 +1,6 @@
 import type { LibraryConfig } from "../../config/domains/library.ts";
 import type { AdmissionRow, LibrarySession, SavedMessageHit } from "../../runtime/control.ts";
-import { fill } from "../session-commands/model.ts";
+import { fill } from "../../text/template.ts";
 
 /** One line of a saved list: an admission of the opened session, or a message a search found. */
 export interface SavedItem {

@@ -105,6 +105,11 @@ const HOME_TEXT = textTable(
       "No sessions text",
       "Shown on the recent card when there is nothing to resume.",
     ],
+    sessionsFailed: [
+      "Could not list sessions: {reason}",
+      "Sessions failure text",
+      "Shown on the recent card when the session list could not be read; {reason} is the cause.",
+    ],
     loading: ["Loading…", "Loading text", "Shown on a card while its data is being read."],
     messages: [
       "{count} messages",

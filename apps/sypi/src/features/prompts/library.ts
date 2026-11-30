@@ -3,13 +3,13 @@ import { mkdir, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { PromptsConfig } from "../../config/domains/prompts.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
-import { fill } from "../session-commands/model.ts";
 import {
   loadTemplates,
   serializeTemplate,
   TEMPLATE_NAME,
   type PromptTemplate,
 } from "./templates.ts";
+import { fill } from "../../text/template.ts";
 
 type Source = PromptTemplate["source"];
 

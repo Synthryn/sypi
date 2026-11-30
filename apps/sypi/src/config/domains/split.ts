@@ -86,6 +86,11 @@ const TEXT = textTable(
       "Chooser empty text",
       "Shown when no other session is known.",
     ],
+    listFailed: [
+      "Could not list saved sessions: {reason}",
+      "List failure toast",
+      "Toast shown when the saved sessions could not be listed for the chooser; {reason} is the runtime's words.",
+    ],
     loadFailed: [
       "Could not load that session: {reason}",
       "Load failure toast",

@@ -9,10 +9,10 @@ import { postNotice } from "../../state/notice.ts";
 import { selectDraft } from "../../state/selectors.ts";
 import { CHANGES_REVIEW_OPEN } from "../changes-review/index.tsx";
 import { sameChanges, selectChanges, type FileChange } from "../changes/model.ts";
-import { fill } from "../session-commands/model.ts";
 import { foldersAbove, repoStatus } from "./git.ts";
 import { addedRows, insideRoots } from "./roots.ts";
 import { searchRows, treeRows, type Row } from "./tree.ts";
+import { fill } from "../../text/template.ts";
 
 export const EXPLORER_OPEN = "explorer.open";
 const EDIT_ACTION = "panes.nvim.open";

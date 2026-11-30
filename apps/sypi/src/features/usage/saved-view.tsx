@@ -6,9 +6,9 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { PageShell, type PageKey } from "../page-shell.tsx";
-import { fill } from "../session-commands/model.ts";
 import type { SavedRequests, SavedState } from "./saved-model.ts";
 import { allowanceLine, callLines } from "./saved-text.ts";
+import { fill } from "../../text/template.ts";
 
 /** Rows around the list: the title row, scope note, status and hints. */
 const CHROME_ROWS = 5;

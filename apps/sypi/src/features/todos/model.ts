@@ -8,9 +8,6 @@ export const COLLAPSED = "todos.collapsed";
 /** Drawer name of one phase the user flipped away from its automatic state. */
 export const phaseKey = (name: string): string => `todos.phase:${name}`;
 
-export const fill = (template: string, values: Readonly<Record<string, string | number>>): string =>
-  template.replace(/\{(\w+)\}/gu, (match, key: string) => String(values[key] ?? match));
-
 export const phaseDone = (phase: TodoPhase): number =>
   phase.items.filter((item) => item.status === "done").length;
 

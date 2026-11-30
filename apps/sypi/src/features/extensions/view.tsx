@@ -4,7 +4,7 @@ import type { InstalledExtension } from "../../runtime/extensions.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Extensions } from "./model.ts";
-import { Btn, Button, Card, chipsFit, fill, Field, Heading, Row } from "./kit.tsx";
+import { Btn, Button, Card, chipsFit, Field, Heading, Row } from "./kit.tsx";
 import { BundleGrid, BundleOutcomeNote, BundleReviewSheet } from "./bundle-views.tsx";
 import { missingPlugins, type Bundles } from "./bundles.ts";
 import { graphemes } from "../../text/graphemes.ts";
@@ -18,6 +18,7 @@ import { ReviewSheet } from "./review.tsx";
 import { DataDisclosure, PluginProfilePanel, UpdateProgress } from "./ops.tsx";
 import type { PluginProfile } from "./profile.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
+import { fill } from "../../text/template.ts";
 
 function ExtensionCard({
   extensions,
@@ -185,9 +186,7 @@ export function ExtensionsManager({
   }, [extensions, bundles]);
   const { gap } = theme.spacing[config.density];
   const { page, minColumns } = useMetrics();
-  const offers = state.offers.filter(
-    (offer) => !state.installed.some((item) => item.id === offer.id),
-  );
+  const offers = state.offers.filter((o) => !state.installed.some((item) => item.id === o.id));
   const first = offers[0];
   const reviewPath = (): void =>
     void extensions.reviewTarget({ kind: "path", path: state.path.trim() });

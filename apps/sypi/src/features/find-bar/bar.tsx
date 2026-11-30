@@ -6,8 +6,8 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { matchesChord } from "../composer/model.ts";
-import { fill } from "../todos/model.ts";
 import type { Finder, FindState, Toggle } from "./finder.ts";
+import { fill } from "../../text/template.ts";
 
 /** The text beside the field: where the current match sits, or why there is none. */
 export function countText(

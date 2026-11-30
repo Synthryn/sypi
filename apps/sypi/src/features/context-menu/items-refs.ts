@@ -3,7 +3,6 @@ import type { SypiConfig } from "../../config/schema.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectToolCall } from "../../state/selectors.ts";
-import { fill } from "../session-commands/model.ts";
 import { codeBlocks } from "../transcript/code-blocks.ts";
 import { appendInline, mention } from "./draft.ts";
 import { codeEntries, codeLabel } from "./items-code.ts";
@@ -12,6 +11,7 @@ import type { MessageTarget } from "./items-message.ts";
 import { toolFacts, type ToolTarget } from "./items-tool.ts";
 import type { MenuEntry, TargetRef } from "./registry.ts";
 import { extensionFor, linksIn, messageMarkdown, pathsIn, proseOf } from "./text.ts";
+import { fill } from "../../text/template.ts";
 
 /** A fenced code block of a message. */
 export interface CodeTarget {

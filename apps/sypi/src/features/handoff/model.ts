@@ -2,7 +2,7 @@ import type { HandoffConfig } from "../../config/domains/handoff.ts";
 import type { ClientState } from "../../state/client-store.ts";
 import { selectMessageIds } from "../../state/selectors.ts";
 import { selectChanges } from "../changes/model.ts";
-import { fill } from "../session-commands/model.ts";
+import { fill } from "../../text/template.ts";
 
 /** The declared action behind `/handoff`. */
 export const SESSION_HANDOFF = "session.handoff";

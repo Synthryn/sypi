@@ -4,8 +4,8 @@ import type { Store } from "../../state/create-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
-import { fill } from "../session-commands/model.ts";
 import { ModalSheet } from "../modal-sheet.tsx";
+import { fill } from "../../text/template.ts";
 
 /** The review sheet: the summary being written, then edited, then used. */
 export interface HandoffSheet {

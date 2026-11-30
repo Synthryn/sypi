@@ -3,7 +3,6 @@ import { isAbsolute, join } from "node:path";
 import type { PromptsConfig } from "../../config/domains/prompts.ts";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { Feature, FeatureContext } from "../feature.ts";
-import { fill } from "../session-commands/model.ts";
 import { createLibrary } from "./library.ts";
 import {
   argumentHint,
@@ -15,6 +14,7 @@ import {
   type PromptTemplate,
 } from "./templates.ts";
 import { PromptsSheet } from "./view.tsx";
+import { fill } from "../../text/template.ts";
 
 export const PROMPTS_OPEN = "prompts.open";
 const OWNER = "plugin:prompts";

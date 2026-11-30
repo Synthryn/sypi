@@ -2,8 +2,9 @@ import type { ReactElement } from "react";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fill, type ImageAttachment, type ImageIntake } from "./intake.ts";
+import { type ImageAttachment, type ImageIntake } from "./intake.ts";
 import { ImageView, undrawable } from "./view.tsx";
+import { fill } from "../../text/template.ts";
 
 const NONE: readonly ImageAttachment[] = [];
 

@@ -5,9 +5,9 @@ import { useStore } from "../../state/store.ts";
 import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { formatElapsed } from "../intent/model.ts";
-import { fill } from "../session-commands/model.ts";
 import { useTicker } from "../ticker.ts";
 import type { TurnMeta, TurnMetas } from "./turn-meta.ts";
+import { fill } from "../../text/template.ts";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 

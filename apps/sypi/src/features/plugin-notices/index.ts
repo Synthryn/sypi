@@ -1,8 +1,8 @@
 import type { RuntimeControl } from "../../runtime/control.ts";
 import { postNotice } from "../../state/notice.ts";
-import { fill } from "../todos/model.ts";
 import type { Feature } from "../feature.ts";
 import { showToast } from "../toasts/hub.ts";
+import { fill } from "../../text/template.ts";
 
 /**
  * Says so in the transcript (and in a toast) when a plugin command the runtime accepted then

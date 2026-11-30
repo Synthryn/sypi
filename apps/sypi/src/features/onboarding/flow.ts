@@ -1,7 +1,7 @@
 import type { GrantRecord, Starter, StarterOffer } from "../../runtime/grants.ts";
 import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
 import type { ImportView } from "../../runtime/profile-transfer.ts";
-import { fill } from "../session-commands/model.ts";
+import { fill } from "../../text/template.ts";
 
 /** What the starter, import and grants steps hold between steps. */
 export interface Flow {

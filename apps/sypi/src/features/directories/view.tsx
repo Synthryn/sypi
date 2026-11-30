@@ -8,8 +8,8 @@ import { Button, IconButton } from "../../ui/button.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { gap } from "../../ui/space.ts";
 import { ModalSheet } from "../modal-sheet.tsx";
-import { fill } from "../session-commands/model.ts";
 import { shortPath } from "../projects/row.tsx";
+import { fill } from "../../text/template.ts";
 
 const NONE: readonly string[] = [];
 const NO_WARNINGS: readonly { readonly path: string; readonly reason: string }[] = [];

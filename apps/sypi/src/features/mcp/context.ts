@@ -8,7 +8,7 @@ import type {
   McpGrantDecision,
 } from "../../runtime/mcp-context.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
-import { fill } from "../extensions/kit.tsx";
+import { fill } from "../../text/template.ts";
 
 /** What the person is being asked, with the choices the runtime issued for it. */
 export interface ConsentState {
@@ -140,6 +140,7 @@ export function createMcpContext(deps: {
   const current = (): boolean => {
     if (!state.get().open || captured === source.owner()) return true;
     const { pending } = state.get();
+    // Best effort: the profile this view was opened for is gone and the view resets below.
     if (pending !== undefined) void source.cancel(pending);
     sequence += 1;
     patch({
@@ -275,6 +276,7 @@ export function createMcpContext(deps: {
       const { pending, serverId } = state.get();
       if (pending !== undefined && serverId !== undefined) {
         history.set(historyKey(serverId), { operationId: pending, status: "unknown" });
+        // Best effort: closing never waits on the server; the operation is recorded as unknown above.
         void source.cancel(pending);
       }
       sequence += 1;

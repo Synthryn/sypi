@@ -6,7 +6,6 @@ import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { PageShell, type PageKey } from "../page-shell.tsx";
-import { fill } from "../session-commands/model.ts";
 import { Card } from "../ui.tsx";
 import { Segmented } from "../../ui/list.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
@@ -16,6 +15,7 @@ import type { StatsBook } from "./book.ts";
 import { formatCost, formatShare, formatTokens } from "./format.ts";
 import { Grid, type GridColumn } from "./grid.tsx";
 import { METRICS, type StatsState } from "./page.ts";
+import { fill } from "../../text/template.ts";
 
 export interface StatsActions {
   readonly close: () => void;

@@ -4,11 +4,11 @@ import type { ShownHunk } from "../../../../../packages/runtime/src/service/appr
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { KeyHints } from "../key-hints.tsx";
-import { fill } from "../session-commands/model.ts";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import type { Approvals } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 interface KeyEvent {
   readonly key: string;

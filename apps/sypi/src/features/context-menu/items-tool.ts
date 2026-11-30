@@ -5,8 +5,8 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { selectToolCall } from "../../state/selectors.ts";
 import { ORIGINALS_OPEN, originalArgument } from "../originals/argument.ts";
 import { filePathOf, kindOf, parseCall, prettyJson } from "../tool-cards/model.ts";
-import { fill } from "../session-commands/model.ts";
 import type { MenuEntry, TargetRef } from "./registry.ts";
+import { fill } from "../../text/template.ts";
 
 /** A tool card as a menu target. */
 export interface ToolTarget {

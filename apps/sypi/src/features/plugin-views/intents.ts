@@ -2,7 +2,6 @@ import type { ActionRegistry } from "../../actions/registry.ts";
 import type { PluginViewsConfig } from "../../config/domains/plugin-views.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectDraft } from "../../state/selectors.ts";
-import { fill } from "../extensions/kit.tsx";
 import { COMMAND_NAME } from "../../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { parseOpenableUrl } from "../../../../../packages/protocol/src/open-url.ts";
 import type { ClipboardText } from "../tool-cards/copy.ts";
@@ -12,6 +11,7 @@ import { openLink } from "../context-menu/open.ts";
 import { remoteTerminal } from "../plugin-url/remote.ts";
 import { withOrigin } from "../toasts/parse.ts";
 import { payloadRef } from "./payloads.ts";
+import { fill } from "../../text/template.ts";
 
 const PREFIX = "client:";
 /** The editor pane action; it takes the path as its argument. */

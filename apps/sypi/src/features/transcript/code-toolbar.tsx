@@ -5,11 +5,11 @@ import { codeBlockProps, markdownClasses, markdownGap } from "./chat-look.ts";
 import { contextMenus } from "../context-menu/controller.ts";
 import { runItem } from "../context-menu/run.ts";
 import { barItems } from "../message-actions/bar.tsx";
-import { fill } from "../session-commands/model.ts";
 import { useCopy } from "../tool-cards/copy.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { segments, type CodeBlock as Block } from "./code-blocks.ts";
 import { DiagramBlock, diagramKind } from "../diagrams/view.tsx";
+import { fill } from "../../text/template.ts";
 
 /**
  * One fenced block under its header row: the language at the start and, while the pointer is over

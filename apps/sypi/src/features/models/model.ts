@@ -1,10 +1,10 @@
 import type { PaletteItem, PaletteSource } from "../palette/sheet.tsx";
 import type { ModelsConfig } from "../../config/domains/models.ts";
 import type { ModelEntry, ModelListing, ProviderEntry } from "../../runtime/models.ts";
-import { fill } from "../session-commands/model.ts";
 import { searchItems } from "./search.ts";
 import { ROLE_LABEL, type RoleBinding } from "../../config/domains/model-roles.ts";
 import type { ModelRole } from "../../../../../packages/protocol/src/model-controls.ts";
+import { fill } from "../../text/template.ts";
 
 /** Whether the favourites name `entry`, by its model id or its display name. */
 export const isFavourite = (entry: ModelEntry, config: ModelsConfig): boolean =>

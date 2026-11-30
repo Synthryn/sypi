@@ -4,9 +4,9 @@ import { postNotice } from "../../state/notice.ts";
 import { createStore } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { excerpt } from "../fork/model.ts";
-import { fill } from "../session-commands/model.ts";
 import { handoffRequest, seedMessage, SESSION_HANDOFF } from "./model.ts";
 import { HandoffView, type HandoffSheet } from "./view.tsx";
+import { fill } from "../../text/template.ts";
 
 /**
  * `/handoff [focus]`: the runtime's model writes a short summary of this session (goal, decisions,

@@ -6,7 +6,8 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { parseCall } from "../tool-cards/model.ts";
 import { ToolCard } from "../tool-cards/card.tsx";
 import { COLOR_CLASS } from "./view.tsx";
-import { changesOf, fill } from "./model.ts";
+import { changesOf } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 /** `tool.card.todo`: what one todo update changed, as a short list of the tasks it touched. */
 export function TodoUpdateCard({

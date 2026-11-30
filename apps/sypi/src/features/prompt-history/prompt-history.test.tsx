@@ -76,6 +76,20 @@ describe("prompt search", () => {
     await vi.waitFor(() => expect(draft(m)).toBe("rewrite the parser to stream tokens"));
   });
 
+  it("says the saved sessions could not be searched, not that nothing matched", async () => {
+    const m = await start({
+      settings: { promptHistory: { scope: "all" } },
+      searchFailure: "index offline",
+    });
+    await m.actions.run(PROMPT_SEARCH);
+    await m.settle();
+    await m.keys("parser");
+    await vi.waitFor(() => expect(m.searches).toEqual(["parser"]));
+    await vi.waitFor(() =>
+      expect(m.frame()).toContain("Could not search saved sessions: index offline"),
+    );
+  });
+
   it("follows the settings: rows listed, preview and what choosing does", async () => {
     const m = await start({
       settings: { promptHistory: { maxResults: 1, previewRows: 0, insert: "append" } },

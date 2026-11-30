@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { inMemoryMcp, type McpServerView } from "../../runtime/mcp.ts";
-import { inMemoryMcpContext } from "../../runtime/mcp-context-memory.ts";
+import { inMemoryMcpContext } from "./harness.ts";
 import { selectDraft } from "../../state/selectors.ts";
 import { mountFeature } from "../testing.tsx";
 import { MCP_OPEN, mcpFeature } from "./index.tsx";

@@ -2,7 +2,7 @@ import { COMMAND_ALIASES } from "../../actions/aliases.ts";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { PluginViewsConfig } from "../../config/domains/plugin-views.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
-import { fill } from "../extensions/kit.tsx";
+import { fill } from "../../text/template.ts";
 
 const OWNER = "plugin:commands";
 

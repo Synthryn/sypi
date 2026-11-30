@@ -1,10 +1,10 @@
 import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { formatElapsed } from "../intent/model.ts";
-import { fill } from "../session-commands/model.ts";
 import { Bar } from "./bar.tsx";
 import { toneOf } from "./present.ts";
 import type { Stats } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 /** Time per tool kind with bars, then the files the session read and changed. */
 export function StatsPanel({ stats }: { readonly stats: Stats }): ReactElement {

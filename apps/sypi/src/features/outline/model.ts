@@ -1,7 +1,7 @@
 import type { OutlineConfig } from "../../config/domains/outline.ts";
-import { fill } from "../session-commands/model.ts";
 import type { ClientState } from "../../state/client-store.ts";
 import { joinBlocks } from "../transcript/failure.ts";
+import { fill } from "../../text/template.ts";
 
 /** One request of the conversation, with how much work its reply did. */
 export interface Turn {

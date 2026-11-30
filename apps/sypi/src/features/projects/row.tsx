@@ -6,9 +6,9 @@ import { IconButton } from "../../ui/button.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { gap } from "../../ui/space.ts";
 import { Chip } from "../../ui/surfaces.tsx";
-import { fill } from "../session-commands/model.ts";
 import { ago } from "../home/cards.tsx";
 import type { ProjectRow } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 const home = homedir();
 

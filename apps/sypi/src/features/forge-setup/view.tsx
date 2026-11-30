@@ -3,10 +3,11 @@ import { TextArea } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, Card, Field, fill, Row } from "../extensions/kit.tsx";
+import { Btn, Card, Field, Row } from "../extensions/kit.tsx";
 import { SheetPage } from "../sheet-page.tsx";
 import { editMasked } from "../mcp/model.ts";
 import { directoryUrl, type ForgeSetup } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 function Labeled({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (

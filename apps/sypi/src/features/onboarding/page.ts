@@ -8,8 +8,8 @@ import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import type { ExtensionsSource } from "../../runtime/extensions.ts";
 import { createBundles, type Bundles } from "../extensions/bundles.ts";
-import { fill } from "../session-commands/model.ts";
 import { profileFlow, startersOf, START_FLOW, type Flow } from "./flow.ts";
+import { fill } from "../../text/template.ts";
 
 export interface PageState {
   readonly open: boolean;

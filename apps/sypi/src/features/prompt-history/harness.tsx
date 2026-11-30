@@ -47,6 +47,8 @@ export async function mount(
     readonly hits?: readonly SavedMessageHit[];
     readonly full?: string;
     readonly forkResult?: ActionResult;
+    /** The saved-session search rejects with this message. */
+    readonly searchFailure?: string;
   } = {},
 ) {
   const calls: Calls = { forks: [], sent: [], fresh: [] };
@@ -56,6 +58,9 @@ export async function mount(
       recorded: {
         search: (query: string) => {
           searches.push(query);
+          if (options.searchFailure !== undefined) {
+            return Promise.reject(new Error(options.searchFailure));
+          }
           return Promise.resolve({ items: options.hits ?? [], next: undefined });
         },
         messages: () =>

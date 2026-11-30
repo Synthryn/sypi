@@ -4,6 +4,7 @@ import { createRuntimeAdapter, type RuntimeView } from "../../runtime/adapter.ts
 import type { SubagentSource, SubagentView } from "../../runtime/subagents.ts";
 import { createClientStore, type ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
+import { fill } from "../../text/template.ts";
 
 export const AGENT_ACTIONS = {
   open: "agents.open",
@@ -56,13 +57,6 @@ export function nextExpiry(
     if (left > 0 && (due === undefined || left < due)) due = left;
   }
   return due;
-}
-
-/** `template` with each `{name}` replaced from `values`; unknown names stay as written. */
-export function fill(template: string, values: Readonly<Record<string, string | number>>): string {
-  return template.replace(/\{(\w+)\}/gu, (all, name: string) =>
-    name in values ? String(values[name]) : all,
-  );
 }
 
 /** The status segment's text, or `null` (hidden) with nothing to show. */

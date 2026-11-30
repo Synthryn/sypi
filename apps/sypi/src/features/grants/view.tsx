@@ -2,11 +2,12 @@ import { useEffect, type ReactElement } from "react";
 import type { GrantRecord } from "../../runtime/grants.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, Card, fill, Row } from "../extensions/kit.tsx";
+import { Btn, Card, Row } from "../extensions/kit.tsx";
 import { describeScope, describeSelector, describeSource } from "./describe.ts";
 import { SheetPage } from "../sheet-page.tsx";
 import { Button, Chip, EmptyState } from "../ui.tsx";
 import type { Grants } from "./model.ts";
+import { fill } from "../../text/template.ts";
 
 /** One grant: what it allows, where, its status and source; revoke while it is in effect. */
 export function GrantCard({

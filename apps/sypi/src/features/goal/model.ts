@@ -1,5 +1,5 @@
 import type { GoalView } from "../../runtime/control.ts";
-import { fill } from "../todos/model.ts";
+import { fill } from "../../text/template.ts";
 
 /** Whole tokens as `812`, `12.4k` or `1.3M`. */
 export function tokens(count: number): string {

@@ -145,6 +145,19 @@ describe("split view", () => {
     expect(t.view.frame()).not.toContain("Read only");
   });
 
+  it("says so in a toast when the saved sessions cannot be listed, and still offers the live ones", async () => {
+    const failing = {
+      library: { list: () => Promise.reject(new Error("catalogue offline")) },
+    } as unknown as RuntimeControl;
+    const t = await mount(failing);
+    await t.actions.run("split.toggle");
+    await t.settle();
+    const frame = t.view.frame();
+    expect(frame).toContain("Could not list saved sessions:");
+    expect(frame).toContain("catalogue offline");
+    expect(frame).toContain("Other work");
+  });
+
   it("gives the pane the share the setting names, and the keys move the divider", async () => {
     const t = await mount(idle(), { ...NO_SIDEBARS, split: { share: 30 } });
     await t.actions.run("split.pick", "other");

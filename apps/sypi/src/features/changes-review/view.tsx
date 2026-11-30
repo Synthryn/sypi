@@ -7,13 +7,13 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { useRevealOnSelect } from "../../ui/reveal-on-select.ts";
 import { matchesChord } from "../composer/model.ts";
 import { PageShell, type PageKey } from "../page-shell.tsx";
-import { fill } from "../session-commands/model.ts";
 import { useCopy } from "../tool-cards/copy.ts";
 import { EmptyState } from "../ui.tsx";
 import { FileList } from "./file-list.tsx";
 import { HunkCard, type HunkAction } from "./hunk-card.tsx";
 import { sameReview, selectReview } from "./model.ts";
 import { selectionOf, type Review } from "./review.ts";
+import { fill } from "../../text/template.ts";
 
 /** The Review changes page: file list on one side, the selected file's changes with their actions on the other. */
 export function ReviewView({

@@ -4,9 +4,9 @@ import type { SypiConfig } from "../../config/schema.ts";
 import type { ClientState } from "../../state/client-store.ts";
 import type { Feature } from "../feature.ts";
 import { currentFile, findExecutable, launchOf } from "../panes/model.ts";
-import { fill } from "../session-commands/model.ts";
 import type { Spawn } from "./drivers.ts";
 import { createMux, type Mux, type Route } from "./service.ts";
+import { fill } from "../../text/template.ts";
 
 export const MUX_LAYOUT = "multiplexers.layout";
 export const MUX_SHELL = "multiplexers.shell";

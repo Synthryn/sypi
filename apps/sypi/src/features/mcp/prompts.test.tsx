@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { ActionResult } from "../../actions/registry.ts";
 import { inMemoryMcp } from "../../runtime/mcp.ts";
-import { inMemoryMcpContext, type MemoryMcpContext } from "../../runtime/mcp-context-memory.ts";
+import { inMemoryMcpContext, type MemoryMcpContext } from "./harness.ts";
 import { selectDraft } from "../../state/selectors.ts";
 import { mountFeature } from "../testing.tsx";
 import { mcpFeature } from "./index.tsx";
