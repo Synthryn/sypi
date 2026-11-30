@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -343,4 +343,42 @@ it("does not run a wake in a package from another origin", () => {
   const { clock, fake } = setup(file);
   clock.advance(0);
   expect(fake.runs).toEqual([]);
+});
+
+it("sets a damaged wakes file aside, says so, and keeps new wakes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-wake-"));
+  boxes.push(dir);
+  const file = join(dir, "wakes.json");
+  writeFileSync(file, "{not json");
+  const problems: string[] = [];
+  const clock = fakeTimers();
+  const fake = fakeViews();
+  startWakeHost({
+    views: fake.views,
+    timers: clock.timers,
+    file,
+    onProblem: (message) => problems.push(message),
+  });
+  expect(readFileSync(`${file}.bad`, "utf8")).toBe("{not json");
+  expect(problems).toHaveLength(1);
+  fake.set({ deliveries: [panel(clock.now() + 60_000, "d1")] });
+  expect(Object.keys(JSON.parse(readFileSync(file, "utf8")))).toHaveLength(1);
+  expect(existsSync(`${file}.bad`)).toBe(true);
+});
+
+it("reports a wake command that fails to run", async () => {
+  const clock = fakeTimers();
+  const fake = fakeViews();
+  fake.set({ records: [commandRecord("scheduler", "schedule")] });
+  const problems: string[] = [];
+  const failing: WakeViews = { ...fake.views, run: () => Promise.reject(new Error("no session")) };
+  startWakeHost({
+    views: failing,
+    timers: clock.timers,
+    onProblem: (message) => problems.push(message),
+  });
+  fake.set({ deliveries: [panel(clock.now() + 1000, "d1")] });
+  clock.advance(1000);
+  await Promise.resolve();
+  expect(problems).toEqual(["wake scheduler/schedule failed: no session"]);
 });

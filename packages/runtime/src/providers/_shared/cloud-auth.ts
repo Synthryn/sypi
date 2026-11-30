@@ -174,8 +174,6 @@ export function parseCloudCredential(kind: string, text: string): CredentialSecr
   }
 }
 
-// ---- credential sources -------------------------------------------------------------------
-
 export interface CloudEnvironment {
   readonly env: NodeJS.ProcessEnv;
   readonly home: string;
@@ -414,8 +412,6 @@ export class CloudCredentials {
     this.#tokens.delete(this.#key(this.#grant(secret)));
   }
 }
-
-// ---- request authentication ---------------------------------------------------------------
 
 export interface CloudRequest {
   readonly url: string;

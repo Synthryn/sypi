@@ -323,16 +323,22 @@ export class ProviderAuth {
     if (record.secret.type !== "oauth" || !flow.refreshes) return Promise.resolve(record);
     const stale = record.secret.refreshToken;
     const promise = refreshDeviceToken(flow, stale, this.fetcher)
-      .then((token) =>
-        this.store.rotate(id, record.revision, {
-          type: "oauth",
-          accessToken: token.accessToken,
-          refreshToken: token.refreshToken,
-          expiresAt: this.clock() + token.expiresInSeconds * 1000,
-        }),
-      )
       .catch(() => {
         throw new Error("Provider token exchange failed; login again (details withheld)");
+      })
+      .then((token) => {
+        try {
+          return this.store.rotate(id, record.revision, {
+            type: "oauth",
+            accessToken: token.accessToken,
+            refreshToken: token.refreshToken,
+            expiresAt: this.clock() + token.expiresInSeconds * 1000,
+          });
+        } catch {
+          throw new Error(
+            "Refreshed provider token could not be stored; login again (details withheld)",
+          );
+        }
       })
       .finally(() => this.refreshes.delete(id));
     this.refreshes.set(id, promise);

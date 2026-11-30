@@ -102,7 +102,7 @@ export type CommandApprovalResult<T> =
       readonly next?: "change-action-or-trusted-review-settings";
     }
   | { readonly status: "cancelled" }
-  | { readonly status: "execution-unknown" };
+  | { readonly status: "execution-unknown"; readonly cause: unknown };
 
 type CommandApprovalDenial = Extract<CommandApprovalResult<never>, { readonly status: "denied" }>;
 
@@ -691,8 +691,8 @@ export function createCommandApprovalBoundary<T>(ports: CommandApprovalBoundaryP
         ...(call.signal === undefined ? {} : { signal: call.signal }),
       });
       return { status: "executed", result, decision };
-    } catch {
-      return { status: "execution-unknown" };
+    } catch (error) {
+      return { status: "execution-unknown", cause: error };
     }
   };
 

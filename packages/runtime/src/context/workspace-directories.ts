@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { realpathSync } from "node:fs";
+import { realpathSync, renameSync } from "node:fs";
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import {
@@ -22,13 +22,23 @@ export function openWorkspaceDirectories(stateDirectory: string, workspaceDirect
     `${createHash("sha256").update(realpathSync(workspaceDirectory)).digest("hex")}.json`,
   );
   return {
-    /** The saved directories; none when nothing (or nothing usable) is saved. */
+    /**
+     * The saved directories; none when nothing is saved. A damaged file is set aside as `.bad` and
+     * reads as none; one that cannot be read at all throws, so a write never replaces it blind.
+     */
     read(): readonly string[] {
+      let saved: unknown;
       try {
-        return parseDirectories(readPrivateJson(path, 128 * 1024)) ?? [];
-      } catch {
+        saved = readPrivateJson(path, 128 * 1024);
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        renameSync(path, `${path}.bad`);
         return [];
       }
+      if (saved === undefined) return [];
+      const directories = parseDirectories(saved);
+      if (directories === undefined) renameSync(path, `${path}.bad`);
+      return directories ?? [];
     },
     write(directories: readonly string[]): void {
       writePrivateJsonAtomic(path, directories, 128 * 1024);

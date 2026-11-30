@@ -108,7 +108,8 @@ function isKeyless(binding: CredentialBinding): boolean {
     };
     return parsed["chat-completions"]?.local?.keyed !== true;
   } catch {
-    return true;
+    // Unreadable options never relax the credential requirement.
+    return false;
   }
 }
 

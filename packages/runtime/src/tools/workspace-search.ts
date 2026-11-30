@@ -32,7 +32,11 @@ export function searchExclusions(value: unknown): readonly string[] {
   return Object.freeze([...value]) as readonly string[];
 }
 
-export function validateWorkspaceSearch(input: WorkspaceSearchInput): void {
+export function validateWorkspaceSearch(
+  candidate: unknown,
+): asserts candidate is WorkspaceSearchInput {
+  // The checks below are the validation; the type only names the fields they read.
+  const input = candidate as WorkspaceSearchInput;
   if (
     !input ||
     typeof input !== "object" ||

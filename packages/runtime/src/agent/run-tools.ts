@@ -471,7 +471,7 @@ export async function executeTodo(input: {
 }): Promise<TodoToolResult> {
   const tools = runToolsFor(input.journal);
   if (!input.journal || !tools) return { status: "denied", reason: "policy" };
-  const operation = { kind: "todo", ...(input.args as unknown as ControlObject) };
+  const operation = { kind: "todo", ...input.args };
   const intent = await input.journal.recordIntent(input.scope, input.callId, operation);
   if (!intent.created) return { status: "reconcile", reason: "prior-effect" };
   const check = applyTodoOperation(tools.todos.read(input.sessionKey), input.args);

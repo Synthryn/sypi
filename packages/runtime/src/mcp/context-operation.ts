@@ -14,7 +14,6 @@ import {
 import {
   validateGrantSelector,
   type AuthoritySnapshot,
-  type GrantSelector,
   type McpContextGrantSelector,
 } from "../permissions/grants.ts";
 import type { GrantEnforcement } from "../service/grants.ts";
@@ -184,7 +183,7 @@ export async function readMcpContextOriginal(input: {
   )
     return { status: "unavailable" };
   try {
-    validateGrantSelector(selector as unknown as GrantSelector, { kind: "all-workspaces" });
+    validateGrantSelector(selector, { kind: "all-workspaces" });
   } catch {
     return { status: "unavailable" };
   }

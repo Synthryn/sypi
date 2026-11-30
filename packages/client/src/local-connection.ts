@@ -141,9 +141,9 @@ export async function connectPrivateLocalService(input: {
       socket.removeListener("error", onError);
       resolveConnect();
     });
-  }).catch(() => {
+  }).catch((cause: unknown) => {
     socket.destroy();
-    throw new Error("could not connect to the private runtime endpoint");
+    throw new Error("could not connect to the private runtime endpoint", { cause });
   });
 
   const pending = new Map<RpcId, PendingResponse>();

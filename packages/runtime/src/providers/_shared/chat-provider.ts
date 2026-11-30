@@ -127,9 +127,12 @@ export async function listChatProviderModels(
     const listed = descriptor.parseModels(json);
     return listed === undefined || listed.length === 0 ? descriptor.models : listed;
   } catch (error) {
+    // A defect in a parser is not an unreachable host; only a probe failure falls back.
     if (
-      error instanceof ProviderProbeError &&
-      (error.kind === "auth" || error.kind === "forbidden" || error.kind === "cancelled")
+      !(error instanceof ProviderProbeError) ||
+      error.kind === "auth" ||
+      error.kind === "forbidden" ||
+      error.kind === "cancelled"
     )
       throw error;
     return descriptor.models;

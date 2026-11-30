@@ -712,7 +712,7 @@ export function prepareFileToolBatch(
     if (call.name === "workspace_search") {
       if (!hasExactKeys(value, ["query", "excludes", "maxFiles", "maxBytes", "maxResults"]))
         return { status: "invalid", reason: "malformed-call" };
-      const request = { ...value, callId: call.callId } as unknown as WorkspaceSearchInput;
+      const request = { ...value, callId: call.callId };
       try {
         validateWorkspaceSearch(request);
       } catch {

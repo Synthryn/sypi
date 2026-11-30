@@ -57,11 +57,15 @@ export function wakeOf(root: PublicClientNode): Wake | undefined {
  * Reads the kept wakes. A wake kept before wakes were bound to a profile (key `[package, view]`) is
  * adopted by `profileId`, the profile the runtime serves on this start; it matches any origin.
  */
-function load(file: string, profileId: string): Record<string, Wake> {
+function load(
+  file: string,
+  profileId: string,
+  onProblem: ((message: string) => void) | undefined,
+): Record<string, Wake> {
+  const out: Record<string, Wake> = {};
   try {
     const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
-    if (parsed === null || typeof parsed !== "object") return {};
-    const out: Record<string, Wake> = {};
+    if (parsed === null || typeof parsed !== "object") throw new SyntaxError("not an object");
     for (const [key, wake] of Object.entries(parsed)) {
       if (
         wake === null ||
@@ -78,10 +82,17 @@ function load(file: string, profileId: string): Record<string, Wake> {
       else if (parts.length === 4) out[key] = wake as Wake;
     }
     return out;
-  } catch {
+  } catch (error) {
+    // Only a damaged file is set aside; one that cannot be read throws rather than be overwritten.
+    if (!(error instanceof SyntaxError)) throw error;
+    renameSync(file, `${file}.bad`);
+    onProblem?.(`wakes file was damaged and was set aside as ${file}.bad`);
     return {};
   }
 }
+
+const describe = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 /** The origin of the package a view belongs to: its record's, or the package's only one; else unknown (""). */
 function originOf(views: WakeViews, packageId: string, generation: string): string {
@@ -126,6 +137,8 @@ export function startWakeHost(deps: {
   readonly onLate?: (packageId: string, command: string, dueAt: number) => void;
   /** A due wake that cannot run yet is kept; this says why, once per change of reason. */
   readonly onHeld?: (packageId: string, command: string, reason: string) => void;
+  /** A wake file that was set aside, a wake that could not be kept, a wake command that failed. */
+  readonly onProblem?: (message: string) => void;
 }): () => void {
   const { views, file } = deps;
   const timers = deps.timers ?? systemTimers;
@@ -149,8 +162,9 @@ export function startWakeHost(deps: {
       mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
       writeFileSync(`${file}.tmp`, json, { mode: 0o600 });
       renameSync(`${file}.tmp`, file);
-    } catch {
-      // A wake that cannot be kept still runs while the runtime lives.
+    } catch (error) {
+      // The wake still runs while the runtime lives; say once that it will not survive a restart.
+      deps.onProblem?.(`wakes cannot be kept: ${describe(error)}`);
     }
   };
   /** Why the wake cannot run now, or undefined when its package offers the command in its profile. */
@@ -188,14 +202,16 @@ export function startWakeHost(deps: {
     if (timers.now() - wake.at > LATE_AFTER_MS) deps.onLate?.(packageId, wake.command, wake.at);
     void views
       .run(packageId, wake.command, wake.text, { profileId, origin })
-      .catch(() => undefined);
+      .catch((error: unknown) =>
+        deps.onProblem?.(`wake ${packageId}/${wake.command} failed: ${describe(error)}`),
+      );
   };
   const wakes = new Wakes(timers, (key, wake) => {
     run(key, wake);
     save();
   });
   for (const [key, wake] of Object.entries(
-    file === undefined || !existsSync(file) ? {} : load(file, views.profileId()),
+    file === undefined || !existsSync(file) ? {} : load(file, views.profileId(), deps.onProblem),
   ))
     wakes.set(key, wake);
   // An existing file is rewritten on the first save, so a wake adopted from an older file is kept under its profile.

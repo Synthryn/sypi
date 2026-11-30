@@ -227,7 +227,7 @@ export function parseMcpApprovalPending(value: unknown): McpApproval {
   )
     throw new Error("invalid MCP approval");
   parseControlValue(new TextEncoder().encode(`${JSON.stringify(value["arguments"])}\n`));
-  validateGrantSelector(value["selector"] as unknown as GrantSelector, {
+  validateGrantSelector(value["selector"], {
     kind: "workspace",
     workspaceId: "validation",
   });
@@ -260,7 +260,7 @@ export function parseMcpContextApprovalPending(value: unknown): McpContextApprov
     !record(value["selector"])
   )
     throw new Error("invalid MCP context approval");
-  validateGrantSelector(value["selector"] as unknown as GrantSelector, { kind: "all-workspaces" });
+  validateGrantSelector(value["selector"], { kind: "all-workspaces" });
   if (
     value["selector"]["family"] !== "mcp-context" ||
     value["selector"]["operation"] !== value["operation"] ||
@@ -290,7 +290,7 @@ export function parsePluginApproval(value: unknown): PluginApproval {
     !(execution["runId"] === null || text(execution["runId"]))
   )
     throw new Error("invalid plugin execution");
-  validateGrantSelector(value["selector"] as unknown as GrantSelector, { kind: "all-workspaces" });
+  validateGrantSelector(value["selector"], { kind: "all-workspaces" });
   return structuredClone(value) as unknown as PluginApproval;
 }
 export interface DisplayedGrantChoice {
@@ -339,10 +339,7 @@ function parseApprovalOffers(
       !record(offer["scope"])
     )
       throw new Error("invalid selector offer");
-    validateGrantSelector(
-      offer["selector"] as unknown as GrantSelector,
-      offer["scope"] as unknown as GrantScope,
-    );
+    validateGrantSelector(offer["selector"], offer["scope"]);
     if (
       (offer["scope"]["kind"] === "workspace" &&
         offer["scope"]["workspaceId"] !== value["workspaceId"]) ||
@@ -403,10 +400,7 @@ function parseProfileGrants(value: unknown, profileId: string): ProfileGrants {
       !record(grant["scope"])
     )
       throw new Error("invalid profile grant");
-    validateGrantSelector(
-      grant["selector"] as unknown as GrantSelector,
-      grant["scope"] as unknown as GrantScope,
-    );
+    validateGrantSelector(grant["selector"], grant["scope"]);
     ids.add(grant["id"]);
   }
   for (const source of value["legacySources"]) {

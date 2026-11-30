@@ -10,6 +10,7 @@ import {
   type ApprovalBinding,
   type ReviewedArtifact,
 } from "../plugins/install-receipts.ts";
+import { parseCachedManifest } from "../plugins/manifest.ts";
 import {
   inspectPluginInstallation,
   inspectPluginCommandCollisions,
@@ -462,7 +463,7 @@ export class PrivatePluginManagement {
         const chunks: Buffer[] = [];
         entry.on("data", (chunk: Buffer) => chunks.push(chunk));
         entry.on("end", () => {
-          manifest = JSON.parse(Buffer.concat(chunks).toString("utf8")) as PluginManifest;
+          manifest = parseCachedManifest(Buffer.concat(chunks));
         });
       },
     }).end(bytes);

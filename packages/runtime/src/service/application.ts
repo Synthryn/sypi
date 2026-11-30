@@ -2189,6 +2189,12 @@ export async function startPrivateRuntimeApplication(
   };
   const generatedConversationProfiles = new Set<string>();
   const savedEpoch = randomUUID();
+  /** The runtime's own diagnostic line for a failure that must not change its outcome. */
+  const reportFailure = (what: string, error: unknown): void => {
+    process.stderr.write(
+      `SyPi runtime: ${redactor.text("transcript", `${what}: ${error instanceof Error ? error.message : String(error)}`)}\n`,
+    );
+  };
   let savedSequence = 0;
   const savedNoticeChannels = new Map<string, (frame: Uint8Array) => boolean>();
   const savedSubscribers = new Set<string>();
@@ -2260,14 +2266,16 @@ export async function startPrivateRuntimeApplication(
   let contributorReceipts: ContributorReceiptStore | undefined;
   try {
     contributorReceipts = openContributorReceiptStore({ stateDirectory, workspaceDirectory });
-  } catch {
+  } catch (error) {
     // Readback reports unavailable; metadata storage never grants or blocks effects.
+    reportFailure("contributor receipts are unavailable", error);
   }
   let usageReceipts: UsageReceiptStore | undefined;
   try {
     usageReceipts = openUsageReceiptStore({ stateDirectory, workspaceDirectory });
-  } catch {
-    /* Usage storage is optional evidence, never producer authority. */
+  } catch (error) {
+    // Usage storage is optional evidence, never producer authority.
+    reportFailure("usage receipts are unavailable", error);
   }
   let journal: PrivateJournal;
   try {
@@ -3117,7 +3125,11 @@ export async function startPrivateRuntimeApplication(
             decision: choice,
           });
           return true;
-        }).catch(() => false),
+        }).catch((error: unknown) => {
+          // The channel tells a settled approval from a failed decision by the rejection.
+          reportFailure("a remote approval decision failed", error);
+          throw error;
+        }),
       record: (entry: ChannelRecord, listed: boolean) => {
         notify(fanout, "runtime.plugin.channel.record", { ...entry });
         if (!listed || !entry.event.startsWith("approval-")) return;
@@ -3992,7 +4004,8 @@ export async function startPrivateRuntimeApplication(
           });
           return undefined;
         })
-        .catch(() => {
+        .catch((error: unknown) => {
+          reportFailure("a queued turn could not be completed; its session is paused", error);
           pauseSession(head.receipt.scope.identity, "blocked");
           queueBusy = false;
           publishQueue();
@@ -4010,7 +4023,8 @@ export async function startPrivateRuntimeApplication(
         });
       activeDispatches.add(work);
       turnDispatches.add(work);
-    }).catch(() => {
+    }).catch((error: unknown) => {
+      reportFailure("a queued turn could not be promoted; its session is paused", error);
       if (attempted) pauseSession(attempted.receipt.scope.identity, "blocked");
       else pauseAllSessions();
       publishQueue();
@@ -4409,7 +4423,9 @@ export async function startPrivateRuntimeApplication(
         workspaceDirectory,
         stateDirectory,
       );
-    } catch {
+    } catch (error) {
+      // Fail closed: no root is added while the saved list cannot be read.
+      reportFailure("the added directories cannot be read; none are applied", error);
       return [];
     }
   };
@@ -5202,8 +5218,12 @@ export async function startPrivateRuntimeApplication(
   // Worktrees a crashed predecessor left behind: settled ones are gone, the rest await the user.
   const worktreeLeftovers = new Map<string, ChildWorktreeLeftover>();
   const leftoversSwept = (async () => {
-    for (const leftover of await childWorktrees.sweep().catch(() => []))
-      worktreeLeftovers.set(leftover.id, leftover);
+    try {
+      for (const leftover of await childWorktrees.sweep())
+        worktreeLeftovers.set(leftover.id, leftover);
+    } catch (error) {
+      reportFailure("the leftover worktree sweep failed; none are offered", error);
+    }
   })();
   const childWork = new RuntimeChildWork({
     fallbacks: () => childFallbacks,

@@ -8,7 +8,7 @@ export type ArgumentConstraint =
   | { kind: "literal"; value: string }
   | { kind: "enum"; values: readonly string[] }
   | { kind: "workspace-path"; pattern: PathSelector };
-export interface McpContextGrantSelector {
+export type McpContextGrantSelector = {
   readonly family: "mcp-context";
   readonly serverIdentity: string;
   readonly operation: "resource.read" | "prompt.get";
@@ -16,7 +16,7 @@ export interface McpContextGrantSelector {
   readonly protocolVersion: string;
   readonly declarationBinding: string;
   readonly argumentsDigest: string;
-}
+};
 
 export type GrantSelector =
   | { family: "file"; operations: readonly ("read" | "write" | "edit")[]; resource: PathSelector }
@@ -205,13 +205,19 @@ function pathSelector(value: PathSelector, root = false) {
   check(value.kind === "exact" || value.kind === "glob");
   path(value.path, value.kind === "glob", root);
 }
-export function validateGrantSelector(selector: GrantSelector, scope: GrantScope): void {
+export function validateGrantSelector(
+  value: unknown,
+  scopeValue: unknown,
+): asserts value is GrantSelector {
   check(
-    selector !== null &&
-      typeof selector === "object" &&
-      scope !== null &&
-      typeof scope === "object",
+    value !== null &&
+      typeof value === "object" &&
+      scopeValue !== null &&
+      typeof scopeValue === "object",
   );
+  // The shape checks below are the validation; the types only name the fields they read.
+  const selector = value as GrantSelector;
+  const scope = scopeValue as GrantScope;
   if (scope.kind === "workspace") {
     keys(scope, ["kind", "workspaceId"]);
     check(text(scope.workspaceId));

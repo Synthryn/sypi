@@ -529,7 +529,7 @@ export function translateSettings(
         list[index] = scrubSecrets(text, secrets, list === secretReferences);
   } catch (error) {
     // Credentials in the original error must not escape through its cause or stack.
-    // oxlint-disable-next-line eslint/preserve-caught-error
+    // oxlint-disable-next-line eslint/preserve-caught-error -- the cause may carry the source credentials
     throw new TypeError(
       scrubSecrets(
         error instanceof Error ? error.message : "source JSON: invalid settings.",

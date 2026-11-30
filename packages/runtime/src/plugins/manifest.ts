@@ -1153,7 +1153,8 @@ const parsedManifests = new Map<string, PluginManifest>();
 // Deep-frozen cache products only; their validated form is derived once and reused by the graph check.
 const sealedManifests = new WeakMap<object, { bytes: number; validated?: PluginManifest }>();
 
-function parseCachedManifest(bytes: Uint8Array): PluginManifest {
+/** The validated manifest in `bytes`; throws a manifest rejection when it is not one. */
+export function parseCachedManifest(bytes: Uint8Array): PluginManifest {
   const digest = createHash("sha256").update(bytes).digest("hex");
   const cached = parsedManifests.get(digest);
   if (cached) {

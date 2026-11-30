@@ -938,8 +938,8 @@ export function retainedWorkspaceSearchOriginal(
       execution?.["profileId"] !== input.profileId
     )
       return undefined;
-    validateWorkspaceSearch(operation["request"] as unknown as WorkspaceSearchInput);
-    const request = operation["request"] as unknown as WorkspaceSearchInput;
+    const request = operation["request"];
+    validateWorkspaceSearch(request);
     if (
       request.callId !== input.effect.effectId ||
       (!isExpiredOriginal(input.value) &&

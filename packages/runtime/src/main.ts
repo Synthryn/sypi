@@ -426,7 +426,12 @@ export async function runPrivateHeadlessRuntime(
     // After readiness, so the client never waits for it; a failure leaves the runtime without wakes.
     wakes = import("./wake/start.ts")
       .then(({ startWakes }) => startWakes(runtime.openWakeSession(), options.stateDirectory))
-      .catch(() => undefined);
+      .catch((error: unknown) => {
+        process.stdout.write(
+          `Wakes are not running: ${error instanceof Error ? error.message : String(error)}\n`,
+        );
+        return undefined;
+      });
     // A terminal can disappear without sending a quit request.
     await (options.background === true ? stopped : Promise.race([stopped, runtime.waitForIdle()]));
     await (

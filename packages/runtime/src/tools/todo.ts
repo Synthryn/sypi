@@ -13,13 +13,13 @@ export const TODO_OPERATIONS = ["init", "start", "done", "drop", "rm", "append",
 export type TodoOperation = (typeof TODO_OPERATIONS)[number];
 
 /** Model-facing arguments; tasks are addressed by their verbatim content, never by generated ids. */
-export interface TodoArguments {
+export type TodoArguments = {
   readonly op: TodoOperation;
   readonly phases?: readonly { readonly name: string; readonly items: readonly string[] }[];
   readonly phase?: string;
   readonly task?: string;
   readonly items?: readonly string[];
-}
+};
 
 const DEFAULT_PHASE = "Tasks";
 const MAX_TEXT = 1024;
@@ -269,18 +269,21 @@ export class TodoStore {
     const cached = this.#cache.get(sessionKey);
     if (cached) return cached;
     let phases: readonly TodoPhase[] = [];
+    let journal = "";
     try {
-      for (const line of readFileSync(this.#file(sessionKey), "utf8").split("\n")) {
-        if (!line) continue;
-        try {
-          const parsed: unknown = JSON.parse(line);
-          if (validPhases(parsed)) phases = parsed;
-        } catch {
-          // A torn or corrupt line is skipped; the previous intact snapshot stays current.
-        }
+      journal = readFileSync(this.#file(sessionKey), "utf8");
+    } catch (error) {
+      // No journal yet means an empty list; any other failure must not look like one.
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    for (const line of journal.split("\n")) {
+      if (!line) continue;
+      try {
+        const parsed: unknown = JSON.parse(line);
+        if (validPhases(parsed)) phases = parsed;
+      } catch {
+        // A torn or corrupt line is skipped; the previous intact snapshot stays current.
       }
-    } catch {
-      // No journal yet means an empty list.
     }
     this.#cache.set(sessionKey, phases);
     return phases;
