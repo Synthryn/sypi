@@ -15,6 +15,7 @@ import { pluginCredentialsFeature } from "./features/plugin-credentials/index.ts
 import { pluginEditorFeature } from "./features/plugin-editor/index.ts";
 import { pluginUrlFeature } from "./features/plugin-url/index.tsx";
 import { pluginSecretsFeature } from "./features/plugin-secrets/index.tsx";
+import { pluginSettingsFeature } from "./features/plugin-settings/index.tsx";
 import { extensionsFeature } from "./features/extensions/index.tsx";
 import type { Feature } from "./features/feature.ts";
 import { goalFeature } from "./features/goal/index.tsx";
@@ -96,6 +97,7 @@ export function lateFeatures(deps: {
     ...(session.pluginSecrets === undefined
       ? []
       : [pluginSecretsFeature({ source: session.pluginSecrets })]),
+    pluginSettingsFeature({ extensions: session.extensions, editor: session.admin.editor }),
     forgeSetupFeature({
       destinations: session.admin.destinations,
       editor: session.admin.editor,

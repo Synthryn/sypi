@@ -1,4 +1,5 @@
 import { isPluginHostId } from "sypi/sdk/host";
+import manifest from "../sypi-plugin.json" with { type: "json" };
 
 export interface Destination {
   readonly destinationId: string;
@@ -50,10 +51,25 @@ function destination(value: unknown, what: string): Destination {
     bad(`${what} needs destinationId and destinationRevision`);
   return { destinationId: String(destinationId), destinationRevision: String(destinationRevision) };
 }
-const range = (value: unknown, what: string, low: number, high: number, fallback: number) => {
+/** The bounds and default the manifest declares for an integer setting (also drawn in the settings form). */
+const integer = (
+  id: string,
+): { readonly min: number; readonly max: number; readonly fallback: number } => {
+  const field = manifest.settings.find((entry) => entry.id === id) as unknown as {
+    min: number;
+    max: number;
+    default: number;
+  };
+  return { min: field.min, max: field.max, fallback: field.default };
+};
+const range = (
+  value: unknown,
+  what: string,
+  { min, max, fallback }: ReturnType<typeof integer>,
+) => {
   if (value === undefined) return fallback;
-  if (!Number.isSafeInteger(value) || (value as number) < low || (value as number) > high)
-    bad(`${what} must be a whole number from ${low} to ${high}`);
+  if (!Number.isSafeInteger(value) || (value as number) < min || (value as number) > max)
+    bad(`${what} must be a whole number from ${min} to ${max}`);
   return value as number;
 };
 
@@ -65,21 +81,7 @@ export const hostOf = (baseUrl: string): string => new URL(baseUrl).host.replace
 /** Defaults when the package has no settings: `gh` against github.com. */
 export function configuration(value: unknown): Configuration {
   const input = value === null || value === undefined ? {} : record(value, "expected an object");
-  only(
-    input,
-    [
-      "auth",
-      "host",
-      "ghCommand",
-      "baseUrl",
-      "repository",
-      "pageSize",
-      "panelComments",
-      "read",
-      "writes",
-    ],
-    "settings",
-  );
+  only(input, ["read", "writes", ...manifest.settings.map((field) => field.id)], "settings");
   const auth = input["auth"] ?? "auto";
   if (auth !== "auto" && auth !== "gh" && auth !== "token") bad("auth must be auto, gh or token");
   const raw = input["baseUrl"];
@@ -116,8 +118,8 @@ export function configuration(value: unknown): Configuration {
     ghCommand,
     baseUrl,
     repository: repository as string | undefined,
-    pageSize: range(input["pageSize"], "pageSize", 1, 30, 10),
-    panelComments: range(input["panelComments"], "panelComments", 0, 20, 5),
+    pageSize: range(input["pageSize"], "pageSize", integer("pageSize")),
+    panelComments: range(input["panelComments"], "panelComments", integer("panelComments")),
     read: input["read"] === undefined ? undefined : destination(input["read"], "read"),
     writes: (writes as unknown[]).map((entry) => {
       const target = record(entry, "write destination");

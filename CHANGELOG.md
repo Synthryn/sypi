@@ -6,6 +6,13 @@
 
 - Removed the skill-like and niche official plugins env-doctor, output-styles, release-notes, env-files, a11y-audit, benchmarks, bundle-size, code-metrics, data-explorer, dep-graph, deploy, experiments, graphql, i18n, licenses, prose-lint, scratchpad, search-replace, snippets, todo-scan, profiler, image-gen, local-models, log-tail, secrets-scan and regex-lab.
 
+### Plugin settings
+
+- A manifest can declare `settings` (text, url, integer with min and max, boolean and choice fields, each with a label,
+  help and default). The host validates the declaration; Settings > Plugins draws a form per installed, enabled package
+  and saves it into the package's settings in the active profile, keeping every other key. A package that is removed or
+  switched off loses its form. Notion, Jira and GitHub declare theirs and read their bounds and defaults from it.
+
 ### Plugin panels
 
 - A panel the keyboard is in grows to a larger share of the window (Settings: Focused panel max height, and the phone

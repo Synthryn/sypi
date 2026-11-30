@@ -7,6 +7,57 @@
     "notion_append": "Append to Notion page",
     "notion_create": "Create Notion page"
   },
+  "settings": [
+    {
+      "id": "baseUrl",
+      "kind": "url",
+      "label": "API address",
+      "help": "The Notion API root every request goes to, such as a gateway in front of it.",
+      "default": "https://api.notion.com"
+    },
+    {
+      "id": "limit",
+      "kind": "integer",
+      "label": "Search rows",
+      "help": "Rows a search or a database query returns when the call gives no limit.",
+      "min": 1,
+      "max": 20,
+      "default": 10
+    },
+    {
+      "id": "readBlocks",
+      "kind": "integer",
+      "label": "Blocks per page read",
+      "help": "Blocks one page read fetches before it stops (nested blocks count).",
+      "min": 10,
+      "max": 500,
+      "default": 150
+    },
+    {
+      "id": "readChars",
+      "kind": "integer",
+      "label": "Characters per page read",
+      "help": "Characters of a page's Markdown one tool result holds.",
+      "min": 200,
+      "max": 12000,
+      "default": 12000
+    },
+    {
+      "id": "parent",
+      "kind": "text",
+      "label": "New page parent",
+      "help": "Page or database link (or id) a new page goes under when none is named.",
+      "maxLength": 512
+    },
+    {
+      "id": "timeoutSeconds",
+      "kind": "integer",
+      "label": "Request timeout (s)",
+      "min": 1,
+      "max": 110,
+      "default": 30
+    }
+  ],
   "identity": {
     "origin": "local:sypi-notion",
     "id": "notion",

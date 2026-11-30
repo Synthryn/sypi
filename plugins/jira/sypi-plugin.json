@@ -9,6 +9,114 @@
     "jira_create": "Create issue",
     "jira_link": "Link issue"
   },
+  "settings": [
+    {
+      "id": "site",
+      "kind": "url",
+      "label": "Site address",
+      "help": "The site root every request goes under; blank uses the address from the guided setup."
+    },
+    {
+      "id": "flavor",
+      "kind": "choice",
+      "label": "Jira edition",
+      "help": "Cloud uses REST v3; Data Center and Server use v2. Auto decides from the site address.",
+      "choices": ["auto", "cloud", "datacenter"],
+      "default": "auto"
+    },
+    {
+      "id": "project",
+      "kind": "text",
+      "label": "Default project",
+      "help": "Project key such as ENG used when a call names none; blank means every project.",
+      "maxLength": 32
+    },
+    {
+      "id": "issueType",
+      "kind": "text",
+      "label": "New issue type",
+      "help": "Issue type a created issue gets when the call names none.",
+      "maxLength": 60,
+      "default": "Task"
+    },
+    {
+      "id": "limit",
+      "kind": "integer",
+      "label": "Search rows",
+      "min": 1,
+      "max": 20,
+      "default": 10
+    },
+    {
+      "id": "panelFetch",
+      "kind": "integer",
+      "label": "Issues the panel fetches",
+      "help": "Issues fetched before the panel groups them by status.",
+      "min": 10,
+      "max": 100,
+      "default": 50
+    },
+    {
+      "id": "panelItems",
+      "kind": "integer",
+      "label": "Issues per status",
+      "min": 1,
+      "max": 10,
+      "default": 5
+    },
+    {
+      "id": "commentsShown",
+      "kind": "integer",
+      "label": "Comments shown",
+      "help": "Comments an issue view returns.",
+      "min": 0,
+      "max": 10,
+      "default": 5
+    },
+    {
+      "id": "descriptionChars",
+      "kind": "integer",
+      "label": "Description length",
+      "help": "Characters of an issue's description kept.",
+      "min": 100,
+      "max": 4000,
+      "default": 1500
+    },
+    {
+      "id": "timeoutSeconds",
+      "kind": "integer",
+      "label": "Request timeout (s)",
+      "min": 1,
+      "max": 110,
+      "default": 30
+    },
+    {
+      "id": "linkInPrompt",
+      "kind": "boolean",
+      "label": "Tell the model the linked issue",
+      "default": true
+    },
+    {
+      "id": "statusSegment",
+      "kind": "boolean",
+      "label": "Linked issue in the status line",
+      "default": true
+    },
+    {
+      "id": "tones",
+      "kind": "boolean",
+      "label": "Colour by status category",
+      "default": true
+    },
+    {
+      "id": "segmentFormat",
+      "kind": "text",
+      "label": "Status line text",
+      "help": "Uses {identifier}, {state} and {title}.",
+      "maxLength": 100,
+      "default": "{identifier} · {state}"
+    }
+  ],
   "identity": {
     "origin": "local:sypi-jira",
     "id": "jira",

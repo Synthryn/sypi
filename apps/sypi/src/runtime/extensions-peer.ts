@@ -81,6 +81,7 @@ function detailsOf(manifest: PluginManifest, description: string): ExtensionDeta
     ...(manifest.guidedSetup === undefined ? {} : { guidedSetup: manifest.guidedSetup }),
     hostValues: manifest.hostValues ?? [],
     ...(manifest.secretSettings === undefined ? {} : { secretSettings: manifest.secretSettings }),
+    ...(manifest.settings === undefined ? {} : { settings: manifest.settings }),
     program: entry.kind === "process" ? [entry.command, ...entry.args].join(" ") : undefined,
     files: [],
     commands: manifest.commands.map(({ name, description: about, icon, aliases }) => ({

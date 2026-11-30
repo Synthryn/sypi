@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { configuration } from "../src/config.ts";
+import manifest from "../sypi-plugin.json" with { type: "json" };
 import { PAGE } from "./fixtures.ts";
-import { SETTINGS } from "./harness.ts";
+import { createHarness, SETTINGS } from "./harness.ts";
 
 const bad = (extra: Record<string, unknown>) => () => configuration({ ...SETTINGS, ...extra });
 
@@ -57,5 +58,39 @@ describe("the package settings", () => {
       configuration({ destinations: [{ ...SETTINGS.destinations[0], method: "TRACE" }] }),
     ).toThrow(/method/u);
     expect(() => configuration("text")).toThrow(/expected an object/u);
+  });
+
+  it("take every key and bound the manifest declares for the settings form, with the same defaults", () => {
+    const fields = manifest.settings as readonly {
+      id: string;
+      kind: string;
+      min: number;
+      max: number;
+      default?: string | number;
+    }[];
+    const resolved = configuration({ destinations: SETTINGS.destinations }) as unknown as Record<
+      string,
+      unknown
+    >;
+    for (const field of fields.filter((entry) => entry.default !== undefined))
+      expect(resolved[field.id], field.id).toBe(field.default);
+    for (const field of fields.filter((entry) => entry.kind === "integer")) {
+      expect(bad({ [field.id]: field.min - 1 }), field.id).toThrow(/whole number/u);
+      expect(bad({ [field.id]: field.max + 1 }), field.id).toThrow(/whole number/u);
+      expect(configuration({ ...SETTINGS, [field.id]: field.max })).toMatchObject({
+        [field.id]: field.max,
+      });
+    }
+  });
+});
+
+describe("settings saved from Settings > Plugins", () => {
+  it("reach the plugin on the next admitted call, without a restart", async () => {
+    const h = createHarness();
+    await h.invoke("notion_search", { query: "a" });
+    expect(h.sent.at(-1)?.body).toMatchObject({ page_size: 10 });
+    h.reconfigure({ ...SETTINGS, limit: 3 }, "c2");
+    await h.invoke("notion_search", { query: "a" });
+    expect(h.sent.at(-1)?.body).toMatchObject({ page_size: 3 });
   });
 });

@@ -32,6 +32,7 @@ import {
   type PluginMenuTarget,
   type PluginSecretSetting,
 } from "../../../protocol/src/schemas/plugin-manifest.ts";
+import { parsePluginSettings } from "../../../protocol/src/schemas/plugin-settings.ts";
 import {
   projectStaticPluginImpact,
   type PluginIdentity,
@@ -479,6 +480,7 @@ function parseManifest(value: ControlValue): PluginManifest {
       "guidedSetup",
       "provides",
       "secretSettings",
+      "settings",
       "maxResponseBytes",
       "displayName",
       "toolTitles",
@@ -568,6 +570,10 @@ function parseManifest(value: ControlValue): PluginManifest {
       : parseSecretSettings(fields["secretSettings"]);
   if (fields["secretSettings"] !== undefined && secretSettings === undefined)
     reject("invalid-metadata");
+
+  const settings =
+    fields["settings"] === undefined ? undefined : parsePluginSettings(fields["settings"]);
+  if (fields["settings"] !== undefined && settings === undefined) reject("invalid-metadata");
 
   const displayName =
     fields["displayName"] === undefined ? undefined : text(fields["displayName"], 64);
@@ -728,6 +734,7 @@ function parseManifest(value: ControlValue): PluginManifest {
     ...(Object.hasOwn(fields, "hostValues") ? { hostValues: hostValues.filter(isHostValue) } : {}),
     ...(guidedSetup === undefined ? {} : { guidedSetup: guidedSetup as PluginGuidedSetup }),
     ...(secretSettings === undefined ? {} : { secretSettings }),
+    ...(settings === undefined ? {} : { settings }),
     ...(maxResponseBytes === undefined ? {} : { maxResponseBytes: maxResponseBytes as number }),
     ...(displayName === undefined ? {} : { displayName }),
     ...(Object.hasOwn(fields, "toolTitles") ? { toolTitles } : {}),

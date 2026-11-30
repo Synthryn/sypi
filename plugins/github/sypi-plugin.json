@@ -23,6 +23,60 @@
     "github.pr.create": "Open pull request",
     "github.pr.review": "Review pull request"
   },
+  "settings": [
+    {
+      "id": "auth",
+      "kind": "choice",
+      "label": "Sign-in way",
+      "help": "Your GitHub CLI login, a stored token over consented destinations, or whichever works.",
+      "choices": ["auto", "gh", "token"],
+      "default": "auto"
+    },
+    {
+      "id": "host",
+      "kind": "text",
+      "label": "Host",
+      "help": "Host the GitHub CLI talks to, such as an Enterprise server's name.",
+      "maxLength": 253
+    },
+    {
+      "id": "ghCommand",
+      "kind": "text",
+      "label": "GitHub CLI program",
+      "help": "Program that runs as the GitHub CLI, a name or a path without spaces.",
+      "maxLength": 512,
+      "default": "gh"
+    },
+    {
+      "id": "baseUrl",
+      "kind": "url",
+      "label": "API address",
+      "help": "API root for the token way, such as https://api.github.com."
+    },
+    {
+      "id": "repository",
+      "kind": "text",
+      "label": "Default repository",
+      "help": "owner/name used when a call names none and the workspace remote is elsewhere.",
+      "maxLength": 201
+    },
+    {
+      "id": "pageSize",
+      "kind": "integer",
+      "label": "Rows per list",
+      "min": 1,
+      "max": 30,
+      "default": 10
+    },
+    {
+      "id": "panelComments",
+      "kind": "integer",
+      "label": "Review comments in the panel",
+      "min": 0,
+      "max": 20,
+      "default": 5
+    }
+  ],
   "identity": {
     "origin": "local:sypi-github",
     "id": "github",

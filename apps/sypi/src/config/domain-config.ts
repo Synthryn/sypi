@@ -35,6 +35,7 @@ import {
   type PluginCredentialsConfig,
 } from "./domains/plugin-credentials.ts";
 import { pluginEditorConfig, type PluginEditorConfig } from "./domains/plugin-editor.ts";
+import { pluginSettingsConfig, type PluginSettingsConfig } from "./domains/plugin-settings.ts";
 import { pluginSecretsConfig, type PluginSecretsConfig } from "./domains/plugin-secrets.ts";
 import { mcpContextConfig, type McpContextConfig } from "./domains/mcp-context.ts";
 import { pluginViewsConfig, type PluginViewsConfig } from "./domains/plugin-views.ts";
@@ -165,6 +166,7 @@ export interface DomainConfig {
   readonly pluginCredentials: PluginCredentialsConfig;
   readonly pluginEditor: PluginEditorConfig;
   readonly pluginSecrets: PluginSecretsConfig;
+  readonly pluginSettings: PluginSettingsConfig;
   readonly forgeSetup: ForgeSetupConfig;
   readonly trackerSetup: TrackerSetupConfig;
   readonly httpSetup: HttpSetupConfig;
@@ -264,6 +266,7 @@ export function domainConfigFrom(
     pluginCredentials: pluginCredentialsConfig(get),
     pluginEditor: pluginEditorConfig(get),
     pluginSecrets: pluginSecretsConfig(get),
+    pluginSettings: pluginSettingsConfig(get),
     forgeSetup: forgeSetupConfig(get),
     trackerSetup: trackerSetupConfig(get),
     httpSetup: httpSetupConfig(get),

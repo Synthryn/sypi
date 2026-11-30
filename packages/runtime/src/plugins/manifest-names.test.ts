@@ -140,3 +140,50 @@ it("carries a declared response cap to the disclosed manifest and refuses one ou
   for (const bad of [0, 1023, 49153, 262144, 4096.5, "32768", null])
     expect((await disclose({ maxResponseBytes: bad })).status).not.toBe("disclosed");
 });
+
+it("carries declared settings to the disclosed manifest and refuses a malformed field", async () => {
+  const settings = [
+    { id: "baseUrl", kind: "url", label: "API address", default: "https://api.example.com" },
+    {
+      id: "limit",
+      kind: "integer",
+      label: "Rows",
+      min: 1,
+      max: 20,
+      default: 10,
+      help: "Per search.",
+    },
+    {
+      id: "flavor",
+      kind: "choice",
+      label: "Flavor",
+      choices: ["cloud", "datacenter"],
+      default: "cloud",
+    },
+    { id: "notes", kind: "boolean", label: "Notes", default: true },
+    { id: "parent", kind: "text", label: "Parent", maxLength: 64 },
+  ];
+  const result = await disclose({ settings });
+  expect(result.status).toBe("disclosed");
+  const manifest = result.status === "disclosed" ? result.manifests[0] : undefined;
+  expect(manifest?.settings).toEqual(settings);
+  const one = { id: "limit", kind: "integer", label: "Rows", min: 1, max: 20 };
+  for (const bad of [
+    [{ ...one, kind: "float" }],
+    [{ ...one, id: "bad-id" }],
+    [{ ...one, min: 30 }],
+    [{ ...one, default: 21 }],
+    [{ ...one, max: undefined }],
+    [{ ...one, extra: 1 }],
+    [{ id: "c", kind: "choice", label: "C", choices: ["only"] }],
+    [{ id: "c", kind: "choice", label: "C", choices: ["a", "b"], default: "z" }],
+    [{ id: "u", kind: "url", label: "U", default: "ftp://x" }],
+    [{ id: "b", kind: "boolean", label: "B", default: "yes" }],
+    [{ id: "t", kind: "text", label: "T", maxLength: 0 }],
+    [{ id: "apiToken", kind: "text", label: "Token" }],
+    [one, one],
+    Array.from({ length: 33 }, (_, n) => ({ id: `k${n}`, kind: "boolean", label: "K" })),
+    "limit",
+  ])
+    expect((await disclose({ settings: bad })).status).not.toBe("disclosed");
+});

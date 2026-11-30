@@ -184,12 +184,15 @@ export function createHarness(options: HarnessOptions = {}) {
   const routes = [...(options.routes ?? []), ...ROUTES];
   const pending = new Map<string, Record<string, unknown>>();
   let serial = 0;
+  let live = options.settings === undefined ? SETTINGS : options.settings;
+  let revision = scope.configRevision;
+  const now = () => ({ ...scope, configRevision: revision });
   const host = async (method: string, params: Record<string, unknown>) => {
     if (method === "host.configuration.read")
       return {
         ...params,
-        configRevision: scope.configRevision,
-        configuration: options.settings === undefined ? SETTINGS : options.settings,
+        configRevision: revision,
+        configuration: live,
       };
     if (method === "host.effect.admit") {
       const actionId = `a${++serial}`;
@@ -279,10 +282,15 @@ export function createHarness(options: HarnessOptions = {}) {
     consumer,
     sent,
     panels,
+    /** The profile's package settings changed and the host admits calls under a new revision. */
+    reconfigure(settings: Settings, next: string) {
+      live = settings;
+      revision = next;
+    },
     invoke: (handler: string, input: unknown, remainingMs?: number) =>
-      consumer.invoke("occ", scope, handler, input as never, remainingMs),
+      consumer.invoke("occ", now(), handler, input as never, remainingMs),
     command: (text?: string) =>
-      consumer.invoke("occ", scope, "notion", {
+      consumer.invoke("occ", now(), "notion", {
         arguments: text === undefined ? null : { text },
       } as never),
     action: (nodeId: string, value: unknown) =>
@@ -290,7 +298,7 @@ export function createHarness(options: HarnessOptions = {}) {
         instanceId: "i",
         invocationId: "inv",
         occurrenceId: "occ-action",
-        scope,
+        scope: now(),
         nodeId,
         value,
       } as never),
@@ -299,7 +307,7 @@ export function createHarness(options: HarnessOptions = {}) {
         instanceId: "i",
         invocationId: "inv",
         occurrenceId: "occ-action",
-        scope,
+        scope: now(),
         nodeId,
         value: { kind: "press" },
       } as never),
@@ -308,7 +316,7 @@ export function createHarness(options: HarnessOptions = {}) {
         instanceId: "i",
         invocationId: "inv",
         occurrenceId: "occ-action",
-        scope,
+        scope: now(),
         nodeId,
         value: { kind: "input", text: typed },
       } as never),

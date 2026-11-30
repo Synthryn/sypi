@@ -1,4 +1,5 @@
 import type { ContributionDescriptor } from "../plugin-contribution-contract.ts";
+import type { PluginSettingField } from "./plugin-settings.ts";
 /** Reviewed declarative package contract. Executable contributions bind exact descriptors. */
 export interface PluginManifestIdentity {
   readonly origin: string;
@@ -208,6 +209,8 @@ export interface PluginManifest {
   readonly provides?: readonly PluginManifestProvision[];
   /** Secrets the package asks the person to enter in Settings; absent means none. */
   readonly secretSettings?: readonly PluginSecretSetting[];
+  /** The package's own settings, drawn as a form in Settings > Plugins and saved to its profile package settings; absent means none. */
+  readonly settings?: readonly PluginSettingField[];
   /** The package's default cap on a GET response body, within `PLUGIN_RESPONSE_BYTES`; a destination's own cap wins. */
   readonly maxResponseBytes?: number;
   /** How the package is named where people read it (a panel header, a tool card); absent means its id. */

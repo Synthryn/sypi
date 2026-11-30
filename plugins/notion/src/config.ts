@@ -1,4 +1,5 @@
 import { isPluginHostId } from "sypi/sdk/host";
+import manifest from "../sypi-plugin.json" with { type: "json" };
 import { idOf } from "./models.ts";
 
 /** A consented endpoint: the folder prefix (or exact URL) one method may reach. */
@@ -32,21 +33,24 @@ export const SETUP =
   "and your Notion internal integration token as the token (the `Bearer` scheme), or list consented GET, POST and PATCH destinations " +
   'under "destinations" in the package settings. Then share the pages you want with the integration in Notion (••• > Connections).';
 
-const DEFAULTS: Omit<Configuration, "destinations"> = {
+/** What the manifest declares for the settings form: the same bounds, defaults and keys the host validates and draws. */
+const declared: readonly {
+  readonly id: string;
+  readonly kind: string;
+  readonly min?: number;
+  readonly max?: number;
+  readonly default?: unknown;
+}[] = manifest.settings;
+const integers = declared.filter((field) => field.kind === "integer");
+const RANGES: Readonly<Record<string, readonly [number, number]>> = Object.fromEntries(
+  integers.map((field) => [field.id, [field.min ?? 0, field.max ?? 0] as const]),
+);
+const DEFAULTS = {
   baseUrl: "https://api.notion.com",
-  limit: 10,
-  readBlocks: 150,
-  readChars: 12000,
   parent: "",
-  timeoutSeconds: 30,
-};
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
-  limit: [1, 20],
-  readBlocks: [10, 500],
-  readChars: [200, 12000],
-  timeoutSeconds: [1, 110],
-};
-const KNOWN = ["destinations", "baseUrl", "parent", ...Object.keys(RANGES)];
+  ...Object.fromEntries(integers.map((field) => [field.id, field.default])),
+} as Omit<Configuration, "destinations">;
+const KNOWN = ["destinations", ...declared.map((field) => field.id)];
 
 const bad = (what: string): never => {
   throw new Error(`Invalid Notion configuration: ${what}`);

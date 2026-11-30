@@ -1,4 +1,5 @@
 import { isPluginHostId } from "sypi/sdk/host";
+import manifest from "../sypi-plugin.json" with { type: "json" };
 
 /** A consented endpoint: the folder prefix (or exact URL) one method may reach. */
 export interface Destination {
@@ -62,44 +63,47 @@ export const SETUP =
   "with the `Bearer` scheme; for Jira Cloud the `basic` scheme: type your email and the API token separately " +
   '(the host sends them as Basic authentication). Or list consented destinations under "destinations" in the package settings.';
 
+/** What the manifest declares for the settings form: the same bounds, defaults and keys the host validates and draws. */
+const declared: readonly {
+  readonly id: string;
+  readonly kind: string;
+  readonly min?: number;
+  readonly max?: number;
+  readonly default?: unknown;
+}[] = manifest.settings;
+const ofKind = (kind: string) => declared.filter((field) => field.kind === kind);
+const RANGES: Readonly<Record<string, readonly [number, number]>> = Object.fromEntries(
+  ofKind("integer").map((field) => [field.id, [field.min ?? 0, field.max ?? 0] as const]),
+);
+const FLAGS = ofKind("boolean").map((field) => field.id);
 const DEFAULTS: Omit<Configuration, "destinations" | "site" | "flavor"> = {
   project: "",
   issueType: "Task",
   jqlPresets: {},
-  limit: 10,
-  panelFetch: 50,
-  panelItems: 5,
-  commentsShown: 5,
-  descriptionChars: 1500,
-  timeoutSeconds: 30,
-  linkInPrompt: true,
-  statusSegment: true,
-  tones: true,
   segmentFormat: "{identifier} · {state}",
   stateTones: { new: "info", indeterminate: "warning", done: "success" },
   clientButtons: ["insert", "copy"],
+  ...(Object.fromEntries(
+    [...ofKind("integer"), ...ofKind("boolean")].map((field) => [field.id, field.default]),
+  ) as Pick<
+    Configuration,
+    | "limit"
+    | "panelFetch"
+    | "panelItems"
+    | "commentsShown"
+    | "descriptionChars"
+    | "timeoutSeconds"
+    | "linkInPrompt"
+    | "statusSegment"
+    | "tones"
+  >),
 };
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
-  limit: [1, 20],
-  panelFetch: [10, 100],
-  panelItems: [1, 10],
-  commentsShown: [0, 10],
-  descriptionChars: [100, 4000],
-  timeoutSeconds: [1, 110],
-};
-const FLAGS = ["linkInPrompt", "statusSegment", "tones"] as const;
 const KNOWN = [
   "destinations",
-  "site",
-  "flavor",
-  "project",
-  "issueType",
   "jqlPresets",
-  "segmentFormat",
   "stateTones",
   "clientButtons",
-  ...Object.keys(RANGES),
-  ...FLAGS,
+  ...declared.map((field) => field.id),
 ];
 
 const bad = (what: string): never => {

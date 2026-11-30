@@ -1,5 +1,6 @@
 import { textSetting, type SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
+import { PLUGIN_SETTINGS_SETTINGS } from "./plugin-settings.ts";
 
 const labels = labelSettings("pluginSecrets", "Plugins", "Package secrets", {
   title: ["Title", "Package secrets", "Heading of the list of secrets packages ask for."],
@@ -52,7 +53,11 @@ export const pluginSecretsMaskGlyph = textSetting({
   ui: { tab: "Plugins", group: "Package secrets", label: "Secret mask" },
 });
 
-export const PLUGIN_SECRETS_SETTINGS = [...labels.list, pluginSecretsMaskGlyph] as const;
+export const PLUGIN_SECRETS_SETTINGS = [
+  ...labels.list,
+  pluginSecretsMaskGlyph,
+  ...PLUGIN_SETTINGS_SETTINGS,
+] as const;
 
 export type PluginSecretsConfig = ReturnType<typeof labels.read> & { readonly maskGlyph: string };
 
