@@ -1,4 +1,5 @@
-import { textSetting, type SettingDefinition } from "../registry.ts";
+import type { SettingDefinition } from "../registry.ts";
+import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 /** Every label and chord of the settings editors (status line, themes, key bindings): id, default, name, description. */
 const TEXTS = {
@@ -121,25 +122,12 @@ const TEXTS = {
   staged: ["selected", "Selected word", "Marks the theme kept in this editor."],
 } as const;
 
-export type EditorsConfig = { readonly [K in keyof typeof TEXTS]: string };
+export type EditorsConfig = TextValues<typeof TEXTS>;
 
-const defined = Object.entries(TEXTS).map(([key, [value, name, description]]) => ({
-  key,
-  definition: textSetting({
-    id: `editors.${key}`,
-    default: value,
-    description,
-    empty: true,
-    ui: { tab: "Interface", group: "Editors", label: name },
-  }),
-}));
+const DEFINED = textTable("editors", { tab: "Interface", group: "Editors" }, TEXTS);
 
-export const EDITORS_SETTINGS: readonly SettingDefinition<string>[] = defined.map(
-  (entry) => entry.definition,
-);
+export const EDITORS_SETTINGS: readonly SettingDefinition<string>[] = Object.values(DEFINED);
 
 export function editorsConfig(get: <T>(definition: SettingDefinition<T>) => T): EditorsConfig {
-  return Object.fromEntries(
-    defined.map(({ key, definition }) => [key, get(definition)]),
-  ) as unknown as EditorsConfig;
+  return textValues(DEFINED, get);
 }

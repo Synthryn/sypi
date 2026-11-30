@@ -41,13 +41,13 @@ const labels = labelSettings("pluginCredentials", "Destinations", "Plugin tokens
   failed: ["Failure text", "{reason}", "Shown when the runtime refuses; {reason} is its words."],
 });
 
-export const pluginCredentialsMaskGlyph = textSetting({
+const pluginCredentialsMaskGlyph = textSetting({
   id: "pluginCredentials.maskGlyph",
   default: "•",
   description: "Character drawn in place of each typed character of a token.",
   ui: { tab: "Destinations", group: "Plugin tokens", label: "Token mask" },
 });
-export const pluginCredentialsScheme = choiceSetting({
+const pluginCredentialsScheme = choiceSetting({
   id: "pluginCredentials.defaultScheme",
   default: "token",
   options: ["token", "Bearer", "Bot", "Token token=", "plain", "X-API-Key", "basic"] as const,

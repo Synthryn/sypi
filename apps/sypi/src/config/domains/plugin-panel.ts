@@ -10,7 +10,7 @@ const labels = labelSettings("pluginViews", "Plugins", group, {
   ],
 });
 
-export const pluginViewsMaxRows = intSetting({
+const pluginViewsMaxRows = intSetting({
   id: "pluginViews.maxRows",
   default: 100,
   min: 3,
@@ -19,7 +19,7 @@ export const pluginViewsMaxRows = intSetting({
     "Tallest the plugin panel above the composer grows before it scrolls (rows). The default lets it use the room the window gives it.",
   ui: { tab: "Plugins", group, label: "Panel max height" },
 });
-export const pluginViewsMaxShare = intSetting({
+const pluginViewsMaxShare = intSetting({
   id: "pluginViews.maxShare",
   default: 50,
   min: 10,
@@ -28,7 +28,7 @@ export const pluginViewsMaxShare = intSetting({
     "Tallest the plugin panel grows as a percentage of the window's rows, so the conversation keeps its room on a short window.",
   ui: { tab: "Plugins", group, label: "Panel max height (% of window)" },
 });
-export const pluginViewsMaxSharePhone = intSetting({
+const pluginViewsMaxSharePhone = intSetting({
   id: "pluginViews.maxSharePhone",
   default: 40,
   min: 10,
@@ -37,7 +37,7 @@ export const pluginViewsMaxSharePhone = intSetting({
     "Tallest the plugin panel grows, as a percentage of the window's rows, on a narrow window (a phone), where the composer and keyboard already take much of the screen.",
   ui: { tab: "Plugins", group, label: "Panel max height on a phone (%)" },
 });
-export const pluginViewsFocusShare = intSetting({
+const pluginViewsFocusShare = intSetting({
   id: "pluginViews.focusShare",
   default: 75,
   min: 10,
@@ -46,7 +46,7 @@ export const pluginViewsFocusShare = intSetting({
     "Tallest the plugin panel grows, as a percentage of the window's rows, while the keyboard is inside it: a form needs room to be filled in.",
   ui: { tab: "Plugins", group, label: "Focused panel max height (% of window)" },
 });
-export const pluginViewsFocusSharePhone = intSetting({
+const pluginViewsFocusSharePhone = intSetting({
   id: "pluginViews.focusSharePhone",
   default: 70,
   min: 10,
@@ -55,7 +55,7 @@ export const pluginViewsFocusSharePhone = intSetting({
     "Tallest the plugin panel grows, as a percentage of the window's rows, while the keyboard is inside it on a narrow window (a phone).",
   ui: { tab: "Plugins", group, label: "Focused panel max height on a phone (%)" },
 });
-export const pluginViewsHomeShare = intSetting({
+const pluginViewsHomeShare = intSetting({
   id: "pluginViews.homeShare",
   default: 80,
   min: 10,
@@ -64,7 +64,7 @@ export const pluginViewsHomeShare = intSetting({
     "Tallest the plugin panel grows, as a percentage of the window's rows, on the empty home screen, where no conversation needs the room. The larger of this and the panel's other shares applies.",
   ui: { tab: "Plugins", group, label: "Panel max height on the home screen (%)" },
 });
-export const pluginViewsConfirmDestructive = sensitive(
+const pluginViewsConfirmDestructive = sensitive(
   boolSetting({
     id: "pluginViews.confirmDestructive",
     default: true,

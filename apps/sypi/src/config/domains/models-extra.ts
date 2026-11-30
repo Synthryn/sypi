@@ -30,7 +30,7 @@ const EXTRA_TEXT = textTable(
   },
 );
 
-export const modelsCycleFavourites = boolSetting({
+const modelsCycleFavourites = boolSetting({
   id: "models.cycleFavourites",
   default: true,
   description:

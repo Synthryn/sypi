@@ -61,6 +61,10 @@ export type ProfileListing =
     }
   | { readonly ok: false; readonly reason: string };
 
+export type BindingListing =
+  | { readonly ok: true; readonly bindings: readonly Binding[] }
+  | { readonly ok: false; readonly reason: string };
+
 /** A draft after an edit, or why the runtime refused it (the draft the page holds stays as it was). */
 export type DraftResult =
   | { readonly ok: true; readonly draft: ProfileDraft }
@@ -91,7 +95,7 @@ export interface ProfileEditorSource {
   /** Read the profile into a draft (an unsaved one stays as it is). */
   open(id: string): Promise<DraftResult>;
   /** The models the profile may select. */
-  bindings(): Promise<readonly Binding[]>;
+  bindings(): Promise<BindingListing>;
   rename(id: string, name: string): Promise<DraftResult>;
   setInstructions(id: string, text: string): Promise<DraftResult>;
   setSkills(id: string, skills: readonly string[]): Promise<DraftResult>;
@@ -123,7 +127,7 @@ export function unavailableProfileEditor(): ProfileEditorSource {
   return {
     list: refused,
     open: refused,
-    bindings: () => Promise.resolve([]),
+    bindings: refused,
     rename: refused,
     setInstructions: refused,
     setSkills: refused,

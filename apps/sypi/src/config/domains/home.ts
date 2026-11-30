@@ -6,7 +6,7 @@ const ui = (label: string) => ({ tab: "Interface", group: "Home dashboard", labe
 const section = (id: string, label: string, description: string) =>
   boolSetting({ id: `home.${id}`, default: true, description, ui: ui(label) });
 
-export const homeEnabled = section(
+const homeEnabled = section(
   "enabled",
   "Dashboard",
   "Show the home dashboard while a conversation has no messages; off keeps the plain welcome card.",

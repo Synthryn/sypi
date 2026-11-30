@@ -10,7 +10,7 @@ import { textTable, textValues } from "../text-table.ts";
 const ui = (group: string, label: string) => ({ tab: "Interface", group, label });
 
 /** The tour's callouts, in their default order. */
-export const TOUR_STEP_IDS = [
+const TOUR_STEP_IDS = [
   "welcome",
   "transcript",
   "composer",
@@ -27,7 +27,7 @@ const IDS = new RegExp(
   "u",
 );
 
-export const TOUR_TIP_MODES = ["daily", "launch", "first"] as const;
+const TOUR_TIP_MODES = ["daily", "launch", "first"] as const;
 
 export const tourDone = boolSetting({
   id: "tour.done",
@@ -37,13 +37,13 @@ export const tourDone = boolSetting({
     "The guided tour was finished or skipped. It is not offered again once true; /tour runs it again.",
   ui: ui("Guided tour", "Tour done"),
 });
-export const tourAuto = boolSetting({
+const tourAuto = boolSetting({
   id: "tour.auto",
   default: true,
   description: "Start the guided tour right after the first-run flow ends.",
   ui: ui("Guided tour", "Start after onboarding"),
 });
-export const tourSteps = textSetting({
+const tourSteps = textSetting({
   id: "tour.steps",
   default: TOUR_STEP_IDS.join(","),
   empty: true,
@@ -52,7 +52,7 @@ export const tourSteps = textSetting({
   description: "Callouts of the tour, in order; a step left out is not shown.",
   ui: ui("Guided tour", "Steps"),
 });
-export const tourWidth = intSetting({
+const tourWidth = intSetting({
   id: "tour.width",
   default: 54,
   min: 24,
@@ -60,7 +60,7 @@ export const tourWidth = intSetting({
   description: "Width of a callout in columns (never wider than the window).",
   ui: ui("Guided tour look", "Callout width"),
 });
-export const tourCenterBelow = intSetting({
+const tourCenterBelow = intSetting({
   id: "tour.centerBelowColumns",
   default: 80,
   min: 20,
@@ -69,7 +69,7 @@ export const tourCenterBelow = intSetting({
     "Windows narrower than this draw every callout as a centred card instead of beside its region.",
   ui: ui("Guided tour look", "Centre cards below (columns)"),
 });
-export const tourCenterBelowRows = intSetting({
+const tourCenterBelowRows = intSetting({
   id: "tour.centerBelowRows",
   default: 30,
   min: 8,
@@ -78,7 +78,7 @@ export const tourCenterBelowRows = intSetting({
     "Windows shorter than this draw every callout as a centred card, so none is cut off.",
   ui: ui("Guided tour look", "Centre cards below (rows)"),
 });
-export const tourComposerRows = intSetting({
+const tourComposerRows = intSetting({
   id: "tour.composerRows",
   default: 8,
   min: 1,
@@ -86,20 +86,20 @@ export const tourComposerRows = intSetting({
   description: "Rows the composer takes at the bottom, so its callout sits just above it.",
   ui: ui("Guided tour look", "Composer rows"),
 });
-export const tourHighlight = boolSetting({
+const tourHighlight = boolSetting({
   id: "tour.highlight",
   default: true,
   description:
     "Outline the part of the screen a callout is about, measured from where it is drawn right now. Off shows the callout card only.",
   ui: ui("Guided tour look", "Outline the region"),
 });
-export const tourTipsEnabled = boolSetting({
+const tourTipsEnabled = boolSetting({
   id: "tour.tipsEnabled",
   default: true,
   description: "Show a tip on the welcome card of an empty conversation.",
   ui: ui("Tips", "Show tips"),
 });
-export const tourTipMode = choiceSetting({
+const tourTipMode = choiceSetting({
   id: "tour.tipMode",
   default: "daily",
   options: TOUR_TIP_MODES,
@@ -107,7 +107,7 @@ export const tourTipMode = choiceSetting({
     "Which tip shows: one per day (the same all day), a different one at each launch, or always the first.",
   ui: ui("Tips", "Rotation"),
 });
-export const tourTips = textSetting({
+const tourTips = textSetting({
   id: "tour.tips",
   default: [
     "Press {palette.open} to run any command, switch sessions or change a setting",

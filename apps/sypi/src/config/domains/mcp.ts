@@ -204,13 +204,13 @@ const labels = labelSettings("mcp", "MCP", "MCP servers", {
   ],
 });
 
-export const mcpMaskGlyph = textSetting({
+const mcpMaskGlyph = textSetting({
   id: "mcp.maskGlyph",
   default: "\u2022",
   description: "Character shown in place of each character of a secret.",
   ui: { tab: "MCP", group: "MCP servers", label: "Secret mask" },
 });
-export const mcpConfirmRemove = sensitive(
+const mcpConfirmRemove = sensitive(
   boolSetting({
     id: "mcp.confirmRemove",
     default: true,
@@ -218,7 +218,7 @@ export const mcpConfirmRemove = sensitive(
     ui: { tab: "MCP", group: "MCP servers", label: "Confirm removal" },
   }),
 );
-export const mcpMaxTools = intSetting({
+const mcpMaxTools = intSetting({
   id: "mcp.maxTools",
   default: 20,
   min: 1,
@@ -226,7 +226,7 @@ export const mcpMaxTools = intSetting({
   description: "Tools of a server listed before 'and N more'.",
   ui: { tab: "MCP", group: "MCP servers", label: "Tools listed" },
 });
-export const mcpSignInPollMs = intSetting({
+const mcpSignInPollMs = intSetting({
   id: "mcp.signInPollMs",
   default: 1000,
   min: 100,
@@ -234,13 +234,13 @@ export const mcpSignInPollMs = intSetting({
   description: "How often a waiting sign-in asks the runtime whether the browser came back (ms).",
   ui: { tab: "MCP", group: "Sign-in", label: "Sign-in poll interval" },
 });
-export const mcpShowScopes = boolSetting({
+const mcpShowScopes = boolSetting({
   id: "mcp.showScopes",
   default: true,
   description: "List the access a sign-in requests before the person continues.",
   ui: { tab: "MCP", group: "Sign-in", label: "Show requested access" },
 });
-export const mcpNewScope = choiceSetting({
+const mcpNewScope = choiceSetting({
   id: "mcp.newScope",
   default: "global",
   options: ["global", "project", "profile"] as const,

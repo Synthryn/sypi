@@ -95,14 +95,14 @@ const labels = labelSettings("destinations", "Destinations", "Network destinatio
   ],
 });
 
-export const destinationsDefaultMethod = choiceSetting({
+const destinationsDefaultMethod = choiceSetting({
   id: "destinations.defaultMethod",
   default: "POST",
   options: ["POST", "GET", "PATCH", "PUT", "DELETE"] as const,
   description: "Method a new destination starts with.",
   ui: { tab: "Destinations", group: "Network destinations", label: "New destination method" },
 });
-export const destinationsShowRevision = boolSetting({
+const destinationsShowRevision = boolSetting({
   id: "destinations.showRevision",
   default: true,
   description: "Show each destination's revision.",

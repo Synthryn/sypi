@@ -9,16 +9,7 @@ export interface IconPack {
 }
 
 /** What each file-type glyph stands for; a path is classed by its extension. */
-export const FILE_KINDS = [
-  "Code",
-  "Text",
-  "Image",
-  "Data",
-  "Config",
-  "Shell",
-  "Doc",
-  "Archive",
-] as const;
+const FILE_KINDS = ["Code", "Text", "Image", "Data", "Config", "Shell", "Doc", "Archive"] as const;
 
 const toolIcons = Object.fromEntries(TOOL_KINDS.map((kind) => [`tools.icons.${kind}`, ""]));
 const fileIcons = Object.fromEntries(FILE_KINDS.map((kind) => [`file${kind}`, "\u25ab"]));

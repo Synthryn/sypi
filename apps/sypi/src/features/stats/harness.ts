@@ -2,13 +2,21 @@ import type { Receipt, ReceiptCall, SavedRequest } from "../../runtime/saved-req
 import type { StatsSession, StatsSource } from "../../runtime/stats-source.ts";
 import { createStatsBook, type LedgerStorage, type StatsBook } from "./book.ts";
 
-export const memoryStorage = (initial?: string): LedgerStorage & { text: string | undefined } => {
-  const held = { text: initial };
+export const memoryStorage = (
+  initial?: string,
+): LedgerStorage & { text: string | undefined; aside: string | undefined } => {
+  const held = { text: initial, aside: undefined as string | undefined };
   return {
     get text() {
       return held.text;
     },
+    get aside() {
+      return held.aside;
+    },
     read: () => held.text,
+    setAside() {
+      held.aside = held.text;
+    },
     write(text) {
       held.text = text;
     },

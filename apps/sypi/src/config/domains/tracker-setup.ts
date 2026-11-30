@@ -54,7 +54,7 @@ const labels = labelSettings("trackerSetup", "Destinations", "Work tracker setup
   failed: ["Failure text", "{reason}", "Shown when a step is refused; {reason} is its words."],
 });
 
-export const trackerSetupReference = sensitive(
+const trackerSetupReference = sensitive(
   textSetting({
     id: "trackerSetup.credentialReference",
     default: "tracker",
@@ -65,7 +65,7 @@ export const trackerSetupReference = sensitive(
     ui: { tab: "Destinations", group: "Work tracker setup", label: "Credential reference" },
   }),
 );
-export const trackerSetupPrefix = sensitive(
+const trackerSetupPrefix = sensitive(
   textSetting({
     id: "trackerSetup.destinationPrefix",
     default: "tracker",
@@ -75,7 +75,7 @@ export const trackerSetupPrefix = sensitive(
     ui: { tab: "Destinations", group: "Work tracker setup", label: "Destination prefix" },
   }),
 );
-export const trackerSetupResponseBytes = intSetting({
+const trackerSetupResponseBytes = intSetting({
   id: "trackerSetup.maxResponseBytes",
   default: 32768,
   min: 1024,

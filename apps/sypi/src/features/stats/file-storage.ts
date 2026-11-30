@@ -12,6 +12,9 @@ export function fileStorage(path: string): LedgerStorage {
         return undefined;
       }
     },
+    setAside() {
+      renameSync(path, `${path}.bad`);
+    },
     write(text) {
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
       const staged = `${path}.${process.pid}.tmp`;

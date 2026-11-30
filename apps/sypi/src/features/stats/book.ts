@@ -1,10 +1,12 @@
 import { createStore, type Store } from "../../state/create-store.ts";
-import { parseLedger, type Ledger } from "./ledger.ts";
+import { emptyLedger, readLedger, type Ledger } from "./ledger.ts";
 
 /** Where the ledger lives between runs. */
 export interface LedgerStorage {
   read(): string | undefined;
   write(text: string): void;
+  /** Keeps what `read` returned where the next `write` cannot replace it: it was not a ledger. */
+  setAside?(): void;
 }
 
 /**
@@ -22,7 +24,10 @@ export interface StatsBook {
 }
 
 export function createStatsBook(storage: LedgerStorage, saveDelayMs = 1000): StatsBook {
-  const ledger = parseLedger(storage.read());
+  const text = storage.read();
+  const stored = text === undefined ? undefined : readLedger(text);
+  if (text !== undefined && stored === undefined) storage.setAside?.();
+  const ledger = stored ?? emptyLedger();
   const revision = createStore(0);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const book: StatsBook = {

@@ -2,7 +2,7 @@ import { choiceSetting, intSetting, textSetting, type SettingDefinition } from "
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Brand mark", label });
 
-export const gemMark = choiceSetting({
+const gemMark = choiceSetting({
   id: "gem.mark",
   default: "gem",
   options: ["gem", "none", "glyph", "image"] as const,
@@ -20,7 +20,7 @@ export const gemRows = intSetting({
   ui: ui("Mark height"),
 });
 
-export const gemGlyph = textSetting({
+const gemGlyph = textSetting({
   id: "gem.glyph",
   default: "",
   empty: true,
@@ -29,7 +29,7 @@ export const gemGlyph = textSetting({
   ui: ui("Mark glyph"),
 });
 
-export const gemImage = textSetting({
+const gemImage = textSetting({
   id: "gem.image",
   default: "",
   empty: true,
@@ -38,7 +38,7 @@ export const gemImage = textSetting({
   ui: ui("Mark image path"),
 });
 
-export const gemSeam = textSetting({
+const gemSeam = textSetting({
   id: "gem.seam",
   default: "",
   empty: true,

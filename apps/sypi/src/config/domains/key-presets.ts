@@ -1,7 +1,7 @@
 import { choiceSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
-export const KEY_PRESETS = ["default", "vim", "emacs"] as const;
+const KEY_PRESETS = ["default", "vim", "emacs"] as const;
 export type KeyPreset = (typeof KEY_PRESETS)[number];
 
 const ui = (label: string) => ({ tab: "Keys", group: "Key presets", label });

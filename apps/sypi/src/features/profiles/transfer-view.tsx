@@ -16,7 +16,7 @@ const WARNING_TEXT: Readonly<Record<ProfileTransferWarning, keyof ProfileEditorC
 };
 
 /** The words for one transfer warning, from the settings. */
-export const warningText = (warning: ProfileTransferWarning, labels: ProfileEditorConfig): string =>
+const warningText = (warning: ProfileTransferWarning, labels: ProfileEditorConfig): string =>
   String(labels[WARNING_TEXT[warning]]);
 
 export function List({

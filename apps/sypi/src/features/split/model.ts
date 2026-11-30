@@ -36,7 +36,7 @@ const CLOSED: SplitState = {
 };
 
 /** A saved session shown in the pane is a client session of its own: `split:<session>`. */
-export const splitViewId = (sessionId: string): string => `split:${sessionId}`;
+const splitViewId = (sessionId: string): string => `split:${sessionId}`;
 
 /** The share the pane has now, held between the settings' bounds. */
 export function shareOf(state: SplitState, split: SypiConfig["split"]): number {

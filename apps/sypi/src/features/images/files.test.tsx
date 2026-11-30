@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { samplePng } from "../../testing/fixture/png.ts";
 import { mount, unmountCards } from "../tool-cards/harness.tsx";
 import { imageFilesInOutput } from "./result.ts";
@@ -37,10 +37,10 @@ describe("saved image files in a result", () => {
       writeFileSync(first, png);
       writeFileSync(second, png);
       const m = await mount([generated([first, second])], {}, false);
-      for (let attempt = 0; attempt < 50 && !m.view.frame().includes("second.png"); attempt += 1) {
-        await new Promise((done) => setTimeout(done, 20));
+      await vi.waitFor(async () => {
         await m.settle();
-      }
+        expect(m.view.frame()).toContain("second.png");
+      });
       const frame = m.view.frame();
       expect(frame).toMatch(/first\.png\s+160x100/u);
       expect(frame).toMatch(/second\.png\s+160x100/u);
@@ -68,10 +68,10 @@ describe("saved image files in a result", () => {
         ok: true,
       };
       const m = await mount([cell], {}, false);
-      for (let attempt = 0; attempt < 50 && !m.view.frame().includes("plot.png"); attempt += 1) {
-        await new Promise((done) => setTimeout(done, 20));
+      await vi.waitFor(async () => {
         await m.settle();
-      }
+        expect(m.view.frame()).toContain("plot.png");
+      });
       const frame = m.view.frame();
       expect(frame).toContain("Oslo");
       expect(frame).toMatch(/plot\.png\s+160x100/u);
@@ -83,14 +83,10 @@ describe("saved image files in a result", () => {
 
   it("says a missing file is missing instead of drawing nothing", async () => {
     const m = await mount([generated(["/nonexistent/sypi-missing.png"])], {}, false);
-    for (
-      let attempt = 0;
-      attempt < 50 && !/not found|missing/iu.test(m.view.frame());
-      attempt += 1
-    ) {
-      await new Promise((done) => setTimeout(done, 20));
+    await vi.waitFor(async () => {
       await m.settle();
-    }
+      expect(m.view.frame()).toMatch(/not found|missing/iu);
+    });
     expect(m.view.frame()).toMatch(/not found|missing|sypi-missing\.png/iu);
   });
 });

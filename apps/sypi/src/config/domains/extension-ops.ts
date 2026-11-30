@@ -192,7 +192,7 @@ const labels = labelSettings("extensionOps", "Extensions", "Extension updates an
   ],
 });
 
-export const extensionOpsPollMs = intSetting({
+const extensionOpsPollMs = intSetting({
   id: "extensionOps.pollMs",
   default: 1500,
   min: 0,

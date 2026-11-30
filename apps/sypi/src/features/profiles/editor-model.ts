@@ -292,7 +292,9 @@ export function createEditorPage(deps: {
         notice: undefined,
       });
       if (!(await readList())) return;
-      patch({ bindings: await editor.bindings() });
+      const bound = await editor.bindings();
+      if (!bound.ok) return patch({ status: "failed", notice: bound.reason });
+      patch({ bindings: bound.bindings });
       await openDraft(state.get().selected);
     },
     close: () => patch({ open: false, input: undefined, preview: undefined }),

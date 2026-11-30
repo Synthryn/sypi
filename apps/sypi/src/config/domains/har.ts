@@ -27,7 +27,7 @@ const harMaxPerPrompt = intSetting({
   ui: ui("HAR captures", "Files per prompt"),
 });
 
-export const HAR_TEXT = textTable(
+const HAR_TEXT = textTable(
   "har",
   { tab: "Text", group: "HAR captures" },
   {

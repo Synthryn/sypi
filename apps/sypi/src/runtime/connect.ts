@@ -178,7 +178,7 @@ export async function connectRuntime(
       }
     };
     const subscription = createSubscriptionSource(call);
-    const leftovers = peerLeftovers(call, request);
+    const leftovers = peerLeftovers(call, request, client);
     const subagents = createSubagentSource(call, childEntries(request));
     const queue = peerQueue(peer, subagents, () => activeTarget());
     const [opened, openCommand] = await read();
@@ -188,7 +188,7 @@ export async function connectRuntime(
     const contextListeners = new Set<() => void>();
     const opens = pluginOpenFeed(() => session.snapshot?.projection.identity.sessionId);
     apply(opened, openCommand);
-    void loadPauses(subscription, () => request("client.subscription.state", {}));
+    void loadPauses(subscription, () => request("client.subscription.state", {}), client);
     void followQueue(request, session.snapshot?.queue, queue);
     const stopListening = connection.onFrame((frame) => {
       const envelope = parseRpcEnvelope(frame);

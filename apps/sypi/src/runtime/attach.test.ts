@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ChildProcessModule from "node:child_process";
@@ -52,12 +51,12 @@ afterEach(async () => {
   await new Promise<void>((done) => (server === undefined ? done() : server.close(() => done())));
   live = undefined;
   // A runtime started by a test leaves on its idle timeout; wait for it to release its home.
-  for (
-    let waited = 0;
-    existsSync(join(state, "runtime-user.token")) && waited < 10_000;
-    waited += 50
-  )
-    await delay(50);
+  await vi.waitFor(
+    () => {
+      if (existsSync(join(state, "runtime-user.token"))) throw new Error("runtime still running");
+    },
+    { timeout: 10_000, interval: 50 },
+  );
   rmSync(root, { recursive: true, force: true });
 });
 

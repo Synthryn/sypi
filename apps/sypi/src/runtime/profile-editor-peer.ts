@@ -171,12 +171,19 @@ export function peerProfileEditor(
       }
     },
     async bindings() {
-      const rows = await peer.listProviderBindings().catch(() => []);
-      return rows.map((row) => ({
-        credential: row.credentialReference,
-        model: row.modelReference,
-        label: row.label,
-      }));
+      try {
+        const rows = await peer.listProviderBindings();
+        return {
+          ok: true,
+          bindings: rows.map((row) => ({
+            credential: row.credentialReference,
+            model: row.modelReference,
+            label: row.label,
+          })),
+        };
+      } catch (error) {
+        return { ok: false, reason: reasonOf(error) };
+      }
     },
     rename: (id, name) => edit(id, () => peer.updateDraftName(id, name)),
     setInstructions: (id, text) => edit(id, () => peer.setInstructionsText(id, text)),

@@ -1,13 +1,17 @@
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { editsModelFormats, editsProfileFormats } from "../config/domains/edits.ts";
 import { subagentsParallel } from "../config/domains/subagents.ts";
 import { SETTINGS } from "../config/definitions.ts";
 import { configFrom } from "../config/schema.ts";
 import { Settings } from "../config/settings.ts";
-import { runtimePolicy } from "./policy.ts";
+import { createClientStore } from "../state/client-store.ts";
+import { createStore } from "../state/create-store.ts";
+import type { RuntimePolicy } from "./connect-shared.ts";
+import type { ControlResult } from "./control.ts";
+import { followRuntimePolicy, runtimePolicy } from "./policy.ts";
 
 let root = "";
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -52,4 +56,36 @@ it("tells the runtime how many agents may run at once: four unless the setting s
   expect(policy().childParallel).toBe(7);
   expect(settings.set(subagentsParallel, 0)).toMatchObject({ ok: false });
   expect(policy().childParallel).toBe(7);
+});
+
+it("tells the person when the runtime refuses the policy, and sends it again on the next change", async () => {
+  const { settings } = open();
+  const client = createClientStore({ schedule: () => () => undefined });
+  client.switchSession("s1");
+  const config = createStore(configFrom(settings, join(root, "home")));
+  const sent: RuntimePolicy[] = [];
+  let reply: ControlResult = { ok: false, reason: "policy locked" };
+  const stop = followRuntimePolicy(
+    {
+      setPolicy: (policy) => {
+        sent.push(policy);
+        return Promise.resolve(reply);
+      },
+    },
+    config,
+    client,
+  );
+  const said = () =>
+    Object.values(client.get().entities.blocks)
+      .map((block) => block.text)
+      .join("\n");
+  await vi.waitFor(() => {
+    client.flush();
+    expect(said()).toContain("policy locked");
+  });
+
+  reply = { ok: true };
+  config.set((c) => ({ ...c, subagents: { ...c.subagents, parallel: c.subagents.parallel + 1 } }));
+  expect(sent).toHaveLength(2);
+  stop();
 });

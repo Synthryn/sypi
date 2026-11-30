@@ -21,7 +21,7 @@ const HISTORY_TEXT = textTable("history", UI, {
   ],
 });
 
-export const historyPageSize = intSetting({
+const historyPageSize = intSetting({
   id: "history.pageSize",
   default: 8,
   min: 1,
@@ -29,7 +29,7 @@ export const historyPageSize = intSetting({
   description: "Messages asked for per page of older history (the runtime allows at most 8).",
   ui: { ...UI, label: "Page size" },
 });
-export const historyMaxPages = intSetting({
+const historyMaxPages = intSetting({
   id: "history.maxPages",
   default: 4,
   min: 1,
@@ -37,7 +37,7 @@ export const historyMaxPages = intSetting({
   description: "Pages of older history kept at once; pages further away are dropped and reloaded.",
   ui: { ...UI, label: "Pages kept" },
 });
-export const historyTrigger = intSetting({
+const historyTrigger = intSetting({
   id: "history.trigger",
   default: 1,
   min: 0,

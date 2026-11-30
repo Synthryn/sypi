@@ -5,7 +5,7 @@ import {
 } from "./multiplexers.ts";
 import { choiceSetting, textSetting, type SettingDefinition } from "../registry.ts";
 
-export const environmentCopyOnSelect = choiceSetting({
+const environmentCopyOnSelect = choiceSetting({
   id: "environment.copyOnSelect",
   default: "auto",
   options: ["auto", "on", "off"] as const,
@@ -13,7 +13,7 @@ export const environmentCopyOnSelect = choiceSetting({
     "Copy the mouse selection to the clipboard when it ends (OSC 52, tmux and SSH aware). auto leaves it to hosts that copy themselves, such as tmux. Applies after the client remounts, which happens on change.",
   ui: { tab: "Behaviour", group: "Environment", label: "Copy on select" },
 });
-export const environmentSshLabel = textSetting({
+const environmentSshLabel = textSetting({
   id: "environment.sshLabel",
   default: "ssh {host}",
   description: "Host segment text over SSH; {host} is this machine's name.",

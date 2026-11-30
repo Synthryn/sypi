@@ -4,14 +4,14 @@ import { textTable, textValues, type TextValues } from "../text-table.ts";
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/u;
 const ui = (label: string) => ({ tab: "Interface", group: "Notification center", label });
 
-export const centerEnabled = boolSetting({
+const centerEnabled = boolSetting({
   id: "center.enabled",
   default: true,
   description:
     "Keep every toast and notification in a history you can open with /inbox; off keeps nothing and hides the unread badge.",
   ui: ui("Notification center"),
 });
-export const centerLimit = intSetting({
+const centerLimit = intSetting({
   id: "center.limit",
   default: 200,
   min: 10,
@@ -19,19 +19,19 @@ export const centerLimit = intSetting({
   description: "Notifications the history keeps; the oldest go first.",
   ui: ui("History size"),
 });
-export const centerBadge = boolSetting({
+const centerBadge = boolSetting({
   id: "center.showBadge",
   default: true,
   description: "Show the number of unread notifications in the status line.",
   ui: ui("Unread badge"),
 });
-export const centerReadOnClose = boolSetting({
+const centerReadOnClose = boolSetting({
   id: "center.readOnClose",
   default: true,
   description: "Mark everything read when the panel closes; off leaves that to Mark all read.",
   ui: ui("Mark read on close"),
 });
-export const centerRows = intSetting({
+const centerRows = intSetting({
   id: "center.rows",
   default: 60,
   min: 5,
@@ -39,7 +39,7 @@ export const centerRows = intSetting({
   description: "Newest notifications the panel lists at once; older ones stay in the history.",
   ui: ui("Rows in the panel"),
 });
-export const centerWidth = intSetting({
+const centerWidth = intSetting({
   id: "center.width",
   default: 90,
   min: 40,
@@ -53,19 +53,19 @@ export const centerKey = textSetting({
   description: "Opens the notification center.",
   ui: { tab: "Keys", group: "Global", label: "Notification center" },
 });
-export const centerDndStart = boolSetting({
+const centerDndStart = boolSetting({
   id: "center.dndOnStart",
   default: false,
   description: "Start with do-not-disturb on: toasts stay out of the way, the history still fills.",
   ui: ui("Do not disturb at start"),
 });
-export const centerScheduleOn = boolSetting({
+const centerScheduleOn = boolSetting({
   id: "center.scheduleEnabled",
   default: false,
   description: "Turn do-not-disturb on by itself between the two times below, every day.",
   ui: ui("Do-not-disturb schedule"),
 });
-export const centerScheduleFrom = textSetting({
+const centerScheduleFrom = textSetting({
   id: "center.scheduleFrom",
   default: "22:00",
   pattern: CLOCK,
@@ -73,7 +73,7 @@ export const centerScheduleFrom = textSetting({
   description: "Local time the scheduled do-not-disturb begins.",
   ui: ui("Do not disturb from"),
 });
-export const centerScheduleTo = textSetting({
+const centerScheduleTo = textSetting({
   id: "center.scheduleTo",
   default: "07:00",
   pattern: CLOCK,

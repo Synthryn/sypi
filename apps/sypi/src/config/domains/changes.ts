@@ -24,13 +24,13 @@ const CHANGES_TEXT = textTable(
   },
 );
 
-export const changesInSidebar = boolSetting({
+const changesInSidebar = boolSetting({
   id: "changes.inSidebar",
   default: true,
   description: "List the changed files in the right sidebar while there are some and it shows.",
   ui: { tab: "Appearance", group: "Changed files", label: "Changed files in the sidebar" },
 });
-export const changesMaxRows = intSetting({
+const changesMaxRows = intSetting({
   id: "changes.maxRows",
   default: 12,
   min: 1,

@@ -164,26 +164,26 @@ const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
   ],
 });
 
-export const pluginViewsShow = boolSetting({
+const pluginViewsShow = boolSetting({
   id: "pluginViews.show",
   default: true,
   description: "Draw the forms, lists and notices installed packages publish.",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Show plugin views" },
 });
-export const pluginViewsCommands = boolSetting({
+const pluginViewsCommands = boolSetting({
   id: "pluginViews.commands",
   default: true,
   description: "Offer the commands installed packages declare as slash commands.",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Package slash commands" },
 });
-export const pluginViewsIntents = boolSetting({
+const pluginViewsIntents = boolSetting({
   id: "pluginViews.intents",
   default: true,
   description:
     "Let a package's buttons put text in your message, copy it or open a file in the editor pane (nothing is sent; you still press the button).",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Buttons that fill the message" },
 });
-export const pluginViewsHiddenCommands = textSetting({
+const pluginViewsHiddenCommands = textSetting({
   id: "pluginViews.hiddenCommands",
   default: "memory-list, memory-update, memory-delete",
   empty: true,
@@ -191,7 +191,7 @@ export const pluginViewsHiddenCommands = textSetting({
     "Package commands (comma separated) that have their own surface and no slash command.",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Hidden package commands" },
 });
-export const pluginViewsSidebar = textSetting({
+const pluginViewsSidebar = textSetting({
   id: "pluginViews.sidebar",
   default: "",
   empty: true,
@@ -199,14 +199,14 @@ export const pluginViewsSidebar = textSetting({
     'JSON list of sidebar module choices, each {"key":"<origin>/<package>/<id>","visible":true,"side":"left","position":0,"expanded":true}; empty keeps every module where its package put it.',
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Sidebar modules" },
 });
-export const pluginViewsDefaultSide = choiceSetting({
+const pluginViewsDefaultSide = choiceSetting({
   id: "pluginViews.defaultSide",
   default: "right",
   options: ["left", "right"] as const,
   description: "Sidebar a plugin module uses when its package names none.",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Default module side" },
 });
-export const pluginViewsDefaultExpanded = boolSetting({
+const pluginViewsDefaultExpanded = boolSetting({
   id: "pluginViews.defaultExpanded",
   default: true,
   description: "Whether a plugin sidebar module starts unfolded.",
@@ -214,42 +214,42 @@ export const pluginViewsDefaultExpanded = boolSetting({
 });
 
 const chipGroup = (label: string) => ({ tab: "Plugins", group: "Plugin status chips", label });
-export const pluginViewsSuccessGlyphs = textSetting({
+const pluginViewsSuccessGlyphs = textSetting({
   id: "pluginViews.successGlyphs",
   default: "✓ ✔",
   empty: true,
   description: "Glyphs (separated by spaces) that start a green status chip in a plugin's text.",
   ui: chipGroup("Success glyphs"),
 });
-export const pluginViewsDangerGlyphs = textSetting({
+const pluginViewsDangerGlyphs = textSetting({
   id: "pluginViews.dangerGlyphs",
   default: "✗ ✘ ×",
   empty: true,
   description: "Glyphs (separated by spaces) that start a red status chip in a plugin's text.",
   ui: chipGroup("Failure glyphs"),
 });
-export const pluginViewsWarningGlyphs = textSetting({
+const pluginViewsWarningGlyphs = textSetting({
   id: "pluginViews.warningGlyphs",
   default: "⚠ ◐ ⏳",
   empty: true,
   description: "Glyphs (separated by spaces) that start an amber status chip in a plugin's text.",
   ui: chipGroup("Warning glyphs"),
 });
-export const pluginViewsInfoGlyphs = textSetting({
+const pluginViewsInfoGlyphs = textSetting({
   id: "pluginViews.infoGlyphs",
   default: "● ○ ▶ ◌",
   empty: true,
   description: "Glyphs (separated by spaces) that start a blue status chip in a plugin's text.",
   ui: chipGroup("Progress glyphs"),
 });
-export const pluginViewsDestructiveWords = textSetting({
+const pluginViewsDestructiveWords = textSetting({
   id: "pluginViews.destructiveWords",
   default: "delete, remove, clear, revoke, forget, uninstall, drop",
   empty: true,
   description: "Words (comma separated) that make a plugin button start a red, destructive style.",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Destructive button words" },
 });
-export const pluginViewsResultRows = intSetting({
+const pluginViewsResultRows = intSetting({
   id: "pluginViews.resultRows",
   default: 12,
   min: 1,
@@ -257,7 +257,7 @@ export const pluginViewsResultRows = intSetting({
   description: "Rows a structured plugin result shows before offering the rest.",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Result rows" },
 });
-export const pluginViewsProgressWidth = intSetting({
+const pluginViewsProgressWidth = intSetting({
   id: "pluginViews.progressWidth",
   default: 20,
   min: 4,
@@ -265,13 +265,13 @@ export const pluginViewsProgressWidth = intSetting({
   description: "Cells wide a package's progress bar is drawn.",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Progress bar width" },
 });
-export const pluginViewsProgressPercent = boolSetting({
+const pluginViewsProgressPercent = boolSetting({
   id: "pluginViews.progressPercent",
   default: true,
   description: "Show the percentage after a package's progress bar.",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Progress percentage" },
 });
-export const pluginViewsDockedPanels = textSetting({
+const pluginViewsDockedPanels = textSetting({
   id: "pluginViews.dockedPanels",
   default: "",
   empty: true,
@@ -279,14 +279,14 @@ export const pluginViewsDockedPanels = textSetting({
     "Packages (comma separated, by package id) whose panel stays in a sidebar, with live buttons and fields, instead of above the composer.",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Panels docked in a sidebar" },
 });
-export const pluginViewsDockSide = choiceSetting({
+const pluginViewsDockSide = choiceSetting({
   id: "pluginViews.dockSide",
   default: "left",
   options: ["left", "right"] as const,
   description: "Sidebar the docked package panels use.",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Docked panel side" },
 });
-export const pluginViewsImageMaxColumns = intSetting({
+const pluginViewsImageMaxColumns = intSetting({
   id: "pluginViews.imageMaxColumns",
   default: 0,
   min: 0,
@@ -295,7 +295,7 @@ export const pluginViewsImageMaxColumns = intSetting({
     "Widest a picture in a plugin panel is drawn (cells); 0 fills the panel width. Independent of the transcript image width.",
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Panel image max width" },
 });
-export const pluginViewsImageCellPixels = intSetting({
+const pluginViewsImageCellPixels = intSetting({
   id: "pluginViews.imageCellPixels",
   default: 32,
   min: 8,

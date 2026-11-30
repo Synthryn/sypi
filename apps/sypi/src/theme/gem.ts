@@ -4,7 +4,7 @@ import type { CanvasShape } from "sytui";
  * The six-facet Synthryn mark, copied from the brand source (synthryn-mark.svg): points are in
  * a box centred on x = 0 spanning x -50..50 and y -50..65, so a facet is `x,y x,y x,y`.
  */
-export const GEM_FACETS = [
+const GEM_FACETS = [
   { points: "0,-50 -38,-18 0,-5", fill: "#4A4499" },
   { points: "0,-50 38,-18 0,-5", fill: "#E8623D" },
   { points: "-38,-18 -50,30 0,-5", fill: "#1B1840" },
@@ -14,7 +14,7 @@ export const GEM_FACETS = [
 ] as const;
 
 export const GEM_SEAM_COLOR = "#F7F5F0";
-export const GEM_SEAM_WIDTH = 1.5;
+const GEM_SEAM_WIDTH = 1.5;
 
 const WIDTH = 100;
 const HEIGHT = 115;

@@ -21,34 +21,34 @@ const text = (key: string, value: string, group: string, label: string, descript
     ui: { tab: "Text", group, label },
   });
 
-export const goalEnabled = boolSetting({
+const goalEnabled = boolSetting({
   id: "goal.enabled",
   default: true,
   description: "Show the goal card while the session has a goal.",
   ui: { tab: "Appearance", group: "Goal", label: "Show goal card" },
 });
-export const goalAutoStart = boolSetting({
+const goalAutoStart = boolSetting({
   id: "goal.autoStart",
   default: true,
   description:
     "Send the kick-off message right after a goal starts or resumes, so the agent begins at once.",
   ui: { tab: "Appearance", group: "Goal", label: "Start working at once" },
 });
-export const goalKickoff = text(
+const goalKickoff = text(
   "kickoff",
   "Work on the goal now.",
   "Goal",
   "Kick-off message",
   "What is sent to the agent when a goal starts or resumes; the goal itself rides along with every request.",
 );
-export const goalTitle = text("title", "Goal", "Goal", "Title", "Heading of the goal card.");
-export const goalShowNote = boolSetting({
+const goalTitle = text("title", "Goal", "Goal", "Title", "Heading of the goal card.");
+const goalShowNote = boolSetting({
   id: "goal.showNote",
   default: true,
   description: "Show the latest progress note under the objective.",
   ui: { tab: "Appearance", group: "Goal", label: "Show progress note" },
 });
-export const goalBarWidth = intSetting({
+const goalBarWidth = intSetting({
   id: "goal.barWidth",
   default: 12,
   min: 0,
@@ -56,39 +56,39 @@ export const goalBarWidth = intSetting({
   description: "Cells of the progress bar when the goal knows its total; 0 hides the bar.",
   ui: { tab: "Appearance", group: "Goal", label: "Progress bar width" },
 });
-export const goalBarFilled = text("barFilled", "\u2588", "Goal", "Bar filled", "Filled bar cell.");
-export const goalBarEmpty = text("barEmpty", "\u2591", "Goal", "Bar empty", "Empty bar cell.");
-export const goalStepsLabel = text(
+const goalBarFilled = text("barFilled", "\u2588", "Goal", "Bar filled", "Filled bar cell.");
+const goalBarEmpty = text("barEmpty", "\u2591", "Goal", "Bar empty", "Empty bar cell.");
+const goalStepsLabel = text(
   "stepsLabel",
   "{step} turns",
   "Goal",
   "Turns",
   "Turns the goal has run on its own; {step} is replaced.",
 );
-export const goalBudgetLabel = text(
+const goalBudgetLabel = text(
   "budgetLabel",
   "{used} of {budget} tokens \u00b7 {left} left",
   "Goal",
   "Budget",
   "Spend when the goal has a token budget; {used}, {budget} and {left} are replaced.",
 );
-export const goalUsedLabel = text(
+const goalUsedLabel = text(
   "usedLabel",
   "{used} tokens",
   "Goal",
   "Spend",
   "Spend when the goal has no budget; {used} is replaced.",
 );
-export const goalElapsedLabel = text(
+const goalElapsedLabel = text(
   "elapsedLabel",
   "{time} active",
   "Goal",
   "Time",
   "Time the goal has been active; {time} is replaced.",
 );
-export const goalResumeLabel = text("resumeLabel", "Resume", "Goal", "Resume button", "Label.");
-export const goalPauseLabel = text("pauseLabel", "Pause", "Goal", "Pause button", "Label.");
-export const goalCompleteLabel = text("completeLabel", "Done", "Goal", "Complete button", "Label.");
+const goalResumeLabel = text("resumeLabel", "Resume", "Goal", "Resume button", "Label.");
+const goalPauseLabel = text("pauseLabel", "Pause", "Goal", "Pause button", "Label.");
+const goalCompleteLabel = text("completeLabel", "Done", "Goal", "Complete button", "Label.");
 
 const DEFAULT_GLYPHS: Record<GoalStatus, string> = {
   active: "\u25ba",
@@ -122,7 +122,7 @@ const perStatus = <T>(
   complete: make("complete"),
 });
 
-export const goalStatusLabels = perStatus((status) =>
+const goalStatusLabels = perStatus((status) =>
   text(
     `label${cap(status)}`,
     DEFAULT_LABELS[status],
@@ -131,7 +131,7 @@ export const goalStatusLabels = perStatus((status) =>
     `Word for a ${status} goal.`,
   ),
 );
-export const goalStatusGlyphs = perStatus((status) =>
+const goalStatusGlyphs = perStatus((status) =>
   text(
     `glyph${cap(status)}`,
     DEFAULT_GLYPHS[status],
@@ -140,7 +140,7 @@ export const goalStatusGlyphs = perStatus((status) =>
     `Marker in front of a ${status} goal.`,
   ),
 );
-export const goalStatusColors = perStatus((status) =>
+const goalStatusColors = perStatus((status) =>
   choiceSetting({
     id: `goal.color${cap(status)}`,
     default: DEFAULT_COLORS[status],

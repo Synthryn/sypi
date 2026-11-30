@@ -1,12 +1,10 @@
+import { isRecord } from "../files.ts";
 import { objectSetting, textSetting } from "../registry.ts";
 import { parseThemeSpec } from "../../theme/spec.ts";
 import { DEFAULT_THEME_ID } from "../../theme/themes/builtin.ts";
 import type { ThemeSpec } from "../../theme/tokens.ts";
 
 export type ThemeOverrides = Omit<ThemeSpec, "id" | "name">;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 export const themeId = textSetting({
   id: "theme.id",

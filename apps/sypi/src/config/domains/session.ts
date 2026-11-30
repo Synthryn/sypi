@@ -16,41 +16,41 @@ const text = (key: string, value: string, description: string, label: string, em
     ui: { tab: "Text", group: "Session commands", label },
   });
 
-export const CD_CONFIRM = ["always", "dirty", "never"] as const;
+const CD_CONFIRM = ["always", "dirty", "never"] as const;
 
-export const sessionContextShow = boolSetting({
+const sessionContextShow = boolSetting({
   id: "session.contextShow",
   default: true,
   description: "Show how much of the model's context window the conversation uses.",
   ui: { tab: "Appearance", group: "Session commands", label: "Show context usage" },
 });
-export const sessionContextLabel = text(
+const sessionContextLabel = text(
   "contextLabel",
   "ctx {percent}%",
   "Status line text for a provider-reported context usage; {percent} is the share of the window in use.",
   "Context usage label",
   false,
 );
-export const sessionContextEstimatedLabel = text(
+const sessionContextEstimatedLabel = text(
   "contextEstimatedLabel",
   "ctx ~{percent}%",
   "Status line text when the runtime estimated the context usage; {percent} is the share in use.",
   "Estimated context usage label",
 );
-export const sessionContextUnavailableLabel = text(
+const sessionContextUnavailableLabel = text(
   "contextUnavailableLabel",
   "",
   "Status line text when the model's window or the request's size is unknown (for example \"ctx ?\"); empty hides it.",
   "Unavailable context usage label",
 );
-export const sessionAutoCompact = boolSetting({
+const sessionAutoCompact = boolSetting({
   id: "session.autoCompact",
   default: false,
   description:
     "Compact the conversation before the next message once its context use reaches the threshold. Off asks nothing and compacts only with /compact.",
   ui: { tab: "Behaviour", group: "Session commands", label: "Auto-compact" },
 });
-export const sessionCompactThreshold = intSetting({
+const sessionCompactThreshold = intSetting({
   id: "session.compactThreshold",
   default: 80,
   min: 10,
@@ -58,20 +58,20 @@ export const sessionCompactThreshold = intSetting({
   description: "Percent of the context window at which auto-compaction is staged.",
   ui: { tab: "Behaviour", group: "Session commands", label: "Auto-compact at (%)" },
 });
-export const sessionCompactMarker = text(
+const sessionCompactMarker = text(
   "compactMarker",
   "Context compacted \u00b7 {count} earlier records summarized",
   "First line of the transcript block shown when a compaction finishes; {count} is how many records it replaced.",
   "Compaction marker",
   false,
 );
-export const sessionCompactShowSummary = boolSetting({
+const sessionCompactShowSummary = boolSetting({
   id: "session.compactShowSummary",
   default: true,
   description: "Show the summary the compaction installed under its marker in the transcript.",
   ui: { tab: "Appearance", group: "Session commands", label: "Show compaction summary" },
 });
-export const sessionCompactMaxSummaryLines = intSetting({
+const sessionCompactMaxSummaryLines = intSetting({
   id: "session.compactMaxSummaryLines",
   default: 12,
   min: 1,
@@ -79,56 +79,56 @@ export const sessionCompactMaxSummaryLines = intSetting({
   description: "Longest summary drawn under the marker, in lines; the rest is cut.",
   ui: { tab: "Appearance", group: "Session commands", label: "Summary lines" },
 });
-export const sessionCompactQueued = text(
+const sessionCompactQueued = text(
   "compactQueued",
   "Compaction queued \u2014 it runs before your next message.",
   "Shown after /compact is accepted and until the runtime starts it.",
   "Compaction queued",
 );
-export const sessionCompactAutoQueued = text(
+const sessionCompactAutoQueued = text(
   "compactAutoQueued",
   "Context at {percent}% \u2014 compacting before your next message.",
   "Shown when auto-compaction staged a compaction; {percent} is the context use.",
   "Auto-compaction queued",
 );
-export const sessionCompactRunning = text(
+const sessionCompactRunning = text(
   "compactRunning",
   "Compacting the conversation\u2026",
   "Shown while the runtime prepares the summary.",
   "Compaction running",
 );
-export const sessionCompactAwaiting = text(
+const sessionCompactAwaiting = text(
   "compactAwaiting",
   "Compaction needs your consent",
   "Heading of the consent prompt when the runtime's own policy asks before compacting.",
   "Compaction consent",
 );
-export const sessionCompactAllow = text(
+const sessionCompactAllow = text(
   "compactAllow",
   "Compact",
   "Button that lets the runtime compact now.",
   "Compact button",
 );
-export const sessionCompactDecline = text(
+const sessionCompactDecline = text(
   "compactDecline",
   "Not now",
   "Button that declines a compaction the runtime proposed.",
   "Decline button",
 );
-export const sessionCompactFailed = text(
+const sessionCompactFailed = text(
   "compactFailed",
   "Compaction did not finish",
   "Prefix before the reason when a compaction fails or is blocked.",
   "Compaction failed",
 );
-export const sessionCompactCancel = text(
+const sessionCompactCancel = text(
   "compactCancel",
   "Cancel",
   "Button that withdraws a queued compaction.",
   "Cancel queued",
 );
 
-export const sessionCdConfirm = sensitive(
+const sessionCdConfirm = sensitive(
   choiceSetting({
     id: "session.cdConfirm",
     default: "dirty",
@@ -138,87 +138,82 @@ export const sessionCdConfirm = sensitive(
     ui: { tab: "Behaviour", group: "Session commands", label: "Confirm /cd" },
   }),
 );
-export const sessionCdTitle = text(
+const sessionCdTitle = text(
   "cdTitle",
   "Move this session?",
   "Heading of the confirmation shown before /cd.",
   "Move heading",
 );
-export const sessionCdWarning = text(
+const sessionCdWarning = text(
   "cdWarning",
   "The conversation stays with {from}; {to} opens its own session. Tools run in {to} from then on.",
   "Explains what moving does; {from} is the current and {to} the new directory.",
   "Move warning",
   false,
 );
-export const sessionCdConfirmLabel = text(
+const sessionCdConfirmLabel = text(
   "cdConfirmLabel",
   "Move",
   "Button that confirms the move.",
   "Move button",
 );
-export const sessionCdCancelLabel = text(
+const sessionCdCancelLabel = text(
   "cdCancelLabel",
   "Stay",
   "Button that cancels the move.",
   "Stay button",
 );
-export const sessionCdMoving = text(
+const sessionCdMoving = text(
   "cdMoving",
   "Moving to {to}\u2026",
   "Shown while the runtime restarts in the new directory; {to} is the directory.",
   "Moving",
 );
-export const sessionCdFailed = text(
+const sessionCdFailed = text(
   "cdFailed",
   "Not moved",
   "Prefix before the reason when /cd fails.",
   "Move failed",
 );
 
-export const sessionSideTitle = text(
+const sessionSideTitle = text(
   "sideTitle",
   "Side question",
   "Heading of the side panel.",
   "Side heading",
 );
-export const sessionSideNote = text(
+const sessionSideNote = text(
   "sideNote",
   "Not part of the conversation",
   "Reminder under the heading that the answer is not kept in the conversation.",
   "Side note",
 );
-export const sessionSideAsking = text(
+const sessionSideAsking = text(
   "sideAsking",
   "Asking\u2026",
   "Shown while the answer is awaited.",
   "Side asking",
 );
-export const sessionSideStop = text(
-  "sideStop",
-  "Stop",
-  "Button that cancels the question.",
-  "Stop",
-);
-export const sessionSideDismiss = text(
+const sessionSideStop = text("sideStop", "Stop", "Button that cancels the question.", "Stop");
+const sessionSideDismiss = text(
   "sideDismiss",
   "Dismiss",
   "Button that closes the side panel.",
   "Dismiss",
 );
-export const sessionSideFailed = text(
+const sessionSideFailed = text(
   "sideFailed",
   "No answer",
   "Prefix before the reason when a side question fails.",
   "Side failed",
 );
-export const sessionSideCancelled = text(
+const sessionSideCancelled = text(
   "sideCancelled",
   "Stopped",
   "Shown when the question was stopped.",
   "Side stopped",
 );
-export const sessionSideMaxLines = intSetting({
+const sessionSideMaxLines = intSetting({
   id: "session.sideMaxLines",
   default: 14,
   min: 3,
@@ -227,19 +222,19 @@ export const sessionSideMaxLines = intSetting({
   ui: { tab: "Appearance", group: "Session commands", label: "Side answer lines" },
 });
 
-export const sessionSideReceipt = text(
+const sessionSideReceipt = text(
   "sideReceipt",
   "{input} in \u00b7 {output} out{cost}",
   "Line under a side answer with what the question cost; {input}, {output}, {total} and {cost} are filled in. Empty hides it.",
   "Side usage receipt",
 );
-export const sessionSideReceiptCost = text(
+const sessionSideReceiptCost = text(
   "sideReceiptCost",
   " \u00b7 ${amount}",
   "Fills {cost} in the receipt when the provider reported a price; {amount} is in US dollars. Nothing is shown otherwise.",
   "Side receipt price",
 );
-export const sessionSideReceiptUnknown = text(
+const sessionSideReceiptUnknown = text(
   "sideReceiptUnknown",
   "?",
   "Shown in place of a token count the provider did not report.",

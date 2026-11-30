@@ -1,3 +1,4 @@
+import { isRecord } from "../config/files.ts";
 import { actionIconOf } from "./action-icons.ts";
 import { COMMAND_ALIASES } from "./aliases.ts";
 import type { ActionMeta, ActionOwner } from "./registry.ts";
@@ -215,8 +216,6 @@ export function buildCatalog(
   };
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 const strings = (v: unknown): readonly string[] | undefined =>
   Array.isArray(v) && v.every((x) => typeof x === "string" && x.length > 0)
     ? (v as string[])

@@ -38,6 +38,18 @@ export async function runNdjson(
   let running: Promise<void> | undefined;
   const offered = new Set<string>(); // approvals this run raised: the only ones it may answer
   let closed = false; // input ended: nobody is left to answer
+  let approvalFailed = false;
+  const approveUpFront = (approvalId: string): void => {
+    void control.approve(approvalId, "once").then((result) => {
+      if (!result.ok) {
+        // An approval the runtime refused leaves the run waiting on it for ever.
+        approvalFailed = true;
+        send({ type: "error", message: `approval ${approvalId}: ${result.reason}` });
+        refuseUnanswerable(approvalId);
+      }
+      return result.ok;
+    });
+  };
   const refuseUnanswerable = (approvalId: string): void => {
     void control.approve(approvalId, "deny").then(() => control.stop());
   };
@@ -55,7 +67,7 @@ export async function runNdjson(
       client,
       (event) => {
         if (event.type === "approval_request" && options.allow.includes(event.tool)) {
-          void control.approve(event.approvalId, "once");
+          approveUpFront(event.approvalId);
           return; // allowed up front: the caller is not asked
         }
         if (event.type === "approval_request") offered.add(event.approvalId);
@@ -140,5 +152,5 @@ export async function runNdjson(
     }
   }
   await running;
-  return 0;
+  return approvalFailed ? 1 : 0;
 }

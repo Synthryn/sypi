@@ -1,11 +1,9 @@
+import { isRecord } from "../files.ts";
 import { objectSetting, type SettingDefinition } from "../registry.ts";
 
 /** How the model states an edit: the whole file, a unified diff, line-anchored edits, or search/replace blocks. */
 export const EDIT_FORMATS = ["whole", "patch", "hashline", "replace"] as const;
 export type EditFormat = (typeof EDIT_FORMATS)[number];
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 type FormatTable = Readonly<Record<string, EditFormat>>;
 

@@ -48,7 +48,7 @@ const labels = labelSettings("importSheet", "Profiles", "Import sheet", {
   cancelLabel: ["Cancel button", "Cancel", "Closes the sheet and imports nothing."],
 });
 
-export const importSheetPreviewLines = intSetting({
+const importSheetPreviewLines = intSetting({
   id: "importSheet.previewLines",
   default: 8,
   min: 1,

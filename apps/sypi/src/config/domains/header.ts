@@ -3,38 +3,38 @@ import { RESPONSIVE_SETTINGS } from "./responsive.ts";
 
 const ui = (label: string) => ({ tab: "Header", group: "Header", label });
 
-export const headerShowSession = boolSetting({
+const headerShowSession = boolSetting({
   id: "header.showSession",
   default: true,
   description: "Show the session name as a chip at the right of the header.",
   ui: ui("Show session name"),
 });
-export const headerShowModel = boolSetting({
+const headerShowModel = boolSetting({
   id: "header.showModel",
   default: true,
   description: "Show the model in use as a chip at the right of the header.",
   ui: ui("Show model"),
 });
-export const headerShowTitle = boolSetting({
+const headerShowTitle = boolSetting({
   id: "header.showTitle",
   default: true,
   description: "Show the app title beside the mark.",
   ui: ui("Show title"),
 });
-export const headerShowMark = boolSetting({
+const headerShowMark = boolSetting({
   id: "header.showMark",
   default: true,
   description: "Show the mark at the left of the header.",
   ui: ui("Show mark"),
 });
 
-export const headerShowSettings = boolSetting({
+const headerShowSettings = boolSetting({
   id: "header.showSettings",
   default: true,
   description: "Show the settings icon button at the right of the header.",
   ui: ui("Show settings button"),
 });
-export const headerSettingsLabel = textSetting({
+const headerSettingsLabel = textSetting({
   id: "header.settingsLabel",
   default: "Settings",
   description: "The settings icon button's accessible name and tooltip.",

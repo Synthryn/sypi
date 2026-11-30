@@ -21,7 +21,7 @@ export type ActionHandler = (
 ) => ActionResult | void | Promise<ActionResult | void>;
 
 /** The ids of the shipped actions that have a default key, keyed by their `keys` setting. */
-export const KEYED_ACTIONS = { themeNext: "theme.next", quit: "app.quit" } as const;
+const KEYED_ACTIONS = { themeNext: "theme.next", quit: "app.quit" } as const;
 
 /** Parity exceptions: actions whose key route has no palette twin, with the reason. */
 export const PARITY_EXCEPTIONS: Readonly<Record<string, string>> = {

@@ -26,12 +26,12 @@ const ids = (key: string, description: string, label: string) =>
     ui: ui(label),
   });
 
-export const statuslineCenter = ids(
+const statuslineCenter = ids(
   "center",
   "Segments in the centre group, in order, drawn between the left and right groups.",
   "Centre segments",
 );
-export const statuslineNarrowBelow = intSetting({
+const statuslineNarrowBelow = intSetting({
   id: "statusline.narrowBelow",
   default: 60,
   min: 10,
@@ -40,29 +40,29 @@ export const statuslineNarrowBelow = intSetting({
     "Below this many columns (a phone) the narrow lists below replace the left, centre and right lists, when any of them is set.",
   ui: ui("Narrow below"),
 });
-export const statuslineNarrowLeft = ids(
+const statuslineNarrowLeft = ids(
   "narrowLeft",
   "Left group on a narrow terminal. The three narrow lists are all empty to keep the wide layout.",
   "Narrow: left",
 );
-export const statuslineNarrowCenter = ids(
+const statuslineNarrowCenter = ids(
   "narrowCenter",
   "Centre group on a narrow terminal.",
   "Narrow: centre",
 );
-export const statuslineNarrowRight = ids(
+const statuslineNarrowRight = ids(
   "narrowRight",
   "Right group on a narrow terminal.",
   "Narrow: right",
 );
-export const statuslineDensity = choiceSetting({
+const statuslineDensity = choiceSetting({
   id: "statusline.density",
   default: "comfortable",
   options: ["compact", "comfortable", "spacious"] as const,
   description: "Cells of padding at each end of the bar: 1, 2 or 3.",
   ui: ui("Density"),
 });
-export const statuslineSegmentTones = textSetting({
+const statuslineSegmentTones = textSetting({
   id: "statusline.segmentTones",
   default: "",
   empty: true,
@@ -72,7 +72,7 @@ export const statuslineSegmentTones = textSetting({
     "Colour of a segment, as `id=tone` pairs. Tones are neutral, info, success, warning, danger and accent; a pair wins over the colour a segment asks for.",
   ui: ui("Segment colours"),
 });
-export const statuslineSegmentIcons = textSetting({
+const statuslineSegmentIcons = textSetting({
   id: "statusline.segmentIcons",
   default: "",
   empty: true,
@@ -81,13 +81,13 @@ export const statuslineSegmentIcons = textSetting({
   description: "A glyph drawn before a segment's text, as `id=glyph` pairs.",
   ui: ui("Segment icons"),
 });
-export const statuslineClock24h = boolSetting({
+const statuslineClock24h = boolSetting({
   id: "statusline.clock24h",
   default: true,
   description: "The clock segment shows 24-hour time instead of 12-hour time with AM/PM.",
   ui: ui("24-hour clock"),
 });
-export const statuslineFocusMinutes = intSetting({
+const statuslineFocusMinutes = intSetting({
   id: "statusline.focusMinutes",
   default: 25,
   min: 1,

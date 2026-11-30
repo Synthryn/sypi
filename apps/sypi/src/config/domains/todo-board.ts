@@ -1,42 +1,42 @@
 import { boolSetting, choiceSetting, intSetting, type SettingDefinition } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
-export const BOARD_DENSITIES = ["compact", "comfortable"] as const;
+const BOARD_DENSITIES = ["compact", "comfortable"] as const;
 
 const UI = { tab: "Appearance", group: "Todo board" } as const;
 
-export const boardEnabled = boolSetting({
+const boardEnabled = boolSetting({
   id: "todoBoard.enabled",
   default: true,
   description: "Offer /board, a kanban view of the agent's todo list.",
   ui: { ...UI, label: "Enable the board" },
 });
-export const boardShowDropped = boolSetting({
+const boardShowDropped = boolSetting({
   id: "todoBoard.showDropped",
   default: true,
   description: "Give dropped and skipped tasks a column of their own.",
   ui: { ...UI, label: "Skipped column" },
 });
-export const boardCollapseDone = boolSetting({
+const boardCollapseDone = boolSetting({
   id: "todoBoard.collapseDone",
   default: false,
   description: "Start with the done column folded to its heading and count.",
   ui: { ...UI, label: "Collapse done column" },
 });
-export const boardShowElapsed = boolSetting({
+const boardShowElapsed = boolSetting({
   id: "todoBoard.showElapsed",
   default: true,
   description: "Show how long a task has been, or was, in progress on its card.",
   ui: { ...UI, label: "Show elapsed time" },
 });
-export const boardDensity = choiceSetting({
+const boardDensity = choiceSetting({
   id: "todoBoard.density",
   default: "comfortable",
   options: BOARD_DENSITIES,
   description: "Compact cards are one line; comfortable cards add the phase and elapsed time.",
   ui: { ...UI, label: "Card density" },
 });
-export const boardMinColumns = intSetting({
+const boardMinColumns = intSetting({
   id: "todoBoard.minColumns",
   default: 90,
   min: 20,

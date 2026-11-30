@@ -1,12 +1,10 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isRecord } from "../config/files.ts";
 import { isHexColor } from "./color.ts";
 import { COLOR_ROLES, ICON_IDS, type ThemeSpec } from "./tokens.ts";
 
 type Rec = Record<string, unknown>;
-
-const isRecord = (value: unknown): value is Rec =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const STRING_SECTIONS = ["typography", "radius", "elevation"] as const;
 const SECTION_KEYS: Record<string, readonly string[]> = {

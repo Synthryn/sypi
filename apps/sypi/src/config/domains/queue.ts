@@ -8,13 +8,13 @@ const text = (key: string, value: string, label: string, description: string) =>
     ui: { tab: "Text", group: "Message queue", label },
   });
 
-export const queueEnabled = boolSetting({
+const queueEnabled = boolSetting({
   id: "queue.enabled",
   default: true,
   description: "Show the messages waiting for the provider above the composer.",
   ui: { tab: "Appearance", group: "Message queue", label: "Show message queue" },
 });
-export const queueCollapseBelow = intSetting({
+const queueCollapseBelow = intSetting({
   id: "queue.collapseBelowColumns",
   default: 60,
   min: 20,
@@ -23,7 +23,7 @@ export const queueCollapseBelow = intSetting({
     "Below this many columns the queue shows only its count until expanded; 20 never collapses it on a normal terminal.",
   ui: { tab: "Appearance", group: "Message queue", label: "Collapse below (columns)" },
 });
-export const queueTextMax = intSetting({
+const queueTextMax = intSetting({
   id: "queue.textMaxChars",
   default: 80,
   min: 10,
@@ -31,13 +31,13 @@ export const queueTextMax = intSetting({
   description: "Characters of a queued message shown on its row; the rest is cut with an ellipsis.",
   ui: { tab: "Appearance", group: "Message queue", label: "Message text length" },
 });
-export const queueTitle = text(
+const queueTitle = text(
   "title",
   "Queue \u00b7 {count} items",
   "Title",
   "Heading of the queue; {count} is the number of waiting messages.",
 );
-export const queuePausedTitle = text(
+const queuePausedTitle = text(
   "pausedTitle",
   "Queue paused",
   "Paused title",
@@ -49,67 +49,62 @@ export const queueRow = text(
   "Row text",
   "One queued message next to its state badge; {index}, {state}, {profile} and {text} are filled in.",
 );
-export const queueStateQueued = text(
-  "stateQueued",
-  "queued",
-  "Queued state",
-  "Row state: waiting.",
-);
-export const queueStateRunning = text(
+const queueStateQueued = text("stateQueued", "queued", "Queued state", "Row state: waiting.");
+const queueStateRunning = text(
   "stateRunning",
   "running",
   "Running state",
   "Row state: being answered now.",
 );
-export const queueStateSuspended = text(
+const queueStateSuspended = text(
   "stateSuspended",
   "suspended",
   "Suspended state",
   "Row state: kept from an earlier session and not sent until resumed.",
 );
-export const queueStatePaused = text(
+const queueStatePaused = text(
   "statePaused",
   "paused",
   "Paused state",
   "Row state of a waiting message while the whole queue is paused.",
 );
-export const queueRemoveLabel = text(
+const queueRemoveLabel = text(
   "removeLabel",
   "Remove {index}",
   "Remove button",
   "Button that withdraws one message; {index} is its place.",
 );
-export const queueResumeLabel = text(
+const queueResumeLabel = text(
   "resumeLabel",
   "Resume {index}",
   "Resume button",
   "Button that re-admits one suspended message; {index} is its place.",
 );
-export const queueContinueLabel = text(
+const queueContinueLabel = text(
   "continueLabel",
   "Resume queue",
   "Resume queue button",
   "Button that lets a paused queue go on.",
 );
-export const queueStopContinueLabel = text(
+const queueStopContinueLabel = text(
   "stopContinueLabel",
   "Stop and continue queue",
   "Stop and continue button",
   "Button that stops the running message and goes on with the next one.",
 );
-export const queueExpandLabel = text(
+const queueExpandLabel = text(
   "expandLabel",
   "Expand queue",
   "Expand button",
   "Button that shows the rows of a collapsed queue.",
 );
-export const queueCollapseLabel = text(
+const queueCollapseLabel = text(
   "collapseLabel",
   "Collapse queue",
   "Collapse button",
   "Button that hides the rows of an expanded queue.",
 );
-export const queueFailed = text(
+const queueFailed = text(
   "failed",
   "Not done",
   "Failure prefix",

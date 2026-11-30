@@ -135,27 +135,31 @@ export function prune(ledger: Ledger, today: string, keep: number): void {
 }
 
 /**
- * Reads a stored ledger; anything that is not one reads as empty. A version 1 ledger dated requests
+ * Reads a stored ledger; `undefined` when `text` is not one. A version 1 ledger dated requests
  * by when this client saw them finish; its request tallies and read marks are dropped so history is
  * read again under the runtime's own finish times, while live tool and message counts stay.
  */
-export function parseLedger(text: string | undefined): Ledger {
-  if (text === undefined) return emptyLedger();
+export function readLedger(text: string): Ledger | undefined {
   try {
     const value: unknown = JSON.parse(text);
-    if (typeof value !== "object" || value === null) return emptyLedger();
+    if (typeof value !== "object" || value === null) return undefined;
     const record = value as Partial<Ledger> & { version?: number };
-    if (typeof record.days !== "object" || record.days === null) return emptyLedger();
+    if (typeof record.days !== "object" || record.days === null) return undefined;
     if (record.version === 2) {
       return { version: 2, days: record.days, sessions: record.sessions ?? {} };
     }
-    if (record.version !== 1) return emptyLedger();
+    if (record.version !== 1) return undefined;
     const days: Record<string, DayStats> = {};
     for (const [key, stats] of Object.entries(record.days)) {
       if (key !== UNDATED) days[key] = { ...stats, models: {} };
     }
     return { version: 2, days, sessions: {} };
   } catch {
-    return emptyLedger();
+    return undefined;
   }
+}
+
+/** For a reader that only looks: anything that is not a ledger reads as empty. */
+export function parseLedger(text: string | undefined): Ledger {
+  return (text === undefined ? undefined : readLedger(text)) ?? emptyLedger();
 }

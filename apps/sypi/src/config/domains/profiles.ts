@@ -24,109 +24,104 @@ const text = (key: string, value: string, name: string, description: string) =>
   });
 
 export const profilesTitle = text("title", "Profiles", "Title", "Heading of the Profiles page.");
-export const profilesNone = text(
+const profilesNone = text(
   "none",
   "default",
   "Name of no profile",
   "How the entry without a profile is listed.",
 );
-export const profilesActiveMark = text(
+const profilesActiveMark = text(
   "activeMark",
   "active",
   "Active marker",
   "Marks the profile in use.",
 );
-export const profilesChainSeparator = text(
+const profilesChainSeparator = text(
   "chainSeparator",
   " \u2192 ",
   "Inheritance separator",
   "Joins a profile and the profiles it inherits from, child first.",
 );
-export const profilesFollow = text(
+const profilesFollow = text(
   "follow",
   "follow",
   "Follow label",
   "A setting that tracks its parent live.",
 );
-export const profilesFreeze = text(
+const profilesFreeze = text(
   "freeze",
   "freeze",
   "Freeze label",
   "A setting that keeps a copy of the parent's value and reports a conflict when the parent moves.",
 );
-export const profilesDetach = text(
+const profilesDetach = text(
   "detach",
   "detach",
   "Detach label",
   "A setting that is the profile's own and ignores the parent.",
 );
-export const profilesConflict = text(
+const profilesConflict = text(
   "conflict",
   "conflict: parent is now {parent}, frozen at {frozen}",
   "Conflict text",
   "Shown on a frozen setting whose parent changed; {parent} and {frozen} are the two values.",
 );
-export const profilesKeepLabel = text(
+const profilesKeepLabel = text(
   "keepLabel",
   "keep mine",
   "Keep button",
   "Keeps the frozen value and accepts the parent's new one as the baseline.",
 );
-export const profilesTakeLabel = text(
+const profilesTakeLabel = text(
   "takeLabel",
   "take parent's",
   "Take parent's button",
   "Drops the frozen value so the setting follows the parent.",
 );
-export const profilesNoRows = text(
+const profilesNoRows = text(
   "noRows",
   "Nothing is set in this profile or the ones it inherits from.",
   "Empty text",
   "Shown when the selected profile holds no values.",
 );
-export const profilesNewLabel = text(
+const profilesNewLabel = text(
   "newLabel",
   "New profile",
   "New button",
   "Starts creating a profile.",
 );
-export const profilesNamePlaceholder = text(
+const profilesNamePlaceholder = text(
   "namePlaceholder",
   "name of the new profile",
   "Name hint",
   "Hint in the field that names a new profile.",
 );
-export const profilesInheritsLabel = text(
+const profilesInheritsLabel = text(
   "inheritsLabel",
   "inherits from {parent}",
   "Parent text",
   "Says which profile the new profile will inherit from; {parent} is its name.",
 );
-export const profilesSwitchLabel = text(
+const profilesSwitchLabel = text(
   "switchLabel",
   "Switch to it",
   "Switch button",
   "Makes the selected profile active.",
 );
-export const profilesCloseLabel = text(
-  "closeLabel",
-  "Close",
-  "Close button",
-  "Leaves the Profiles page.",
-);
-export const profilesSwitched = text(
+const profilesCloseLabel = text("closeLabel", "Close", "Close button", "Leaves the Profiles page.");
+const profilesSwitched = text(
   "switched",
   "Switched to {name}",
   "Switched notice",
   "Shown after switching; {name} is the profile.",
 );
-export const profilesCreated = text(
+const profilesCreated = text(
   "created",
   "Created {name}",
   "Created notice",
   "Shown after creating; {name} is the profile.",
 );
-export const profilesHints = text(
+const profilesHints = text(
   "hints",
   "\u2191\u2193 profile  Tab settings  v runtime profiles  f follow  z freeze  d detach  n new  Enter switch  Esc close",
   "Key hints",

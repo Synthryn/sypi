@@ -381,3 +381,7 @@ export const failure = (error: unknown): { readonly ok: false; readonly reason: 
   ok: false,
   reason: error instanceof Error ? error.message : String(error),
 });
+
+/** A runtime too old to answer a method says so this way; any other failure is a real one. */
+export const methodMissing = (error: unknown): boolean =>
+  error instanceof Error && error.message === "method not found";

@@ -2,6 +2,7 @@ import {
   MODEL_ROLES,
   type ModelRole,
 } from "../../../../../packages/protocol/src/model-controls.ts";
+import { isRecord } from "../files.ts";
 import { objectSetting, textSetting, type SettingDefinition, sensitive } from "../registry.ts";
 
 /** A model and account bound to one role, by the runtime's references; `label` is only for display. */
@@ -27,9 +28,6 @@ const WHAT: Record<ModelRole, { label: string; says: string }> = {
 export const ROLE_LABEL: Readonly<Record<ModelRole, string>> = Object.fromEntries(
   MODEL_ROLES.map((role) => [role, WHAT[role].label]),
 ) as Record<ModelRole, string>;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const role = (id: ModelRole): SettingDefinition<RoleBinding> =>
   sensitive(

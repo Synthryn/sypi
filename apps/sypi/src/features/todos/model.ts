@@ -15,7 +15,7 @@ export const phaseDone = (phase: TodoPhase): number =>
   phase.items.filter((item) => item.status === "done").length;
 
 /** A phase whose every task is done or dropped (an empty phase is not finished). */
-export const phaseFinished = (phase: TodoPhase): boolean =>
+const phaseFinished = (phase: TodoPhase): boolean =>
   phase.items.length > 0 &&
   phase.items.every((item) => item.status === "done" || item.status === "dropped");
 

@@ -283,13 +283,13 @@ const labels = labelSettings("profileEditor", "Profiles", "Profile editor", {
   ],
 });
 
-export const profileEditorImportName = textSetting({
+const profileEditorImportName = textSetting({
   id: "profileEditor.importName",
   default: "Imported",
   description: "Name of the profile an import creates.",
   ui: { tab: "Profiles", group: "Profile editor", label: "Imported profile name" },
 });
-export const profileEditorRows = textSetting({
+const profileEditorRows = textSetting({
   id: "profileEditor.rows",
   default: "name,instructions,skills,provider,accounts,plugins,packages,context,grants,transfer",
   empty: true,
@@ -300,7 +300,7 @@ export const profileEditorRows = textSetting({
   description: "Rows the selected profile shows, in order.",
   ui: { tab: "Profiles", group: "Profile editor", label: "Rows" },
 });
-export const profileEditorInstructionLines = intSetting({
+const profileEditorInstructionLines = intSetting({
   id: "profileEditor.instructionLines",
   default: 3,
   min: 1,
@@ -308,7 +308,7 @@ export const profileEditorInstructionLines = intSetting({
   description: "Lines of the instructions shown in their row.",
   ui: { tab: "Profiles", group: "Profile editor", label: "Instruction lines" },
 });
-export const profileEditorRevealLimit = intSetting({
+const profileEditorRevealLimit = intSetting({
   id: "profileEditor.listLimit",
   default: 12,
   min: 1,
@@ -317,7 +317,7 @@ export const profileEditorRevealLimit = intSetting({
   ui: { tab: "Profiles", group: "Profile editor", label: "List length" },
 });
 
-export const profileEditorVisibleRows = intSetting({
+const profileEditorVisibleRows = intSetting({
   id: "profileEditor.visibleRows",
   default: 40,
   min: 3,
@@ -327,7 +327,7 @@ export const profileEditorVisibleRows = intSetting({
   ui: { tab: "Profiles", group: "Profile editor", label: "Visible rows" },
 });
 
-export const profileEditorLabelWidth = intSetting({
+const profileEditorLabelWidth = intSetting({
   id: "profileEditor.labelWidth",
   default: 32,
   min: 4,

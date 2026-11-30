@@ -10,7 +10,7 @@ const labels = labelSettings("pluginViews", "Plugins", group, {
   ],
 });
 
-export const pluginViewsSubmitKey = choiceSetting({
+const pluginViewsSubmitKey = choiceSetting({
   id: "pluginViews.submitKey",
   default: "ctrl+enter",
   options: ["ctrl+enter", "alt+enter", "shift+enter", "ctrl+s", "never"] as const,
@@ -18,7 +18,7 @@ export const pluginViewsSubmitKey = choiceSetting({
     "The key that sends a package's multi-line text field (Enter always starts a new line); The Enter chords need a terminal that reports modified Enter (Kitty, Ghostty, WezTerm); Ctrl+S works in every terminal. Never leaves only the Apply button.",
   ui: { tab: "Plugins", group, label: "Send text area with" },
 });
-export const pluginViewsTextAreaMaxRows = intSetting({
+const pluginViewsTextAreaMaxRows = intSetting({
   id: "pluginViews.textAreaMaxRows",
   default: 12,
   min: 2,

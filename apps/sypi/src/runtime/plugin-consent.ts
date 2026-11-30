@@ -5,13 +5,11 @@ import type {
 import type { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { changePreview } from "../../../../packages/runtime/src/service/approval-preview.ts";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
+import { isRecord } from "../config/files.ts";
 import type { ApprovalDetail, ApprovalDiff } from "../state/entities.ts";
 import { failure, type ApprovalChoice, type ControlResult } from "./control.ts";
 
 type Peer = ReturnType<typeof createRemoteProfilePeer>;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const show = (value: unknown): string =>
   typeof value === "string" ? value : (JSON.stringify(value) ?? String(value));
@@ -134,9 +132,18 @@ export function createPluginConsent(deps: {
     if (isRecord(approval) && typeof approval["approvalId"] === "string")
       release(approval["approvalId"]);
   });
+  /** Lets a request through on a standing grant; one the runtime does not take stays held, so the person sees it. */
+  const allowOnce = async (approval: PluginApproval): Promise<void> => {
+    try {
+      await peer.decidePluginApproval(approval, "allow-once");
+    } catch {
+      held.set(approval.approvalId, approval);
+      changed();
+    }
+  };
   const stop = peer.onPluginApproval((approval) => {
     if (!everyCall(approval) && granted.has(grantKey(sessionId(), approval))) {
-      void peer.decidePluginApproval(approval, "allow-once").catch(() => undefined);
+      void allowOnce(approval);
       return;
     }
     held.set(approval.approvalId, approval);
@@ -146,12 +153,14 @@ export function createPluginConsent(deps: {
   const grant = async (approval: PluginApproval): Promise<void> => {
     const key = grantKey(sessionId(), approval);
     granted.add(key);
-    for (const twin of held.values()) {
-      if (twin.approvalId === approval.approvalId || grantKey(sessionId(), twin) !== key) continue;
+    const twins = [...held.values()].filter(
+      (twin) => twin.approvalId !== approval.approvalId && grantKey(sessionId(), twin) === key,
+    );
+    for (const twin of twins) {
       held.delete(twin.approvalId);
       // The runtime may already have reported the first request resolved, so nothing else redraws the dock.
       changed();
-      await peer.decidePluginApproval(twin, "allow-once").catch(() => undefined);
+      await allowOnce(twin);
     }
   };
   return {

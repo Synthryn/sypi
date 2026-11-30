@@ -10,7 +10,7 @@ import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Appearance", group, label });
 
-export const studioNudge = intSetting({
+const studioNudge = intSetting({
   id: "studio.nudge",
   default: 5,
   min: 1,
@@ -19,7 +19,7 @@ export const studioNudge = intSetting({
     "Percent of lightness one Lighter or Darker press moves the colour in the theme studio.",
   ui: ui("Theme studio", "Lightness step (%)"),
 });
-export const studioHueStep = intSetting({
+const studioHueStep = intSetting({
   id: "studio.hueStep",
   default: 15,
   min: 1,
@@ -28,14 +28,14 @@ export const studioHueStep = intSetting({
     "Degrees one Hue press turns the colour around the colour wheel in the theme studio.",
   ui: ui("Theme studio", "Hue step (degrees)"),
 });
-export const studioApplyLive = boolSetting({
+const studioApplyLive = boolSetting({
   id: "studio.applyLive",
   default: false,
   description:
     "Draw the whole app in the colours being edited as they change. Off keeps the app as it is and shows the edit in the preview only; saving always switches to the saved theme.",
   ui: ui("Theme studio", "Apply edits to the app live"),
 });
-export const studioWidth = intSetting({
+const studioWidth = intSetting({
   id: "studio.width",
   default: 116,
   min: 60,
@@ -43,7 +43,7 @@ export const studioWidth = intSetting({
   description: "Width of the theme studio in columns (never wider than the window).",
   ui: ui("Theme studio look", "Width"),
 });
-export const studioStackBelow = intSetting({
+const studioStackBelow = intSetting({
   id: "studio.stackBelow",
   default: 100,
   min: 40,
@@ -51,7 +51,7 @@ export const studioStackBelow = intSetting({
   description: "Studios narrower than this draw the preview under the editor instead of beside it.",
   ui: ui("Theme studio look", "Stack preview below (columns)"),
 });
-export const studioExportDirectory = sensitive(
+const studioExportDirectory = sensitive(
   textSetting({
     id: "studio.exportDirectory",
     default: "",

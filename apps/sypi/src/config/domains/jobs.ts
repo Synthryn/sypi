@@ -8,7 +8,7 @@ import {
 import { TODO_COLORS, type TodoColor } from "./todos.ts";
 
 /** How a job reads on screen: an exit code of 0 is `done`, any other ending that is not a stop is `failed`. */
-export const JOB_STATES = ["running", "done", "failed", "cancelled", "timed_out"] as const;
+const JOB_STATES = ["running", "done", "failed", "cancelled", "timed_out"] as const;
 export type JobState = (typeof JOB_STATES)[number];
 
 const GLYPHS: Record<JobState, string> = {
@@ -47,14 +47,14 @@ const text = (key: string, value: string, label: string, description: string, gr
 const forEach = <K extends string, V>(keys: readonly K[], make: (key: K) => V) =>
   Object.fromEntries(keys.map((key) => [key, make(key)])) as Record<K, V>;
 
-export const jobsEnabled = boolSetting({
+const jobsEnabled = boolSetting({
   id: "jobs.enabled",
   default: true,
   description:
     "Show the jobs tray and its status segment, and open job output; commands the agent runs in the background keep running when off.",
   ui: ui("Jobs", "Show background jobs"),
 });
-export const jobsMaxRows = intSetting({
+const jobsMaxRows = intSetting({
   id: "jobs.maxRows",
   default: 6,
   min: 1,
@@ -62,7 +62,7 @@ export const jobsMaxRows = intSetting({
   description: "Jobs the tray lists before it summarises the rest.",
   ui: ui("Jobs", "Rows"),
 });
-export const jobsHideFinished = intSetting({
+const jobsHideFinished = intSetting({
   id: "jobs.hideFinishedSeconds",
   default: 300,
   min: 0,
@@ -70,13 +70,13 @@ export const jobsHideFinished = intSetting({
   description: "Seconds a finished job stays in the tray; 0 keeps it until the session ends.",
   ui: ui("Jobs", "Keep finished for (s)"),
 });
-export const jobsShowTail = boolSetting({
+const jobsShowTail = boolSetting({
   id: "jobs.showTail",
   default: true,
   description: "Show the newest lines of each job's output under it.",
   ui: ui("Jobs", "Show output preview"),
 });
-export const jobsTailLines = intSetting({
+const jobsTailLines = intSetting({
   id: "jobs.tailLines",
   default: 2,
   min: 1,
@@ -84,13 +84,13 @@ export const jobsTailLines = intSetting({
   description: "Lines of output the preview under each job shows.",
   ui: ui("Jobs", "Preview lines"),
 });
-export const jobsShowElapsed = boolSetting({
+const jobsShowElapsed = boolSetting({
   id: "jobs.showElapsed",
   default: true,
   description: "Show how long each job has run.",
   ui: ui("Jobs", "Show elapsed time"),
 });
-export const jobsTickMs = intSetting({
+const jobsTickMs = intSetting({
   id: "jobs.tickMs",
   default: 1000,
   min: 100,
@@ -98,13 +98,13 @@ export const jobsTickMs = intSetting({
   description: "Milliseconds between redraws of the running time of active jobs.",
   ui: ui("Jobs", "Elapsed redraw (ms)"),
 });
-export const jobsSegmentIdle = boolSetting({
+const jobsSegmentIdle = boolSetting({
   id: "jobs.segmentWhenIdle",
   default: false,
   description: "Keep the status segment with nothing running (it reads 0) instead of hiding it.",
   ui: ui("Jobs", "Segment when none run"),
 });
-export const jobsViewBytes = intSetting({
+const jobsViewBytes = intSetting({
   id: "jobs.viewBytes",
   default: 16384,
   min: 1024,
@@ -112,7 +112,7 @@ export const jobsViewBytes = intSetting({
   description: "Bytes of a job's newest output its viewer loads.",
   ui: ui("Viewer", "Output loaded (bytes)"),
 });
-export const jobsViewMaxRows = intSetting({
+const jobsViewMaxRows = intSetting({
   id: "jobs.viewMaxRows",
   default: 14,
   min: 3,
@@ -120,52 +120,52 @@ export const jobsViewMaxRows = intSetting({
   description: "Lines of output the viewer shows at once; it follows the end while the job runs.",
   ui: ui("Viewer", "Output lines"),
 });
-export const jobsTitle = text("title", "Jobs", "Title", "Heading of the tray.", "Jobs");
-export const jobsSegmentLabel = text(
+const jobsTitle = text("title", "Jobs", "Title", "Heading of the tray.", "Jobs");
+const jobsSegmentLabel = text(
   "segmentLabel",
   "jobs",
   "Segment label",
   "Word the jobs status segment starts with.",
 );
-export const jobsSegmentFormat = text(
+const jobsSegmentFormat = text(
   "segmentFormat",
   "{label} {running}",
   "Segment format",
   "Jobs segment; {label}, {running} (jobs still running) and {total} (jobs listed) are replaced.",
 );
-export const jobsViewTitle = text("viewTitle", "Job", "Viewer title", "Heading of an open job.");
-export const jobsCancelLabel = text(
+const jobsViewTitle = text("viewTitle", "Job", "Viewer title", "Heading of an open job.");
+const jobsCancelLabel = text(
   "cancelLabel",
   "Cancel",
   "Cancel button",
   "Button that stops one job.",
 );
-export const jobsCloseLabel = text(
+const jobsCloseLabel = text(
   "closeLabel",
   "Close",
   "Close button",
   "Button that closes the viewer.",
 );
-export const jobsEmptyOutput = text(
+const jobsEmptyOutput = text(
   "emptyOutput",
   "No output yet.",
   "Empty output",
   "Shown while a job has written nothing.",
 );
-export const jobsEarlierNote = text(
+const jobsEarlierNote = text(
   "earlierNote",
   "\u2026 earlier output not shown",
   "Earlier output note",
   "First line of the viewer when the job wrote more than it loaded.",
 );
-export const jobsLoadFailed = text(
+const jobsLoadFailed = text(
   "loadFailed",
   "Output unavailable",
   "Output failure",
   "Prefix before the reason when the runtime cannot return a job's output.",
 );
 
-export const jobsGlyphs = forEach(JOB_STATES, (state) =>
+const jobsGlyphs = forEach(JOB_STATES, (state) =>
   text(
     `glyph${cap(state)}`,
     GLYPHS[state],
@@ -174,7 +174,7 @@ export const jobsGlyphs = forEach(JOB_STATES, (state) =>
     "Glyphs",
   ),
 );
-export const jobsColors = forEach(JOB_STATES, (state) =>
+const jobsColors = forEach(JOB_STATES, (state) =>
   choiceSetting({
     id: `jobs.color${cap(state)}`,
     default: COLORS[state],
@@ -183,7 +183,7 @@ export const jobsColors = forEach(JOB_STATES, (state) =>
     ui: ui("Colours", `Colour: ${state}`),
   }),
 );
-export const jobsChips = forEach(JOB_STATES, (state) =>
+const jobsChips = forEach(JOB_STATES, (state) =>
   text(
     `chip${cap(state)}`,
     CHIPS[state],

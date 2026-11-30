@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SETTINGS } from "../../config/definitions.ts";
 import { mountProfiles, testAdmin } from "./harness.tsx";
 
@@ -48,19 +48,16 @@ function scene(files: { home: Record<string, string>; project: Record<string, st
 
 async function openSheet(m: Mounted): Promise<void> {
   await m.actions.run("profile.pick");
-  await m.settle();
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  await m.settle();
-  await m.keys("o");
-  // The scan reads files: wait for its result, a sheet or a notice, instead of a fixed pause.
-  for (
-    let waited = 0;
-    waited < 3000 && !/Found in other tools|No other tool/u.test(m.frame());
-    waited += 20
-  ) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
+  await vi.waitFor(async () => {
     await m.settle();
-  }
+    expect(m.frame()).toContain("Instructions");
+  });
+  await m.keys("o");
+  // The scan reads files: wait for its result, a sheet or a notice.
+  await vi.waitFor(async () => {
+    await m.settle();
+    expect(m.frame()).toMatch(/Found in other tools|No other tool/u);
+  });
 }
 
 describe("import sheet from other tools", () => {

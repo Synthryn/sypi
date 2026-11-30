@@ -1,13 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mountProfiles, testAdmin } from "./harness.tsx";
 
 type Mounted = Awaited<ReturnType<typeof mountProfiles>>;
 
 async function openPage(m: Mounted): Promise<void> {
   await m.actions.run("profile.pick");
-  await m.settle();
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  await m.settle();
+  await vi.waitFor(async () => {
+    await m.settle();
+    expect(m.frame()).toContain("Instructions");
+  });
 }
 /** Focus the rows and move to row `n` (0 is the name). */
 async function row(m: Mounted, n: number): Promise<void> {

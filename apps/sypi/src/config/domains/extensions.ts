@@ -206,7 +206,7 @@ const labels = labelSettings("extensions", "Extensions", "Extension manager", {
   ],
 });
 
-export const extensionsConfirmRemove = sensitive(
+const extensionsConfirmRemove = sensitive(
   boolSetting({
     id: "extensions.confirmRemove",
     default: true,
@@ -214,13 +214,13 @@ export const extensionsConfirmRemove = sensitive(
     ui: { tab: "Extensions", group: "Extension manager", label: "Confirm removal" },
   }),
 );
-export const extensionsShowCatalog = boolSetting({
+const extensionsShowCatalog = boolSetting({
   id: "extensions.showCatalog",
   default: true,
   description: "List the catalog's extensions that are not installed yet.",
   ui: { tab: "Extensions", group: "Extension manager", label: "Show catalog" },
 });
-export const extensionsMaxFiles = intSetting({
+const extensionsMaxFiles = intSetting({
   id: "extensions.maxFiles",
   default: 12,
   min: 1,
@@ -229,7 +229,7 @@ export const extensionsMaxFiles = intSetting({
   ui: { tab: "Extensions", group: "Extension manager", label: "Files in review" },
 });
 
-export const extensionsReviewWidth = intSetting({
+const extensionsReviewWidth = intSetting({
   id: "extensions.reviewWidth",
   default: 80,
   min: 40,
@@ -238,7 +238,7 @@ export const extensionsReviewWidth = intSetting({
   ui: { tab: "Extensions", group: "Extension manager", label: "Review width" },
 });
 
-export const extensionsEnableScope = choiceSetting({
+const extensionsEnableScope = choiceSetting({
   id: "extensions.enableScope",
   default: "project",
   options: ["project", "global", "profile"] as const,
@@ -246,7 +246,7 @@ export const extensionsEnableScope = choiceSetting({
     "Where turning an extension on or off applies: this project, every project, or this profile.",
   ui: { tab: "Extensions", group: "Extension manager", label: "Enable scope" },
 });
-export const extensionsSettleMode = choiceSetting({
+const extensionsSettleMode = choiceSetting({
   id: "extensions.settleMode",
   default: "drain",
   options: ["drain", "cancel"] as const,
@@ -254,7 +254,7 @@ export const extensionsSettleMode = choiceSetting({
     "What happens to work still running under an old version or a removed extension: wait for it to finish, or cancel it.",
   ui: { tab: "Extensions", group: "Extension manager", label: "Running work" },
 });
-export const extensionsPurgeOnRemove = boolSetting({
+const extensionsPurgeOnRemove = boolSetting({
   id: "extensions.purgeOnRemove",
   default: false,
   description: "Delete the data an extension stored when it is removed.",

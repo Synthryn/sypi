@@ -8,7 +8,7 @@ const text = (key: string, value: string, label: string, description: string) =>
     ui: { tab: "Text", group: "Quit", label },
   });
 
-export const quitDialogWidth = intSetting({
+const quitDialogWidth = intSetting({
   id: "quit.dialogWidth",
   default: 64,
   min: 30,
@@ -16,97 +16,97 @@ export const quitDialogWidth = intSetting({
   description: "Columns the quit dialog takes (less on a narrower window).",
   ui: { tab: "Appearance", group: "Quit", label: "Dialog width (columns)" },
 });
-export const quitRememberDefault = boolSetting({
+const quitRememberDefault = boolSetting({
   id: "quit.rememberDefault",
   default: false,
   description: 'Start the quit dialog with "remember my choice" ticked.',
   ui: { tab: "Behaviour", group: "Quit", label: "Remember choice by default" },
 });
-export const quitTitle = text(
+const quitTitle = text(
   "title",
   "Quit with work running?",
   "Dialog title",
   "Heading of the dialog that asks what happens to running or queued work.",
 );
-export const quitBody = text(
+const quitBody = text(
   "body",
   "Active or queued work remains. Choose what happens when this UI closes.",
   "Dialog text",
   "Explanation under the title.",
 );
-export const quitApprovalWait = text(
+const quitApprovalWait = text(
   "approvalWait",
   "Approval pending: it waits {minutes} min in the background, then is cancelled.",
   "Approval wait note",
   "Shown when an approval is pending; {minutes} is filled in from approvals.unattendedMinutes.",
 );
-export const quitApprovalForever = text(
+const quitApprovalForever = text(
   "approvalForever",
   "Approval pending: it waits in the background until you return.",
   "Approval wait note (no limit)",
   "Shown when an approval is pending and approvals.unattendedMinutes is 0.",
 );
-export const quitBackgroundLabel = text(
+const quitBackgroundLabel = text(
   "backgroundLabel",
   "Keep running in background",
   "Background button",
   "Button that leaves the work running in the runtime and closes this UI.",
 );
-export const quitStopLabel = text(
+const quitStopLabel = text(
   "stopLabel",
   "Stop and quit",
   "Stop button",
   "Button that stops the work and closes this UI.",
 );
-export const quitRememberLabel = text(
+const quitRememberLabel = text(
   "rememberLabel",
   "Remember my choice",
   "Remember checkbox",
   "Checkbox that makes the chosen button the answer from now on.",
 );
-export const quitMarkOn = text(
+const quitMarkOn = text(
   "markOn",
   "\u25A0",
   "Ticked mark",
   "Drawn before the remember label while it is ticked.",
 );
-export const quitMarkOff = text(
+const quitMarkOff = text(
   "markOff",
   "\u25A1",
   "Unticked mark",
   "Drawn before the remember label while it is not ticked.",
 );
-export const quitCancelLabel = text(
+const quitCancelLabel = text(
   "cancelLabel",
   "Cancel",
   "Cancel button",
   "Button that keeps the UI open.",
 );
-export const quitWaiting = text(
+const quitWaiting = text(
   "waiting",
   "Waiting for runtime confirmation\u2026",
   "Waiting text",
   "Shown while the runtime confirms the choice.",
 );
-export const quitSettingsTitle = text(
+const quitSettingsTitle = text(
   "settingsTitle",
   "Quit settings",
   "Preference title",
   "Heading of the dialog that sets the remembered choice.",
 );
-export const quitSettingsSummary = text(
+const quitSettingsSummary = text(
   "settingsSummary",
   "When quitting with work: {choice}",
   "Preference summary",
   "Current remembered choice; {choice} is filled in.",
 );
-export const quitAskLabel = text(
+const quitAskLabel = text(
   "askLabel",
   "Ask each time",
   "Ask option",
   "Preference that asks every time work is running.",
 );
-export const quitCloseSettingsLabel = text(
+const quitCloseSettingsLabel = text(
   "closeSettingsLabel",
   "Close settings",
   "Close preference button",

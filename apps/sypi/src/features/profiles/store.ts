@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { stringify } from "smol-toml";
 import { equal, isRecord, MANAGED_FILE, writeManagedFile } from "../../config/files.ts";
@@ -35,7 +43,7 @@ export interface ProfileRow {
 
 export const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/u;
 /** Written next to the managed file; the profile layer reads it first so own values win. */
-export const INHERITED_FILE = "inherited.toml";
+const INHERITED_FILE = "inherited.toml";
 const META_FILE = "profile.json";
 
 const fail = (message: string): Outcome => ({ ok: false, message });
@@ -234,19 +242,31 @@ export class ProfileStore {
     this.sync();
   }
 
+  /** No file is no lineage; one that does not parse is set aside as `.bad` so a later write cannot erase it. */
   #meta(name: string): Meta {
     const file = join(this.#dir(name), META_FILE);
+    let text: string;
     try {
-      const raw: unknown = JSON.parse(readFileSync(file, "utf8"));
-      if (!isRecord(raw)) return { frozen: {} };
-      const parent = typeof raw["parent"] === "string" ? raw["parent"] : undefined;
-      return {
-        ...(parent === undefined ? {} : { parent }),
-        frozen: isRecord(raw["frozen"]) ? raw["frozen"] : {},
-      };
+      text = readFileSync(file, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { frozen: {} };
+      throw error;
+    }
+    let raw: unknown;
+    try {
+      raw = JSON.parse(text);
     } catch {
+      raw = undefined;
+    }
+    if (!isRecord(raw)) {
+      renameSync(file, `${file}.bad`);
       return { frozen: {} };
     }
+    const parent = typeof raw["parent"] === "string" ? raw["parent"] : undefined;
+    return {
+      ...(parent === undefined ? {} : { parent }),
+      frozen: isRecord(raw["frozen"]) ? raw["frozen"] : {},
+    };
   }
 
   #writeMeta(name: string, meta: Meta): void {

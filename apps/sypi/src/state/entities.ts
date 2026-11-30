@@ -1,3 +1,14 @@
+import type {
+  AskOption,
+  JobStatus,
+  TodoItem,
+  TodoPhase,
+  TodoStatus,
+  ToolOutcome,
+} from "../../../../packages/protocol/src/event-contract.ts";
+
+export type { AskOption, JobStatus, TodoItem, TodoPhase, TodoStatus, ToolOutcome };
+
 /** The normalized transcript model: flat tables keyed by stable IDs, parents hold child ID lists. */
 export type Table<T> = Readonly<Record<string, T>>;
 
@@ -89,11 +100,6 @@ export interface ApprovalPattern {
   readonly highRisk: boolean;
 }
 
-export interface AskOption {
-  readonly label: string;
-  readonly description: string | null;
-}
-
 /** A question the model asked the person mid-run; it leaves `pending` when answered, skipped, timed out or cancelled. */
 export interface AskEntity {
   /** The runtime's question ID, the one an answer names. */
@@ -109,8 +115,6 @@ export interface AskEntity {
   readonly deadline: number | null;
   readonly status: "pending" | "resolved";
 }
-
-export type JobStatus = "running" | "exited" | "failed" | "cancelled" | "timed_out";
 
 /** A command the agent started in the background, as of the runtime's latest report of it. */
 export interface JobEntity {
@@ -149,18 +153,6 @@ export interface RunEntity {
   readonly status: "running" | "done" | "failed" | "cancelled";
 }
 
-export type TodoStatus = "pending" | "in_progress" | "done" | "dropped";
-
-export interface TodoItem {
-  readonly content: string;
-  readonly status: TodoStatus;
-}
-
-export interface TodoPhase {
-  readonly name: string;
-  readonly items: readonly TodoItem[];
-}
-
 /** What the agent is doing now, per session: the latest stated intent and the plan. */
 export interface ActivityEntity {
   /** The session ID. */
@@ -169,8 +161,6 @@ export interface ActivityEntity {
   readonly intent: string;
   readonly todos: readonly TodoPhase[];
 }
-
-export type ToolOutcome = "completed" | "failed" | "denied" | "stopped";
 
 /** Runtime-measured timing of one tool call, keyed by the runtime's call ID. */
 export interface ToolTimingEntity {

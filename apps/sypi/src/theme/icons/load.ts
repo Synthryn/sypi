@@ -1,11 +1,9 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isRecord } from "../../config/files.ts";
 import { ICON_KEYS, type IconPack } from "./table.ts";
 
 const known: ReadonlySet<string> = new Set(ICON_KEYS);
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** An icon pack from untrusted JSON, or the reasons it was refused. */
 export function parseIconPack(input: unknown): { pack: IconPack } | { problems: string[] } {
@@ -33,8 +31,12 @@ export async function loadIconPacks(
   let names: string[];
   try {
     names = (await readdir(directory)).filter((name) => name.endsWith(".json")).toSorted();
-  } catch {
-    return { packs: [], problems: [] };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { packs: [], problems: [] };
+    return {
+      packs: [],
+      problems: [`${directory}: ${error instanceof Error ? error.message : String(error)}`],
+    };
   }
   const packs: IconPack[] = [];
   const problems: string[] = [];

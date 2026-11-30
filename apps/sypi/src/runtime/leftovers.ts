@@ -1,5 +1,7 @@
+import type { ClientStore } from "../state/client-store.ts";
 import { createStore, type Store } from "../state/create-store.ts";
-import type { ControlResult } from "./control.ts";
+import { postNotice } from "../state/notice.ts";
+import { failure, methodMissing, type ControlResult } from "./control.ts";
 
 /** An isolated child's worktree that a crashed runtime left holding changes nobody settled. */
 export interface LeftoverView {
@@ -39,10 +41,11 @@ const strings = (value: unknown): string[] | undefined =>
     ? (value as string[])
     : undefined;
 
-/** Reads what the runtime kept; a runtime without the sweep keeps nothing. */
-export async function loadLeftovers(
+/** Reads what the runtime kept. */
+async function loadLeftovers(
   source: LeftoverSource,
   read: () => Promise<unknown>,
+  client: ClientStore,
 ): Promise<void> {
   try {
     const state = await read();
@@ -65,8 +68,10 @@ export async function loadLeftovers(
         });
     }
     source.items.set(views);
-  } catch {
-    // An error answer means the runtime has no sweep: nothing is left over.
+  } catch (error) {
+    // A runtime without the sweep keeps nothing; any other failure is told, not shown as no leftovers.
+    if (!methodMissing(error))
+      postNotice(client, `Could not read leftover worktrees: ${failure(error).reason}`);
   }
 }
 
@@ -77,8 +82,9 @@ export function peerLeftovers(
     method: "client.worktrees.leftovers",
     params: Record<string, never>,
   ) => Promise<unknown>,
+  client: ClientStore,
 ): LeftoverSource {
   const source = createLeftoverSource(call);
-  void loadLeftovers(source, () => request("client.worktrees.leftovers", {}));
+  void loadLeftovers(source, () => request("client.worktrees.leftovers", {}), client);
   return source;
 }

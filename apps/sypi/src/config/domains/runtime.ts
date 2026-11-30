@@ -1,8 +1,6 @@
 import { parseOverrides, type ActionOverrides } from "../../actions/catalog.ts";
+import { isRecord } from "../files.ts";
 import { choiceSetting, intSetting, objectSetting, sensitive, textSetting } from "../registry.ts";
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** One `actions.keymap` or `actions.commands` table: validated by the same parser the catalog uses. */
 function overrideTable(section: "keymap" | "commands", id: string, description: string) {

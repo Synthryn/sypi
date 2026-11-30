@@ -222,13 +222,13 @@ const MODELS_TEXT = textTable(
   },
 );
 
-export const modelsSetAsDefault = boolSetting({
+const modelsSetAsDefault = boolSetting({
   id: "models.setAsDefault",
   default: false,
   description: "Choosing a model also saves it to the profile, so new sessions start on it.",
   ui: { tab: "Behaviour", group: "Models", label: "Save choice as default" },
 });
-export const modelsConfirmDestination = sensitive(
+const modelsConfirmDestination = sensitive(
   boolSetting({
     id: "models.confirmDestination",
     default: true,
@@ -237,50 +237,50 @@ export const modelsConfirmDestination = sensitive(
     ui: { tab: "Behaviour", group: "Models", label: "Confirm account change" },
   }),
 );
-export const modelsAskReasoning = boolSetting({
+const modelsAskReasoning = boolSetting({
   id: "models.askReasoning",
   default: true,
   description: "After choosing a model that takes reasoning levels, ask which level to use.",
   ui: { tab: "Behaviour", group: "Models", label: "Ask for reasoning level" },
 });
-export const modelsGroupByProvider = boolSetting({
+const modelsGroupByProvider = boolSetting({
   id: "models.groupByProvider",
   default: true,
   description: "Group the model list by provider.",
   ui: { tab: "Appearance", group: "Models", label: "Group by provider" },
 });
-export const modelsShowContext = boolSetting({
+const modelsShowContext = boolSetting({
   id: "models.showContext",
   default: true,
   description: "Show each model's context window.",
   ui: { tab: "Appearance", group: "Models", label: "Show context window" },
 });
-export const modelsShowReasoning = boolSetting({
+const modelsShowReasoning = boolSetting({
   id: "models.showReasoning",
   default: true,
   description: "Show the reasoning levels each model takes.",
   ui: { tab: "Appearance", group: "Models", label: "Show reasoning" },
 });
-export const modelsShowVision = boolSetting({
+const modelsShowVision = boolSetting({
   id: "models.showVision",
   default: true,
   description: "Mark models that read images.",
   ui: { tab: "Appearance", group: "Models", label: "Show vision" },
 });
-export const modelsShowCost = boolSetting({
+const modelsShowCost = boolSetting({
   id: "models.showCost",
   default: true,
   description: "Show each model's price per million tokens when the provider published one.",
   ui: { tab: "Appearance", group: "Models", label: "Show cost" },
 });
-export const modelsFavourites = textSetting({
+const modelsFavourites = textSetting({
   id: "models.favourites",
   default: "",
   empty: true,
   description: "Model ids listed first under Favourites, separated by commas.",
   ui: { tab: "Behaviour", group: "Models", label: "Favourite models" },
 });
-export const modelsRecentCount = intSetting({
+const modelsRecentCount = intSetting({
   id: "models.recentCount",
   default: 3,
   min: 0,
@@ -288,7 +288,7 @@ export const modelsRecentCount = intSetting({
   description: "How many recently chosen models are listed under Recent; 0 hides the group.",
   ui: { tab: "Behaviour", group: "Models", label: "Recent models" },
 });
-export const modelsMaxResults = intSetting({
+const modelsMaxResults = intSetting({
   id: "models.maxResults",
   default: 60,
   min: 5,
@@ -296,7 +296,7 @@ export const modelsMaxResults = intSetting({
   description: "Most models the picker lists at once.",
   ui: { tab: "Appearance", group: "Models", label: "Most results" },
 });
-export const modelsPickerWidth = intSetting({
+const modelsPickerWidth = intSetting({
   id: "models.pickerWidth",
   default: 96,
   min: 40,
@@ -305,7 +305,7 @@ export const modelsPickerWidth = intSetting({
     "Width of the model picker in cells; wide enough for a model's name and badges on one line.",
   ui: { tab: "Appearance", group: "Models", label: "Picker width" },
 });
-export const modelsDetailsWidth = intSetting({
+const modelsDetailsWidth = intSetting({
   id: "models.detailsWidth",
   default: 56,
   min: 12,

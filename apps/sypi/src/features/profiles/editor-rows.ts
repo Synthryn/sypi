@@ -81,7 +81,7 @@ export function resolveProfile(
 }
 
 /** Newlines are typed as `\n` in the one-line field and back again when committed. */
-export const escapeLines = (text: string): string => text.replaceAll("\n", "\\n");
+const escapeLines = (text: string): string => text.replaceAll("\n", "\\n");
 export const unescapeLines = (text: string): string => text.replaceAll("\\n", "\n");
 
 export function linkText(link: Link, labels: ProfileEditorConfig): string {
@@ -89,7 +89,7 @@ export function linkText(link: Link, labels: ProfileEditorConfig): string {
   return link.kind === "snapshot" ? labels.linkSnapshot : labels.linkOwn;
 }
 
-export const bindingText = (
+const bindingText = (
   binding: ProfileDraft["binding"],
   bindings: readonly Binding[],
   labels: ProfileEditorConfig,

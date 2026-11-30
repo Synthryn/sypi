@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { samplePng } from "../../testing/fixture/png.ts";
 import { mount, toggle, unmountCards } from "../tool-cards/harness.tsx";
 import { fitBox } from "./view.tsx";
@@ -102,10 +102,10 @@ describe("image tool results", () => {
         false,
       );
       await read.settle();
-      for (let attempt = 0; attempt < 50 && !read.view.frame().includes("logo.png"); attempt += 1) {
-        await new Promise((done) => setTimeout(done, 20));
+      await vi.waitFor(async () => {
         await read.settle();
-      }
+        expect(read.view.frame()).toContain("logo.png");
+      });
       expect(read.view.frame()).toMatch(/logo\.png\s+160x100/u);
       await unmountCards();
 

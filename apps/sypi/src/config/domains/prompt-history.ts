@@ -106,6 +106,11 @@ const TEXT = textTable("promptHistory", UI, {
     "Loading text",
     "Shown while saved sessions are searched.",
   ],
+  searchFailed: [
+    "Could not search saved sessions: {reason}",
+    "Search failure text",
+    "Shown under the search when the saved sessions could not be searched; {reason} is the runtime's words.",
+  ],
   previewHeading: [
     "Full prompt",
     "Preview heading",

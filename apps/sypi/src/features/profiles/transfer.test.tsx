@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExportView } from "../../runtime/profile-transfer.ts";
 import { PROFILE_TRANSFER_WARNINGS } from "../../../../../packages/runtime/src/profiles/import-export.ts";
 import { mountProfiles, testAdmin } from "./harness.tsx";
@@ -23,15 +23,18 @@ const portable = (text: string): ExportView["document"] => ({
 
 async function openPage(m: Mounted): Promise<void> {
   await m.actions.run("profile.pick");
-  await m.settle();
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  await m.settle();
+  await vi.waitFor(async () => {
+    await m.settle();
+    expect(m.frame()).toContain("Instructions");
+  });
 }
-const press = async (m: Mounted, name: string | RegExp): Promise<void> => {
+/** Presses the button, then waits until `effect` holds: what the press causes, not a pause. */
+const press = async (m: Mounted, name: string | RegExp, effect: () => void): Promise<void> => {
   await m.view.user.press(m.view.getByRole("button", { name }));
-  await m.settle();
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  await m.settle();
+  await vi.waitFor(async () => {
+    await m.settle();
+    effect();
+  });
 };
 
 describe("portable export preview", () => {
@@ -77,13 +80,16 @@ describe("portable export preview", () => {
     expect(m.frame()).not.toContain("sypi-core-profile");
     await m.keys("{Enter}");
     expect(m.frame()).toContain("sypi-core-profile");
-    await press(m, /Close export preview/u);
+    await press(m, /Close export preview/u, () =>
+      expect(m.frame()).not.toContain("sypi-core-profile"),
+    );
+    await press(m, /Portable export preview/u, () =>
+      expect(m.frame()).toContain("Instructions were omitted"),
+    );
     expect(m.frame()).not.toContain("sypi-core-profile");
-    await press(m, /Portable export preview/u);
-    expect(m.frame()).toContain("Instructions were omitted");
-    expect(m.frame()).not.toContain("sypi-core-profile");
-    await press(m, /Review export document/u);
-    expect(m.frame()).toContain("sypi-core-profile");
+    await press(m, /Review export document/u, () =>
+      expect(m.frame()).toContain("sypi-core-profile"),
+    );
   });
 
   it("explains every transfer warning, in words that are settings", async () => {
@@ -228,7 +234,6 @@ describe("external import", () => {
     await m.settle();
     await typePath(m, files["notes.md"] ?? "");
     expect(m.frame()).toContain("Nothing written yet");
-    await press(m, /Go ahead/u);
-    expect(admin.transfer.imported[0]?.name).toBe("Brought in");
+    await press(m, /Go ahead/u, () => expect(admin.transfer.imported[0]?.name).toBe("Brought in"));
   });
 });

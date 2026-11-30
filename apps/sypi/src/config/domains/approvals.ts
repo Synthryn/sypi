@@ -22,7 +22,7 @@ const text = (key: string, value: string, description: string, label: string, em
 /** An answer label or the scope line: a repository must not relabel what a button grants. */
 const consent = (...args: Parameters<typeof text>) => sensitive(text(...args));
 
-export const approvalsEnabled = sensitive(
+const approvalsEnabled = sensitive(
   boolSetting({
     id: "approvals.enabled",
     default: true,
@@ -30,7 +30,7 @@ export const approvalsEnabled = sensitive(
     ui: { tab: "Appearance", group: "Approvals", label: "Show approval panel" },
   }),
 );
-export const approvalsUnattendedMinutes = sensitive(
+const approvalsUnattendedMinutes = sensitive(
   intSetting({
     id: "approvals.unattendedMinutes",
     default: 60,
@@ -41,7 +41,7 @@ export const approvalsUnattendedMinutes = sensitive(
     ui: { tab: "Behaviour", group: "Approvals", label: "Wait when unattended (minutes)" },
   }),
 );
-export const approvalsShowArguments = sensitive(
+const approvalsShowArguments = sensitive(
   boolSetting({
     id: "approvals.showArguments",
     default: true,
@@ -49,7 +49,7 @@ export const approvalsShowArguments = sensitive(
     ui: { tab: "Appearance", group: "Approvals", label: "Show arguments" },
   }),
 );
-export const approvalsMaxArgumentLines = sensitive(
+const approvalsMaxArgumentLines = sensitive(
   intSetting({
     id: "approvals.maxArgumentLines",
     default: 8,
@@ -60,7 +60,7 @@ export const approvalsMaxArgumentLines = sensitive(
     ui: { tab: "Appearance", group: "Approvals", label: "Argument lines" },
   }),
 );
-export const approvalsCodeRows = sensitive(
+const approvalsCodeRows = sensitive(
   intSetting({
     id: "approvals.codeRows",
     default: 5,
@@ -71,7 +71,7 @@ export const approvalsCodeRows = sensitive(
     ui: { tab: "Appearance", group: "Approvals", label: "Argument box rows" },
   }),
 );
-export const approvalsShowDiff = sensitive(
+const approvalsShowDiff = sensitive(
   boolSetting({
     id: "approvals.showDiff",
     default: true,
@@ -79,7 +79,7 @@ export const approvalsShowDiff = sensitive(
     ui: { tab: "Appearance", group: "Approvals", label: "Show edit diff" },
   }),
 );
-export const approvalsDiffLines = sensitive(
+const approvalsDiffLines = sensitive(
   intSetting({
     id: "approvals.diffLines",
     default: 24,
@@ -89,19 +89,19 @@ export const approvalsDiffLines = sensitive(
     ui: { tab: "Appearance", group: "Approvals", label: "Diff lines" },
   }),
 );
-export const approvalsSmoothScroll = boolSetting({
+const approvalsSmoothScroll = boolSetting({
   id: "approvals.smoothScroll",
   default: true,
   description: "Glide the panel to where its scroll keys point instead of jumping there.",
   ui: { tab: "Appearance", group: "Approvals", label: "Smooth scrolling" },
 });
-export const approvalsShowKeys = boolSetting({
+const approvalsShowKeys = boolSetting({
   id: "approvals.showKeys",
   default: true,
   description: "Show the key of each answer next to its button.",
   ui: { tab: "Appearance", group: "Approvals", label: "Show keys" },
 });
-export const approvalsRedactMask = sensitive(
+const approvalsRedactMask = sensitive(
   text(
     "redactMask",
     "[redacted]",
@@ -110,100 +110,100 @@ export const approvalsRedactMask = sensitive(
     false,
   ),
 );
-export const approvalsTitle = text("title", "Permission needed", "Heading.", "Title");
-export const approvalsScopeLabel = consent(
+const approvalsTitle = text("title", "Permission needed", "Heading.", "Title");
+const approvalsScopeLabel = consent(
   "scopeLabel",
   "Scope",
   "Label before what a lasting grant would cover.",
   "Scope label",
 );
-export const approvalsOnce = consent(
+const approvalsOnce = consent(
   "once",
   "Allow once",
   "Button that allows this request only.",
   "Allow once",
 );
-export const approvalsSession = consent(
+const approvalsSession = consent(
   "session",
   "Allow for session",
   "Button that allows this exact command again, without asking, until the session ends.",
   "Allow for session",
 );
-export const approvalsAlways = consent(
+const approvalsAlways = consent(
   "always",
   "Always allow",
   "Button that grants this exact request from now on and keeps it across sessions.",
   "Allow always",
 );
-export const approvalsDeny = consent("deny", "Deny", "Button that refuses the request.", "Deny");
-export const approvalsQueue = text(
+const approvalsDeny = consent("deny", "Deny", "Button that refuses the request.", "Deny");
+const approvalsQueue = text(
   "queue",
   "{count} more waiting",
   "Shown while several approvals wait; {count} is the number after this one.",
   "Queue label",
 );
-export const approvalsOverflow = text(
+const approvalsOverflow = text(
   "overflow",
   "\u2026 {count} more lines",
   "Replaces argument lines beyond the limit; {count} is how many were left out.",
   "Overflow label",
 );
-export const approvalsExpand = text(
+const approvalsExpand = text(
   "expand",
   "Show all",
   "Button that shows the whole of a long command.",
   "Show all",
 );
-export const approvalsCollapse = text(
+const approvalsCollapse = text(
   "collapse",
   "Show less",
   "Button that cuts a long command short again.",
   "Show less",
 );
-export const approvalsSending = text(
+const approvalsSending = text(
   "sending",
   "Sending\u2026",
   "Shown while an answer travels to the runtime.",
   "Sending",
 );
-export const approvalsFailed = text(
+const approvalsFailed = text(
   "failed",
   "Not sent",
   "Prefix before the reason when the runtime refuses an answer.",
   "Answer failed",
 );
-export const approvalsAlwaysPositions = consent(
+const approvalsAlwaysPositions = consent(
   "alwaysPositions",
   "Always allow these arguments",
   "Button that grants this command with the offered argument positions varying, in this folder, from now on.",
   "Always allow these arguments",
 );
-export const approvalsAlwaysProgram = consent(
+const approvalsAlwaysProgram = consent(
   "alwaysProgram",
   "Always allow this program here",
   "Button that grants this program with any arguments in this folder from now on.",
   "Always allow this program here",
 );
-export const approvalsWaiting = text(
+const approvalsWaiting = text(
   "waiting",
   "Waiting for your approval",
   "Shown on the tool card of a call that waits for an answer in the approval panel.",
   "Waiting label",
 );
-export const approvalsDiffCut = text(
+const approvalsDiffCut = text(
   "diffCut",
   "The change is longer than this preview",
   "Note under a change preview the runtime cut short.",
   "Preview cut label",
 );
-export const approvalsMore = consent(
+const approvalsMore = consent(
   "moreLabel",
   "More answers",
   "Name of the menu button that holds the other answers (for the session, always, by change).",
   "More answers label",
   false,
 );
-export const approvalsCreatesFolder = text(
+const approvalsCreatesFolder = text(
   "createsFolder",
   "Creates folder {folders}",
   "Line shown when a file write would first create folders; {folders} lists them.",

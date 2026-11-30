@@ -9,25 +9,25 @@ const text = (key: string, label: string, fallback: string, description: string)
     ui: ui("Web cards", label, "Text"),
   });
 
-export const searchShowUrl = boolSetting({
+const searchShowUrl = boolSetting({
   id: "search.showUrl",
   default: true,
   description: "Show each web search result's address under its title.",
   ui: ui("Web search card", "Show addresses"),
 });
-export const searchNumbered = boolSetting({
+const searchNumbered = boolSetting({
   id: "search.numbered",
   default: true,
   description: "Number the web search results.",
   ui: ui("Web search card", "Number results"),
 });
-export const searchShowEngine = boolSetting({
+const searchShowEngine = boolSetting({
   id: "search.showEngine",
   default: true,
   description: "Name the search engine that found each result.",
   ui: ui("Web search card", "Show engine"),
 });
-export const searchSnippetLines = intSetting({
+const searchSnippetLines = intSetting({
   id: "search.snippetLines",
   default: 2,
   min: 0,
@@ -35,7 +35,7 @@ export const searchSnippetLines = intSetting({
   description: "Lines of each result's excerpt; 0 hides the excerpt.",
   ui: ui("Web search card", "Excerpt lines"),
 });
-export const searchMaxResults = intSetting({
+const searchMaxResults = intSetting({
   id: "search.maxResults",
   default: 10,
   min: 1,
@@ -43,43 +43,43 @@ export const searchMaxResults = intSetting({
   description: "Most web search results a card lists.",
   ui: ui("Web search card", "Most results"),
 });
-export const searchResultsLabel = text(
+const searchResultsLabel = text(
   "resultsLabel",
   "Results text",
   "{n} results",
   "Count line of a web search card; {n} is the number of results.",
 );
-export const searchMoreLabel = text(
+const searchMoreLabel = text(
   "moreLabel",
   "More results text",
   "{n} more not shown",
   "Line for results beyond the limit or cut off by the tool; {n} is how many are known to be left out.",
 );
-export const searchTruncatedLabel = text(
+const searchTruncatedLabel = text(
   "truncatedLabel",
   "Cut-off text",
   "the tool returned only part of the results",
   "Shown when the search tool says it cut its results.",
 );
-export const searchMatchesLabel = text(
+const searchMatchesLabel = text(
   "matchesLabel",
   "File matches text",
   "{n} matches in {files} files",
   "Count line of a file search card; {n} is the number of matches and {files} how many files hold them.",
 );
-export const searchOffsetLabel = text(
+const searchOffsetLabel = text(
   "offsetLabel",
   "Match at offset text",
   "{path} @{offset}",
   "One match of a file search that knows only its byte position; {path} and {offset}.",
 );
-export const searchCopyLabel = text(
+const searchCopyLabel = text(
   "copyLabel",
   "Copy button",
   "copy",
   "Label of the button that copies a result's address.",
 );
-export const searchCopiedLabel = text(
+const searchCopiedLabel = text(
   "copiedLabel",
   "Copied text",
   "sent to clipboard",

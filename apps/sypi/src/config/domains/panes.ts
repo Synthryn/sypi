@@ -8,7 +8,7 @@ import {
 } from "../registry.ts";
 
 /** The pane kinds that run an external program; each has its own `<kind>*` settings. */
-export const PANE_KINDS = ["lazygit", "nvim"] as const;
+const PANE_KINDS = ["lazygit", "nvim"] as const;
 export type PaneKind = (typeof PANE_KINDS)[number];
 
 const ui = (group: string, label: string) => ({ tab: "Interface", group, label });
@@ -73,14 +73,14 @@ const kindSettings = (kind: PaneKind) => {
   };
 };
 
-export const panesPlacement = choiceSetting({
+const panesPlacement = choiceSetting({
   id: "panes.placement",
   default: "right",
   options: ["right", "bottom"] as const,
   description: "Where the pane area sits next to the conversation.",
   ui: ui("Panes", "Placement"),
 });
-export const panesRightColumns = intSetting({
+const panesRightColumns = intSetting({
   id: "panes.rightColumns",
   default: 90,
   min: 20,
@@ -88,7 +88,7 @@ export const panesRightColumns = intSetting({
   description: "Columns of the pane area when it sits on the right.",
   ui: ui("Panes", "Right width"),
 });
-export const panesBottomRows = intSetting({
+const panesBottomRows = intSetting({
   id: "panes.bottomRows",
   default: 20,
   min: 4,
@@ -96,7 +96,7 @@ export const panesBottomRows = intSetting({
   description: "Rows of the pane area when it sits at the bottom.",
   ui: ui("Panes", "Bottom height"),
 });
-export const panesMinMainColumns = intSetting({
+const panesMinMainColumns = intSetting({
   id: "panes.minMainColumns",
   default: 40,
   min: 10,
@@ -104,7 +104,7 @@ export const panesMinMainColumns = intSetting({
   description: "Columns left to the conversation; a right pane gives way to keep them.",
   ui: ui("Panes", "Conversation columns kept"),
 });
-export const panesMinMainRows = intSetting({
+const panesMinMainRows = intSetting({
   id: "panes.minMainRows",
   default: 14,
   min: 4,
@@ -112,49 +112,49 @@ export const panesMinMainRows = intSetting({
   description: "Rows left to the conversation; a bottom pane gives way to keep them.",
   ui: ui("Panes", "Conversation rows kept"),
 });
-export const panesFullscreen = boolSetting({
+const panesFullscreen = boolSetting({
   id: "panes.fullscreen",
   default: false,
   description:
     "A pane opens over the whole conversation area; Esc chord or the toggle restores it.",
   ui: ui("Panes", "Open full screen"),
 });
-export const panesCloseLabel = text(
+const panesCloseLabel = text(
   "closeLabel",
   "×",
   "Label of the button that closes a pane tab.",
   "Panes",
   "Close label",
 );
-export const panesFullscreenLabel = text(
+const panesFullscreenLabel = text(
   "fullscreenLabel",
   "full screen",
   "Label of the button that makes the pane area fill the conversation area.",
   "Panes",
   "Full screen label",
 );
-export const panesRestoreLabel = text(
+const panesRestoreLabel = text(
   "restoreLabel",
   "restore",
   "Label of the button that returns a full screen pane to its place.",
   "Panes",
   "Restore label",
 );
-export const panesUnavailable = text(
+const panesUnavailable = text(
   "unavailable",
   "{command} is not installed.",
   "Shown in place of a pane whose executable is missing; {command} is its name.",
   "Panes",
   "Missing executable message",
 );
-export const panesExited = text(
+const panesExited = text(
   "exited",
   "{title} exited with {code}.",
   "Shown under a pane whose program ended; {title} is its tab title, {code} its exit code or signal.",
   "Panes",
   "Exit message",
 );
-export const panesOnExit = choiceSetting({
+const panesOnExit = choiceSetting({
   id: "panes.onExit",
   default: "closeOnSuccess",
   options: ["keep", "close", "closeOnSuccess"] as const,
@@ -162,14 +162,14 @@ export const panesOnExit = choiceSetting({
     "What happens to a pane whose program ended: keep its tab with the exit state, close it, or close it only when the exit code is 0.",
   ui: ui("Panes", "When a program exits"),
 });
-export const panesRestartLabel = text(
+const panesRestartLabel = text(
   "restartLabel",
   "restart",
   "Label of the button on an exited pane that runs its program again.",
   "Panes",
   "Restart label",
 );
-export const panesOpenInEditor = text(
+const panesOpenInEditor = text(
   "openInEditorLabel",
   "open in nvim",
   "Button on read, edit and write tool cards that opens their file in the Neovim pane; empty hides it.",

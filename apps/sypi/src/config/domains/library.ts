@@ -3,8 +3,8 @@ import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Session library" } as const;
 
-export const LIBRARY_ORDERS = ["recent", "title"] as const;
-export const LIBRARY_VIEWS = ["active", "archived", "all"] as const;
+const LIBRARY_ORDERS = ["recent", "title"] as const;
+const LIBRARY_VIEWS = ["active", "archived", "all"] as const;
 
 const LIBRARY_TEXT = textTable("library", UI, {
   title: ["Sessions", "Title", "Heading of the session library."],
@@ -138,14 +138,14 @@ const LIBRARY_TEXT = textTable("library", UI, {
   all: ["all", "All view name", "Name of the view of every session."],
 });
 
-export const libraryOrder = choiceSetting({
+const libraryOrder = choiceSetting({
   id: "library.order",
   default: "recent",
   options: LIBRARY_ORDERS,
   description: "Order of the library when it opens; pinned sessions always come first.",
   ui: { ...UI, label: "Order" },
 });
-export const libraryView = choiceSetting({
+const libraryView = choiceSetting({
   id: "library.view",
   default: "active",
   options: LIBRARY_VIEWS,

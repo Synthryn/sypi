@@ -29,13 +29,13 @@ const labels = labelSettings("planMode", "Plugins", "Plan mode", {
   ],
 });
 
-export const planModeEnabled = boolSetting({
+const planModeEnabled = boolSetting({
   id: "planMode.enabled",
   default: true,
   description: "Show the plan-mode chip and send the follow-up messages when plan mode changes.",
   ui: { tab: "Plugins", group: "Plan mode", label: "Plan mode surface" },
 });
-export const planModeSendObjective = boolSetting({
+const planModeSendObjective = boolSetting({
   id: "planMode.sendObjective",
   default: true,
   description:

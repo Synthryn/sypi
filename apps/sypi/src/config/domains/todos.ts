@@ -34,29 +34,29 @@ const color = (key: string, value: (typeof TODO_COLORS)[number], label: string) 
     ui: { tab: "Appearance", group: "Todos", label },
   });
 
-export const todosEnabled = boolSetting({
+const todosEnabled = boolSetting({
   id: "todos.enabled",
   default: true,
   description: "Show the plan the agent keeps while it works.",
   ui: { tab: "Appearance", group: "Todos", label: "Show todos" },
 });
-export const todosTitle = textSetting({
+const todosTitle = textSetting({
   id: "todos.title",
   default: "Todos",
   empty: true,
   description: "Heading of the todo list.",
   ui: { tab: "Text", group: "Todos", label: "Title" },
 });
-export const todosGlyphOpen = glyph("glyphOpen", "\u25be", "Expanded heading");
-export const todosGlyphClosed = glyph("glyphClosed", "\u25b8", "Collapsed heading");
-export const todosGlyphPending = glyph("glyphPending", "\u25cb", "Pending");
-export const todosGlyphProgress = glyph("glyphInProgress", "\u25ba", "In progress");
-export const todosGlyphDone = glyph("glyphDone", "\u25cf", "Done");
-export const todosGlyphDropped = glyph("glyphDropped", "\u00d7", "Dropped");
-export const todosColorPending = color("colorPending", "subtle", "Pending");
-export const todosColorProgress = color("colorInProgress", "accent", "In progress");
-export const todosColorDone = color("colorDone", "success", "Done");
-export const todosColorDropped = color("colorDropped", "subtle", "Dropped");
+const todosGlyphOpen = glyph("glyphOpen", "\u25be", "Expanded heading");
+const todosGlyphClosed = glyph("glyphClosed", "\u25b8", "Collapsed heading");
+const todosGlyphPending = glyph("glyphPending", "\u25cb", "Pending");
+const todosGlyphProgress = glyph("glyphInProgress", "\u25ba", "In progress");
+const todosGlyphDone = glyph("glyphDone", "\u25cf", "Done");
+const todosGlyphDropped = glyph("glyphDropped", "\u00d7", "Dropped");
+const todosColorPending = color("colorPending", "subtle", "Pending");
+const todosColorProgress = color("colorInProgress", "accent", "In progress");
+const todosColorDone = color("colorDone", "success", "Done");
+const todosColorDropped = color("colorDropped", "subtle", "Dropped");
 
 const label = (key: string, value: string, name: string) =>
   textSetting({
@@ -66,27 +66,27 @@ const label = (key: string, value: string, name: string) =>
     description: `Word the transcript card uses for the "${name.toLowerCase()}" operation.`,
     ui: { tab: "Text", group: "Todo card", label: name },
   });
-export const todosPhaseCount = textSetting({
+const todosPhaseCount = textSetting({
   id: "todos.phaseCount",
   default: "{done}/{total}",
   empty: true,
   description: "Progress after each phase name; {done} and {total} are replaced. Empty hides it.",
   ui: { tab: "Text", group: "Todos", label: "Phase progress" },
 });
-export const todosCollapseOthers = boolSetting({
+const todosCollapseOthers = boolSetting({
   id: "todos.collapseOtherPhases",
   default: true,
   description:
     "Draw every phase except the current one as its heading with progress; the current phase stays open.",
   ui: { tab: "Appearance", group: "Todos", label: "Collapse other phases" },
 });
-export const todosCardEnabled = boolSetting({
+const todosCardEnabled = boolSetting({
   id: "todos.cardEnabled",
   default: true,
   description: "Show a compact card in the transcript for each todo update.",
   ui: { tab: "Appearance", group: "Todo card", label: "Show update cards" },
 });
-export const todosCardMaxTasks = intSetting({
+const todosCardMaxTasks = intSetting({
   id: "todos.cardMaxTasks",
   default: 6,
   min: 1,
@@ -94,20 +94,20 @@ export const todosCardMaxTasks = intSetting({
   description: "Tasks a todo update card lists before it says how many more there are.",
   ui: { tab: "Appearance", group: "Todo card", label: "Tasks listed" },
 });
-export const todosCardMore = textSetting({
+const todosCardMore = textSetting({
   id: "todos.cardMore",
   default: "+{count} more",
   empty: true,
   description: "Line that closes a card with more tasks than it lists; {count} is replaced.",
   ui: { tab: "Text", group: "Todo card", label: "More tasks" },
 });
-export const todosCardInit = label("cardInit", "Planned", "Plan");
-export const todosCardStart = label("cardStart", "Started", "Start");
-export const todosCardDone = label("cardDone", "Completed", "Done");
-export const todosCardDrop = label("cardDrop", "Dropped", "Drop");
-export const todosCardRemove = label("cardRemove", "Removed", "Remove");
-export const todosCardAppend = label("cardAppend", "Added", "Add");
-export const todosCardView = label("cardView", "Reviewed", "View");
+const todosCardInit = label("cardInit", "Planned", "Plan");
+const todosCardStart = label("cardStart", "Started", "Start");
+const todosCardDone = label("cardDone", "Completed", "Done");
+const todosCardDrop = label("cardDrop", "Dropped", "Drop");
+const todosCardRemove = label("cardRemove", "Removed", "Remove");
+const todosCardAppend = label("cardAppend", "Added", "Add");
+const todosCardView = label("cardView", "Reviewed", "View");
 
 export const TODOS_SETTINGS = [
   todosEnabled,

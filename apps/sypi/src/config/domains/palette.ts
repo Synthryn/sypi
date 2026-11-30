@@ -9,13 +9,13 @@ export const paletteTitle = textSetting({
   description: "Heading of the command palette.",
   ui: ui("Title"),
 });
-export const palettePlaceholder = textSetting({
+const palettePlaceholder = textSetting({
   id: "palette.placeholder",
   default: "Type a command, session or setting",
   description: "Hint in the palette's search field.",
   ui: ui("Placeholder"),
 });
-export const paletteMaxResults = intSetting({
+const paletteMaxResults = intSetting({
   id: "palette.maxResults",
   default: 50,
   min: 1,
@@ -23,7 +23,7 @@ export const paletteMaxResults = intSetting({
   description: "Most results the palette lists at once.",
   ui: ui("Most results"),
 });
-export const paletteSessions = boolSetting({
+const paletteSessions = boolSetting({
   id: "palette.sessions",
   default: true,
   description: "List open sessions in the palette.",
@@ -35,26 +35,26 @@ export const paletteSettings = boolSetting({
   description: "List settings in the palette; choosing one opens it in Settings.",
   ui: ui("Show settings"),
 });
-export const paletteCommandsTitle = textSetting({
+const paletteCommandsTitle = textSetting({
   id: "palette.commandsTitle",
   default: "Commands",
   description: "Group heading of commands.",
   ui: ui("Commands heading"),
 });
-export const paletteSessionsTitle = textSetting({
+const paletteSessionsTitle = textSetting({
   id: "palette.sessionsTitle",
   default: "Sessions",
   description: "Group heading of sessions.",
   ui: ui("Sessions heading"),
 });
-export const paletteSettingsTitle = textSetting({
+const paletteSettingsTitle = textSetting({
   id: "palette.settingsTitle",
   default: "Settings",
   description: "Group heading of settings.",
   ui: ui("Settings heading"),
 });
 
-export const paletteWidth = intSetting({
+const paletteWidth = intSetting({
   id: "palette.width",
   default: 72,
   min: 30,
@@ -62,19 +62,19 @@ export const paletteWidth = intSetting({
   description: "Columns wide the command palette is, as far as the window allows.",
   ui: ui("Width"),
 });
-export const paletteProfiles = boolSetting({
+const paletteProfiles = boolSetting({
   id: "palette.profiles",
   default: true,
   description: "List profiles in the palette; choosing one switches to it.",
   ui: ui("Show profiles"),
 });
-export const paletteMessages = boolSetting({
+const paletteMessages = boolSetting({
   id: "palette.messages",
   default: true,
   description: "Let the palette search the assistant's messages of the open session.",
   ui: ui("Search assistant messages"),
 });
-export const paletteMessageExcerpt = intSetting({
+const paletteMessageExcerpt = intSetting({
   id: "palette.messageExcerpt",
   default: 80,
   min: 10,
@@ -83,7 +83,7 @@ export const paletteMessageExcerpt = intSetting({
   ui: ui("Message excerpt length"),
 });
 
-export const paletteLabelLength = intSetting({
+const paletteLabelLength = intSetting({
   id: "palette.labelLength",
   default: 120,
   min: 20,
@@ -92,14 +92,14 @@ export const paletteLabelLength = intSetting({
   ui: ui("Entry name length"),
 });
 
-export const paletteRecents = boolSetting({
+const paletteRecents = boolSetting({
   id: "palette.recents",
   default: true,
   description:
     "Remember what you choose in the palette and list the recent and frequent entries first (kept per profile).",
   ui: ui("Recent entries"),
 });
-export const paletteRecentsShown = intSetting({
+const paletteRecentsShown = intSetting({
   id: "palette.recentsShown",
   default: 5,
   min: 1,
@@ -107,7 +107,7 @@ export const paletteRecentsShown = intSetting({
   description: "Most recent or frequent entries listed ahead of the rest.",
   ui: ui("Recent entries shown"),
 });
-export const paletteRecentsKept = intSetting({
+const paletteRecentsKept = intSetting({
   id: "palette.recentsKept",
   default: 50,
   min: 1,
@@ -115,7 +115,7 @@ export const paletteRecentsKept = intSetting({
   description: "Entries remembered per profile; the least used and oldest are forgotten first.",
   ui: ui("Recent entries kept"),
 });
-export const paletteRecentsHalfLife = intSetting({
+const paletteRecentsHalfLife = intSetting({
   id: "palette.recentsHalfLife",
   default: 14,
   min: 1,

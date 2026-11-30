@@ -1,12 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SETTINGS } from "../../config/definitions.ts";
 import { mountProfiles, testAdmin } from "./harness.tsx";
 
 async function openPage(m: Awaited<ReturnType<typeof mountProfiles>>): Promise<void> {
   await m.actions.run("profile.pick");
-  await m.settle();
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  await m.settle();
+  await vi.waitFor(async () => {
+    await m.settle();
+    expect(m.frame()).toContain("Instructions");
+  });
 }
 
 describe("profile editor key hints", () => {

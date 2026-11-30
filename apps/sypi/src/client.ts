@@ -222,7 +222,7 @@ async function main(): Promise<void> {
     const approvals = approvalsFeature({ client, control });
     const subscription = subscriptionFeature({ source: session.subscription });
     // The runtime masks and resumes by the user's settings, so it hears about them now and on change.
-    const stopPolicy = followRuntimePolicy(session, configStore);
+    const stopPolicy = followRuntimePolicy(session, configStore, client);
     const sessionCommands = sessionCommandsFeature({ client, control });
     const subagents = subagentsFeature({ source: session.subagents });
     const actions = createActionRegistry(() => {

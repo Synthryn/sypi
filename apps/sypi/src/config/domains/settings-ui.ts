@@ -26,108 +26,103 @@ const flag = (key: string, value: boolean, name: string, description: string) =>
     ui: ui("Settings page", name),
   });
 
-export const settingsUiTitle = label("title", "Settings", "Title", "Heading of the Settings page.");
-export const settingsUiPlaceholder = label(
+const settingsUiTitle = label("title", "Settings", "Title", "Heading of the Settings page.");
+const settingsUiPlaceholder = label(
   "placeholder",
   "Search settings",
   "Search hint",
   "Hint in the Settings search field.",
 );
-export const settingsUiSave = label("save", "Save", "Save button", "Writes the staged changes.");
-export const settingsUiRevert = label(
-  "revert",
-  "Revert",
-  "Revert button",
-  "Drops every staged change.",
-);
-export const settingsUiReset = label(
+const settingsUiSave = label("save", "Save", "Save button", "Writes the staged changes.");
+const settingsUiRevert = label("revert", "Revert", "Revert button", "Drops every staged change.");
+const settingsUiReset = label(
   "reset",
   "Reset",
   "Reset button",
   "Stages the selected setting back to its default.",
 );
-export const settingsUiClose = label("close", "Close", "Close button", "Leaves the Settings page.");
-export const settingsUiDefault = label(
+const settingsUiClose = label("close", "Close", "Close button", "Leaves the Settings page.");
+const settingsUiDefault = label(
   "defaultLabel",
   "default",
   "Default word",
   "Names a value's built-in default.",
 );
-export const settingsUiSetIn = label(
+const settingsUiSetIn = label(
   "setIn",
   "set in",
   "Provenance word",
   "Introduces the layer and file a value comes from.",
 );
-export const settingsUiRestart = label(
+const settingsUiRestart = label(
   "restart",
   "restart needed",
   "Restart notice",
   "Marks a setting that applies only after a restart.",
 );
-export const settingsUiUnsaved = label(
+const settingsUiUnsaved = label(
   "unsaved",
   "unsaved",
   "Unsaved marker",
   "Marks a setting with a staged change.",
 );
-export const settingsUiSaved = label(
+const settingsUiSaved = label(
   "saved",
   "Saved",
   "Saved notice",
   "Shown after the changes were written.",
 );
-export const settingsUiDiscard = label(
+const settingsUiDiscard = label(
   "discard",
   "Unsaved changes: press the close key again to discard them",
   "Discard notice",
   "Shown when closing with staged changes.",
 );
-export const settingsUiNoMatches = label(
+const settingsUiNoMatches = label(
   "noMatches",
   "No setting matches",
   "No matches notice",
   "Shown when the search finds nothing.",
 );
-export const settingsUiBlocked = label(
+const settingsUiBlocked = label(
   "blocked",
   "Fix or cancel the open edit before saving",
   "Blocked-save notice",
   "Shown when saving while an edit holds an invalid value.",
 );
-export const settingsUiHints = label(
+const settingsUiHints = label(
   "hints",
   "Up/Down choose  PgUp/PgDn scroll  Tab next tab  Enter edit  Left/Right adjust",
   "Hints",
   "Key hints under the list; empty hides them.",
   true,
 );
-export const settingsUiDescriptions = flag(
+const settingsUiDescriptions = flag(
   "descriptions",
   true,
   "Show descriptions",
   "Show each setting's description under it.",
 );
-export const settingsUiDefaults = flag(
+const settingsUiDefaults = flag(
   "defaults",
   true,
   "Show defaults",
   "Show each setting's built-in default.",
 );
-export const settingsUiKeySave = chord("keySave", "ctrl+s", "Save key", "Writes staged changes.");
-export const settingsUiKeyReset = chord(
+const settingsUiKeySave = chord("keySave", "ctrl+s", "Save key", "Writes staged changes.");
+const settingsUiKeyReset = chord(
   "keyReset",
   "ctrl+r",
   "Reset key",
   "Stages the selected setting's default.",
 );
-export const settingsUiKeyRevert = chord(
+const settingsUiKeyRevert = chord(
   "keyRevert",
   "ctrl+u",
   "Revert key",
   "Drops every staged change.",
 );
-export const settingsUiKeyScope = chord(
+const settingsUiKeyScope = chord(
   "keyScope",
   "ctrl+l",
   "Target layer key",

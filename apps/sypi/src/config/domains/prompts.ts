@@ -10,7 +10,7 @@ import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Prompt templates" } as const;
 
-export const promptsEnabled = boolSetting({
+const promptsEnabled = boolSetting({
   id: "prompts.enabled",
   default: true,
   description:

@@ -27,33 +27,27 @@ export function asciify(text: string, mode: AppearanceConfig): string {
   return out;
 }
 
-/** Subtrees that hold paths, ids and the replacement table itself, not text to draw. */
-const KEEP = new Set(["theme", "actions", "appearance"]);
-
-function asciiValue(value: unknown, mode: AppearanceConfig): unknown {
-  if (typeof value === "string") return asciify(value, mode);
-  if (Array.isArray(value)) return value.map((item) => asciiValue(item, mode));
+/** `value` with every string in it through `asciify`; the shape is the one that came in. */
+function asciiValue<T>(value: T, mode: AppearanceConfig): T {
+  if (typeof value === "string") return asciify(value, mode) as T;
+  if (Array.isArray(value)) return value.map((item: unknown) => asciiValue(item, mode)) as T;
   if (typeof value === "object" && value !== null) {
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => [key, asciiValue(item, mode)]),
-    );
+    ) as T;
   }
   return value;
 }
 
 /** The theme with each icon in ASCII. */
 export function asciiTheme(theme: Theme, mode: AppearanceConfig): Theme {
-  return { ...theme, icons: asciiValue(theme.icons, mode) as Theme["icons"] };
+  return { ...theme, icons: asciiValue(theme.icons, mode) };
 }
 
-/** The settings views read, every drawn string in ASCII. */
+/** The settings views read, every drawn string in ASCII; `theme`, `actions` and `appearance` hold paths, ids and the replacement table itself, so they stay as they are. */
 export function asciiConfig(config: SypiConfig): SypiConfig {
-  return Object.fromEntries(
-    Object.entries(config).map(([key, value]) => [
-      key,
-      KEEP.has(key) ? value : asciiValue(value, config.appearance),
-    ]),
-  ) as unknown as SypiConfig;
+  const { theme, actions, appearance, ...drawn } = config;
+  return { theme, actions, appearance, ...asciiValue(drawn, appearance) };
 }
 
 /** Text roles pushed to `ratio` against every surface; the on-accent text keeps `ratio` over the accent. */

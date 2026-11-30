@@ -7,9 +7,10 @@ import {
   type SettingDefinition,
   sensitive,
 } from "../registry.ts";
+import { isRecord } from "../files.ts";
 import { TODO_COLORS, type TodoColor } from "./todos.ts";
 
-export const SUBAGENT_STATES = [
+const SUBAGENT_STATES = [
   "queued",
   "running",
   "stopping",
@@ -20,7 +21,7 @@ export const SUBAGENT_STATES = [
 ] as const;
 export type SubagentState = (typeof SUBAGENT_STATES)[number];
 
-export const FALLBACK_REASONS = ["unavailable", "provider-error", "rate-limit"] as const;
+const FALLBACK_REASONS = ["unavailable", "provider-error", "rate-limit"] as const;
 export type FallbackReason = (typeof FALLBACK_REASONS)[number];
 
 /** One model a role may fall back to, by the runtime's references. */
@@ -67,13 +68,13 @@ const text = (key: string, value: string, label: string, description: string, gr
 const forEach = <K extends string, V>(keys: readonly K[], make: (key: K) => V) =>
   Object.fromEntries(keys.map((key) => [key, make(key)])) as Record<K, V>;
 
-export const subagentsEnabled = boolSetting({
+const subagentsEnabled = boolSetting({
   id: "subagents.enabled",
   default: true,
   description: "Show the agents tray and its status segment.",
   ui: ui("Tray", "Show agents"),
 });
-export const subagentsMaxRows = intSetting({
+const subagentsMaxRows = intSetting({
   id: "subagents.maxRows",
   default: 6,
   min: 1,
@@ -81,7 +82,7 @@ export const subagentsMaxRows = intSetting({
   description: "Agents the tray lists before it summarises the rest.",
   ui: ui("Tray", "Rows"),
 });
-export const subagentsHideFinished = intSetting({
+const subagentsHideFinished = intSetting({
   id: "subagents.hideFinishedSeconds",
   default: 120,
   min: 0,
@@ -89,13 +90,13 @@ export const subagentsHideFinished = intSetting({
   description: "Seconds a finished agent stays in the tray; 0 keeps it until the session ends.",
   ui: ui("Tray", "Keep finished for (s)"),
 });
-export const subagentsShowModel = boolSetting({
+const subagentsShowModel = boolSetting({
   id: "subagents.showModel",
   default: true,
   description: "Show the model that serves each agent.",
   ui: ui("Tray", "Show model"),
 });
-export const subagentsShowIntent = boolSetting({
+const subagentsShowIntent = boolSetting({
   id: "subagents.showIntent",
   default: true,
   description: "Show what each running agent says it is doing.",
@@ -109,7 +110,7 @@ export const subagentsTickMs = intSetting({
   description: "Milliseconds between redraws of the running time of active agents.",
   ui: ui("Tray", "Elapsed redraw (ms)"),
 });
-export const subagentsViewMessages = intSetting({
+const subagentsViewMessages = intSetting({
   id: "subagents.viewMessages",
   default: 40,
   min: 1,
@@ -131,70 +132,60 @@ export const subagentsShowElapsed = boolSetting({
   description: "Show how long each agent has run.",
   ui: ui("Tray", "Show elapsed time"),
 });
-export const subagentsTitle = text("title", "Agents", "Title", "Heading of the tray.", "Tray");
-export const subagentsIsolatedLabel = text(
+const subagentsTitle = text("title", "Agents", "Title", "Heading of the tray.", "Tray");
+const subagentsIsolatedLabel = text(
   "isolatedLabel",
   "worktree",
   "Isolated tag",
   "Tag on an agent that works in its own git worktree; empty hides it.",
   "Tray",
 );
-export const subagentsSegmentLabel = text(
+const subagentsSegmentLabel = text(
   "segmentLabel",
   "agents",
   "Segment label",
   "Word the agents status segment starts with.",
 );
-export const subagentsSegmentFormat = text(
+const subagentsSegmentFormat = text(
   "segmentFormat",
   "{label} {active}/{total}",
   "Segment format",
   "Agents segment; {label}, {active} (queued, running or stopping) and {total} are replaced.",
 );
-export const subagentsViewTitle = text(
-  "viewTitle",
-  "Agent",
-  "Viewer title",
-  "Heading of an open agent.",
-);
-export const subagentsListLabel = text(
+const subagentsViewTitle = text("viewTitle", "Agent", "Viewer title", "Heading of an open agent.");
+const subagentsListLabel = text(
   "listLabel",
   "All agents",
   "List button",
   "Button that opens the list of every agent.",
 );
-export const subagentsStopLabel = text(
-  "stopLabel",
-  "Stop",
-  "Stop button",
-  "Button that stops one agent.",
-);
-export const subagentsCloseLabel = text(
+const subagentsStopLabel = text("stopLabel", "Stop", "Stop button", "Button that stops one agent.");
+const subagentsCloseLabel = text(
   "closeLabel",
   "Close",
   "Close button",
   "Button that closes the viewer.",
 );
-export const subagentsServedBy = text(
+const subagentsServedBy = text(
   "servedBy",
   "served by",
   "Served by",
   "Words in front of the model that served an agent.",
 );
-export const subagentsFellBack = text(
+const subagentsFellBack = text(
   "fellBack",
   "fell back from",
   "Fell back from",
   "Words in front of the models an agent passed over, with their reasons.",
 );
-export const subagentsEmptyView = text(
+const subagentsEmptyView = text(
   "emptyView",
   "No output yet.",
   "Empty viewer",
   "Shown while an agent has produced nothing to show.",
 );
 
-export const subagentsGlyphs = forEach(SUBAGENT_STATES, (state) =>
+const subagentsGlyphs = forEach(SUBAGENT_STATES, (state) =>
   text(
     `glyph${cap(state)}`,
     GLYPHS[state],
@@ -203,7 +194,7 @@ export const subagentsGlyphs = forEach(SUBAGENT_STATES, (state) =>
     "Glyphs",
   ),
 );
-export const subagentsColors = forEach(SUBAGENT_STATES, (state) =>
+const subagentsColors = forEach(SUBAGENT_STATES, (state) =>
   choiceSetting({
     id: `subagents.color${cap(state)}`,
     default: COLORS[state],
@@ -212,7 +203,7 @@ export const subagentsColors = forEach(SUBAGENT_STATES, (state) =>
     ui: ui("Colours", `Colour: ${state}`),
   }),
 );
-export const subagentsReasons = forEach(FALLBACK_REASONS, (reason) =>
+const subagentsReasons = forEach(FALLBACK_REASONS, (reason) =>
   text(
     `reason${cap(camel(reason))}`,
     REASON_TEXT[reason],
@@ -220,9 +211,6 @@ export const subagentsReasons = forEach(FALLBACK_REASONS, (reason) =>
     `Words for a model passed over with reason ${reason}.`,
   ),
 );
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Role id to its ordered fallback models, e.g. `review = [{ credential = "work", model = "small" }]`. */
 export const subagentsFallbacks = sensitive(

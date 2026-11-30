@@ -2,8 +2,10 @@ import {
   parseSubscriptionPauses,
   type SubscriptionPauseView,
 } from "../../../../packages/protocol/src/subscription-pause.ts";
+import type { ClientStore } from "../state/client-store.ts";
 import { createStore, type Store } from "../state/create-store.ts";
-import type { ControlResult } from "./control.ts";
+import { postNotice } from "../state/notice.ts";
+import { failure, methodMissing, type ControlResult } from "./control.ts";
 
 /** The accounts the runtime currently holds back, and the two things a person can do about it. */
 export interface SubscriptionSource {
@@ -32,10 +34,11 @@ export function createSubscriptionSource(call?: SubscriptionCall): SubscriptionS
   };
 }
 
-/** Reads the pauses the runtime already holds; a runtime without subscription support pauses nothing. */
+/** Reads the pauses the runtime already holds. */
 export async function loadPauses(
   source: SubscriptionSource,
   read: () => Promise<unknown>,
+  client: ClientStore,
 ): Promise<void> {
   try {
     const state = await read();
@@ -45,7 +48,9 @@ export async function loadPauses(
         : undefined,
     );
     if (pauses !== undefined) source.pauses.set(pauses);
-  } catch {
-    // An error answer means the runtime has no subscription support: nothing is paused then.
+  } catch (error) {
+    // A runtime without subscription support pauses nothing; any other failure is told.
+    if (!methodMissing(error))
+      postNotice(client, `Could not read paused accounts: ${failure(error).reason}`);
   }
 }

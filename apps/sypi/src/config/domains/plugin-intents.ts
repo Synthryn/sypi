@@ -52,21 +52,21 @@ const read = (id: string, label: string, description: string) =>
     description,
     ui: { tab: "Plugins", group: "Package buttons", label },
   });
-export const pluginViewsClipboardRead = sensitive(
+const pluginViewsClipboardRead = sensitive(
   read(
     "pluginViews.clipboardRead",
     "Packages reading the clipboard",
     "Whether a package button may hand the text on your clipboard to its own command: ask first (press again), always allow, or never.",
   ),
 );
-export const pluginViewsSelectionRead = sensitive(
+const pluginViewsSelectionRead = sensitive(
   read(
     "pluginViews.selectionRead",
     "Packages reading the selection",
     "Whether a package button may hand your selected text (the terminal's primary selection, where it has one) to its own command: ask first, always allow, or never.",
   ),
 );
-export const pluginViewsMaxPayloads = intSetting({
+const pluginViewsMaxPayloads = intSetting({
   id: "pluginViews.maxPayloads",
   default: 8,
   min: 0,
@@ -75,7 +75,7 @@ export const pluginViewsMaxPayloads = intSetting({
     "Most long texts one package view may hold for its copy and insert buttons; further ones are ignored. 0 turns long texts off.",
   ui: { tab: "Plugins", group: "Package buttons", label: "Long texts per view" },
 });
-export const pluginViewsMaxPayloadBytes = intSetting({
+const pluginViewsMaxPayloadBytes = intSetting({
   id: "pluginViews.maxPayloadBytes",
   default: 32_768,
   min: 256,

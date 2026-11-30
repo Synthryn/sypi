@@ -1,12 +1,14 @@
-import type {
-  ControlResult,
-  GoalControl,
-  GoalView,
-  RuntimeControl,
+import {
+  failure,
+  type ControlResult,
+  type GoalControl,
+  type GoalView,
+  type RuntimeControl,
 } from "../../runtime/control.ts";
 import { Slot } from "../../slots/slot.tsx";
 import type { Registration } from "../../slots/registry.ts";
 import { createStore } from "../../state/create-store.ts";
+import { postNotice } from "../../state/notice.ts";
 import type { Feature, FeatureContext } from "../feature.ts";
 import { metaText, offered as offered_, spendText } from "./model.ts";
 import { GoalCard, type GoalCommands } from "./view.tsx";
@@ -48,7 +50,7 @@ export function goalFeature(deps: { readonly control: RuntimeControl }): Feature
 function wire(
   goal: GoalControl,
   send: RuntimeControl["send"],
-  { slots, actions, config }: FeatureContext,
+  { slots, actions, config, client }: FeatureContext,
 ): () => void {
   const store = createStore<GoalView | undefined>(undefined);
   let alive = true;
@@ -68,9 +70,17 @@ function wire(
       offered = undefined;
     }
   };
+  let unreadable = false;
   const refresh = async (): Promise<void> => {
-    const next = await goal.state().catch(() => undefined);
-    if (alive) store.set(next);
+    try {
+      const next = await goal.state();
+      unreadable = false;
+      if (alive) store.set(next);
+    } catch (error) {
+      // The goal as last read stays on the card; one notice tells the failure, not one per change.
+      if (!unreadable) postNotice(client, `Could not read the goal: ${failure(error).reason}`);
+      unreadable = true;
+    }
   };
   /** Runs one goal command; a goal that now should be worked on gets the kick-off message. */
   const act = async (run: () => Promise<ControlResult>, kick = false) => {

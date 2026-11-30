@@ -171,7 +171,7 @@ const labels = labelSettings("mcpContext", "MCP", "MCP context", {
   ],
 });
 
-export const mcpContextHold = sensitive(
+const mcpContextHold = sensitive(
   boolSetting({
     id: "mcpContext.hold",
     default: true,
@@ -180,14 +180,14 @@ export const mcpContextHold = sensitive(
     ui: { tab: "MCP", group: "MCP context", label: "Hold possible prompt commands" },
   }),
 );
-export const mcpContextInsert = boolSetting({
+const mcpContextInsert = boolSetting({
   id: "mcpContext.insertPrompts",
   default: true,
   description:
     "Put the result of a prompt command in the composer for review instead of sending it.",
   ui: { tab: "MCP", group: "MCP context", label: "Insert prompts as input" },
 });
-export const mcpContextSlash = textSetting({
+const mcpContextSlash = textSetting({
   id: "mcpContext.slashPrefix",
   default: "",
   empty: true,

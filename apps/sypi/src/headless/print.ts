@@ -68,6 +68,16 @@ export async function runPrint(
     settle = done;
   });
   let stopped = false;
+  /** An approval the runtime would not take: deny it so the run is not left waiting on it, then stop. */
+  const abort = async (approvalId: string, error: string): Promise<void> => {
+    stopped = true;
+    try {
+      await control.approve(approvalId, "deny");
+      await control.stop();
+    } finally {
+      settle({ ok: false, error });
+    }
+  };
   const watch = watchRun(
     client,
     (event) => {
@@ -84,7 +94,16 @@ export async function runPrint(
         tools.set(event.id, { id: event.id, name: event.name, status: event.status });
       } else if (event.type === "approval_request") {
         if (options.allow.includes(event.tool)) {
-          void control.approve(event.approvalId, "once");
+          void control
+            .approve(event.approvalId, "once")
+            .then((result) =>
+              result.ok || stopped
+                ? undefined
+                : void abort(
+                    event.approvalId,
+                    `approval for tool "${event.tool}" failed: ${result.reason}`,
+                  ),
+            );
         } else if (!stopped) {
           stopped = true;
           const reason = approvalRefusal(event);

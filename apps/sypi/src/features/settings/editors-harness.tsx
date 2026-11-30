@@ -32,7 +32,6 @@ export const CTRL_S = "{Control>}s{/Control}";
 /** The editor tests move the profile and model segments, so the file starts with a bar that has both. */
 export const SEED = '[statusline]\nleft = "runtime,profile,workspace,model"\n';
 export const ALT = (key: string): string => `{Alt>}${key}{/Alt}`;
-export const SHIFT = (key: string): string => `{Shift>}${key}{/Shift}`;
 
 /**
  * The whole client (shell, shipped features, settings page) over real settings files in a

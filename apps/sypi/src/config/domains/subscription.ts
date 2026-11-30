@@ -20,19 +20,19 @@ const text = (key: string, value: string, description: string, label: string, em
     ui: { tab: TEXT_TAB, group: "Subscription", label },
   });
 
-export const subscriptionEnabled = boolSetting({
+const subscriptionEnabled = boolSetting({
   id: "subscription.enabled",
   default: true,
   description: "Show the subscription status segment and the pause banner.",
   ui: { tab: "Appearance", group: "Subscription", label: "Show subscription status" },
 });
-export const subscriptionBanner = boolSetting({
+const subscriptionBanner = boolSetting({
   id: "subscription.banner",
   default: true,
   description: "Show the banner above the composer while a subscription is paused.",
   ui: { tab: "Appearance", group: "Subscription", label: "Show pause banner" },
 });
-export const subscriptionCountdownFormat = choiceSetting({
+const subscriptionCountdownFormat = choiceSetting({
   id: "subscription.countdownFormat",
   default: "compact",
   options: ["compact", "clock", "long"] as const,
@@ -40,7 +40,7 @@ export const subscriptionCountdownFormat = choiceSetting({
     "How the time until resume reads: compact (1h 05m), clock (01:05:00) or long (1 hour 5 minutes).",
   ui: { tab: "Appearance", group: "Subscription", label: "Countdown format" },
 });
-export const subscriptionTickMs = intSetting({
+const subscriptionTickMs = intSetting({
   id: "subscription.tickMs",
   default: 1000,
   min: 250,
@@ -48,7 +48,7 @@ export const subscriptionTickMs = intSetting({
   description: "Milliseconds between countdown updates.",
   ui: { tab: "Appearance", group: "Subscription", label: "Countdown refresh" },
 });
-export const subscriptionResumeJitterSeconds = intSetting({
+const subscriptionResumeJitterSeconds = intSetting({
   id: "subscription.resumeJitterSeconds",
   default: 15,
   min: 0,
@@ -57,7 +57,7 @@ export const subscriptionResumeJitterSeconds = intSetting({
     "Largest random delay after the provider's reset time before the runtime resumes by itself.",
   ui: { tab: "Runtime", group: "Subscription", label: "Resume jitter (seconds)" },
 });
-export const subscriptionUnstatedBackoff = objectSetting<readonly number[]>({
+const subscriptionUnstatedBackoff = objectSetting<readonly number[]>({
   id: "subscription.unstatedBackoffSeconds",
   default: [30, 120, 600],
   description:
@@ -70,31 +70,31 @@ export const subscriptionUnstatedBackoff = objectSetting<readonly number[]>({
       ? { value: [...(value as number[])] }
       : { error: "must be a list of at most 16 whole seconds between 1 and 86400" },
 });
-export const subscriptionSegment = text(
+const subscriptionSegment = text(
   "segment",
   "paused {window} \u00b7 {countdown}",
   "Status segment while paused; {window}, {provider}, {plan} and {countdown} are filled in.",
   "Segment text",
 );
-export const subscriptionResuming = text(
+const subscriptionResuming = text(
   "resuming",
   "resuming\u2026",
   "Status segment and banner once the reset time has passed and the runtime is about to resume.",
   "Resuming text",
 );
-export const subscriptionBannerText = text(
+const subscriptionBannerText = text(
   "bannerText",
   "{provider} {window} limit reached. Resuming in {countdown}.",
   "Banner while paused; {window}, {provider}, {plan} and {countdown} are filled in.",
   "Banner text",
 );
-export const subscriptionResumeLabel = text(
+const subscriptionResumeLabel = text(
   "resumeLabel",
   "Resume now",
   "Button that lets the waiting requests go before the reset.",
   "Resume button",
 );
-export const subscriptionCancelLabel = text(
+const subscriptionCancelLabel = text(
   "cancelLabel",
   "Cancel",
   "Button that fails the waiting requests instead of waiting.",
@@ -122,24 +122,24 @@ const surface = (key: "transcript" | "log" | "display", description: string, lab
     ui: { tab: "Runtime", group: "Secret masking", label },
   });
 
-export const redactionTranscript = sensitive(
+const redactionTranscript = sensitive(
   surface(
     "transcript",
     "Mask secrets in the activity and tool results the runtime sends to the transcript.",
     "Mask in transcript",
   ),
 );
-export const redactionLog = sensitive(
+const redactionLog = sensitive(
   surface("log", "Mask secrets in runtime logs and failure messages.", "Mask in logs"),
 );
-export const redactionDisplay = sensitive(
+const redactionDisplay = sensitive(
   surface(
     "display",
     "Mask secrets in this client's panels, such as permission arguments.",
     "Mask in panels",
   ),
 );
-export const redactionPatterns = sensitive(
+const redactionPatterns = sensitive(
   objectSetting<readonly string[]>({
     id: "redaction.patterns",
     default: [],
@@ -149,7 +149,7 @@ export const redactionPatterns = sensitive(
     parse: list("regular expressions"),
   }),
 );
-export const redactionSecretFiles = sensitive(
+const redactionSecretFiles = sensitive(
   objectSetting<readonly string[]>({
     id: "redaction.secretFiles",
     default: DEFAULT_SECRET_FILES,

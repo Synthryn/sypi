@@ -80,7 +80,7 @@ const askShowKeys = boolSetting({
   ui: ui("Questions from the agent", "Show key hints"),
 });
 
-export const ASK_TEXT = textTable(
+const ASK_TEXT = textTable(
   "ask",
   { tab: "Text", group: "Questions from the agent" },
   {

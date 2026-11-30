@@ -1,6 +1,9 @@
 import type { SypiConfig } from "../config/schema.ts";
 import type { Store } from "../state/create-store.ts";
 import type { RuntimePolicy } from "./connect-shared.ts";
+import type { ClientStore } from "../state/client-store.ts";
+import { postNotice } from "../state/notice.ts";
+import type { ControlResult } from "./control.ts";
 
 /** What the runtime is told of the user's settings: it masks, resumes, falls back and edits by them. */
 export function runtimePolicy(config: SypiConfig): RuntimePolicy {
@@ -38,10 +41,14 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
   };
 }
 
-/** Tells the runtime the policy now and again whenever the settings change it. */
+/**
+ * Tells the runtime the policy now and again whenever the settings change it. A policy the runtime
+ * refuses is reported and sent again with the next change, since the runtime still holds the old one.
+ */
 export function followRuntimePolicy(
-  session: { setPolicy(policy: RuntimePolicy): Promise<unknown> },
+  session: { setPolicy(policy: RuntimePolicy): Promise<ControlResult> },
   config: Store<SypiConfig>,
+  client: ClientStore,
 ): () => void {
   let sent = "";
   const push = (): void => {
@@ -49,7 +56,16 @@ export function followRuntimePolicy(
     const key = JSON.stringify(policy);
     if (key === sent) return;
     sent = key;
-    void session.setPolicy(policy);
+    void session.setPolicy(policy).then((result) => {
+      if (!result.ok) {
+        if (sent === key) sent = "";
+        postNotice(
+          client,
+          `The runtime refused the settings it masks and resumes by: ${result.reason}`,
+        );
+      }
+      return result.ok;
+    });
   };
   push();
   return config.subscribe(push);

@@ -30,46 +30,46 @@ const text = (id: string, value: string, label: string, description: string) =>
     ui: ui(label),
   });
 
-export const multiplexersPanes = mode(
+const multiplexersPanes = mode(
   "panes",
   "Programs in native panes",
   "Open lazygit, Neovim and a shell as a pane or tab of the multiplexer instead of the embedded pane.",
 );
-export const multiplexersJobs = mode(
+const multiplexersJobs = mode(
   "jobs",
   "Job output in a native pane",
   "Open a background job's live output as a pane of the multiplexer.",
 );
-export const multiplexersAgents = mode(
+const multiplexersAgents = mode(
   "agents",
   "Agent view in a native pane",
   "Open a child agent's live transcript as a pane of the multiplexer.",
 );
-export const multiplexersTitles = mode(
+const multiplexersTitles = mode(
   "titles",
   "Pane and tab titles",
   "Name this pane or tab after the session and its state, and restore the name on exit.",
 );
-export const multiplexersNotices = mode(
+const multiplexersNotices = mode(
   "notices",
   "Notifications",
   "Also show notices through the multiplexer's own message line or notification (tmux, herdr, cmux).",
 );
-export const multiplexersPlacement = choiceSetting({
+const multiplexersPlacement = choiceSetting({
   id: "multiplexers.placement",
   default: "split",
   options: ["split", "tab"] as const,
   description: "Whether a native pane is a split next to this one or a new tab (tmux: window).",
   ui: ui("Placement"),
 });
-export const multiplexersDirection = choiceSetting({
+const multiplexersDirection = choiceSetting({
   id: "multiplexers.direction",
   default: "right",
   options: ["right", "down"] as const,
   description: "Which side of this pane a native split opens on.",
   ui: ui("Split direction"),
 });
-export const multiplexersPercent = intSetting({
+const multiplexersPercent = intSetting({
   id: "multiplexers.splitPercent",
   default: 50,
   min: 10,
@@ -77,44 +77,44 @@ export const multiplexersPercent = intSetting({
   description: "Share of the space a native split takes (tmux, herdr, rex).",
   ui: ui("Split size"),
 });
-export const multiplexersFocus = boolSetting({
+const multiplexersFocus = boolSetting({
   id: "multiplexers.focusNew",
   default: true,
   description: "Move focus to a native pane when it opens.",
   ui: ui("Focus new pane"),
 });
-export const multiplexersTitleTarget = choiceSetting({
+const multiplexersTitleTarget = choiceSetting({
   id: "multiplexers.titleTarget",
   default: "pane",
   options: ["pane", "tab"] as const,
   description: "Whether the title names this pane or its tab (tmux: window).",
   ui: ui("Title target"),
 });
-export const multiplexersTitleFormat = text(
+const multiplexersTitleFormat = text(
   "titleFormat",
   "{title} · {status}",
   "Title format",
   "Pane title; {title} is the session title, {status} one of the status texts below.",
 );
-export const multiplexersStatusRunning = text(
+const multiplexersStatusRunning = text(
   "statusRunning",
   "running",
   "Running status",
   "Title status while the agent works.",
 );
-export const multiplexersStatusWaiting = text(
+const multiplexersStatusWaiting = text(
   "statusWaiting",
   "waiting for approval",
   "Waiting status",
   "Title status while an approval waits for you.",
 );
-export const multiplexersStatusIdle = text(
+const multiplexersStatusIdle = text(
   "statusIdle",
   "ready",
   "Idle status",
   "Title status while nothing runs.",
 );
-export const multiplexersShell = sensitive(
+const multiplexersShell = sensitive(
   text(
     "shellCommand",
     "",
@@ -122,19 +122,19 @@ export const multiplexersShell = sensitive(
     "Program of the shell pane; empty is your login shell.",
   ),
 );
-export const multiplexersLayoutEditor = boolSetting({
+const multiplexersLayoutEditor = boolSetting({
   id: "multiplexers.layoutEditor",
   default: true,
   description: "The workspace layout opens the editor pane.",
   ui: ui("Layout: editor"),
 });
-export const multiplexersLayoutGit = boolSetting({
+const multiplexersLayoutGit = boolSetting({
   id: "multiplexers.layoutGit",
   default: true,
   description: "The workspace layout opens the git pane.",
   ui: ui("Layout: git"),
 });
-export const multiplexersUnavailable = text(
+const multiplexersUnavailable = text(
   "unavailable",
   "{reason}",
   "Unavailable message",

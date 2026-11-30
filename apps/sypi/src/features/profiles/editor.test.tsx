@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { inMemoryProfileEditor } from "../../runtime/profile-editor-memory.ts";
 import { mountProfiles, testAdmin } from "./harness.tsx";
 
@@ -6,9 +6,10 @@ type Mounted = Awaited<ReturnType<typeof mountProfiles>>;
 
 async function openPage(m: Mounted): Promise<void> {
   await m.actions.run("profile.pick");
-  await m.settle();
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  await m.settle();
+  await vi.waitFor(async () => {
+    await m.settle();
+    expect(m.frame()).toContain("Instructions");
+  });
 }
 /** Focus the rows and move to row `n` (0 is the name). */
 async function row(m: Mounted, n: number): Promise<void> {
@@ -271,11 +272,15 @@ describe("draft rules", () => {
   it("a late reply for one profile never lands on the one now in view", async () => {
     const base = testAdmin();
     let release: (() => void) | undefined;
+    let renamed: Promise<unknown> | undefined;
     const slow = {
       ...base.editor,
-      rename: async (id: string, name: string) => {
-        await new Promise<void>((resolve) => (release = resolve));
-        return base.editor.rename(id, name);
+      rename: (id: string, name: string) => {
+        renamed = (async () => {
+          await new Promise<void>((resolve) => (release = resolve));
+          return base.editor.rename(id, name);
+        })();
+        return renamed;
       },
     };
     const m = await mountProfiles({ ...base, editor: slow as typeof base.editor });
@@ -286,7 +291,7 @@ describe("draft rules", () => {
     await m.keys("{Enter}");
     await m.keys("{Tab}{ArrowDown}");
     release?.();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await renamed;
     await m.settle();
     expect(m.frame()).toContain("Alpha");
     expect(m.frame()).toContain("Review first.");
@@ -379,9 +384,10 @@ describe("profile editor settings", () => {
     await m.keys("{Tab}");
     await m.keys("{ArrowDown}".repeat(22));
     await m.keys("{Enter}");
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    await m.settle();
-    expect(m.frame()).toContain("Profile alpha");
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(m.frame()).toContain("Profile alpha");
+    });
     expect(m.admin.grants.profile()).toBe("main");
   });
 });

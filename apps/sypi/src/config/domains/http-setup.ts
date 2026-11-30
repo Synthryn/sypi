@@ -86,7 +86,7 @@ const labels = labelSettings("httpSetup", "Destinations", "HTTP API setup", {
   failed: ["Failure text", "{reason}", "Shown when a step is refused; {reason} is its words."],
 });
 
-export const httpSetupPrefix = sensitive(
+const httpSetupPrefix = sensitive(
   textSetting({
     id: "httpSetup.destinationPrefix",
     default: "http",
@@ -97,7 +97,7 @@ export const httpSetupPrefix = sensitive(
     ui: { tab: "Destinations", group: "HTTP API setup", label: "Destination prefix" },
   }),
 );
-export const httpSetupResponseBytes = intSetting({
+const httpSetupResponseBytes = intSetting({
   id: "httpSetup.maxResponseBytes",
   default: 32768,
   min: 1024,
@@ -105,7 +105,7 @@ export const httpSetupResponseBytes = intSetting({
   description: "Largest response the setup's GET destination accepts, in bytes.",
   ui: { tab: "Destinations", group: "HTTP API setup", label: "Response cap" },
 });
-export const httpSetupScheme = choiceSetting({
+const httpSetupScheme = choiceSetting({
   id: "httpSetup.defaultScheme",
   default: "Bearer",
   options: ["token", "Bearer", "Bot", "Token token=", "plain", "X-API-Key", "basic"] as const,

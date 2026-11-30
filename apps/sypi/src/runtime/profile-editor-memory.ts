@@ -116,7 +116,7 @@ export function inMemoryProfileEditor(options: {
       if (!drafts.has(id)) drafts.set(id, held);
       return Promise.resolve({ ok: true, draft: view(id) });
     },
-    bindings: () => Promise.resolve(options.bindings ?? []),
+    bindings: () => Promise.resolve({ ok: true, bindings: options.bindings ?? [] }),
     rename(id, name) {
       return name.trim() === ""
         ? Promise.resolve({ ok: false, reason: "a profile needs a name" })

@@ -12,7 +12,7 @@ export const splitMinColumns = intSetting({
     "Columns the conversation area needs (the terminal's width less the sidebars) before the second session shows beside it; with less, the choice is kept and one pane is drawn.",
   ui: ui("Show from columns"),
 });
-export const splitShare = intSetting({
+const splitShare = intSetting({
   id: "split.share",
   default: 45,
   min: 10,
@@ -20,7 +20,7 @@ export const splitShare = intSetting({
   description: "Share of the conversation area the second pane takes, in percent, when it opens.",
   ui: ui("Pane share (%)"),
 });
-export const splitMinShare = intSetting({
+const splitMinShare = intSetting({
   id: "split.minShare",
   default: 20,
   min: 5,
@@ -28,7 +28,7 @@ export const splitMinShare = intSetting({
   description: "Smallest share the divider lets the second pane have, in percent.",
   ui: ui("Smallest share (%)"),
 });
-export const splitMaxShare = intSetting({
+const splitMaxShare = intSetting({
   id: "split.maxShare",
   default: 75,
   min: 50,
@@ -36,7 +36,7 @@ export const splitMaxShare = intSetting({
   description: "Largest share the divider lets the second pane have, in percent.",
   ui: ui("Largest share (%)"),
 });
-export const splitStep = intSetting({
+const splitStep = intSetting({
   id: "split.step",
   default: 5,
   min: 1,
@@ -44,7 +44,7 @@ export const splitStep = intSetting({
   description: "Percent the divider moves for each press of an arrow key or a resize key.",
   ui: ui("Resize step (%)"),
 });
-export const splitListLimit = intSetting({
+const splitListLimit = intSetting({
   id: "split.listLimit",
   default: 50,
   min: 5,

@@ -1,6 +1,6 @@
 import type { HomeConfig } from "../../config/domains/home.ts";
 import type { StatsConfig } from "../../config/domains/stats.ts";
-import type { LibraryControl } from "../../runtime/control.ts";
+import type { LibraryControl, LibrarySession } from "../../runtime/control.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import type { ActivityBook } from "./activity.ts";
 import { todayUsage, type Today } from "./today.ts";
@@ -20,6 +20,8 @@ export interface SessionRow {
 export interface HomeState {
   readonly sessions: readonly SessionRow[] | undefined;
   readonly workspace: WorkspaceInfo | undefined;
+  /** Why the catalogue could not be listed; `sessions` is empty then, but nothing says there are none. */
+  readonly sessionsError?: string | undefined;
   /** `null`: read, nothing used today. */
   readonly usage: Today | null | undefined;
 }
@@ -91,7 +93,18 @@ export function createHomeData(deps: {
         return;
       }
       void (async () => {
-        const listed = await library.list().catch(() => []);
+        let listed: readonly LibrarySession[];
+        try {
+          listed = await library.list();
+        } catch (error) {
+          live(() =>
+            patch({
+              sessions: [],
+              sessionsError: error instanceof Error ? error.message : String(error),
+            }),
+          );
+          return;
+        }
         const book = deps.activity();
         const named = (session: (typeof listed)[number]): string | null =>
           session.title === null || session.title === placeholder
@@ -110,7 +123,7 @@ export function createHomeData(deps: {
               at: book[session.id]?.at,
             }),
           );
-        live(() => patch({ sessions: rows }));
+        live(() => patch({ sessions: rows, sessionsError: undefined }));
       })();
     },
   };

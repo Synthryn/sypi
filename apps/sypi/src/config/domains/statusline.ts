@@ -33,25 +33,25 @@ const text = (key: string, value: string, description: string, label: string, em
     ui: { tab: "Text", group: "Status line", label },
   });
 
-export const statuslineLeft = ids(
+const statuslineLeft = ids(
   "left",
   "runtime,workspace",
   "Segments in the left group, in order. A segment left out of both groups is hidden. The profile and the model are in the header by default; add `profile` or `model` here to repeat them.",
   "Left segments",
 );
-export const statuslineRight = ids(
+const statuslineRight = ids(
   "right",
   "mode,plan,subscription,context,agents,jobs,notifications,run,theme,host",
   "Segments in the right group, in order. A segment left out of both groups is hidden.",
   "Right segments",
 );
-export const statuslinePriority = ids(
+const statuslinePriority = ids(
   "priority",
   "runtime,mode,plan,subscription,run,host,agents,jobs,notifications,git,context,model,clock,cost,profile,workspace,theme,versions,load,battery",
   "Segments from most to least important; on a narrow terminal the last ones drop first. The host segment (empty on a local terminal) ranks high so a remote session keeps naming its machine.",
   "Truncation priority",
 );
-export const statuslineUnlisted = choiceSetting({
+const statuslineUnlisted = choiceSetting({
   id: "statusline.unlisted",
   default: "right",
   options: ["right", "left", "hidden"] as const,
@@ -59,32 +59,32 @@ export const statuslineUnlisted = choiceSetting({
     "Where segments that plugins add, and that neither group lists, appear: the end of the right or left group, or nowhere.",
   ui: { tab: "Appearance", group: "Status line", label: "Plugin segments" },
 });
-export const statuslineSeparator = text(
+const statuslineSeparator = text(
   "separator",
   "  \u00b7  ",
   "Drawn between segments of a group.",
   "Separator",
 );
-export const statuslineChips = boolSetting({
+const statuslineChips = boolSetting({
   id: "statusline.chips",
   default: false,
   description: "Draw each segment as a small filled chip instead of text joined by the separator.",
   ui: { tab: "Appearance", group: "Status line", label: "Segments as chips" },
 });
-export const statuslineTones = boolSetting({
+const statuslineTones = boolSetting({
   id: "statusline.tones",
   default: true,
   description:
     "Colour a segment a package marked info, success, warning or danger with that theme colour.",
   ui: { tab: "Appearance", group: "Status line", label: "Tone colours" },
 });
-export const statuslineEllipsis = text(
+const statuslineEllipsis = text(
   "ellipsis",
   "\u2026",
   "Marks a shortened workspace path.",
   "Ellipsis",
 );
-export const statuslineWorkspaceMax = intSetting({
+const statuslineWorkspaceMax = intSetting({
   id: "statusline.workspaceMax",
   default: 28,
   min: 4,
@@ -92,37 +92,32 @@ export const statuslineWorkspaceMax = intSetting({
   description: "Longest workspace path, in cells, before its leading folders are dropped.",
   ui: { tab: "Appearance", group: "Status line", label: "Workspace width" },
 });
-export const statuslineRuntimeLabel = text(
+const statuslineRuntimeLabel = text(
   "runtimeLabel",
   "runtime",
   "Text of the runtime segment while attached.",
   "Runtime label",
 );
-export const statuslineHostJoin = text(
+const statuslineHostJoin = text(
   "hostJoin",
   "+",
   "Joins the host facts (ssh, tmux...) in the host segment.",
   "Host joiner",
 );
-export const statuslineRunIdle = text(
-  "runIdle",
-  "idle",
-  "Run segment with no active run.",
-  "Run: idle",
-);
-export const statuslineRunRunning = text(
+const statuslineRunIdle = text("runIdle", "idle", "Run segment with no active run.", "Run: idle");
+const statuslineRunRunning = text(
   "runRunning",
   "running",
   "Run segment while a run is active.",
   "Run: running",
 );
-export const statuslineRunFailed = text(
+const statuslineRunFailed = text(
   "runFailed",
   "failed",
   "Run segment after a failed run.",
   "Run: failed",
 );
-export const statuslineRunCancelled = text(
+const statuslineRunCancelled = text(
   "runCancelled",
   "cancelled",
   "Run segment after a cancelled run.",

@@ -9,7 +9,7 @@ import {
 
 type Get = <T>(definition: SettingDefinition<T>) => T;
 
-export const NOTIFICATION_EVENTS = [
+const NOTIFICATION_EVENTS = [
   "runFinished",
   "approval",
   "subscription",
@@ -17,7 +17,7 @@ export const NOTIFICATION_EVENTS = [
   "jobFinished",
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
-export const NOTIFICATION_CHANNELS = ["terminal", "native", "ntfy"] as const;
+const NOTIFICATION_CHANNELS = ["terminal", "native", "ntfy"] as const;
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 
 const GROUP = "Notifications";
@@ -65,7 +65,7 @@ const eventText = (event: NotificationEvent, part: "title" | "body") =>
     ui: ui(`${event} ${part}`, "Text"),
   });
 
-export const notificationsEnabled = boolSetting({
+const notificationsEnabled = boolSetting({
   id: "notifications.enabled",
   default: true,
   description: "Master switch for every notification channel.",
@@ -78,7 +78,7 @@ export const notificationEvents = {
   error: eventFlag("error"),
   jobFinished: eventFlag("jobFinished"),
 };
-export const notificationChannels = {
+const notificationChannels = {
   terminal: channelFlag(
     "terminal",
     true,
@@ -91,7 +91,7 @@ export const notificationChannels = {
   ),
   ntfy: sensitive(channelFlag("ntfy", false, "Send a push message to the ntfy topic below.")),
 };
-export const notificationMinRunSeconds = intSetting({
+const notificationMinRunSeconds = intSetting({
   id: "notifications.minRunSeconds",
   default: 10,
   min: 0,
@@ -99,13 +99,13 @@ export const notificationMinRunSeconds = intSetting({
   description: "Runs shorter than this many seconds do not notify when they finish.",
   ui: ui("Shortest run that notifies (seconds)"),
 });
-export const notificationQuietEnabled = boolSetting({
+const notificationQuietEnabled = boolSetting({
   id: "notifications.quietEnabled",
   default: false,
   description: "Hold every notification during the quiet hours.",
   ui: ui("Quiet hours"),
 });
-export const notificationQuietFrom = textSetting({
+const notificationQuietFrom = textSetting({
   id: "notifications.quietFrom",
   default: "22:00",
   pattern: CLOCK,
@@ -113,7 +113,7 @@ export const notificationQuietFrom = textSetting({
   description: "Local time quiet hours begin.",
   ui: ui("Quiet from"),
 });
-export const notificationQuietTo = textSetting({
+const notificationQuietTo = textSetting({
   id: "notifications.quietTo",
   default: "07:00",
   pattern: CLOCK,
@@ -121,7 +121,7 @@ export const notificationQuietTo = textSetting({
   description: "Local time quiet hours end; earlier than the start means overnight.",
   ui: ui("Quiet until"),
 });
-export const notificationNtfyUrl = sensitive(
+const notificationNtfyUrl = sensitive(
   textSetting({
     id: "notifications.ntfyUrl",
     default: "",
@@ -132,7 +132,7 @@ export const notificationNtfyUrl = sensitive(
     ui: ui("ntfy topic URL"),
   }),
 );
-export const notificationNtfyTokenEnv = sensitive(
+const notificationNtfyTokenEnv = sensitive(
   textSetting({
     id: "notifications.ntfyTokenEnv",
     default: "SYPI_NTFY_TOKEN",
@@ -144,7 +144,7 @@ export const notificationNtfyTokenEnv = sensitive(
     ui: ui("ntfy token variable"),
   }),
 );
-export const notificationNtfyPriority = choiceSetting({
+const notificationNtfyPriority = choiceSetting({
   id: "notifications.ntfyPriority",
   default: "default",
   options: ["min", "low", "default", "high", "max"] as const,

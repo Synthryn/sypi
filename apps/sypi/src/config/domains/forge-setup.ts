@@ -100,7 +100,7 @@ const labels = labelSettings("forgeSetup", "Destinations", "Git host setup", {
   failed: ["Failure text", "{reason}", "Shown when a step is refused; {reason} is its words."],
 });
 
-export const forgeSetupReference = sensitive(
+const forgeSetupReference = sensitive(
   textSetting({
     id: "forgeSetup.credentialReference",
     default: "forgejo",
@@ -115,7 +115,7 @@ export const forgeSetupReference = sensitive(
     },
   }),
 );
-export const forgeSetupPrefix = sensitive(
+const forgeSetupPrefix = sensitive(
   textSetting({
     id: "forgeSetup.destinationPrefix",
     default: "forgejo",
@@ -129,7 +129,7 @@ export const forgeSetupPrefix = sensitive(
     },
   }),
 );
-export const forgeSetupApiReference = sensitive(
+const forgeSetupApiReference = sensitive(
   textSetting({
     id: "forgeSetup.apiCredentialReference",
     default: "git-api",
@@ -144,7 +144,7 @@ export const forgeSetupApiReference = sensitive(
     },
   }),
 );
-export const forgeSetupApiPrefix = textSetting({
+const forgeSetupApiPrefix = textSetting({
   id: "forgeSetup.apiDestinationPrefix",
   default: "git-api",
   pattern: /^[a-zA-Z0-9._-]{1,100}$/u,
@@ -156,7 +156,7 @@ export const forgeSetupApiPrefix = textSetting({
     label: "API destination prefix",
   },
 });
-export const forgeSetupDirectoryWrites = sensitive(
+const forgeSetupDirectoryWrites = sensitive(
   boolSetting({
     id: "forgeSetup.directoryWrites",
     default: true,
@@ -169,7 +169,7 @@ export const forgeSetupDirectoryWrites = sensitive(
     },
   }),
 );
-export const forgeSetupResponseBytes = intSetting({
+const forgeSetupResponseBytes = intSetting({
   id: "forgeSetup.maxResponseBytes",
   default: 32768,
   min: 1024,

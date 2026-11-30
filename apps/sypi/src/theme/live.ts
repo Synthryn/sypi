@@ -19,7 +19,7 @@ export interface ThemeWatch {
 }
 
 /** The icon packs sit in this folder inside the themes folder. */
-export const ICON_PACKS_FOLDER = "icons";
+const ICON_PACKS_FOLDER = "icons";
 
 /** Name, size, modification time and inode of every `*.json` in the folder and its icon packs: an added, removed or rewritten file changes it. */
 function folderStamp(directory: string): string {

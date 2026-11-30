@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { selectDraft } from "../../state/selectors.ts";
 import { mount, seed } from "./harness.tsx";
 import { PROMPT_SEARCH } from "./ids.ts";
@@ -68,14 +68,12 @@ describe("prompt search", () => {
     await m.actions.run(PROMPT_SEARCH);
     await m.settle();
     await m.keys("parser");
-    await new Promise((done) => setTimeout(done, 250));
+    await vi.waitFor(() => expect(m.searches).toEqual(["parser"]));
     await m.settle();
-    expect(m.searches).toEqual(["parser"]);
     expect(m.frame()).toContain("rewrite the parser");
     expect(m.frame()).toContain("saved");
     await m.keys("{Enter}");
-    await new Promise((done) => setTimeout(done, 20));
-    expect(draft(m)).toBe("rewrite the parser to stream tokens");
+    await vi.waitFor(() => expect(draft(m)).toBe("rewrite the parser to stream tokens"));
   });
 
   it("follows the settings: rows listed, preview and what choosing does", async () => {

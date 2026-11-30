@@ -1,3 +1,4 @@
+import { isRecord } from "../files.ts";
 import { ICON_KEYS } from "../../theme/icons/table.ts";
 import {
   boolSetting,
@@ -9,12 +10,9 @@ import {
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Accessibility", label });
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 const isAscii = (text: string): boolean => /^\p{ASCII}*$/u.test(text);
 
-export const appearanceAscii = boolSetting({
+const appearanceAscii = boolSetting({
   id: "appearance.ascii",
   default: false,
   description:
@@ -22,14 +20,14 @@ export const appearanceAscii = boolSetting({
   ui: ui("ASCII mode"),
 });
 
-export const appearanceHighContrast = boolSetting({
+const appearanceHighContrast = boolSetting({
   id: "appearance.highContrast",
   default: false,
   description: "Raise the contrast of text, accent and status colours over the active theme.",
   ui: ui("High contrast"),
 });
 
-export const appearanceContrastRatio = intSetting({
+const appearanceContrastRatio = intSetting({
   id: "appearance.contrastRatio",
   default: 7,
   min: 4,
@@ -39,7 +37,7 @@ export const appearanceContrastRatio = intSetting({
 });
 
 /** What each non-ASCII character becomes in ASCII mode. */
-export const appearanceAsciiMap = objectSetting<Record<string, string>>({
+const appearanceAsciiMap = objectSetting<Record<string, string>>({
   id: "appearance.asciiMap",
   default: {
     "\u25c6": "*",
@@ -98,7 +96,7 @@ export const appearanceAsciiMap = objectSetting<Record<string, string>>({
   },
 });
 
-export const appearanceAsciiFallback = textSetting({
+const appearanceAsciiFallback = textSetting({
   id: "appearance.asciiFallback",
   default: "?",
   description: "What a character without an ASCII replacement becomes in ASCII mode.",
@@ -110,7 +108,7 @@ export const appearanceAsciiFallback = textSetting({
 
 const icons = (label: string) => ({ tab: "Appearance", group: "Icons", label });
 
-export const appearanceIcons = textSetting({
+const appearanceIcons = textSetting({
   id: "appearance.icons",
   default: "unicode",
   pattern: /^[a-z0-9][a-z0-9-]*$/u,
@@ -121,7 +119,7 @@ export const appearanceIcons = textSetting({
   ui: icons("Icon pack"),
 });
 
-export const appearanceIconOverrides = objectSetting<Record<string, string>>({
+const appearanceIconOverrides = objectSetting<Record<string, string>>({
   id: "appearance.iconOverrides",
   default: {},
   description:

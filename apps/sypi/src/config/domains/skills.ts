@@ -26,20 +26,20 @@ const labels = labelSettings("skills", "Skills", "Skills", {
   ],
 });
 
-export const skillsWriteScope = choiceSetting({
+const skillsWriteScope = choiceSetting({
   id: "skills.writeScope",
   default: "project",
   options: ["project", "global"] as const,
   description: "Where turning a skill on or off is saved: for this project or for every project.",
   ui: { tab: "Skills", group: "Skills", label: "Save choices for" },
 });
-export const skillsShowPath = boolSetting({
+const skillsShowPath = boolSetting({
   id: "skills.showPath",
   default: true,
   description: "Show the path of each skill's file.",
   ui: { tab: "Skills", group: "Skills", label: "Show path" },
 });
-export const skillsPreviewLines = intSetting({
+const skillsPreviewLines = intSetting({
   id: "skills.previewLines",
   default: 20,
   min: 1,

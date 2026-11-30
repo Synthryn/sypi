@@ -16,13 +16,13 @@ const text = (key: string, value: string, description: string, label: string) =>
     ui: { tab: "Text", group: "Activity line", label },
   });
 
-export const intentEnabled = boolSetting({
+const intentEnabled = boolSetting({
   id: "intent.enabled",
   default: true,
   description: "Show what the agent is doing above the composer.",
   ui: { tab: "Appearance", group: "Activity line", label: "Show activity line" },
 });
-export const intentSpinner = text(
+const intentSpinner = text(
   "spinner",
   "\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f",
   "Spinner frames, one character each; empty draws no spinner.",
@@ -35,7 +35,7 @@ const SPINNER_STYLES = {
   pulse: "\u00b7\u2022\u25cf\u2022",
   gem: "\u25c7\u25c8\u25c6\u25c8",
 } as const;
-export const intentSpinnerStyle = choiceSetting({
+const intentSpinnerStyle = choiceSetting({
   id: "intent.spinnerStyle",
   default: "frames",
   options: ["frames", "dots", "line", "pulse", "gem"] as const,
@@ -43,7 +43,7 @@ export const intentSpinnerStyle = choiceSetting({
     "The spinner's look: a ready-made style, or frames to draw the characters of Spinner frames.",
   ui: { tab: "Appearance", group: "Activity line", label: "Spinner style" },
 });
-export const intentSpinnerMs = intSetting({
+const intentSpinnerMs = intSetting({
   id: "intent.spinnerMs",
   default: 80,
   min: 40,
@@ -51,22 +51,22 @@ export const intentSpinnerMs = intSetting({
   description: "Milliseconds between spinner frames.",
   ui: { tab: "Appearance", group: "Activity line", label: "Spinner interval" },
 });
-export const intentWorking = text(
+const intentWorking = text(
   "working",
   "working",
   "Shown while a run is active and no intent or tool is known.",
   "Working label",
 );
-export const intentSeparator = text(
+const intentSeparator = text(
   "separator",
   "  \u00b7  ",
   "Between the intent and the running tool.",
   "Separator",
 );
-export const intentUnitSeconds = text("unitSeconds", "s", "Unit after seconds.", "Seconds unit");
-export const intentUnitMinutes = text("unitMinutes", "m", "Unit after minutes.", "Minutes unit");
+const intentUnitSeconds = text("unitSeconds", "s", "Unit after seconds.", "Seconds unit");
+const intentUnitMinutes = text("unitMinutes", "m", "Unit after minutes.", "Minutes unit");
 
-export const intentHiddenTools = text(
+const intentHiddenTools = text(
   "hiddenTools",
   "mcp-tool,plugin-tool,tool",
   "Tool names the activity line leaves out, as a comma-separated list: they say nothing the stated intent does not (only the running time shows).",

@@ -16,7 +16,7 @@ export const onboardingDone = boolSetting({
     "The first-run flow was finished or skipped. It is not shown again once true; the palette can run it again.",
   ui: ui("Onboarding", "Onboarding done"),
 });
-export const onboardingSteps = textSetting({
+const onboardingSteps = textSetting({
   id: "onboarding.steps",
   default: "welcome,starter,import,provider,model,grants,bundles,theme,keys,done",
   empty: true,
@@ -25,7 +25,7 @@ export const onboardingSteps = textSetting({
   description: "Steps of the onboarding flow, in order; a step left out is not shown.",
   ui: ui("Onboarding", "Steps"),
 });
-export const onboardingThemes = textSetting({
+const onboardingThemes = textSetting({
   id: "onboarding.themes",
   default: "synthryn,paper,midnight,forest,nord,catppuccin-mocha,tokyo-night,github-light",
   empty: true,
@@ -35,7 +35,7 @@ export const onboardingThemes = textSetting({
     "Themes the theme step offers, in order; empty offers every built-in and user theme (Settings > Appearance lists them grouped, with search).",
   ui: ui("Onboarding", "Themes offered"),
 });
-export const onboardingStarters = textSetting({
+const onboardingStarters = textSetting({
   id: "onboarding.starters",
   default: "General,Review,Planning",
   empty: true,
@@ -44,7 +44,7 @@ export const onboardingStarters = textSetting({
   description: "Starters the starter step offers after the blank choice, in order.",
   ui: ui("Onboarding", "Starters offered"),
 });
-export const onboardingKeyActions = textSetting({
+const onboardingKeyActions = textSetting({
   id: "onboarding.keyActions",
   default: "palette.open,settings.open,session.new,session.switch,sidebar.left.toggle",
   empty: true,
@@ -63,147 +63,142 @@ const text = (key: string, value: string, name: string, description: string) =>
     ui: ui("Onboarding text", name),
   });
 
-export const onboardingWelcomeTitle = text(
+const onboardingWelcomeTitle = text(
   "welcomeTitle",
   "Welcome",
   "Welcome title",
   "Heading of the welcome step.",
 );
-export const onboardingWelcomeBody = text(
+const onboardingWelcomeBody = text(
   "welcomeBody",
   "A few quick choices make this yours. Every step can be skipped and all of it can be changed later in Settings.",
   "Welcome text",
   "Body of the welcome step.",
 );
-export const onboardingProviderTitle = text(
+const onboardingProviderTitle = text(
   "providerTitle",
   "Sign in to a provider",
   "Provider title",
   "Heading of the provider step.",
 );
-export const onboardingProviderBody = text(
+const onboardingProviderBody = text(
   "providerBody",
   "Connect an account so the agent can answer.",
   "Provider text",
   "Body of the provider step.",
 );
-export const onboardingProviderAction = text(
+const onboardingProviderAction = text(
   "providerAction",
   "provider.login",
   "Provider sign-in action",
   "Action id the sign-in button runs.",
 );
-export const onboardingProviderButton = text(
+const onboardingProviderButton = text(
   "providerButton",
   "Sign in",
   "Provider button",
   "Label of the sign-in button.",
 );
-export const onboardingModelTitle = text(
+const onboardingModelTitle = text(
   "modelTitle",
   "Pick a model",
   "Model title",
   "Heading of the model step.",
 );
-export const onboardingModelBody = text(
+const onboardingModelBody = text(
   "modelBody",
   "Choose the model new sessions start with.",
   "Model text",
   "Body of the model step.",
 );
-export const onboardingModelAction = text(
+const onboardingModelAction = text(
   "modelAction",
   "model.pick",
   "Model action",
   "Action id the model button runs.",
 );
-export const onboardingModelButton = text(
+const onboardingModelButton = text(
   "modelButton",
   "Choose model",
   "Model button",
   "Label of the model button.",
 );
-export const onboardingThemeTitle = text(
+const onboardingThemeTitle = text(
   "themeTitle",
   "Choose a theme",
   "Theme title",
   "Heading of the theme step.",
 );
-export const onboardingThemeBody = text(
+const onboardingThemeBody = text(
   "themeBody",
   "Move through the list; the whole app previews the theme live.",
   "Theme text",
   "Body of the theme step.",
 );
-export const onboardingKeysTitle = text(
+const onboardingKeysTitle = text(
   "keysTitle",
   "Key basics",
   "Keys title",
   "Heading of the key basics step.",
 );
-export const onboardingKeysBody = text(
+const onboardingKeysBody = text(
   "keysBody",
   "These keys get you around; every one can be rebound.",
   "Keys text",
   "Body of the key basics step.",
 );
-export const onboardingNoKey = text(
+const onboardingNoKey = text(
   "noKey",
   "slash command only",
   "No-key text",
   "Shown for a listed action that has no key.",
 );
-export const onboardingDoneTitle = text(
+const onboardingDoneTitle = text(
   "doneTitle",
   "You are set",
   "Done title",
   "Heading of the last step.",
 );
-export const onboardingDoneBody = text(
+const onboardingDoneBody = text(
   "doneBody",
   "Run onboarding again any time from the command palette.",
   "Done text",
   "Body of the last step.",
 );
-export const onboardingUnavailable = text(
+const onboardingUnavailable = text(
   "unavailable",
   "Not available yet; use Settings later.",
   "Unavailable notice",
   "Shown when a step's button has no action behind it.",
 );
-export const onboardingStepCount = text(
+const onboardingStepCount = text(
   "stepCount",
   "Step {n} of {total}",
   "Step counter",
   "Counts the steps; {n} and {total} are numbers.",
 );
-export const onboardingBack = text("back", "Back", "Back button", "Goes to the previous step.");
-export const onboardingNext = text(
-  "next",
-  "Next",
-  "Next button",
-  "Keeps this step's choice and goes on.",
-);
-export const onboardingSkip = text(
+const onboardingBack = text("back", "Back", "Back button", "Goes to the previous step.");
+const onboardingNext = text("next", "Next", "Next button", "Keeps this step's choice and goes on.");
+const onboardingSkip = text(
   "skip",
   "Skip",
   "Skip button",
   "Leaves this step's choice undone and goes on.",
 );
-export const onboardingSkipAll = text(
+const onboardingSkipAll = text(
   "skipAll",
   "Skip all",
   "Skip all button",
   "Leaves the flow and never shows it again.",
 );
-export const onboardingFinish = text("finish", "Finish", "Finish button", "Ends the flow.");
-export const onboardingRunTitle = text(
+const onboardingFinish = text("finish", "Finish", "Finish button", "Ends the flow.");
+const onboardingRunTitle = text(
   "runTitle",
   "Run onboarding",
   "Palette entry",
   "Palette title of the action that starts the flow again.",
 );
-export const onboardingHints = text(
+const onboardingHints = text(
   "hints",
   "\u2190 back  \u2192 next  \u2191\u2193 choose  a act  s skip step  Esc skip all",
   "Key hints",

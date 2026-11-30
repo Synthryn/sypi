@@ -27,10 +27,17 @@ const fromHit = (hit: SavedMessageHit): Prompt => ({
 
 /**
  * Prompts of other sessions found in the saved messages for `query`; nothing while the search is
- * not over every session, the query is empty or the runtime keeps no saved messages.
+ * not over every session, the query is empty or the runtime keeps no saved messages. `error` is
+ * why the search failed, when it did: the list is empty then, but not because nothing matched.
  */
-function useSavedPrompts(recall: Recall, active: boolean, query: string): Prompt[] | "loading" {
-  const [found, setFound] = useState<{ query: string; prompts: Prompt[] } | undefined>(undefined);
+function useSavedPrompts(
+  recall: Recall,
+  active: boolean,
+  query: string,
+): { prompts: Prompt[] | "loading"; error: string | undefined } {
+  const [found, setFound] = useState<
+    { query: string; prompts: Prompt[]; error?: string } | undefined
+  >(undefined);
   const wanted = active && query.trim() !== "" ? query.trim() : undefined;
   useEffect(() => {
     const recorded = recall.recorded();
@@ -40,14 +47,21 @@ function useSavedPrompts(recall: Recall, active: boolean, query: string): Prompt
     }
     let live = true;
     const search = async (): Promise<void> => {
-      let prompts: Prompt[] = [];
+      let next: { query: string; prompts: Prompt[]; error?: string };
       try {
         const page = await recorded.search(wanted);
-        prompts = page.items.filter((hit) => hit.kind === "user").map(fromHit);
-      } catch {
-        // A failed search lists nothing from the saved sessions.
+        next = {
+          query: wanted,
+          prompts: page.items.filter((hit) => hit.kind === "user").map(fromHit),
+        };
+      } catch (error) {
+        next = {
+          query: wanted,
+          prompts: [],
+          error: error instanceof Error ? error.message : String(error),
+        };
       }
-      if (live) setFound({ query: wanted, prompts });
+      if (live) setFound(next);
     };
     const timer = setTimeout(() => void search(), SAVED_DELAY_MS);
     return () => {
@@ -55,8 +69,11 @@ function useSavedPrompts(recall: Recall, active: boolean, query: string): Prompt
       clearTimeout(timer);
     };
   }, [recall, wanted]);
-  if (wanted === undefined || recall.recorded() === undefined) return [];
-  return found?.query === wanted ? found.prompts : "loading";
+  if (wanted === undefined || recall.recorded() === undefined)
+    return { prompts: [], error: undefined };
+  return found?.query === wanted
+    ? { prompts: found.prompts, error: found.error }
+    : { prompts: "loading", error: undefined };
 }
 
 /** The prompt search: a field, scope tabs, the matching prompts and a preview of the highlighted one. */
@@ -74,7 +91,11 @@ export function SearchView({
   const [picked, setPicked] = useState(0);
   const everySession = open?.scope === "all";
   const sessionId = open?.sessionId ?? "";
-  const saved = useSavedPrompts(recall, everySession && ui.searchSaved, query);
+  const { prompts: saved, error: savedError } = useSavedPrompts(
+    recall,
+    everySession && ui.searchSaved,
+    query,
+  );
   const known = useStore(recall.client, (s) => s.entities);
   const results = useMemo(() => {
     const loaded = rankPrompts(
@@ -176,6 +197,11 @@ export function SearchView({
             ))}
             {saved === "loading" && results.length > 0 && (
               <span className="px-2 text-subtle">{ui.loading}</span>
+            )}
+            {savedError !== undefined && (
+              <span className="px-2 text-danger">
+                {fill(ui.searchFailed, { reason: savedError })}
+              </span>
             )}
           </div>
           {ui.previewRows > 0 && current !== undefined && (

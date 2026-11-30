@@ -4,7 +4,7 @@ import { intSetting, textSetting, type SettingDefinition } from "../registry.ts"
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Empty state", label });
 
-export const emptyStateTitle = textSetting({
+const emptyStateTitle = textSetting({
   id: "emptyState.title",
   default: "Welcome to SyPi",
   empty: true,
@@ -12,7 +12,7 @@ export const emptyStateTitle = textSetting({
   ui: ui("Title"),
 });
 
-export const emptyStateSuggestions = textSetting({
+const emptyStateSuggestions = textSetting({
   id: "emptyState.suggestions",
   default:
     "Explain this codebase | Find and fix a bug | Write tests for a module | Review my recent changes",
@@ -22,7 +22,7 @@ export const emptyStateSuggestions = textSetting({
   ui: ui("Suggestions"),
 });
 
-export const emptyStateModel = textSetting({
+const emptyStateModel = textSetting({
   id: "emptyState.model",
   default: "Model: {model}",
   empty: true,
@@ -30,7 +30,7 @@ export const emptyStateModel = textSetting({
   ui: ui("Model chip"),
 });
 
-export const emptyStateChooseModel = textSetting({
+const emptyStateChooseModel = textSetting({
   id: "emptyState.chooseModel",
   default: "Choose a model",
   empty: true,
@@ -38,7 +38,7 @@ export const emptyStateChooseModel = textSetting({
   ui: ui("Choose-model button"),
 });
 
-export const emptyStateMore = textSetting({
+const emptyStateMore = textSetting({
   id: "emptyState.more",
   default: "More",
   empty: true,
@@ -47,7 +47,7 @@ export const emptyStateMore = textSetting({
   ui: ui("More chip"),
 });
 
-export const emptyStateLess = textSetting({
+const emptyStateLess = textSetting({
   id: "emptyState.less",
   default: "Less",
   empty: true,
@@ -55,7 +55,7 @@ export const emptyStateLess = textSetting({
   ui: ui("Less chip"),
 });
 
-export const emptyStateHints = textSetting({
+const emptyStateHints = textSetting({
   id: "emptyState.hints",
   default: "Enter send  / commands  @ files  ctrl+shift+p palette",
   empty: true,
@@ -64,7 +64,7 @@ export const emptyStateHints = textSetting({
   ui: ui("Key hints"),
 });
 
-export const emptyStateWidth = intSetting({
+const emptyStateWidth = intSetting({
   id: "emptyState.width",
   default: 64,
   min: 24,

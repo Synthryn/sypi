@@ -5,15 +5,7 @@ import { REPLAY_KEYS } from "./replay-keys.ts";
 const GROUP = "Session timeline";
 const UI = { tab: "Interface", group: GROUP } as const;
 
-export const REPLAY_TONES = [
-  "accent",
-  "success",
-  "warning",
-  "danger",
-  "info",
-  "subtle",
-  "ink",
-] as const;
+const REPLAY_TONES = ["accent", "success", "warning", "danger", "info", "subtle", "ink"] as const;
 export type ReplayTone = (typeof REPLAY_TONES)[number];
 
 const REPLAY_TEXT = textTable("replay", UI, {

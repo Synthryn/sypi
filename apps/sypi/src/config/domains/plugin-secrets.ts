@@ -46,7 +46,7 @@ const labels = labelSettings("pluginSecrets", "Plugins", "Package secrets", {
   failed: ["Failure text", "{reason}", "Shown when the runtime refuses; {reason} is its words."],
 });
 
-export const pluginSecretsMaskGlyph = textSetting({
+const pluginSecretsMaskGlyph = textSetting({
   id: "pluginSecrets.maskGlyph",
   default: "•",
   description: "Character drawn in place of each typed character of a secret.",

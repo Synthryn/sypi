@@ -129,7 +129,7 @@ const labels = labelSettings("grants", "Grants", "Grants", {
   ],
 });
 
-export const grantsListLimit = intSetting({
+const grantsListLimit = intSetting({
   id: "grants.listLimit",
   default: 50,
   min: 1,
@@ -137,7 +137,7 @@ export const grantsListLimit = intSetting({
   description: 'Most grants listed before "and more".',
   ui: { tab: "Grants", group: "Grants", label: "List length" },
 });
-export const grantsShowRevoked = boolSetting({
+const grantsShowRevoked = boolSetting({
   id: "grants.showRevoked",
   default: true,
   description: "List revoked grants too, with their status.",

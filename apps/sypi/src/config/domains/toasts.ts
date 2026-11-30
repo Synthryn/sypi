@@ -3,7 +3,7 @@ import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const ui = (label: string) => ({ tab: "Interface", group: "Toasts", label });
 
-export const TOAST_PLACEMENTS = [
+const TOAST_PLACEMENTS = [
   "top end",
   "top start",
   "top center",
@@ -12,20 +12,20 @@ export const TOAST_PLACEMENTS = [
   "bottom center",
 ] as const;
 
-export const toastsEnabled = boolSetting({
+const toastsEnabled = boolSetting({
   id: "toasts.enabled",
   default: true,
   description: "Show short notifications (copied, saved, a job finished) over the conversation.",
   ui: ui("Show toasts"),
 });
-export const toastsPlacement = choiceSetting({
+const toastsPlacement = choiceSetting({
   id: "toasts.placement",
   default: "top end",
   options: TOAST_PLACEMENTS,
   description: "The corner or edge the stack of toasts sits in.",
   ui: ui("Position"),
 });
-export const toastsMax = intSetting({
+const toastsMax = intSetting({
   id: "toasts.max",
   default: 4,
   min: 1,
@@ -33,7 +33,7 @@ export const toastsMax = intSetting({
   description: "Most toasts on screen at once; a new one pushes the oldest out.",
   ui: ui("Most at once"),
 });
-export const toastsDuration = intSetting({
+const toastsDuration = intSetting({
   id: "toasts.durationMs",
   default: 4000,
   min: 0,
@@ -42,13 +42,13 @@ export const toastsDuration = intSetting({
     "Milliseconds a toast stays before it goes away; 0 keeps it until it is dismissed. Hovering holds it.",
   ui: ui("Show for (ms)"),
 });
-export const toastsStickyErrors = boolSetting({
+const toastsStickyErrors = boolSetting({
   id: "toasts.stickyErrors",
   default: true,
   description: "A toast that reports a failure stays until it is dismissed or clicked.",
   ui: ui("Keep failures"),
 });
-export const toastsWidth = intSetting({
+const toastsWidth = intSetting({
   id: "toasts.width",
   default: 44,
   min: 20,
@@ -56,14 +56,14 @@ export const toastsWidth = intSetting({
   description: "Width of a toast in columns (never wider than the window).",
   ui: ui("Width"),
 });
-export const toastsSlide = boolSetting({
+const toastsSlide = boolSetting({
   id: "toasts.slide",
   default: true,
   description:
     "A toast slides in from the edge it is stacked against. Reduce motion makes it instant.",
   ui: ui("Slide in"),
 });
-export const toastsCountdown = boolSetting({
+const toastsCountdown = boolSetting({
   id: "toasts.countdown",
   default: true,
   description: "A thin bar along the bottom of a toast shrinks as its time runs out.",

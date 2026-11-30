@@ -189,6 +189,24 @@ describe("sypi -p", () => {
     expect(again.err).toContain("approval needed");
   }, 60_000);
 
+  it("fails the run when the runtime refuses an approval that --allow gave", async () => {
+    const runtime = await start();
+    const streams = io();
+    const refusing: typeof runtime.open = async (options, env, client) => {
+      const session = await runtime.open(options, env, client);
+      const answer = session.control.approve.bind(session.control);
+      session.control.approve = (id, choice, pattern) =>
+        choice === "once"
+          ? Promise.resolve({ ok: false, reason: "approval store down" })
+          : answer(id, choice, pattern);
+      return session;
+    };
+    expect(
+      await runHeadless(["-p", "please run it", "--allow", "command"], streams, {}, refusing),
+    ).toBe(1);
+    expect(streams.err).toContain("approval store down");
+  }, 60_000);
+
   it("--continue last adds to the previous session", async () => {
     const runtime = await start();
     const first = io();

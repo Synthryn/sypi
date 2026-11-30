@@ -1,13 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mountProfiles } from "./harness.tsx";
 
 describe("runtime profile editor scrolling", () => {
   it("the list scrolls only when the selected row leaves it, not on every arrow key", async () => {
     const m = await mountProfiles();
     await m.actions.run("profile.pick");
-    await m.settle();
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    await m.settle();
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(m.frame()).toContain("Instructions");
+    });
     m.config.set((c) => ({
       ...c,
       profileEditor: {
