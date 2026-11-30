@@ -161,7 +161,7 @@ export function LivePreview({
   const draw = PARTS[part];
   return (
     <div className="flex flex-col">
-      <div className={`${px(page)}`}>
+      <div className={px(page)}>
         <SectionHeader title={config.editors.preview} />
       </div>
       <Staged ctx={ctx}>{draw(ctx)}</Staged>

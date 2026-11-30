@@ -238,7 +238,7 @@ function charts(input: PanelInput): Node[] {
         .map(([name, req]) => [
           name,
           req.input + req.output,
-          `${percent(req.input + req.output, whole)}`,
+          percent(req.input + req.output, whole),
         ]),
     ),
     textChart(

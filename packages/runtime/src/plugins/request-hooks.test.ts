@@ -35,7 +35,7 @@ function tools() {
   return { journal, runTools, events, completions };
 }
 
-it("a call a hook refused leaves a card naming the package and its words, and no completion", async () => {
+it("a call a hook refused leaves a card naming the package and its words, and is reported as denied having touched nothing", async () => {
   for (const [handle, said] of [
     [refuse("README.md is frozen\n  by policy"), "README.md is frozen by policy"],
     [refuse(undefined), "it refused this call."],
@@ -60,7 +60,9 @@ it("a call a hook refused leaves a card naming the package and its words, and no
       { callId: "call", packageId: "frozen", what: "Read a.txt", message: said },
     ]);
     expect(run.events.at(-1)).toMatchObject({ kind: "tool.finished", outcome: "denied" });
-    expect(run.completions).toEqual([]);
+    expect(run.completions).toEqual([
+      expect.objectContaining({ callId: "call", outcome: "denied", files: 0, lines: 0 }),
+    ]);
     expect(blocked.reads).toEqual([]);
   }
 });
@@ -78,7 +80,14 @@ it("a read that ran is reported as completed even though the journal has no reco
     undefined,
     run.journal,
   );
-  expect(run.completions).toEqual([{ callId: "call", kind: "read", outcome: "completed" }]);
+  expect(run.completions).toEqual([
+    expect.objectContaining({
+      callId: "call",
+      kind: "read",
+      outcome: "completed",
+      journaled: false,
+    }),
+  ]);
   expect(run.runTools.refusedCalls("submission")).toEqual([]);
 });
 

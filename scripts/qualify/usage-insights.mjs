@@ -291,6 +291,7 @@ export async function usageInsights({ run, out, model, log }) {
   await choose(client, "span", "month");
   await sleep(1500);
   // The panel scrolls inside a share of the window: the taller sizes show the whole of it.
+  /** @type {[string, { cols: number; rows: number }][]} */
   const SIZES = [
     ["150x44", { cols: 150, rows: 44 }],
     ["45x60", { cols: 45, rows: 60 }],
