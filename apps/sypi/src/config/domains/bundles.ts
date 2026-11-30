@@ -12,6 +12,9 @@ const icons = {
   bundleIconData: icon("Data icon", "\u25a4"),
   bundleIconDocs: icon("Docs icon", "\u270e"),
   bundleIconGit: icon("Git icon", "\u2387"),
+  bundleIconAssistant: icon("Assistant icon", "\u263e"),
+  bundleIconOncall: icon("On-call icon", "\u260e"),
+  bundleIconTeam: icon("Team icon", "\u263a"),
   bundleIconMinimal: icon("Minimal icon", "\u25c7"),
   bundleIconDefault: icon("Other bundle icon", "\u25a3"),
 };

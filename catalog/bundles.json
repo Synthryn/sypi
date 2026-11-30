@@ -25,8 +25,24 @@
       "id": "agent",
       "title": "Agent",
       "icon": "agent",
-      "description": "A more autonomous agent: sub-agents, goals, plans, memory and a second opinion",
-      "plugins": ["subagents", "goal", "plan", "memory", "advisor", "cost-guard"]
+      "description": "Autonomous coding: sub-agents, goals, plans, checkpoints, a second opinion and a spending guard",
+      "plugins": ["subagents", "goal", "plan", "checkpoints", "advisor", "cost-guard", "review"]
+    },
+    {
+      "id": "assistant",
+      "title": "Assistant",
+      "icon": "assistant",
+      "description": "An always-on helper: scheduled jobs, notifications, memory, goals, sub-agents, voice, a browser and Slack",
+      "plugins": [
+        "scheduler",
+        "notifications",
+        "memory",
+        "goal",
+        "subagents",
+        "voice",
+        "browser",
+        "slack"
+      ]
     },
     {
       "id": "web",
@@ -41,6 +57,24 @@
       "icon": "cloud",
       "description": "Containers, clusters, infrastructure and remote hosts",
       "plugins": ["containers", "kubernetes", "terraform", "cloud", "ssh-hosts"]
+    },
+    {
+      "id": "on-call",
+      "title": "On-call",
+      "icon": "oncall",
+      "description": "Triage a live incident: errors, logs, clusters, containers, cloud, hosts, jobs, alerts, Slack and GitHub",
+      "plugins": [
+        "error-tracker",
+        "logs-search",
+        "kubernetes",
+        "containers",
+        "cloud",
+        "ssh-hosts",
+        "scheduler",
+        "notifications",
+        "slack",
+        "github"
+      ]
     },
     {
       "id": "data",
@@ -62,6 +96,13 @@
       "icon": "git",
       "description": "Pull requests, issues and CI runs on GitHub or Forgejo, plus a history graph",
       "plugins": ["git", "github", "forgejo", "git-graph"]
+    },
+    {
+      "id": "team",
+      "title": "Team",
+      "icon": "team",
+      "description": "Work with your team: Linear, Jira, Confluence, Notion, Slack, GitHub and plans",
+      "plugins": ["linear", "jira", "confluence", "notion", "slack", "github", "plan"]
     },
     {
       "id": "minimal",

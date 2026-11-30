@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Bundles and package size
+
+- New quick-start bundles: Assistant (always-on: scheduler, notifications, memory, goals, sub-agents, voice,
+  browser, Slack), On-call (errors, logs, clusters, containers, cloud, hosts, alerts, Slack, GitHub) and Team
+  (Linear, Jira, Confluence, Notion, Slack, GitHub, plans). Agent now means autonomous coding only.
+- The package ships one precompiled stylesheet (the default theme's) instead of 50: the tarball drops from
+  34.2 MB to 30.5 MB. Another theme compiles once at its first start and is cached at `<home>/cache/tailwind.json`.
+
 ### Status line
 
 - The status line is customizable in core Settings > Status line with a live wide and phone preview: presets

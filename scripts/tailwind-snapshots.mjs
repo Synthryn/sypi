@@ -1,5 +1,7 @@
-// Build step: one precompiled Tailwind stylesheet per built-in theme, named after its key, so the
-// client starts without compiling Tailwind (apps/sypi/src/theme/snapshot.ts loads the match).
+// Build step: the precompiled Tailwind stylesheet of the default theme, named after its key, so the
+// client starts without compiling Tailwind (apps/sypi/src/theme/snapshot.ts loads the match). Every
+// theme's sheet holds the same ~12k class tokens (~300 KB), so shipping all 50 cost ~15 MB; any
+// other theme compiles once at its first start and is cached under the user's home instead.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -22,17 +24,22 @@ function classesIn(directory) {
   return found;
 }
 
-/** Writes `<key>.json` for every built-in theme into `<clientDirectory>/tailwind`. */
+/** Writes `<key>.json` for the default theme into `<clientDirectory>/tailwind`. */
 export async function writeTailwindSnapshots({ clientDirectory, moduleDirectory }) {
   const load = (path) => import(pathToFileURL(join(moduleDirectory, path)).href);
-  const [{ builtinThemes }, { applyOverrides, buildCatalog }, { tailwindThemeCss }, shell, tests] =
-    await Promise.all([
-      load("theme/themes/builtin.js"),
-      load("theme/registry.js"),
-      load("theme/css.js"),
-      load("shell/shell-classes.js"),
-      load("testing/settings.js"),
-    ]);
+  const [
+    { builtinThemes, DEFAULT_THEME_ID },
+    { applyOverrides, buildCatalog },
+    { tailwindThemeCss },
+    shell,
+    tests,
+  ] = await Promise.all([
+    load("theme/themes/builtin.js"),
+    load("theme/registry.js"),
+    load("theme/css.js"),
+    load("shell/shell-classes.js"),
+    load("testing/settings.js"),
+  ]);
   const sytuiDirectory = dirname(fileURLToPath(import.meta.resolve("sytui")));
   // The default layout's numbers are part of the first frame but not of any string literal.
   const classes = [
@@ -49,9 +56,9 @@ export async function writeTailwindSnapshots({ clientDirectory, moduleDirectory 
   ];
   const out = join(clientDirectory, "tailwind");
   mkdirSync(out, { recursive: true });
-  for (const theme of buildCatalog(builtinThemes()).themes) {
-    const css = tailwindThemeCss(applyOverrides(theme, {}));
-    const snapshot = await compileTailwindSnapshot({ theme: css }, classes);
-    writeFileSync(join(out, `${snapshot.key}.json`), JSON.stringify(snapshot));
-  }
+  const theme = buildCatalog(builtinThemes()).get(DEFAULT_THEME_ID);
+  if (theme === undefined) throw new Error(`no built-in theme ${DEFAULT_THEME_ID}`);
+  const css = tailwindThemeCss(applyOverrides(theme, {}));
+  const snapshot = await compileTailwindSnapshot({ theme: css }, classes);
+  writeFileSync(join(out, `${snapshot.key}.json`), JSON.stringify(snapshot));
 }

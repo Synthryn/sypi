@@ -15,11 +15,29 @@ describe("bundle catalog", () => {
   it("accepts the shipped bundles: every member is an official package", () => {
     const { bundles } = parseBundleCatalog(read("bundles.json"), packages);
     expect(bundles.map(({ id }) => id)).toEqual(
-      expect.arrayContaining(["coding", "agent", "web", "devops", "data", "docs", "minimal"]),
+      expect.arrayContaining([
+        "coding",
+        "agent",
+        "assistant",
+        "on-call",
+        "team",
+        "web",
+        "devops",
+        "data",
+        "docs",
+        "minimal",
+      ]),
     );
     expect(bundles.find(({ id }) => id === "coding")?.plugins).toEqual(
       expect.arrayContaining(["checkpoints", "git", "search-fetch", "code-intelligence", "plan"]),
     );
+  });
+
+  it("keeps the assistant and agent personas apart", () => {
+    const { bundles } = parseBundleCatalog(read("bundles.json"), packages);
+    const members = (id: string) => bundles.find((b) => b.id === id)?.plugins ?? [];
+    expect(members("assistant")).toEqual(expect.arrayContaining(["scheduler", "memory", "slack"]));
+    expect(members("agent")).not.toContain("memory");
   });
 
   it.each([

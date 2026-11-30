@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compileTailwindSnapshot } from "sytui";
@@ -65,14 +65,40 @@ describe("precompiled theme stylesheet", () => {
 
   it("carries no sheet for a theme the build did not precompile", async () => {
     const directory = await stored(css, ["flex"]);
-    expect(tailwindOptions(themeCss("paper"), directory)).toEqual({ theme: themeCss("paper") });
+    const paper = themeCss("paper");
+    expect(tailwindOptions(paper, directory, "cache.json")).toEqual({
+      theme: paper,
+      snapshotFile: "cache.json",
+    });
+  });
+
+  it("keeps a sheet it compiled itself in the cache file, then starts from it", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "sypi-snapshot-"));
+    directories.push(directory);
+    const cacheFile = join(directory, "tailwind.json");
+    const paper = themeCss("paper");
+    const first = await mountRow(tailwindOptions(paper, join(directory, "none"), cacheFile));
+    // SyTUI saves its sheet one second after the compile.
+    await vi.waitFor(() => expect(readFileSync(cacheFile, "utf8")).toContain("gap-3"), {
+      timeout: 5000,
+    });
+    await first.unmount();
+    expect(await frameOf({ theme: paper, snapshotFile: cacheFile })).toBe(
+      await frameOf({ theme: paper }),
+    );
   });
 
   it("carries no sheet when the directory or the file is unusable", async () => {
     const directory = await stored(css, ["flex"]);
-    expect(tailwindOptions(css, join(directory, "missing"))).toEqual({ theme: css });
+    expect(tailwindOptions(css, join(directory, "missing"), "cache.json")).toEqual({
+      theme: css,
+      snapshotFile: "cache.json",
+    });
     const key = tailwindOptions(css, directory).snapshot?.key ?? "";
     writeFileSync(join(directory, `${key}.json`), "{not json");
-    expect(tailwindOptions(css, directory)).toEqual({ theme: css });
+    expect(tailwindOptions(css, directory, "cache.json")).toEqual({
+      theme: css,
+      snapshotFile: "cache.json",
+    });
   });
 });
