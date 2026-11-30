@@ -74,11 +74,18 @@ const SHAPE_KEYS = new Set(["label", "shape"]);
 
 type Parse = (text: string) => unknown;
 
-async function shapeProblem(source: string): Promise<string | undefined> {
+/** Mermaid drops whole-line `%%` comments (not `%%{`) before it reads anything else; so must the guard. */
+const stripComments = (source: string) => source.replace(/^\s*%%(?!\{)[^\n]+\n?/gmu, "");
+
+async function shapeProblem(raw: string): Promise<string | undefined> {
+  const source = stripComments(raw);
   const found = [...source.matchAll(SHAPE_DATA)];
   if (found.length === 0 && !source.includes("@{")) return undefined;
   if (found.length !== source.split("@{").length - 1)
     return "mermaid diagrams may not use an unterminated @{ } shape block";
+  // Multi-line data is a YAML block mapping and `%%` a comment in it: neither is read like the flow map checked below.
+  if (found.some(([, body]) => /[\r\n]|%%/u.test(body as string)))
+    return "mermaid diagrams may not use multi-line or commented @{ } shape blocks: keep `label:` / `shape:` on one line";
   const parse: Parse = ((await import("yaml")) as { parse: Parse }).parse;
   for (const [, body] of found) {
     let data: unknown;
@@ -171,6 +178,7 @@ export function sandboxProfile(roots: readonly string[], work: string): string {
   const hidden = [
     real(homedir()),
     "/Users",
+    "/System/Volumes/Data",
     "/home",
     "/Volumes",
     "/private/tmp",
@@ -181,11 +189,16 @@ export function sandboxProfile(roots: readonly string[], work: string): string {
   return [
     "(version 1)",
     "(allow default)",
-    "(deny network-outbound (remote ip))",
-    "(deny network-inbound)",
+    "(deny network*)",
+    "(deny appleevent-send)",
+    '(deny mach-lookup (global-name "com.apple.coreservices.launchservicesd") (global-name-prefix "com.apple.lsd."))',
+    "(deny file-write*)",
+    "(deny process-exec*)",
+    `(allow process-exec* ${list(roots)} ${list([work])} (literal "/usr/bin/env") (literal "/bin/sh"))`,
     `(deny file-read-data file-write* ${list(hidden)})`,
     `(allow file-read-data ${list(roots)})`,
     `(allow file-read-data file-write* ${list([work])})`,
+    '(allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper") (literal "/dev/tty"))',
   ].join("\n");
 }
 

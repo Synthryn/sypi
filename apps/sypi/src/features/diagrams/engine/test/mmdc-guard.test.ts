@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import net from "node:net";
 import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -52,6 +54,10 @@ describe("mermaid-cli guard", () => {
       'flowchart TD\n A@{ label: "x", "\\u0069mg": "http://x/y.png" }',
       'flowchart TD\n A@{ "i\\x6dg": "http://x/y.png" }',
       "flowchart TD\n A@{ shape: rect, label: x",
+      // Mermaid strips whole-line %% comments and reads multi-line data as a YAML block
+      'flowchart TD\n A@{\n  label: x\n  img: "http://x/y.png"\n}',
+      'flowchart TD\n A@{ label: x,\n%% hide\n img: "http://x/y.png" }',
+      "flowchart TD\n %% A@{ shape: rect }\n A@{ label: x, %% y\n }",
       // CSS functions, escapes and imports in style lines
       "flowchart TD\n A-->B\n classDef c background:image-set(red)",
       "flowchart TD\n A-->B\n classDef c background:-webkit-image-set('http://x/y' 1x)",
@@ -114,9 +120,11 @@ describe("mermaid-cli guard", () => {
 
   it("builds a sandbox profile that denies the network and the user's files but not its own folders", () => {
     const profile = sandboxProfile(["/opt/mmdc/node_modules", "/opt/node"], "/work/dir");
-    expect(profile).toContain("(deny network-outbound (remote ip))");
-    expect(profile).toContain("(deny network-inbound)");
     expect(profile).toMatch(/\(deny file-read-data file-write\* .*\(subpath "\/Users"\)/u);
+    expect(profile).toContain('(subpath "/System/Volumes/Data")');
+    expect(profile).toContain("(deny network*)");
+    expect(profile).toContain("(deny appleevent-send)");
+    expect(profile).toContain("com.apple.coreservices.launchservicesd");
     expect(profile.indexOf("(allow file-read-data (subpath")).toBeGreaterThan(
       profile.indexOf("(deny file-read-data"),
     );
@@ -129,30 +137,57 @@ describe("mermaid-cli guard", () => {
   });
 
   it.skipIf(process.platform !== "darwin" || !sandboxSupported())(
-    "the profile really stops a process from connecting out or reading the user's files",
+    "the profile really stops a process from connecting out, reading user files, running other programs or writing elsewhere",
     async () => {
       const work = scratch("sandbox-real");
       const home = realpathSync(homedir());
+      const outside = join(dirname(work), "sandbox-outside");
+      const sock = join(dirname(work), "sandbox.sock");
       const probe = join(work, "probe.mjs");
       writeFileSync(
         probe,
-        `import net from "node:net"; import fs from "node:fs";
+        `import net from "node:net"; import fs from "node:fs"; import { execFileSync } from "node:child_process";
 const out = {};
-try { fs.readdirSync(${JSON.stringify(home)}); out.home = "read"; } catch { out.home = "denied"; }
-try { fs.writeFileSync(${JSON.stringify(join(work, "ok"))}, "1"); out.work = "wrote"; } catch { out.work = "denied"; }
-const s = net.connect(80, "1.1.1.1");
-s.on("connect", () => { out.net = "connected"; console.log(JSON.stringify(out)); process.exit(0); });
-s.on("error", () => { out.net = "denied"; console.log(JSON.stringify(out)); process.exit(0); });
-setTimeout(() => { out.net = "timeout"; console.log(JSON.stringify(out)); process.exit(0); }, 4000);`,
+const tryIt = (name, fn) => { try { fn(); out[name] = "allowed"; } catch { out[name] = "denied"; } };
+tryIt("home", () => fs.readdirSync(${JSON.stringify(home)}));
+tryIt("firmlink", () => fs.readdirSync(${JSON.stringify("/System/Volumes/Data" + home)}));
+tryIt("work", () => fs.writeFileSync(${JSON.stringify(join(work, "ok"))}, "1"));
+tryIt("outside", () => fs.writeFileSync(${JSON.stringify(outside)}, "1"));
+tryIt("exec", () => execFileSync("/usr/bin/open", ["-V"], { stdio: "ignore" }));
+const done = () => { console.log(JSON.stringify(out)); process.exit(0); };
+const unix = net.connect(${JSON.stringify(sock)});
+unix.on("connect", () => { out.unix = "allowed"; step(); });
+unix.on("error", () => { out.unix = "denied"; step(); });
+function step() {
+  const s = net.connect(80, "1.1.1.1");
+  s.on("connect", () => { out.net = "allowed"; done(); });
+  s.on("error", () => { out.net = "denied"; done(); });
+  setTimeout(() => { out.net = "timeout"; done(); }, 4000);
+}`,
       );
+      const listener = net.createServer().listen(sock);
+      await once(listener, "listening");
       const node = realpathSync(process.execPath);
       const run = sandboxCommand(
         node,
         [probe],
         sandboxProfile([dirname(dirname(node)), work], work),
       );
-      const out = execFileSync(run.program, run.args, { encoding: "utf8" });
-      expect(JSON.parse(out.trim())).toEqual({ home: "denied", work: "wrote", net: "denied" });
+      try {
+        const out = execFileSync(run.program, run.args, { encoding: "utf8" });
+        expect(JSON.parse(out.trim())).toEqual({
+          home: "denied",
+          firmlink: "denied",
+          work: "allowed",
+          outside: "denied",
+          exec: "denied",
+          unix: "denied",
+          net: "denied",
+        });
+        expect(existsSync(outside)).toBe(false);
+      } finally {
+        listener.close();
+      }
     },
   );
 });
