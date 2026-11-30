@@ -30,6 +30,13 @@ row.
 
 A segment that has nothing to say (no host facts, no pause, no changes) takes no room.
 
+Segments are buttons: a press (or Tab to it, then Enter) runs an action. `runtime` and `context`
+open Status, `profile` the profile picker, `workspace` the directory picker, `model` the model
+picker, `agents` the agent list, `jobs` the job list and `notifications` the notification center.
+A segment with no action, or whose action is not installed, stays plain text. A segment render may
+return `{ text, tone, action }` to name another action id. Package status segments carry no action
+yet, because the plugin protocol has no field for one.
+
 `git`, `cost`, `load`, `battery` and `versions` read the machine, and only while they are on the bar:
 `git` and `cost` when they first show, when a run ends and when the workspace or session changes;
 `versions` once per workspace; `load` and `battery` at the shared minute tick. Nothing polls, and a

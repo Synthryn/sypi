@@ -35,6 +35,8 @@ export interface TonedText {
   readonly tone: SegmentTone;
   /** `"minute"`: the text follows the wall clock, so the bar redraws at each minute while it shows. */
   readonly refresh?: "minute";
+  /** Action a press on the segment runs (see `ACTION_OF` for the core segments' defaults). */
+  readonly action?: string;
 }
 
 /** Text a segment draws, or `null` to hide it. Contributors to `statusline.segment.<id>` use this shape. */
@@ -89,4 +91,16 @@ export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
   battery: batterySegment,
   versions: versionsSegment,
   host: ({ host, config }) => (host.length === 0 ? null : host.join(config.statusline.hostJoin)),
+};
+
+/** The action a core segment opens when pressed, unless its render names another. */
+export const ACTION_OF: Readonly<Record<string, string>> = {
+  runtime: "status.open",
+  profile: "profile.pick",
+  workspace: "workspace.cd",
+  model: "model.pick",
+  agents: "agents.open",
+  jobs: "jobs.open",
+  notifications: "center.open",
+  context: "status.open",
 };

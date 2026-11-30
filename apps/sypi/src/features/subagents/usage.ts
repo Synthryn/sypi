@@ -1,15 +1,6 @@
 import type { ChildUsage } from "../../../../../packages/protocol/src/child-work-contract.ts";
 import type { StatsConfig } from "../../config/domains/stats.ts";
-import type { SubagentState } from "../../runtime/subagents.ts";
 import { formatCost, formatTokens } from "../stats/format.ts";
-
-/** How a finished child ended, in a word. */
-export const OUTCOME_WORD: Readonly<Partial<Record<SubagentState, string>>> = {
-  completed: "done",
-  failed: "failed",
-  stopped: "stopped",
-  unknown: "unknown",
-};
 
 /** `9.1k tokens · $0.04`: the total and cost only, for rows with little room. */
 export function briefUsage(usage: ChildUsage | undefined, stats: StatsConfig): string | undefined {

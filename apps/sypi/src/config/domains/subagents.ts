@@ -24,6 +24,14 @@ export type SubagentState = (typeof SUBAGENT_STATES)[number];
 const FALLBACK_REASONS = ["unavailable", "provider-error", "rate-limit"] as const;
 export type FallbackReason = (typeof FALLBACK_REASONS)[number];
 
+const OUTCOME_STATES = ["completed", "failed", "stopped", "unknown"] as const;
+const OUTCOME_TEXT: Record<(typeof OUTCOME_STATES)[number], string> = {
+  completed: "done",
+  failed: "failed",
+  stopped: "stopped",
+  unknown: "unknown",
+};
+
 /** One model a role may fall back to, by the runtime's references. */
 export interface FallbackModel {
   readonly credential: string;
@@ -203,6 +211,15 @@ const subagentsColors = forEach(SUBAGENT_STATES, (state) =>
     ui: ui("Colours", `Colour: ${state}`),
   }),
 );
+const subagentsOutcomes = forEach(OUTCOME_STATES, (state) =>
+  text(
+    `outcome${cap(state)}`,
+    OUTCOME_TEXT[state],
+    `Outcome: ${state}`,
+    `Word on the row of a finished agent whose state is ${state}.`,
+    "Outcomes",
+  ),
+);
 const subagentsReasons = forEach(FALLBACK_REASONS, (reason) =>
   text(
     `reason${cap(camel(reason))}`,
@@ -269,6 +286,7 @@ export const SUBAGENTS_SETTINGS = [
   subagentsEmptyView,
   ...Object.values(subagentsGlyphs),
   ...Object.values(subagentsColors),
+  ...Object.values(subagentsOutcomes),
   ...Object.values(subagentsReasons),
   subagentsFallbacks,
   subagentsTickMs,
@@ -296,6 +314,7 @@ export interface SubagentsConfig {
   readonly emptyView: string;
   readonly glyphs: Readonly<Record<SubagentState, string>>;
   readonly colors: Readonly<Record<SubagentState, TodoColor>>;
+  readonly outcomes: Readonly<Record<(typeof OUTCOME_STATES)[number], string>>;
   readonly reasons: Readonly<Record<FallbackReason, string>>;
   readonly fallbacks: Readonly<Record<string, readonly FallbackModel[]>>;
   readonly tickMs: number;
@@ -326,6 +345,7 @@ export function subagentsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     emptyView: get(subagentsEmptyView),
     glyphs: pick(subagentsGlyphs, SUBAGENT_STATES),
     colors: pick(subagentsColors, SUBAGENT_STATES),
+    outcomes: pick(subagentsOutcomes, OUTCOME_STATES),
     reasons: pick(subagentsReasons, FALLBACK_REASONS),
     fallbacks: get(subagentsFallbacks),
     tickMs: get(subagentsTickMs),

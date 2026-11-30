@@ -144,6 +144,33 @@ describe("status line", () => {
   });
 });
 
+describe("status line press", () => {
+  it("a segment with an installed action is a button that runs it; others stay text", async () => {
+    const t = await mount({ statusline: { left: "workspace,theme", right: "model" } });
+    const ran: string[] = [];
+    t.actions.register({ id: "workspace.cd", title: "cd", run: () => void ran.push("cd") });
+    await t.settle();
+    await t.view.user.press(t.view.getByRole("button", { name: /work\/project/u }));
+    expect(ran).toEqual(["cd"]);
+    expect(t.view.queryByRole("button", { name: /Synthryn/u })).toBeNull();
+  });
+
+  it("a render can name its own action", async () => {
+    const t = await mount({ statusline: { left: "weather", right: "run" } });
+    const ran: string[] = [];
+    t.actions.register({ id: "weather.open", title: "w", run: () => void ran.push("w") });
+    t.slots.register({
+      slot: "statusline.segment.weather",
+      owner: "plugin:demo",
+      op: { kind: "add" },
+      render: (() => ({ text: "sunny", tone: "neutral", action: "weather.open" })) as never,
+    });
+    await t.settle();
+    await t.view.user.press(t.view.getByRole("button", { name: "sunny" }));
+    expect(ran).toEqual(["w"]);
+  });
+});
+
 describe("status line styling", () => {
   it("draws a centre group between the left and right groups", async () => {
     const { view } = await mount({

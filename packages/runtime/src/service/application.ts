@@ -45,7 +45,6 @@ import type { SubscriptionUsage } from "../../../protocol/src/subscription-usage
 import type {
   ChildRoleBinding,
   HostChildWork,
-  ChildUsage,
   ChildWorkSnapshot,
   ChildWorkStatus,
 } from "../../../protocol/src/child-work-contract.ts";
@@ -187,6 +186,7 @@ import {
   type UsageReceiptStore,
 } from "../storage/usage-receipts.ts";
 import { neutralUsage, type UsageProvider, type UsageObservation } from "../usage/reported.ts";
+import { createChildUsage } from "../usage/child-usage.ts";
 import { parseSavedSessionRequestPage, savedSessionRequests } from "../usage/saved-requests.ts";
 import { isConversationSearchQuery } from "../storage/conversation-search.ts";
 import { interleaveRounds } from "./round-entries.ts";
@@ -2764,26 +2764,8 @@ export async function startPrivateRuntimeApplication(
   const childSnapshots = new Map<string, ChildWorkSnapshot>();
   /** What each running child says it is doing, by the child's session ID. */
   const childIntents = new Map<string, string>();
-  /** What each child's provider calls reported, by the child's session ID then call; kept after it ends. */
-  const childUsage = new Map<string, Map<string, ReturnType<typeof neutralUsage>>>();
-  function childUsageOf(sessionId: string): ChildUsage | undefined {
-    const calls = childUsage.get(sessionId);
-    if (calls === undefined) return undefined;
-    let [inputTokens, outputTokens, cachedInputTokens] = [0, 0, 0];
-    let cost: number | undefined;
-    for (const call of calls.values()) {
-      inputTokens += call.inputTokens ?? 0;
-      outputTokens += call.outputTokens ?? 0;
-      cachedInputTokens += call.cachedInputTokens ?? 0;
-      if (call.costUsd !== null) cost = (cost ?? 0) + Math.round(call.costUsd * 1e6);
-    }
-    return {
-      inputTokens,
-      outputTokens,
-      cachedInputTokens,
-      ...(cost === undefined ? {} : { costMicroUsd: cost }),
-    };
-  }
+  /** What each child's provider calls reported; kept after it ends. */
+  const childUsage = createChildUsage();
   function indexQueue(receipt: JournalQueueReceipt): void {
     const key = JSON.stringify(receipt.scope);
     if (
@@ -3877,9 +3859,7 @@ export async function startPrivateRuntimeApplication(
             ? {}
             : { intent: childIntents.get(child.identity.sessionId) ?? "" }),
           ...(result === null ? {} : { resultText: result.text.slice(0, 16384) }),
-          ...(childUsage.has(child.identity.sessionId)
-            ? { usage: childUsageOf(child.identity.sessionId) as ChildUsage }
-            : {}),
+          ...childUsage.field(child.identity.sessionId),
         }),
       ),
       rows: receipts.map(queueRow),
@@ -5758,12 +5738,11 @@ export async function startPrivateRuntimeApplication(
       recordUsage: (observation: UsageObservation) => {
         usageReceipts?.record(observation);
         if (admitted.admission.receipt.queue?.enqueue.child) {
-          const calls = childUsage.get(current.identity.sessionId) ?? new Map();
-          calls.set(
+          childUsage.record(
+            current.identity.sessionId,
             `${observation.effectId}:${observation.resultSequence}`,
             neutralUsage(observation.call),
           );
-          childUsage.set(current.identity.sessionId, calls);
           publishQueue();
         }
         const owner = pluginOwners.get(JSON.stringify(observation.scope));

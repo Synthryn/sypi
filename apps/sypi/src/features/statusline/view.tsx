@@ -10,7 +10,14 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { StatuslineConfig } from "../../config/domains/statusline.ts";
 import { centres, fitSegments, type Placed, type SegmentTone } from "./layout.ts";
-import { latestRun, type SegmentData, type SegmentRender, type TonedText } from "./segments.ts";
+import {
+  ACTION_OF,
+  latestRun,
+  type SegmentData,
+  type SegmentRender,
+  type TonedText,
+} from "./segments.ts";
+import { press } from "./press.tsx";
 import { useMinuteTick } from "./minute.ts";
 import { useNow } from "../subscription/clock.ts";
 import { focusEnd } from "./focus.ts";
@@ -55,7 +62,7 @@ export function StatusLine({
   /** Columns the bar has when it is not the window's width: a preview inside a page fits to its own room. */
   readonly width?: number;
 }): ReactElement {
-  const { theme, config } = useEnvironment();
+  const { theme, config, actions } = useEnvironment();
   const slots = useSlots();
   useSyncExternalStore(
     (listener) => slots.subscribe(listener),
@@ -87,10 +94,13 @@ export function StatusLine({
     const asked = parts.find((part) => part.tone !== "neutral")?.tone;
     const tone = (sc.segmentTones[id] as SegmentTone | undefined) ?? (sc.tones ? asked : undefined);
     const icon = sc.segmentIcons[id];
+    const named = parts.find((part) => part.action !== undefined)?.action ?? ACTION_OF[id];
+    const action = named !== undefined && actions.get(named) !== undefined ? named : undefined;
     return {
       id,
       text: `${icon === undefined ? "" : `${icon} `}${parts.map((part) => part.text).join(" ")}`,
       ...(tone === undefined ? {} : { tone }),
+      ...(action === undefined ? {} : { action }),
     };
   };
   const group = (ids: readonly string[]): Placed[] =>
@@ -135,22 +145,30 @@ export function StatusLine({
   useEffect(() => probes.refresh(), [tick]);
   const draw = (items: readonly Placed[]): ReactElement =>
     chips ? (
-      <div className="flex flex-row gap-1">
-        {items.map((item) => (
-          <div
-            key={item.id}
-            className={`${FILL[item.tone ?? "neutral"]} px-1 ${theme.radius.control}`}
-          >
-            <Prose text={item.text} />
-          </div>
-        ))}
+      <div className="flex flex-row items-center gap-1">
+        {items.map((item) => {
+          const look = `${FILL[item.tone ?? "neutral"]} px-1 ${theme.radius.control}`;
+          return item.action === undefined ? (
+            <div key={item.id} className={look}>
+              <Prose text={item.text} />
+            </div>
+          ) : (
+            press(item, look, <Prose text={item.text} />)
+          );
+        })}
       </div>
-    ) : items.some((item) => item.tone !== undefined) ? (
-      <div className="flex flex-row">
+    ) : items.some((item) => item.tone !== undefined || item.action !== undefined) ? (
+      <div className="flex flex-row items-center">
         {items.map((item, at) => (
-          <div key={item.id} className={`flex flex-row ${TEXT[item.tone ?? "neutral"]}`}>
+          <div key={item.id} className="flex flex-row items-center">
             {at > 0 && <Prose text={separator} />}
-            <Prose text={item.text} />
+            {press(
+              item,
+              TEXT[item.tone ?? "neutral"],
+              <div className={TEXT[item.tone ?? "neutral"]}>
+                <Prose text={item.text} />
+              </div>,
+            )}
           </div>
         ))}
       </div>
@@ -158,12 +176,16 @@ export function StatusLine({
       <Prose text={items.map((item) => item.text).join(separator)} />
     );
   return (
-    <div className={`flex flex-row bg-canvas ${padClass} ${theme.typography.chrome} text-subtle`}>
+    <div
+      className={`flex flex-row items-center bg-canvas ${padClass} ${theme.typography.chrome} text-subtle`}
+    >
       {centres(fit, separator, room) ? (
         <>
-          <div className="flex flex-row flex-1 min-w-0">{draw(fitLeft)}</div>
+          <div className="flex flex-row items-center flex-1 min-w-0">{draw(fitLeft)}</div>
           {draw(fitCenter)}
-          <div className="flex flex-row flex-1 min-w-0 justify-end">{draw(fitRight)}</div>
+          <div className="flex flex-row items-center flex-1 min-w-0 justify-end">
+            {draw(fitRight)}
+          </div>
         </>
       ) : (
         <>
