@@ -25,8 +25,8 @@ interface KeyEvent {
   stopPropagation(): void;
 }
 
-/** Columns the compact Reset, Revert and Save buttons need, with their gaps. */
-const ACTIONS_WIDE = 36;
+/** Columns the Reset, Revert and Save buttons need at regular size, with their gaps. */
+const ACTIONS_WIDE = 44;
 
 /** Fourteen tabs would take five rows on a phone: one row steps through them instead. */
 function TabStepper({ page }: { readonly page: SettingsPage }): ReactElement {
@@ -37,7 +37,9 @@ function TabStepper({ page }: { readonly page: SettingsPage }): ReactElement {
   return (
     <div className={`flex flex-row items-center ${gapOf(1)} ${px(padding)}`}>
       <Button variant="quiet" tabStop={false} label={"\u2039"} onPress={() => page.nextTab(-1)} />
-      <span className={`flex-1 text-center ${theme.typography.headline} text-ink`}>
+      <span
+        className={`flex-1 text-center ${theme.typography.body} ${theme.typography.strong} text-ink`}
+      >
         {`${tab}  ${at + 1}/${page.tabs.length}`}
       </span>
       <Button variant="quiet" tabStop={false} label={"\u203a"} onPress={() => page.nextTab(1)} />
@@ -54,7 +56,7 @@ function Sidebar({ page }: { readonly page: SettingsPage }): ReactElement {
       {page.tabs.map((name) => (
         <div
           key={name}
-          className={`flex flex-row items-center px-2 truncate ${theme.radius.control} ${name === tab ? "bg-selected text-ink font-semibold" : "text-subtle"}`}
+          className={`flex flex-row items-center px-4 truncate ${theme.radius.control} ${name === tab ? "bg-selected text-ink font-semibold" : "text-subtle"}`}
           onClick={() => page.nextTab(page.tabs.indexOf(name) - page.tabs.indexOf(tab))}
         >
           {name}
@@ -193,6 +195,8 @@ export function SettingsView({
   // A short window has no rows to spare: the hint and the compact buttons share one footer row.
   const short = !tall && !narrow;
   const size = short ? "compact" : undefined;
+  // On a phone the three buttons share the footer's width.
+  const fill = narrow ? "flex-1" : "";
 
   const content =
     Active !== undefined ? (
@@ -223,7 +227,7 @@ export function SettingsView({
             const definition = group[0];
             if (definition === undefined) return null;
             return (
-              <Card key={definition.id}>
+              <Card key={definition.id} className={gapY(tall ? 1 : 0)}>
                 <SectionHeader
                   title={
                     state.query === ""
@@ -231,15 +235,17 @@ export function SettingsView({
                       : `${definition.ui.tab} / ${definition.ui.group}`
                   }
                 />
-                {group.map((item) => (
-                  <SettingRow
-                    key={item.id}
-                    page={page}
-                    definition={item}
-                    selected={item === selected}
-                    rowRef={selectedRow}
-                  />
-                ))}
+                <div className={`flex flex-col ${gapY(tall ? 1 : 0)}`}>
+                  {group.map((item) => (
+                    <SettingRow
+                      key={item.id}
+                      page={page}
+                      definition={item}
+                      selected={item === selected}
+                      rowRef={selectedRow}
+                    />
+                  ))}
+                </div>
               </Card>
             );
           })}
@@ -311,7 +317,7 @@ export function SettingsView({
         ) : (
           content
         )}
-        <div className={`flex ${short ? `flex-row items-center ${gapOf(2)}` : "flex-col"} ${pad}`}>
+        <div className={`flex ${narrow ? "flex-col" : `flex-row items-center ${gapOf(2)}`} ${pad}`}>
           <div className="flex flex-col flex-1 min-w-0">
             {state.confirmDiscard ? (
               <span className="text-warning">{ui.discard}</span>
@@ -322,15 +328,29 @@ export function SettingsView({
                 <HintLine
                   hints={ui.hints}
                   align="text-left"
-                  {...(short ? { width: columns - 4 - ACTIONS_WIDE } : {})}
+                  {...(narrow ? {} : { width: columns - 4 - (short ? 36 : ACTIONS_WIDE) })}
                 />
               )
             )}
           </div>
-          <div className={`flex flex-row items-center justify-end shrink-0 ${gapOf(1)}`}>
-            <Button size={size} label={ui.reset} onPress={() => page.resetSelected()} />
-            <Button size={size} label={ui.revert} onPress={() => page.revert()} />
-            <Button size={size} variant="primary" label={ui.save} onPress={() => page.save()} />
+          <div
+            className={`flex flex-row items-center justify-end ${narrow ? "" : "shrink-0"} ${gapOf(1)}`}
+          >
+            <Button
+              size={size}
+              variant="quiet"
+              className={fill}
+              label={ui.reset}
+              onPress={() => page.resetSelected()}
+            />
+            <Button size={size} className={fill} label={ui.revert} onPress={() => page.revert()} />
+            <Button
+              size={size}
+              className={fill}
+              variant="primary"
+              label={ui.save}
+              onPress={() => page.save()}
+            />
           </div>
         </div>
       </div>

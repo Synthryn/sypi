@@ -94,7 +94,7 @@ export function Panel({
   return (
     <div className={`flex flex-col px-2 py-[16px] bg-surface ${theme.radius.card}`}>
       {heading !== undefined && (
-        <span className={`${theme.typography.strong} text-accent`}>{heading}</span>
+        <span className={`${theme.typography.strong} text-ink`}>{heading}</span>
       )}
       {children}
     </div>

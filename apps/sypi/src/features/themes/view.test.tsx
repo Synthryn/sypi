@@ -59,7 +59,7 @@ describe("theme studio on a phone", () => {
     const m = await mount({}, 70, 40);
     await m.open();
     const frame = m.view.frame();
-    for (const text of ["Status", "Hue +", "Export", "Save"]) expect(frame).toContain(text);
+    for (const text of ["Surface", "1/6", "Hue +", "Export", "Save"]) expect(frame).toContain(text);
     expect(
       Math.max(...frame.split("\n").map((line) => Array.from(line).length)),
     ).toBeLessThanOrEqual(40);

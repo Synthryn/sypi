@@ -10,8 +10,9 @@ import { PageField } from "../page-field.tsx";
 import { IconButton } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { ListRow } from "../../ui/list.tsx";
-import { Card, Chip } from "../../ui/surfaces.tsx";
-import { px } from "../../ui/space.ts";
+import { Chip } from "../../ui/surfaces.tsx";
+import { Icon } from "../../ui/icon.tsx";
+import { gapY, px } from "../../ui/space.ts";
 import { fill } from "../session-commands/model.ts";
 import { linkLine } from "../fork/model.ts";
 import { windowOf } from "./order.ts";
@@ -250,12 +251,11 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
         <span className={`${pad} pt-[16px] truncate ${theme.typography.footnote}`}>{summary}</span>
       )}
       {saved === undefined ? (
-        <div className="flex flex-col flex-1 min-h-0">
+        <div className={`flex flex-col flex-1 min-h-0 ${pad}`}>
           {shown.length === 0 && (
-            <div className={pad}>
-              <Card>
-                <span className="text-subtle">{empty}</span>
-              </Card>
+            <div className={`flex flex-col items-center ${gapY(1)} py-[16px]`}>
+              <Icon name="session" className={`text-accent ${theme.typography.headline}`} />
+              <span className="text-subtle text-center break-words">{empty}</span>
             </div>
           )}
           {shown.map((session) => (

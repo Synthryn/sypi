@@ -325,9 +325,11 @@ describe("draft rules", () => {
     await openPage(m);
     await row(m, 23);
     const frame = m.frame();
-    expect(frame).toContain("New profile");
+    // The secondary actions are icon buttons on a phone, named for assistive tools.
+    for (const name of ["New profile", "Copy", "Import file", "Delete", "Close"]) {
+      expect(m.view.getByRole("button", { name })).toBeDefined();
+    }
     expect(frame).toContain("Save");
-    expect(m.view.getByRole("button", { name: "Close" })).toBeDefined();
     expect(frame).toContain("Portable copy");
   });
 });

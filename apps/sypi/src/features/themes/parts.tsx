@@ -1,0 +1,108 @@
+import type { ReactElement, Ref } from "react";
+import { TextArea, type DirectHandle, type KeyboardEvent as KeyEvent } from "sytui";
+import { useEnvironment } from "../../theme/context.tsx";
+import { Button } from "../../ui/button.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
+import { Segmented } from "../../ui/list.tsx";
+import { Toolbar } from "../../ui/surfaces.tsx";
+import { gap } from "../../ui/space.ts";
+import { FLAT, GROUPS } from "./model.ts";
+import type { Studio } from "./studio.ts";
+
+export function Field({
+  label,
+  value,
+  onChange,
+  onKeyDown,
+  handle,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly onKeyDown: (event: KeyEvent) => void;
+  readonly handle?: Ref<DirectHandle>;
+}): ReactElement {
+  const { theme } = useEnvironment();
+  const { touch, buttonRows } = useMetrics();
+  return (
+    <div className="flex flex-row items-center gap-2">
+      <span className="shrink-0 text-subtle" style={{ width: "7ch" }}>
+        {label}
+      </span>
+      <div
+        className={`flex flex-row items-center flex-1 min-w-0 px-2 bg-surface focus-within:ring-2 focus-within:ring-ring ${theme.radius.control}`}
+        style={{ height: `${touch ? buttonRows : 1}rem` }}
+      >
+        <TextArea
+          {...(handle === undefined ? {} : { ref: handle })}
+          className="h-[1rem] w-full text-ink"
+          value={value}
+          onChange={onChange}
+          onKeyDown={onKeyDown}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** Buttons in one toolbar, or on a narrow window in balanced rows: a wrap must never leave one button alone. */
+export function Actions({
+  label,
+  rows,
+  split,
+}: {
+  readonly label: string;
+  readonly rows: readonly (readonly ReactElement[])[];
+  readonly split: boolean;
+}): ReactElement {
+  const lines = split ? rows : [rows.flat()];
+  return (
+    <div className="flex flex-col">
+      {lines.map((line, at) => (
+        <Toolbar key={at} label={label} className="flex-wrap">
+          {line}
+        </Toolbar>
+      ))}
+    </div>
+  );
+}
+
+/** The token groups: segments on a wide window, one row that steps through them on a phone (six segments would wrap and strand two). */
+export function GroupTabs({
+  studio,
+  current,
+  split,
+}: {
+  readonly studio: Studio;
+  readonly current: string;
+  readonly split: boolean;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const text = config.studio.text;
+  const at = GROUPS.findIndex((g) => g.id === current);
+  const go = (id: string): void => studio.select(FLAT.findIndex((e) => e.group === id));
+  if (!split) {
+    return (
+      <div className="flex flex-row">
+        <Segmented
+          label={text.title}
+          value={current}
+          onChange={go}
+          segments={GROUPS.map((g) => ({ id: g.id, label: text[g.title] }))}
+        />
+      </div>
+    );
+  }
+  const step = (by: number): void =>
+    go(GROUPS[(at + by + GROUPS.length) % GROUPS.length]?.id ?? current);
+  const title = GROUPS[at]?.title;
+  return (
+    <div className={`flex flex-row items-center ${gap(1)}`}>
+      <Button variant="quiet" tabStop={false} label={"\u2039"} onPress={() => step(-1)} />
+      <span className={`flex-1 text-center ${theme.typography.headline} text-ink`}>
+        {`${title === undefined ? "" : text[title]}  ${at + 1}/${GROUPS.length}`}
+      </span>
+      <Button variant="quiet" tabStop={false} label={"\u203a"} onPress={() => step(1)} />
+    </div>
+  );
+}

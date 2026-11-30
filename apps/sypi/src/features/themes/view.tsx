@@ -1,10 +1,5 @@
-import { useRef, type ReactElement, type Ref, type RefObject } from "react";
-import {
-  TextArea,
-  useRenderContext,
-  type DirectHandle,
-  type KeyboardEvent as KeyEvent,
-} from "sytui";
+import { useRef, type ReactElement, type RefObject } from "react";
+import { useRenderContext, type DirectHandle, type KeyboardEvent as KeyEvent } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { MINIMUM_TEXT_CONTRAST } from "../../theme/derive.ts";
@@ -13,72 +8,16 @@ import { fill } from "../session-commands/model.ts";
 import { HintLine } from "../hint-line.tsx";
 import { Refocus } from "../ui.tsx";
 import { Button } from "../../ui/button.tsx";
-import { ListRow, Segmented } from "../../ui/list.tsx";
+import { ListRow } from "../../ui/list.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
-import { Card, Toolbar } from "../../ui/surfaces.tsx";
+import { Card } from "../../ui/surfaces.tsx";
 import { gapY } from "../../ui/space.ts";
 import { FLAT, GROUPS, failing, pairsOf, warned } from "./model.ts";
+import { Actions, Field, GroupTabs } from "./parts.tsx";
 import { Preview } from "./preview.tsx";
 import { isBuiltinTheme, type Studio } from "./studio.ts";
 
 const CLIP = "overflow-hidden whitespace-nowrap text-ellipsis";
-
-function Field({
-  label,
-  value,
-  onChange,
-  onKeyDown,
-  handle,
-}: {
-  readonly label: string;
-  readonly value: string;
-  readonly onChange: (value: string) => void;
-  readonly onKeyDown: (event: KeyEvent) => void;
-  readonly handle?: Ref<DirectHandle>;
-}): ReactElement {
-  const { theme } = useEnvironment();
-  return (
-    <div className="flex flex-row items-center gap-2">
-      <span className="shrink-0 text-subtle" style={{ width: "7ch" }}>
-        {label}
-      </span>
-      <div
-        className={`flex-1 min-w-0 px-2 bg-surface focus-within:ring-2 focus-within:ring-ring ${theme.radius.control}`}
-        style={{ height: "1rem" }}
-      >
-        <TextArea
-          {...(handle === undefined ? {} : { ref: handle })}
-          className="h-full w-full text-ink"
-          value={value}
-          onChange={onChange}
-          onKeyDown={onKeyDown}
-        />
-      </div>
-    </div>
-  );
-}
-
-/** Buttons in one toolbar, or on a narrow window in balanced rows: a wrap must never leave one button alone. */
-function Actions({
-  label,
-  rows,
-  split,
-}: {
-  readonly label: string;
-  readonly rows: readonly (readonly ReactElement[])[];
-  readonly split: boolean;
-}): ReactElement {
-  const lines = split ? rows : [rows.flat()];
-  return (
-    <div className="flex flex-col">
-      {lines.map((line, at) => (
-        <Toolbar key={at} label={label} className="flex-wrap">
-          {line}
-        </Toolbar>
-      ))}
-    </div>
-  );
-}
 
 /** The token list of one group, the selected token's colour field, its contrast pairs and the actions. */
 function Editor({
@@ -127,14 +66,7 @@ function Editor({
         className={`flex flex-col ${gapY(1)} min-w-0`}
         style={{ flexBasis: "44ch", flexGrow: 1 }}
       >
-        <div className="flex flex-row">
-          <Segmented
-            label={text.title}
-            value={group?.id ?? ""}
-            onChange={(id) => studio.select(FLAT.findIndex((e) => e.group === id))}
-            segments={GROUPS.map((g) => ({ id: g.id, label: text[g.title] }))}
-          />
-        </div>
+        <GroupTabs studio={studio} current={group?.id ?? ""} split={split} />
         <div className="flex flex-col">
           {group?.entries.map((entry) => {
             const index = FLAT.findIndex(

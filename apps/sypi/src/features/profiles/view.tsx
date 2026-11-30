@@ -84,10 +84,10 @@ export function ProfilesView({
   return (
     <Refocus.Provider value={() => field.current?.focus()}>
       <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
-        <div className="flex flex-row gap-2 px-2">
+        <div className="flex flex-row gap-2 px-4">
           <Tabs current="client" onSelect={(tab) => tab === "runtime" && onRuntime()} />
         </div>
-        <div className="flex flex-row items-center gap-2 px-2">
+        <div className="flex flex-row items-center gap-2 px-4">
           <span className={`${theme.typography.title} ${theme.typography.strong}`}>
             {text.title}
           </span>
@@ -105,19 +105,19 @@ export function ProfilesView({
             />
           </div>
         </div>
-        {!creating && <span className="px-2 text-subtle break-words">{text.hints}</span>}
+        {!creating && <span className="px-4 text-subtle break-words">{text.hints}</span>}
         {creating && (
-          <span className="px-2 text-subtle">
+          <span className="px-4 text-subtle">
             {state.selected === ""
               ? text.newLabel
               : fill(text.inheritsLabel, { parent: state.selected })}
           </span>
         )}
-        <div className="flex flex-col px-2">
+        <div className="flex flex-col px-4">
           {page.names().map((name) => (
             <div
               key={name}
-              className={`flex flex-row gap-2 ${name === state.selected ? "bg-raised" : ""}`}
+              className={`flex flex-row gap-2 px-2 ${theme.radius.control} ${name === state.selected ? "bg-selected" : ""}`}
               onClick={() => page.state.set((s) => ({ ...s, selected: name, row: 0 }))}
             >
               <span className="text-accent">
@@ -133,14 +133,14 @@ export function ProfilesView({
             </div>
           ))}
         </div>
-        <div className="flex flex-col flex-1 min-h-0 px-2">
+        <div className="flex flex-col flex-1 min-h-0 px-4">
           {rows.length === 0 && <span className="text-subtle">{text.noRows}</span>}
           {rows.map((row, index) => {
             const selected = state.focus === "rows" && index === state.row;
             return (
               <div key={row.id} className="flex flex-col">
                 <div
-                  className={`flex flex-row gap-2 ${selected ? "bg-raised" : ""}`}
+                  className={`flex flex-row gap-2 px-2 ${theme.radius.control} ${selected ? "bg-selected" : ""}`}
                   onClick={() => page.state.set((s) => ({ ...s, focus: "rows", row: index }))}
                 >
                   <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
@@ -180,7 +180,7 @@ export function ProfilesView({
             );
           })}
         </div>
-        <div className="flex flex-row flex-wrap gap-x-2 px-2 bg-surface">
+        <div className="flex flex-row flex-wrap items-center gap-x-2 px-4">
           <span className="flex-1 text-subtle">{state.notice ?? ""}</span>
           <Button
             variant="primary"

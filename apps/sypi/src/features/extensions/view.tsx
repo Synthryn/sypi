@@ -142,6 +142,7 @@ function ExtensionCard({
           <Button
             variant="secondary"
             icon="trash"
+            size="compact"
             iconOnly
             label={labels.removeLabel}
             onPress={() => void extensions.remove(extension.id)}
@@ -235,7 +236,7 @@ export function ExtensionsManager({
               onChange={extensions.setPath}
               onSubmit={reviewPath}
             />
-            <Btn label={labels.reviewLabel} onClick={reviewPath} />
+            <Button label={labels.reviewLabel} onPress={reviewPath} />
           </Row>
         </>
       )}

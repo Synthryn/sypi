@@ -53,11 +53,11 @@ describe("the settings page on a narrow window", () => {
     expect(lines.slice(0, footer).join("\n")).not.toContain("Reset");
   });
 
-  it("stacks the hint above regular buttons on a tall window", async () => {
+  it("puts the hint line beside regular buttons on a tall window", async () => {
     const m = await mountSettings({}, [], { columns: 100, rows: 40 });
     await m.open();
     const lines = m.frame().split("\n");
     const footer = lines.findIndex((l) => l.includes("Reset"));
-    expect(lines[footer]).not.toContain("Up/Down");
+    expect(lines[footer]).toMatch(/Up\/Down.*Reset\s+Revert\s+Save/u);
   });
 });

@@ -189,7 +189,7 @@ export function OnboardingView({
                   {keys.map((a) => (
                     <div key={a.id} className="flex flex-row items-center gap-2">
                       <span className="flex-1 truncate text-ink">{a.title}</span>
-                      <span className={`px-1 bg-raised text-ink ${theme.radius.control}`}>
+                      <span className={`px-2 bg-canvas text-ink ${theme.radius.pill}`}>
                         {a.keys[0] ?? `/${a.slash[0] ?? ""}`}
                       </span>
                     </div>
@@ -244,7 +244,9 @@ export function OnboardingView({
           </div>
           {!importing && !tight && <HintLine hints={text["hints"] ?? ""} width={cardColumns - 4} />}
           <div className="flex flex-row items-center gap-2">
-            <Btn label={text["back"] ?? ""} onPress={() => page.back()} />
+            {step > 0 && (
+              <Btn variant="quiet" label={text["back"] ?? ""} onPress={() => page.back()} />
+            )}
             <div className="flex-1" />
             <Btn variant="quiet" label={text["skip"] ?? ""} onPress={() => page.skipStep()} />
             <Btn

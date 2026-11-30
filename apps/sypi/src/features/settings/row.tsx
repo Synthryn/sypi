@@ -3,7 +3,6 @@ import { useRenderContext, type DirectHandle } from "sytui";
 import type { SettingDefinition } from "../../config/registry.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { useOnCard } from "../../ui/ground.ts";
 import { basename } from "node:path";
 import { Chip } from "../../ui/surfaces.tsx";
 import { bindingName, describeSource, shownValue, show } from "./model.ts";
@@ -17,17 +16,14 @@ function ValueChip({
   readonly selected: boolean;
 }): ReactElement {
   const { theme, config } = useEnvironment();
-  const sunk = useOnCard();
   const tone =
     value === true
-      ? "bg-success-soft text-success"
+      ? "bg-success-soft text-ink"
       : selected
         ? "bg-accent text-on-accent"
-        : sunk
-          ? "bg-canvas text-ink"
-          : "bg-raised text-ink";
+        : "bg-canvas text-ink";
   return (
-    <span className={`min-w-0 max-w-full truncate px-2 ${theme.radius.control} ${tone}`}>
+    <span className={`min-w-0 max-w-full truncate px-3 ${theme.radius.pill} ${tone}`}>
       {bindingName(value, config.modelRoles.unbound) ?? show(value)}
     </span>
   );
@@ -67,32 +63,23 @@ export function SettingRow({
   const ignored = page.settings.problems.filter((problem) => problem.key === definition.id);
   return (
     <div
-      className={`flex flex-col px-2 ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
+      className={`flex flex-col ${narrow ? "px-2" : "px-4"} ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
       {...(selected ? { ref: rowRef } : {})}
       onClick={() => page.select(definition.id)}
     >
-      {narrow ? (
-        <>
-          <div className="flex flex-row items-center gap-x-2">
-            <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
-            <span className={`flex-1 min-w-0 truncate ${theme.typography.strong} text-ink`}>
-              {definition.ui.label}
-            </span>
-          </div>
-          <div className="flex flex-row items-center gap-x-2 pl-3">
-            <ValueChip value={value} selected={selected} />
-            {pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}
-            {!definition.hot && <Chip tone="warning" text={ui.restart} />}
-          </div>
-        </>
-      ) : (
-        <div className="flex flex-row flex-wrap items-center gap-x-2">
-          <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
-          <span className={`${theme.typography.strong} text-ink`}>{definition.ui.label}</span>
-          <span className="flex-1" />
+      <div className="flex flex-row items-center gap-x-2">
+        <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
+        <span className={`flex-1 min-w-0 truncate ${theme.typography.strong} text-ink`}>
+          {definition.ui.label}
+        </span>
+        {!narrow && pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}
+        {!narrow && !definition.hot && <Chip tone="warning" text={ui.restart} />}
+        <ValueChip value={value} selected={selected} />
+      </div>
+      {narrow && (pending !== undefined || !definition.hot) && (
+        <div className="flex flex-row flex-wrap items-center gap-x-2 pl-3">
           {pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}
           {!definition.hot && <Chip tone="warning" text={ui.restart} />}
-          <ValueChip value={value} selected={selected} />
         </div>
       )}
       <span className={`pl-3 ${theme.typography.footnote}`}>

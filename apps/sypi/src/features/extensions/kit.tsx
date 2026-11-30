@@ -91,9 +91,9 @@ export function Field({
   const { theme, actions } = useEnvironment();
   const leave = useContext(Leave);
   const { columns } = useRenderContext().viewport;
-  const { touch, buttonRows } = useMetrics();
-  // As tall as the buttons beside it on a touch window; the padding sits inside the field, so a tap there focuses it.
-  const rows = touch ? buttonRows : 1;
+  const { buttonRows } = useMetrics();
+  // As tall as the buttons beside it; the padding sits inside the field, so a tap there focuses it.
+  const rows = buttonRows;
   const width = columns - reserve - FIELD_CHROME - 1;
   // The box wraps a long value and shows only its last line: grow it so the whole value shows.
   const lines = fieldLines(value, width);
