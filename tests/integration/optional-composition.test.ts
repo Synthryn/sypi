@@ -101,6 +101,7 @@ const ORDINARY: readonly string[] = [
   "features/composer/harness.tsx:git", // test harness running the git binary
   "features/composer/harness.tsx:init", // git subcommand
   "testing/fixture/todos.ts:init", // the todo tool's init op in a fixture scenario
+  "testing/fixture/catalog.ts:browser", // a made-up catalog offer in a capture fixture
   "features/composer/harness.tsx:review", // a fake command name
   "features/composer/sources.ts:git", // the git binary
   "features/home/workspace.ts:git", // the git binary
