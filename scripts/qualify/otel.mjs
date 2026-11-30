@@ -108,26 +108,10 @@ export async function otel({ run, out, model, log }) {
     await useFakeModel(client, model);
     await installPlugin(client, "otel");
     log("plugin installed");
-    // What the guided "Connect an HTTP API" form does, through the same peer calls (the form's own
-    // profile reads race with the runtime's here and report "profile reply superseded"): one consented
-    // destination per method at the collector's address, the key as a Bearer credential the host
-    // adds, and the destinations listed in the package settings next to the settings under test.
+    // The settings under test go in first; the guided "Connect an HTTP API" form then adds one consented
+    // destination per method at the collector's address and the key as a Bearer credential the host
+    // adds, and keeps those settings.
     const { peer, profileId } = client;
-    const base = `http://127.0.0.1:${port}/`;
-    let listing = [];
-    for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"])
-      listing = await peer.setNetworkDestination({
-        id: `http-otel-${method.toLowerCase()}`,
-        url: base,
-        method,
-        urlPrefix: true,
-        allowPrivateAddresses: true,
-        loopbackDevelopment: true,
-        credentialReference: "http-otel",
-        returnCredentialedResponseBody: true,
-      });
-    await peer.setNetworkCredential("http-otel", TOKEN, "Bearer");
-    await peer.loadDraft(profileId);
     await peer.openProfileEditor(profileId);
     await peer.setPluginSettings(
       profileId,
@@ -135,24 +119,37 @@ export async function otel({ run, out, model, log }) {
         {
           origin: "local:sypi-otel",
           packageId: "otel",
-          value: {
-            serviceName: "sypi-qualify",
-            resourceAttributes: "team=qualify,env=test",
-            destinations: ["get", "post", "put", "patch", "delete"].map((method) => {
-              const found = listing.find((entry) => entry.id === `http-otel-${method}`);
-              return {
-                destinationId: found.id,
-                destinationRevision: found.revision,
-                method: found.method,
-                url: base,
-              };
-            }),
-          },
+          value: { serviceName: "sypi-qualify", resourceAttributes: "team=qualify,env=test" },
         },
       ],
       peer.getProfileEditorState(profileId)?.guard,
     );
     check("the package settings were saved", (await peer.saveDraft(profileId)).status === "saved");
+    const base = `http://127.0.0.1:${port}/`;
+    log(
+      capture(run, join(out, "otel-1-setup.png"), {
+        keys: [
+          "\x10",
+          "Connect an HTTP API",
+          "\r",
+          base,
+          "\t",
+          "otel",
+          "\t",
+          TOKEN,
+          "\t",
+          "\t",
+          "\r",
+        ],
+        settle: 2.5,
+        timeout: 90,
+      }),
+    );
+    const settings = (await peer.getPluginSettings(profileId)).find((e) => e.packageId === "otel");
+    check(
+      "the form added the five destinations and kept the settings",
+      settings?.value.serviceName === "sypi-qualify" && settings.value.destinations?.length === 5,
+    );
     await pluginCommand(client, "otel");
     shot("otel-1-panel-150x44.png", { cols: 150, rows: 44, cellsOnly: true });
 

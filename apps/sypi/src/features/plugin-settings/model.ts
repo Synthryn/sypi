@@ -31,7 +31,10 @@ export interface SettingsState {
 
 export interface PluginSettings {
   readonly state: Store<SettingsState>;
+  /** The section is shown: read the profile and follow package changes until `hide`. */
   readonly refresh: () => Promise<void>;
+  /** The section is gone: package changes no longer touch the profile. */
+  readonly hide: () => void;
   readonly edit: (card: SettingsCard, field: PluginSettingField, value: string | boolean) => void;
   readonly save: (card: SettingsCard) => Promise<void>;
   /** Stop following the extension list. */
@@ -77,7 +80,11 @@ export function createPluginSettings(
   /** The profile as last read: a change in the installed packages redraws from it instead of reading the profile again. */
   let draft: ProfileDraft | undefined;
 
+  // A change reads the profile only for a section on screen: an unseen read would supersede the
+  // draft calls of a form saving package settings at the same moment (guided HTTP API setup).
+  let shown = false;
   async function refresh(reread = true): Promise<void> {
+    shown = true;
     const listing = await deps.extensions.list();
     if (!listing.ok) return patch({ status: "failed", cards: [], error: listing.reason });
     const eligible = listing.installed.filter(
@@ -154,10 +161,13 @@ export function createPluginSettings(
     });
   }
 
-  const stop = deps.extensions.onChanged?.(() => void refresh(false));
+  const stop = deps.extensions.onChanged?.(() => shown && void refresh(false));
   return {
     state,
     refresh: () => refresh(),
+    hide: () => {
+      shown = false;
+    },
     edit: (card, field, value) =>
       patch({
         inputs: { ...state.get().inputs, [inputKey(card, field)]: value },

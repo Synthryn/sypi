@@ -83,6 +83,7 @@ export function PluginSettingsSection({
   const state = useStore(settings.state, (s) => s);
   useEffect(() => {
     void settings.refresh();
+    return settings.hide;
   }, [settings]);
   if (state.cards.length === 0 && state.error === undefined) return null;
   return (

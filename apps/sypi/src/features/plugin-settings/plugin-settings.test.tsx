@@ -32,7 +32,10 @@ const NOTION: ExtensionDetails = {
 };
 const OLD = { destinations: [{ destinationId: "d" }], timeoutSeconds: 40, legacy: "kept" };
 
-async function mount(onOpen: () => void = () => undefined) {
+async function mount(
+  onOpen: () => void = () => undefined,
+  slots: readonly string[] = ["settings.section.plugins"],
+) {
   const extensions = inMemoryExtensions({
     "/n": NOTION,
     "/plain": { ...NOTION, id: "plain", settings: [] },
@@ -60,11 +63,10 @@ async function mount(onOpen: () => void = () => undefined) {
       return memory.open(id);
     },
   };
-  const m = await mountFeature(
-    pluginSettingsFeature({ extensions, editor }),
-    ["settings.section.plugins"],
-    { columns: 100, rows: 60 },
-  );
+  const m = await mountFeature(pluginSettingsFeature({ extensions, editor }), slots, {
+    columns: 100,
+    rows: 60,
+  });
   unmount = () => m.view.unmount();
   await m.settle();
   return { ...m, extensions, editor };
@@ -136,5 +138,14 @@ describe("package settings form", () => {
     await m.extensions.setEnabled("plain", false);
     await m.settle();
     expect(opened).toBe(1);
+  });
+
+  it("leaves the profile alone while its section is not shown, so a form saving settings is not superseded", async () => {
+    let opened = 0;
+    const m = await mount(() => (opened += 1), []);
+    await m.extensions.setEnabled("notion", false);
+    await m.extensions.setEnabled("notion", true);
+    await m.settle();
+    expect(opened).toBe(0);
   });
 });
