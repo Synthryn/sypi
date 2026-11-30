@@ -110,6 +110,7 @@ const effectCapabilities: readonly EffectCapability[] = [
   "child.cancel",
   "child.worktree",
   "child.handoff",
+  "run.continue",
 ];
 const packageKey = (origin: string, id: string) => JSON.stringify([origin, id]);
 const channelOf = (instance: PluginHostInstance): ChannelInstance => ({
@@ -1703,6 +1704,30 @@ export function createPluginRuntime(input: {
             ),
         ),
       );
+    },
+    /** Whether this running package was granted `capability` in this profile, by its own manifest and the person's consent. */
+    holds(
+      profileId: string,
+      pkg: { readonly origin: string; readonly id: string },
+      capability: EffectCapability,
+    ): boolean {
+      if (disabled.has(packageKey(pkg.origin, pkg.id))) return false;
+      const profile = input.profiles().find((item) => item.profileId === profileId);
+      if (profile?.permissions?.includes(capability) === false) return false;
+      return generations
+        .current()
+        .graph.packages.some(
+          ({ review }) =>
+            review.manifest.identity.origin === pkg.origin &&
+            review.manifest.identity.id === pkg.id &&
+            review.manifest.requestedCapabilities.includes(capability) &&
+            [...hosts.values()].some(
+              ({ instance }) =>
+                instance.profileId === profileId &&
+                instance.package.digest === review.sha256 &&
+                granted(instance, capability),
+            ),
+        );
     },
     async initialize(disabledPackages: readonly { origin: string; id: string }[]) {
       // Hosts a previous runtime of this state left behind have no one to answer to.

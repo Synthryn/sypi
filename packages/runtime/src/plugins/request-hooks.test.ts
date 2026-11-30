@@ -5,8 +5,10 @@ import { executeFileToolBatch } from "../agent/file-turn-core.ts";
 import { continueBeforeSettle } from "../agent/settle.ts";
 import {
   ALLOWANCE_MAX_TURNS,
+  armContinuationAllowance,
+  beginContinuationRequest,
   debitContinuationAllowance,
-  grantContinuationAllowance,
+  parseContinuationRequest,
   revokeContinuationAllowance,
 } from "./continuation-allowance.ts";
 import type { OpenJournal } from "../storage/journal.ts";
@@ -242,12 +244,14 @@ it("a plugin keeps a turn going as a user message and a marker, up to the profil
   ).toBe(true);
 });
 
-describe("a continuation allowance the person granted by running a command", () => {
+describe("a continuation allowance the person allowed after the host asked", () => {
   const grantee = { origin: "origin", id: "guard" };
-  const grant = (turns: PluginHostJson, tokens: PluginHostJson = 1_000_000, from = grantee) =>
-    grantContinuationAllowance(scope.identity, "profile", from, {
-      continuation: { turns, tokens },
-    });
+  /** What the host does after an Allow: parse the request, then arm it on a clean session. */
+  const grant = (turns: PluginHostJson, tokens: PluginHostJson = 1_000_000, from = grantee) => {
+    revokeContinuationAllowance(scope.identity);
+    const request = parseContinuationRequest({ continuation: { turns, tokens } });
+    if (request) armContinuationAllowance(scope.identity, "profile", from, request);
+  };
   const rounds = async (guard: ReturnType<typeof fixture>, most: number) => {
     const run = conversation();
     let kept = 0;
@@ -294,8 +298,12 @@ describe("a continuation allowance the person granted by running a command", () 
     grant(20, 100);
     const spent = fixture([always]);
     expect(await rounds(spent, 3)).toBe(3);
-    debitContinuationAllowance(scope.identity, 60);
-    debitContinuationAllowance(scope.identity, 60);
+    expect(debitContinuationAllowance(scope.identity, { inputTokens: 60, outputTokens: 0 })).toBe(
+      "counted",
+    );
+    expect(debitContinuationAllowance(scope.identity, { inputTokens: 30, outputTokens: 30 })).toBe(
+      "spent",
+    );
     expect(await rounds(spent, 3)).toBe(0);
 
     grant(20);
@@ -339,6 +347,51 @@ describe("a continuation allowance the person granted by running a command", () 
     ]);
     expect(await rounds(flaky, 12)).toBe(5);
     expect(await rounds(fixture([always]), 6)).toBe(3);
+  });
+
+  it("counts cached input as well as output, so the cap bounds real usage", async () => {
+    grant(20, 100_000);
+    // inputTokens already includes the cached part (see neutralUsage): 90k cached + 5k fresh + 10k out.
+    expect(
+      debitContinuationAllowance(scope.identity, { inputTokens: 95_000, outputTokens: 10_000 }),
+    ).toBe("spent");
+    expect(await rounds(fixture([always]), 6)).toBe(3);
+  });
+
+  it("ends at once, and says so, when a model call reported no usage", async () => {
+    grant(20);
+    for (const missing of [
+      { inputTokens: null, outputTokens: 5 },
+      { inputTokens: 5, outputTokens: null },
+      {},
+    ]) {
+      grant(20);
+      expect(debitContinuationAllowance(scope.identity, missing)).toBe("unreported");
+      expect(await rounds(fixture([always]), 6)).toBe(3);
+    }
+    expect(debitContinuationAllowance(scope.identity, { inputTokens: 1, outputTokens: 1 })).toBe(
+      "none",
+    );
+  });
+
+  it("never replaces or refills an allowance a turn is using, and refuses a second request meanwhile", async () => {
+    const request = { turns: 20, tokens: 1_000 };
+    grant(20, 1_000);
+    const first = beginContinuationRequest(scope.identity);
+    expect(first).toHaveProperty("end");
+    // Another request while the prompt waits is refused.
+    expect(beginContinuationRequest(scope.identity)).toHaveProperty("refused");
+    if ("end" in first) first.end();
+    // An allowance armed but not yet used may be replaced by what the person allows again.
+    expect(armContinuationAllowance(scope.identity, "profile", grantee, request)).toBe(true);
+    expect(await rounds(fixture([always]), 2)).toBe(2);
+    debitContinuationAllowance(scope.identity, { inputTokens: 600, outputTokens: 0 });
+    // In use now: a request is refused and an arm cannot refill the tokens.
+    expect(beginContinuationRequest(scope.identity)).toHaveProperty("refused");
+    expect(armContinuationAllowance(scope.identity, "profile", grantee, request)).toBe(false);
+    expect(debitContinuationAllowance(scope.identity, { inputTokens: 500, outputTokens: 0 })).toBe(
+      "spent",
+    );
   });
 });
 

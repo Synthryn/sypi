@@ -44,18 +44,21 @@ export interface Summary {
   tokenBudget: number;
   turns: number;
   message: string;
-  /** Asks the host, for a goal the person just started or resumed, to let its turn carry on. */
+  /** Asks the host to let the turn of a goal the person just started or resumed carry on; the host asks the person. */
   continuation?: { turns: number; tokens: number };
 }
 
 /** The most turns asked for in one go; the host holds its own, lower or equal, ceiling. */
 const GOAL_TURNS = 100;
-/** Room past the budget for the wrap-up turn, and the allowance for a goal with no budget. */
-const WRAP_UP_TOKENS = 200_000;
-const UNBUDGETED_TOKENS = 20_000_000;
-const allowance = (goal: Goal): NonNullable<Summary["continuation"]> => ({
+/**
+ * Every input token of every model call counts against the allowance, cached input included, so it
+ * is asked for generously; the goal's own `--budget` is what bounds spend.
+ */
+const GOAL_TOKENS = 20_000_000;
+/** The host shows this to the person, who may refuse; the package never counts on it being granted. */
+const allowance = (): NonNullable<Summary["continuation"]> => ({
   turns: GOAL_TURNS,
-  tokens: (model.left(goal) ?? UNBUDGETED_TOKENS) + WRAP_UP_TOKENS,
+  tokens: GOAL_TOKENS,
 });
 
 export class Engine {
@@ -202,7 +205,7 @@ export class Engine {
       case "resume": {
         const resumed = await this.apply(occ, scope, "resumed", (goal) => model.resume(goal, now));
         const goal = this.known.get(scope.sessionId);
-        return goal?.status === "active" ? { ...resumed, continuation: allowance(goal) } : resumed;
+        return goal?.status === "active" ? { ...resumed, continuation: allowance() } : resumed;
       }
       case "complete":
         return this.apply(occ, scope, "completed", (goal) =>
@@ -251,7 +254,7 @@ export class Engine {
           `Goal started: ${result.goal.objective.slice(0, 120)}`,
           "started",
         ),
-        continuation: allowance(result.goal),
+        continuation: allowance(),
       };
     });
   }
@@ -352,13 +355,21 @@ export class Engine {
         if (extended) live.continuedRun = null;
         await this.locked(scope.sessionId, async () => {
           const goal = await this.current(occ, scope);
-          if (extended && goal?.status === "active" && event.outcome === "completed")
+          if (extended && goal?.status === "active" && event.outcome === "completed") {
+            // The host stopped asking whether to continue (limit reached or not allowed): say so, pause.
+            const paused = model.pause(
+              goal,
+              this.now(),
+              "Paused: the turn limit was reached and the host did not allow more turns",
+            );
+            if (paused.ok) await this.commit(occ, scope, goal, paused.goal, false);
             await this.io.notice(
               occ,
               scope,
               "info",
-              "Goal still active: the turn limit was reached. Press resume to keep going.",
+              "Goal paused: the turn limit was reached. /goal resume asks you to allow more turns.",
             );
+          }
         }).catch(this.report);
         return;
       }

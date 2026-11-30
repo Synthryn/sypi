@@ -51,10 +51,13 @@ it("a review that shows a digest still gives Install the first focus", async () 
   expect(m.view.frame()).toContain("Installed Clock 1.0.0");
 });
 
-it("review explains the tool list and nested tool permissions in a sentence each", async () => {
+it("review explains the tool list, nested tool and keep-working permissions in a sentence each", async () => {
   const powerful: ExtensionDetails = {
     ...CLOCK,
-    permissions: { mode: "required", capabilities: ["tool.catalog", "tool.nested"] },
+    permissions: {
+      mode: "required",
+      capabilities: ["tool.catalog", "tool.nested", "run.continue"],
+    },
   };
   const m = await mountFeature(
     extensionsFeature({ source: inMemoryExtensions({ "/ext/powerful": powerful }, []) }),
@@ -68,4 +71,5 @@ it("review explains the tool list and nested tool permissions in a sentence each
   await m.settle();
   expect(m.view.frame()).toContain("tool.catalog: can read");
   expect(m.view.frame()).toContain("tool.nested: can call");
+  expect(m.view.frame()).toContain("run.continue: can ask to keep");
 });

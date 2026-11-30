@@ -236,7 +236,7 @@
     "schema": 1,
     "concurrentGenerationWrites": true
   },
-  "requestedCapabilities": ["presentation.publish", "state.read", "state.write"],
+  "requestedCapabilities": ["presentation.publish", "state.read", "state.write", "run.continue"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [

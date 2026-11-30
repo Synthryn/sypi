@@ -36,52 +36,55 @@ export function GoalCard({
       : Math.round((Math.min(goal.tokensUsed, goal.tokenBudget) / goal.tokenBudget) * bar.width);
   const buttons = offered(goal.status);
   return (
-    <Card compact={config.density === "compact"} className={theme.typography.chrome}>
-      <div className={`flex flex-row items-center ${gap}`}>
-        <span className={color}>{settings.glyphs[goal.status]}</span>
-        <span className={`${theme.typography.headline} text-ink`}>{settings.title}</span>
-        <span className="flex-1" />
-        <span
-          className={`min-w-0 truncate px-2 bg-surface ${theme.radius.pill} ${theme.typography.footnote} ${color}`}
-        >
-          {settings.labels[goal.status]}
-        </span>
-      </div>
-      <p className="text-ink break-words">{goal.objective}</p>
-      {goal.tokenBudget !== undefined && bar.width > 0 && (
-        <span className={color}>
-          {bar.filled.repeat(filled) + bar.empty.repeat(bar.width - filled)}
-        </span>
-      )}
-      <span className={`text-subtle break-words ${theme.typography.footnote}`}>
-        {spendText(goal, settings)}
-      </span>
-      <span className={`text-subtle break-words ${theme.typography.footnote}`}>
-        {metaText(goal, settings)}
-      </span>
-      {settings.showNote && goal.note !== undefined && goal.note !== "" && (
-        <p className="text-subtle break-words">{goal.note}</p>
-      )}
-      {(buttons.toggle !== undefined || buttons.complete) && (
-        <div className={`flex flex-row flex-wrap ${gap}`}>
-          {buttons.toggle !== undefined && (
-            <Button
-              size="compact"
-              label={buttons.toggle === "resume" ? settings.resumeLabel : settings.pauseLabel}
-              variant={buttons.toggle === "resume" ? "primary" : "secondary"}
-              onPress={() => (buttons.toggle === "resume" ? commands.resume() : commands.pause())}
-            />
-          )}
-          {buttons.complete && (
-            <Button
-              size="compact"
-              label={settings.completeLabel}
-              variant="secondary"
-              onPress={() => commands.complete()}
-            />
-          )}
+    // The inset the todos panel keeps in the sidebar, so the card does not sit edge to edge.
+    <div className="flex flex-col px-1">
+      <Card compact={config.density === "compact"} className={theme.typography.chrome}>
+        <div className={`flex flex-row items-center ${gap}`}>
+          <span className={color}>{settings.glyphs[goal.status]}</span>
+          <span className={`${theme.typography.headline} text-ink`}>{settings.title}</span>
+          <span className="flex-1" />
+          <span
+            className={`min-w-0 truncate px-2 bg-surface ${theme.radius.pill} ${theme.typography.footnote} ${color}`}
+          >
+            {settings.labels[goal.status]}
+          </span>
         </div>
-      )}
-    </Card>
+        <p className="text-ink break-words">{goal.objective}</p>
+        {goal.tokenBudget !== undefined && bar.width > 0 && (
+          <span className={color}>
+            {bar.filled.repeat(filled) + bar.empty.repeat(bar.width - filled)}
+          </span>
+        )}
+        <span className={`text-subtle break-words ${theme.typography.footnote}`}>
+          {spendText(goal, settings)}
+        </span>
+        <span className={`text-subtle break-words ${theme.typography.footnote}`}>
+          {metaText(goal, settings)}
+        </span>
+        {settings.showNote && goal.note !== undefined && goal.note !== "" && (
+          <p className="text-subtle break-words">{goal.note}</p>
+        )}
+        {(buttons.toggle !== undefined || buttons.complete) && (
+          <div className={`flex flex-row flex-wrap ${gap}`}>
+            {buttons.toggle !== undefined && (
+              <Button
+                size="compact"
+                label={buttons.toggle === "resume" ? settings.resumeLabel : settings.pauseLabel}
+                variant={buttons.toggle === "resume" ? "primary" : "secondary"}
+                onPress={() => (buttons.toggle === "resume" ? commands.resume() : commands.pause())}
+              />
+            )}
+            {buttons.complete && (
+              <Button
+                size="compact"
+                label={settings.completeLabel}
+                variant="secondary"
+                onPress={() => commands.complete()}
+              />
+            )}
+          </div>
+        )}
+      </Card>
+    </div>
   );
 }

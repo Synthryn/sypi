@@ -9,6 +9,16 @@
   GitLab, containers, coverage, database, logs search and terraform use it instead of `●`/`○` labels
   ([docs/plugin-sdk.md](docs/plugin-sdk.md#tabs-and-pick-rows-selected-on-buttons)).
 
+### Continuation allowance asks you first (`run.continue`)
+
+- A package can no longer arm its own continuation allowance. A command may only _request_ turns and tokens; the host
+  asks you ("Allow <package> to keep working up to N turns / M tokens in this session?", Allow or Deny) and arms only on
+  Allow. Requests from the runtime's wake service or from commands the client ran on its own are refused, a request is
+  refused while one waits or while a turn is using an allowance (no replacing or refilling), and packages need the new
+  `run.continue` capability, shown in one sentence at installation. The allowance now counts every input token (cached
+  included) plus output, and ends with a visible note if a model call reports no usage. The goal package requests it and
+  pauses with a note when it is denied or the turn limit is reached.
+
 ### Tools from inside a tool (`tool.catalog`, `tool.nested`)
 
 - Two new plugin capabilities: a package's own tool (or request hook) can read the run's tool list, and its tool

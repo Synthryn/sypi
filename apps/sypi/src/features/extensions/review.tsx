@@ -78,6 +78,9 @@ function Permissions({
           {permissions.capabilities.includes("tool.nested") && (
             <span className="text-subtle break-words">{labels.capabilityToolNested}</span>
           )}
+          {permissions.capabilities.includes("run.continue") && (
+            <span className="text-subtle break-words">{labels.capabilityRunContinue}</span>
+          )}
         </div>
       )}
     </div>

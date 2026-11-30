@@ -30,7 +30,7 @@ type Block = { text: string } | { tool: string; input: object };
 /** What the fixture model does with request number `n` (1-based). */
 type Script = (n: number, tools: readonly string[], lastWasToolResult: boolean) => Block[];
 
-const sse = (blocks: Block[], inputTokens: number, n: number) => {
+const sse = (blocks: Block[], inputTokens: number | undefined, n: number) => {
   const events: { type: string; [key: string]: unknown }[] = [
     {
       type: "message_start",
@@ -40,7 +40,9 @@ const sse = (blocks: Block[], inputTokens: number, n: number) => {
         role: "assistant",
         model: "synthetic-model",
         content: [],
-        usage: { input_tokens: inputTokens, output_tokens: 0 },
+        ...(inputTokens === undefined
+          ? {}
+          : { usage: { input_tokens: inputTokens, output_tokens: 0 } }),
       },
     },
   ];
@@ -77,7 +79,7 @@ const sse = (blocks: Block[], inputTokens: number, n: number) => {
         stop_reason: blocks.some((block) => "tool" in block) ? "tool_use" : "end_turn",
         stop_sequence: null,
       },
-      usage: { output_tokens: 1 },
+      ...(inputTokens === undefined ? {} : { usage: { output_tokens: 1 } }),
     },
     { type: "message_stop" },
   );
@@ -97,7 +99,7 @@ afterEach(async () => {
 });
 
 /** A real runtime with the built goal package installed and the fixture model scripted by `script`. */
-async function harness(script: Script, tokensPerRequest: number, stateRoot?: string) {
+async function harness(script: Script, tokensPerRequest: number | undefined, stateRoot?: string) {
   const root = stateRoot ?? realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-goal-")));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
@@ -222,29 +224,68 @@ async function harness(script: Script, tokensPerRequest: number, stateRoot?: str
     }
     return undefined;
   };
-  /** Runs `/goal <text>` as a person would and waits for the package to finish it. */
-  const goal = async (text: string) => {
-    const before = JSON.stringify(saved());
+  /** The admission parameters of `/goal <text>`, read from the registry as it is now. */
+  const goalCommand = async (text: string) => {
     const { snapshot } = await plugins.contributionSnapshot("goal-attachment");
     const record = snapshot.records.find(
       ({ descriptor }) => descriptor.kind === "command" && descriptor.name === "goal",
     );
     if (!record) throw new Error("goal command missing");
-    const admitted = await plugins.invokePluginCommand({
+    return {
       attachmentId: "goal-attachment",
       command: { registrationId: record.registrationId, expectedRevision: record.revision },
       profileId: "p",
       expectedConfigRevision: snapshot.configRevision,
       submissionId: `goal-command-${++serial}`,
       arguments: { text },
-    });
+    };
+  };
+  /** Starts `/goal <text>` without waiting; `interactive` is what the client says about who ran it. */
+  const invokeGoal = async (text: string, interactive: boolean) => {
+    const params = await goalCommand(text);
+    const admitted = await plugins.invokePluginCommand(
+      interactive ? { ...params, interactive: true as const } : params,
+    );
     expect(admitted).toMatchObject({ status: "admitted" });
+    return params;
+  };
+  /** The host's own consent prompts waiting for the person. */
+  const prompts = async () => {
+    const snapshot = await rpc("client.runtime.open", {});
+    return (Array.isArray(snapshot["asks"]) ? snapshot["asks"] : [])
+      .map((ask) => object(ask))
+      .filter((ask) => typeof ask["question"] === "string" && ask["question"].startsWith("Allow "));
+  };
+  /** Waits up to `ms` for a consent prompt; undefined when none shows. */
+  const prompt = async (ms: number) => {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const [waiting] = await prompts();
+      if (waiting || Date.now() > deadline) return waiting;
+      await new Promise((wake) => setTimeout(wake, 20));
+    }
+  };
+  const answer = (ask: ControlObject, label: string) =>
+    rpc("client.ask.answer", {
+      askId: ask["askId"] as string,
+      answer: { selected: [label], text: "" },
+    });
+  /**
+   * Runs `/goal <text>` as a person would, waits for the package to finish it, then answers the
+   * host's prompt: `Allow` (default), `Deny`, or `undefined` to leave it unanswered.
+   */
+  const goal = async (text: string, reply: "Allow" | "Deny" | undefined = "Allow") => {
+    const before = JSON.stringify(saved());
+    await invokeGoal(text, true);
     // The runtime sends the outcome only to a caller that stays subscribed, so watch the saved
-    // goal move instead; the host arms the allowance when the command settles just after.
+    // goal move instead; the host asks for consent when the command settles just after.
     const deadline = Date.now() + 10_000;
     while (JSON.stringify(saved()) === before && Date.now() < deadline)
       await new Promise((wake) => setTimeout(wake, 10));
-    await new Promise((wake) => setTimeout(wake, 150));
+    const asked = await prompt(2_000);
+    if (!asked) throw new Error("the host did not ask for consent");
+    if (reply !== undefined) await answer(asked, reply);
+    await new Promise((wake) => setTimeout(wake, 100));
   };
   /** Sends a user message; `terminal` resolves with how the turn ended. */
   const send = async (text: string) => {
@@ -277,6 +318,12 @@ async function harness(script: Script, tokensPerRequest: number, stateRoot?: str
     return saved();
   };
   return {
+    app,
+    goalCommand,
+    invokeGoal,
+    prompt,
+    prompts,
+    answer,
     reaches,
     root,
     client,
@@ -391,4 +438,114 @@ it("the agent's goal-complete call ends the goal and the turn", async () => {
   expect(goal?.turns).toBeGreaterThan(2);
   // The call's result is answered once, then the turn is allowed to end.
   expect(run.requests).toHaveLength(8);
+});
+
+/** What one plain message does with no allowance: the profile's 3 continuations, then the turn ends. */
+const PLAIN_MAX_REQUESTS = 12;
+
+it("asks the person in the host's own words and arms a bounded allowance only on Allow", async () => {
+  const run = await harness(working(), 10_000);
+  await run.invokeGoal(BUDGET, true);
+  const asked = await run.prompt(5_000);
+  expect(asked).toMatchObject({
+    mode: "single",
+    options: [{ label: "Allow" }, { label: "Deny" }],
+  });
+  expect(asked?.["question"]).toBe(
+    "Allow goal (local:sypi-goal) to keep working up to 100 turns / 20,000,000 tokens in this session?",
+  );
+  // Nothing is armed while the prompt waits: a message sent now carries on only up to the profile limit.
+  const early = await run.send("Begin the goal.");
+  expect(await early.terminal).toMatchObject({ status: "completed" });
+  expect(run.requests.length).toBeLessThanOrEqual(PLAIN_MAX_REQUESTS);
+  expect((await run.reaches("paused"))?.turns).toBeLessThanOrEqual(3);
+  if (asked) await run.answer(asked, "Allow");
+  await run.goal("resume");
+  expect(await (await run.send("Carry on.")).terminal).toMatchObject({ status: "completed" });
+  expect((await run.reaches("limited"))?.turns).toBeGreaterThan(5);
+});
+
+it("Deny arms nothing: the goal pauses at the profile limit with a note and never runs on", async () => {
+  const run = await harness(working(), 10_000);
+  await run.goal(BUDGET, "Deny");
+  expect(await (await run.send("Begin the goal.")).terminal).toMatchObject({ status: "completed" });
+  const goal = await run.reaches("paused");
+  expect(goal?.turns).toBeLessThanOrEqual(3);
+  expect(run.requests.length).toBeLessThanOrEqual(PLAIN_MAX_REQUESTS);
+  expect(await run.prompts()).toEqual([]);
+});
+
+it("a command the client ran on its own cannot request an allowance", async () => {
+  const run = await harness(working(), 10_000);
+  await run.invokeGoal(BUDGET, false);
+  expect(await run.prompt(1_500)).toBeUndefined();
+  expect(await (await run.send("Begin the goal.")).terminal).toMatchObject({ status: "completed" });
+  expect(run.requests.length).toBeLessThanOrEqual(PLAIN_MAX_REQUESTS);
+  expect((await run.reaches("paused"))?.turns).toBeLessThanOrEqual(3);
+});
+
+it("a command the runtime's own wake service ran cannot request one, even claiming to be interactive", async () => {
+  const run = await harness(working(), 10_000);
+  const wake = run.app.openWakeSession();
+  // The wake service's own client, as the runtime builds it for a wake it runs.
+  const wakePlugins = createPluginClient(wake.connection as never, portableContributionMode);
+  await wakePlugins.subscribeContributions(
+    { attachmentId: "wake-attachment", identity: wake.identity(), afterCursor: "0" },
+    () => {},
+    (error) => {
+      throw error;
+    },
+  );
+  const { snapshot } = await wakePlugins.contributionSnapshot("wake-attachment");
+  const record = snapshot.records.find(
+    ({ descriptor }) => descriptor.kind === "command" && descriptor.name === "goal",
+  );
+  if (!record) throw new Error("goal command missing");
+  const base = {
+    attachmentId: "wake-attachment",
+    command: { registrationId: record.registrationId, expectedRevision: record.revision },
+    profileId: "p",
+    expectedConfigRevision: snapshot.configRevision,
+    arguments: { text: BUDGET },
+  };
+  // Without the claim, and even with it: the connection is the runtime's own.
+  await wakePlugins.invokePluginCommand({ ...base, submissionId: "wake-goal-1" });
+  await wakePlugins.invokePluginCommand({
+    ...base,
+    submissionId: "wake-goal-2",
+    arguments: { text: "resume" },
+    interactive: true,
+  });
+  // The commands ran (the goal exists) yet nothing was asked and nothing armed.
+  expect((await run.reaches("active"))?.status).toBe("active");
+  expect(await run.prompt(1_500)).toBeUndefined();
+  expect(await (await run.send("Begin the goal.")).terminal).toMatchObject({ status: "completed" });
+  expect(run.requests.length).toBeLessThanOrEqual(PLAIN_MAX_REQUESTS);
+  expect((await run.reaches("paused"))?.turns).toBeLessThanOrEqual(3);
+  await wake.connection.close();
+});
+
+it("a request while an allowance is in use is refused and never refills it", async () => {
+  const run = await harness(working(), 10_000);
+  await run.goal(BUDGET);
+  const hold = run.holdRequest(7);
+  const sent = await run.send("Begin the goal.");
+  await hold.seen;
+  // The turn is past the profile limit on the allowance now; resuming asks again but is refused.
+  await run.invokeGoal("resume", true);
+  expect(await run.prompt(1_500)).toBeUndefined();
+  hold.release();
+  expect(await sent.terminal).toMatchObject({ status: "completed" });
+  const goal = await run.reaches("limited");
+  expect(goal?.used).toBeGreaterThanOrEqual(150_000);
+  // Still bounded by the one allowance the person gave; a refill would have run on far longer.
+  expect(run.requests.length).toBeLessThan(24);
+});
+
+it("a model call that reports no usage ends the allowance", async () => {
+  const run = await harness(working(), undefined);
+  await run.goal(BUDGET);
+  expect(await (await run.send("Begin the goal.")).terminal).toMatchObject({ status: "completed" });
+  expect(run.requests.length).toBeLessThanOrEqual(PLAIN_MAX_REQUESTS);
+  expect((await run.reaches("paused"))?.turns).toBeLessThanOrEqual(3);
 });

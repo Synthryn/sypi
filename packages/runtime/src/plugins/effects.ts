@@ -52,7 +52,8 @@ export type EffectCapability =
   | "child.start"
   | "child.cancel"
   | "child.worktree"
-  | "child.handoff";
+  | "child.handoff"
+  | "run.continue";
 /** Effects that reach outside the package each time they run, so each needs the person's consent. */
 export const consentEffect = (effect: PluginHostEffectSpec): boolean =>
   effect.kind === "network.request" ||

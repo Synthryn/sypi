@@ -73,7 +73,7 @@ describe("goal engine", () => {
   it("asks the host for a continuation allowance only when a person starts or resumes a goal", async () => {
     const { engine } = setup();
     expect(await engine.command("o", scope, "Do it --budget 100k")).toMatchObject({
-      continuation: { turns: 100, tokens: 300_000 },
+      continuation: { turns: 100, tokens: 20_000_000 },
     });
     expect(await engine.command("o", scope, "pause")).not.toHaveProperty("continuation");
     expect(await engine.command("o", scope, "resume")).toMatchObject({
@@ -203,12 +203,16 @@ describe("goal engine", () => {
     expect(await engine.instructions("o", input)).toEqual({ status: "unchanged" });
   });
 
-  it("tells the person when the per-message turn limit left the goal unfinished", async () => {
+  it("pauses the goal and says so when the host stopped asking before it finished", async () => {
     const { io, engine } = setup();
     await engine.command("o", scope, "Do it");
     await engine.observe("o", event("tool.finished"));
     await engine.settle("o", settle(0));
     await engine.observe("o", event("run.settled"));
     expect(io.notices.at(-1)?.[1]).toContain("turn limit");
+    expect(io.saved).toMatchObject({ status: "paused" });
+    expect(await engine.command("o", scope, "resume")).toMatchObject({
+      continuation: { turns: 100 },
+    });
   });
 });

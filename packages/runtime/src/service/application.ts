@@ -30,9 +30,9 @@ import {
 } from "../../../protocol/src/session-catalog.ts";
 import {
   debitContinuationAllowance,
-  grantContinuationAllowance,
   revokeContinuationAllowance,
 } from "../plugins/continuation-allowance.ts";
+import { askContinuationConsent } from "./continuation-consent.ts";
 import { bindRequestTransforms, takeRequestRefusal } from "../plugins/request-transforms.ts";
 import { bindResultProjection } from "../plugins/result-projection.ts";
 import { withModelControls, providerFamily } from "../providers/_shared/model-controls.ts";
@@ -571,6 +571,11 @@ export interface PrivateRuntimeApplicationOptions {
       identity: EventHistoryIdentity,
     ): boolean;
     permissions(profile: ResolvedProfile): readonly EffectCapability[];
+    holds?(
+      profileId: string,
+      pkg: { readonly origin: string; readonly id: string },
+      capability: EffectCapability,
+    ): boolean;
   };
 }
 
@@ -2320,6 +2325,23 @@ export async function startPrivateRuntimeApplication(
       // The marker is a transcript convenience; failing to save it never changes the turn.
     }
   };
+  /** A visible line in the transcript about a continuation allowance; the allowance itself never depends on it. */
+  const noteAllowance = (identity: EventHistoryIdentity, profileId: string, summary: string) => {
+    try {
+      views.saveMarker(identity, {
+        id: `allowance-${randomUUID()}`,
+        profileId,
+        submissionId: null,
+        replaced: 0,
+        summary,
+        title: "continuation",
+      });
+    } catch {
+      // The marker is a transcript convenience; failing to save it never changes the allowance.
+    }
+  };
+  /** Prompts asking the person to allow a package to keep working; closing the runtime withdraws them. */
+  const consentPrompts = new Set<AbortController>();
   runTools.asks.attached = () => controllingUsers.size > 0;
   const assistantText = new Map<string, string>();
   const userText = new Map<string, string>();
@@ -3252,6 +3274,8 @@ export async function startPrivateRuntimeApplication(
                     (current) => current.identity.sessionId === identity.sessionId,
                   ),
                 permissions: (profile) => managedPlugins.permissions(profile.profileId),
+                holds: (profileId, pkg, capability) =>
+                  managedPlugins.holds(profileId, pkg, capability),
               },
             };
             managedPlugins.dispatcher.bindToolConsent(
@@ -5110,6 +5134,7 @@ export async function startPrivateRuntimeApplication(
   };
   const stopAllWork = async () => {
     for (const pending of pendingPluginApprovals.values()) pending.settle(false);
+    for (const consent of consentPrompts) consent.abort();
     await serializeQueue(async () => {
       pauseAllSessions();
       for (const active of activeTurns.values()) await stopActiveTurn(active);
@@ -5744,11 +5769,13 @@ export async function startPrivateRuntimeApplication(
         const owner = pluginOwners.get(JSON.stringify(observation.scope));
         if (owner) {
           const usage = neutralUsage(observation.call);
-          debitContinuationAllowance(
-            owner.admission.scope.identity,
-            Math.max(0, (usage.inputTokens ?? 0) - (usage.cachedInputTokens ?? 0)) +
-              (usage.outputTokens ?? 0),
-          );
+          const spent = debitContinuationAllowance(admitted.admission.scope.identity, usage);
+          if (spent === "unreported")
+            noteAllowance(
+              admitted.admission.scope.identity,
+              admitted.admission.profileId,
+              "a model call reported no usage, so the continuation allowance ended; the turn stops at the profile limit",
+            );
           pluginEvent(
             owner,
             "model.usage",
@@ -7531,18 +7558,23 @@ export async function startPrivateRuntimeApplication(
           return response(call, await portable.action(connectionId, request.params));
         }
         case "client.command.invoke": {
-          const params = objectParams(call.params, [
-            "attachmentId",
-            "command",
-            "submissionId",
-            "profileId",
-            "expectedConfigRevision",
-            "arguments",
-          ]);
+          const params = objectParamsWithOptional(
+            call.params,
+            [
+              "attachmentId",
+              "command",
+              "submissionId",
+              "profileId",
+              "expectedConfigRevision",
+              "arguments",
+            ],
+            ["interactive"],
+          );
           const route = options.pluginRoute;
           if (
             !route ||
             !params ||
+            (params["interactive"] !== undefined && params["interactive"] !== true) ||
             !identifier(params["attachmentId"]) ||
             !identifier(params["submissionId"]) ||
             !identifier(params["profileId"]) ||
@@ -7816,14 +7848,38 @@ export async function startPrivateRuntimeApplication(
           };
           const completion = dispatched.completed.then(
             (result) => {
-              // Only a command the person ran can ask for a continuation allowance.
-              if (result.status === "completed")
-                grantContinuationAllowance(
-                  commandSession.identity,
-                  params["profileId"] as string,
-                  dispatched.package,
-                  result.output,
-                );
+              if (result.status === "completed") {
+                // The host never arms from this answer: a request goes to the person as a prompt.
+                void askContinuationConsent({
+                  scope: {
+                    identity: commandSession.identity,
+                    clientId: clientInstances.get(connectionId) ?? connectionId,
+                    submissionId: params["submissionId"] as string,
+                  },
+                  profileId: params["profileId"] as string,
+                  from: dispatched.package,
+                  answer: result.output,
+                  interactive:
+                    params["interactive"] === true && !connectionId.startsWith("runtime-wake-"),
+                  holdsCapability:
+                    route.holds?.(
+                      params["profileId"] as string,
+                      dispatched.package,
+                      "run.continue",
+                    ) ?? false,
+                  asks: runTools.asks,
+                  prompts: consentPrompts,
+                  sink: (event) => {
+                    try {
+                      appendEvent(commandSession, event, sendFrame);
+                    } catch {
+                      // The prompt also reaches a client that attaches later, through the snapshot.
+                    }
+                  },
+                  note: (text) =>
+                    noteAllowance(commandSession.identity, params["profileId"] as string, text),
+                });
+              }
               const output =
                 result.output === undefined ? undefined : JSON.stringify(result.output);
               outcome({
@@ -11748,6 +11804,7 @@ export async function startPrivateRuntimeApplication(
       cancelMcpConnectionRequests();
       updateIdle();
       await runTools.jobs.cancelAll();
+      for (const consent of consentPrompts) consent.abort();
       accounts.auth.close();
       mcpOAuth.close();
       await mcpConnections.close();

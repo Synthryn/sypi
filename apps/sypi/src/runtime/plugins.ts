@@ -222,6 +222,8 @@ export async function openPluginSurface(
     pkg: string,
     name: string,
     args: PublicParams<"client.command.invoke">["arguments"],
+    /** The person asked for this run (typed or pressed it); only such a run may ask to keep working. */
+    interactive = false,
   ): Promise<ControlResult> {
     const record = commandOf(pkg, name);
     const replacement = current;
@@ -243,6 +245,7 @@ export async function openPluginSurface(
         expectedConfigRevision: replacement.snapshot.configRevision,
         submissionId: randomUUID(),
         arguments: args,
+        ...(interactive ? { interactive: true as const } : {}),
       });
       outcomes.watch(admitted.invocationId, { package: pkg, command: name });
       return { ok: true };
@@ -289,9 +292,9 @@ export async function openPluginSurface(
     const root = latestView(role.pkg, role.view)?.root;
     return root === undefined ? undefined : parseGoalPanel(textOf(root));
   };
-  const tellGoal = (text: string): Promise<ControlResult> => {
+  const tellGoal = (text: string, interactive = true): Promise<ControlResult> => {
     const role = roleOf("goal-control");
-    return invoke(role.pkg, role.command, { text });
+    return invoke(role.pkg, role.command, { text }, interactive);
   };
   const goal: GoalControl = {
     async state() {
@@ -300,7 +303,7 @@ export async function openPluginSurface(
       if (goalView() === undefined && !probed) {
         // A goal saved earlier shows only once the package publishes it again.
         probed = true;
-        if ((await tellGoal("status")).ok) {
+        if ((await tellGoal("status", false)).ok) {
           await answered(() => goalView() !== undefined);
         }
       }
@@ -310,7 +313,7 @@ export async function openPluginSurface(
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    start: tellGoal,
+    start: (text) => tellGoal(text),
     resume: () => tellGoal("resume"),
     pause: () => tellGoal("pause"),
     complete: () => tellGoal("complete"),
@@ -348,7 +351,7 @@ export async function openPluginSurface(
         return failure(error);
       }
     },
-    run: (pkg, name, text) => invoke(pkg, name, text === undefined ? null : { text }),
+    run: (pkg, name, text) => invoke(pkg, name, text === undefined ? null : { text }, true),
   };
 
   return {

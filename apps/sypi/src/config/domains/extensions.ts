@@ -123,6 +123,11 @@ const labels = labelSettings("extensions", "Extensions", "Extension manager", {
     "tool.nested: can call this chat's other tools itself, many at a time, from inside its own tool. Each call goes through the same checks and approvals as if the model made it.",
     "Shown under the permission chips for a package that may call the run's tools from inside its own tool.",
   ],
+  capabilityRunContinue: [
+    "Keep working permission text",
+    "run.continue: can ask to keep the agent working past the turn limit. It never starts on its own: you are asked each time, and can say no.",
+    "Shown under the permission chips for a package that may ask to keep a turn going past the profile's continuation limit.",
+  ],
   programLabel: [
     "Program warning",
     "Runs {command} with full access to your account",

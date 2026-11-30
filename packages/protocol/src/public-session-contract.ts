@@ -692,16 +692,22 @@ const contributionSnapshot: Schema<ContributionSnapshot> = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as unknown as ContributionSnapshot)
     : invalid();
+const commandFields = {
+  attachmentId: id,
+  command: object({ registrationId: id, expectedRevision: revision }),
+  submissionId: id,
+  profileId: id,
+  expectedConfigRevision: revision,
+  arguments: commandArguments,
+};
+const plainCommand = object(commandFields);
 const methods = {
   "client.command.invoke": {
-    params: object({
-      attachmentId: id,
-      command: object({ registrationId: id, expectedRevision: revision }),
-      submissionId: id,
-      profileId: id,
-      expectedConfigRevision: revision,
-      arguments: commandArguments,
-    }),
+    // `interactive` says the person asked for this run; a command the client ran on its own, or the
+    // runtime's wake service, leaves it out and can never ask the host for a continuation.
+    params: union(plainCommand, object({ ...commandFields, interactive: literal(true) })) as Schema<
+      Infer<typeof plainCommand> & { readonly interactive?: true }
+    >,
     result: object({ operationId: id, invocationId: id, status: literal("admitted") }),
   },
   "client.contributions.snapshot": {

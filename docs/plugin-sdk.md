@@ -983,6 +983,29 @@ and its place under the parent are kept in the transcript. Grant them only to a 
 running with the run's tools. The `codemode` package (one `run` tool that takes a small JavaScript program, run by an
 owned interpreter on its own thread with no eval, imports, timers or globals) is the reference user: see its README.
 
+## Keeping a turn going past the profile limit: `run.continue`
+
+A `run.before_settle` controller can keep a turn going, but the profile's `maxContinuationsPerTurn` bounds it. A package
+that declares the capability `run.continue` (shown at installation as one sentence: it can ask to keep the agent working
+past the turn limit, never on its own) may _ask_ for more by returning `{ continuation: { turns, tokens } }` from a
+command. The host never arms anything from that answer alone:
+
+1. The command must be one you ran yourself (typed, or a button you pressed). A command the client runs on its own, and
+   everything the runtime's wake service runs, is refused and leaves a note in the transcript.
+2. The host then asks you in its own words, "Allow `<package>` to keep working up to N turns / M tokens in this
+   session?", as a question card with Allow and Deny. No answer within ten minutes counts as Deny.
+3. Only Allow arms it, bound to this session, this profile and this package. The host caps it at 200 turns and
+   50,000,000 tokens whatever was asked.
+4. A request is refused while another one waits for you or while a turn is using an allowance: an allowance in use is
+   never replaced or refilled.
+
+The allowance covers the first message that reaches the end of a turn after it was armed. It ends when the package lets
+the turn settle, when you press Stop, when another message starts, when the profile changes, when its turns or tokens
+run out, or when a model call reports no usage (a visible note says so). Tokens counted are every input token of each
+model call, cached input included, plus every output token, as the provider reported them. A profile limit of 0 still
+means no continuation at all. It lives in memory only: a restart never carries one. A package that is denied should
+stop for you (the goal package pauses the goal with a note and asks again on `/goal resume`).
+
 ## Host APIs: jobs, secrets and files
 
 Each is a capability the manifest lists in `requestedCapabilities`; the installation review shows it.
