@@ -32,15 +32,34 @@ session holds at most 16.
 
 ## Per session, saved with it
 
-The directories are the session's profile's Context setting `directories` (a JSON
-list of absolute paths). `/add-dir` and removal save the profile at once, so a restart
-keeps them and another session never sees them. They are never exported with a profile
-and import refuses them. Forking or handing a session off copies its profile, so the
-new session starts with the same directories.
+The directories belong to the session alone. The runtime keeps them in its private state
+directory, keyed by the workspace and the session (the session's profile id), and never in
+the profile: another session, another workspace sharing the same state directory, a profile
+export or import, and a copy of the profile never carry them. `/add-dir` and removal write at
+once, so a restart keeps them.
 
-A run keeps the roots it was admitted with: removing a directory reaches the next
-message, not one already running or queued before the removal. A directory that has
-disappeared since is left out of the next run.
+- **New, forked and handed-off sessions start with none.** They are never copied, whatever
+  the source session held; add them again where they are needed.
+- **Subagent runs** use the session of the run that started them and get its directories
+  only when they run on that session's profile; a child on its own profile gets none.
+- A run keeps the roots it was admitted with: removing a directory reaches the next
+  message, not one already running or queued before the removal. A directory that has
+  disappeared since is left out of the next run.
+
+## What is refused
+
+The agent's file tools reach everything under a root, so the runtime (not just the
+command) refuses, with the reason shown:
+
+- the filesystem root `/` and your home directory;
+- a directory that contains the workspace (a parent of it), or is or lies within it;
+- a directory that is, contains or lies within the runtime's state directory, `SYPI_HOME`
+  or `~/.sypi` (a link to one is refused too, the real path counts);
+- system directories: `/etc`, `/usr`, `/bin`, `/sbin`, `/System`, `/Library`, `/dev`,
+  `/proc`, `/sys`, `/boot`, `/lib`, `/var/lib`, `/var/log` and the like, and the folders
+  that hold other people's data (`/Users`, `/home`, `/Volumes`, `/var`, `/private`, `/opt`).
+
+Anything else you name is accepted, so keep roots to the repositories you mean to work in.
 
 ## `/wt` (a session in its own git worktree) is not added
 

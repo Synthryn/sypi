@@ -338,6 +338,7 @@ export class RuntimeFileExecutionOwner {
   readonly #skillSettings: SkillSettingsStore | undefined;
   readonly #workspaceIdentity: string | undefined;
   readonly #grants: GrantEnforcement | undefined;
+  readonly #directoriesOf: (sessionId: string) => readonly string[];
   readonly #captureCustomization:
     | ((profile: ProfileAdmissionSnapshot) => PluginCustomizationResolution)
     | undefined;
@@ -374,6 +375,8 @@ export class RuntimeFileExecutionOwner {
     readonly skillSettings?: SkillSettingsStore;
     readonly workspaceIdentity?: string;
     readonly grants?: GrantEnforcement;
+    /** The directories a session (named by its profile id) added; none when absent. */
+    readonly directories?: (sessionId: string) => readonly string[];
     readonly commandPolicyConfigured?: boolean;
     readonly captureCustomization?: (
       profile: ProfileAdmissionSnapshot,
@@ -398,6 +401,7 @@ export class RuntimeFileExecutionOwner {
     this.#skillSettings = input.skillSettings;
     this.#workspaceIdentity = input.workspaceIdentity;
     this.#grants = input.grants;
+    this.#directoriesOf = input.directories ?? (() => []);
     this.#checkResumeBindings = input.checkResumeBindings;
     this.#captureCustomization = input.captureCustomization;
     this.#generations = input.generations;
@@ -448,7 +452,7 @@ export class RuntimeFileExecutionOwner {
         if (authority && !this.#grants?.current(profile.profile.profileId, authority))
           throw new Error("profile authority changed during file admission");
         const directories = await resolveAddedRoots(
-          contextSettings(profile.profile.sections.context.values).directories,
+          this.#directoriesOf(profile.profile.profileId),
           this.#workspaceRoot,
         );
         const frozen: FrozenFileSelection = {

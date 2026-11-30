@@ -135,13 +135,11 @@ it("a read in an added root asks, names its root, offers no lasting consent and 
   });
   try {
     const peer = createRemoteProfilePeer(user);
-    const profileId = object((await rpc(user, "client.runtime.open", {}))["profile"])["id"];
-    if (typeof profileId !== "string") throw new Error("missing profile");
-    await rpc(user, "client.profile.context.settings.set", {
-      profileId,
-      updates: { directories: JSON.stringify([added]) },
+    await rpc(user, "client.runtime.open", {});
+    await expect(peer.sessionDirectories("add", added)).resolves.toEqual({
+      ok: true,
+      directories: [added],
     });
-    // The draft changed the selection, so the submission names the revision read after it.
     const opened = await rpc(user, "client.runtime.open", {});
     const approvals: PrivateRuntimeApproval[] = [];
     const finished: ((status: unknown) => void)[] = [];

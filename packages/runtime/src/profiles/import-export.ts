@@ -182,11 +182,8 @@ export function parsePortableCoreProfile(
     };
     for (const [field, value] of Object.entries(raw)) {
       try {
-        // Directories name this machine's folders and roles its accounts, like the auth bindings a transfer leaves out.
-        if (
-          (field === "modelRoles" || field === "directories") &&
-          value !== DEFAULT_CONTEXT_SETTINGS[field]
-        )
+        // Roles name this machine's accounts, like the auth bindings a transfer leaves out.
+        if (field === "modelRoles" && value !== DEFAULT_CONTEXT_SETTINGS.modelRoles)
           throw new TypeError(INVALID);
         contextSettings({ [field]: value } as ControlObject);
       } catch {
@@ -259,7 +256,7 @@ export function exportCoreProfile(
       skills: profile.sections.skills.values,
       context: Object.fromEntries(
         Object.entries(contextSettings(profile.sections.context.values)).filter(
-          ([key]) => key !== "modelRoles" && key !== "directories",
+          ([key]) => key !== "modelRoles",
         ),
       ),
     },

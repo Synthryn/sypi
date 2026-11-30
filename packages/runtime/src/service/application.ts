@@ -82,7 +82,8 @@ import { createContextControl } from "./context-control.ts";
 import { askSide } from "./side-question.ts";
 import { modelContextLimits, type ModelContextLimits } from "../context/capacity.ts";
 import { loadRuleFiles, parseRuleFileSetting, withRuleFiles } from "../context/rule-files.ts";
-import { withDirectories, parseDirectorySetting } from "../context/added-directories.ts";
+import { withDirectories } from "../context/added-directories.ts";
+import { addSessionDirectory, openSessionDirectories } from "../context/session-directories.ts";
 import { resolveAddedRoots } from "../tools/added-roots.ts";
 import { MAX_FORK_EXCERPT } from "../../../protocol/src/session-fork.ts";
 import { forkSession, linkHandoff } from "./session-fork.ts";
@@ -2207,6 +2208,7 @@ export async function startPrivateRuntimeApplication(
   };
   const profileSelection = workspaceProfileSelection(stateDirectory, workspaceDirectory);
   const modelSelection = workspaceModelSelection(stateDirectory, workspaceDirectory);
+  const sessionDirectories = openSessionDirectories(stateDirectory, workspaceDirectory);
   const rememberedProfileId = profileSelection.read();
   let onboarding: PrivateRuntimeSnapshot["onboarding"] =
     profileCatalog.listProfiles().length === 0 ? "first-run" : undefined;
@@ -4376,17 +4378,10 @@ export async function startPrivateRuntimeApplication(
       );
     })?.id;
   };
-  /** The physical roots the profile has added to its session's workspace; none when its setting is unusable. */
-  const addedRootsOf = async (
-    connectionId: string,
-    profileId: string,
-  ): Promise<readonly string[]> => {
+  /** The physical roots the session (named by its profile id) has added to its workspace. */
+  const addedRootsOf = async (profileId: string): Promise<readonly string[]> => {
     try {
-      return await resolveAddedRoots(
-        contextSettings(profileCatalog.resolve(connectionId, profileId).sections.context.values)
-          .directories,
-        workspaceDirectory,
-      );
+      return await resolveAddedRoots(sessionDirectories.read(profileId), workspaceDirectory);
     } catch {
       return [];
     }
@@ -5130,6 +5125,7 @@ export async function startPrivateRuntimeApplication(
     skillSettings: skillSettingsStore,
     workspaceIdentity,
     grants: grantService.enforcement,
+    directories: sessionDirectories.read,
     commandPolicyConfigured: options.commandPolicy !== undefined,
     generations: () => options.pluginRoute?.dispatcher.generations,
     captureCustomization: (snapshot) => {
@@ -6226,6 +6222,7 @@ export async function startPrivateRuntimeApplication(
       "client.session.usage.requests.page",
       "client.session.fork",
       "client.session.forks.list",
+      "client.session.directories",
       "client.session.handoff.link",
       "client.session.catalog.page",
       "client.session.metadata.update",
@@ -9576,12 +9573,7 @@ export async function startPrivateRuntimeApplication(
               ) ?? [],
             );
             const instructions = composeInstructions(
-              withDirectories(
-                withRuleFiles(text, rules),
-                parseDirectorySetting(
-                  contextSettings(snapshot.profile.sections.context.values).directories,
-                ),
-              ),
+              withDirectories(withRuleFiles(text, rules), sessionDirectories.read(profileId)),
               skills.skills,
               skills.skills.length > 0,
             );
@@ -10686,6 +10678,33 @@ export async function startPrivateRuntimeApplication(
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
           return response(call, { forks: await journal.readForkLinks() });
         }
+        case "client.session.directories": {
+          const params = objectParamsWithOptional(call.params, ["action"], ["path"]);
+          const action = params?.["action"];
+          const path = params?.["path"];
+          if (
+            !params ||
+            (action !== "list" && action !== "add" && action !== "remove") ||
+            (action === "list") !== (path === undefined) ||
+            (path !== undefined && (typeof path !== "string" || path.length > 4096))
+          )
+            return rpcError(call, -32602, "invalid directories request");
+          const sessionId = session.profile.id;
+          const current = sessionDirectories.read(sessionId);
+          let wanted: readonly string[] | string = current;
+          if (action === "add")
+            wanted = await addSessionDirectory(current, path as string, {
+              workspace: workspaceDirectory,
+              stateDirectory,
+            });
+          else if (action === "remove")
+            wanted = current.includes(path as string)
+              ? current.filter((kept) => kept !== path)
+              : `${path as string} was not added`;
+          if (typeof wanted === "string") return response(call, { ok: false, reason: wanted });
+          if (wanted !== current) sessionDirectories.write(sessionId, wanted);
+          return response(call, { ok: true, directories: [...wanted] });
+        }
         case "client.session.handoff.link": {
           const params = objectParams(call.params, ["targetProfileId", "excerpt"]);
           const excerpt = params?.["excerpt"];
@@ -11221,7 +11240,7 @@ export async function startPrivateRuntimeApplication(
                               path,
                               text,
                             ) ?? "HAR queries are unavailable",
-                          await addedRootsOf(connectionId, current.profile.id),
+                          await addedRootsOf(current.profile.id),
                         );
                         if (!files.ok) return files;
                         const shell = userShell.pendingContext(current.identity.sessionId);

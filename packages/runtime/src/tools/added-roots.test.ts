@@ -197,15 +197,15 @@ it("refuses symlinks inside an added root that point outside it", async () => {
 
 it("resolves only roots that exist, are directories, and lie outside the workspace", async () => {
   writeFileSync(join(base, "file"), "x");
-  const setting = JSON.stringify([
+  const listed = [
     added,
     join(base, "gone"),
     join(base, "file"),
     join(workspace, "..", "workspace"),
     join(added, "dir-link"),
     outside,
-  ]);
-  const roots = await resolveAddedRoots(setting, workspace);
+  ];
+  const roots = await resolveAddedRoots(listed, workspace);
   expect(roots).toEqual([added, outside]);
-  await expect(resolveAddedRoots("not json", workspace)).resolves.toEqual([]);
+  await expect(resolveAddedRoots([], workspace)).resolves.toEqual([]);
 });

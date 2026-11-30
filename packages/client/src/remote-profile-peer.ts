@@ -870,6 +870,17 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   }): Promise<SessionForkResult>;
   /** Where every forked session came from. */
   listSessionForks(): Promise<readonly SessionForkLink[]>;
+  /**
+   * Lists, adds (an absolute path) or removes the extra workspace directories of the served
+   * session; see `client.session.directories`. A refusal comes back as `ok: false` with its reason.
+   */
+  sessionDirectories(
+    action: "list" | "add" | "remove",
+    path?: string,
+  ): Promise<
+    | { readonly ok: true; readonly directories: readonly string[] }
+    | { readonly ok: false; readonly reason: string }
+  >;
   /** One model request that turns `material` into a handoff summary under `instructions`; see `client.handoff.summarize`. */
   summarizeHandoff(
     profileId: string,
@@ -4414,6 +4425,24 @@ export function createRemoteProfilePeer(
       const forks = parseSessionForkLinks(await call("client.session.forks.list", {}));
       if (forks === undefined) throw new Error("private runtime returned an invalid fork list");
       return forks;
+    },
+    async sessionDirectories(action, path) {
+      const result = resultObject(
+        await call("client.session.directories", {
+          action,
+          ...(path === undefined ? {} : { path }),
+        }),
+      );
+      if (result["ok"] === false && typeof result["reason"] === "string")
+        return { ok: false, reason: result["reason"] };
+      const directories = result["directories"];
+      if (
+        result["ok"] === true &&
+        Array.isArray(directories) &&
+        directories.every((directory) => typeof directory === "string")
+      )
+        return { ok: true, directories };
+      throw new Error("private runtime returned an invalid directories result");
     },
     async getStarterOffer(profileId) {
       const value = await call("client.profile.starter.offer", { profileId });

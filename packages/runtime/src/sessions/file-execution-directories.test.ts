@@ -36,7 +36,6 @@ it("a run keeps the roots it was admitted with; removal reaches the next run", a
       revision: "saved:1",
       sections: {
         appearance: { local: { theme: "day" } },
-        context: { local: { directories: JSON.stringify([added]) } },
       },
     };
     const entries = new Map<string, ProfileEntry>([
@@ -61,7 +60,10 @@ it("a run keeps the roots it was admitted with; removal reaches the next run", a
       isRevoked: () => false,
       isRevokedNow: () => false,
     };
+    // Each session's roots, named by its profile id; "profile-b" never added any.
+    const sessions: Record<string, readonly string[]> = { "profile-a": [added] };
     const runtime = new RuntimeFileExecutionOwner({
+      directories: (sessionId) => sessions[sessionId] ?? [],
       workspaceRoot: workspace,
       policy: { grants: [{ id: "root", directory: ".", operations: ["read"] }] },
       owner,
@@ -80,11 +82,7 @@ it("a run keeps the roots it was admitted with; removal reaches the next run", a
       first.tools.read({ callId: "first-read", path: join(added, "a.txt") }),
     ).resolves.toMatchObject({ status: "completed", text: "added\n" });
 
-    catalog.openDraft("client-1", "profile-a");
-    catalog.updateDraft("client-1", "profile-a", {
-      appearance: { local: { theme: "day" } },
-      context: { local: { directories: "[]" } },
-    });
+    sessions["profile-a"] = [];
     const second = await runtime.submit({
       scope: { ...scope("two"), clientId: "client-1" },
       profileId: "profile-a",

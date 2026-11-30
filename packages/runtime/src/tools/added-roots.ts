@@ -1,6 +1,5 @@
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, relative, sep } from "node:path";
-import { parseDirectorySetting } from "../context/added-directories.ts";
 import {
   createManagedFileTools,
   type ManagedFileOwnerPort,
@@ -21,10 +20,9 @@ const inside = (root: string, path: string): boolean => {
  * vanished or is not a directory is left out, so the run never sees authority over it.
  */
 export async function resolveAddedRoots(
-  setting: string,
+  listed: readonly string[],
   workspaceRoot: string,
 ): Promise<readonly string[]> {
-  const listed = parseDirectorySetting(setting) ?? [];
   if (listed.length === 0) return [];
   const workspace = await realpath(workspaceRoot);
   const roots: string[] = [];
