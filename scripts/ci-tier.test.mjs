@@ -107,22 +107,14 @@ void test("tier routing uses trusted event refs and never lowers the selected ti
   }
 });
 
-void test("every cross-layer integration journey is selected by a workflow test step", () => {
-  const selected = new Set(
-    Object.values(workflow.jobs)
-      .flatMap((job) => job.steps ?? [])
-      .flatMap((step) =>
-        [...(step.run ?? "").matchAll(/--files (tests\/integration\/\S+\.test\.ts)/gu)].map(
-          (match) => match[1],
-        ),
-      ),
+void test("every cross-layer integration journey runs in a workflow test step", () => {
+  // The unit job's unselected full run is the one that covers tests/integration.
+  const fullSuite = Object.values(workflow.jobs)
+    .flatMap((job) => job.steps ?? [])
+    .filter((step) => /\bnode scripts\/test-unit\.mjs\s*$/u.test(step.run ?? ""));
+  const journeys = readdirSync(new URL("../tests/integration", import.meta.url)).filter((name) =>
+    name.endsWith(".test.ts"),
   );
-  const journeys = readdirSync(new URL("../tests/integration", import.meta.url))
-    .filter((name) => name.endsWith(".test.ts"))
-    .map((name) => `tests/integration/${name}`);
   assert.ok(journeys.length > 0);
-  assert.deepEqual(
-    journeys.filter((file) => !selected.has(file)),
-    [],
-  );
+  assert.equal(fullSuite.length, 1);
 });

@@ -116,12 +116,18 @@ const lanes = args.length
         selection: [
           ...serialFiles.flatMap((path) => ["--exclude", path]),
           "packages",
-          "apps",
           "test",
           "tests",
           "plugins",
           "bench",
         ],
+      },
+      // The client runs under its own config: JSX, its setup file, its timeout and its perf exclusion.
+      {
+        workers: process.env["SYPI_UNIT_WORKERS"] ?? "6",
+        config: "apps/sypi/vitest.config.ts",
+        cwd: join(root, "apps/sypi"),
+        selection: [],
       },
       { workers: "1", selection: serialFiles },
     ];
@@ -133,7 +139,7 @@ for (const lane of lanes) {
       join(root, "node_modules/vitest/vitest.mjs"),
       "run",
       "--config",
-      "vitest.base.ts",
+      join(root, lane.config ?? "vitest.base.ts"),
       // node:test files share the `.test.` name; they run through their own lanes.
       "--exclude",
       "**/*.mjs",
@@ -144,7 +150,7 @@ for (const lane of lanes) {
       ...lane.selection,
     ],
     {
-      cwd: root,
+      cwd: lane.cwd ?? root,
       stdio: "inherit",
       env: { ...process.env, ...tmpEnv },
     },

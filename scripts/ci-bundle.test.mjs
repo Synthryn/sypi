@@ -108,7 +108,7 @@ void test("Forgejo retains bounded Linux checks and GitHub has no active workflo
 
   assert.deepEqual(forgejo.jobs.package.needs, ["history", "check"]);
   assert.deepEqual(forgejo.jobs.check.needs, ["history"]);
-  assert.deepEqual(forgejo.jobs.gate.needs, ["history", "check", "package"]);
+  assert.deepEqual(forgejo.jobs.gate.needs, ["history", "check", "package", "unit", "node-tests"]);
   assert.equal(forgejo.jobs.gate.if, "always()");
   assert.equal(Object.hasOwn(forgejo.on, "pull_request"), true);
   assert.equal(Object.hasOwn(forgejo.on, "workflow_dispatch"), true);
@@ -127,8 +127,14 @@ void test("Forgejo retains bounded Linux checks and GitHub has no active workflo
   assert.equal(forgejo.env.CARGO_BUILD_JOBS, "1");
   assert.equal(forgejo.env.npm_config_jobs, "1");
 
-  assert.deepEqual(Object.keys(forgejo.jobs).toSorted(), ["check", "gate", "history", "package"]);
-  assert.equal(Object.values(forgejo.jobs).length, 4);
+  assert.deepEqual(Object.keys(forgejo.jobs).toSorted(), [
+    "check",
+    "gate",
+    "history",
+    "node-tests",
+    "package",
+    "unit",
+  ]);
   for (const job of Object.values(forgejo.jobs)) {
     assert.equal(job["runs-on"], "homelab");
     assert.ok(job["timeout-minutes"] <= 20);
@@ -139,7 +145,7 @@ void test("Forgejo retains bounded Linux checks and GitHub has no active workflo
       false,
     );
   }
-  for (const jobName of ["history", "check", "package"]) {
+  for (const jobName of ["history", "check", "package", "unit", "node-tests"]) {
     const checkout = forgejo.jobs[jobName].steps.find((step) => step.uses);
     assert.equal(
       checkout.uses,
