@@ -1,4 +1,9 @@
 import { MODEL_ROLE_SETTINGS } from "./model-roles.ts";
+import {
+  MODELS_EXTRA_SETTINGS,
+  modelsExtraConfig,
+  type ModelsExtraConfig,
+} from "./models-extra.ts";
 import { modelsDefaultAccount, modelsKeyMask, modelsSignInModels } from "./models-signin.ts";
 import {
   boolSetting,
@@ -328,28 +333,30 @@ export const MODELS_SETTINGS = [
   modelsDefaultAccount,
   modelsKeyMask,
   ...MODEL_ROLE_SETTINGS,
+  ...MODELS_EXTRA_SETTINGS,
 ] as const;
 
-export type ModelsConfig = TextValues<typeof MODELS_TEXT> & {
-  readonly setAsDefault: boolean;
-  readonly confirmDestination: boolean;
-  readonly askReasoning: boolean;
-  readonly groupByProvider: boolean;
-  readonly showContext: boolean;
-  readonly showReasoning: boolean;
-  readonly showVision: boolean;
-  readonly showCost: boolean;
-  /** Favourite model ids, in the order written. */
-  readonly favourites: readonly string[];
-  readonly recentCount: number;
-  readonly maxResults: number;
-  readonly pickerWidth: number;
-  readonly detailsWidth: number;
-  /** Starting model per provider id. */
-  readonly signInModels: Readonly<Record<string, string>>;
-  readonly defaultAccount: string;
-  readonly keyMask: string;
-};
+export type ModelsConfig = TextValues<typeof MODELS_TEXT> &
+  ModelsExtraConfig & {
+    readonly setAsDefault: boolean;
+    readonly confirmDestination: boolean;
+    readonly askReasoning: boolean;
+    readonly groupByProvider: boolean;
+    readonly showContext: boolean;
+    readonly showReasoning: boolean;
+    readonly showVision: boolean;
+    readonly showCost: boolean;
+    /** Favourite model ids, in the order written. */
+    readonly favourites: readonly string[];
+    readonly recentCount: number;
+    readonly maxResults: number;
+    readonly pickerWidth: number;
+    readonly detailsWidth: number;
+    /** Starting model per provider id. */
+    readonly signInModels: Readonly<Record<string, string>>;
+    readonly defaultAccount: string;
+    readonly keyMask: string;
+  };
 
 const list = (value: string): string[] =>
   value
@@ -360,6 +367,7 @@ const list = (value: string): string[] =>
 export function modelsConfig(get: <T>(definition: SettingDefinition<T>) => T): ModelsConfig {
   return {
     ...textValues(MODELS_TEXT, get),
+    ...modelsExtraConfig(get),
     setAsDefault: get(modelsSetAsDefault),
     confirmDestination: get(modelsConfirmDestination),
     askReasoning: get(modelsAskReasoning),

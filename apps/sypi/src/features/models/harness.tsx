@@ -90,6 +90,7 @@ export async function mountModels(
   size: { readonly columns?: number; readonly rows?: number } = {},
 ) {
   const bound: [ModelRole, RoleBinding][] = [];
+  const saved: (readonly string[])[] = [];
   const mounted = await mountFeature(
     modelsFeature({
       source,
@@ -97,6 +98,7 @@ export async function mountModels(
         bound.push([role, binding]);
         return { ok: true };
       },
+      saveRecent: (keys) => saved.push(keys),
     }),
     ["statusline", "palette"],
     {
@@ -116,5 +118,5 @@ export async function mountModels(
     await mounted.settle();
   };
   const frame = (): string => mounted.view.frame();
-  return { ...mounted, keys, press, frame, bound };
+  return { ...mounted, keys, press, frame, bound, saved };
 }

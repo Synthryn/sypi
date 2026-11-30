@@ -12,7 +12,8 @@ import type {
   ProviderEntry,
 } from "../../runtime/models.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
-import { levelOf, takesReasoning } from "./model.ts";
+import { fill } from "../session-commands/model.ts";
+import { isFavourite, levelOf, takesReasoning } from "./model.ts";
 
 export interface PickerState {
   /** Set while choosing the model of a role (Settings) instead of switching the session. */
@@ -29,6 +30,8 @@ export interface PickerState {
   readonly from: ModelEntry | undefined;
   /** Account name per credential, for telling two accounts of one provider apart. */
   readonly accounts: Readonly<Record<string, string>>;
+  /** The roles each listed model is bound to, by model key. */
+  readonly marks: Readonly<Record<string, readonly ModelRole[]>>;
   readonly notice: string | undefined;
 }
 
@@ -41,6 +44,7 @@ const CLOSED: PickerState = {
   pending: undefined,
   from: undefined,
   accounts: {},
+  marks: {},
   notice: undefined,
 };
 
@@ -52,6 +56,11 @@ export interface Picker {
    */
   open(role?: ModelRole): Promise<ActionResult>;
   close(): void;
+  /**
+   * Switches to the next (`1`) or previous (`-1`) model of the favourites, or of every model when
+   * none are set, without opening the picker; confirms first when the history changes account.
+   */
+  cycle(step: 1 | -1): Promise<ActionResult>;
   /**
    * A model was chosen: asks to confirm first when the history would go to another account, then
    * for a reasoning level where it takes one and that is on, else switches.
@@ -73,11 +82,16 @@ export function createPicker(deps: {
   readonly switched: (entry: ModelEntry, controls: ModelControls | undefined) => void;
   /** Binds a role to a model; the reason it could not be saved otherwise. */
   readonly bindRole: (role: ModelRole, binding: RoleBinding) => ActionResult;
+  /** The roles the person bound to a model. */
+  readonly roles: () => Partial<Record<ModelRole, RoleBinding>>;
+  /** Keeps the recent models between runs. */
+  readonly saveRecent: (keys: readonly string[]) => void;
 }): Picker {
   const state = createStore<PickerState>(CLOSED);
   const patch = (next: Partial<PickerState>): void => state.set((s) => ({ ...s, ...next }));
   /** Outlives the picker being closed. */
-  let recent: readonly string[] = [];
+  let recent: readonly string[] | undefined;
+  const recents = (): readonly string[] => (recent ??= deps.config().recentKeys);
 
   const proceed = async (entry: ModelEntry): Promise<void> => {
     if (deps.config().askReasoning && takesReasoning(entry)) {
@@ -93,12 +107,13 @@ export function createPicker(deps: {
       patch({ stage: "notice", pending: undefined, notice: result.reason });
       return;
     }
-    recent = [entry.key, ...recent.filter((key) => key !== entry.key)].slice(0, 20);
+    recent = [entry.key, ...recents().filter((key) => key !== entry.key)].slice(0, 20);
+    deps.saveRecent(recent);
     deps.switched(entry, controls);
-    state.set({ ...CLOSED, recent });
+    state.set({ ...CLOSED, recent: recents() });
   };
 
-  return {
+  const picker: Picker = {
     state,
     async open(role) {
       const [listing, providers] = await Promise.all([
@@ -117,10 +132,63 @@ export function createPicker(deps: {
           ? providers.providers.flatMap((p) => p.accounts.map((a) => [a.credentialId, a.accountId]))
           : [],
       );
-      state.set({ ...CLOSED, role, stage: "models", listing, signedOut, accounts, recent });
+      // Roles bound to a model show on it: the binding keeps the runtime's references, so only
+      // the models of that name are asked for theirs.
+      const marks: Record<string, ModelRole[]> = {};
+      await Promise.all(
+        Object.entries(deps.roles()).flatMap(([name, binding]) =>
+          listing.models
+            .filter((model) => model.name === binding.label)
+            .map(async (model) => {
+              const refs = await deps.source.refs(model);
+              if (refs.ok && refs.credential === binding.credential && refs.model === binding.model)
+                (marks[model.key] ??= []).push(name as ModelRole);
+            }),
+        ),
+      );
+      state.set({
+        ...CLOSED,
+        role,
+        stage: "models",
+        listing,
+        signedOut,
+        accounts,
+        marks,
+        recent: recents(),
+      });
       return { ok: true };
     },
-    close: () => state.set({ ...CLOSED, recent }),
+    close: () => state.set({ ...CLOSED, recent: recents() }),
+    async cycle(step) {
+      const listing = await deps.source.models();
+      if (!listing.ok) return { ok: false, reason: listing.reason };
+      const config = deps.config();
+      const favourites = listing.models.filter((model) => isFavourite(model, config));
+      const scope = config.cycleFavourites && favourites.length > 0 ? favourites : listing.models;
+      const at = scope.findIndex((model) => model.key === listing.current);
+      const next =
+        scope[
+          at < 0 ? (step > 0 ? 0 : scope.length - 1) : (at + step + scope.length) % scope.length
+        ];
+      if (next === undefined || next.key === listing.current)
+        return { ok: false, reason: config.cycleNone };
+      const from = listing.models.find((model) => model.key === listing.current);
+      if (
+        config.confirmDestination &&
+        from !== undefined &&
+        from.credentialId !== next.credentialId
+      ) {
+        const opened = await picker.open();
+        if (!opened.ok) return opened;
+        await picker.choose(next.key);
+        return { ok: true };
+      }
+      await apply(next, undefined);
+      // A refused switch shows its reason in the notice sheet.
+      return state.get().stage === "notice"
+        ? { ok: true }
+        : { ok: true, message: fill(config.cycleNotice, { model: next.name }) };
+    },
     async choose(key) {
       const entry = state.get().listing?.models.find((model) => model.key === key);
       if (entry === undefined) return;
@@ -134,7 +202,7 @@ export function createPicker(deps: {
               label: entry.name,
             })
           : refs;
-        if (saved.ok) state.set({ ...CLOSED, recent });
+        if (saved.ok) state.set({ ...CLOSED, recent: recents() });
         else patch({ stage: "notice", pending: undefined, notice: saved.reason });
         return;
       }
@@ -170,4 +238,5 @@ export function createPicker(deps: {
       );
     },
   };
+  return picker;
 }

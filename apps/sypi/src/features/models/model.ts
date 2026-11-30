@@ -3,6 +3,12 @@ import type { ModelsConfig } from "../../config/domains/models.ts";
 import type { ModelEntry, ModelListing, ProviderEntry } from "../../runtime/models.ts";
 import { fill } from "../session-commands/model.ts";
 import { searchItems } from "./search.ts";
+import { ROLE_LABEL, type RoleBinding } from "../../config/domains/model-roles.ts";
+import type { ModelRole } from "../../../../../packages/protocol/src/model-controls.ts";
+
+/** Whether the favourites name `entry`, by its model id or its display name. */
+export const isFavourite = (entry: ModelEntry, config: ModelsConfig): boolean =>
+  config.favourites.includes(entry.model) || config.favourites.includes(entry.name);
 
 /** A context window as people write it: 512, 32k, 1.5M. */
 export function tokensText(tokens: number): string {
@@ -15,12 +21,19 @@ export function tokensText(tokens: number): string {
 export function badgesOf(
   entry: ModelEntry,
   config: ModelsConfig,
-  state: { readonly current: boolean; readonly favourite: boolean },
+  state: {
+    readonly current: boolean;
+    readonly favourite: boolean;
+    readonly roles?: readonly ModelRole[];
+  },
 ): string[] {
   const price = entry.pricing;
   const parts = [
     state.current ? config.currentBadge : "",
     state.favourite ? config.favouriteBadge : "",
+    state.roles !== undefined && state.roles.length > 0
+      ? fill(config.roleBadge, { roles: state.roles.map((role) => ROLE_LABEL[role]).join(", ") })
+      : "",
     config.showContext && entry.contextWindow !== null
       ? fill(config.contextBadge, { tokens: tokensText(entry.contextWindow) })
       : "",
@@ -52,14 +65,19 @@ export function pickerSources(input: {
   readonly signedOut: readonly ProviderEntry[];
   readonly recent: readonly string[];
   readonly config: ModelsConfig;
+  /** The roles each model (by key) is bound to. */
+  readonly marks: Readonly<Record<string, readonly ModelRole[]>>;
+  /** The roles the person bound, and the text of one that is not. */
+  readonly roles: Readonly<Partial<Record<ModelRole, RoleBinding>>>;
+  readonly unbound: string;
 }): PaletteSource[] {
-  const { listing, signedOut, recent, config } = input;
-  const favourite = (entry: ModelEntry): boolean =>
-    config.favourites.includes(entry.model) || config.favourites.includes(entry.name);
+  const { listing, signedOut, recent, config, marks, roles, unbound } = input;
+  const favourite = (entry: ModelEntry): boolean => isFavourite(entry, config);
   const item = (entry: ModelEntry, group?: string): PaletteItem => {
     const badges = badgesOf(entry, config, {
       current: entry.key === listing.current,
       favourite: favourite(entry),
+      roles: marks[entry.key] ?? [],
     });
     const label =
       config.groupByProvider || group !== undefined
@@ -115,6 +133,19 @@ export function pickerSources(input: {
         icon: "user",
         label: fill(config.signInItem, { provider: provider.label }),
         keywords: provider.id,
+      })),
+    },
+    {
+      id: "roles",
+      title: config.groupRoles,
+      items: (Object.keys(ROLE_LABEL) as ModelRole[]).map((role) => ({
+        id: role,
+        icon: "mode",
+        label: fill(config.roleEntry, {
+          role: ROLE_LABEL[role],
+          model: roles[role]?.label || unbound,
+        }),
+        keywords: `role roles assign ${ROLE_LABEL[role]} ${role}`,
       })),
     },
   ];

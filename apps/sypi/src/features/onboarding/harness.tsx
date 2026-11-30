@@ -148,7 +148,11 @@ export async function mountOnboarding(
   );
   paletteFeature.install(mounted);
   if (models !== undefined)
-    modelsFeature({ source: models, bindRole: () => ({ ok: true }) }).install(mounted);
+    modelsFeature({
+      source: models,
+      bindRole: () => ({ ok: true }),
+      saveRecent: () => undefined,
+    }).install(mounted);
   const themed: string[] = [];
   mounted.actions.register({
     id: "theme.set",

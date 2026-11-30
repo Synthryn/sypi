@@ -15,6 +15,8 @@ import { PickerView } from "./picker-view.tsx";
 export const MODEL_PICK = "model.pick";
 export const PROVIDER_LOGIN = "provider.login";
 /** Opens the picker for one role's model (`/settings`); the argument is the role id. */
+export const MODEL_CYCLE = "model.cycle";
+export const MODEL_CYCLE_BACK = "model.cycleBack";
 export const MODEL_ROLE_PICK = "model.role.pick";
 
 /**
@@ -26,6 +28,8 @@ export function modelsFeature(deps: {
   readonly source: ModelsSource;
   /** Saves the model a role was bound to; the reason it could not be saved otherwise. */
   readonly bindRole: (role: ModelRole, binding: RoleBinding) => ActionResult;
+  /** Keeps the recently chosen models between runs. */
+  readonly saveRecent: (keys: readonly string[]) => void;
 }): Feature {
   return {
     id: "models",
@@ -53,6 +57,8 @@ export function modelsFeature(deps: {
           showEffort(app, controls?.effort);
         },
         bindRole: deps.bindRole,
+        roles: () => config.get().modelRoles.roles,
+        saveRecent: deps.saveRecent,
       });
       const surface = slots.register({
         slot: "palette",
@@ -90,6 +96,16 @@ export function modelsFeature(deps: {
         slash: ["model"],
         run: () => picker.open(),
       });
+      const undoCycle = actions.provide({
+        id: MODEL_CYCLE,
+        title: "Next model",
+        run: () => picker.cycle(1),
+      });
+      const undoCycleBack = actions.provide({
+        id: MODEL_CYCLE_BACK,
+        title: "Previous model",
+        run: () => picker.cycle(-1),
+      });
       const undoRole = actions.provide({
         id: MODEL_ROLE_PICK,
         title: "Choose model for a role",
@@ -109,6 +125,8 @@ export function modelsFeature(deps: {
         stopWatching();
         undoPick();
         undoRole();
+        undoCycle();
+        undoCycleBack();
         undoLogin();
         picker.close();
         login.close();

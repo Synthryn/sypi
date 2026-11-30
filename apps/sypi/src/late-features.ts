@@ -42,6 +42,7 @@ import { leftoversFeature } from "./features/leftovers/index.ts";
 import { effortFeature } from "./features/effort/index.ts";
 import type { EffortOnce } from "./features/effort/once.ts";
 import { modelRoleSettings } from "./config/domains/model-roles.ts";
+import { modelsRecent } from "./config/domains/models-extra.ts";
 import { modelsFeature } from "./features/models/index.tsx";
 import { slashCommandsFeature } from "./features/slash-commands/index.tsx";
 import { onboardingFeature } from "./features/onboarding/index.tsx";
@@ -170,6 +171,11 @@ export function lateFeatures(deps: {
         return saved.ok || settings.set(definition, binding, "live").ok
           ? { ok: true }
           : { ok: false, reason: saved.message };
+      },
+      saveRecent: (keys) => {
+        const scope = settings.profile === undefined ? "global" : "profile";
+        if (!settings.set(modelsRecent, keys.join(","), scope).ok)
+          settings.set(modelsRecent, keys.join(","), "live");
       },
     }),
     slashCommandsFeature({ models: session.models, mcp: session.mcp }),
