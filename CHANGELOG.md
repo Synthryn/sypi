@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Plugin tabs
+
+- Buttons may carry `selected` (true/false on every button of a run): the host draws such a run as one compact
+  segmented control (tabs, roots, workspaces, connections, sort orders) or, for long runs and labels, a pick list.
+  GitLab, containers, coverage, database, logs search and terraform use it instead of `●`/`○` labels
+  ([docs/plugin-sdk.md](docs/plugin-sdk.md#tabs-and-pick-rows-selected-on-buttons)).
+
 ### Tools from inside a tool (`tool.catalog`, `tool.nested`)
 
 - Two new plugin capabilities: a package's own tool (or request hook) can read the run's tool list, and its tool

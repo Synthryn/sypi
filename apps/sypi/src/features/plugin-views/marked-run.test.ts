@@ -10,6 +10,12 @@ describe("marked button runs", () => {
     expect(markedRun([btn("a", "● web"), btn("b", "Refresh")])).toBe(false);
   });
 
+  it("also are two or more buttons that all say whether they are the picked one", () => {
+    const tab = (nodeId: string, selected: boolean) => ({ ...btn(nodeId, nodeId), selected });
+    expect(markedRun([tab("a", true), tab("b", false)])).toBe(true);
+    expect(markedRun([tab("a", true), btn("b", "Refresh")])).toBe(false);
+  });
+
   it("split a label into its words and whether it is selected", () => {
     expect(unmarked("● web")).toEqual({ text: "web", on: true });
     expect(unmarked("○ db")).toEqual({ text: "db", on: false });

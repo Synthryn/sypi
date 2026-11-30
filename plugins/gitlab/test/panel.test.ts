@@ -83,9 +83,13 @@ describe("/gitlab", () => {
         "refresh",
       ]),
     );
-    expect(h.nodes().find((node) => node.nodeId === "tab:merge_request")?.label).toBe(
-      "● Merge requests",
-    );
+    expect(h.nodes().find((node) => node.nodeId === "tab:merge_request")).toMatchObject({
+      label: "Merge requests",
+      selected: true,
+    });
+    expect(h.nodes().find((node) => node.nodeId === "tab:issue")).toMatchObject({
+      selected: false,
+    });
   });
 
   it("reads its words in any order: kind, state, project, number", async () => {
@@ -138,7 +142,10 @@ describe("/gitlab", () => {
     expect(h.panel()).toContain("#7 Login fails on Safari");
     await h.press("state:closed");
     expect(h.panel()).toContain("#6 Old typo");
-    expect(h.nodes().find((node) => node.nodeId === "state:closed")?.label).toBe("● Closed");
+    expect(h.nodes().find((node) => node.nodeId === "state:closed")).toMatchObject({
+      label: "Closed",
+      selected: true,
+    });
   });
 
   it("goes from a merge request to its pipeline and its jobs, and back to the list", async () => {

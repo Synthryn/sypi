@@ -23,7 +23,12 @@ export interface View {
 }
 
 const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
-const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
+const button = (nodeId: string, label: string, selected?: boolean): Node => ({
+  kind: "button",
+  nodeId,
+  label,
+  ...(selected === undefined ? {} : { selected }),
+});
 const group = (nodeId: string, label: string, children: Node[]): Node => ({
   kind: "group",
   nodeId,
@@ -104,7 +109,7 @@ export function panelChildren(view: View, config: Configuration, drawn: Drawn): 
     group(
       "tabs",
       "Show",
-      TABS.map((tab) => button(`tab:${tab}`, `${tab === view.tab ? "● " : "○ "}${tab}`)),
+      TABS.map((tab) => button(`tab:${tab}`, tab, tab === view.tab)),
     ),
   );
   if (view.tab === "containers") {
@@ -129,9 +134,7 @@ export function panelChildren(view: View, config: Configuration, drawn: Drawn): 
         group(
           "pick",
           "Act on",
-          shown.map((c) =>
-            button(`select:${c.id}`, `${c.id === view.selected?.id ? "● " : ""}${c.name}`),
-          ),
+          shown.map((c) => button(`select:${c.id}`, c.name, c.id === view.selected?.id)),
         ),
       );
     if (view.selected) out.push(selectedNodes(view.selected, view, config, drawn));

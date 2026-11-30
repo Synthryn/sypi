@@ -329,6 +329,9 @@ it("shared public view validation rejects invalid controls and preserves their i
     { ...pressable, icon: "Not An Id" },
   ])
     expect(isPublicClientNode(bad)).toBe(false);
+  expect(isPublicClientNode({ ...pressable, selected: true })).toBe(true);
+  expect(isPublicClientNode({ ...pressable, icon: "send", selected: false })).toBe(true);
+  expect(isPublicClientNode({ ...pressable, selected: "yes" })).toBe(false);
   const pick = { kind: "choice", nodeId: "c", label: "Pick", selectedId: null };
   expect(isPublicClientNode({ ...pick, options: [{ id: "a", label: "A", icon: "tool" }] })).toBe(
     true,

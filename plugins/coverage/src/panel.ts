@@ -284,7 +284,8 @@ function build(view: View, config: Configuration, drawn: Drawn, files: number): 
         picks.map((file, at) =>
           button(
             `pick:${at}`,
-            `${view.selected?.file.path === file.path ? "● " : ""}${file.path.split("/").at(-1) ?? file.path}`,
+            file.path.split("/").at(-1) ?? file.path,
+            view.selected?.file.path === file.path,
           ),
         ),
       ),
@@ -296,9 +297,7 @@ function build(view: View, config: Configuration, drawn: Drawn, files: number): 
     group(
       "sort",
       "Order",
-      SORTS.map((mode) =>
-        button(`sort:${mode}`, `${mode === view.sort ? "● " : "○ "}${SORT_TITLES[mode]}`),
-      ),
+      SORTS.map((mode) => button(`sort:${mode}`, SORT_TITLES[mode], mode === view.sort)),
     ),
     button(
       "diff:toggle",

@@ -162,6 +162,10 @@ export function app(
       } as PluginHostMethodMap["plugin.view.action"]["params"]),
     buttons: () => flat(latest()).flatMap((node) => (node.kind === "button" ? [node.nodeId] : [])),
     labels: () => flat(latest()).flatMap((node) => (node.kind === "button" ? [node.label] : [])),
+    picked: () =>
+      flat(latest()).flatMap((node) =>
+        node.kind === "button" && node.selected === true ? [node.label] : [],
+      ),
     texts: () => texts(latest()),
     nextConfig: (next: unknown) => {
       config = next;

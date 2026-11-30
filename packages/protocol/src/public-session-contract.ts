@@ -239,6 +239,11 @@ type ButtonNode = {
   readonly label: string;
   /** An icon id from the client's icon pack, drawn before the label. */
   readonly icon?: string;
+  /**
+   * Set on every button of a run that picks one of several (tabs, a root, a workspace): the client
+   * draws the run as one segmented control and marks the `true` one.
+   */
+  readonly selected?: boolean;
 };
 type DiffNode = {
   readonly kind: "diff";
@@ -360,6 +365,8 @@ const node: Schema<PublicNode> = (value) => {
         result = union(
           object({ kind: literal("button"), nodeId: id, label }),
           object({ kind: literal("button"), nodeId: id, label, icon }),
+          object({ kind: literal("button"), nodeId: id, label, selected: boolean }),
+          object({ kind: literal("button"), nodeId: id, label, icon, selected: boolean }),
         )(input);
         break;
       case "diff":

@@ -4,7 +4,7 @@ import { mark, wordOf } from "./tools.ts";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
-  | { kind: "button"; nodeId: string; label: string; icon?: string }
+  | { kind: "button"; nodeId: string; label: string; icon?: string; selected?: boolean }
   | {
       kind: "input";
       nodeId: string;
@@ -51,11 +51,12 @@ const ID_BYTES = 240;
 const FILES_SHOWN = 8;
 
 const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
-const button = (nodeId: string, label: string, icon?: string): Node => ({
+const button = (nodeId: string, label: string, icon?: string, selected?: boolean): Node => ({
   kind: "button",
   nodeId,
   label: clip(label, 200),
   ...(icon === undefined ? {} : { icon }),
+  ...(selected === undefined ? {} : { selected }),
 });
 const group = (nodeId: string, label: string, children: Node[]): Node => ({
   kind: "group",
@@ -148,7 +149,7 @@ function listNode(view: ListView, rows: number): Node[] {
     "states",
     "",
     STATES[view.what].map(([value, label]) =>
-      button(`state:${value}`, value === view.filter ? `● ${label}` : label),
+      button(`state:${value}`, label, undefined, value === view.filter),
     ),
   );
   return [
@@ -299,9 +300,7 @@ function build(view: View, rows: number, comments: number, chars: number): Node[
       group(
         "tabs",
         "",
-        TABS.map(([what, label]) =>
-          button(`tab:${what}`, what === view.what ? `● ${label}` : label),
-        ),
+        TABS.map(([what, label]) => button(`tab:${what}`, label, undefined, what === view.what)),
       ),
     );
     if (opened?.kind === "list") nodes.push(...listNode(opened, rows));

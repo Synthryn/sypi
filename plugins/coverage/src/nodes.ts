@@ -1,7 +1,7 @@
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
-  | { kind: "button"; nodeId: string; label: string }
+  | { kind: "button"; nodeId: string; label: string; selected?: boolean }
   | { kind: "group"; nodeId: string; label: string; children: Node[] }
   | { kind: "badges"; nodeId: string; items: { label: string; tone: Tone }[] }
   | {
@@ -38,7 +38,12 @@ const clip = (value: string, limit: number) =>
   value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 
 export const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
-export const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
+export const button = (nodeId: string, label: string, selected?: boolean): Node => ({
+  kind: "button",
+  nodeId,
+  label,
+  ...(selected === undefined ? {} : { selected }),
+});
 export const group = (nodeId: string, label: string, children: Node[]): Node => ({
   kind: "group",
   nodeId,

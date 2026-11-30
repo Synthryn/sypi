@@ -158,11 +158,14 @@ export function Segmented({
   value,
   onChange,
   label,
+  sunk = false,
 }: {
   readonly segments: readonly Segment[];
   readonly value: string;
   readonly onChange: (id: string) => void;
   readonly label: string;
+  /** On a card (surface tone): the control sinks to the canvas colour like a field, so it reads as one control. */
+  readonly sunk?: boolean;
 }): ReactElement {
   const { theme } = useEnvironment();
   const metrics = useMetrics();
@@ -181,7 +184,7 @@ export function Segmented({
             const next = [...keys][0];
             if (next !== undefined) onChange(next);
           }}
-          className={`flex flex-row shrink-0 bg-surface ${theme.radius.control}`}
+          className={`flex flex-row shrink-0 ${sunk ? "bg-canvas" : "bg-surface"} ${theme.radius.control}`}
         >
           {line.map((segment) => (
             <ToggleButton

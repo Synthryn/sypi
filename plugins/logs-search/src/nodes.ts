@@ -1,7 +1,7 @@
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
-  | { kind: "button"; nodeId: string; label: string }
+  | { kind: "button"; nodeId: string; label: string; selected?: boolean }
   | { kind: "group"; nodeId: string; label: string; children: Node[] }
   | { kind: "badges"; nodeId: string; items: { label: string; tone: Tone }[] }
   | {

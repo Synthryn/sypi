@@ -59,7 +59,12 @@ export interface View {
 }
 
 const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
-const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
+const button = (nodeId: string, label: string, selected?: boolean): Node => ({
+  kind: "button",
+  nodeId,
+  label,
+  ...(selected === undefined ? {} : { selected }),
+});
 const group = (nodeId: string, label: string, children: Node[]): Node => ({
   kind: "group",
   nodeId,
@@ -137,7 +142,8 @@ function planNodes(planned: Planned, view: View, config: Configuration, drawn: D
         shown.map((change, index) =>
           button(
             `select:${first + index}`,
-            `${change.address === picked?.address ? "● " : ""}${change.address}`.slice(0, 80),
+            change.address.slice(0, 80),
+            change.address === picked?.address,
           ),
         ),
       ),
@@ -203,9 +209,7 @@ export function panelChildren(view: View, config: Configuration, drawn: Drawn): 
       group(
         "roots",
         "Root module",
-        view.roots
-          .slice(0, 12)
-          .map((root, at) => button(`root:${at}`, `${root === view.dir ? "● " : "○ "}${root}`)),
+        view.roots.slice(0, 12).map((root, at) => button(`root:${at}`, root, root === view.dir)),
       ),
     );
   // The buttons come first: on a phone a long plan would push them off the screen.
@@ -229,7 +233,7 @@ export function panelChildren(view: View, config: Configuration, drawn: Drawn): 
         "Select a workspace",
         view.workspaces
           .slice(0, 16)
-          .map((name, at) => button(`ws:${at}`, `${name === view.workspace ? "● " : "○ "}${name}`)),
+          .map((name, at) => button(`ws:${at}`, name, name === view.workspace)),
       ),
     );
   if (view.planned) out.push(planNodes(view.planned, view, config, drawn));

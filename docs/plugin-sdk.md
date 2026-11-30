@@ -388,6 +388,16 @@ The ids a client knows are those of its icon pack (`appearance.icons`); an id it
 drawn, so a package may name an icon newer than the client. An `icon` that is not an id of this shape refuses the
 tree like any other bad field; a node without one is unchanged.
 
+#### Tabs and pick rows (`selected` on buttons)
+
+A run of two or more `button` nodes that each carry `selected: true` or `selected: false` is one pick of several
+(tabs, a root module, a connection): the client draws the run as a segmented control with the `true` button
+marked, one font, tap and arrow keys to move, wrapping onto more lines on a phone-width window. Six or fewer
+short labels (24 characters) make the control; a longer run, or longer labels, are listed one per row. A press
+arrives as the usual button press of that node. Use it instead of `●`/`○` in labels (still drawn as a pick
+list). The field is additive: a button without it is an ordinary button, and a client older than this field
+refuses a tree that uses it.
+
 #### Multi-line text fields
 
 An `input` node is one line by default: `{kind: "input", nodeId, label, value, maxBytes}`. Adding

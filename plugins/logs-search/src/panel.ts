@@ -31,7 +31,12 @@ export interface View {
 }
 
 const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
-const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
+const button = (nodeId: string, label: string, selected?: boolean): Node => ({
+  kind: "button",
+  nodeId,
+  label,
+  ...(selected === undefined ? {} : { selected }),
+});
 const group = (nodeId: string, label: string, children: Node[]): Node => ({
   kind: "group",
   nodeId,
@@ -111,19 +116,13 @@ export function panelChildren(view: View, config: Configuration, drawn: Drawn): 
   if (view.query !== "") out.push(text("query", `Searching for "${view.query}"`));
   out.push(
     group("sources", "Source", [
-      ...view.sources.map((name) =>
-        button(`source:${name}`, `${name === view.source ? "● " : "○ "}${name}`),
-      ),
-      ...(view.sources.length > 1
-        ? [button("source:all", `${view.source === "all" ? "● " : "○ "}all`)]
-        : []),
+      ...view.sources.map((name) => button(`source:${name}`, name, name === view.source)),
+      ...(view.sources.length > 1 ? [button("source:all", "all", view.source === "all")] : []),
     ]),
     group(
       "levels",
       "Level",
-      LEVELS.map((level) =>
-        button(`level:${level}`, `${level === view.level ? "● " : "○ "}${level}`),
-      ),
+      LEVELS.map((level) => button(`level:${level}`, level, level === view.level)),
     ),
     button(
       "toggle:group",
@@ -158,7 +157,7 @@ export function panelChildren(view: View, config: Configuration, drawn: Drawn): 
       group(
         "pick",
         "Look at",
-        shown.map((_, at) => button(`pick:${at}`, `${at === view.selected ? "● " : ""}#${at + 1}`)),
+        shown.map((_, at) => button(`pick:${at}`, `#${at + 1}`, at === view.selected)),
       ),
     );
   const chosen = view.selected === undefined ? undefined : shown[view.selected];

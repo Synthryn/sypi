@@ -12,21 +12,19 @@ const start = (settings: Record<string, unknown> = {}) => {
   });
   return { ...harness, dir };
 };
-const tablesOf = (h: Harness) =>
-  h
-    .labels()
-    .filter((label) => label.includes("·") && !label.startsWith("●") && !label.startsWith("○"));
+const tablesOf = (h: Harness) => h.labels().filter((label) => label.includes("·"));
 
 describe("/db", () => {
   it("with several connections asks which one, until a default is set", async () => {
     const h = start();
     await h.command();
-    expect(h.labels().slice(0, 2)).toEqual(["○ shop (sqlite)", "○ other (sqlite)"]);
+    expect(h.labels().slice(0, 2)).toEqual(["shop (sqlite)", "other (sqlite)"]);
+    expect(h.picked()).toEqual([]);
     expect(h.texts().join("\n")).toContain("Name a connection: shop, other");
     expect(h.panels.at(-1)?.required.toSorted()).toEqual(["button", "group", "input", "text"]);
     const chosen = start({ defaultConnection: "other" });
     await chosen.command();
-    expect(chosen.labels()).toContain("● other (sqlite)");
+    expect(chosen.picked()).toEqual(["other (sqlite)"]);
     expect(chosen.buttons().filter((id) => id.startsWith("table:"))).toHaveLength(3);
   });
 
@@ -109,10 +107,10 @@ describe("/db", () => {
     await h.press("table:1");
     expect(h.texts().join("\n")).toContain("ada@example.com");
     await h.command("other");
-    expect(h.labels()).toContain("● other (sqlite)");
+    expect(h.picked()).toEqual(["other (sqlite)"]);
     expect(h.texts().join("\n")).not.toContain("ada@example.com");
     await h.press("use:shop");
-    expect(h.labels()).toContain("● shop (sqlite)");
+    expect(h.picked()).toEqual(["shop (sqlite)"]);
   });
 
   it("runs /db followed by a read statement", async () => {

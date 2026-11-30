@@ -2,7 +2,7 @@ import { clip } from "./card.ts";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
-  | { kind: "button"; nodeId: string; label: string }
+  | { kind: "button"; nodeId: string; label: string; selected?: boolean }
   | { kind: "input"; nodeId: string; label: string; value: string; maxBytes: number }
   | { kind: "group"; nodeId: string; label: string; children: Node[] };
 
@@ -67,7 +67,12 @@ export function render(grid: Grid, width: number): string {
 }
 
 const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
-const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
+const button = (nodeId: string, label: string, selected?: boolean): Node => ({
+  kind: "button",
+  nodeId,
+  label,
+  ...(selected === undefined ? {} : { selected }),
+});
 
 export const GRID_WIDTH = 32;
 
@@ -80,7 +85,7 @@ export function panelChildren(view: View): Node[] {
       nodeId: "connections",
       label: "Connections",
       children: view.connections.map((entry) =>
-        button(`use:${entry.id}`, `${entry.selected ? "● " : "○ "}${entry.label}`),
+        button(`use:${entry.id}`, entry.label, entry.selected),
       ),
     });
   if (view.tablesNote !== "") out.push(text("tables-note", view.tablesNote));
