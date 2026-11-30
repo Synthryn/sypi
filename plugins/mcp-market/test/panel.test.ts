@@ -37,6 +37,14 @@ it("opens with cards: title, description, badges, the exact line it adds, needs,
   );
 });
 
+it("lists the servers before the registry notice, so a phone sees results first", async () => {
+  const t = app(folder(), { config: {} });
+  await t.open("weather");
+  const ids = t.nodes().map((node) => node.nodeId);
+  expect(ids).toContain("notice:0");
+  expect(ids.indexOf("notice:0")).toBeGreaterThan(ids.indexOf("card:0"));
+});
+
 it("draws badges as one line of text where the client has none", async () => {
   const t = app(folder(), { badges: false });
   await t.open("weather");

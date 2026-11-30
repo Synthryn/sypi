@@ -93,8 +93,6 @@ function browse(state: PanelState): Node[] {
   const nodes: Node[] = [];
   const { found } = state;
   if (found) {
-    for (const notice of found.notices.slice(0, 4))
-      nodes.push(text(`notice:${nodes.length}`, notice));
     nodes.push(
       text(
         "count",
@@ -104,6 +102,8 @@ function browse(state: PanelState): Node[] {
       ),
     );
     found.servers.forEach((server, at) => nodes.push(card(state, server, at)));
+    // After the cards: on a phone a long registry notice would push every result off the screen.
+    found.notices.slice(0, 4).forEach((notice, at) => nodes.push(text(`notice:${at}`, notice)));
   }
   return nodes;
 }
