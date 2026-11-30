@@ -285,13 +285,9 @@ an unknown target, command, key or a repeated id refuses the manifest. See
 A manifest may add `provides` (at most 16): `{role, command}` entries saying the package fills a client
 role with one of its own `commands`, so core names no package. A role is filled once per manifest; an
 unknown role, a command the manifest does not declare, a repeated role or an extra key refuses it. With
-several installed, enabled packages filling a role the first by package id is used. `hunk-revert`:
-the Review changes page runs the command with the JSON argument `{path, now, was}` (the file's text
-now and the text it should hold) through the same consent as typing the command, and the command
-reports success or failure as any command does. Without a provider the page says so and points to
-Extensions.
+several installed, enabled packages filling a role the first by package id is used.
 
-The same mechanism lets core drive the goal, memory and plan packages without naming them.
+The mechanism lets core drive the goal, memory and plan packages without naming them.
 `goal-control`: the command takes `{text}` (an objective, or `status`, `resume`, `stop`) and the
 package publishes its progress as the `goal-progress` panel. `memory-store`: the command lists memories
 (argument `{after}` for the next page) and the package also declares `memory-update`,

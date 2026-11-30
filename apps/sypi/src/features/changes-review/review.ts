@@ -5,17 +5,12 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { replaceDraft } from "../context-menu/draft.ts";
 import { PANES_NVIM } from "../panes/model.ts";
-import { providerOf } from "../../runtime/roles.ts";
-import { commandActionId } from "../plugin-views/commands.ts";
 import { fill } from "../session-commands/model.ts";
 import { selectReview, type ReviewFile, type ReviewHunk } from "./model.ts";
-
-/** The role whose provider writes a revert once the person approves it. */
-export const REVERT_ROLE = "hunk-revert";
+import { planRevert, writeRevert } from "./revert.ts";
 
 export type Decision =
   | { readonly kind: "kept" }
-  | { readonly kind: "revert-sent" }
   | { readonly kind: "reverted" }
   | { readonly kind: "revert-failed"; readonly reason: string };
 
@@ -54,10 +49,6 @@ export function selectionOf(
 
 export const diffText = (hunk: ReviewHunk): string => [hunk.header, ...hunk.lines].join("\n");
 
-/** The revert command's argument: the file and the text it holds now (`now`) and should hold (`was`). */
-export const revertArgument = (path: string, hunk: ReviewHunk): string =>
-  JSON.stringify({ path, now: hunk.after, was: hunk.before });
-
 export interface Review {
   readonly state: Store<ReviewState>;
   /** Opens the page on `path` (the first changed file without one). */
@@ -68,27 +59,26 @@ export interface Review {
   /** One change on; past the end of a file it goes to the neighbouring file. */
   moveHunk(delta: -1 | 1): void;
   keep(): void;
-  revert(): Promise<void>;
+  /** Press once to be asked, again on the same change to write the file. */
+  revert(): void;
   copy(write: (text: string) => void): void;
   openEditor(): Promise<void>;
   rework(): void;
-  /** A revert the runtime or the package refused. */
-  revertFailed(reason: string): void;
-  /** The oldest revert handed over was written. */
-  revertDone(): void;
 }
 
 export function createReview(deps: {
   readonly client: ClientStore;
   readonly actions: ActionRegistry;
   readonly config: Pick<Store<SypiConfig>, "get">;
+  /** The directory the session edits files in. */
+  readonly workspace: () => string;
 }): Review {
-  const { client, actions, config } = deps;
+  const { client, actions, config, workspace } = deps;
   const state = createStore<ReviewState>(CLOSED);
   const patch = (change: Partial<ReviewState>): void => state.set((s) => ({ ...s, ...change }));
   const ui = (): ChangesReviewConfig => config.get().changesReview;
-  /** Reverts handed over and not yet answered, oldest first: the package answers in the order it was asked. */
-  const sent: { readonly id: string; readonly path: string }[] = [];
+  /** The change a first press asked about, with the digest of the file the person was shown it for. */
+  let asked: { readonly id: string; readonly digest: string } | undefined;
   const selected = (): Selection | undefined =>
     selectionOf(selectReview(client.get()), state.get());
   /** The selection when `allowed` says the action is on; else the notice says why not. */
@@ -107,16 +97,6 @@ export function createReview(deps: {
         decisions: Object.fromEntries(decision === undefined ? rest : [...rest, [id, decision]]),
       };
     });
-  /** The package names the file in its refusals; the runtime's own refusals do not, and take the oldest. */
-  const revertFailed = (reason: string): void => {
-    const named = sent.findIndex((entry) => reason.includes(entry.path));
-    const [entry] = sent.splice(Math.max(0, named), 1);
-    if (entry !== undefined) decide(entry.id, { kind: "revert-failed", reason });
-  };
-  const revertDone = (): void => {
-    const [entry] = sent.splice(0, 1);
-    if (entry !== undefined) decide(entry.id, { kind: "reverted" });
-  };
   const go = (fileIndex: number, hunk: number): void => {
     const file = selectReview(client.get())[fileIndex];
     if (file !== undefined) patch({ path: file.path, hunk, notice: "" });
@@ -125,9 +105,13 @@ export function createReview(deps: {
     state,
     open(path) {
       const files = selectReview(client.get());
+      asked = undefined;
       state.set({ ...state.get(), open: true, path: path ?? files[0]?.path, hunk: 0, notice: "" });
     },
-    close: () => patch({ open: false, notice: "" }),
+    close() {
+      asked = undefined;
+      patch({ open: false, notice: "" });
+    },
     select: (path, hunk) => patch({ path, hunk, notice: "" }),
     moveFile(delta) {
       const files = selectReview(client.get());
@@ -152,20 +136,33 @@ export function createReview(deps: {
       decide(at.hunk.id, kept ? undefined : { kind: "kept" });
       patch({ notice: "" });
     },
-    async revert() {
+    revert() {
       const at = guarded(ui().allowRevert, ui().revertLabel);
       if (at === undefined) return;
-      const provider = providerOf(REVERT_ROLE);
-      const id = provider && commandActionId(provider.package, provider.command);
-      if (id === undefined || actions.get(id) === undefined)
-        return patch({ notice: ui().revertUnavailable });
       if (at.hunk.oldUnknown) return patch({ notice: ui().revertWholeFile });
       if (at.hunk.after === "") return patch({ notice: ui().revertNoPlace });
-      decide(at.hunk.id, { kind: "revert-sent" });
-      sent.push({ id: at.hunk.id, path: at.file.path });
-      patch({ notice: fill(ui().revertAsk, { path: at.file.path }) });
-      const result = await actions.run(id, revertArgument(at.file.path, at.hunk));
-      if (!result.ok) revertFailed(result.reason);
+      const id = at.hunk.id;
+      const before = asked;
+      asked = undefined;
+      try {
+        const plan = planRevert(workspace(), at.file.path, at.hunk);
+        if (before?.id !== id) {
+          asked = { id, digest: plan.digest };
+          return patch({
+            notice: fill(ui().revertConfirm, { path: at.file.path, key: ui().keyRevert }),
+          });
+        }
+        if (before.digest !== plan.digest)
+          throw new Error(`${at.file.path}: ${ui().revertChanged}`);
+        writeRevert(plan);
+        decide(id, { kind: "reverted" });
+      } catch (error) {
+        decide(id, {
+          kind: "revert-failed",
+          reason: error instanceof Error ? error.message : String(error),
+        });
+      }
+      patch({ notice: "" });
     },
     copy(write) {
       const at = guarded(ui().allowCopy, ui().copyLabel);
@@ -191,7 +188,5 @@ export function createReview(deps: {
         fill(ui().reworkPrompt, { path: at.file.path, line, hunk: diffText(at.hunk) }),
       );
     },
-    revertFailed,
-    revertDone,
   };
 }

@@ -1,9 +1,9 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type { PluginDone, PluginFailure } from "../../runtime/plugin-outcomes.ts";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { selectDraft } from "../../state/selectors.ts";
-import { commandActionId } from "../plugin-views/commands.ts";
 import { PANES_NVIM } from "../panes/model.ts";
-import { setPluginProviders } from "../../runtime/roles.ts";
 import { mountFeature } from "../testing.tsx";
 import { copySink } from "../tool-cards/copy.ts";
 import { CHANGES_REVIEW_OPEN, changesReviewFeature } from "./index.tsx";
@@ -38,65 +38,43 @@ export const edit = (id: string, input: object) => [
 ];
 
 export interface Fakes {
-  readonly reverts: string[];
   readonly editors: string[];
   readonly copied: string[];
-  readonly failures: ((failure: PluginFailure) => void)[];
-  readonly done: ((done: PluginDone) => void)[];
 }
 
-/** The page over a session that has made the edits given; `withRevert` says whether the revert package is installed. */
+/** The page over a session that has made the edits given, in a real workspace holding `files`. */
 export async function mountReview(
   edits: readonly (readonly [string, object])[],
   options: {
     readonly settings?: Record<string, Record<string, unknown>>;
-    readonly withRevert?: boolean;
+    readonly files?: Readonly<Record<string, string>>;
     readonly columns?: number;
     readonly rows?: number;
   } = {},
 ) {
-  const fakes: Fakes = { reverts: [], editors: [], copied: [], failures: [], done: [] };
+  const fakes: Fakes = { editors: [], copied: [] };
+  const workspace = mkdtempSync(join(tmpdir(), "review-"));
+  for (const [name, text] of Object.entries(options.files ?? {})) {
+    mkdirSync(dirname(join(workspace, name)), { recursive: true });
+    writeFileSync(join(workspace, name), text);
+  }
   copySink.current = (text) => void fakes.copied.push(text);
-  const m = await mountFeature(
-    changesReviewFeature({
-      control: {
-        onPluginFailure: (listener) => {
-          fakes.failures.push(listener);
-          return () => undefined;
-        },
-        onPluginDone: (listener) => {
-          fakes.done.push(listener);
-          return () => undefined;
-        },
-      },
-    }),
-    ["transcript", "composer"],
-    {
-      columns: options.columns ?? 140,
-      rows: options.rows ?? 40,
-      shellRows: true,
-      ...(options.settings === undefined ? {} : { settings: options.settings }),
-      before: ({ slots, actions }) => {
-        slots.declare("transcript", () => <span>TRANSCRIPT</span>);
-        slots.declare("composer", () => <span>COMPOSER</span>);
-        if (options.withRevert !== false) {
-          setPluginProviders([
-            { id: "undoer", provides: [{ role: "hunk-revert", command: "undo-hunk" }] },
-          ]);
-          actions.register({
-            id: commandActionId("undoer", "undo-hunk"),
-            title: "revert",
-            run: (argument) => void fakes.reverts.push(argument ?? ""),
-          });
-        } else setPluginProviders([]);
-        actions.register({
-          id: PANES_NVIM,
-          title: "nvim",
-          run: (argument) => void fakes.editors.push(argument ?? ""),
-        });
-      },
+  const m = await mountFeature(changesReviewFeature(), ["transcript", "composer"], {
+    columns: options.columns ?? 140,
+    rows: options.rows ?? 40,
+    shellRows: true,
+    workspace,
+    ...(options.settings === undefined ? {} : { settings: options.settings }),
+    before: ({ slots, actions }) => {
+      slots.declare("transcript", () => <span>TRANSCRIPT</span>);
+      slots.declare("composer", () => <span>COMPOSER</span>);
+      actions.register({
+        id: PANES_NVIM,
+        title: "nvim",
+        run: (argument) => void fakes.editors.push(argument ?? ""),
+      });
     },
-  );
+  });
   m.client.switchSession("s1");
   m.emit({
     type: "message.started",
@@ -120,10 +98,12 @@ export async function mountReview(
   const draft = (): string => selectDraft(m.client.get(), "s1");
   const unmount = async (): Promise<void> => {
     copySink.current = undefined;
-    setPluginProviders([]);
     await m.view.unmount();
+    rmSync(workspace, { recursive: true, force: true });
   };
-  return { ...m, fakes, keys, open, flat, draft, unmount };
+  const file = (name: string): string => readFileSync(join(workspace, name), "utf8");
+  const write = (name: string, text: string): void => writeFileSync(join(workspace, name), text);
+  return { ...m, fakes, keys, open, flat, draft, unmount, file, write };
 }
 
 export type MountedReview = Awaited<ReturnType<typeof mountReview>>;

@@ -32,7 +32,7 @@ const base = {
     tokens: { status: "unknown" },
   },
 };
-const item = { role: "hunk-revert", command: "undo-hunk" };
+const item = { role: "goal-control", command: "undo-hunk" };
 
 async function disclose(provides: unknown) {
   const root = await mkdtemp(join(await realpath(tmpdir()), "sypi-provides-"));
@@ -60,7 +60,7 @@ it("refuses an unknown role, an unknown command, a role filled twice or an extra
     [{ ...item, command: "missing" }],
     [item, item],
     [{ ...item, hint: "x" }],
-    "hunk-revert",
+    "goal-control",
   ]) {
     expect((await disclose(provides)).status).not.toBe("disclosed");
   }

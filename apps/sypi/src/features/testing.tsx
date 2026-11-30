@@ -31,6 +31,8 @@ export async function mountFeature(
     readonly rows?: number;
     /** Keeps a header row above and a status row below the slots, as the shell does. */
     readonly shellRows?: boolean;
+    /** The directory the runtime serves; default a made-up path. */
+    readonly workspace?: string;
     /** Draw as a graphics terminal does (pictures as pixels); default false. */
     readonly graphics?: boolean;
     /** Use this store (kept in step with real settings by the test) instead of a fresh one. */
@@ -47,7 +49,7 @@ export async function mountFeature(
   const client = createClientStore({ schedule: () => () => undefined });
   const app = createAppStore({
     themeId: config.get().theme.id,
-    runtime: { profile: "Default", workspace: "/work/project" },
+    runtime: { profile: "Default", workspace: options.workspace ?? "/work/project" },
   });
   const actions = createActionRegistry();
   options.before?.({ slots, actions });

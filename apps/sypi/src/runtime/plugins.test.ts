@@ -212,9 +212,7 @@ describe("command outcomes", () => {
     const runtime = fakeRuntime({ goal: true });
     const surface = await open(runtime);
     const seen: string[] = [];
-    const done: string[] = [];
     surface.onFailure((failure) => seen.push(`${failure.command}: ${failure.reason}`));
-    surface.onDone((finished) => done.push(finished.command));
     await surface.goal?.start("a");
     runtime.finish(1, { status: "failed", reason: "transition refused" });
     // The report outruns the admission reply: it waits for the command to be watched.
@@ -237,7 +235,5 @@ describe("command outcomes", () => {
       "goal: the command cancelled",
       "goal: No such memory",
     ]);
-    // The one that completed without a refusal is the only one reported as done.
-    expect(done).toEqual(["goal"]);
   });
 });

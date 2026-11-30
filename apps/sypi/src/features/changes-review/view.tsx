@@ -64,7 +64,7 @@ export function ReviewView({
 
   const act = (action: HunkAction): void => {
     if (action === "keep") review.keep();
-    else if (action === "revert") void review.revert();
+    else if (action === "revert") review.revert();
     else if (action === "copy") review.copy(copy);
     else if (action === "open") void review.openEditor();
     else review.rework();

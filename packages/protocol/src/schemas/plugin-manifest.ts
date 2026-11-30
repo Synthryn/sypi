@@ -114,9 +114,6 @@ export type PluginGuidedSetup = (typeof PLUGIN_GUIDED_SETUPS)[number];
 
 /**
  * Roles a package may fill for the client, so core names no package.
- * - hunk-revert: the command undoes one change in a file; its argument is JSON
- *   `{path, now, was}` (the text the file holds now and should hold). The Review changes page
- *   runs it, through the same consent as typing the command.
  * - goal-control: the command (`goal`-style: its text argument is an objective, `status`, `resume`
  *   or `stop`) drives the session's durable goal; the package publishes the `goal-progress` panel.
  * - memory-store: the command lists memories page by page; the package also declares the commands
@@ -124,7 +121,7 @@ export type PluginGuidedSetup = (typeof PLUGIN_GUIDED_SETUPS)[number];
  *   publishes the `memory` panel.
  * - plan-view: the package publishes the `plan-mode` panel the client reads the plan phase from.
  */
-export const PLUGIN_ROLES = ["hunk-revert", "goal-control", "memory-store", "plan-view"] as const;
+export const PLUGIN_ROLES = ["goal-control", "memory-store", "plan-view"] as const;
 export type PluginRole = (typeof PLUGIN_ROLES)[number];
 
 /** The panel (view id) a package filling the role publishes for the client to read; absent for none. */

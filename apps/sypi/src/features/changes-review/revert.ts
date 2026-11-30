@@ -1,0 +1,90 @@
+import { createHash, randomUUID } from "node:crypto";
+import {
+  lstatSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { isAbsolute, relative, resolve } from "node:path";
+import type { ReviewHunk } from "./model.ts";
+
+/** Most characters of either side of a change, and bytes of a file a revert will rewrite. */
+const MAX_SIDE = 12_000;
+const MAX_FILE = 1_000_000;
+
+/** A revert worked out against the file as it is now; `digest` names that exact text. */
+export interface RevertPlan {
+  readonly path: string;
+  readonly digest: string;
+  readonly mode: number;
+  readonly next: string;
+}
+
+/** The file's text and mode, or why it cannot be used: only plain, small files inside the workspace. */
+function readPlain(workspace: string, file: string): { path: string; text: string; mode: number } {
+  const path = resolve(workspace, file);
+  const root = realpathSync(workspace);
+  const rel = relative(workspace, path);
+  if (file.includes("\0") || rel === "" || rel.startsWith("..") || isAbsolute(rel))
+    throw new Error(`${file}: outside the workspace. Nothing was written.`);
+  const info = lstatSync(path, { throwIfNoEntry: false });
+  if (!info) throw new Error(`${file}: the file no longer exists. Nothing was written.`);
+  if (!info.isFile()) throw new Error(`${file}: not a regular file. Nothing was written.`);
+  const real = relative(root, realpathSync(path));
+  if (real.startsWith("..") || isAbsolute(real))
+    throw new Error(`${file}: outside the workspace. Nothing was written.`);
+  if (info.size > MAX_FILE) throw new Error(`${file}: too large to rewrite. Nothing was written.`);
+  return { path, text: readFileSync(path, "utf8"), mode: info.mode & 0o777 };
+}
+
+/**
+ * The file as it would be with `hunk` undone. The text the change left (`after`, whole lines) must
+ * be in the file exactly once: if not, the file changed since the edit, and a revert never guesses
+ * where a change went. A change that only added lines is reverted by removing those lines and one
+ * line break, so no blank line is left behind.
+ */
+export function planRevert(workspace: string, file: string, hunk: ReviewHunk): RevertPlan {
+  const { before: was, after: now } = hunk;
+  if (now.length > MAX_SIDE || was.length > MAX_SIDE)
+    throw new Error(`${file}: the change is too large to revert. Nothing was written.`);
+  const { path, text, mode } = readPlain(workspace, file);
+  const at = text.indexOf(now);
+  const end = at + now.length;
+  if (
+    at < 0 ||
+    text.indexOf(now, at + 1) >= 0 ||
+    !(at === 0 || text[at - 1] === "\n") ||
+    !(end === text.length || text[end] === "\n")
+  )
+    throw new Error(
+      `${file}: the file changed since the edit; the change is not there once. Nothing was written.`,
+    );
+  let from = at;
+  let to = end;
+  if (was === "" && text[end] === "\n") to += 1;
+  else if (was === "" && at > 0) from -= 1;
+  return {
+    path,
+    digest: createHash("sha256").update(text).digest("hex"),
+    mode,
+    next: `${text.slice(0, from)}${was}${text.slice(to)}`,
+  };
+}
+
+/** Writes the plan by renaming a temporary file over the target, so a failure leaves no half file. */
+export function writeRevert(plan: RevertPlan): void {
+  const temporary = `${plan.path}.${randomUUID().slice(0, 8)}.tmp`;
+  try {
+    writeFileSync(temporary, plan.next, { flag: "wx", mode: plan.mode });
+    renameSync(temporary, plan.path);
+  } catch (error) {
+    try {
+      unlinkSync(temporary);
+    } catch {
+      // never created
+    }
+    throw error;
+  }
+}

@@ -1,8 +1,6 @@
-import type { RuntimeControl } from "../../runtime/control.ts";
 import type { Feature } from "../feature.ts";
 import { bindPage } from "../page.ts";
-import { REVERT_ROLE, createReview } from "./review.ts";
-import { providerOf } from "../../runtime/roles.ts";
+import { createReview } from "./review.ts";
 import { ReviewView } from "./view.tsx";
 
 export const CHANGES_REVIEW_OPEN = "changes.review";
@@ -10,16 +8,19 @@ export const CHANGES_REVIEW_OPEN = "changes.review";
 /**
  * The Review changes page: every file the session's edits changed with a diff per change, and per
  * change keep, revert, copy, open in the editor and ask the agent to rework it. `argument` names
- * the file to start on. Reverting runs the command of whichever installed package fills the
- * `hunk-revert` role, so the file write asks for approval like any other.
+ * the file to start on. Reverting writes the file only on a second press that confirms the first,
+ * and only while the file still holds the change exactly once.
  */
-export function changesReviewFeature(deps: {
-  readonly control: Pick<RuntimeControl, "onPluginFailure" | "onPluginDone">;
-}): Feature {
+export function changesReviewFeature(): Feature {
   return {
     id: "changes-review",
-    install({ slots, client, actions, config }) {
-      const review = createReview({ client, actions, config });
+    install({ slots, client, actions, config, app }) {
+      const review = createReview({
+        client,
+        actions,
+        config,
+        workspace: () => app.get().runtime?.workspace ?? process.cwd(),
+      });
       const unbind = bindPage(slots, "changes-review", review.state, () => (
         <ReviewView review={review} client={client} />
       ));
@@ -35,23 +36,11 @@ export function changesReviewFeature(deps: {
           return undefined;
         },
       });
-      const stopFailures = deps.control.onPluginFailure?.((failure) => {
-        const provider = providerOf(REVERT_ROLE);
-        if (failure.package === provider?.package && failure.command === provider.command)
-          review.revertFailed(failure.reason);
-      });
-      const stopDone = deps.control.onPluginDone?.((done) => {
-        const provider = providerOf(REVERT_ROLE);
-        if (done.package === provider?.package && done.command === provider.command)
-          review.revertDone();
-      });
       const stopConfig = config.subscribe(() => {
         if (!config.get().changesReview.enabled) review.close();
       });
       return () => {
         stopConfig();
-        stopFailures?.();
-        stopDone?.();
         undo();
         unbind();
       };

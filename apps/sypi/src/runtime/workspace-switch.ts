@@ -5,7 +5,7 @@ import {
   type RuntimeControl,
 } from "./control.ts";
 import type { RuntimeSession } from "./connect.ts";
-import type { PluginDone, PluginFailure } from "./plugin-outcomes.ts";
+import type { PluginFailure } from "./plugin-outcomes.ts";
 import { createStore } from "../state/create-store.ts";
 import type { SubscriptionSource } from "./subscription.ts";
 import type { SubagentSource } from "./subagents.ts";
@@ -74,13 +74,8 @@ export function withWorkspaceSwitch(options: {
   const fireFailure = (failure: PluginFailure): void => {
     for (const listener of failureListeners) listener(failure);
   };
-  const doneListeners = new Set<(done: PluginDone) => void>();
-  const fireDone = (done: PluginDone): void => {
-    for (const listener of doneListeners) listener(done);
-  };
   let unsubscribe = current.control.onContextChanged?.(fire);
   let unsubscribeFailures = current.control.onPluginFailure?.(fireFailure);
-  let unsubscribeDone = current.control.onPluginDone?.(fireDone);
   let unsubscribeOpenFile = current.control.onPluginOpenFile?.(fireOpenFile);
   let unsubscribeOpenUrl = current.control.onPluginOpenUrl?.(fireOpenUrl);
   // The pauses and agents shown always mirror the runtime currently attached.
@@ -139,7 +134,6 @@ export function withWorkspaceSwitch(options: {
     unsubscribe?.();
     unsubscribeViews?.();
     unsubscribeFailures?.();
-    unsubscribeDone?.();
     unsubscribeOpenFile?.();
     unsubscribeOpenUrl?.();
     unsubscribeExtensions?.();
@@ -148,7 +142,6 @@ export function withWorkspaceSwitch(options: {
     mirror(next);
     unsubscribe = next.control.onContextChanged?.(fire);
     unsubscribeFailures = next.control.onPluginFailure?.(fireFailure);
-    unsubscribeDone = next.control.onPluginDone?.(fireDone);
     unsubscribeOpenFile = next.control.onPluginOpenFile?.(fireOpenFile);
     unsubscribeOpenUrl = next.control.onPluginOpenUrl?.(fireOpenUrl);
     unsubscribeExtensions = next.extensions.onChanged?.(() => fireAll(extensionListeners));
@@ -219,12 +212,6 @@ export function withWorkspaceSwitch(options: {
           return () => void openFileListeners.delete(listener);
         };
       }
-      if (key === "onPluginDone") {
-        return (listener: (done: PluginDone) => void) => {
-          doneListeners.add(listener);
-          return () => void doneListeners.delete(listener);
-        };
-      }
       if (key === "onPluginFailure") {
         return (listener: (failure: PluginFailure) => void) => {
           failureListeners.add(listener);
@@ -281,7 +268,6 @@ export function withWorkspaceSwitch(options: {
       closed = true;
       unsubscribe?.();
       unsubscribeFailures?.();
-      unsubscribeDone?.();
       unsubscribeOpenFile?.();
       unsubscribeOpenUrl?.();
       unsubscribeExtensions?.();

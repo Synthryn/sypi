@@ -29,20 +29,15 @@ const REVIEW_TEXT = textTable("changesReview", UI, {
     "Heading of one change; {n}, {total}, {added} and {removed}.",
   ],
   keptStatus: ["Kept", "Kept status", "Shown on a change the person kept."],
-  revertSentStatus: [
-    "Revert requested",
-    "Revert requested status",
-    "Shown on a change whose revert was handed to the runtime for approval.",
-  ],
   revertedStatus: [
     "Reverted",
     "Reverted status",
-    "Shown on a change whose revert was approved and written.",
+    "Shown on a change whose revert was confirmed and written.",
   ],
   revertFailedStatus: [
     "Revert refused: {reason}",
     "Revert refused status",
-    "Shown when the runtime or the file refused the revert; {reason}.",
+    "Shown when the file refused the revert; {reason}.",
   ],
   keptHidden: [
     "Kept: {path} change {n}",
@@ -51,7 +46,11 @@ const REVIEW_TEXT = textTable("changesReview", UI, {
   ],
   keepLabel: ["Keep", "Keep button", "Marks a change as reviewed and wanted."],
   unkeepLabel: ["Undo keep", "Undo keep button", "Takes the keep mark off a change."],
-  revertLabel: ["Revert", "Revert button", "Asks to undo this one change in the file."],
+  revertLabel: [
+    "Revert",
+    "Revert button",
+    "Undoes this one change in the file, after a second press confirms it.",
+  ],
   copyLabel: ["Copy", "Copy button", "Copies the change as a diff."],
   openLabel: ["Open", "Open button", "Shows the file at this change in the editor."],
   reworkLabel: [
@@ -67,11 +66,6 @@ const REVIEW_TEXT = textTable("changesReview", UI, {
     "Rework notice",
     "Shown after a change was put into the prompt.",
   ],
-  revertUnavailable: [
-    "Reverting needs an extension that undoes changes; install one from Extensions.",
-    "Revert unavailable notice",
-    "Shown when no installed extension fills the revert role.",
-  ],
   revertNoPlace: [
     "This change has no surrounding text to find it by; it cannot be reverted safely.",
     "Revert no-place notice",
@@ -82,10 +76,15 @@ const REVIEW_TEXT = textTable("changesReview", UI, {
     "Revert whole-file notice",
     "Shown for an edit that stated only the file's new text.",
   ],
-  revertAsk: [
-    "Revert requested for {path}; approve the write in the prompt below.",
-    "Revert asked notice",
-    "Shown after a revert was requested; {path}.",
+  revertConfirm: [
+    "Revert this change in {path}? Press {key} again to write the file; anything else cancels.",
+    "Revert confirm notice",
+    "Shown after the first press of revert; {path} and {key} (the revert key).",
+  ],
+  revertChanged: [
+    "the file changed while you decided. Nothing was written.",
+    "Revert stale notice",
+    "Shown after the confirming press when the file is no longer what the first press saw; follows the file's name.",
   ],
   disabled: [
     "{action} is turned off in settings.",

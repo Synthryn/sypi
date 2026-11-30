@@ -7,9 +7,6 @@ export interface PluginFailure {
   readonly reason: string;
 }
 
-/** A command the runtime admitted that then did its work. */
-export type PluginDone = Omit<PluginFailure, "reason">;
-
 /** Outcomes and watches kept at once; a runtime that never reports one cannot grow them. */
 const KEPT = 64;
 
@@ -44,11 +41,9 @@ export function createOutcomeTracker(
   const watching = new Map<string, Omit<PluginFailure, "reason">>();
   const early = new Map<string, CommandOutcome>();
   const listeners = new Set<(failure: PluginFailure) => void>();
-  const doneListeners = new Set<(done: PluginDone) => void>();
   const settle = (outcome: CommandOutcome, ran: Omit<PluginFailure, "reason">): void => {
     const reason = failureReason(outcome);
     if (reason !== undefined) for (const listener of listeners) listener({ ...ran, reason });
-    else for (const listener of doneListeners) listener(ran);
   };
   const stop = subscribe?.((outcome) => {
     const ran = watching.get(outcome.invocationId);
@@ -75,22 +70,16 @@ export function createOutcomeTracker(
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    onDone: (listener: (done: PluginDone) => void): (() => void) => {
-      doneListeners.add(listener);
-      return () => void doneListeners.delete(listener);
-    },
     close: (): void => {
       stop?.();
       listeners.clear();
-      doneListeners.clear();
       watching.clear();
       early.clear();
     },
   };
 }
 
-/** What a runtime control reports of the commands the packages ran: the ones that failed and the ones that finished. */
+/** What a runtime control reports of the commands the packages ran: the ones that failed. */
 export const outcomeControls = (plugins: {
   readonly onFailure: (listener: (failure: PluginFailure) => void) => () => void;
-  readonly onDone: (listener: (done: PluginDone) => void) => () => void;
-}) => ({ onPluginFailure: plugins.onFailure, onPluginDone: plugins.onDone });
+}) => ({ onPluginFailure: plugins.onFailure });

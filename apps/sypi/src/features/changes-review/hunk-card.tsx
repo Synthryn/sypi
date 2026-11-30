@@ -21,7 +21,6 @@ function StatusChip({
   if (decision === undefined) return null;
   if (decision.kind === "kept") return <Chip tone="success">{ui.keptStatus}</Chip>;
   if (decision.kind === "reverted") return <Chip tone="success">{ui.revertedStatus}</Chip>;
-  if (decision.kind === "revert-sent") return <Chip tone="info">{ui.revertSentStatus}</Chip>;
   return <Chip tone="danger">{fill(ui.revertFailedStatus, { reason: decision.reason })}</Chip>;
 }
 

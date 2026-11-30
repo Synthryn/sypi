@@ -20,7 +20,7 @@ const EDITS = [
 
 async function mount(
   settings: Record<string, Record<string, unknown>> = {},
-  options: { withRevert?: boolean; columns?: number } = {},
+  options: { files?: Record<string, string>; columns?: number } = {},
 ) {
   mounted = await mountReview(EDITS, { settings, ...options });
   await mounted.open();
@@ -145,90 +145,100 @@ describe("counts", () => {
   });
 });
 
+const APP = "keep one\nnew alpha\nkeep two\nmid\ntail\nadded beta\nend\n";
+
 describe("revert", () => {
-  it("hands the change to the revert command with the text the file holds now and the text it had", async () => {
-    const m = await mount();
+  it("asks first, then undoes only the selected change of two and marks it reverted", async () => {
+    const m = await mount({}, { files: { "src/app.ts": APP } });
     await m.keys("r");
-    expect(m.fakes.reverts.map((argument) => JSON.parse(argument))).toEqual([
-      {
-        path: "src/app.ts",
-        now: "keep one\nnew alpha\nkeep two",
-        was: "keep one\nold alpha\nkeep two",
-      },
-    ]);
-    expect(m.flat()).toContain("Revert requested");
-    expect(m.flat()).toContain("approve the write in the prompt below");
-  });
-
-  it("shows the refusal on the change it was for, found by its file", async () => {
-    const m = await mount();
-    await m.keys("j");
+    expect(m.flat()).toContain("Press r again to write the file");
+    expect(m.file("src/app.ts")).toBe(APP);
     await m.keys("r");
-    await m.keys("n");
-    await m.keys("r");
-    m.fakes.failures[0]?.({
-      package: "undoer",
-      command: "undo-hunk",
-      reason: "src/app.ts: the file changed since the edit. Nothing was written.",
-    });
-    await m.keys("p");
-    expect(m.flat()).toContain("Revert refused: src/app.ts: the file changed");
-    await m.keys("n");
-    expect(m.flat()).toContain("Revert requested");
-    expect(m.flat()).not.toContain("Revert refused");
-  });
-
-  it("marks reverts as written in the order they were asked, once the package reports each done", async () => {
-    const m = await mount();
-    await m.keys("r");
-    await m.keys("j");
-    await m.keys("r");
-    m.fakes.done[0]?.({ package: "undoer", command: "undo-hunk" });
-    await m.settle();
+    expect(m.file("src/app.ts")).toBe(
+      "keep one\nold alpha\nkeep two\nmid\ntail\nadded beta\nend\n",
+    );
     expect(m.flat()).toContain("Change 1 of 2 Reverted");
-    expect(m.flat()).toContain("Change 2 of 2 Revert requested");
-    m.fakes.done[0]?.({ package: "other", command: "undo-hunk" });
-    await m.settle();
-    expect(m.flat()).toContain("Change 2 of 2 Revert requested");
-    m.fakes.done[0]?.({ package: "undoer", command: "undo-hunk" });
-    await m.settle();
+  });
+
+  it("reverting the last remaining change restores the file as it was", async () => {
+    const m = await mount({}, { files: { "src/app.ts": APP } });
+    await m.keys("r");
+    await m.keys("r");
+    await m.keys("j");
+    await m.keys("r");
+    await m.keys("r");
+    expect(m.file("src/app.ts")).toBe("keep one\nold alpha\nkeep two\nmid\ntail\nend\n");
     expect(m.flat()).toContain("Change 2 of 2 Reverted");
   });
 
-  it("ignores the failure of another package's command", async () => {
-    const m = await mount();
+  it("refuses, writing nothing, when the file changed since the edit", async () => {
+    const m = await mount({}, { files: { "src/app.ts": APP } });
+    m.write("src/app.ts", "somebody else rewrote this\n");
     await m.keys("r");
-    m.fakes.failures[0]?.({ package: "other", command: "undo-hunk", reason: "boom" });
-    await m.settle();
-    expect(m.flat()).not.toContain("Revert refused");
+    expect(m.flat()).toContain("Revert refused: src/app.ts: the file changed since the edit");
+    expect(m.file("src/app.ts")).toBe("somebody else rewrote this\n");
   });
 
-  it("says what is missing, without naming a package, when no package fills the revert role", async () => {
-    const m = await mount({}, { withRevert: false });
+  it("refuses the confirming press when the file changed after the first press", async () => {
+    const m = await mount({}, { files: { "src/app.ts": APP } });
     await m.keys("r");
-    expect(m.fakes.reverts).toEqual([]);
-    expect(m.flat()).toContain("Reverting needs an extension that undoes changes");
-    expect(m.flat()).not.toContain("Revert requested");
+    m.write("src/app.ts", `${APP}appended later\n`);
+    await m.keys("r");
+    expect(m.flat()).toContain("the file changed while you decided");
+    expect(m.file("src/app.ts")).toBe(`${APP}appended later\n`);
+  });
+
+  it("asks again for another change instead of writing on the first press", async () => {
+    const m = await mount({}, { files: { "src/app.ts": APP } });
+    await m.keys("r");
+    await m.keys("j");
+    await m.keys("r");
+    expect(m.file("src/app.ts")).toBe(APP);
+    expect(m.flat()).toContain("Press r again");
+  });
+
+  it("refuses a file that is gone or outside the workspace", async () => {
+    mounted = await mountReview([["c1", { path: "../escape.ts", oldText: "a", newText: "b" }]]);
+    await mounted.open();
+    await mounted.keys("r");
+    expect(mounted.flat()).toContain("outside the workspace");
+    await mounted.unmount();
+    mounted = await mountReview([["c1", { path: "gone.ts", oldText: "a", newText: "b" }]]);
+    await mounted.open();
+    await mounted.keys("r");
+    expect(mounted.flat()).toContain("the file no longer exists");
   });
 
   it("refuses a change of removed lines only, which has nothing to find it by", async () => {
-    mounted = await mountReview([["c1", { path: "a.ts", oldText: "gone line", newText: "" }]]);
+    mounted = await mountReview([["c1", { path: "a.ts", oldText: "gone line", newText: "" }]], {
+      files: { "a.ts": "x\n" },
+    });
     await mounted.open();
     await mounted.keys("r");
-    expect(mounted.fakes.reverts).toEqual([]);
     expect(mounted.flat()).toContain("cannot be reverted safely");
+    expect(mounted.file("a.ts")).toBe("x\n");
+  });
+
+  it("takes its confirm question from settings", async () => {
+    const m = await mount(
+      { changesReview: { revertConfirm: "Really undo {path}? ({key})" } },
+      { files: { "src/app.ts": APP } },
+    );
+    await m.keys("r");
+    expect(m.flat()).toContain("Really undo src/app.ts? (r)");
   });
 });
 
 describe("revert of a whole-file edit", () => {
   it("is refused: the edit kept no old text, so the lines would all be removed", async () => {
-    mounted = await mountReview([
-      ["c1", { path: "a.ts", expectedRevision: "r", replacement: "line one\nline two\n" }],
-    ]);
+    mounted = await mountReview(
+      [["c1", { path: "a.ts", expectedRevision: "r", replacement: "line one\nline two\n" }]],
+      { files: { "a.ts": "line one\nline two\n" } },
+    );
     await mounted.open();
     expect(mounted.flat()).toContain("line two");
     await mounted.keys("r");
-    expect(mounted.fakes.reverts).toEqual([]);
+    expect(mounted.file("a.ts")).toBe("line one\nline two\n");
     expect(mounted.flat()).toContain("replaced the whole file");
   });
 });
@@ -240,7 +250,6 @@ describe("settings", () => {
     expect(m.flat()).not.toContain("Copy");
     expect(m.flat()).toContain("Keep");
     await m.keys("r");
-    expect(m.fakes.reverts).toEqual([]);
     expect(m.flat()).toContain("Revert is turned off in settings.");
   });
 

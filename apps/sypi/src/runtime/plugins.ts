@@ -16,7 +16,7 @@ import { failure, type ControlResult, type GoalControl, type GoalView } from "./
 import type { MemorySource } from "./memory.ts";
 import { createMemorySource } from "./memory-source.ts";
 import { textOf } from "./memory-panel.ts";
-import { createOutcomeTracker, type PluginDone, type PluginFailure } from "./plugin-outcomes.ts";
+import { createOutcomeTracker, type PluginFailure } from "./plugin-outcomes.ts";
 import { bindingOf, type PluginViews } from "./plugin-views.ts";
 
 export { outcomeControls } from "./plugin-outcomes.ts";
@@ -78,8 +78,6 @@ export interface PluginSurface {
   follow(identity: PublicIdentity): Promise<void>;
   /** Called for every admitted command that then failed or was refused. Returns the unsubscribe. */
   readonly onFailure: (listener: (failure: PluginFailure) => void) => () => void;
-  /** Called for every admitted command that then did its work. Returns the unsubscribe. */
-  readonly onDone: (listener: (done: PluginDone) => void) => () => void;
   close(): Promise<void>;
 }
 
@@ -349,7 +347,6 @@ export async function openPluginSurface(
       await settle(to);
     },
     onFailure: outcomes.onFailure,
-    onDone: outcomes.onDone,
     async close() {
       closed = true;
       clearTimeout(retryTimer);
