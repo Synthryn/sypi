@@ -53,4 +53,13 @@ describe("a package's request to open an address", () => {
     await m.settle();
     expect(copied).toEqual(["https://vercel.com/team/app"]);
   });
+
+  it("copies the address again each time the same one is shown", async () => {
+    const { m, copied, ask } = await mount(true, async () => undefined);
+    ask("https://vercel.com/team/app");
+    await m.settle();
+    ask("https://vercel.com/team/app");
+    await m.settle();
+    expect(copied).toEqual(["https://vercel.com/team/app", "https://vercel.com/team/app"]);
+  });
 });

@@ -1,9 +1,10 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { useRef, type ReactElement } from "react";
 import { useRenderContext, type DirectHandle } from "sytui";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useNarrow } from "../../shell/responsive.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useRevealOnSelect } from "../../ui/reveal-on-select.ts";
 import { matchesChord } from "../composer/model.ts";
 import { PageShell, type PageKey } from "../page-shell.tsx";
 import { fill } from "../session-commands/model.ts";
@@ -44,23 +45,7 @@ export function ReviewView({
 
   const body = useRef<DirectHandle>(null);
   const card = useRef<DirectHandle>(null);
-  const pending = useRef(true);
-  useEffect(() => {
-    pending.current = true;
-  }, [at?.hunk.id]);
-  // A new selection is moved into view once a frame has placed its card, by only as many rows as it is off.
-  useEffect(() => {
-    const box = body.current?.getRect();
-    const row = card.current?.getRect();
-    const scrolled = body.current?.getScroll();
-    if (!pending.current || !box || !row || !scrolled) return;
-    pending.current = false;
-    const top = row.row - box.row;
-    const overflow = row.row + row.height - (box.row + box.height);
-    // A card taller than the page lines its top up; any other only needs to be wholly on screen.
-    const delta = top < 0 || row.height > box.height ? top : Math.max(0, overflow);
-    if (delta !== 0) body.current?.scrollTo(Math.max(0, scrolled.offset.row + delta));
-  });
+  useRevealOnSelect(body, card, at?.hunk.id);
 
   const act = (action: HunkAction): void => {
     if (action === "keep") review.keep();

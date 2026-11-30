@@ -68,6 +68,8 @@ function Field({
   readonly onSubmit: () => void;
 }): ReactElement {
   const own = useRef<DirectHandle>(null);
+  const refocus = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(refocus.current), []);
   return (
     <div className="flex flex-col">
       <span className="text-subtle">{label}</span>
@@ -80,7 +82,7 @@ function Field({
         onFocusChange={(focused) => {
           inSheet.current = focused;
           if (focused || !autoFocus) return;
-          setTimeout(() => {
+          refocus.current = setTimeout(() => {
             if (!inSheet.current) own.current?.focus();
           }, 0);
         }}
@@ -106,7 +108,6 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
   const { gap, padCard } = theme.spacing[config.density];
   const { provider, challenge } = state;
   const named = routeSettingsOf(provider);
-  useEffect(() => login.settled(), [login, state.secretLength]);
   const inSheet = useRef(false);
   if (state.stage === "closed") return null;
   if (state.stage === "providers") {

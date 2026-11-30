@@ -163,7 +163,9 @@ describe("panes: exit", () => {
     try {
       await t.actions.run("panes.lazygit.open");
       await t.settle();
-      await vi.waitFor(() => expect(t.view.frame()).not.toContain("lazygit  ×"), { timeout: 5000 });
+      await vi.waitFor(() => expect(t.view.frame()).not.toContain("full screen"), {
+        timeout: 5000,
+      });
       await t.settle();
       await t.view.user.keyboard("zq");
       await t.settle();
@@ -203,7 +205,9 @@ describe("panes: exit", () => {
     try {
       await t.actions.run("panes.lazygit.open");
       await t.settle();
-      await vi.waitFor(() => expect(t.view.frame()).not.toContain("lazygit  ×"), { timeout: 5000 });
+      await vi.waitFor(() => expect(t.view.frame()).not.toContain("full screen"), {
+        timeout: 5000,
+      });
     } finally {
       await t.view.unmount();
     }
@@ -225,6 +229,8 @@ describe("panes: nvim", () => {
 
   it("opens the file given, as a tab beside lazygit, and switches between them", async () => {
     const bin = folder();
+    // The focus retry is the only interval here; running it by hand ends it without a real wait.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const t = await mount({
       panes: {
         lazygitCommand: script(bin, "fakegit", PROBE),
@@ -238,12 +244,13 @@ describe("panes: nvim", () => {
       await vi.waitFor(() => expect(t.view.frame()).toContain("args=src/app.ts"));
       expect(t.view.frame()).toContain("app.ts");
       // A new pane keeps asking for focus for a moment; a click after that is not taken back.
-      await new Promise((resolve) => setTimeout(resolve, 600));
+      await vi.advanceTimersByTimeAsync(1000);
       await t.view.user.press(t.view.getByRole("button", { name: "lazygit" }));
       await t.settle();
       await vi.waitFor(() => expect(t.view.frame()).toContain("MARK-fakegit"));
       expect(t.view.frame()).not.toContain("MARK-fakenvim");
     } finally {
+      vi.useRealTimers();
       await t.view.unmount();
     }
   });

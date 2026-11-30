@@ -1,8 +1,8 @@
 import type { VirtualFeedHandle } from "sytui";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { glideToTail, pillText, unreadSince } from "./jump.ts";
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+afterEach(() => vi.useRealTimers());
 
 function handle() {
   const log = { moved: 0, jumps: 0 };
@@ -36,21 +36,23 @@ describe("gliding to the live end", () => {
     expect(log).toEqual({ moved: 0, jumps: 1 });
   });
 
-  it("scrolls in eased steps within one viewport, then lands with the jump", async () => {
+  it("scrolls in eased steps within one viewport, then lands with the jump", () => {
+    vi.useFakeTimers();
     const { feed, log } = handle();
     glideToTail(feed, 60);
     expect(log.jumps).toBe(0);
-    await sleep(160);
+    vi.advanceTimersByTime(160);
     expect(log.jumps).toBe(1);
     expect(log.moved).toBeGreaterThan(0);
     expect(log.moved).toBeLessThanOrEqual(1);
   });
 
-  it("stops when cancelled: no jump, no more steps", async () => {
+  it("stops when cancelled: no jump, no more steps", () => {
+    vi.useFakeTimers();
     const { feed, log } = handle();
     const cancel = glideToTail(feed, 60);
     cancel();
-    await sleep(120);
+    vi.advanceTimersByTime(120);
     expect(log).toEqual({ moved: 0, jumps: 0 });
   });
 });

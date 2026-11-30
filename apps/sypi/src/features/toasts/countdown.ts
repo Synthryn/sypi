@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { onFrame } from "../../state/frame.ts";
 
 /** Cells of a `cells`-wide bar still lit after `elapsed` of `total` ms: full at 0, empty at the end. */
@@ -17,10 +17,15 @@ export function useCountdown(
   off: boolean,
 ): number {
   const [left, setLeft] = useState(cells);
+  // Read once per start: resuming must not restart on every cell.
+  const lit = useRef(left);
+  useEffect(() => {
+    lit.current = left;
+  });
   useEffect(() => {
     if (off || totalMs <= 0 || paused) return undefined;
     // Resumes from the cells already out: elapsed time is rebuilt from them.
-    let elapsed = totalMs * (1 - left / cells);
+    let elapsed = totalMs * (1 - lit.current / cells);
     let last = performance.now();
     let cancel = (): void => undefined;
     const step = (): void => {
@@ -32,8 +37,6 @@ export function useCountdown(
     };
     cancel = onFrame(step);
     return () => cancel();
-    // `left` is read once per start: resuming must not restart on every cell.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [totalMs, cells, paused, off]);
   return off ? cells : left;
 }

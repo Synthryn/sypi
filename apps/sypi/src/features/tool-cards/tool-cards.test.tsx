@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { configWith } from "../testing.tsx";
 import { mount, numbered, rowWith, toggle, unmountCards } from "./harness.tsx";
 
-afterEach(unmountCards);
+afterEach(async () => {
+  vi.useRealTimers();
+  await unmountCards();
+});
 
 describe("tool cards", () => {
   it("draws an unconfirmed outcome with the warning mark, not the success or failure one", async () => {
@@ -16,6 +19,26 @@ describe("tool cards", () => {
     expect(rowWith(frame, "run b")).toContain("\u2717");
     expect(rowWith(frame, "run c")).toContain("\u25B2");
     expect(rowWith(frame, "run c")).not.toMatch(/\u2713|\u2717/u);
+  });
+
+  it("turns the running spinner, and holds its first glyph under reduced motion", async () => {
+    const spinner = { tools: { spinnerFrames: "\u25d0\u25d3", spinnerMs: 40 } };
+    const run = { id: "c1", name: "bash", input: "run a" };
+    // The spinner's timers start on mount, so the fake clock goes in first.
+    vi.useFakeTimers({
+      toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "performance"],
+    });
+    const moving = await mount([run], spinner);
+    expect(rowWith(moving.view.frame(), "run a")).toContain("\u25d0");
+    // One 40 ms tick, plus the frame it lands on.
+    await vi.advanceTimersByTimeAsync(70);
+    await moving.settle();
+    expect(rowWith(moving.view.frame(), "run a")).toContain("\u25d3");
+    await unmountCards();
+    const still = await mount([run], { ...spinner, progress: { reduceMotion: true } });
+    await vi.advanceTimersByTimeAsync(70);
+    await still.settle();
+    expect(rowWith(still.view.frame(), "run a")).toContain("\u25d0");
   });
 
   it("starts a read collapsed, opens on press and closes again", async () => {

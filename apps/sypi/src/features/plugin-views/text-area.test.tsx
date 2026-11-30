@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import { mountFeature } from "../testing.tsx";
 import { pluginViewsFeature } from "./index.tsx";
@@ -118,7 +118,7 @@ describe("a package's multi-line text field", () => {
     await m.settle();
     await m.view.user.press(m.view.getByRole("button", { name: /After/u }));
     // A package that never answers the field leaves the button waiting a moment for a new view.
-    await new Promise((done) => setTimeout(done, 600));
+    await vi.waitFor(() => expect(fake.actions).toHaveLength(2));
     await m.settle();
     expect(fake.actions.map(({ nodeId, value }) => [nodeId, value])).toEqual([
       ["body", { kind: "input", text: "one\ntwo" }],
@@ -171,7 +171,7 @@ describe("a package's one-line field", () => {
     await m.view.user.keyboard("ld-pad");
     await m.settle();
     await m.view.user.press(m.view.getByRole("button", { name: /Save/u }));
-    await new Promise((done) => setTimeout(done, 600));
+    await vi.waitFor(() => expect(fake.actions).toHaveLength(2));
     await m.settle();
     expect(fake.actions.map(({ nodeId, value }) => [nodeId, value])).toEqual([
       ["name", { kind: "input", text: "ld-pad" }],
@@ -242,7 +242,7 @@ describe("a form of a one-line and a multi-line field", () => {
     await m.view.user.keyboard("line one");
     await m.settle();
     await m.view.user.press(m.view.getByRole("button", { name: /Save/u }));
-    await new Promise((done) => setTimeout(done, 700));
+    await vi.waitFor(() => expect(fake.actions).toHaveLength(3));
     await m.settle();
     expect(fake.actions.map(({ nodeId, value }) => [nodeId, value])).toEqual([
       ["name", { kind: "input", text: "ld-pad" }],
@@ -284,7 +284,7 @@ describe("a form of a one-line and a multi-line field", () => {
     await m.settle();
     expect(m.view.frame()).toContain("kept");
     await m.view.user.press(m.view.getByRole("button", { name: /Save/u }));
-    await new Promise((done) => setTimeout(done, 600));
+    await vi.waitFor(() => expect(fake.actions).toHaveLength(2));
     await m.settle();
     expect(fake.actions.map(({ nodeId, value }) => [nodeId, value])).toEqual([
       ["notes", { kind: "input", text: "kept" }],

@@ -10,6 +10,7 @@ import { PageField } from "../page-field.tsx";
 import { Refocus } from "../ui.tsx";
 import { Button, IconButton } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
+import { useRevealOnSelect } from "../../ui/reveal-on-select.ts";
 import { gap as gapOf, gapY, px } from "../../ui/space.ts";
 import { Card, SectionHeader } from "../../ui/surfaces.tsx";
 import { slug } from "./model.ts";
@@ -94,29 +95,7 @@ export function SettingsView({
     if (at !== null && at !== undefined) body.current?.scrollTo(Math.max(0, at.offset.row + rows));
   };
   const selectedRow = useRef<DirectHandle>(null);
-  const pending = useRef(true);
-  useEffect(() => {
-    pending.current = true;
-  }, [state.selected, state.tab]);
-  // A new selection is moved into view once a frame has placed its row, by only as many rows as it is off.
-  useEffect(() => {
-    const box = body.current?.getRect();
-    const row = selectedRow.current?.getRect();
-    if (
-      !pending.current ||
-      box === null ||
-      box === undefined ||
-      row === null ||
-      row === undefined
-    ) {
-      return;
-    }
-    pending.current = false;
-    const above = box.row - row.row;
-    const below = row.row + row.height - (box.row + box.height);
-    if (above > 0) scrollBy(-above);
-    else if (below > 0) scrollBy(below);
-  });
+  useRevealOnSelect(body, selectedRow, `${state.tab}:${state.selected}`);
 
   const onKeyDown = (event: KeyEvent): void => {
     const consume = (): void => {

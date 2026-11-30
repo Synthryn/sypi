@@ -44,8 +44,6 @@ function clock() {
 /** A composer as wide as the room it is given, its label at the left edge. */
 const bar = () => createElement("div", { className: "border w-full" }, "COMPOSER");
 
-let warm = false;
-
 type Shell = Awaited<ReturnType<typeof mountShell>>;
 const open: Shell[] = [];
 afterEach(async () => {
@@ -74,12 +72,9 @@ async function landing(
   // The artwork is read when the landing first draws: let that finish before looking.
   await import("./view.tsx");
   await loadMountain();
-  // The first landing of the run also waits for the artwork's module to be read.
-  if (!warm) await new Promise((done) => setTimeout(done, 600));
-  warm = true;
   let previous = "";
   for (let steady = 0; steady < 3;) {
-    await new Promise((done) => setTimeout(done, 20));
+    await new Promise((done) => setImmediate(done));
     await shell.settle();
     const frame = shell.view.frame();
     steady = frame === previous ? steady + 1 : 0;

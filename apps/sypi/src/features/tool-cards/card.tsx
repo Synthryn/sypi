@@ -35,7 +35,7 @@ export interface ToolCardProps {
   readonly toolCallId: string;
 }
 
-/** Cycles through `tools.spinnerFrames` while `active`. */
+/** Cycles through `tools.spinnerFrames` while `active`; otherwise rests on the first glyph. */
 export function useSpinner(active: boolean, frames: string, ms: number): string {
   const tick = useTicker(active, ms);
   const glyphs = Array.from(new Intl.Segmenter().segment(frames), (part) => part.segment);
@@ -72,7 +72,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const target = useContextTarget("tool", { toolCallId });
   const running = call?.status === "running";
   const spinner = useSpinner(
-    running,
+    running && !config.progress.reduceMotion,
     t.spinnerFrames,
     waiting ? config.progress.waitingTickMs : t.spinnerMs,
   );

@@ -19,9 +19,15 @@ export function useRefocus(
   const handles = useRef(new Map<string, DirectHandle>());
   const panel = view === undefined ? "" : `${view.scope.pluginId}/${view.scope.viewId}`;
   const revision = view?.scope.viewRevision;
+  // The effect below reads the view as of the render that ran it, not each republish of the same revision.
+  const latest = useRef({ view, lost });
   useEffect(() => {
+    latest.current = { view, lost };
+  });
+  useEffect(() => {
+    const { view: current, lost: onLost } = latest.current;
     const pending = model.pendingFocus.current;
-    if (view === undefined || pending === undefined || pending.panel !== panel) return;
+    if (current === undefined || pending === undefined || pending.panel !== panel) return;
     model.pendingFocus.current =
       pending.more === undefined || pending.more < 1
         ? undefined
@@ -29,16 +35,15 @@ export function useRefocus(
     if (Date.now() - pending.at > REFOCUS_WINDOW_MS) return;
     const target =
       (pending.live === true && handles.current.has(pending.nodeId) ? pending.nodeId : undefined) ??
-      freshTarget(pending, view.root, (id) => handles.current.has(id)) ??
+      freshTarget(pending, current.root, (id) => handles.current.has(id)) ??
       refocusTarget(
         pending,
-        buttonIds(view.root).filter((id) => handles.current.has(id)),
+        buttonIds(current.root).filter((id) => handles.current.has(id)),
       );
-    if (target === undefined) lost();
+    if (target === undefined) onLost();
     else handles.current.get(target)?.focus();
     // The new view is what triggers this: its revision, or the panel appearing anew.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [revision, panel]);
+  }, [revision, panel, model]);
   return {
     handle: (nodeId) => (node) => {
       if (node === null) handles.current.delete(nodeId);

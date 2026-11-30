@@ -32,9 +32,13 @@ export interface Skills {
 export function createSkills(source: SkillsSource, config: () => SkillsConfig): Skills {
   const state = createStore<SkillsState>(START);
   const patch = (next: Partial<SkillsState>): void => state.set((s) => ({ ...s, ...next }));
+  let requests = 0;
   const refresh = async (): Promise<void> => {
+    const mine = ++requests;
     patch({ status: "loading" });
     const listing = await source.list();
+    // A slower, older answer must not replace the newest one.
+    if (mine !== requests) return;
     if (listing.ok) patch({ status: "ready", skills: listing.skills, error: undefined });
     else patch({ status: "failed", skills: [], error: listing.reason });
   };

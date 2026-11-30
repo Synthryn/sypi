@@ -63,7 +63,8 @@ function Fenced({
       className={`flex flex-col w-full max-w-full overflow-hidden ${surface} ${theme.radius.card}`}
       {...(on
         ? {
-            ...(ui.toolbar === "focus" ? { tabIndex: 0 } : {}),
+            // A toolbar that is not always drawn opens on focus, so the block must be reachable by Tab.
+            ...(ui.toolbar !== "always" ? { tabIndex: 0 } : {}),
             onHoverStart: () => setOver(true),
             onHoverEnd: () => setOver(false),
             onFocusWithin: () => setHeld(true),

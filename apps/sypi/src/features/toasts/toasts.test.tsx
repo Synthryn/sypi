@@ -140,6 +140,20 @@ describe("toasts", () => {
     expect(t.view.frame()).not.toContain("open it");
   });
 
+  it("reaches a toast's button from the keyboard", async () => {
+    const t = await mount();
+    const ran: (string | undefined)[] = [];
+    t.actions.register({ id: "jobs.open", title: "x", run: (argument) => void ran.push(argument) });
+    showToast(t.app, {
+      text: "pick one",
+      buttons: [{ label: "Open it", actionId: "jobs.open", argument: "job-9" }],
+    });
+    await t.settle();
+    await t.view.user.keyboard("{Tab}{Tab}{Enter}");
+    await t.settle();
+    expect(ran).toEqual(["job-9"]);
+  });
+
   it("runs only a package's own command from its toast, and any action from a core one", async () => {
     const t = await mount();
     const ran: string[] = [];

@@ -15,7 +15,7 @@ const show = choiceSetting({
   default: "hover",
   options: ["hover", "focus", "always"] as const,
   description:
-    "When the bar shows: hover (while the pointer is over the message, it has focus, or it was tapped), focus (only while the message has keyboard focus; Tab stops on each message) or always.",
+    "When the bar shows: hover (while the pointer is over the message, it has keyboard focus, or it was tapped), focus (only while the message has keyboard focus) or always. Unless always, Tab stops on each message.",
   ui: { ...UI, label: "Show the bar" },
 });
 const latest = boolSetting({

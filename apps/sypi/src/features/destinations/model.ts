@@ -93,9 +93,13 @@ export function createDestinations(
       });
     return listing.ok;
   };
+  let requests = 0;
   const refresh = async (): Promise<void> => {
+    const mine = ++requests;
     patch({ status: "loading" });
     const listing = await source.list();
+    // A slower, older answer must not replace the newest one.
+    if (mine !== requests) return;
     if (!apply(listing, true)) patch({ status: "failed", destinations: [] });
   };
   return {

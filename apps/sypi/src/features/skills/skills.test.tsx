@@ -6,6 +6,7 @@ import { inMemorySkills, peerSkills, type SkillEntry } from "../../runtime/skill
 import { listSkills } from "../../runtime/skills.ts";
 import { configWith, mountFeature } from "../testing.tsx";
 import { SKILLS_OPEN, skillsFeature } from "./index.tsx";
+import { createSkills } from "./model.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -152,5 +153,25 @@ describe("skills over the runtime", () => {
     const listed = await source.list();
     const path = listed.ok ? listed.skills[0]?.path : undefined;
     expect(await source.read(path ?? "")).toContain("body");
+  });
+});
+
+describe("skills model", () => {
+  it("keeps the newest listing when an older request answers last", async () => {
+    const answers: ((skills: readonly SkillEntry[]) => void)[] = [];
+    const skills = createSkills(
+      {
+        list: () =>
+          new Promise((resolve) => answers.push((list) => resolve({ ok: true, skills: list }))),
+      } as never,
+      () => ({}) as never,
+    );
+    const older = skills.refresh();
+    const newer = skills.refresh();
+    answers[1]?.([REVIEW]);
+    await newer;
+    answers[0]?.([DEPLOY]);
+    await older;
+    expect(skills.state.get().skills).toEqual([REVIEW]);
   });
 });

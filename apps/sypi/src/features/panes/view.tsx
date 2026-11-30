@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
-import { TerminalSurface, useRenderContext, type DirectHandle } from "sytui";
+import {
+  TerminalSurface,
+  useRenderContext,
+  type DirectHandle,
+  type DirectLayoutEvent,
+} from "sytui";
 import { defaultCatalog } from "../../actions/defaults.ts";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { panesBeside } from "../../shell/responsive.ts";
@@ -17,7 +22,6 @@ import { PANE_ESCAPE, type PaneHost, type PaneInstance } from "./model.ts";
 const CHROME_ROWS = 3;
 const MAX_CELLS = 512;
 const FOCUS_RETRY_MS = 40;
-const MEASURE_MS = 50;
 const FOCUS_TRIES = 10;
 
 /** What a `pane.<kind>` slot receives for the pane it draws. */
@@ -186,23 +190,15 @@ export function PaneArea({
   const state = useStore(host.store, (s) => s);
   const fullscreen = useStore(app, (s) => s.paneFullscreen === true);
   const viewport = useRenderContext().viewport;
-  const holder = useRef<DirectHandle>(null);
   const [size, setSize] = useState<{ columns: number; rows: number } | undefined>(undefined);
   const open = state.panes.length > 0;
-  // Geometry arrives a commit late and moves with layout, so read it back on a short cadence.
-  useEffect(() => {
-    if (!open) return undefined;
-    const read = (): void => {
-      const rect = holder.current?.getRect();
-      if (rect === null || rect === undefined) return;
-      const columns = Math.min(MAX_CELLS, Math.max(1, rect.width));
-      const rows = Math.min(MAX_CELLS, Math.max(1, rect.height));
-      setSize((was) => (was?.columns === columns && was.rows === rows ? was : { columns, rows }));
-    };
-    read();
-    const timer = setInterval(read, MEASURE_MS);
-    return () => clearInterval(timer);
-  }, [open]);
+  const measured = ({ contentRect }: DirectLayoutEvent): void => {
+    const width = Math.min(MAX_CELLS, Math.max(1, contentRect.width));
+    const height = Math.min(MAX_CELLS, Math.max(1, contentRect.height));
+    setSize((was) =>
+      was?.columns === width && was.rows === height ? was : { columns: width, rows: height },
+    );
+  };
   if (!open) return null;
 
   const p = config.panes;
@@ -220,7 +216,7 @@ export function PaneArea({
   return (
     <div className={`flex flex-col border border-border bg-surface ${shape}`}>
       <Tabs host={host} app={app} />
-      <div className="flex-1 min-h-0 min-w-0 overflow-hidden" ref={holder}>
+      <div className="flex-1 min-h-0 min-w-0 overflow-hidden" onLayoutChange={measured}>
         {size !== undefined &&
           state.panes.map((pane) => (
             <div key={pane.id} className={pane.id === state.active ? "flex flex-col" : "hidden"}>

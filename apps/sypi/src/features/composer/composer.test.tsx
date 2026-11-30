@@ -99,6 +99,19 @@ describe("composer", () => {
     }
   });
 
+  it("rewraps to a resized window", async () => {
+    const { view, settle } = await mount({}, { columns: 120 });
+    try {
+      await view.user.keyboard("word ".repeat(30));
+      const wide = cardRows(view.frame());
+      await view.user.resize(40, 34);
+      await settle();
+      expect(cardRows(view.frame())).toBeGreaterThan(wide);
+    } finally {
+      await view.unmount();
+    }
+  });
+
   it("changing the row settings changes the height live", async () => {
     const { view, configStore, settle } = await mount();
     try {

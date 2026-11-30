@@ -102,9 +102,13 @@ export interface Mcp {
 export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
   const state = createStore<McpState>(START);
   const patch = (next: Partial<McpState>): void => state.set((s) => ({ ...s, ...next }));
+  let requests = 0;
   const refresh = async (): Promise<void> => {
+    const mine = ++requests;
     patch({ status: "loading" });
     const listing = await source.list();
+    // A slower, older answer must not replace the newest one.
+    if (mine !== requests) return;
     if (listing.ok) patch({ status: "ready", servers: listing.servers });
     else patch({ status: "failed", servers: [], error: listing.reason });
   };

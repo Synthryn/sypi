@@ -43,8 +43,8 @@ export function useBarState(
   if (!barShown) return { barShown, visible, props: target };
   const props: ContextTargetProps = {
     ...target,
-    // A focus-only bar needs the message to take focus itself.
-    ...(ui.show === "focus" ? { tabIndex: 0 } : {}),
+    // A bar that is not always drawn opens on focus, so the message must be reachable by Tab.
+    ...(ui.show !== "always" ? { tabIndex: 0 } : {}),
     // A tap (a touch has no hover) opens the bar and the next tap closes it.
     ...(ui.show === "hover" ? { onClick: () => setTapped((was) => !was) } : {}),
     onHoverStart: (event: DirectStateEvent) => {

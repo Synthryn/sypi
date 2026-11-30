@@ -66,9 +66,13 @@ export function createCredentials(
         .get()
         .references.map((row) => (row.reference === reference ? { ...row, stored } : row)),
     });
+  let requests = 0;
   async function refresh(): Promise<void> {
+    const mine = ++requests;
     patch({ status: "loading", error: undefined });
     const listing = await source.list();
+    // A slower, older answer must not replace the newest one.
+    if (mine !== requests) return;
     if (!listing.ok) {
       patch({
         status: "failed",
@@ -93,6 +97,7 @@ export function createCredentials(
         },
       })),
     );
+    if (mine !== requests) return;
     const refused = results.find(({ result }) => !result.ok)?.result;
     const references = results.map(
       ({ reference, destinations, result }): Reference => ({

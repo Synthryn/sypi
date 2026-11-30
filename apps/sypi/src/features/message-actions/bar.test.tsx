@@ -64,6 +64,15 @@ describe("message action bar", () => {
     expect(named(m, "Unpin")).toBe(true);
   });
 
+  it("opens from the keyboard by default even when the menu does not focus messages", async () => {
+    const m = await mountMenu({ settings: { contextMenu: { focusMessages: false } } });
+    await conversation(m);
+    expect(showsBar(m)).toBe(false);
+    await m.view.user.keyboard("{Tab}");
+    await m.settle();
+    expect(showsBar(m)).toBe(true);
+  });
+
   it("follows the settings: always, focus only, which actions, and off", async () => {
     const always = await mountMenu({ settings: { messageActions: { show: "always" } } });
     await conversation(always);

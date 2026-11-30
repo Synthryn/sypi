@@ -57,4 +57,35 @@ describe("account settings in the sign-in form", () => {
       },
     ]);
   });
+
+  it("keeps the characters a same-length edit leaves under the mask", async () => {
+    const saved: string[] = [];
+    const provider = entry([]);
+    const source = {
+      providers: async () => ({ ok: true, providers: [provider] }),
+      apiKey: async (_: ProviderEntry, __: SignInAccount, key: string) => {
+        saved.push(key);
+        return { ok: true };
+      },
+    } as unknown as ModelsSource;
+    const login = createLogin({
+      source,
+      config: () =>
+        ({
+          defaultAccount: "default",
+          signInModels: {},
+          keyMask: "*",
+          keySavedDone: "saved {provider}",
+          signedInDone: "in {provider}",
+        }) as never,
+    });
+    await login.open({ provider: "scoped" });
+    login.setField("model", "some-model");
+    login.editSecret("abc");
+    // Typing over the middle mask keeps the length, so nothing redraws between the two edits.
+    login.editSecret("*y*");
+    login.editSecret("**z");
+    await login.submit();
+    expect(saved).toEqual(["ayz"]);
+  });
 });

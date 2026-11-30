@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { TextArea, type DirectHandle } from "sytui";
+import { TextArea, type DirectHandle, type DirectLayoutEvent } from "sytui";
 import { buildCatalog } from "../../actions/catalog.ts";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { FeatureContext } from "../feature.ts";
@@ -75,14 +75,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
   const [dismissedFor, setDismissedFor] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const cursor = useRef(0);
-  const field = useRef<DirectHandle>(null);
   const input = useRef<DirectHandle>(null);
-  // The host reports geometry after a commit; read it back so soft wraps count toward the height.
-  useEffect(() => {
-    const measured = field.current?.getRect()?.width;
-    if (measured !== undefined && measured !== width) setWidth(measured);
-  });
-
   // Panes and pages that held focus hand it back through this action.
   useEffect(
     () =>
@@ -360,7 +353,11 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
       onSend={() => void submit()}
       onStop={() => void actions.run(RUN_STOP)}
       field={
-        <div style={{ height: `${rows}rem` }} ref={field}>
+        <div
+          style={{ height: `${rows}rem` }}
+          // The host reports geometry after a commit; soft wraps count toward the height.
+          onLayoutChange={({ rect }: DirectLayoutEvent) => setWidth(rect.width)}
+        >
           <TextArea
             ref={input}
             autoFocus={config.autoFocus}

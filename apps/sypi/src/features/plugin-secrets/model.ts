@@ -61,11 +61,15 @@ export function createPluginSecrets(
       notice,
     });
   };
+  let requests = 0;
   return {
     state,
     async refresh() {
+      const mine = ++requests;
       patch({ status: "loading", error: undefined });
       const listing = await source.list();
+      // A slower, older answer must not replace the newest one.
+      if (mine !== requests) return;
       if (!listing.ok) return patch({ status: "failed", rows: [], error: listing.reason });
       patch({ status: "ready", rows: listing.rows });
     },

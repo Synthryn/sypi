@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import { mountFeature } from "../testing.tsx";
 import { pluginViewsFeature } from "./index.tsx";
@@ -22,6 +22,7 @@ const input = (nodeId: string, label: string): PublicClientNode => ({
 async function mount() {
   const fake = fakeViews();
   let revision = 1;
+  let published = 0;
   const view = (): PublicClientNode => ({
     kind: "group",
     nodeId: "root",
@@ -37,6 +38,7 @@ async function mount() {
     ],
   });
   const publish = (): void => {
+    published += 1;
     revision += 1;
     fake.set({
       deliveries: [
@@ -64,16 +66,17 @@ async function mount() {
     return sent;
   };
   await m.settle();
-  return { m, fake };
+  return { m, fake, published: () => published };
 }
 
 describe("the keyboard after a press that also sent a typed field", () => {
   it("stays on the pressed button, not the panel's first field", async () => {
-    const { m, fake } = await mount();
+    const { m, fake, published } = await mount();
     await m.view.user.keyboard("{Tab}{Tab}");
     await m.view.user.keyboard("urgent");
     await m.view.user.press(m.view.getByRole("button", { name: /^Send it$/u }));
-    await new Promise((done) => setTimeout(done, 300));
+    // The field and the button are both answered with a new view.
+    await vi.waitFor(() => expect(published()).toBe(2));
     await m.settle();
     await m.view.user.keyboard("{Enter}");
     await m.settle();

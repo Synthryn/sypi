@@ -26,6 +26,18 @@ export function ProjectsSheet({
   readonly projects: Projects;
   readonly app: AppStore;
 }): ReactElement | null {
+  const open = useStore(projects.state, (s) => s.open);
+  // Closing unmounts the sheet, so the next opening starts with an empty search and nothing expanded.
+  return open ? <OpenSheet projects={projects} app={app} /> : null;
+}
+
+function OpenSheet({
+  projects,
+  app,
+}: {
+  readonly projects: Projects;
+  readonly app: AppStore;
+}): ReactElement {
   const { config } = useEnvironment();
   const state = useStore(projects.state, (s) => s);
   const current = useStore(app, (s) => s.runtime?.workspace);
@@ -38,15 +50,6 @@ export function ProjectsSheet({
   const [now] = useState(projects.now);
   const ui = config.projects;
   const words = ui.text;
-  useEffect(() => setAt(0), [query]);
-  // The sheet stays mounted while closed: the next opening starts clean.
-  useEffect(() => {
-    if (!state.open) {
-      setQuery("");
-      setExpanded(undefined);
-    }
-  }, [state.open]);
-  if (!state.open) return null;
   const all = rowsOf(state.list, { current, ...state }, query, ui.listSize);
   const selected = Math.min(at, Math.max(0, all.length - 1));
   // A row is its name and details lines plus the kit row's padding.
@@ -90,7 +93,10 @@ export function ProjectsSheet({
           label={words.title}
           placeholder={words.placeholder}
           value={query}
-          onChange={setQuery}
+          onChange={(value) => {
+            setQuery(value);
+            setAt(0);
+          }}
           autoFocus
           onKeyDown={onKeyDown}
         />

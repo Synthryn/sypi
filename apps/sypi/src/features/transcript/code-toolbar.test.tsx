@@ -42,6 +42,17 @@ describe("code block toolbar", () => {
     expect(has(m, "Run")).toBe(false);
   });
 
+  it("opens from the keyboard by default, with no pointer", async () => {
+    const m = await mount(SHELL);
+    expect(has(m, "Run")).toBe(false);
+    // The message bubble holds the block, so it takes the first stop and the block the next.
+    for (let stops = 0; stops < 4 && !has(m, "Run"); stops += 1) {
+      await m.view.user.keyboard("{Tab}");
+      await m.settle();
+    }
+    expect(has(m, "Run")).toBe(true);
+  });
+
   it("follows the show setting: always, off, and which buttons", async () => {
     const always = await mount(SHELL, { copy: { toolbar: "always" } });
     expect(has(always, "Run")).toBe(true);

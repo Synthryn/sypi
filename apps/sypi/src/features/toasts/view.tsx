@@ -40,6 +40,8 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
       ? -1
       : 0;
   const [held, setHeld] = useState(false);
+  // Typed loosely like the other hosts of these two: the host element has them, its prop type does not list them.
+  const within = { onFocusWithin: () => setHeld(true), onBlurWithin: () => setHeld(false) };
   // The text column: the card less its padding, the gap and the close button.
   const bar = width - (metrics.touch ? 10 : 8);
   const timed =
@@ -80,6 +82,7 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
           className="flex flex-row items-start gap-2 w-full"
           onHoverStart={() => setHeld(true)}
           onHoverEnd={() => setHeld(false)}
+          {...within}
         >
           <div className={`flex flex-col flex-1 min-w-0 ${metrics.touch ? "py-[16px]" : ""}`}>
             {request.actionId === undefined ? (
@@ -98,7 +101,6 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
                     variant="secondary"
                     size="compact"
                     iconOnly={false}
-                    tabStop={false}
                     onPress={() => press(item)}
                   />
                 ))}

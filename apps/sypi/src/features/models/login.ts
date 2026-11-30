@@ -77,8 +77,6 @@ export interface Login {
   setSetting(name: string, value: string): void;
   /** The text of the masked key field after an edit; the new key is worked out from the masks. */
   editSecret(shown: string): void;
-  /** The masked field has drawn the latest key; later edits are read against it. */
-  settled(): void;
   /** Begin the sign-in, or store the key, for the form as filled in. */
   submit(): Promise<void>;
   /** Complete a browser sign-in with the pasted code. */
@@ -100,7 +98,7 @@ export function createLogin(deps: {
   const state = createStore<LoginState>(CLOSED);
   const patch = (next: Partial<LoginState>): void => state.set((s) => ({ ...s, ...next }));
   let secret = "";
-  /** The key as of the last time the field drew it, which is what the field's mask characters stand for. */
+  /** The key as the field last showed it, which is what the field's mask characters stand for. */
   let base = "";
   let afterDone: (() => void) | undefined;
   const forget = (): void => {
@@ -218,10 +216,9 @@ export function createLogin(deps: {
         else if (used < base.length) next += base[used++] ?? "";
       }
       secret = next;
-      patch({ secretLength: secret.length, error: undefined });
-    },
-    settled() {
+      // The field redraws as one mask per character of this key, so the next edit reads against it.
       base = secret;
+      patch({ secretLength: secret.length, error: undefined });
     },
     async submit() {
       const { provider, model, busy } = state.get();

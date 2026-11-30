@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useSyncExternalStore, type ReactElement } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
 import { ThemeProvider, useAction, useRenderContext } from "sytui";
 import { keyBindings } from "./actions/defaults.ts";
 import type { ActionRegistry } from "./actions/registry.ts";
@@ -43,11 +43,12 @@ export function App({
   slots,
 }: AppProps): ReactElement {
   const config = useStore(configStore, (current) => current);
-  const slotRegistry = useMemo(() => {
+  // The shell's slots are declared once for this mount; `slots` and `store` are fixed for the app's life.
+  const [slotRegistry] = useState(() => {
     const registry = slots ?? createSlotRegistry();
     declareShellDefaults(registry, store);
     return registry;
-  }, [slots, store]);
+  });
   useEffect(
     () =>
       actions.register({

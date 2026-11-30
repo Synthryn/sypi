@@ -1,20 +1,17 @@
-import { createElement, useEffect, type ReactElement } from "react";
+import { createElement, useEffect } from "react";
 import type { RuntimeControl } from "../../runtime/control.ts";
-import { useStore } from "../../state/store.ts";
-import { createStore, type Store } from "../../state/create-store.ts";
 import { openLink } from "../context-menu/open.ts";
 import type { Feature } from "../feature.ts";
 import { showToast } from "../toasts/hub.ts";
 import { useCopy } from "../tool-cards/copy.ts";
 import { remoteTerminal } from "./remote.ts";
 
-/** Copies each address the toast shows; draws nothing. */
-function Copier({ pending }: { readonly pending: Store<string | undefined> }): ReactElement | null {
-  const url = useStore(pending, (value) => value);
+/** Hands the terminal's clipboard writer, which only a drawn component can reach, to `show`. */
+function CopyBridge({ sink }: { readonly sink: { current: (text: string) => void } }): null {
   const copy = useCopy();
   useEffect(() => {
-    if (url !== undefined) copy(url);
-  }, [url]);
+    sink.current = copy;
+  });
   return null;
 }
 
@@ -32,15 +29,15 @@ export function pluginUrlFeature(deps: {
   return {
     id: "plugin-url",
     install({ slots, app }) {
-      const pending = createStore<string | undefined>(undefined);
+      const sink = { current: (_text: string): void => undefined };
       const registration = slots.register({
         slot: "toasts",
         owner: "plugin-url",
         op: { kind: "add" },
-        render: () => createElement(Copier, { pending }),
+        render: () => createElement(CopyBridge, { sink }),
       });
       const show = (url: string): void => {
-        pending.set(url);
+        sink.current(url);
         showToast(app, { tone: "info", title: "Open in your browser", text: url });
       };
       const stop = deps.control.onPluginOpenUrl?.((url) => {

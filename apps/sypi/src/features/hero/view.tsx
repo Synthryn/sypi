@@ -71,7 +71,15 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
   const [mountain, setMountain] = useState<Mountain | undefined>(undefined);
   const wanted = hero.art !== "none";
   useEffect(() => {
-    if (hero.art === "mountain") void loadMountain().then(setMountain);
+    if (hero.art !== "mountain") return undefined;
+    let current = true;
+    void loadMountain().then((loaded) => {
+      if (current) setMountain(loaded);
+      return undefined;
+    });
+    return () => {
+      current = false;
+    };
   }, [hero.art]);
   const user = useMemo(
     () => (hero.art === "file" && hero.file !== "" ? loadUserArt(hero.file) : undefined),

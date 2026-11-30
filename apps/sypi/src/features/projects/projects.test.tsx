@@ -235,6 +235,9 @@ describe("projects switcher", () => {
     await m.view.user.keyboard("{Escape}");
     await m.settle();
     expect(m.view.frame()).not.toContain("Search projects");
+    await open(m);
+    expect(m.view.frame()).not.toContain("No project matches");
+    expect(m.view.frame()).toContain("web");
   });
 
   it("lists no more than the size setting", async () => {

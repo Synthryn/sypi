@@ -65,7 +65,10 @@ describe("notification center", () => {
   it("keeps toasts after they are gone and at most `limit` of them, newest first", async () => {
     const t = await mount({ toasts: { durationMs: 10 }, center: { limit: 10 } });
     for (let n = 1; n <= 12; n++) showToast(t.app, { text: `note-${String(n).padStart(2, "0")}` });
-    await new Promise((resolve) => setTimeout(resolve, 80));
+    await vi.waitFor(async () => {
+      await t.settle();
+      expect(t.view.frame()).not.toContain("note-12");
+    });
     await open(t);
     const frame = t.view.frame();
     expect(frame).not.toContain("note-02");

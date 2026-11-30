@@ -97,7 +97,7 @@ function Staged({ ctx, children }: { ctx: PanelContext; children: ReactElement }
   const environment = useEnvironment();
   const pending = useStore(ctx.page.state, (state) => state.pending);
   const revision = useStore(ctx.page.state, (state) => state.revision);
-  const actions = useMemo(() => createActionRegistry(), []);
+  const [actions] = useState(createActionRegistry);
   const config = useMemo(
     () =>
       configFromGetter(

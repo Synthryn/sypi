@@ -67,7 +67,8 @@ async function mount(
   size: { columns?: number; rows?: number } = {},
 ) {
   const m = await mountFeature(handoffFeature({ control: runtime.control }), ["palette"], {
-    settings,
+    // The sheet would otherwise rise in over a few frames, and a press before it lands misses the button.
+    settings: { ...settings, progress: { reduceMotion: true, ...settings["progress"] } },
     ...size,
   });
   unmounts.push(() => m.view.unmount());
@@ -113,8 +114,6 @@ async function mount(
     );
   };
   const press = async (label: string): Promise<void> => {
-    // The sheet rises in over a few frames; a press before it has landed misses the button.
-    await new Promise((done) => setTimeout(done, 400));
     await m.settle();
     await m.view.user.press(m.view.getByRole("button", { name: label }));
     await m.settle();

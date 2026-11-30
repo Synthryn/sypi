@@ -88,14 +88,20 @@ export function Revealed({
   const fresh = useContext(FreshGroup) === nodeId;
   const reveal = useContext(RevealNew);
   const box = useRef<DirectHandle>(null);
+  // The attempts outlive the render that marked the card fresh (the next republish clears the mark), so only unmounting stops them.
+  const cancel = useRef((): void => undefined);
+  useEffect(() => () => cancel.current(), []);
   useEffect(() => {
     if (!fresh) return;
+    cancel.current();
     // The card has no place on screen until the frame that draws it: it is revealed once it has.
     let frames = 0;
     const attempt = (): void => {
-      if (box.current !== null && !reveal(box.current) && ++frames < DRAW_FRAMES) onFrame(attempt);
+      if (box.current !== null && !reveal(box.current) && ++frames < DRAW_FRAMES) {
+        cancel.current = onFrame(attempt);
+      }
     };
-    onFrame(attempt);
+    cancel.current = onFrame(attempt);
   }, [fresh, reveal]);
   return (
     <div ref={box} className={className}>

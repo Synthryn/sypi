@@ -67,7 +67,7 @@ const toolbar = choiceSetting({
   default: "hover",
   options: ["hover", "focus", "always", "off"] as const,
   description:
-    "When a code block in a reply shows its toolbar: hover (while the pointer is over the block, or it has focus), focus (only while the block has keyboard focus; Tab stops on each block), always, or off.",
+    "When a code block in a reply shows its toolbar: hover (while the pointer is over the block, or it has keyboard focus), focus (only while the block has keyboard focus), always, or off. Unless always or off, Tab stops on each block.",
   ui: { ...TOOLBAR, label: "Show the toolbar" },
 });
 const items = textSetting({

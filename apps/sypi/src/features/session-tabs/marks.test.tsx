@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mountTabs, type TabsHarness } from "./harness.tsx";
 
 let t: TabsHarness | undefined;
 afterEach(async () => {
+  vi.useRealTimers();
   await t?.m.view.unmount();
   t = undefined;
 });
@@ -104,13 +105,11 @@ describe("running spinner", () => {
     const h = await three({ sessionTabs: { spinner: "xy", spinnerMs: 40 } });
     h.run("s1", "r1");
     await h.m.settle();
-    const seen = new Set<string>();
-    for (let step = 0; step < 40 && seen.size < 2; step++) {
-      await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(h.text()).toContain("x alpha");
+    await vi.waitFor(async () => {
       await h.m.settle();
-      seen.add(/([xy]) alpha/u.exec(h.text())?.[1] ?? "");
-    }
-    expect(seen).toEqual(new Set(["x", "y"]));
+      expect(h.text()).toContain("y alpha");
+    });
   });
 
   it("reduce motion holds the first frame", async () => {
@@ -118,9 +117,10 @@ describe("running spinner", () => {
       sessionTabs: { spinner: "xy", spinnerMs: 40 },
       progress: { reduceMotion: true },
     });
+    vi.useFakeTimers();
     h.run("s1", "r1");
     await h.m.settle();
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await vi.advanceTimersByTimeAsync(150);
     await h.m.settle();
     expect(h.text()).toContain("x alpha");
   });
