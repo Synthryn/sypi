@@ -84,7 +84,16 @@ export function DiagramBlock({
     // `look` stands for the settings and theme read above.
   }, [wanted, kind, block.code, look]);
   if (!wanted) return code;
-  if (drawn === undefined) return <span className="text-subtle">{t.drawing}</span>;
+  if (drawn === undefined) {
+    // The picture's size is unknown until drawn: hold about a row per source line, so the
+    // transcript does not jump much when it arrives.
+    const reserved = Math.min(t.rows, Math.max(3, block.code.trim().split("\n").length));
+    return (
+      <div className={`flex flex-col w-full shrink-0 h-[${reserved}rem]`}>
+        <span className="text-subtle">{t.drawing}</span>
+      </div>
+    );
+  }
   const why = drawn.ok ? undrawable(drawn.image, config.images) : drawn.reason;
   if (!drawn.ok || why !== undefined)
     return (

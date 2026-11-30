@@ -57,7 +57,20 @@ async function bundleClient() {
   // Its relative imports reach the other packages, which stay in dist.
   symlinkSync(join(DIST, "packages"), join(PERF_MODULES, "..", "..", "packages"));
   const bundle = await rolldown({
-    input: join(ROOT, "apps", "sypi", "src", "main.ts"),
+    input: {
+      main: join(ROOT, "apps", "sypi", "src", "main.ts"),
+      // Started as a worker thread by the diagram renderer, so it must be a file of its own.
+      "diagram-worker": join(
+        ROOT,
+        "apps",
+        "sypi",
+        "src",
+        "features",
+        "diagrams",
+        "engine",
+        "worker.ts",
+      ),
+    },
     platform: "node",
     external: [/^[^./]/u],
     transform: { jsx: { runtime: "automatic" } }, // the import source comes from tsconfig
@@ -67,7 +80,7 @@ async function bundleClient() {
     dir: out,
     format: "esm",
     sourcemap: true,
-    entryFileNames: "main.js",
+    entryFileNames: "[name].js",
     chunkFileNames: "chunks/[name]-[hash].js",
   });
   await bundle.close();

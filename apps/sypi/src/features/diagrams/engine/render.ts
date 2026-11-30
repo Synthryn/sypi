@@ -20,11 +20,9 @@ import {
   RenderProblem,
   type Request,
 } from "./engines.ts";
-import { SyntaxProblem } from "./source.ts";
-import { TooLarge } from "./flow-draw.ts";
-import { BUILTIN_TYPES, mermaidScene, mermaidType } from "./mermaid.ts";
+import { builtin } from "./pool.ts";
+import { BUILTIN_TYPES, mermaidType } from "./mermaid.ts";
 import type { Palette } from "./hex.ts";
-import { draw } from "./scene.ts";
 
 export type Kind = "mermaid" | "dot" | "plantuml";
 export const KINDS: readonly Kind[] = ["mermaid", "dot", "plantuml"];
@@ -197,19 +195,18 @@ async function produce(
 ): Promise<Buffer> {
   if (chosen.engine === "builtin") {
     const look = { palette, textSize: TEXT_SIZE };
-    try {
-      return draw(
-        mermaidScene(chosen.type, source, look),
+    const png = await builtin.draw(
+      {
+        type: chosen.type,
+        source,
         look,
-        config.scale,
-        config.maxWidth,
-        config.maxHeight,
-      ).png;
-    } catch (error) {
-      if (error instanceof SyntaxProblem || error instanceof TooLarge)
-        throw new RenderProblem(`Mermaid ${chosen.type} diagram: ${error.message}`);
-      throw error;
-    }
+        scale: config.scale,
+        maxWidth: config.maxWidth,
+        maxHeight: config.maxHeight,
+      },
+      signal,
+    );
+    return Buffer.from(png.buffer, png.byteOffset, png.byteLength);
   }
   const run = (request: Request) =>
     chosen.engine === "dot"

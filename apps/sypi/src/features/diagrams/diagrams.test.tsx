@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { configWith, mountFeature } from "../testing.tsx";
 import { transcriptFeature } from "../transcript/index.ts";
 import { encodePng } from "./engine/canvas.ts";
+import { builtin } from "./engine/pool.ts";
 
 let mounted: Awaited<ReturnType<typeof mountFeature>> | undefined;
 let home: string;
@@ -160,5 +161,25 @@ describe("diagram blocks", () => {
     await t.settle();
     expect(t.view.frame()).toContain("a -> b;");
     expect(dot.runs()).toBe(0);
+  });
+
+  it("hold a placeholder while the built-in renderer draws on its worker, then the picture", async () => {
+    const flow = ["```mermaid", "flowchart TD", " A --> B", " B --> C", "```"].join("\n");
+    const t = await mount({}, true, flow);
+    expect(t.view.frame()).toContain("drawing");
+    await until(t, "flowchart diagram");
+    expect(t.view.frame()).not.toContain("A --> B");
+  });
+
+  it("cancel the drawing when the block unmounts", async () => {
+    const draw = vi.spyOn(builtin, "draw");
+    const nodes = Array.from({ length: 150 }, (_, i) => ` N${i} --> N${i + 1}`);
+    const t = await mount({}, true, ["```mermaid", "flowchart TD", ...nodes, "```"].join("\n"));
+    await vi.waitFor(() => expect(draw).toHaveBeenCalled());
+    const signal = draw.mock.calls[0]?.[1];
+    expect(signal?.aborted).toBe(false);
+    await t.view.unmount();
+    expect(signal?.aborted).toBe(true);
+    draw.mockRestore();
   });
 });
