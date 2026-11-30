@@ -12,6 +12,7 @@ export type {
   PluginObserverInput,
   PluginModelUsage,
   PluginCommittedMessage,
+  PluginToolFinish,
   PluginTransformInput,
   PluginControllerInput,
   PluginHookInput,

@@ -37,6 +37,7 @@ export type PluginObserverPhase =
   | "model.usage"
   | "tool.completed"
   | "tool.failed"
+  | "tool.finished"
   | "config.changed"
   | "project.changed"
   | "workflow.started"
@@ -73,6 +74,7 @@ const observerPhases: ReadonlySet<string> = new Set([
   "model.usage",
   "tool.completed",
   "tool.failed",
+  "tool.finished",
   "config.changed",
   "project.changed",
   "workflow.started",
@@ -224,12 +226,27 @@ export type PluginObserverSubject =
 /** What one finished provider call reported, in provider-neutral counts; null when not reported. */
 export interface PluginModelUsage {
   readonly modelId: string;
+  /** The API family that answered: responses, messages, generate-content, bedrock-converse or chat-completions. */
+  readonly provider: string;
   readonly inputTokens: number | null;
   readonly outputTokens: number | null;
   readonly cachedInputTokens: number | null;
+  /** Input tokens written to the provider's cache (already counted in `inputTokens`). */
+  readonly cacheWriteTokens: number | null;
   /** Cost the provider itself reported, in US dollars. */
   readonly costUsd: number | null;
   readonly finishedAtMs: number | null;
+}
+/** How one tool call ended: its kind (never its arguments), how long it ran and what it touched. */
+export interface PluginToolFinish {
+  /** The kind of call: command, read, edit, write, mcp-tool, and so on. */
+  readonly name: string;
+  readonly outcome: "completed" | "failed" | "denied" | "stopped";
+  readonly durationMs: number;
+  /** 1 when the call named a file (read, search, edit, write), else 0; the path itself is withheld. */
+  readonly files: number;
+  /** Lines of text an edit or write put in a file; 0 for any other call. */
+  readonly lines: number;
 }
 /** The text of one committed message, redacted and bounded; given only to observers that asked for it. */
 export interface PluginCommittedMessage {
@@ -248,6 +265,8 @@ export interface PluginObserverInput {
   readonly usage?: PluginModelUsage;
   /** On `message.committed` only, and only for an observer that declared `includeText`. */
   readonly message?: PluginCommittedMessage;
+  /** Present exactly on `tool.finished`. */
+  readonly tool?: PluginToolFinish;
 }
 export type PluginTransformInput =
   | {
@@ -560,13 +579,17 @@ function modelUsage(value: unknown): value is PluginModelUsage {
     object(value) &&
     keys(value, [
       "modelId",
+      "provider",
       "inputTokens",
       "outputTokens",
       "cachedInputTokens",
+      "cacheWriteTokens",
       "costUsd",
       "finishedAtMs",
     ]) &&
     text(value["modelId"], true) &&
+    text(value["provider"], true) &&
+    count(value["cacheWriteTokens"]) &&
     count(value["inputTokens"]) &&
     count(value["outputTokens"]) &&
     count(value["cachedInputTokens"]) &&
@@ -575,6 +598,20 @@ function modelUsage(value: unknown): value is PluginModelUsage {
       (typeof value["costUsd"] === "number" &&
         Number.isFinite(value["costUsd"]) &&
         value["costUsd"] >= 0))
+  );
+}
+function toolFinish(value: unknown): value is PluginToolFinish {
+  return (
+    object(value) &&
+    keys(value, ["name", "outcome", "durationMs", "files", "lines"]) &&
+    text(value["name"], true) &&
+    (value["outcome"] === "completed" ||
+      value["outcome"] === "failed" ||
+      value["outcome"] === "denied" ||
+      value["outcome"] === "stopped") &&
+    integer(value["durationMs"], 0, Number.MAX_SAFE_INTEGER) &&
+    integer(value["files"], 0, 1) &&
+    integer(value["lines"], 0, Number.MAX_SAFE_INTEGER)
   );
 }
 function committedMessage(value: unknown): value is PluginCommittedMessage {
@@ -594,13 +631,16 @@ function observer(value: unknown): value is PluginObserverInput {
       value,
       value["phase"] === "model.usage"
         ? [...base, "usage"]
-        : withMessage
-          ? [...base, "message"]
-          : base,
+        : value["phase"] === "tool.finished"
+          ? [...base, "tool"]
+          : withMessage
+            ? [...base, "message"]
+            : base,
     ) ||
     (withMessage &&
       (value["phase"] !== "message.committed" || !committedMessage(value["message"]))) ||
     (value["phase"] === "model.usage" && !modelUsage(value["usage"])) ||
+    (value["phase"] === "tool.finished" && !toolFinish(value["tool"])) ||
     !isPluginObserverPhase(value["phase"]) ||
     !context(value["context"]) ||
     !isPluginHostId(value["eventId"]) ||

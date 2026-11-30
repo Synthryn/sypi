@@ -370,9 +370,11 @@ it("approval and blockage observations require operation identity and exact outc
 it("a model usage event carries exactly one bounded usage record", () => {
   const usage = {
     modelId: "model-a",
+    provider: "messages",
     inputTokens: 100,
     outputTokens: null,
     cachedInputTokens: 0,
+    cacheWriteTokens: 12,
     costUsd: 0.25,
     finishedAtMs: 1_700_000_000_000,
   };
@@ -393,6 +395,28 @@ it("a model usage event carries exactly one bounded usage record", () => {
   expect(isPluginObserverInput({ ...event, usage: { ...usage, inputTokens: -1 } })).toBe(false);
   expect(isPluginObserverInput({ ...event, usage: { ...usage, costUsd: Number.NaN } })).toBe(false);
   expect(isPluginObserverInput({ ...event, usage: { ...usage, extra: 1 } })).toBe(false);
+});
+
+it("a tool.finished event carries the kind, duration and shape of one call, never its arguments", () => {
+  const tool = { name: "edit", outcome: "completed", durationMs: 40, files: 1, lines: 12 };
+  const event = {
+    phase: "tool.finished",
+    context: { kind: "operation", scope },
+    eventId: "event",
+    revision: "4",
+    outcome: "completed",
+    relatedId: "call",
+    subject: { kind: "none" },
+    tool,
+  };
+  expect(isPluginObserverInput(event)).toBe(true);
+  const { tool: _omitted, ...bare } = event;
+  expect(isPluginObserverInput(bare)).toBe(false);
+  expect(isPluginObserverInput({ ...event, phase: "tool.completed" })).toBe(false);
+  expect(isPluginObserverInput({ ...event, tool: { ...tool, outcome: "refused" } })).toBe(false);
+  expect(isPluginObserverInput({ ...event, tool: { ...tool, files: 2 } })).toBe(false);
+  expect(isPluginObserverInput({ ...event, tool: { ...tool, durationMs: -1 } })).toBe(false);
+  expect(isPluginObserverInput({ ...event, tool: { ...tool, path: "/x" } })).toBe(false);
 });
 
 it("a committed message carries its role and bounded text, on message.committed only", () => {

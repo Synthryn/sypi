@@ -1,0 +1,208 @@
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+/** Model requests of one model in one day and project. */
+export interface Req {
+  /** The API family that answered. */
+  p: string;
+  n: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  usd: number;
+  /** Requests whose cost was unknown: no reported cost and no price for the model. */
+  unpriced: number;
+  /** Request-to-answer time: total, requests measured and the slowest, in ms. */
+  ms: number;
+  timed: number;
+  slowest: number;
+  failed: number;
+  cancelled: number;
+}
+export interface Tool {
+  n: number;
+  ok: number;
+  failed: number;
+  refused: number;
+  ms: number;
+  slowest: number;
+}
+export interface Approvals {
+  asked: number;
+  allowed: number;
+  denied: number;
+  /** Time people took to answer: total, answers measured and the longest, in ms. */
+  waitMs: number;
+  waited: number;
+  longest: number;
+}
+/** Everything one project did in one day. */
+export interface Bucket {
+  req: Record<string, Req>;
+  tool: Record<string, Tool>;
+  approvals: Approvals;
+  compactions: number;
+  children: number;
+  childrenFailed: number;
+  blocked: number;
+  /** Turns (runs) settled, and how long they took in ms. */
+  runs: number;
+  runMs: number;
+  files: number;
+  lines: number;
+  /** Model requests by hour of the day. */
+  hours: number[];
+}
+export interface Session {
+  first: number;
+  last: number;
+  project: string;
+  n: number;
+}
+interface Data {
+  v: 1;
+  days: Record<string, Record<string, Bucket>>;
+  sessions: Record<string, Session>;
+  /** Event ids already counted, newest last, so a redelivered event is not counted twice. */
+  seen: string[];
+}
+
+const SEEN = 256;
+const SESSIONS = 200;
+const PROJECTS = 24;
+const MODELS = 32;
+const TOOLS = 32;
+/** The file never grows past this: the oldest days go first. */
+export const MAX_BYTES = 1_500_000;
+export const OTHER = "other";
+
+export const emptyReq = (provider: string): Req => ({
+  p: provider,
+  n: 0,
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  usd: 0,
+  unpriced: 0,
+  ms: 0,
+  timed: 0,
+  slowest: 0,
+  failed: 0,
+  cancelled: 0,
+});
+export const emptyTool = (): Tool => ({ n: 0, ok: 0, failed: 0, refused: 0, ms: 0, slowest: 0 });
+export const emptyApprovals = (): Approvals => ({
+  asked: 0,
+  allowed: 0,
+  denied: 0,
+  waitMs: 0,
+  waited: 0,
+  longest: 0,
+});
+export const emptyBucket = (): Bucket => ({
+  req: {},
+  tool: {},
+  approvals: emptyApprovals(),
+  compactions: 0,
+  children: 0,
+  childrenFailed: 0,
+  blocked: 0,
+  runs: 0,
+  runMs: 0,
+  files: 0,
+  lines: 0,
+  hours: Array.from({ length: 24 }, () => 0),
+});
+
+const part = (value: number) => String(value).padStart(2, "0");
+/** Local (or UTC) calendar day of an instant: `YYYY-MM-DD`. */
+export function dayKey(at: number, utc: boolean): string {
+  const date = new Date(at);
+  return utc
+    ? `${date.getUTCFullYear()}-${part(date.getUTCMonth() + 1)}-${part(date.getUTCDate())}`
+    : `${date.getFullYear()}-${part(date.getMonth() + 1)}-${part(date.getDate())}`;
+}
+export const hourOf = (at: number, utc: boolean): number =>
+  utc ? new Date(at).getUTCHours() : new Date(at).getHours();
+
+/** The usage ledger: per day, project, model and tool aggregates in one bounded file. */
+export class Store {
+  private data: Data = { v: 1, days: {}, sessions: {}, seen: [] };
+  private readonly file: string;
+
+  constructor(directory: string) {
+    this.file = join(directory, "insights.json");
+    try {
+      const parsed = JSON.parse(readFileSync(this.file, "utf8")) as Data;
+      if (parsed.v === 1) this.data = parsed;
+    } catch {
+      // A missing or unreadable file is an empty ledger; the next record rewrites it.
+    }
+  }
+
+  get days(): Readonly<Record<string, Readonly<Record<string, Bucket>>>> {
+    return this.data.days;
+  }
+  get sessions(): Readonly<Record<string, Session>> {
+    return this.data.sessions;
+  }
+
+  /** True the first time an event id is seen. */
+  fresh(eventId: string): boolean {
+    if (this.data.seen.includes(eventId)) return false;
+    this.data.seen.push(eventId);
+    if (this.data.seen.length > SEEN) this.data.seen.splice(0, this.data.seen.length - SEEN);
+    return true;
+  }
+
+  /** The bucket of a day and project; a project past the limit counts as `other`. */
+  bucket(day: string, project: string): Bucket {
+    const projects = (this.data.days[day] ??= {});
+    const name = project in projects || Object.keys(projects).length < PROJECTS ? project : OTHER;
+    return (projects[name] ??= emptyBucket());
+  }
+
+  req(bucket: Bucket, model: string, provider: string): Req {
+    const name = model in bucket.req || Object.keys(bucket.req).length < MODELS ? model : OTHER;
+    return (bucket.req[name] ??= emptyReq(provider));
+  }
+
+  tool(bucket: Bucket, name: string): Tool {
+    const key = name in bucket.tool || Object.keys(bucket.tool).length < TOOLS ? name : OTHER;
+    return (bucket.tool[key] ??= emptyTool());
+  }
+
+  /** Notes that a session was active at `at` in `project`. */
+  touch(id: string, project: string, at: number, requests = 0): void {
+    const known = (this.data.sessions[id] ??= { first: at, last: at, project, n: 0 });
+    known.first = Math.min(known.first, at);
+    known.last = Math.max(known.last, at);
+    known.n += requests;
+  }
+
+  private keepNewest(days: number): void {
+    this.data.days = Object.fromEntries(
+      Object.entries(this.data.days)
+        .toSorted((a, b) => a[0].localeCompare(b[0]))
+        .slice(-days),
+    );
+  }
+
+  /** Drops what is past retention, then writes the file; the oldest days go first while it is too big. */
+  save(retainDays: number): void {
+    this.keepNewest(retainDays);
+    const live = Object.entries(this.data.sessions).toSorted((a, b) => b[1].last - a[1].last);
+    if (live.length > SESSIONS) this.data.sessions = Object.fromEntries(live.slice(0, SESSIONS));
+    let text = JSON.stringify(this.data);
+    while (text.length > MAX_BYTES && Object.keys(this.data.days).length > 1) {
+      this.keepNewest(Object.keys(this.data.days).length - 1);
+      text = JSON.stringify(this.data);
+    }
+    mkdirSync(join(this.file, ".."), { recursive: true });
+    const temp = `${this.file}.tmp`;
+    writeFileSync(temp, text);
+    renameSync(temp, this.file);
+  }
+}

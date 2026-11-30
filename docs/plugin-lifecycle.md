@@ -252,6 +252,14 @@ user-only Plugins → Network destinations editor (Full and Minimal). Packages
 store destination id/revision references only; installation grants never replace
 destination-specific send consent.
 
+`model.usage` carries the API family that answered (`provider`) and the input tokens written to the
+provider's cache (`cacheWriteTokens`) besides the counts it already reported. `tool.finished` is
+published for every tool call, whatever its outcome: its `tool` field has the call's kind (`name`:
+command, read, edit, write, mcp-tool, ...), `outcome` (completed, failed, denied or stopped),
+`durationMs`, `files` (1 when the call named a file; the path itself is withheld) and `lines` (the
+lines an edit or write put in a file; 0 for a call that did not complete). Arguments and file
+contents never travel. `tool.completed` and `tool.failed` are unchanged.
+
 ## Removal
 
 Removal routes through `PluginRemovalController`, withdrawing discovery and fencing

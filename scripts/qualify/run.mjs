@@ -10,6 +10,7 @@ import * as checkpointsScenario from "./checkpoints.mjs";
 import * as autoFormat from "./auto-format.mjs";
 import * as codeIntel from "./code-intel.mjs";
 import * as costGuardScenario from "./cost-guard.mjs";
+import * as usageInsightsScenario from "./usage-insights.mjs";
 import * as containers from "./containers.mjs";
 import * as coverageScenario from "./coverage.mjs";
 import * as database from "./database.mjs";
@@ -80,6 +81,11 @@ const SCENARIOS = {
   },
   "code-intel": { run: codeIntel.codeIntel, scripts: codeIntel.scripts },
   "cost-guard": { run: costGuardScenario.costGuard, scripts: costGuardScenario.scripts },
+  "usage-insights": {
+    run: usageInsightsScenario.usageInsights,
+    scripts: usageInsightsScenario.scripts,
+    runtimeArgs: ["--allow-files", ".", "--allow-file-writes", "."],
+  },
   containers: {
     run: containers.containers,
     scripts: containers.scripts,

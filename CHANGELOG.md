@@ -28,6 +28,17 @@
   placeholder and the header size moved into the Composer and Header tabs; the transcript, turn header and tool card
   settings moved into Chat. No key changed name.
 
+### Usage insights
+
+- New official plugin `usage-insights` (`/insights`): records, locally and in one bounded file, every model request
+  (provider, model, input, output, cache read and written, cost, time to answer, failed and cancelled), every tool
+  call (kind, time, outcome, files and lines written), approvals (asked, allowed, denied, time to answer),
+  compactions, subagent runs, turns, sessions, hours of the day and day streaks. The panel has summary cards, four
+  chart pictures (tokens and cost per day, model mix, time in tools, approval wait), period / model / project
+  filters and Export CSV / JSON through an approved workspace write. Retention is a setting; nothing is timed at idle.
+- Observer events: `model.usage` also carries `provider` and `cacheWriteTokens`; the new `tool.finished` phase reports
+  every tool call's kind, duration, outcome, whether it named a file and how many lines it wrote (never arguments).
+
 ### Removed plugins
 
 - Removed the skill-like and niche official plugins env-doctor, output-styles, release-notes, env-files, a11y-audit, benchmarks, bundle-size, code-metrics, data-explorer, dep-graph, deploy, experiments, graphql, i18n, licenses, prose-lint, scratchpad, search-replace, snippets, todo-scan, profiler, image-gen, local-models, log-tail, secrets-scan and regex-lab.

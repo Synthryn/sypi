@@ -17,15 +17,21 @@ import { JobManager, type JobLimits } from "../commands/jobs.ts";
 export type ActivitySink = (event: ActivityEvent) => void;
 
 /**
- * A call that ran without leaving a journal record: the journal reports every other call as
- * completed or failed, so plugins would never learn of these.
+ * How one tool call ended. Plugins hear it as `tool.finished`; a call that left no journal record
+ * (`journaled` false) is also what they hear as `tool.completed` or `tool.failed`.
  */
-export interface UnjournaledCompletion {
+export interface ToolCompletion {
   readonly callId: string;
   readonly kind: string;
-  readonly outcome: "completed" | "failed";
+  readonly outcome: ToolOutcome;
+  readonly journaled: boolean;
+  readonly elapsedMs: number;
+  /** 1 when the call named a file; the path itself never leaves. */
+  readonly files: number;
+  /** Lines of text an edit or write put in a file. */
+  readonly lines: number;
 }
-export type CompletionSink = (completion: UnjournaledCompletion) => void;
+export type CompletionSink = (completion: ToolCompletion) => void;
 const UNJOURNALED_KINDS: ReadonlySet<string> = new Set([
   "read",
   "search",
@@ -174,6 +180,9 @@ export function batchIntentsOf(calls: readonly object[]): ReadonlyMap<string, st
 interface IntentSubject {
   readonly kind: string;
   readonly path?: string;
+  /** The text an edit (replacement) or a write (content) puts in the file. */
+  readonly replacement?: string;
+  readonly content?: string;
   readonly query?: string;
   readonly executable?: string;
   readonly argv?: readonly string[];
@@ -272,6 +281,8 @@ export class BatchActivity {
   readonly #runTools: RunTools;
   /** What each call was, as the activity announced it. */
   readonly #intents = new Map<string, string>();
+  /** What each call touched: whether it named a file and how many lines it wrote. */
+  readonly #shapes = new Map<string, { files: number; lines: number }>();
 
   constructor(tools: RunTools, scope: JournalScope, sink: ActivitySink) {
     this.#runTools = tools;
@@ -295,6 +306,12 @@ export class BatchActivity {
 
   intent(callId: string, call: IntentSubject, given: string | undefined): void {
     this.#tools.set(callId, call.kind);
+    const written =
+      call.kind === "edit" ? call.replacement : call.kind === "write" ? call.content : "";
+    this.#shapes.set(callId, {
+      files: call.path === undefined ? 0 : 1,
+      lines: written ? written.split("\n").length - (written.endsWith("\n") ? 1 : 0) : 0,
+    });
     const plugin = call.binding?.plugin?.key;
     this.#intents.set(callId, given ?? derivedIntent(call));
     this.#inFlight.set(inFlightKey(this.#scope.submissionId, callId), {
@@ -351,16 +368,20 @@ export class BatchActivity {
     this.#running.delete(callId);
     this.#inFlight.delete(inFlightKey(this.#scope.submissionId, callId));
     const outcome = outcomeOf(result);
-    this.#sink({
-      kind: "tool.finished",
-      ...this.#ids(callId),
-      elapsedMs: Date.now() - running.startedAt,
-      outcome,
-    });
+    const elapsedMs = Date.now() - running.startedAt;
+    this.#sink({ kind: "tool.finished", ...this.#ids(callId), elapsedMs, outcome });
     const kind = this.#tools.get(callId) ?? "";
-    // A refused or stopped call never ran, so it has no completion to report.
-    if (UNJOURNALED_KINDS.has(kind) && (outcome === "completed" || outcome === "failed"))
-      this.#runTools.completionsFor(this.#scope)?.({ callId, kind, outcome });
+    // A refused or stopped call touched nothing.
+    const shape = outcome === "completed" ? this.#shapes.get(callId) : undefined;
+    this.#runTools.completionsFor(this.#scope)?.({
+      callId,
+      kind,
+      outcome,
+      journaled: !UNJOURNALED_KINDS.has(kind),
+      elapsedMs,
+      files: shape?.files ?? 0,
+      lines: shape?.lines ?? 0,
+    });
   }
 
   /** Stops heartbeats for calls that never settled (the batch threw or reconciles). */

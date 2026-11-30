@@ -51,3 +51,33 @@ describe("a call in flight", () => {
     }
   });
 });
+
+describe("a finished call", () => {
+  it("reports its kind, outcome and what it wrote, and nothing for a call that never ran", () => {
+    const directory = mkdtempSync(join(tmpdir(), "finished-"));
+    try {
+      const scope = { clientId: "c", submissionId: "s" } as unknown as JournalScope;
+      const tools = new RunTools({ todos: new TodoStore(directory), heartbeatMs: 0 });
+      const seen: object[] = [];
+      tools.bind(
+        scope,
+        () => undefined,
+        (call) => seen.push(call),
+      );
+      const activity = new BatchActivity(tools, scope, () => undefined);
+      activity.intent("w", { kind: "write", path: "a.ts", content: "one\ntwo\n" }, undefined);
+      activity.intent("r", { kind: "read", path: "a.ts" }, undefined);
+      activity.intent("d", { kind: "edit", path: "b.ts", replacement: "x" }, undefined);
+      activity.finish("w", { status: "completed" });
+      activity.finish("r", { status: "completed" });
+      activity.finish("d", { status: "denied", reason: "policy" });
+      expect(seen).toMatchObject([
+        { kind: "write", outcome: "completed", journaled: true, files: 1, lines: 2 },
+        { kind: "read", outcome: "completed", journaled: false, files: 1, lines: 0 },
+        { kind: "edit", outcome: "denied", journaled: true, files: 0, lines: 0 },
+      ]);
+    } finally {
+      rmSync(directory, { recursive: true });
+    }
+  });
+});

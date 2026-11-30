@@ -383,6 +383,7 @@ import type {
   PluginObserverInput,
   PluginModelUsage,
   PluginCommittedMessage,
+  PluginToolFinish,
 } from "../../../protocol/src/plugin-hooks-contract.ts";
 import type {
   ContributionReference,
@@ -3448,6 +3449,7 @@ export async function startPrivateRuntimeApplication(
     revision = admitted.admission.sequence,
     usage?: PluginModelUsage,
     message?: PluginCommittedMessage,
+    tool?: PluginToolFinish,
   ): void {
     if (!pluginLifecycleActive || !options.pluginRoute?.events.hasConsumers) return;
     const { scope } = admitted.admission;
@@ -3475,6 +3477,7 @@ export async function startPrivateRuntimeApplication(
         },
         ...(usage ? { usage } : {}),
         ...(message ? { message } : {}),
+        ...(tool ? { tool } : {}),
       },
     };
     options.pluginRoute.events.commit(value);
@@ -5510,14 +5513,33 @@ export async function startPrivateRuntimeApplication(
         }
         return appendEvent(current, event, sendFrame);
       },
-      // Reads and searches are not journaled; plugins still hear that they completed.
-      ({ callId, outcome: done }) =>
+      (call) => {
+        const { callId, outcome: done } = call;
+        // Reads and searches are not journaled; plugins still hear that they completed.
+        if (!call.journaled && (done === "completed" || done === "failed"))
+          pluginEvent(
+            admitted,
+            done === "completed" ? "tool.completed" : "tool.failed",
+            done,
+            callId,
+          );
         pluginEvent(
           admitted,
-          done === "completed" ? "tool.completed" : "tool.failed",
-          done,
+          "tool.finished",
+          done === "completed" ? "completed" : done === "failed" ? "failed" : "cancelled",
           callId,
-        ),
+          undefined,
+          undefined,
+          undefined,
+          {
+            name: call.kind || "tool",
+            outcome: done,
+            durationMs: Math.max(0, Math.round(call.elapsedMs)),
+            files: call.files,
+            lines: call.lines,
+          },
+        );
+      },
     );
     const editFormat = resolveEditFormat({
       model: selection.selection.model,

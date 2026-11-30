@@ -153,6 +153,7 @@ function configFor(pathFromRoot) {
       "plugins/kubernetes/test/",
       "plugins/containers/test/",
       "plugins/cost-guard/test/",
+      "plugins/usage-insights/test/",
       "plugins/database/test/",
       "plugins/http-client/test/",
       "plugins/file-explorer/test/",

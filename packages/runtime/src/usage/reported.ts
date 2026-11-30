@@ -222,16 +222,18 @@ export function neutralUsage(call: ClientTurnUsageCall) {
   // Messages-style APIs report cache reads and writes apart from the input they bill at full price.
   const apart = typeof record["cacheReadInputTokens"] === "number";
   const cacheRead = pick("cacheReadInputTokens");
+  const cacheWrite = pick(
+    "cacheCreationInputTokens",
+    "cacheWriteInputTokens",
+    "cacheWritePromptTokens",
+  );
   return {
-    inputTokens:
-      apart && plain !== null
-        ? plain +
-          (cacheRead ?? 0) +
-          (pick("cacheCreationInputTokens", "cacheWriteInputTokens") ?? 0)
-        : plain,
+    provider: call.provider,
+    inputTokens: apart && plain !== null ? plain + (cacheRead ?? 0) + (cacheWrite ?? 0) : plain,
     outputTokens: pick("outputTokens", "completionTokens", "candidateTokens"),
     cachedInputTokens:
       cacheRead ?? pick("cachedInputTokens", "cachedPromptTokens", "cachedContentTokens"),
+    cacheWriteTokens: cacheWrite,
     costUsd: typeof call.costUsd === "number" ? call.costUsd : null,
     finishedAtMs: call.finishedAtMs ?? null,
   };
