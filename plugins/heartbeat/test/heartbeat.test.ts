@@ -1,7 +1,9 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { isQuiet } from "../src/heartbeat.ts";
+import { Store } from "../src/store.ts";
 import { inWindow, parseHours, settingsOf } from "../src/settings.ts";
 import { app, at, cleanup } from "./helpers.ts";
 
@@ -190,4 +192,16 @@ it("keeps the newest check-ins, as many as the setting shows", async () => {
   for (let i = 0; i < 3; i++) await t.run("now");
   expect(t.store.read().history.map((entry) => entry.text)).toEqual(["c", "b", "a"]);
   expect(t.texts().filter((line) => line.startsWith("Needs attention today"))).toHaveLength(2);
+});
+
+it("starts fresh only when there is no file, and refuses to empty one it cannot read", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-heartbeat-store-"));
+  try {
+    const store = new Store(dir);
+    expect(store.read()).toMatchObject({ started: false, history: [] });
+    mkdirSync(join(dir, "heartbeat.json"));
+    expect(() => store.read()).toThrow(/EISDIR/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

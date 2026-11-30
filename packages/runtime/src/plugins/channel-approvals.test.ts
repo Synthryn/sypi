@@ -52,6 +52,26 @@ it("denies with the same code and says when the approval was already settled", a
   await flush();
   expect(h.decisions).toEqual([["a1", "deny"]]);
   expect(h.records.at(-1)).toMatchObject({ event: "approval-answered", detail: "already settled" });
+  expect(h.notices.at(-1)).toMatchObject({
+    method: "plugin.channel.reply",
+    params: { text: "That approval was already settled." },
+  });
+});
+
+it("reports a failed decision as a failure, not as already settled", async () => {
+  const h = harness();
+  const offer = await waiting(h);
+  h.setSettle(new Error("profile unavailable"));
+  h.hub.handle(instance, answer({ nonce: offer.nonce }));
+  await flush();
+  expect(h.records.at(-1)).toMatchObject({
+    event: "approval-answered",
+    detail: "decision failed: profile unavailable",
+  });
+  expect(h.notices.at(-1)).toMatchObject({
+    method: "plugin.channel.reply",
+    params: { text: "That answer could not be applied. Answer the approval on screen." },
+  });
 });
 
 it("refuses an expired code, and the offer is gone afterwards", async () => {

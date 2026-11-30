@@ -195,6 +195,7 @@ describe("download adapter", () => {
       ],
       ["absolute link", tgz({ "p/bin/tool": "x", "p/escape": "->/etc/passwd" })],
       ["relative link", tgz({ "p/bin/tool": "x", "p/escape": "->../../../outside" })],
+      ["chained link", tgz({ "p/loop": "->.", "p/bin/tool": "x", "p/bin/escape": "->../loop/.." })],
     ] as const) {
       const plan = downloadPlan(bytes);
       const root = join(workdir(), "r");

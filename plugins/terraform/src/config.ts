@@ -1,4 +1,3 @@
-export const BINARIES = ["auto", "terraform", "tofu"] as const;
 export const POLICIES = ["call", "never", "allow"] as const;
 export type ProtectedApply = (typeof POLICIES)[number];
 export const ACTIONS = ["create", "update", "delete", "replace"] as const;

@@ -81,8 +81,9 @@ export class Store {
     let raw: string;
     try {
       raw = readFileSync(this.file, "utf8");
-    } catch {
-      return { seq: 0, jobs: [] };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { seq: 0, jobs: [] };
+      throw error;
     }
     try {
       const parsed = JSON.parse(raw) as { seq?: unknown; jobs?: unknown };

@@ -173,11 +173,20 @@ export class ChannelApprovals {
     }
     // Single use: the code is spent before the decision is made, whatever happens next.
     this.offers.delete(approvalId);
-    let settled = false;
+    let settled: boolean;
     try {
       settled = await this.ports.decide(approvalId, decision);
-    } catch {
-      settled = false;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      this.note(instance, channel, "approval-answered", `decision failed: ${reason}`, sender);
+      replyTo(
+        this.ports,
+        instance,
+        channel,
+        conversation,
+        "That answer could not be applied. Answer the approval on screen.",
+      );
+      return;
     }
     this.note(
       instance,

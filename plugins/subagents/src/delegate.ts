@@ -169,17 +169,22 @@ export async function delegate(
     report(`${role.label} ${outcome}`);
     const result = `[Untrusted child result]\n${child.result?.text ?? "No result"}`;
     if (single) return `${role.label}: ${outcome}; ${disclosure}\n${result}`;
-    const tree = task.isolate
-      ? ((await host
-          .effect(occurrenceId, {
-            kind: "child.worktree",
-            parentRunId,
-            childRunId: runId,
-            action: "diff",
-          })
-          .catch(() => undefined)) as Worktree | undefined)
-      : undefined;
-    return `${header}: ${outcome}]\n${result}${tree ? `\n${isolatedSection(runId, tree)}` : ""}`;
+    let isolated = "";
+    if (task.isolate) {
+      try {
+        const tree = (await host.effect(occurrenceId, {
+          kind: "child.worktree",
+          parentRunId,
+          childRunId: runId,
+          action: "diff",
+        })) as unknown as Worktree;
+        isolated = `\n${isolatedSection(runId, tree)}`;
+      } catch (error) {
+        const reason = String(error instanceof Error ? error.message : error).slice(0, 400);
+        isolated = `\nIsolated worktree diff unavailable: ${reason}`;
+      }
+    }
+    return `${header}: ${outcome}]\n${result}${isolated}`;
   };
   let next = 0;
   let halted = false;

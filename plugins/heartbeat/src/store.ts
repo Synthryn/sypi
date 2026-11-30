@@ -59,8 +59,9 @@ export class Store {
     let raw: string;
     try {
       raw = readFileSync(this.file, "utf8");
-    } catch {
-      return fresh();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return fresh();
+      throw error;
     }
     try {
       const parsed = JSON.parse(raw) as Partial<Data>;

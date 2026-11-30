@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream, lstatSync, readdirSync, readlinkSync } from "node:fs";
+import {
+  createReadStream,
+  createWriteStream,
+  lstatSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+} from "node:fs";
 import { dirname, join, posix, relative, resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
 import type { ReadableStream } from "node:stream/web";
@@ -87,6 +94,24 @@ function safeEntryPath(path: string): string {
   return path;
 }
 
+/** Whether `target`, read from the directory `from`, stays inside the root without stepping through a link in `links`. */
+function staysInside(from: string, target: string, links: ReadonlySet<string>): boolean {
+  const walked: string[] = from === "." ? [] : from.split("/");
+  const parts = target.split("/");
+  for (const [index, part] of parts.entries()) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      if (walked.length === 0) return false;
+      walked.pop();
+      continue;
+    }
+    walked.push(part);
+    // `a/..` after a link `a` leaves the directory the lexical path suggests.
+    if (index < parts.length - 1 && links.has(walked.join("/"))) return false;
+  }
+  return true;
+}
+
 /**
  * Unpack a .tgz into `directory` (which exists). Links are allowed only when relative and
  * contained after stripping; hard links, devices and FIFOs are refused. Output is bounded.
@@ -99,6 +124,7 @@ export async function extractTgz(
   let violation: Error | undefined;
   let total = 0;
   let entries = 0;
+  const links = new Set<string>();
   const reject = (message: string) => {
     violation ??= new Error(message);
     return false;
@@ -132,15 +158,14 @@ export async function extractTgz(
         const target = "linkpath" in entry ? entry.linkpath : "";
         const kept = path.split("/").slice(stripComponents);
         if (kept.length === 0) return false;
-        const resolved = posix.join(posix.dirname(kept.join("/")), target);
         if (
           target === "" ||
           posix.isAbsolute(target) ||
           target.includes("\\") ||
-          resolved.startsWith("..") ||
-          posix.isAbsolute(resolved)
+          !staysInside(posix.dirname(kept.join("/")), target, links)
         )
           return reject("Archive link escapes the runtime directory");
+        links.add(kept.join("/"));
       } else if (type !== "File" && type !== "Directory" && type !== "OldFile")
         return reject("Archive contains special or hard-link entries");
       if ("mode" in entry)
@@ -155,6 +180,7 @@ export async function extractTgz(
 /** Reject links that leave `root` or non-regular entries anywhere under it. */
 export function assertContained(root: string): void {
   const base = resolve(root);
+  const realBase = realpathSync(base);
   const walk = (directory: string) => {
     for (const name of readdirSync(directory)) {
       const path = join(directory, name);
@@ -163,6 +189,15 @@ export function assertContained(root: string): void {
         const target = resolve(dirname(path), readlinkSync(path));
         const rel = relative(base, target);
         if (rel.startsWith("..") || posix.isAbsolute(rel) || readlinkSync(path).startsWith("/"))
+          throw new Error("Runtime contains a link outside its directory");
+        // The lexical check is blind to `link/..`; a link that resolves must resolve inside.
+        let real: string | undefined;
+        try {
+          real = realpathSync(path);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
+        if (real !== undefined && relative(realBase, real).startsWith(".."))
           throw new Error("Runtime contains a link outside its directory");
       } else if (stat.isDirectory()) walk(path);
       else if (!stat.isFile()) throw new Error("Runtime contains a special file");

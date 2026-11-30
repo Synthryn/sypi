@@ -64,7 +64,7 @@ export const DEFAULTS: Configuration = {
   jitterMs: 0,
   errorRate: 0,
   errorStatus: 500,
-  cors: true,
+  cors: false,
   overridesFile: ".sypi/api-mock.json",
   logKeep: 200,
   bodyBytes: 4000,

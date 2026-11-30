@@ -48,7 +48,7 @@ interface Harness {
   tick(ms: number): number;
   finish(text: string | undefined): void;
   setSubmission(id: string): string;
-  setSettle(value: boolean): boolean;
+  setSettle(value: boolean | Error): boolean | Error;
   setHosted(value: boolean): boolean;
 }
 
@@ -66,7 +66,7 @@ function harness(
   const sockets: FakeSocket[] = [];
   let release: ((text: string | undefined) => void) | undefined;
   let submission = "s1";
-  let settle = true;
+  let settle: boolean | Error = true;
   const hub = new ChannelHub({
     now: () => now,
     declared: () => (hosted ? declared : []),
@@ -82,7 +82,7 @@ function harness(
     },
     decide: (id, decision) => {
       decisions.push([id, decision]);
-      return Promise.resolve(settle);
+      return settle instanceof Error ? Promise.reject(settle) : Promise.resolve(settle);
     },
     notify: (_id, notice) => notices.push(notice),
     occurrence: () => "occ",
@@ -107,7 +107,7 @@ function harness(
     tick: (ms: number) => (now += ms),
     finish: (text: string | undefined) => release?.(text),
     setSubmission: (id: string) => (submission = id),
-    setSettle: (value: boolean) => (settle = value),
+    setSettle: (value: boolean | Error) => (settle = value),
     setHosted: (value: boolean) => (hosted = value),
   };
 }

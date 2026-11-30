@@ -60,16 +60,19 @@ describe("serving a spec", () => {
     expect((await box.call("/v1/health", { method: "PUT" })).status).toBe(405);
   });
 
-  it("answers a cross-origin preflight unless cors is off", async () => {
+  it("sends no cross-origin headers by default", async () => {
     const box = await started();
+    const plain = await box.call("/v1/pets");
+    expect(plain.headers.get("access-control-allow-origin")).toBeNull();
+    expect((await box.call("/v1/pets", { method: "OPTIONS" })).status).not.toBe(204);
+  });
+
+  it("answers a cross-origin preflight and allows any origin when cors is on", async () => {
+    const box = await started({ cors: true });
     const preflight = await box.call("/v1/pets", { method: "OPTIONS" });
     expect(preflight.status).toBe(204);
     expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
-    box.set({ cors: false });
-    await box.tool("mock.stop");
-    await box.tool("mock.start");
-    const plain = await box.call("/v1/pets");
-    expect(plain.headers.get("access-control-allow-origin")).toBeNull();
+    expect((await box.call("/v1/pets")).headers.get("access-control-allow-origin")).toBe("*");
   });
 
   it("stops listening when stopped", async () => {

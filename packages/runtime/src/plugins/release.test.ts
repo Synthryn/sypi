@@ -36,8 +36,17 @@ function fixture(
     runtimes: [{ kind: "node", range: "^22.23.2", managed: false }],
     commands: [{ id: "demo", name: "demo", description: "d" }],
     tools: [],
+    hooks: [],
+    ui: { portable: true, surfaces: [], layouts: [] },
+    state: { schema: 1, concurrentGenerationWrites: false },
     requestedCapabilities: ["state.read"],
-    impact: { staticPrompt: [], conditionalPrompt: [] },
+    impact: {
+      staticPrompt: [],
+      conditionalPrompt: [],
+      modelCalls: { beforeInvocation: "none", afterInvocation: "none" },
+      contextBytes: { status: "unknown" },
+      tokens: { status: "unknown" },
+    },
   };
   mutate?.(manifest);
   writeFileSync(join(root, "plugin-manifest.json"), JSON.stringify(manifest));

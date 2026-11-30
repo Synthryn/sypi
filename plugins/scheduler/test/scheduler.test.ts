@@ -1,6 +1,7 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { Store } from "../src/store.ts";
 import { app, at, cleanup, folder } from "./helpers.ts";
 
 afterEach(cleanup);
@@ -219,4 +220,12 @@ it("publishes with the revision the last publication returned", async () => {
   await t.run("list");
   const published = t.effects.filter((effect) => effect["kind"] === "presentation.publish");
   expect(published.map((effect) => effect["expectedRevision"])).toEqual(["v0", "v1"]);
+});
+
+it("starts empty only when there is no file, and refuses to empty one it cannot read", () => {
+  const dir = folder();
+  const store = new Store(dir);
+  expect(store.read()).toEqual({ seq: 0, jobs: [] });
+  mkdirSync(join(dir, "schedules.json"));
+  expect(() => store.read()).toThrow(/EISDIR/u);
 });

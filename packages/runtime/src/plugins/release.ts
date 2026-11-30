@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { t } from "tar";
 import { catalogManifestMatches, type CatalogEntry } from "./catalog.ts";
+import { parseCachedManifest } from "./manifest.ts";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 
 /**
@@ -70,12 +71,14 @@ export function buildReleaseBundle(input: ReleaseInput): {
   const packageBytes = inside.get("package.json");
   if (!manifestBytes || !packageBytes)
     throw new Error("Archive lacks package.json or plugin-manifest.json");
-  const manifest = JSON.parse(manifestBytes.toString("utf8")) as PluginManifest;
+  const manifest = parseCachedManifest(manifestBytes);
   const metadata = JSON.parse(packageBytes.toString("utf8")) as {
     scripts?: Record<string, string>;
     dependencies?: Record<string, string>;
   };
-  if (!catalogManifestMatches(input.entry, manifest))
+  // The catalog pins the digest of the manifest as written, which parsing may reorder.
+  const pinned: PluginManifest = JSON.parse(manifestBytes.toString("utf8"));
+  if (!catalogManifestMatches(input.entry, pinned))
     throw new Error(`Archive manifest differs from the catalog pin: ${input.entry.id}`);
   const lifecycle = Object.keys(metadata.scripts ?? {}).filter((name) =>
     LIFECYCLE_SCRIPTS.includes(name),

@@ -48,6 +48,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 const approx = (n: number) => (n < 1000 ? `${n}` : `${(n / 1000).toFixed(1)}k`);
 
 export class Advisor {
+  private readonly warned = new Map<string, string>();
   private readonly cache = new Map<
     string,
     { configRevision: string; config: Settings; auto: boolean }
@@ -59,7 +60,7 @@ export class Advisor {
     private readonly workspace: string | undefined,
   ) {}
 
-  /** The hooks' view: the cached settings and auto switch for this session; failures read as off. */
+  /** The hooks' view: the cached settings and auto switch for this session; failures read as off, with a panel notice once per configuration revision. */
   readonly control: Control = async (occurrenceId, scope) => {
     const known = this.cache.get(scope.sessionId);
     if (known?.configRevision === scope.configRevision) return known;
@@ -73,7 +74,14 @@ export class Advisor {
       };
       this.cache.set(scope.sessionId, entry);
       return entry;
-    } catch {
+    } catch (error) {
+      if (this.warned.get(scope.sessionId) !== scope.configRevision) {
+        this.warned.set(scope.sessionId, scope.configRevision);
+        const reason = error instanceof Error ? error.message : String(error);
+        await this.panel.show(occurrenceId, scope, {
+          status: `⚠ Auto mode is off: the advisor could not read its settings (${clip(reason, 200)})`,
+        });
+      }
       return { auto: false, config: DEFAULTS };
     }
   };

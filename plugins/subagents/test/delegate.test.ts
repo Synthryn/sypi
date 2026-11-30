@@ -32,3 +32,33 @@ it("an unknown role still lists the roles that are offered", async () => {
   );
   expect(text).toContain("Role not offered: scout. Offered roles: general");
 });
+
+it("an isolated child whose diff cannot be read says so instead of dropping its worktree section", async () => {
+  const text = await delegate(
+    {
+      effect: async (_occurrence, spec) => {
+        switch (spec.kind) {
+          case "child.roles":
+            return {
+              contextRevision: "c",
+              roles: [{ roleId: "general", label: "General", revision: "r" }],
+              effectiveLimits: { active: 1 },
+            } as never;
+          case "child.start":
+            return { child: { execution: { runId: "child-1" } } } as never;
+          case "child.await":
+            return { outcome: "completed", lifecycle: "terminal", result: { text: "ok" } } as never;
+          default:
+            throw new Error("worktree gone");
+        }
+      },
+      publish: async () => {},
+    },
+    "occ",
+    scope,
+    "inv",
+    [{ role: "general", task: "look", isolate: true }],
+    () => false,
+  );
+  expect(text).toContain("Isolated worktree diff unavailable: worktree gone");
+});

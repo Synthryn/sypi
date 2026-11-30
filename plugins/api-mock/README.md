@@ -21,7 +21,7 @@ The server runs as a job in the Jobs tray (the tray's stop ends it), listens on 
 
 1. The route is the operation whose method and path template match (static segments beat `{params}`). The
    first server's path (`https://api.dev/v1` gives `/v1`) is the mount point unless `useServerPath` is off. An
-   unknown path is `404`; a known path with another method is `405`; a cross-origin preflight is `204` while `cors` is on.
+   unknown path is `404`; a known path with another method is `405`; a cross-origin preflight is `204` only when `cors` is on.
 2. The status is the lowest `2xx` the operation documents (else `default` as 200, else the first listed). A request
    header `x-mock-status: 404` picks another status (the documented response for it, else `default` for an
    error, else an empty body).
@@ -61,23 +61,23 @@ and `errorRate` (whole numbers). A route's own values win over `*`, which wins o
 Profile editor, Plugins, Review package settings; every field is optional. A running server picks up changed
 settings at the next `/mock` use or tool call; `host` and `port` apply at the next start.
 
-| Setting                                              | Default                                      | Meaning                                                                        |
-| ---------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------ |
-| `enabled` / `modelTool`                              | `true` / `true`                              | Turn the plugin off; whether the model may use the three tools.                |
-| `spec`                                               | `""`                                         | The spec file served (workspace-relative); empty uses the scan.                |
-| `discoverNames` / `discoverDepth` / `excludeFolders` | openapi, swagger names / `4` / build folders | Which files the scan looks at, how deep, which folders it skips.               |
-| `maxSpecBytes`                                       | `4000000`                                    | Largest spec read.                                                             |
-| `host` / `port`                                      | `127.0.0.1` / `0`                            | Where it listens; `0` picks a free port.                                       |
-| `useServerPath`                                      | `true`                                       | Mount under the first server's path.                                           |
-| `examples`                                           | `spec`                                       | `spec`: the spec's examples first. `schema`: always made from the schema.      |
-| `seed` / `arrayItems`                                | `1` / `2`                                    | The generator's start and the items in a generated array.                      |
-| `latencyMs` / `jitterMs`                             | `0` / `0`                                    | Delay per request, plus up to this much more.                                  |
-| `errorRate` / `errorStatus`                          | `0` / `500`                                  | Percent of requests answered with an injected error, and its status (400-599). |
-| `cors`                                               | `true`                                       | Preflight answers and an allow-origin header.                                  |
-| `overridesFile`                                      | `.sypi/api-mock.json`                        | The per-route overrides.                                                       |
-| `logKeep` / `bodyBytes`                              | `200` / `4000`                               | Requests kept and bytes of each body kept.                                     |
-| `panelRows` / `bodyChars`                            | `15` / `1500`                                | Requests in the table (up to 32) and characters of a body in the panel.        |
-| `hostJobs`                                           | `true`                                       | Show the server and its request lines in the Jobs tray.                        |
+| Setting                                              | Default                                      | Meaning                                                                                                                             |
+| ---------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `enabled` / `modelTool`                              | `true` / `true`                              | Turn the plugin off; whether the model may use the three tools.                                                                     |
+| `spec`                                               | `""`                                         | The spec file served (workspace-relative); empty uses the scan.                                                                     |
+| `discoverNames` / `discoverDepth` / `excludeFolders` | openapi, swagger names / `4` / build folders | Which files the scan looks at, how deep, which folders it skips.                                                                    |
+| `maxSpecBytes`                                       | `4000000`                                    | Largest spec read.                                                                                                                  |
+| `host` / `port`                                      | `127.0.0.1` / `0`                            | Where it listens; `0` picks a free port.                                                                                            |
+| `useServerPath`                                      | `true`                                       | Mount under the first server's path.                                                                                                |
+| `examples`                                           | `spec`                                       | `spec`: the spec's examples first. `schema`: always made from the schema.                                                           |
+| `seed` / `arrayItems`                                | `1` / `2`                                    | The generator's start and the items in a generated array.                                                                           |
+| `latencyMs` / `jitterMs`                             | `0` / `0`                                    | Delay per request, plus up to this much more.                                                                                       |
+| `errorRate` / `errorStatus`                          | `0` / `500`                                  | Percent of requests answered with an injected error, and its status (400-599).                                                      |
+| `cors`                                               | `false`                                      | Off: no cross-origin headers, so a web page cannot read mock responses. On: preflight answers and `access-control-allow-origin: *`. |
+| `overridesFile`                                      | `.sypi/api-mock.json`                        | The per-route overrides.                                                                                                            |
+| `logKeep` / `bodyBytes`                              | `200` / `4000`                               | Requests kept and bytes of each body kept.                                                                                          |
+| `panelRows` / `bodyChars`                            | `15` / `1500`                                | Requests in the table (up to 32) and characters of a body in the panel.                                                             |
+| `hostJobs`                                           | `true`                                       | Show the server and its request lines in the Jobs tray.                                                                             |
 
 ## Limits
 
