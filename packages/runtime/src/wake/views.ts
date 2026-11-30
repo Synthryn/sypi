@@ -42,13 +42,13 @@ export async function openWakeViews(
     await unsubscribe?.().catch(() => undefined);
     unsubscribe = undefined;
     attachmentId = randomUUID();
-    const profile = session.profileId();
     const stop = await client.subscribeContributions(
       { attachmentId, identity: session.identity(), afterCursor: "0" },
       (replacement) => {
         if (mine !== generation) return;
         current = replacement;
-        attachedProfile = profile;
+        // The profile the runtime serves as the snapshot arrives, not as it was asked for.
+        attachedProfile = session.profileId();
         changed();
       },
       // The runtime asked for a repair, or a frame did not parse: read it all again.
@@ -64,12 +64,21 @@ export async function openWakeViews(
   const stopReady = session.onReady(() => void attachQuietly());
   await attachQuietly();
 
-  const invoke = async (packageId: string, name: string, text: string): Promise<void> => {
+  const invoke = async (
+    packageId: string,
+    name: string,
+    text: string,
+    expected: { profileId: string; origin: string },
+  ): Promise<void> => {
+    // A wake runs only in the profile (and for the package origin) that registered it.
+    if (attachedProfile !== expected.profileId || session.profileId() !== expected.profileId)
+      throw new Error(`profile ${expected.profileId} is not the open profile`);
     const record = current?.snapshot.records.find(
       (candidate) =>
         candidate.state === "eligible" &&
         candidate.descriptor.kind === "command" &&
         candidate.package.id === packageId &&
+        (expected.origin === "" || candidate.package.origin === expected.origin) &&
         candidate.descriptor.name === name,
     );
     if (record === undefined || current === undefined)
@@ -77,7 +86,7 @@ export async function openWakeViews(
     await client.invokePluginCommand({
       attachmentId,
       command: { registrationId: record.registrationId, expectedRevision: record.revision },
-      profileId: session.profileId(),
+      profileId: expected.profileId,
       expectedConfigRevision: current.snapshot.configRevision,
       submissionId: randomUUID(),
       arguments: { text },
@@ -92,13 +101,14 @@ export async function openWakeViews(
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    async run(packageId, name, text) {
+    async run(packageId, name, text, expected) {
       try {
-        await invoke(packageId, name, text);
+        await invoke(packageId, name, text, expected);
       } catch {
-        // A configuration or session that moved since the last read: read again, ask once more.
+        // A configuration or session that moved since the last read: read again, ask once more
+        // (invoke checks the profile again, so a switch is never retried under the new profile).
         await attachQuietly();
-        await invoke(packageId, name, text);
+        await invoke(packageId, name, text, expected);
       }
     },
     async close() {

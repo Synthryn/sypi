@@ -44,6 +44,8 @@ interface Harness {
   readonly hub: ChannelHub;
   readonly notices: ChannelNotice[];
   readonly records: ChannelRecord[];
+  /** The records that would get a line in the Jobs tray. */
+  readonly tray: ChannelRecord[];
   readonly deliveries: ChannelDelivery[];
   readonly decisions: [string, string][];
   readonly sockets: FakeSocket[];
@@ -62,6 +64,7 @@ function harness(
   let now = 1_000_000;
   const notices: ChannelNotice[] = [];
   const records: ChannelRecord[] = [];
+  const tray: ChannelRecord[] = [];
   const deliveries: ChannelDelivery[] = [];
   const decisions: [string, string][] = [];
   const sockets: FakeSocket[] = [];
@@ -87,7 +90,10 @@ function harness(
     },
     notify: (_id, notice) => notices.push(notice),
     occurrence: () => "occ",
-    record: (entry) => records.push(entry),
+    record: (entry, listed) => {
+      records.push(entry);
+      if (listed) tray.push(entry);
+    },
     open: (url) => {
       const socket = new FakeSocket(url);
       sockets.push(socket);
@@ -98,6 +104,7 @@ function harness(
     hub,
     notices,
     records,
+    tray,
     deliveries,
     decisions,
     sockets,
@@ -479,7 +486,7 @@ it("closes links and stops waking when the grant is revoked or the senders are r
   h.hub.closeInstance("i1");
 });
 
-it("an approver removed from the senders cannot answer, and refusal records are capped", async () => {
+it("an approver removed from the senders cannot answer; every refusal is recorded, the tray list is capped", async () => {
   const settings = { chatSenders: "U1", chatApprovers: "U1" };
   const h = harness(settings);
   const offer = await waiting(h);
@@ -489,11 +496,26 @@ it("an approver removed from the senders cannot answer, and refusal records are 
   expect(h.decisions).toEqual([]);
   for (let i = 0; i < 20; i++) h.hub.handle(instance, answer({ approvalId: `nope${i}` }));
   await flush();
-  expect(h.records.filter((entry) => entry.event === "approval-refused")).toHaveLength(6);
+  expect(h.records.filter((entry) => entry.event === "approval-refused")).toHaveLength(21);
+  expect(h.tray.filter((entry) => entry.event === "approval-refused")).toHaveLength(6);
+  expect(h.hub.history().filter((entry) => entry.event === "approval-refused")).toHaveLength(6);
   h.tick(61_000);
   h.hub.handle(instance, answer({ approvalId: "again" }));
   await flush();
-  expect(h.records.filter((entry) => entry.event === "approval-refused")).toHaveLength(7);
+  expect(h.tray.filter((entry) => entry.event === "approval-refused")).toHaveLength(7);
+});
+
+it("keeps a summary whose UTF-8 bytes exceed the frame guard screen-only", async () => {
+  const h = harness();
+  h.hub.handle(instance, inbound("U1"));
+  await flush();
+  // 800 CJK characters: under the character cap, 2400 bytes over the 2048-byte frame guard.
+  const summary = command("世".repeat(800));
+  expect(h.hub.offerApproval({ submissionId: "s1", approvalId: "a1", summary })).toBe(false);
+  expect(h.notices.some((n) => n.method === "plugin.channel.approval")).toBe(false);
+  expect(
+    h.hub.offerApproval({ submissionId: "s1", approvalId: "a2", summary: "世".repeat(600) }),
+  ).toBe(true);
 });
 
 it("redacts and byte-bounds the text sent back to the channel", async () => {

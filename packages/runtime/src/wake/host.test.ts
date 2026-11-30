@@ -49,6 +49,7 @@ function fakeViews() {
   let deliveries: readonly Delivery[] = [];
   const listeners = new Set<() => void>();
   const runs: { packageId: string; name: string; text: string }[] = [];
+  const expected: { profileId: string; origin: string }[] = [];
   let profile = "a";
   const views: WakeViews = {
     profileId: () => profile,
@@ -58,14 +59,16 @@ function fakeViews() {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    run(packageId, name, text) {
+    run(packageId, name, text, wake) {
       runs.push({ packageId, name, text });
+      expected.push({ ...wake });
       return Promise.resolve();
     },
   };
   return {
     views,
     runs,
+    expected,
     setProfile(next: string) {
       profile = next;
     },
@@ -141,6 +144,13 @@ it("keeps no timer until a package asks, then runs its command when the time com
   expect(fake.runs).toEqual([{ packageId: "scheduler", name: "schedule", text: "fire" }]);
   expect(clock.pending).toBe(0);
   stop();
+});
+
+it("asks to run a wake only in the profile and origin that registered it", () => {
+  const { clock, fake } = setup();
+  fake.set({ deliveries: [panel(clock.now() + 1000, "d1")] });
+  clock.advance(1000);
+  expect(fake.expected).toEqual([{ profileId: "a", origin: "catalog" }]);
 });
 
 it("does not run again for a publication it already ran for, but takes the next one", () => {

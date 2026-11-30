@@ -95,6 +95,7 @@ import {
   type GrantEnforcement,
 } from "./grants.ts";
 import { sanitizeCommandOutput, type CommandAction } from "../commands/command-review.ts";
+import { commandApprovalSummary } from "../commands/command-summary.ts";
 import {
   validateGrantSelector,
   type GrantSelector,
@@ -3053,9 +3054,9 @@ export async function startPrivateRuntimeApplication(
           });
           return true;
         }).catch(() => false),
-      record: (entry: ChannelRecord) => {
+      record: (entry: ChannelRecord, listed: boolean) => {
         notify(fanout, "runtime.plugin.channel.record", { ...entry });
-        if (!entry.event.startsWith("approval-")) return;
+        if (!listed || !entry.event.startsWith("approval-")) return;
         // The Jobs tray is where the person sees it: one finished line per remote answer.
         const target = sessions.get(entry.profileId) ?? session;
         const submissionId = randomUUID();
@@ -4527,7 +4528,7 @@ export async function startPrivateRuntimeApplication(
         approvalId: request.approvalId,
         summary: redactor.text(
           "transcript",
-          `Run ${[consentAction.executable, ...consentAction.argv].join(" ")}`,
+          commandApprovalSummary(consentAction, workspaceDirectory),
         ),
         partial: Boolean(prompt.action["redacted"] || prompt.action["truncated"]),
       });

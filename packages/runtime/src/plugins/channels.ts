@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
+  CHANNEL_APPROVAL_SUMMARY_BYTES,
   CHANNEL_TEXT_BYTES,
   type PluginHostNotification,
 } from "../../../protocol/src/plugin-host-contract.ts";
@@ -91,7 +92,8 @@ export interface ChannelPorts {
   notify(instanceId: string, notice: ChannelNotice): void;
   /** A short-lived effect occurrence the package may use for one wake, reply or offer. */
   occurrence(instanceId: string, ms: number): string | undefined;
-  record(entry: ChannelRecord): void;
+  /** `listed` is false for a refusal past the cap: audit it, but add no line to the person's tray. */
+  record(entry: ChannelRecord, listed: boolean): void;
   open(url: URL): ChannelSocket;
   /** Takes secrets out of text the host sends into a channel; the same redaction the screen gets. */
   redact(text: string): string;
@@ -202,15 +204,16 @@ export class ChannelHub {
     detail: string,
     sender?: string,
   ) {
+    let listed = true;
     if (event === "approval-refused") {
       const now = this.ports.now();
       const state = this.refusals.get(instance.instanceId);
       if (!state || now - state.since >= REFUSAL_WINDOW_MS)
         this.refusals.set(instance.instanceId, { since: now, count: 1 });
       else if (++state.count > MAX_REFUSALS) {
-        // One line says the rest are not listed; members cannot fill the Jobs tray.
-        if (state.count > MAX_REFUSALS + 1) return;
-        detail = "more refusals this minute are not listed";
+        // One line says the rest are not listed; members cannot fill the Jobs tray. Each is still recorded.
+        listed = state.count === MAX_REFUSALS + 1;
+        if (listed) detail = "more refusals this minute are not listed";
       }
     }
     const entry: ChannelRecord = {
@@ -222,9 +225,11 @@ export class ChannelHub {
       event,
       detail,
     };
-    this.recent.push(entry);
-    if (this.recent.length > 64) this.recent.shift();
-    this.ports.record(entry);
+    if (listed) {
+      this.recent.push(entry);
+      if (this.recent.length > 64) this.recent.shift();
+    }
+    this.ports.record(entry, listed);
   }
 
   private list(instance: ChannelInstance, channel: string, kind: "Senders" | "Approvers") {
@@ -486,7 +491,12 @@ export class ChannelHub {
     if (!delivery) return false;
     const { instance, channel, sender, conversation } = delivery;
     // An approval answered from a channel must be reviewable there in full; otherwise only the screen may answer.
-    if (approval.partial || approval.summary.length > MAX_SUMMARY) return false;
+    if (
+      approval.partial ||
+      approval.summary.length > MAX_SUMMARY ||
+      new TextEncoder().encode(approval.summary).length > CHANNEL_APPROVAL_SUMMARY_BYTES
+    )
+      return false;
     if (
       !this.list(instance, channel, "Approvers").includes(sender) ||
       !this.list(instance, channel, "Senders").includes(sender)

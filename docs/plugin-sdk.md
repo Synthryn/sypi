@@ -979,7 +979,9 @@ with no `wake:` node cancels the one it had; each view of a package has its own 
 - A wake belongs to the profile that registered it and to the package origin (catalog or local path) it was published
   by; the key in `wakes.json` is `[profile, package, view, origin]`. It runs only while that profile is the one the
   runtime serves and the package of that origin offers the command; otherwise it is held with the reason (`profile <id>
-is not the open profile`) and runs when it is. A wake saved by an older runtime, with no profile, is adopted by the
+is not the open profile`) and runs when it is. The invoke names the wake's own profile and origin, so a profile switch
+  between the due time and the invoke (even after the runtime attaches again) refuses it: it is never run under another
+  profile or another origin's package. A wake saved by an older runtime, with no profile, is adopted by the
   profile the runtime serves when it starts and matches any origin.
 - A runtime leaves 30 s after its last client does unless it is kept alive. For wakes to fire while SyPi is closed, start
   the headless entry with `--background`: `sypi-runtime --state-directory <dir> --workspace <dir> --background` (the
@@ -1104,8 +1106,10 @@ An approval can be answered from a channel only when **all** of these hold, each
 1. The approval belongs to a run a channel message started, and that message's sender is in `<id>Approvers`.
 2. The offer carries a fresh 128-bit code (`nonce`), good for 5 minutes, bound to the approval, the package, the channel
    and the conversation it was offered to. The package only displays it in the buttons.
-   An approval is **not offered remotely** (it stays on the screen) when its summary would be cut (over 1000 characters)
-   or the action's arguments are redacted or truncated: a person must be able to review the whole of it before answering.
+   An approval is **not offered remotely** (it stays on the screen) when its summary would be cut (over 1000 characters
+   or over 2048 UTF-8 bytes, the frame limit) or the action's arguments are redacted or truncated: a person must be able
+   to review the whole of it before answering. A command's summary names where it runs (`Run <command> in <directory>`,
+   the directory relative to the workspace).
 3. The answer quotes the exact `approvalId` and `nonce`, comes from a sender who is in `<id>Approvers` **and** `<id>Senders` **now**, from that
    conversation. The code is compared in constant time.
 4. The code is **single use**: it is spent before the decision is made. Three wrong codes void the offer; so does the
@@ -1116,8 +1120,9 @@ A remote answer is **allow-once or deny** through the same consent path as the s
 never "allow for the session", and it only covers file and command approvals of that run. Every offer, answer and refusal is
 recorded (event `approval-offered`, `approval-answered`, `approval-refused`; the reason, the sender, never a message text or
 code) and shown in the session's Jobs tray as a finished line (for example `slack: approved once (U123)`), and sent to
-clients as the `runtime.plugin.channel.record` notification. A sender who is not listed hears nothing about a refusal. Refusal records are capped at a handful per package per
-minute (one line says the rest are not listed), so channel members cannot fill the Jobs tray.
+clients as the `runtime.plugin.channel.record` notification. A sender who is not listed hears nothing about a refusal. Only the
+Jobs-tray and history lines for refusals are capped at a handful per package per minute (one line says the rest are not
+listed), so channel members cannot fill the tray; every refusal is still recorded and sent as a notification.
 
 ### Threat model
 

@@ -1368,6 +1368,8 @@ const results: Partial<Record<PluginHostMethod, Guard>> = {
 /** Largest text frame a channel carries either way, and the largest message a person's text may be. */
 export const CHANNEL_DATA_BYTES = 32768;
 export const CHANNEL_TEXT_BYTES = 8192;
+/** The most UTF-8 bytes an approval summary may carry in a `plugin.channel.approval` frame. */
+export const CHANNEL_APPROVAL_SUMMARY_BYTES = 2048;
 const jobStatus = oneOf("running", "exited", "failed", "cancelled", "timed_out");
 const notifications: Record<PluginHostNotification["method"], Guard> = {
   "plugin.job.update": (value) =>
@@ -1446,7 +1448,7 @@ const notifications: Record<PluginHostNotification["method"], Guard> = {
       conversation: isPluginHostId,
       approvalId: isPluginHostId,
       nonce: (n) => text(n, 128, 1),
-      summary: (t) => text(t, 2048, 1),
+      summary: (t) => text(t, CHANNEL_APPROVAL_SUMMARY_BYTES, 1),
       expiresAt: integer(0, Number.MAX_SAFE_INTEGER),
       occurrenceId: isPluginHostId,
       remainingMs: integer(1, 600000),

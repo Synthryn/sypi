@@ -21,8 +21,13 @@ export interface WakeViews {
   subscribe(listener: () => void): () => void;
   /** The profile the registry and views belong to. */
   profileId(): string;
-  /** Runs a package command with `text` as its argument. */
-  run(packageId: string, name: string, text: string): Promise<unknown>;
+  /** Runs a package command with `text` as its argument, only in `expected.profileId` and for a package of `expected.origin` ("" is any). */
+  run(
+    packageId: string,
+    name: string,
+    text: string,
+    expected: { readonly profileId: string; readonly origin: string },
+  ): Promise<unknown>;
 }
 
 /** A wake belongs to one view of one package (and its origin) in the profile that registered it. */
@@ -167,7 +172,7 @@ export function startWakeHost(deps: {
     return offers ? undefined : `the package does not offer /${wake.command}`;
   };
   const run = (key: string, wake: Wake) => {
-    const { packageId } = partsOf(key);
+    const { profileId, packageId, origin } = partsOf(key);
     const reason = blocked(key, wake);
     if (reason !== undefined) {
       waiting.set(key, wake);
@@ -181,7 +186,9 @@ export function startWakeHost(deps: {
     const newest = newestViews(views).get(key);
     if (newest !== undefined) spent.set(key, newest.deliveryId);
     if (timers.now() - wake.at > LATE_AFTER_MS) deps.onLate?.(packageId, wake.command, wake.at);
-    void views.run(packageId, wake.command, wake.text).catch(() => undefined);
+    void views
+      .run(packageId, wake.command, wake.text, { profileId, origin })
+      .catch(() => undefined);
   };
   const wakes = new Wakes(timers, (key, wake) => {
     run(key, wake);
