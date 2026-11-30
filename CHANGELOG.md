@@ -29,6 +29,12 @@
   one as "handed off from" it. The compaction states offer "Hand off instead". Settings (Behaviour, Handoff): summary
   model role, prompt, to-dos, changed files, conversation limit and every piece of text.
 
+### Startup
+
+- A repeat start remembers the native engine's verified digest at `<home>/cache/native-trust.json` instead of hashing
+  the 24 MB binary again, and the settings registry resolves each layer's entries once rather than every setting
+  against every layer (about 5 ms off the warm start to the composer; the first frame is unchanged).
+
 ### Removed
 
 - The `forgejo`, `plane`, `error-tracker` and `mcp-market` plugins are removed from the catalog, the bundles and the source tree. Diagrams, the file explorer and revert leave the catalog and bundles: they are part of the core app now.

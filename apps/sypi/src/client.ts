@@ -1,6 +1,6 @@
 import { createEffortOnce, withEffortOnce } from "./features/effort/once.ts";
 import { existsSync, realpathSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { createElement } from "react";
 import { detectEnvironment, run, type SytuiHandle } from "sytui";
 import { hostname } from "node:os";
@@ -303,7 +303,7 @@ async function main(): Promise<void> {
     const mount = (): SytuiHandle => {
       const current = configStore.get();
       const theme = catalog.get(store.get().themeId) ?? active;
-      const key = bindingsKey(current);
+      const key = current === config ? keymap.key : bindingsKey(current); // the first mount's config is the one just compiled
       if (keymap.key !== key) keymap = { key, compiled: buildKeymap(current) };
       return run(
         createElement(
@@ -315,6 +315,7 @@ async function main(): Promise<void> {
           keymap: keymap.compiled,
           copyOnSelect: current.environment.copyOnSelect,
           onCommitted: firstCommit,
+          nativeTrustCache: join(home, "cache", "native-trust.json"), // no re-hash of the binary
           tailwind: tailwindOptions(
             tailwindThemeCss(applyOverrides(theme, current.theme.overrides)),
           ),

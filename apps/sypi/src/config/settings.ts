@@ -233,8 +233,9 @@ export class Settings {
     const restart: string[] = [];
     const notify: (() => void)[] = [];
     const first = this.#resolved.size === 0;
+    const winners = this.#winners();
     for (const definition of this.#registry.definitions) {
-      const top = this.#top(definition.id);
+      const top = winners.has(definition.id) ? winners.get(definition.id) : definition.default;
       const reuse = this.#resolved.get(definition.id);
       const value = equal(top, reuse) ? reuse : top;
       this.#resolved.set(definition.id, value);
@@ -293,20 +294,17 @@ export class Settings {
     }
   }
 
-  /** The winning value alone: `#layered(id)[0].value` without building every layer (a reload asks for each setting). */
-  #top(id: string): unknown {
-    for (const scope of SCOPES_TOP_FIRST) {
-      if (scope === "live") {
-        const entry = this.#live.get(id);
-        if (entry !== undefined) return entry.value;
-        continue;
-      }
-      let winner: Entry | undefined; // a later file wins
-      for (const entries of this.#files.get(scope)?.values() ?? [])
-        winner = entries.get(id) ?? winner;
-      if (winner !== undefined) return winner.value;
+  /** Every set setting's winning value, from the entries rather than from each definition: a start sets a handful of ~1000. */
+  #winners(): Map<string, unknown> {
+    const winners = new Map<string, unknown>();
+    for (const scope of SCOPES) {
+      // Lowest layer first, a later file within a layer after an earlier one: the last write wins.
+      if (scope === "live") for (const [id, entry] of this.#live) winners.set(id, entry.value);
+      else
+        for (const entries of this.#files.get(scope)?.values() ?? [])
+          for (const [id, entry] of entries) winners.set(id, entry.value);
     }
-    return this.#registry.get(id)?.default;
+    return winners;
   }
 
   /** Winning value first; the built-in default is always last. */
