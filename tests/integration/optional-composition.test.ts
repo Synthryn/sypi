@@ -153,124 +153,117 @@ it("the client names no official package id as a string literal", () => {
   expect(hits).toEqual([]);
 });
 
-it(
-  "one selected capability remains independently removable",
-  { timeout: 30_000 },
-  async () => {
-    const root = realpathSync(
-      mkdtempSync(join(realpathSync(tmpdir()), "sypi-composition-family-")),
-    );
-    const stateDirectory = join(root, "state");
-    const workspaceDirectory = join(root, "workspace");
-    mkdirSync(stateDirectory, { mode: 0o700 });
-    mkdirSync(workspaceDirectory);
-    const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
-    expect(
-      store.create(
-        {
-          id: "family",
-          displayName: "family",
-          revision: "initial",
-          sections: {
-            authReferences: { local: { credentialReference: "account", modelReference: "model" } },
-          },
-        },
-        [],
-      ),
-    ).toEqual([]);
-    const app = await startPrivateRuntimeApplication({
-      stateDirectory,
-      workspaceDirectory,
-      provider: {
-        kind: "messages",
-        label: "Offline composition family",
-        credentialReference: "account",
-        modelReference: "model",
-        selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
-        maxOutputTokens: 32,
-        fetcher: async () => {
-          throw new Error("Installing and removing packages must not call the provider");
+it("one selected capability remains independently removable", { timeout: 30_000 }, async () => {
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-composition-family-")));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+  expect(
+    store.create(
+      {
+        id: "family",
+        displayName: "family",
+        revision: "initial",
+        sections: {
+          authReferences: { local: { credentialReference: "account", modelReference: "model" } },
         },
       },
-    });
-    const client = await connectPrivateLocalService({
-      socketPath: app.socketPath,
-      credentialPath: app.credentialPaths.user,
-    });
-    const peer = createRemoteProfilePeer(client);
-    const plugins = createPluginClient(client, portableContributionMode);
-    let attachments = 0;
-    const commandNames = async () => {
-      const attachmentId = `family-${++attachments}`;
-      const opened = await peer.openWorkspace();
-      const replay = replayEventProjection(opened.snapshotFrame, []);
-      if (replay.status !== "applied") throw new Error("Invalid composition session snapshot");
-      const detach = await plugins.subscribeContributions(
-        { attachmentId, identity: replay.projection.identity, afterCursor: "0" },
-        () => {},
-        (error) => {
-          throw error;
-        },
-      );
-      try {
-        const { snapshot } = await plugins.contributionSnapshot(attachmentId);
-        return snapshot.records
-          .filter(({ descriptor }) => descriptor.kind === "command")
-          .map(({ descriptor }) => (descriptor.kind === "command" ? descriptor.name : ""))
-          .toSorted();
-      } finally {
-        await detach();
-      }
-    };
+      [],
+    ),
+  ).toEqual([]);
+  const app = await startPrivateRuntimeApplication({
+    stateDirectory,
+    workspaceDirectory,
+    provider: {
+      kind: "messages",
+      label: "Offline composition family",
+      credentialReference: "account",
+      modelReference: "model",
+      selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+      maxOutputTokens: 32,
+      fetcher: async () => {
+        throw new Error("Installing and removing packages must not call the provider");
+      },
+    },
+  });
+  const client = await connectPrivateLocalService({
+    socketPath: app.socketPath,
+    credentialPath: app.credentialPaths.user,
+  });
+  const peer = createRemoteProfilePeer(client);
+  const plugins = createPluginClient(client, portableContributionMode);
+  let attachments = 0;
+  const commandNames = async () => {
+    const attachmentId = `family-${++attachments}`;
+    const opened = await peer.openWorkspace();
+    const replay = replayEventProjection(opened.snapshotFrame, []);
+    if (replay.status !== "applied") throw new Error("Invalid composition session snapshot");
+    const detach = await plugins.subscribeContributions(
+      { attachmentId, identity: replay.projection.identity, afterCursor: "0" },
+      () => {},
+      (error) => {
+        throw error;
+      },
+    );
     try {
-      await peer.openWorkspace();
-      await peer.selectProfile("family");
-      expect(await commandNames()).toEqual([]);
-      const entries = new Map(catalog.map((entry) => [entry.id, entry]));
-      const review = async (id: string) => {
-        const entry = entries.get(id);
-        if (!entry) throw new Error(`Unknown catalog package ${id}`);
-        return plugins.reviewPlugin(
-          resolve(".cache", "catalog", `sypi-${id}-${entry.version}.tgz`),
-          entry.artifactSha256,
-        );
-      };
-      const installedIds = async () =>
-        (await plugins.listPlugins()).packages.map(({ binding }) => binding.manifest.identity.id);
-      // A coding selection (plan, delegate) plus general-purpose families (goal, memory).
-      const selection = ["goal", "memory", "plan", "subagents"];
-      for (const id of selection) await plugins.approvePlugin((await review(id)).reviewId);
-      expect((await installedIds()).toSorted()).toEqual(selection);
-      expect(await commandNames()).toEqual(
-        expect.arrayContaining(["delegate", "goal", "plan", "plan-review"]),
-      );
-
-      // The profile instance limit itself is proven in plugin-management.test.ts.
-      const commandsBefore = await commandNames();
-      const removal = await plugins.removePlugin("local:sypi-plan", "plan", "drain", true);
-      expect(removal).toMatchObject({ status: "removed", remaining: [] });
-      const rest = await plugins.listPlugins();
-      expect(rest.packages.map(({ binding }) => binding.manifest.identity.id).toSorted()).toEqual([
-        "goal",
-        "memory",
-        "subagents",
-      ]);
-      expect(rest.packages).toHaveLength(3);
-      expect(rest.packages.every(({ state }) => state === "active")).toBe(true);
-      // Only the removed family's commands disappear; unrelated families keep working.
-      expect(await commandNames()).toEqual(
-        commandsBefore.filter((name) => name !== "plan" && name !== "plan-review"),
-      );
-      // Removal leaves capacity for another package to install.
-      await plugins.approvePlugin((await review("reducer")).reviewId);
-      expect((await installedIds()).toSorted()).toEqual(["goal", "memory", "reducer", "subagents"]);
+      const { snapshot } = await plugins.contributionSnapshot(attachmentId);
+      return snapshot.records
+        .filter(({ descriptor }) => descriptor.kind === "command")
+        .map(({ descriptor }) => (descriptor.kind === "command" ? descriptor.name : ""))
+        .toSorted();
     } finally {
-      await client.close();
-      await app.waitForActiveDispatches();
-      await app.close();
-      makePluginFixtureWritable(root);
-      rmSync(root, { recursive: true, force: true });
+      await detach();
     }
-  },
-  60000,
-);
+  };
+  try {
+    await peer.openWorkspace();
+    await peer.selectProfile("family");
+    expect(await commandNames()).toEqual([]);
+    const entries = new Map(catalog.map((entry) => [entry.id, entry]));
+    const review = async (id: string) => {
+      const entry = entries.get(id);
+      if (!entry) throw new Error(`Unknown catalog package ${id}`);
+      return plugins.reviewPlugin(
+        resolve(".cache", "catalog", `sypi-${id}-${entry.version}.tgz`),
+        entry.artifactSha256,
+      );
+    };
+    const installedIds = async () =>
+      (await plugins.listPlugins()).packages.map(({ binding }) => binding.manifest.identity.id);
+    // A coding selection (plan, delegate) plus general-purpose families (goal, memory).
+    const selection = ["goal", "memory", "plan", "subagents"];
+    for (const id of selection) await plugins.approvePlugin((await review(id)).reviewId);
+    expect((await installedIds()).toSorted()).toEqual(selection);
+    expect(await commandNames()).toEqual(
+      expect.arrayContaining(["delegate", "goal", "plan", "plan-review"]),
+    );
+
+    // The profile instance limit itself is proven in plugin-management.test.ts.
+    const commandsBefore = await commandNames();
+    const removal = await plugins.removePlugin("local:sypi-plan", "plan", "drain", true);
+    expect(removal).toMatchObject({ status: "removed", remaining: [] });
+    const rest = await plugins.listPlugins();
+    expect(rest.packages.map(({ binding }) => binding.manifest.identity.id).toSorted()).toEqual([
+      "goal",
+      "memory",
+      "subagents",
+    ]);
+    expect(rest.packages).toHaveLength(3);
+    expect(rest.packages.every(({ state }) => state === "active")).toBe(true);
+    // Only the removed family's commands disappear; unrelated families keep working.
+    expect(await commandNames()).toEqual(
+      commandsBefore.filter((name) => name !== "plan" && name !== "plan-review"),
+    );
+    // Removal leaves capacity for another package to install.
+    await plugins.approvePlugin((await review("reducer")).reviewId);
+    expect((await installedIds()).toSorted()).toEqual(["goal", "memory", "reducer", "subagents"]);
+  } finally {
+    await client.close();
+    await app.waitForActiveDispatches();
+    await app.close();
+    makePluginFixtureWritable(root);
+    rmSync(root, { recursive: true, force: true });
+  }
+});

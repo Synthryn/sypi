@@ -20,6 +20,7 @@ import { createOriginalStore } from "../../packages/runtime/src/artifacts/origin
 import { InstallReceiptStore } from "../../packages/runtime/src/plugins/install-receipts.ts";
 import { RuntimeCommandExecutionOwner } from "../../packages/runtime/src/sessions/command-execution.ts";
 import { openJournal, type JournalScope } from "../../packages/runtime/src/storage/journal.ts";
+import type { ConversationScope } from "../../packages/runtime/src/storage/conversation.ts";
 import { commandBarrier, managedFixture } from "../helpers/plugin-management-fixture.ts";
 import { activateLocalGraph } from "../../packages/runtime/src/plugins/activation.ts";
 import { migratePluginState } from "../../packages/runtime/src/plugins/state-migration.ts";
@@ -419,14 +420,14 @@ it("SQLite admission write refusal preserves earlier transcript and recovers wit
     identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
     clientId: "user",
     submissionId: "earlier",
-    profileId: "profile",
   };
+  const conversationScope: ConversationScope = { ...scope, profileId: "profile" };
   let journal = await openJournal(database);
   const injector = new DatabaseSync(database);
   try {
     await journal.admit({ scope, payload: { text: "keep earlier work" } });
     await journal.conversation.appendRecord({
-      ...scope,
+      ...conversationScope,
       recordId: "answer",
       kind: "assistant-message",
       content: { text: "earlier transcript" },
@@ -444,12 +445,16 @@ it("SQLite admission write refusal preserves earlier transcript and recovers wit
     expect(await journal.readSubmission(refused)).toBeUndefined();
     expect(await journal.lastSequence()).toBe(sequence);
     expect(await journal.readSubmission(scope)).toEqual(before);
-    expect(await journal.conversation.readLatestAssistantText(scope)).toBe("earlier transcript");
+    expect(await journal.conversation.readLatestAssistantText(conversationScope)).toBe(
+      "earlier transcript",
+    );
     injector.exec("DROP TRIGGER chaos_full");
     await journal.close();
     journal = await openJournal(database);
     expect(await journal.readSubmission(refused)).toBeUndefined();
-    expect(await journal.conversation.readLatestAssistantText(scope)).toBe("earlier transcript");
+    expect(await journal.conversation.readLatestAssistantText(conversationScope)).toBe(
+      "earlier transcript",
+    );
     await journal.admit({ scope: refused, payload: { text: "refuse honestly" } });
     expect(await journal.readSubmission(refused)).toBeDefined();
     expect(await journal.readSubmission(scope)).toEqual(before);

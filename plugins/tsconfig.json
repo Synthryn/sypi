@@ -6,5 +6,12 @@
     "noPropertyAccessFromIndexSignature": false,
     "paths": { "sypi/sdk/*": ["../packages/plugin-sdk/src/*.ts"] }
   },
-  "include": ["*/src/**/*.ts", "*/host/**/*.ts", "*/test/**/*.ts"]
+  "include": [
+    "manifest-contract.ts",
+    "*/src/**/*.ts",
+    "*/host/**/*.ts",
+    "*/test/**/*.ts",
+    "../tests/fixtures/*.ts",
+    "../tests/integration/**/*.ts"
+  ]
 }

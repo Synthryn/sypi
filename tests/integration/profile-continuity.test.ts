@@ -112,7 +112,9 @@ it("keeps old work on its recorded profile and admits the next selection while i
     const submissionView = parseRpcEnvelope(
       await submissionClient.sendFrame(encodeRpcRequest("client.runtime.open", "open-a", {})),
     );
-    assert.ok(submissionView.kind === "response" && submissionView.result);
+    if (submissionView.kind !== "response" || !("result" in submissionView))
+      throw new Error("runtime open was not answered with a result");
+    assert.ok(submissionView.result);
     const originalSelection = (submissionView.result as ControlObject)["selectionRevision"];
     const terminal = Promise.withResolvers<unknown>();
     unsubscribe = submissionClient.onFrame((frame) => {

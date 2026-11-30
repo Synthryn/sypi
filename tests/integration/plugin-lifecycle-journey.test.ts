@@ -21,6 +21,7 @@ import { createPluginClient } from "../../packages/client/src/plugin-client.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 import { replayEventProjection } from "../../packages/protocol/src/event-contract.ts";
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
+import type { PluginHostJson } from "../../packages/protocol/src/plugin-host-contract.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import type { PluginManifest } from "../../packages/protocol/src/schemas/plugin-manifest.ts";
 import { PrivateEffectState } from "../../packages/runtime/src/plugins/effects.ts";
@@ -226,7 +227,7 @@ it("preserves admitted generation and late state through update, profile switch 
         },
       );
     };
-    const invoke = async (submissionId: string, arguments_: ControlObject) => {
+    const invoke = async (submissionId: string, arguments_: PluginHostJson) => {
       const { snapshot } = await plugins.contributionSnapshot("p-attachment");
       const record = snapshot.records.find(({ descriptor }) => descriptor.kind === "command");
       if (!record) throw new Error("Lifecycle command missing");

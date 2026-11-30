@@ -14,6 +14,7 @@ import {
   privateRuntimeCommandApproval,
 } from "../../packages/client/src/remote-profile-peer.ts";
 import { createPluginClient } from "../../packages/client/src/plugin-client.ts";
+import { portableContributionMode } from "../../packages/protocol/src/plugin-contribution-contract.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import { openJournal, type JournalScope } from "../../packages/runtime/src/storage/journal.ts";
 import type { GraphRevision } from "../../packages/runtime/src/plugins/install-receipts.ts";
@@ -53,6 +54,7 @@ function runtime(root: string, boundary: string) {
     },
   );
   let stderr = "";
+  if (!child.stderr) throw new Error("runtime stderr pipe missing");
   child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
     stderr = (stderr + chunk).slice(-16384);
   });
@@ -294,7 +296,7 @@ it("SIGKILL during staged migration retains the old generation and writer fence"
       credentialPath: after.credentialPath,
     });
     await createRemoteProfilePeer(connection).openWorkspace();
-    const plugins = await createPluginClient(connection, "portable").listPlugins();
+    const plugins = await createPluginClient(connection, portableContributionMode).listPlugins();
     assert.equal(plugins.generation, before.graph.revision);
     assert.equal(plugins.packages.length, 1);
     assert.equal(plugins.packages[0]?.binding.manifest.identity.id, "crash");

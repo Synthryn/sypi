@@ -317,7 +317,7 @@ it("external capabilities compose across compaction and recovery without re-exec
         while (approvals.length === seen) {
           const settled = await Promise.race([
             early,
-            new Promise<undefined>((resolve) => setTimeout(resolve, 10)),
+            new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 10)),
           ]);
           if (settled) return { target, outcome: settled.outcome, prompted: false };
         }
@@ -338,7 +338,7 @@ it("external capabilities compose across compaction and recovery without re-exec
       };
     };
     const contextCall = contextClient(peer);
-    const wireMethods = () => wire.messages.map((m: ControlObject) => m["method"]);
+    const wireMethods = () => wire.messages.map((m) => object(m)["method"]);
 
     // Turn 1: Skill instructions and resources, an MCP tool call, and a file read.
     script.push(
@@ -370,7 +370,7 @@ it("external capabilities compose across compaction and recovery without re-exec
     assert(requests[1]?.includes("2026-07-28"), "MCP result missing from the continuation");
     const contributors = await peer.getSessionContributors(profileId, "turn-1");
     assert.equal(contributors.status, "available");
-    const kinds = new Set(
+    const kinds = new Set<string>(
       contributors.requests.flatMap((entry) => entry.contributors.map((c) => c.redacted.kind)),
     );
     for (const kind of ["selected-skill", "tool-definition", "tool-result", "user-message"])
@@ -390,13 +390,11 @@ it("external capabilities compose across compaction and recovery without re-exec
     });
     assert.equal(mapped.outcome.status, "completed");
     assert.equal(promptReads(), 1);
-    const unmapped = await contextCall("command:unmapped", undefined).catch(
-      (error: unknown) => error,
+    const unmapped = await contextCall("command:unmapped", undefined).then(
+      (settled) => settled.outcome.status,
+      () => "rejected",
     );
-    assert(
-      unmapped instanceof Error || unmapped.outcome.status !== "completed",
-      "a prompt without a command mapping ran",
-    );
+    assert.notEqual(unmapped, "completed", "a prompt without a command mapping ran");
     assert.equal(promptReads(), 1, "the unmapped prompt reached the server");
     assert(requests.every((body) => !body.includes(resourceText) && !body.includes("unmapped")));
 
@@ -516,7 +514,7 @@ it("external capabilities compose across compaction and recovery without re-exec
     assert.equal(requests.length, 6);
     assert.equal(mcpApprovals, 2, "the tool call was not put to the user");
     assert.equal(serverCalls.length, 1, "a declined MCP call reached the server");
-    assert.deepEqual(script, []);
+    assert.equal(script.length, 0);
 
     // Approving again restores exactly that capability.
     mcpDecision.value = "allow-once";

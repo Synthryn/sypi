@@ -185,10 +185,12 @@ it("senders listed after the package is installed open its link on the next save
   try {
     await j.peer.discardDraft("profile");
     await j.peer.loadDraft("profile");
+    if (!j.peer.getPluginSettings || !j.peer.setPluginSettings)
+      throw new Error("settings API unavailable");
     await j.peer.getPluginSettings("profile");
     await j.peer.openProfileEditor("profile");
     const guard = j.peer.getProfileEditorState("profile")?.guard;
-    if (!guard || !j.peer.setPluginSettings) throw new Error("settings API unavailable");
+    if (!guard) throw new Error("profile editor guard unavailable");
     expect(j.server.received).toEqual([]);
     await j.peer.setPluginSettings(
       "profile",

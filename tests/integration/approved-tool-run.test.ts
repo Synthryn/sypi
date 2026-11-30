@@ -246,6 +246,8 @@ it("public client reads edits and approves commands under policy without replay"
     };
     const connection = await connect();
     const peer = createRemoteProfilePeer(connection);
+    if (peer.getSessionOriginal === undefined || peer.getSessionOriginalRange === undefined)
+      throw new Error("session originals API unavailable");
     // Submit occupies its connection until the turn settles; controls use another.
     const controlPeer = createRemoteProfilePeer(await connect());
     const observer = notifications(connection);
@@ -380,6 +382,11 @@ it("public client reads edits and approves commands under policy without replay"
     const reconnected = await connect();
     const recoveredPeer = createRemoteProfilePeer(reconnected);
     const recovered = await recoveredPeer.openWorkspace();
+    if (
+      recoveredPeer.getSessionOriginal === undefined ||
+      recoveredPeer.getSessionOriginalRange === undefined
+    )
+      throw new Error("session originals API unavailable");
     assert.deepEqual({ ...recovered.runtime.projection.identity }, approved.identity);
     const completed = recovered.runtime.projection.submissions.find(
       (entry) => entry.submissionId === approved.submissionId,

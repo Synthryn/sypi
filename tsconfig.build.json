@@ -25,6 +25,11 @@
     "**/*.fixture.ts",
     "**/*-fixture.ts",
     "**/*-fixtures.ts",
+    "**/*-fixture.tsx",
+    "apps/sypi/src/testing/late-session.ts",
+    "apps/sypi/src/testing/no-multiplexer.ts",
+    "apps/sypi/src/testing/plugin-runtime.ts",
+    "apps/sypi/src/testing/queue.ts",
     "bench/**",
     "test/**",
     "tests/**"
