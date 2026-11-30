@@ -106,6 +106,7 @@ function Staged({ ctx, children }: { ctx: PanelContext; children: ReactElement }
         "",
       ),
     // The page re-reads its staged values whenever either changes.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `pending` and `revision` are invalidation triggers; the page is read through `ctx.page.get`
     [ctx.page, pending, revision],
   );
   return (

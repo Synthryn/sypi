@@ -163,7 +163,7 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
     }
     const retry = setTimeout(() => again((count) => count + 1), 30);
     return () => clearTimeout(retry);
-  });
+  }, [room, tries]);
   const frame = (child: ReactElement | null): ReactElement => (
     <div
       ref={holder}

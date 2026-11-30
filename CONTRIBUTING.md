@@ -20,6 +20,13 @@ an unavailable prerequisite is not a pass or an application qualification.
 `pnpm run lint` also covers `plugins`; `plugins/tsconfig.json` resolves `sypi/sdk/*`
 to `packages/plugin-sdk/src`, so a fresh checkout needs no build or plugin
 install for lint.
+Lint also enforces the React hooks rules in `apps/sypi/src`, `no-empty`, switch
+exhaustiveness, and a 1000-line cap on `packages/*/src` and `plugins/*/src`
+(`apps/sypi/src` keeps 400). Files already over the cap are pinned in
+`.oxlintrc.json` just above their current size: they may shrink, never grow, and a
+pin comes out when its file drops under the cap. A disable comment must name its
+rule and give a reason (`// oxlint-disable-next-line rule -- reason`); an unused
+disable fails lint, and `scripts/lint-disables.test.mjs` fails a disable with no reason.
 `pnpm run check:fast -- --staged` scopes lint/format to staged files and runs the
 tests Vitest relates to them. Use `pnpm run check:fast -- --base <revision>`
 instead to scope to a revision range, and add `--plan` to print the

@@ -76,6 +76,8 @@ export function lsof(text: string): Socket[] {
       case "T":
         if (file && value.startsWith("ST=")) file.state = value.slice(3);
         break;
+      case undefined: // blank line
+        break;
     }
   }
   flush();

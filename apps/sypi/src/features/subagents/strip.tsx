@@ -45,9 +45,10 @@ export function AgentStrip({
       ? agents.filter((agent) => kept.includes(agent.id))
       : named(agents, labels ?? []);
   const ids = members.map((agent) => agent.id);
+  const idKey = ids.join("\0");
   useEffect(() => {
-    if (running && ids.length > 0) batches.set(callId, ids);
-  }, [running, callId, ids.join("\0")]);
+    if (running && idKey !== "") batches.set(callId, idKey.split("\0"));
+  }, [running, callId, idKey]);
   if (members.length === 0 || actions.get("agents.open") === undefined) return null;
   return (
     <div className="flex flex-col w-full">

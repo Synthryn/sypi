@@ -106,7 +106,7 @@ function Feed({
       control.scroll = () => undefined;
       control.top = () => undefined;
     };
-  }, [control, paging]);
+  }, [client, control, paging]);
 
   // Sending a message is asking to see the answer: follow again, wherever the feed was left.
   const newest = ids.at(-1);

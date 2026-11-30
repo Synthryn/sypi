@@ -4,7 +4,7 @@
     "correctness": "error",
     "suspicious": "error"
   },
-  "plugins": ["unicorn", "typescript", "oxc", "promise", "import", "node", "vitest"],
+  "plugins": ["react", "unicorn", "typescript", "oxc", "promise", "import", "node", "vitest"],
   "rules": {
     // expect(actual, message) is supported vitest API, not a mistake
     "vitest/valid-expect": ["error", { "maxArgs": 2 }],
@@ -22,6 +22,7 @@
     // supplies; without that flag this line is silently inert.
     "typescript/no-floating-promises": "error",
     "typescript/await-thenable": "error",
+    // 77 findings (checked 2026-11-30): early bare `return;` in effects and handlers is the house style.
     "typescript/consistent-return": "off",
     "typescript/no-base-to-string": "error",
     "typescript/no-duplicate-type-constituents": "error",
@@ -30,12 +31,12 @@
     "typescript/no-unnecessary-boolean-literal-compare": "error",
     "typescript/no-unnecessary-template-expression": "error",
     "typescript/no-unnecessary-type-arguments": "error",
-    // Autofix removes casts that narrow platform errors and exact optional
-    // properties, producing invalid property access and assignments.
+    // 319 findings (checked 2026-11-30), and its autofix removes casts that narrow platform
+    // errors and exact optional properties, producing invalid access and assignments.
     "typescript/no-unnecessary-type-assertion": "off",
     "typescript/no-unnecessary-type-conversion": "error",
-    // Boundary parsing and test doubles still rely on assertions where no
-    // runtime type guard exists.
+    // About 4800 findings (checked 2026-11-30): boundary parsing and test doubles rely on
+    // assertions where no runtime type guard exists.
     "typescript/no-unsafe-type-assertion": "off",
     "typescript/unbound-method": "error",
     "no-shadow": "error",
@@ -46,14 +47,14 @@
     "import/default": "error",
     "import/named": "error",
     "import/namespace": "error",
-    // Current package cycles make this rule fail before it can distinguish
-    // accidental new cycles from the existing dependency graph.
+    // 20 findings (checked 2026-11-30) from the existing dependency graph; the rule cannot
+    // tell those from accidental new cycles.
     "import/no-cycle": "off",
     "unicorn/prefer-node-protocol": "error",
     "unicorn/throw-new-error": "error",
     "unicorn/prefer-date-now": "error",
-    // Autofix removes explicit `undefined` arguments from required parameter
-    // positions, changing call arity and producing invalid calls.
+    // About 1000 findings (checked 2026-11-30), and its autofix removes explicit `undefined`
+    // arguments from required parameter positions, producing invalid calls.
     "unicorn/no-useless-undefined": "off",
     "unicorn/prefer-array-flat-map": "error",
     "unicorn/prefer-array-some": "error",
@@ -66,9 +67,17 @@
     "typescript/ban-ts-comment": ["error", { "ts-expect-error": false }],
     "typescript/prefer-ts-expect-error": "error",
     "typescript/no-dynamic-delete": "error",
-    // Several switches intentionally handle `T | undefined` through defaults;
-    // forcing explicit cases would change their fallback behavior.
-    "typescript/switch-exhaustiveness-check": "off",
+    // Intentional `default:` fallbacks stay valid; only switches with neither a
+    // default nor every case are reported.
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      { "considerDefaultExhaustiveForUnions": true }
+    ],
+    "no-empty": "error",
+    // JSX uses the automatic runtime; React need not be in scope.
+    "react/react-in-jsx-scope": "off",
+    // Cards built as a conditional array get their keys in the flatMap that follows.
+    "react/jsx-key": "off",
     "typescript/no-misused-promises": "error",
     "typescript/restrict-plus-operands": "error",
     "typescript/restrict-template-expressions": "error",
@@ -127,9 +136,199 @@
       }
     },
     {
+      // Ratchet against god files in packages and plugins: nothing new may pass 1000 lines.
+      // The files below are over that today, each pinned just above its current size, so
+      // they may shrink but not grow. Lower or delete a pin when its file shrinks.
+      "files": ["**/packages/*/src/**/*.ts", "**/plugins/*/src/**/*.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1000, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/client/src/remote-profile-peer.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 5060, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/protocol/src/event-contract.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1210, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/protocol/src/plugin-contribution-contract.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1040, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/protocol/src/plugin-host-contract.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1990, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/protocol/src/public-session-contract.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1500, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/agent/chat-completions-file-turn.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1100, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/agent/file-turn-core.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1560, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/agent/file-turn.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1040, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/agent/plugin-turn.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1070, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/commands/command-review.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1050, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/context/request-context.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1890, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/mcp/streamable-http-transport.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1180, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/mcp/tool-catalogue.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1470, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/plugins/dispatch.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1500, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/plugins/host-state.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1080, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/plugins/manifest.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1350, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/plugins/process-host.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1080, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/plugins/runtime.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1780, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/profiles/drafts.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1980, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/providers/_dialects/chat-completions-request.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1600, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/providers/_dialects/chat-completions.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1600, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/providers/_dialects/responses.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1660, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/providers/amazon-bedrock/converse.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1090, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/service/application.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 11830, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/sessions/command-execution.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1750, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/sessions/file-execution.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1030, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/storage/journal-worker.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 3470, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/storage/journal.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 2020, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      "files": ["**/packages/runtime/src/tools/managed-files.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 2750, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
+      // Tests are not part of the ratchet.
+      "files": ["**/packages/*/src/**/*.test.ts", "**/plugins/*/src/**/*.test.ts"],
+      "rules": { "max-lines": "off" }
+    },
+    {
       // The TypeScript twin of SyTUI's Rust line cap: no god files in the client.
       "files": ["**/apps/sypi/src/**"],
       "rules": {
+        "react-hooks/rules-of-hooks": "error",
+        "react-hooks/exhaustive-deps": "error",
         "max-lines": ["error", { "max": 400, "skipBlankLines": false, "skipComments": false }]
       }
     }

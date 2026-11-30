@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { join } from "node:path";
 import { sypiHome } from "../../config/home.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -45,6 +45,9 @@ export function DiagramBlock({
   const wanted =
     graphics && config.images.enabled && t[kind] && block.code.length <= t.maxSourceChars;
   // Every setting and colour that changes the picture; a change elsewhere must not redraw it.
+  // The effect reads the live settings and theme through this ref; `look` decides when to redraw.
+  const latest = useRef({ t, theme });
+  latest.current = { t, theme };
   const look = JSON.stringify([
     t.scale,
     t.maxWidth,
@@ -71,13 +74,14 @@ export function DiagramBlock({
     if (!wanted) return undefined;
     const controller = new AbortController();
     setDrawn(undefined);
+    const live = latest.current;
     void (async () => {
       const { drawDiagram } = await import("./draw.ts");
       const done = await drawDiagram(
         kind,
         block.code,
-        t,
-        theme,
+        live.t,
+        live.theme,
         join(sypiHome(), "cache", "diagrams"),
         controller.signal,
       );

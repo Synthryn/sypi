@@ -40,7 +40,7 @@
     "perf": "node scripts/build.mjs && node scripts/perf/run.mjs",
     "hooks:install": "node scripts/install-git-hooks.mjs",
     "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile .cache/tsbuildinfo/root.tsbuildinfo && tsc -p apps/sypi/tsconfig.json --noEmit --incremental --tsBuildInfoFile .cache/tsbuildinfo/sypi.tsbuildinfo && tsc -p plugins/tsconfig.json --noEmit --incremental --tsBuildInfoFile .cache/tsbuildinfo/plugins.tsbuildinfo",
-    "lint": "oxlint --type-aware --deny-warnings --no-error-on-unmatched-pattern packages apps/sypi/src bench test tests/helpers scripts plugins tests/integration tests/consumer",
+    "lint": "oxlint --type-aware --deny-warnings --no-error-on-unmatched-pattern packages apps/sypi/src bench test tests/helpers scripts plugins tests/integration tests/consumer --report-unused-disable-directives",
     "lint:tests": "node scripts/test-lint/run.mjs",
     "format:check": "oxfmt --check .",
     "test": "node scripts/test.mjs",

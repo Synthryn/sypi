@@ -108,7 +108,8 @@ export function SearchView({
     const listed = new Set(loaded.map((prompt) => oneLine(prompt.text)));
     const more = saved === "loading" ? [] : saved.filter((p) => !listed.has(oneLine(p.text)));
     return [...loaded, ...more].slice(0, ui.maxResults);
-    // `known` changes when the client's messages do.
+    // `known` changes when the client's messages do; the callback reads them through `recall.client`.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `known` is an invalidation trigger for a store read outside React state
   }, [recall, sessionId, everySession, query, saved, ui.maxResults, known]);
   if (open === undefined) return null;
   const at = Math.min(picked, Math.max(0, results.length - 1));

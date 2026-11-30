@@ -150,6 +150,10 @@ describe("transcript feature", () => {
 
   it("renders messages in order and streams deltas without remounting earlier messages", async () => {
     let mounts = 0;
+    function MountSpy() {
+      useEffect(() => void (mounts += 1), []);
+      return <span>first question</span>;
+    }
     const t = await mount(
       {},
       {
@@ -161,10 +165,7 @@ describe("transcript feature", () => {
         slot: "message.user",
         owner: "spy",
         op: { kind: "replace" },
-        render: () => {
-          useEffect(() => void (mounts += 1), []);
-          return <span>first question</span>;
-        },
+        render: () => <MountSpy />,
       });
       await t.settle();
       t.client.push(...message("m2", "assistant", "answer one"));

@@ -227,6 +227,7 @@ export function StatsView({
   // Only a changed ledger, range or day boundary recomputes; a repaint reuses the report.
   const report = useMemo(
     () => aggregate(book.ledger, { now: now(), days, utc: ui.utc }),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `revision` is the invalidation trigger for the in-place mutated `book.ledger`
     [book, revision, days, ui.utc, now],
   );
   const onKey = (event: PageKey): boolean => {

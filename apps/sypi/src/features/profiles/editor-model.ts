@@ -223,7 +223,7 @@ export function createEditorPage(deps: {
     }
   };
 
-  const use = async (): Promise<void> => {
+  const activate = async (): Promise<void> => {
     const { selected } = state.get();
     if (selected === "") return;
     const done = await editor.activate(selected);
@@ -321,7 +321,7 @@ export function createEditorPage(deps: {
         if (s.preview.kind === "sources") return confirmSources();
         return s.preview.reviewed ? undefined : reviewExport();
       }
-      if (s.focus === "profiles") return use();
+      if (s.focus === "profiles") return activate();
       const row = rows()[s.row];
       if (row === undefined) return;
       if (row.kind === "grants") return deps.openGrants(s.selected);
@@ -379,7 +379,7 @@ export function createEditorPage(deps: {
       await openDraft(state.get().selected);
       patch({ notice: fill(text().deleted, { name }), row: 0 });
     },
-    use,
+    use: activate,
     startExport,
     reviewExport,
     confirmImport,

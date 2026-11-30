@@ -54,15 +54,16 @@ export function ApprovalDock({
   const plan = useMemo(() => planReview(current?.detail, config), [current?.detail, config]);
   const reviewing = plan !== undefined && current !== undefined && wholeId !== current.id;
   const { review } = approvals;
+  const currentId = current?.id;
   useEffect(() => {
-    if (reviewing && current !== undefined && plan !== undefined)
+    if (reviewing && currentId !== undefined && plan !== undefined)
       review.open(
-        current.id,
+        currentId,
         plan.hunks.map((hunk) => hunk.newText),
         settings.reviewDefault === "all",
       );
     else review.close();
-  }, [reviewing, current?.id, plan, review, settings.reviewDefault]);
+  }, [reviewing, currentId, plan, review, settings.reviewDefault]);
   if (!settings.enabled || current === undefined) return null;
   // Leaving the review shows the whole diff and the usual answers for this approval.
   const leave = (): void => setWholeId(current.id);

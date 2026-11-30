@@ -106,6 +106,7 @@ export function ImageView({
   // The host reports geometry some time after a commit, and nothing else may redraw a still screen:
   // until it has (a null rect) look again shortly, a bounded number of times so a picture the host
   // never lays out costs no timer at idle.
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- re-measures after every commit on purpose: a resize reaches this card only as a re-render
   useEffect(() => {
     const rect = holder.current?.getRect();
     if (rect === null || rect === undefined) {
