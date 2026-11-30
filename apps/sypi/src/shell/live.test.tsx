@@ -1,5 +1,5 @@
 import { render } from "sytui/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerDefaultActions } from "../actions/defaults.ts";
 import { createActionRegistry } from "../actions/registry.ts";
 import { App } from "../app.tsx";
@@ -130,9 +130,13 @@ describe("the live fixture through the whole shell", () => {
 
   it("a larger minimum transcript height pushes the approval panel down", async () => {
     const small = await waiting({ columns: 60, rows: 30 }, { layout: { minTranscriptRows: 2 } });
-    const smallLine = lineOf(small.view.frame(), "Permission needed");
-    const large = await waiting({ columns: 60, rows: 30 }, { layout: { minTranscriptRows: 12 } });
-    expect(lineOf(large.view.frame(), "Permission needed")).toBeGreaterThan(smallLine);
+    const large = await waiting({ columns: 60, rows: 30 }, { layout: { minTranscriptRows: 20 } });
+    // The dock glides into place, so compare once both have landed.
+    await vi.waitFor(() => {
+      expect(lineOf(large.view.frame(), "Permission needed")).toBeGreaterThan(
+        lineOf(small.view.frame(), "Permission needed"),
+      );
+    });
   });
 
   it("at 80x30 the approval's answers stay on screen while its arguments scroll", async () => {
