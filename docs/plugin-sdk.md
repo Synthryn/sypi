@@ -971,6 +971,16 @@ with no `wake:` node cancels the one it had; each view of a package has its own 
 - A wake whose time passed while no runtime was running (or the machine slept) runs once, as soon as the package's
   command is offered again, and the runtime logs it as late (more than 30 s after its time). The package still sees the
   same argument, so a late wake is handled by the same command; its own schedule says what was missed.
+- A wake waits for its package without a timer or a retry limit: the runtime attaches again whenever its packages become
+  ready or the registry changes (a package that loads slowly, restarts or is refreshed). A due wake whose package is not
+  ready (not loaded, disabled, draining, detached, or not offering the command) stays pending in `wakes.json`, the
+  runtime logs `Wake <package>/<command> is held: <reason>` once per reason, and it runs once (the same single
+  catch-up as a missed wake) when the package offers the command.
+- A wake belongs to the profile that registered it and to the package origin (catalog or local path) it was published
+  by; the key in `wakes.json` is `[profile, package, view, origin]`. It runs only while that profile is the one the
+  runtime serves and the package of that origin offers the command; otherwise it is held with the reason (`profile <id>
+is not the open profile`) and runs when it is. A wake saved by an older runtime, with no profile, is adopted by the
+  profile the runtime serves when it starts and matches any origin.
 - A runtime leaves 30 s after its last client does unless it is kept alive. For wakes to fire while SyPi is closed, start
   the headless entry with `--background`: `sypi-runtime --state-directory <dir> --workspace <dir> --background` (the
   same state directory the client uses, `~/.sypi/state` by default). It never leaves on idle, only on SIGINT or SIGTERM,

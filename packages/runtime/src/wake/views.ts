@@ -13,12 +13,9 @@ export interface WakeSession {
   readonly connection: PrivateLocalConnection;
   identity(): PublicIdentity;
   profileId(): string;
+  /** Calls `listener` each time the runtime's packages become ready to serve a client after this call; returns a stop. */
+  onReady(listener: () => void): () => void;
 }
-
-const RETRY_FIRST_MS = 250;
-const RETRY_MAX_MS = 4000;
-/** Packages that are not loaded after this many tries are not coming: no timer is left behind. */
-const MAX_ATTACHES = 8;
 
 /**
  * The registry and published views of the current session, read the way any client reads them
@@ -33,7 +30,7 @@ export async function openWakeViews(
   let current: Replacement | undefined;
   let generation = 0;
   let closed = false;
-  let retry: NodeJS.Timeout | undefined;
+  let attachedProfile = session.profileId();
   let unsubscribe: (() => Promise<void>) | undefined;
   const listeners = new Set<() => void>();
   const changed = () => {
@@ -45,37 +42,27 @@ export async function openWakeViews(
     await unsubscribe?.().catch(() => undefined);
     unsubscribe = undefined;
     attachmentId = randomUUID();
+    const profile = session.profileId();
     const stop = await client.subscribeContributions(
       { attachmentId, identity: session.identity(), afterCursor: "0" },
       (replacement) => {
         if (mine !== generation) return;
         current = replacement;
+        attachedProfile = profile;
         changed();
       },
       // The runtime asked for a repair, or a frame did not parse: read it all again.
       () => {
-        if (mine === generation) void settle(0);
+        if (mine === generation) void attachQuietly();
       },
     );
     if (mine === generation && !closed) unsubscribe = stop;
     else await stop().catch(() => undefined);
   };
-  /** Attaches; a refusal (packages still loading) is retried a few times with a growing delay. */
-  async function settle(tries: number): Promise<void> {
-    clearTimeout(retry);
-    retry = undefined;
-    try {
-      await attach();
-    } catch {
-      if (closed || tries + 1 >= MAX_ATTACHES) return;
-      retry = setTimeout(
-        () => void settle(tries + 1),
-        Math.min(RETRY_FIRST_MS * 2 ** tries, RETRY_MAX_MS),
-      );
-      retry.unref();
-    }
-  }
-  await settle(0);
+  /** A refusal (packages still loading) is not retried on a timer: the next ready event attaches again. */
+  const attachQuietly = (): Promise<void> => attach().catch(() => undefined);
+  const stopReady = session.onReady(() => void attachQuietly());
+  await attachQuietly();
 
   const invoke = async (packageId: string, name: string, text: string): Promise<void> => {
     const record = current?.snapshot.records.find(
@@ -100,6 +87,7 @@ export async function openWakeViews(
   return {
     records: () => current?.snapshot.records ?? [],
     deliveries: () => current?.snapshot.deliveries ?? [],
+    profileId: () => attachedProfile,
     subscribe(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
@@ -109,14 +97,14 @@ export async function openWakeViews(
         await invoke(packageId, name, text);
       } catch {
         // A configuration or session that moved since the last read: read again, ask once more.
-        await settle(0);
+        await attachQuietly();
         await invoke(packageId, name, text);
       }
     },
     async close() {
       closed = true;
       generation++;
-      clearTimeout(retry);
+      stopReady();
       listeners.clear();
       await unsubscribe?.().catch(() => undefined);
       await session.connection.close();

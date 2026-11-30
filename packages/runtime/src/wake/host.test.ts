@@ -15,10 +15,11 @@ afterEach(() => boxes.splice(0).forEach((dir) => rmSync(dir, { recursive: true, 
 
 type Delivery = { readonly deliveryId: string; readonly delivery: ContributionDelivery };
 
-const commandRecord = (packageId: string, name: string): ContributionRecord =>
+const commandRecord = (packageId: string, name: string, origin = "catalog"): ContributionRecord =>
   ({
     state: "eligible",
-    package: { id: packageId },
+    key: { generation: "g" },
+    package: { id: packageId, origin },
     descriptor: { kind: "command", name },
   }) as unknown as ContributionRecord;
 
@@ -31,7 +32,14 @@ const delivery = (input: {
   deliveryId: input.deliveryId,
   delivery: {
     kind: "panel",
-    view: { scope: { pluginId: input.packageId, viewId: input.viewId }, root: input.root },
+    view: {
+      scope: {
+        pluginId: input.packageId,
+        pluginGeneration: "g",
+        viewId: input.viewId,
+      },
+      root: input.root,
+    },
   } as unknown as ContributionDelivery,
 });
 
@@ -41,7 +49,9 @@ function fakeViews() {
   let deliveries: readonly Delivery[] = [];
   const listeners = new Set<() => void>();
   const runs: { packageId: string; name: string; text: string }[] = [];
+  let profile = "a";
   const views: WakeViews = {
+    profileId: () => profile,
     records: () => records,
     deliveries: () => deliveries,
     subscribe(listener) {
@@ -56,6 +66,9 @@ function fakeViews() {
   return {
     views,
     runs,
+    setProfile(next: string) {
+      profile = next;
+    },
     set(next: { records?: readonly ContributionRecord[]; deliveries?: readonly Delivery[] }) {
       records = next.records ?? records;
       deliveries = next.deliveries ?? deliveries;
@@ -178,7 +191,11 @@ it("keeps wakes between runs of the runtime and runs an overdue one on start", (
   const at = first.clock.now() + 3_600_000;
   first.fake.set({ deliveries: [panel(at, "d1")] });
   expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
-    [JSON.stringify(["scheduler", "scheduler"])]: { at, command: "schedule", text: "fire" },
+    [JSON.stringify(["a", "scheduler", "scheduler", "catalog"])]: {
+      at,
+      command: "schedule",
+      text: "fire",
+    },
   });
   first.stop();
 
@@ -199,7 +216,7 @@ it("runs a wake that came due while the runtime was down once, and reports it la
   const file = join(dir, "wakes.json");
   const clock = fakeTimers();
   const due = clock.now() - LATE_AFTER_MS - 1;
-  const key = JSON.stringify(["scheduler", "scheduler"]);
+  const key = JSON.stringify(["a", "scheduler", "scheduler", "catalog"]);
   writeFileSync(file, JSON.stringify({ [key]: { at: due, command: "schedule", text: "fire" } }));
   const late: [string, string, number][] = [];
   const first = setup(file, (packageId, command, at) => late.push([packageId, command, at]));
@@ -223,4 +240,97 @@ it("does not call a wake that fires on time late", () => {
   clock.advance(1000);
   expect(fake.runs).toHaveLength(1);
   expect(late).toEqual([]);
+});
+
+it("fires a wake once when its package becomes ready 30 s after start", () => {
+  const clock = fakeTimers();
+  const fake = fakeViews();
+  const held: string[] = [];
+  startWakeHost({
+    views: fake.views,
+    timers: clock.timers,
+    onHeld: (_package, _command, reason) => held.push(reason),
+  });
+  fake.set({ deliveries: [panel(clock.now() + 1000, "d1")] });
+  clock.advance(30_000);
+  expect(fake.runs).toEqual([]);
+  expect(held).toHaveLength(1);
+  fake.set({ records: [commandRecord("scheduler", "schedule")] });
+  expect(fake.runs).toEqual([{ packageId: "scheduler", name: "schedule", text: "fire" }]);
+  fake.set({ records: [commandRecord("scheduler", "schedule")] });
+  expect(fake.runs).toHaveLength(1);
+});
+
+it("records why a wake could not run for a disabled package, and does not run it", () => {
+  const clock = fakeTimers();
+  const fake = fakeViews();
+  const held: string[] = [];
+  startWakeHost({
+    views: fake.views,
+    timers: clock.timers,
+    onHeld: (_package, _command, reason) => held.push(reason),
+  });
+  fake.set({
+    records: [
+      { ...commandRecord("scheduler", "schedule"), state: "detached" } as ContributionRecord,
+    ],
+    deliveries: [panel(clock.now() + 1000, "d1")],
+  });
+  clock.advance(1000);
+  expect(fake.runs).toEqual([]);
+  expect(held).toEqual(["the package is detached"]);
+});
+
+it("runs a wake only in the profile that registered it", () => {
+  const clock = fakeTimers();
+  const fake = fakeViews();
+  const held: string[] = [];
+  fake.set({ records: [commandRecord("scheduler", "schedule")] });
+  startWakeHost({
+    views: fake.views,
+    timers: clock.timers,
+    onHeld: (_package, _command, reason) => held.push(reason),
+  });
+  fake.set({ deliveries: [panel(clock.now() + 1000, "d1")] });
+  fake.setProfile("b");
+  fake.set({ deliveries: [] });
+  clock.advance(1000);
+  expect(fake.runs).toEqual([]);
+  expect(held).toEqual(["profile a is not the open profile"]);
+  fake.setProfile("a");
+  fake.set({});
+  expect(fake.runs).toEqual([{ packageId: "scheduler", name: "schedule", text: "fire" }]);
+});
+
+it("adopts a wake kept without a profile into the open profile", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-wake-"));
+  boxes.push(dir);
+  const file = join(dir, "wakes.json");
+  const at = Date.now() + 5000;
+  writeFileSync(
+    file,
+    JSON.stringify({
+      [JSON.stringify(["scheduler", "scheduler"])]: { at, command: "schedule", text: "fire" },
+    }),
+  );
+  const { clock } = setup(file);
+  expect(clock.pending).toBe(1);
+  expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+    [JSON.stringify(["a", "scheduler", "scheduler", ""])]: {
+      at,
+      command: "schedule",
+      text: "fire",
+    },
+  });
+});
+
+it("does not run a wake in a package from another origin", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-wake-"));
+  boxes.push(dir);
+  const file = join(dir, "wakes.json");
+  const key = JSON.stringify(["a", "scheduler", "scheduler", "local"]);
+  writeFileSync(file, JSON.stringify({ [key]: { at: 1, command: "schedule", text: "x" } }));
+  const { clock, fake } = setup(file);
+  clock.advance(0);
+  expect(fake.runs).toEqual([]);
 });

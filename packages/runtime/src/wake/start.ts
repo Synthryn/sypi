@@ -12,6 +12,8 @@ export async function startWakes(session: WakeSession, stateDirectory: string) {
       process.stdout.write(
         `Wake ${packageId}/${command} was due ${new Date(dueAt).toISOString()}; running it late.\n`,
       ),
+    onHeld: (packageId, command, reason) =>
+      process.stdout.write(`Wake ${packageId}/${command} is held: ${reason}.\n`),
   });
   return async () => {
     stop();

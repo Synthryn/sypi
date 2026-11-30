@@ -3077,6 +3077,8 @@ export async function startPrivateRuntimeApplication(
       },
     };
   }
+  /** Wake sessions waiting for the packages to be ready to serve (see `openWakeSession`). */
+  const pluginReadyListeners = new Set<() => void>();
   const managedPlugins =
     options.pluginManagement || options.pluginRoute
       ? undefined
@@ -3166,6 +3168,7 @@ export async function startPrivateRuntimeApplication(
               (delivery) => retainContribution(views, delivery),
             );
             setPluginLifecycle(active);
+            for (const listener of pluginReadyListeners) listener();
             if (active)
               for (const current of sessions.values()) rememberSession(current.profile.id, current);
           },
@@ -11396,6 +11399,10 @@ export async function startPrivateRuntimeApplication(
       return {
         identity: () => session.identity as unknown as PublicIdentity,
         profileId: () => session.profile.id,
+        onReady(listener) {
+          pluginReadyListeners.add(listener);
+          return () => void pluginReadyListeners.delete(listener);
+        },
         connection: {
           async sendFrame(frame) {
             const reply = await dispatch(frame, "user", send, connectionId);

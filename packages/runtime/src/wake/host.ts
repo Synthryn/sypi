@@ -19,13 +19,19 @@ export interface WakeViews {
   deliveries(): readonly { readonly deliveryId: string; readonly delivery: ContributionDelivery }[];
   /** Calls `listener` whenever the registry or a published view changes. */
   subscribe(listener: () => void): () => void;
+  /** The profile the registry and views belong to. */
+  profileId(): string;
   /** Runs a package command with `text` as its argument. */
   run(packageId: string, name: string, text: string): Promise<unknown>;
 }
 
-/** A wake belongs to one view of one package. */
-const keyOf = (packageId: string, viewId: string): string => JSON.stringify([packageId, viewId]);
-const partsOf = (key: string): [string, string] => JSON.parse(key) as [string, string];
+/** A wake belongs to one view of one package (and its origin) in the profile that registered it. */
+const keyOf = (profileId: string, packageId: string, viewId: string, origin: string): string =>
+  JSON.stringify([profileId, packageId, viewId, origin]);
+const partsOf = (key: string) => {
+  const [profileId = "", packageId = "", viewId = "", origin = ""] = JSON.parse(key) as string[];
+  return { profileId, packageId, viewId, origin };
+};
 
 /** The wake a view asks for: its first text node `wake:<epoch ms>:<command>`, whose text is the command's argument. */
 export function wakeOf(root: PublicClientNode): Wake | undefined {
@@ -42,39 +48,59 @@ export function wakeOf(root: PublicClientNode): Wake | undefined {
   return undefined;
 }
 
-function load(file: string): Record<string, Wake> {
+/**
+ * Reads the kept wakes. A wake kept before wakes were bound to a profile (key `[package, view]`) is
+ * adopted by `profileId`, the profile the runtime serves on this start; it matches any origin.
+ */
+function load(file: string, profileId: string): Record<string, Wake> {
   try {
     const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
     if (parsed === null || typeof parsed !== "object") return {};
-    return Object.fromEntries(
-      Object.entries(parsed).filter((entry): entry is [string, Wake] => {
-        const wake: unknown = entry[1];
-        return (
-          wake !== null &&
-          typeof wake === "object" &&
-          "at" in wake &&
-          typeof wake.at === "number" &&
-          "command" in wake &&
-          typeof wake.command === "string" &&
-          "text" in wake &&
-          typeof wake.text === "string"
-        );
-      }),
-    );
+    const out: Record<string, Wake> = {};
+    for (const [key, wake] of Object.entries(parsed)) {
+      if (
+        wake === null ||
+        typeof wake !== "object" ||
+        typeof (wake as Wake).at !== "number" ||
+        typeof (wake as Wake).command !== "string" ||
+        typeof (wake as Wake).text !== "string"
+      )
+        continue;
+      const parts: unknown = JSON.parse(key);
+      if (!Array.isArray(parts) || !parts.every((part) => typeof part === "string")) continue;
+      if (parts.length === 2)
+        out[keyOf(profileId, parts[0] ?? "", parts[1] ?? "", "")] = wake as Wake;
+      else if (parts.length === 4) out[key] = wake as Wake;
+    }
+    return out;
   } catch {
     return {};
   }
 }
 
-/** The newest delivery of every package view; a notification is not a view. */
+/** The origin of the package a view belongs to: its record's, or the package's only one; else unknown (""). */
+function originOf(views: WakeViews, packageId: string, generation: string): string {
+  const mine = views.records().filter((record) => record.package.id === packageId);
+  const exact = mine.find((record) => record.key.generation === generation);
+  if (exact !== undefined) return exact.package.origin;
+  const origins = new Set(mine.map((record) => record.package.origin));
+  return origins.size === 1 ? (origins.values().next().value ?? "") : "";
+}
+
+/** The newest delivery of every package view in the open profile; a notification is not a view. */
 function newestViews(
   views: WakeViews,
 ): Map<string, { deliveryId: string; root: PublicClientNode }> {
   const newest = new Map<string, { deliveryId: string; root: PublicClientNode }>();
+  const profileId = views.profileId();
   for (const { deliveryId, delivery } of views.deliveries()) {
     if (delivery.kind === "notification") continue;
-    const { pluginId, viewId } = delivery.view.scope;
-    newest.set(keyOf(pluginId, viewId), { deliveryId, root: delivery.view.root });
+    const { pluginId, pluginGeneration, viewId } = delivery.view.scope;
+    const origin = originOf(views, pluginId, pluginGeneration);
+    newest.set(keyOf(profileId, pluginId, viewId, origin), {
+      deliveryId,
+      root: delivery.view.root,
+    });
   }
   return newest;
 }
@@ -93,11 +119,15 @@ export function startWakeHost(deps: {
   readonly file?: string;
   readonly timers?: WakeTimers;
   readonly onLate?: (packageId: string, command: string, dueAt: number) => void;
+  /** A due wake that cannot run yet is kept; this says why, once per change of reason. */
+  readonly onHeld?: (packageId: string, command: string, reason: string) => void;
 }): () => void {
   const { views, file } = deps;
   const timers = deps.timers ?? systemTimers;
-  /** Due wakes whose command is not (yet) offered by the package: retried as the registry changes. */
+  /** Due wakes that cannot run yet (package not ready, profile not open): retried as the registry changes. */
   const waiting = new Map<string, Wake>();
+  /** The reason last reported for a held wake. */
+  const reported = new Map<string, string>();
   /** The delivery that held the wake a package's command was last run for: its wake is spent. */
   const spent = new Map<string, string>();
   let saved = "";
@@ -118,22 +148,36 @@ export function startWakeHost(deps: {
       // A wake that cannot be kept still runs while the runtime lives.
     }
   };
-  const offered = (key: string, wake: Wake) =>
-    views
+  /** Why the wake cannot run now, or undefined when its package offers the command in its profile. */
+  const blocked = (key: string, wake: Wake): string | undefined => {
+    const { profileId, packageId, origin } = partsOf(key);
+    if (profileId !== views.profileId()) return `profile ${profileId} is not the open profile`;
+    const mine = views
       .records()
-      .some(
+      .filter(
         (record) =>
-          record.state === "eligible" &&
-          record.descriptor.kind === "command" &&
-          record.package.id === partsOf(key)[0] &&
-          record.descriptor.name === wake.command,
+          record.package.id === packageId && (origin === "" || record.package.origin === origin),
       );
+    if (mine.length === 0) return "the package is not installed, is disabled or is not loaded yet";
+    const live = mine.filter((record) => record.state === "eligible");
+    if (live.length === 0) return `the package is ${mine[0]?.state ?? "unavailable"}`;
+    const offers = live.some(
+      (record) => record.descriptor.kind === "command" && record.descriptor.name === wake.command,
+    );
+    return offers ? undefined : `the package does not offer /${wake.command}`;
+  };
   const run = (key: string, wake: Wake) => {
-    if (!offered(key, wake)) {
+    const { packageId } = partsOf(key);
+    const reason = blocked(key, wake);
+    if (reason !== undefined) {
       waiting.set(key, wake);
+      if (reported.get(key) !== reason) {
+        reported.set(key, reason);
+        deps.onHeld?.(packageId, wake.command, reason);
+      }
       return;
     }
-    const [packageId] = partsOf(key);
+    reported.delete(key);
     const newest = newestViews(views).get(key);
     if (newest !== undefined) spent.set(key, newest.deliveryId);
     if (timers.now() - wake.at > LATE_AFTER_MS) deps.onLate?.(packageId, wake.command, wake.at);
@@ -144,14 +188,18 @@ export function startWakeHost(deps: {
     save();
   });
   for (const [key, wake] of Object.entries(
-    file === undefined || !existsSync(file) ? {} : load(file),
+    file === undefined || !existsSync(file) ? {} : load(file, views.profileId()),
   ))
     wakes.set(key, wake);
-  saved = JSON.stringify(Object.fromEntries(wakes.entries()));
+  // An existing file is rewritten on the first save, so a wake adopted from an older file is kept under its profile.
+  saved =
+    file !== undefined && existsSync(file)
+      ? ""
+      : JSON.stringify(Object.fromEntries(wakes.entries()));
 
   function sync(): void {
     for (const [key, wake] of waiting) {
-      if (!offered(key, wake)) continue;
+      if (blocked(key, wake) !== undefined) continue;
       waiting.delete(key);
       run(key, wake);
     }
@@ -160,6 +208,7 @@ export function startWakeHost(deps: {
       // A newer publication is the package's current answer: it replaces what was spent or held.
       spent.delete(key);
       waiting.delete(key);
+      reported.delete(key);
       wakes.set(key, wakeOf(item.root));
     }
     save();
