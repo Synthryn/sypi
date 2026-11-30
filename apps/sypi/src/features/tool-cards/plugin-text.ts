@@ -25,6 +25,12 @@ export function pluginText(raw: string, t: Pick<ToolsConfig, "pluginParallel">):
   return { text, details: found === null ? "" : summarizeJson(found[0]).replace(/^[ ;]+/u, "") };
 }
 
+/** How many agents a starting-parallel line says it runs; `undefined` for any other line. */
+export const batchSize = (text: string): number | undefined => {
+  const found = STARTING.exec(text);
+  return found === null ? undefined : Number(found[1]);
+};
+
 /** `subagents · Scout: completed` -> the package and what it said; the whole title when unnamed. */
 export function pluginTitle(text: string): { readonly pkg: string; readonly rest: string } {
   const found = TITLE.exec(text);

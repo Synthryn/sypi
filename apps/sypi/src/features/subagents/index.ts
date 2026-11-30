@@ -13,6 +13,8 @@ import {
 } from "./model.ts";
 import type { Registration } from "../../slots/registry.ts";
 import { createNative } from "../multiplexers/native.ts";
+import { liveAgents } from "./live.ts";
+import { AgentList } from "./list.tsx";
 import { AgentTray, AgentViewer } from "./view.tsx";
 
 /**
@@ -61,10 +63,19 @@ export function subagentsFeature(deps: { readonly source: SubagentSource }): {
         op: { kind: "add", placement: "before" },
         render: (() => createElement(AgentViewer, props)) as never,
       });
+      const picker = slots.register({
+        slot: "palette",
+        owner: "subagents",
+        op: { kind: "add" },
+        render: (() => createElement(AgentList, props)) as never,
+      });
       slots.declare("statusline.segment.agents", segment as never);
       // The status line redraws on app changes, so a changed agent list nudges it.
       const nudge = () => app.set((state) => ({ ...state }));
       const stopMirroring = deps.source.agents.subscribe(nudge);
+      // Task cards in the transcript show the live children from this mirror.
+      liveAgents.set(deps.source.agents.get());
+      const stopLive = deps.source.agents.subscribe(() => liveAgents.set(deps.source.agents.get()));
       // A finished agent leaves the tray and segment on its own clock: redraw when the next is due.
       let expiry: ReturnType<typeof setTimeout> | undefined;
       const rearm = () => {
@@ -85,8 +96,11 @@ export function subagentsFeature(deps: { readonly source: SubagentSource }): {
       const undo = [
         actions.provide({
           id: AGENT_ACTIONS.open,
-          title: "Open an agent",
+          title: "Agents",
           run(ref) {
+            // Alone it is the picker, unless there is only one agent to look at.
+            if (ref === undefined && deps.source.agents.get().length > 1)
+              return subagents.showList();
             const agent = findAgent(deps.source.agents.get(), ref);
             if (agent === undefined) return subagents.open(ref);
             return native.open("agents", agent.id, agent.name, () => subagents.open(ref));
@@ -108,9 +122,12 @@ export function subagentsFeature(deps: { readonly source: SubagentSource }): {
         native.dispose();
         stopWatching();
         stopMirroring();
+        stopLive();
+        liveAgents.set([]);
         for (const stop of stopRearming) stop();
         clearTimeout(expiry);
         if (viewer.ok) viewer.registration.dispose();
+        if (picker.ok) picker.registration.dispose();
         tray?.dispose();
       };
     },

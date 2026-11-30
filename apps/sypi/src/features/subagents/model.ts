@@ -96,6 +96,10 @@ export function findAgent(
 export interface SubagentUi {
   /** The agent whose live view is open. */
   readonly open: string | undefined;
+  /** The list of every agent is showing. */
+  readonly list: boolean;
+  /** The open agent was picked from the list, which closing returns to. */
+  readonly back: boolean;
   /** Why the last stop was refused. */
   readonly failure: string | undefined;
 }
@@ -103,7 +107,10 @@ export interface SubagentUi {
 export interface Subagents {
   readonly ui: Store<SubagentUi>;
   /** Opens the live view of the agent `ref` names. */
-  open(ref?: string): ActionResult;
+  open(ref?: string, fromList?: boolean): ActionResult;
+  /** Shows the list of every agent to pick one from. */
+  showList(): ActionResult;
+  hideList(): void;
   close(): void;
   stop(ref?: string): Promise<ActionResult>;
   /** The transcript model of the open agent: its own store, so the tool cards draw from it. */
@@ -128,7 +135,12 @@ const view = (agent: SubagentView): RuntimeView => ({
 });
 
 export function createSubagents(source: SubagentSource): Subagents {
-  const ui = createStore<SubagentUi>({ open: undefined, failure: undefined });
+  const ui = createStore<SubagentUi>({
+    open: undefined,
+    list: false,
+    back: false,
+    failure: undefined,
+  });
   const clients = new Map<string, ClientStore>();
   const feed = (agent: SubagentView): void => {
     let client = clients.get(agent.id);
@@ -148,7 +160,7 @@ export function createSubagents(source: SubagentSource): Subagents {
   };
   const subagents: Subagents = {
     ui,
-    open(ref) {
+    open(ref, fromList = false) {
       const agent = findAgent(source.agents.get(), ref);
       if (agent === undefined) {
         return {
@@ -157,13 +169,24 @@ export function createSubagents(source: SubagentSource): Subagents {
         };
       }
       feed(agent);
-      ui.set({ open: agent.id, failure: undefined });
+      ui.set({ open: agent.id, list: false, back: fromList, failure: undefined });
       return { ok: true };
     },
+    showList() {
+      if (source.agents.get().length === 0) return { ok: false, reason: "No agents yet." };
+      ui.set((state) => ({ ...state, list: true }));
+      return { ok: true };
+    },
+    hideList: () => ui.set((state) => ({ ...state, list: false })),
     close() {
       const id = ui.get().open;
       if (id !== undefined) clients.delete(id);
-      ui.set({ open: undefined, failure: undefined });
+      ui.set((state) => ({
+        open: undefined,
+        list: state.back && source.agents.get().length > 0,
+        back: false,
+        failure: undefined,
+      }));
     },
     async stop(ref) {
       const agent =

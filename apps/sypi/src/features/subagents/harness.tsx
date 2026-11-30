@@ -83,10 +83,14 @@ export async function mount(
   };
   const source = createSubagentSource(call, read);
   const { feature, subagents } = subagentsFeature({ source });
-  mounted = await mountFeature(feature, ["sidebar.right", "session.dock", "statusline"], {
-    settings,
-    columns: 120,
-  });
+  mounted = await mountFeature(
+    feature,
+    ["sidebar.right", "session.dock", "palette", "statusline"],
+    {
+      settings,
+      columns: 120,
+    },
+  );
   statusline.install({ ...mounted });
   await mounted.settle();
   const set = async (...agents: SubagentView[]) => {

@@ -90,3 +90,30 @@ describe("a plugin tool call that did not complete", () => {
     expect(m.view.frame()).toContain("pipe closed mid-call");
   });
 });
+
+const child = (id: string, name: string) => ({
+  id,
+  name,
+  model: "m",
+  state: "running" as const,
+  startedAt: Date.now() - 5_000,
+  endedAt: undefined,
+  intent: `${name} working`,
+  served: undefined,
+  transcript: [],
+});
+
+describe("a running parallel task card", () => {
+  it("lists its live children under the heading", async () => {
+    const { liveAgents } = await import("../subagents/live.ts");
+    liveAgents.set([child("a", "Scout"), child("b", "Planner"), child("c", "Reviewer")]);
+    const running = { id: "r1", name: "plugin", input: "subagents \u00b7 Starting 3 subagents." };
+    const m = await mount([running]);
+    m.actions.provide({ id: "agents.open", title: "Agents", run: () => ({ ok: true }) });
+    await m.settle();
+    for (const text of ["Scout working", "Planner working", "Reviewer working"]) {
+      expect(m.view.frame()).toContain(text);
+    }
+    liveAgents.set([]);
+  });
+});

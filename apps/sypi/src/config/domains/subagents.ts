@@ -111,10 +111,10 @@ export const subagentsTickMs = intSetting({
 });
 export const subagentsViewMessages = intSetting({
   id: "subagents.viewMessages",
-  default: 4,
+  default: 40,
   min: 1,
-  max: 50,
-  description: "Newest messages of an agent its live view shows.",
+  max: 200,
+  description: "Newest messages of an agent its live view shows (it scrolls).",
   ui: ui("Viewer", "Messages shown"),
 });
 export const subagentsParallel = intSetting({
@@ -156,6 +156,12 @@ export const subagentsViewTitle = text(
   "Agent",
   "Viewer title",
   "Heading of an open agent.",
+);
+export const subagentsListLabel = text(
+  "listLabel",
+  "All agents",
+  "List button",
+  "Button that opens the list of every agent.",
 );
 export const subagentsStopLabel = text(
   "stopLabel",
@@ -267,6 +273,7 @@ export const SUBAGENTS_SETTINGS = [
   subagentsSegmentLabel,
   subagentsSegmentFormat,
   subagentsViewTitle,
+  subagentsListLabel,
   subagentsStopLabel,
   subagentsCloseLabel,
   subagentsServedBy,
@@ -293,6 +300,7 @@ export interface SubagentsConfig {
   readonly segmentLabel: string;
   readonly segmentFormat: string;
   readonly viewTitle: string;
+  readonly listLabel: string;
   readonly stopLabel: string;
   readonly closeLabel: string;
   readonly servedBy: string;
@@ -322,6 +330,7 @@ export function subagentsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     segmentLabel: get(subagentsSegmentLabel),
     segmentFormat: get(subagentsSegmentFormat),
     viewTitle: get(subagentsViewTitle),
+    listLabel: get(subagentsListLabel),
     stopLabel: get(subagentsStopLabel),
     closeLabel: get(subagentsCloseLabel),
     servedBy: get(subagentsServedBy),

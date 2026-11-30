@@ -1,0 +1,61 @@
+import type { ReactElement } from "react";
+import { useRenderContext } from "sytui";
+import type { SubagentSource } from "../../runtime/subagents.ts";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { IconButton } from "../../ui/button.tsx";
+import { ModalSheet } from "../modal-sheet.tsx";
+import { useNow } from "../subscription/clock.ts";
+import { isActive, type Subagents } from "./model.ts";
+import { AgentRow } from "./row.tsx";
+
+interface Props {
+  readonly source: SubagentSource;
+  readonly subagents: Subagents;
+}
+
+/** Every agent of the session in a sheet: a press opens one, the stop icon stops it alone. */
+export function AgentList({ source, subagents }: Props): ReactElement | null {
+  const { config } = useEnvironment();
+  const settings = config.subagents;
+  const shown = useStore(subagents.ui, (state) => state.list);
+  const failure = useStore(subagents.ui, (state) => state.failure);
+  const agents = useStore(source.agents, (list) => list);
+  const now = useNow(shown && agents.some(isActive), settings.tickMs);
+  const { rows } = useRenderContext().viewport;
+  if (!shown || !settings.enabled) return null;
+  return (
+    <ModalSheet
+      label={settings.title}
+      title={settings.title}
+      onClose={() => subagents.hideList()}
+      width={64}
+    >
+      <div
+        className="flex flex-col overflow-y-auto"
+        style={{ maxHeight: `${Math.max(4, rows - 12)}rem` }}
+      >
+        {failure !== undefined && <span className="text-danger">{failure}</span>}
+        {agents.map((agent) => (
+          <div key={agent.id} className="flex flex-row items-center">
+            <div className="flex-1 min-w-0">
+              <AgentRow
+                agent={agent}
+                now={now}
+                onPress={() => void subagents.open(agent.id, true)}
+              />
+            </div>
+            {isActive(agent) && (
+              <IconButton
+                icon="stop"
+                variant="quiet"
+                label={`${settings.stopLabel} ${agent.name}`}
+                onPress={() => void subagents.stop(agent.id)}
+              />
+            )}
+          </div>
+        ))}
+      </div>
+    </ModalSheet>
+  );
+}

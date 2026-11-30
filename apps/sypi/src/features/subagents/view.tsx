@@ -1,6 +1,11 @@
-import type { ReactElement } from "react";
-import { Markdown } from "sytui";
-import type { TodoColor } from "../../config/domains/todos.ts";
+import { useRef, type ReactElement } from "react";
+import {
+  Markdown,
+  useRenderContext,
+  type DirectHandle,
+  type DirectLayoutEvent,
+  type DirectScrollEvent,
+} from "sytui";
 import type { SubagentSource, SubagentView } from "../../runtime/subagents.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import {
@@ -13,20 +18,11 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useNow } from "../subscription/clock.ts";
 import { ToolCard } from "../tool-cards/card.tsx";
-import { IconButton } from "../../ui/button.tsx";
-import { ListRow } from "../../ui/list.tsx";
+import { Button, IconButton } from "../../ui/button.tsx";
+import { useShortcut } from "../../ui/shortcut.ts";
 import { Card, Chip, SectionHeader } from "../../ui/surfaces.tsx";
 import { elapsedOf, formatElapsed, isActive, visibleAgents, type Subagents } from "./model.ts";
-
-const COLOR_CLASS: Readonly<Record<TodoColor, string>> = {
-  ink: "text-ink",
-  subtle: "text-subtle",
-  accent: "text-accent",
-  success: "text-success",
-  warning: "text-warning",
-  danger: "text-danger",
-  info: "text-info",
-};
+import { COLOR_CLASS, AgentRow } from "./row.tsx";
 
 const NONE: readonly never[] = [];
 
@@ -41,6 +37,7 @@ export function AgentTray({ source, subagents }: Props): ReactElement | null {
   const settings = config.subagents;
   const agents = useStore(source.agents, (list) => list);
   const now = useNow(agents.some(isActive), settings.tickMs);
+  const shortcut = useShortcut("agents.open");
   const shown = visibleAgents(agents, now, settings);
   if (shown.length === 0) return null;
   const rows = shown.slice(0, settings.maxRows);
@@ -48,34 +45,31 @@ export function AgentTray({ source, subagents }: Props): ReactElement | null {
   return (
     <div className={`flex flex-col px-2 ${theme.typography.chrome}`}>
       <Card compact>
-        <SectionHeader title={settings.title} />
-        {rows.map((agent) => {
-          const elapsed = elapsedOf(agent, now);
-          const notes = [
-            settings.showModel && agent.model !== "" ? agent.model : "",
-            settings.showIntent && isActive(agent) && agent.intent !== undefined
-              ? agent.intent
-              : "",
-          ].filter((note) => note !== "");
-          const isolated = agent.isolated === true && settings.isolatedLabel !== "";
-          return (
-            <ListRow
-              key={agent.id}
-              dense
-              title={isolated ? `${agent.name} ${settings.isolatedLabel}` : agent.name}
-              {...(notes.length === 0 ? {} : { subtitle: notes.join(" \u00b7 ") })}
-              leading={
-                <span className={COLOR_CLASS[settings.colors[agent.state]]}>
-                  {settings.glyphs[agent.state]}
-                </span>
-              }
-              {...(settings.showElapsed && elapsed !== undefined
-                ? { accessory: <Chip text={formatElapsed(elapsed)} /> }
-                : {})}
-              onPress={() => void subagents.open(agent.id)}
-            />
-          );
-        })}
+        <SectionHeader
+          title={settings.title}
+          action={
+            shown.length > 1 ? (
+              <Button
+                label={settings.listLabel}
+                variant="quiet"
+                size="compact"
+                iconOnly={false}
+                tabStop={false}
+                {...(shortcut === undefined ? {} : { shortcut })}
+                onPress={() => void subagents.showList()}
+              />
+            ) : undefined
+          }
+        />
+        {rows.map((agent) => (
+          <AgentRow
+            key={agent.id}
+            agent={agent}
+            now={now}
+            dense
+            onPress={() => void subagents.open(agent.id)}
+          />
+        ))}
         {hidden > 0 && <span className="text-subtle">{`+${hidden}`}</span>}
       </Card>
     </div>
@@ -141,24 +135,61 @@ function Entries({ client, agentId }: { client: ClientStore; agentId: string }):
   );
 }
 
+const atEnd = (event: DirectLayoutEvent | DirectScrollEvent): boolean =>
+  event.scrollOffset.row + event.contentRect.height >= event.scrollExtent.height;
+
+/** The transcript in a box that scrolls (wheel, PageUp/PageDown) and follows new output until scrolled up. */
+function Scroller({ client, agentId }: { client: ClientStore; agentId: string }): ReactElement {
+  const box = useRef<DirectHandle>(null);
+  const pinned = useRef(true);
+  const { rows } = useRenderContext().viewport;
+  return (
+    <div
+      ref={box}
+      className="flex flex-col overflow-y-auto"
+      style={{ maxHeight: `${Math.max(5, Math.floor(rows / 2))}rem` }}
+      onScroll={(event: DirectScrollEvent) => {
+        pinned.current = atEnd(event);
+      }}
+      {...{
+        onLayoutChange: (event: DirectLayoutEvent) => {
+          if (pinned.current && !atEnd(event)) {
+            box.current?.scrollTo(event.scrollExtent.height, { smooth: false });
+          }
+        },
+      }}
+    >
+      <Entries client={client} agentId={agentId} />
+    </div>
+  );
+}
+
 /** The open agent's own transcript, with its tool cards, and the way to stop or close it. */
 export function AgentViewer({ source, subagents }: Props): ReactElement | null {
   const { theme, config } = useEnvironment();
   const settings = config.subagents;
   const ui = useStore(subagents.ui, (state) => state);
   const agent = useStore(source.agents, (list) => list.find((item) => item.id === ui.open));
+  const now = useNow(agent !== undefined && isActive(agent), settings.tickMs);
   const client = agent === undefined ? undefined : subagents.client(agent.id);
   if (!settings.enabled || agent === undefined) return null;
   const { gap } = theme.spacing[config.density];
+  const elapsed = elapsedOf(agent, now);
   return (
     <Card className={theme.typography.body}>
-      <div className={`flex flex-row items-center ${gap}`}>
+      <div
+        className={`flex flex-row items-center ${gap}`}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") subagents.close();
+        }}
+      >
         <span className={COLOR_CLASS[settings.colors[agent.state]]}>
           {settings.glyphs[agent.state]}
         </span>
         <span className={`flex-1 min-w-0 truncate ${theme.typography.strong} text-ink`}>
           {`${settings.viewTitle} ${agent.name}`}
         </span>
+        {settings.showElapsed && elapsed !== undefined && <Chip text={formatElapsed(elapsed)} />}
         {isActive(agent) && (
           <IconButton
             icon="stop"
@@ -175,11 +206,14 @@ export function AgentViewer({ source, subagents }: Props): ReactElement | null {
         />
       </div>
       <ModelLine agent={agent} />
+      {isActive(agent) && agent.intent !== undefined && settings.showIntent && (
+        <span className="text-subtle truncate">{agent.intent}</span>
+      )}
       {ui.failure !== undefined && <span className="text-danger">{ui.failure}</span>}
       {client === undefined ? (
         <span className="text-subtle">{settings.emptyView}</span>
       ) : (
-        <Entries client={client} agentId={agent.id} />
+        <Scroller client={client} agentId={agent.id} />
       )}
     </Card>
   );

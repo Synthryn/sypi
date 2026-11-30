@@ -17,7 +17,8 @@ import { Body } from "./body.tsx";
 import { waitSummary } from "./call-model.ts";
 import { filePathOf, kindOf, parseCall, summarize } from "./model.ts";
 import { displayNameOf, pluginNames, toolNaming } from "./plugin-names.ts";
-import { pluginText, pluginTitle } from "./plugin-text.ts";
+import { AgentStrip } from "../subagents/strip.tsx";
+import { batchSize, pluginText, pluginTitle } from "./plugin-text.ts";
 
 /** Kinds whose one-line summary is a command, path or pattern: drawn in the code face. */
 const CODE_KINDS: ReadonlySet<ToolKind> = new Set([
@@ -98,6 +99,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           : { glyph: theme.icons.danger, color: "bg-danger-soft text-danger" };
   const { gap, padCard } = theme.spacing[config.density];
   const named = pluginTitle(parsed.text);
+  const batch = batchSize(named.rest);
   const tool = kind === "other" ? toolNaming(names, call.name) : undefined;
   const heading =
     kind === "plugin" && t.pluginNamed && named.pkg !== ""
@@ -156,6 +158,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           </span>
         </div>
       </button>
+      {running && kind === "plugin" && batch !== undefined && <AgentStrip count={batch} />}
       <Collapse open={open}>
         {waiting &&
           kind === "edit" && (
