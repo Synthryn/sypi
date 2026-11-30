@@ -1,10 +1,9 @@
 import { useEffect, type ReactElement } from "react";
-import { Dialog, Modal, ModalOverlay } from "sytui";
 import type { SkillEntry } from "../../runtime/skill-settings.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Card, fill, Row } from "../extensions/kit.tsx";
-import { IconButton } from "../../ui/button.tsx";
+import { ModalSheet } from "../modal-sheet.tsx";
 import type { Skills } from "./model.ts";
 
 function Skill({
@@ -63,13 +62,7 @@ function Skill({
 }
 
 /** The skills list: description and source of each, turned on or off, and its file on request. */
-export function SkillsManager({
-  skills,
-  onClose,
-}: {
-  readonly skills: Skills;
-  readonly onClose?: () => void;
-}): ReactElement {
+export function SkillsManager({ skills }: { readonly skills: Skills }): ReactElement {
   const { config, theme } = useEnvironment();
   const labels = config.skills;
   const state = useStore(skills.state, (s) => s);
@@ -77,16 +70,7 @@ export function SkillsManager({
     void skills.refresh();
   }, [skills]);
   return (
-    <div className={`flex flex-col ${theme.spacing[config.density].gap} px-2`}>
-      <Row>
-        <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>
-          {labels.title}
-        </span>
-        <div className="flex-1" />
-        {onClose !== undefined && (
-          <IconButton icon="close" variant="quiet" label={labels.closeLabel} onPress={onClose} />
-        )}
-      </Row>
+    <div className={`flex flex-col ${theme.spacing[config.density].gap}`}>
       {state.error !== undefined && <span className="text-danger">{state.error}</span>}
       {state.skills.length === 0 && state.status === "ready" && (
         <span className="text-subtle">{labels.emptyLabel}</span>
@@ -105,15 +89,12 @@ export function SkillsManager({
 }
 
 export function SkillsSheet({ skills }: { readonly skills: Skills }): ReactElement | null {
+  const { config } = useEnvironment();
   const open = useStore(skills.state, (s) => s.open);
   if (!open) return null;
   return (
-    <ModalOverlay isOpen onOpenChange={(next) => !next && skills.close()}>
-      <Modal className="w-full h-full bg-canvas">
-        <Dialog aria-label="Skills" className="flex flex-col h-full w-full overflow-y-auto">
-          <SkillsManager skills={skills} onClose={skills.close} />
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <ModalSheet label="Skills" title={config.skills.title} onClose={skills.close} width={90}>
+      <SkillsManager skills={skills} />
+    </ModalSheet>
   );
 }

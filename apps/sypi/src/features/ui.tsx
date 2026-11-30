@@ -168,7 +168,7 @@ export function EmptyState({
   const { theme } = useEnvironment();
   const { touch } = useMetrics();
   return (
-    <Surface compact>
+    <Surface>
       <div className={`flex ${touch ? "flex-col gap-1" : "flex-row items-center gap-4"}`}>
         <div className="flex flex-row items-center gap-2 flex-1 min-w-0">
           <span

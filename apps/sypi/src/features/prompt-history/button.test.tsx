@@ -68,9 +68,10 @@ describe("the Edit button", () => {
     const lines = m.view.frame().split("\n");
     const edit = lines.findIndex((l) => l.includes("\u270e"));
     const text = lines.findIndex((l) => l.includes("second question"));
-    // The glyph is below the words, not beside them, and no row between holds only blank bubble.
+    // The glyph is below the words, not beside them, with one spacer row (DESIGN.md: the footnote
+    // clears the bubble) and none of the bubble itself between.
     expect(edit).toBeGreaterThan(text);
     expect(lines[text]).not.toContain("\u270e");
-    expect(edit - text).toBeLessThanOrEqual(2);
+    expect(edit - text).toBeLessThanOrEqual(3);
   });
 });

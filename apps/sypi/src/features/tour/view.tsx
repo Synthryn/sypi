@@ -1,7 +1,6 @@
 import { useEffect, useRef, type ReactElement } from "react";
-import { Dialog, Modal, ModalOverlay, TextArea, useRenderContext, type DirectHandle } from "sytui";
+import { TextArea, useRenderContext, type DirectHandle } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
-import type { TourConfig } from "../../config/domains/tour.ts";
 import { regionsFor } from "../../shell/regions.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import { useSlots } from "../../slots/slot.tsx";
@@ -10,54 +9,27 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { HintLine } from "../hint-line.tsx";
 import { fill } from "../session-commands/model.ts";
 import { Button } from "../../ui/button.tsx";
+import { ModalSheet } from "../modal-sheet.tsx";
 import { Refocus } from "../ui.tsx";
 import { actionLabel, fillActions, type Tour } from "./model.ts";
-import { regionRect, type TourRegion } from "./regions.ts";
 
-type StepId = TourConfig["steps"][number];
-type Anchor = "center" | "top" | "bottom" | "left" | "right";
-type Inset = "composer" | "approval" | "status";
-
-interface Spot {
-  readonly anchor: Anchor;
-  /** Which bottom edge a `bottom` callout sits above. */
-  readonly inset?: Inset;
-  /** The sidebar the step is about: without it on screen the card is centred. */
-  readonly needs?: "left" | "right";
-  /** An action whose key the card shows. */
-  readonly action?: string;
-  /** The part of the screen the step outlines, when it is on screen. */
-  readonly region?: TourRegion;
-}
-
-/** Where each callout points: the region it is about, so the card sits beside it. */
-const SPOTS: Readonly<Record<StepId, Spot>> = {
-  welcome: { anchor: "center" },
-  transcript: { anchor: "center", region: "transcript" },
-  composer: { anchor: "bottom", inset: "composer", region: "composer" },
-  approvals: { anchor: "bottom", inset: "approval", region: "approvals" },
-  statusline: { anchor: "bottom", inset: "status", region: "statusline" },
-  sidebarLeft: {
-    anchor: "left",
-    needs: "left",
-    action: "sidebar.left.toggle",
-    region: "sidebarLeft",
-  },
-  sidebarRight: {
-    anchor: "right",
-    needs: "right",
-    action: "sidebar.right.toggle",
-    region: "sidebarRight",
-  },
-  palette: { anchor: "top", action: "palette.open" },
-  settings: { anchor: "center", action: "settings.open" },
-  extensions: { anchor: "center" },
+/** Steps about a sidebar: without it on screen the card says so. */
+const SIDEBAR_STEP: Readonly<Record<string, "left" | "right">> = {
+  sidebarLeft: "left",
+  sidebarRight: "right",
+};
+/** An action whose key the card shows. */
+const ACTIONS: Readonly<Record<string, string>> = {
+  sidebarLeft: "sidebar.left.toggle",
+  sidebarRight: "sidebar.right.toggle",
+  palette: "palette.open",
+  settings: "settings.open",
 };
 
 const KEYS = { Escape: "close", s: "close", ArrowLeft: "back", b: "back" } as const;
 const FORWARD = new Set(["ArrowRight", "Enter", " ", "n"]);
 
-/** The guided tour: one callout at a time, beside the region it is about or centred when it cannot be. */
+/** The guided tour: one step at a time in a dialog, fullscreen on a phone. */
 export function TourView({
   tour,
   app,
@@ -87,28 +59,17 @@ export function TourView({
 
   const text = config.tour.text;
   const { layout } = config;
-  const spot = SPOTS[id];
+  const needs = SIDEBAR_STEP[id];
   const shown = regionsFor(layout, columns, rows, zen);
   // A sidebar is on screen when the size allows it and something draws in it.
   const hidden =
-    spot.needs !== undefined &&
-    (!shown[spot.needs] || registry.resolve(`sidebar.${spot.needs}`).length === 0);
-  const centred =
-    columns < config.tour.centerBelowColumns ||
-    rows < config.tour.centerBelowRows ||
-    hidden ||
-    spot.anchor === "center";
-  const anchor: Anchor = centred ? "center" : spot.anchor;
+    needs !== undefined && (!shown[needs] || registry.resolve(`sidebar.${needs}`).length === 0);
   const last = step === steps.length - 1;
-  const cardColumns = Math.min(config.tour.width, columns - 2);
-  const { gap, padCard } = theme.spacing[config.density];
+  const { gap } = theme.spacing[config.density];
   const label = (action: string): string => actionLabel(config, actions, action);
-  // Measured from the shell's own element, so it follows the window and the layout settings.
-  const rect = config.tour.highlight && spot.region !== undefined ? regionRect(spot.region) : null;
-  const bottom =
-    spot.inset === "status"
-      ? 1
-      : config.tour.composerRows + (spot.inset === "approval" ? layout.dockMinRows : 0);
+  const body = fillActions(text[`${id}Body`] ?? "", label);
+  const action = ACTIONS[id];
+  const key = action === undefined ? "" : label(action);
 
   const press = (run: () => void) => (): void => {
     run();
@@ -135,108 +96,52 @@ export function TourView({
     else tour.close();
   };
 
-  const edges: Record<Anchor, { cls: string; style: Record<string, string> }> = {
-    center: { cls: "items-center justify-center", style: {} },
-    top: { cls: "items-center justify-start", style: { paddingTop: "1rem" } },
-    bottom: { cls: "items-center justify-end", style: { paddingBottom: `${bottom}rem` } },
-    left: {
-      cls: "items-start justify-center",
-      style: { paddingLeft: `${layout.leftSidebarWidth}ch` },
-    },
-    right: {
-      cls: "items-end justify-center",
-      style: { paddingRight: `${layout.rightSidebarWidth}ch` },
-    },
-  };
-  const pointer = centred
-    ? ""
-    : {
-        top: text["pointerUp"],
-        bottom: text["pointerDown"],
-        left: text["pointerLeft"],
-        right: text["pointerRight"],
-      }[anchor as Exclude<Anchor, "center">];
-  const body = fillActions(text[`${id}Body`] ?? "", label);
-  const key = spot.action === undefined ? "" : label(spot.action);
-  const sideways = anchor === "left" || anchor === "right";
-  const mark = <span className="text-accent shrink-0">{pointer}</span>;
-
-  const card = (
-    <div
-      className={`flex flex-col bg-raised ${theme.elevation.modal} ${theme.radius.dialog} ${padCard} ${gap}`}
-      style={{ width: `${cardColumns}ch` }}
-    >
-      <div className="flex flex-row items-center">
-        <span className={`flex-1 ${theme.typography.title} ${theme.typography.strong} text-ink`}>
-          {text[`${id}Title`]}
-        </span>
-        <span className={`text-subtle ${theme.typography.chrome}`}>
-          {fill(text["stepCount"] ?? "", { n: step + 1, total: steps.length })}
-        </span>
-      </div>
-      <span className="text-ink break-words">{body}</span>
-      {hidden && <span className="text-warning">{text["hidden"]}</span>}
-      {key !== "" && (
-        <div className="flex flex-row">
-          <span className={`px-1 bg-raised text-ink ${theme.radius.control}`}>{key}</span>
-        </div>
-      )}
-      <HintLine hints={text["hints"] ?? ""} width={cardColumns - 4} align="text-left" />
-      <div className={`flex flex-row flex-wrap items-center justify-end ${gap}`}>
-        <div style={{ width: "1rem", height: "1rem" }}>
-          <TextArea
-            ref={field}
-            className="h-full w-full text-ink caret-surface"
-            onKeyDown={onKeyDown}
-          />
-        </div>
-        <div className="flex-1" />
-        <Button label={text["back"] ?? ""} onPress={press(() => tour.back())} />
-        <Button variant="quiet" label={text["skip"] ?? ""} onPress={press(() => tour.close())} />
-        <Button
-          variant="primary"
-          label={(last ? text["finish"] : text["next"]) ?? ""}
-          onPress={press(() => tour.next())}
-        />
-      </div>
-    </div>
-  );
   return (
-    <ModalOverlay isOpen onOpenChange={(next) => !next && tour.close()}>
-      <Modal className="w-full h-full">
-        <Dialog aria-label={text[`${id}Title`] ?? ""} className="w-full h-full">
-          <Refocus.Provider value={() => field.current?.focus()}>
-            <div
-              className={`relative flex flex-col w-full h-full ${edges[anchor].cls} ${theme.typography.body}`}
-              style={edges[anchor].style}
-            >
-              {rect !== null && (
-                <div
-                  className={`absolute border border-accent ${theme.radius.control}`}
-                  // A column is a `ch`; a `rem` is two columns wide and one row tall.
-                  style={{
-                    left: `${rect.column}ch`,
-                    top: `${rect.row}rem`,
-                    width: `${rect.width}ch`,
-                    height: `${rect.height}rem`,
-                  }}
-                />
-              )}
-              {anchor === "top" && mark}
-              {sideways ? (
-                <div className="flex flex-row items-center">
-                  {anchor === "left" && mark}
-                  {card}
-                  {anchor === "right" && mark}
-                </div>
-              ) : (
-                card
-              )}
-              {anchor === "bottom" && mark}
+    <Refocus.Provider value={() => field.current?.focus()}>
+      <ModalSheet
+        label={text[`${id}Title`] ?? ""}
+        title={text[`${id}Title`] ?? ""}
+        onClose={() => tour.close()}
+        width={config.tour.width}
+        initialFocus={field}
+        footer={
+          <>
+            <span className={`text-subtle ${theme.typography.chrome}`}>
+              {fill(text["stepCount"] ?? "", { n: step + 1, total: steps.length })}
+            </span>
+            <div style={{ width: "1rem", height: "1rem" }}>
+              <TextArea
+                ref={field}
+                className="h-full w-full text-ink caret-surface"
+                onKeyDown={onKeyDown}
+              />
             </div>
-          </Refocus.Provider>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+            <div className="flex-1" />
+            <Button label={text["back"] ?? ""} onPress={press(() => tour.back())} />
+            <Button
+              variant="quiet"
+              label={text["skip"] ?? ""}
+              onPress={press(() => tour.close())}
+            />
+            <Button
+              variant="primary"
+              label={(last ? text["finish"] : text["next"]) ?? ""}
+              onPress={press(() => tour.next())}
+            />
+          </>
+        }
+      >
+        <div className={`flex flex-col ${gap} ${theme.typography.body}`}>
+          <span className="text-ink break-words">{body}</span>
+          {hidden && <span className="text-warning">{text["hidden"]}</span>}
+          {key !== "" && (
+            <div className="flex flex-row">
+              <span className={`px-1 bg-raised text-ink ${theme.radius.control}`}>{key}</span>
+            </div>
+          )}
+          <HintLine hints={text["hints"] ?? ""} width={config.tour.width - 8} align="text-left" />
+        </div>
+      </ModalSheet>
+    </Refocus.Provider>
   );
 }

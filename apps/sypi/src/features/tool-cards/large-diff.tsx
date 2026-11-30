@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from "react";
-import { Dialog, Modal, ModalOverlay } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Button } from "../../ui/button.tsx";
+import { ModalSheet } from "../modal-sheet.tsx";
 import { DiffBody } from "./diff-body.tsx";
 
 /** Added and removed lines of a diff, headers (`+++`, `---`) not counted. */
@@ -23,12 +24,11 @@ export function LargeDiff({ diff }: { readonly diff: string }): ReactElement {
   const { gap } = theme.spacing[config.density];
   const labels = config.diff;
   const choice = (value: "unified" | "split", label: string): ReactElement => (
-    <button
-      className={`px-2 ${theme.radius.control} ${mode === value ? "bg-accent text-on-accent" : "bg-raised text-ink"}`}
-      onClick={() => setMode(value)}
-    >
-      {label}
-    </button>
+    <Button
+      label={label}
+      variant={mode === value ? "primary" : "quiet"}
+      onPress={() => setMode(value)}
+    />
   );
   return (
     <div className={`flex flex-row items-center ${gap} ${theme.typography.chrome}`}>
@@ -38,26 +38,22 @@ export function LargeDiff({ diff }: { readonly diff: string }): ReactElement {
       <button className="text-accent" onClick={() => setOpen(true)}>
         {labels.openLabel}
       </button>
-      <ModalOverlay isOpen={open} onOpenChange={setOpen}>
-        <Modal className="w-full h-full bg-canvas">
-          <Dialog aria-label={labels.openLabel} className="flex flex-col h-full w-full">
-            <div className={`flex flex-row items-center ${gap} px-2 bg-surface`}>
+      {open && (
+        <ModalSheet
+          label={labels.openLabel}
+          title={labels.openLabel}
+          onClose={() => setOpen(false)}
+          width={140}
+          footer={
+            <>
               {choice("unified", labels.unifiedLabel)}
               {choice("split", labels.splitLabel)}
-              <div className="flex-1" />
-              <button
-                className={`px-2 bg-raised text-ink ${theme.radius.control}`}
-                onClick={() => setOpen(false)}
-              >
-                {labels.closeLabel}
-              </button>
-            </div>
-            <div className="flex flex-col flex-1 min-h-0 overflow-y-auto">
-              <DiffBody diff={diff} mode={mode} />
-            </div>
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
+            </>
+          }
+        >
+          <DiffBody diff={diff} mode={mode} />
+        </ModalSheet>
+      )}
     </div>
   );
 }

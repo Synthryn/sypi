@@ -99,28 +99,29 @@ describe("guided tour", () => {
     expect(t.frame()).toContain("ctrl+shift+p");
   });
 
-  it("sits above the composer on a wide window and centres on a narrow one", async () => {
+  it("is one centred dialog on a wide window and fills a narrow one", async () => {
     const wide = await mountTour(freshRoot(), { rows: 40, columns: 120 });
     await wide.set("tour.steps", "composer");
     await wide.actions.run("tour.run");
     await wide.settle();
-    const above = rowOf(wide.frame(), "The composer");
+    expect(colOf(wide.frame(), "The composer")).toBeGreaterThan(20);
+    expect(rowOf(wide.frame(), "The composer")).toBeGreaterThan(8);
 
-    const narrow = await mountTour(freshRoot(), { rows: 40, columns: 60 });
+    const narrow = await mountTour(freshRoot(), { rows: 40, columns: 45 });
     await narrow.set("tour.steps", "composer");
     await narrow.actions.run("tour.run");
     await narrow.settle();
-    const title = rowOf(narrow.frame(), "The composer");
-    expect(above).toBeGreaterThan(title);
+    expect(colOf(narrow.frame(), "The composer")).toBeLessThan(6);
+    expect(rowOf(narrow.frame(), "The composer")).toBeLessThan(3);
     expect(narrow.frame()).toContain("Back");
   });
 
-  it("points at the sidebar beside it, or centres with a note when it is not on screen", async () => {
+  it("notes when the sidebar a step is about is not on screen", async () => {
     const wide = await mountTour(freshRoot(), { rows: 30, columns: 150, drawn: ["sidebar.left"] });
     await wide.set("tour.steps", "sidebarLeft");
     await wide.actions.run("tour.run");
     await wide.settle();
-    expect(colOf(wide.frame(), "The left sidebar")).toBeGreaterThanOrEqual(28);
+    expect(wide.frame()).toContain("The left sidebar");
     expect(wide.frame()).not.toContain("Not visible");
 
     const empty = await mountTour(freshRoot(), { rows: 30, columns: 150 });
@@ -134,18 +135,5 @@ describe("guided tour", () => {
     await small.actions.run("tour.run");
     await small.settle();
     expect(small.frame()).toContain("Not visible at this window size");
-    expect(colOf(small.frame(), "The left sidebar")).toBeGreaterThan(10);
-  });
-
-  it("centres every card on a short window so none is cut off", async () => {
-    const t = await mountTour(freshRoot(), { rows: 24, columns: 120 });
-    await t.set("tour.steps", "approvals");
-    await t.actions.run("tour.run");
-    await t.settle();
-    expect(t.frame()).toContain("Approvals");
-    const centred = rowOf(t.frame(), "Skip tour");
-    expect(centred).toBeGreaterThan(12);
-    await t.set("tour.centerBelowRows", 10);
-    expect(rowOf(t.frame(), "Skip tour")).toBeLessThan(centred);
   });
 });
