@@ -26,7 +26,9 @@ server.on("upgrade", (request, socket) => {
     `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
   );
   const send = (value) => socket.write(frame(JSON.stringify(value)));
-  const event = (method, params) => send({ method, params, sessionId: "S1" });
+  let current = "S1";
+  let targets = 0;
+  const event = (method, params) => send({ method, params, sessionId: current });
   let url = "about:blank";
   let held;
   const loaded = (id) => {
@@ -52,11 +54,12 @@ server.on("upgrade", (request, socket) => {
   };
   const handle = ({ id, method, params, sessionId }) => {
     log({ method, params, sessionId });
+    current = sessionId ?? current;
     switch (method) {
       case "Target.createTarget":
-        return send({ id, result: { targetId: "T1" } });
+        return send({ id, result: { targetId: `T${++targets}` } });
       case "Target.attachToTarget":
-        return send({ id, result: { sessionId: "S1" } });
+        return send({ id, result: { sessionId: `S${targets}` } });
       case "Page.navigate":
         url = params.url;
         if (!url.includes("/hop")) return loaded(id);
@@ -78,6 +81,20 @@ server.on("upgrade", (request, socket) => {
         });
       case "Runtime.evaluate": {
         const state = params.expression.includes("location.href,title");
+        if (params.expression.includes("function locateClick"))
+          return send({
+            id,
+            result: {
+              result: {
+                type: "string",
+                value: JSON.stringify({ x: 5, y: 5, count: 1, what: "<button> Go" }),
+              },
+            },
+          });
+        if (params.expression.includes("BIG"))
+          return send({ id, result: { result: { type: "string", value: "x".repeat(9000) } } });
+        if (params.expression.includes("BAD"))
+          return send({ id, result: { result: { type: "object", objectId: "o1" } } });
         const value = state
           ? JSON.stringify({ url, title: "Fake Page" })
           : JSON.stringify({

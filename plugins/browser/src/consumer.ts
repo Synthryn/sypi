@@ -7,6 +7,8 @@ import {
   type PluginHostMethodMap,
 } from "sypi/sdk/host";
 import { detectEngine, INSTALL_HINT } from "./engine.ts";
+import { BrowserError } from "./errors.ts";
+import { Interactions } from "./interact.ts";
 import { BrowserSession } from "./session.ts";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
@@ -63,15 +65,6 @@ export function configuration(value: unknown): Configuration {
   return result;
 }
 
-/** A failure that says whether any network effect may already have happened. */
-export class BrowserError extends Error {
-  constructor(
-    message: string,
-    readonly effects: "none" | "known" | "unknown",
-  ) {
-    super(message);
-  }
-}
 type Args = { readonly [key: string]: PluginHostJson };
 const TEXT_BUDGET = 56_000;
 
@@ -82,7 +75,12 @@ export class BrowserConsumer {
     private readonly config: Configuration,
     private readonly session: BrowserSession,
     private readonly workspace: string | undefined,
-  ) {}
+  ) {
+    this.interactions = new Interactions(session, (occurrenceId, url) =>
+      this.approve(occurrenceId, url),
+    );
+  }
+  private readonly interactions: Interactions;
   async invoke(occurrenceId: string, tool: string, input: PluginHostJson): Promise<PluginHostJson> {
     const args = this.arguments(tool, input);
     switch (tool) {
@@ -96,17 +94,35 @@ export class BrowserConsumer {
       }
       case "browser.har":
         return this.har(args);
+      case "browser.tabs":
+        return this.interactions.tabs(args);
+      case "browser.click":
+      case "browser.type":
+      case "browser.select":
+      case "browser.scroll":
+        return this.interactions.interact(occurrenceId, tool, args);
+      case "browser.wait":
+        return this.interactions.wait(args);
+      case "browser.eval":
+        return this.interactions.eval(args);
       default:
         return { closed: await this.session.close() };
     }
   }
   private arguments(tool: string, input: PluginHostJson): Args {
     const keys: Record<string, readonly string[]> = {
-      "browser.open": ["url"],
+      "browser.open": ["url", "newTab"],
       "browser.read": ["maxChars"],
       "browser.screenshot": ["fullPage"],
       "browser.har": ["name"],
       "browser.close": [],
+      "browser.tabs": ["action", "tab"],
+      "browser.click": ["selector", "text", "screenshot"],
+      "browser.type": ["selector", "text", "value", "submit", "screenshot"],
+      "browser.select": ["selector", "text", "value", "label", "screenshot"],
+      "browser.scroll": ["selector", "text", "to", "pixels", "screenshot"],
+      "browser.wait": ["selector", "text", "networkIdle", "timeoutMs"],
+      "browser.eval": ["expression"],
     };
     const allowed = keys[tool];
     if (!allowed) throw new BrowserError("Unknown tool", "none");
@@ -134,10 +150,16 @@ export class BrowserConsumer {
     if (!engine)
       throw new BrowserError(`No Chromium-family browser found. ${INSTALL_HINT}`, "none");
     try {
-      const page = await this.session.open(engine, url, (target) =>
-        this.approve(occurrenceId, target),
+      if (args["newTab"] !== undefined && typeof args["newTab"] !== "boolean")
+        throw new BrowserError("Invalid newTab", "none");
+      const page = await this.session.open(
+        engine,
+        url,
+        (target) => this.approve(occurrenceId, target),
+        args["newTab"] === true,
       );
       return {
+        tab: page.tab,
         sourceUrl: url.href,
         finalUrl: page.url,
         title: page.title.slice(0, 512),
@@ -226,4 +248,4 @@ export class BrowserConsumer {
     };
   }
 }
-export { BrowserSession };
+export { BrowserError, BrowserSession };

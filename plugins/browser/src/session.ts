@@ -1,7 +1,7 @@
 import { Cdp } from "./cdp.ts";
 import { launchEngine, type Engine, type Launched } from "./engine.ts";
 import { extractPage } from "./extract.ts";
-import { HarRecorder } from "./har.ts";
+import { Tab } from "./tab.ts";
 
 type Params = Record<string, unknown>;
 /** Asks the host to approve one destination; throws when it refuses. */
@@ -29,70 +29,112 @@ const LADDER: readonly (readonly [number, number])[] = [
 const MAX_DATA = 48_000;
 const MAX_HEIGHT = 8000;
 
-/** One engine process and one page, started on the first open and kept until closed. */
+const MAX_TABS = 8;
+export interface TabInfo {
+  tab: string;
+  url: string;
+  title: string;
+  active: boolean;
+}
+
+/** One engine process and its tabs, started on the first open and kept until closed. */
 export class BrowserSession {
   private cdp: Cdp | undefined;
   private launched: Launched | undefined;
-  private sessionId = "";
-  private readonly recorder = new HarRecorder();
+  private readonly tabs = new Map<string, Tab>();
+  private activeId = "";
+  private serial = 0;
   private readonly allowed = new Set<string>();
   private gate: Gate | undefined;
-  private page: { url: string; title: string } | undefined;
   engineName = "";
   constructor(public timeoutMs: number) {}
   get running(): boolean {
     return this.cdp?.open === true;
   }
   get current(): { url: string; title: string } | undefined {
-    return this.page;
+    return this.tabs.get(this.activeId)?.page;
   }
   get entries(): number {
-    return this.recorder.count;
+    return this.active.recorder.count;
   }
-  /** Navigates to `url`, which the caller has already had approved, and waits for the load event. */
-  async open(engine: Engine, url: URL, gate: Gate): Promise<{ url: string; title: string }> {
+  /** The active tab, for actions that need an open page. */
+  get active(): Tab {
+    const tab = this.tabs.get(this.activeId);
+    if (!this.running || !tab?.page) throw new Error("No page is open; call browser.open first");
+    return tab;
+  }
+  list(): TabInfo[] {
+    return [...this.tabs.values()].map((tab) => ({
+      tab: tab.id,
+      url: tab.page?.url ?? "about:blank",
+      title: tab.page?.title ?? "",
+      active: tab.id === this.activeId,
+    }));
+  }
+  switchTo(id: string): void {
+    this.activeId = this.find(id).id;
+  }
+  async closeTab(id: string): Promise<void> {
+    const tab = this.find(id);
+    this.tabs.delete(tab.id);
+    if (this.activeId === tab.id) this.activeId = [...this.tabs.keys()].pop() ?? "";
+    await this.cdp?.send("Target.closeTarget", { targetId: tab.targetId }).catch(() => undefined);
+  }
+  /** Runs `action` with `gate` asked about documents from hosts not approved yet (redirects, form posts). */
+  async gated<T>(gate: Gate, action: () => Promise<T>): Promise<T> {
     this.gate = gate;
     try {
+      return await action();
+    } finally {
+      this.gate = undefined;
+    }
+  }
+  /** Navigates to `url`, which the caller has already had approved, and waits for the load event. */
+  async open(
+    engine: Engine,
+    url: URL,
+    gate: Gate,
+    newTab = false,
+  ): Promise<{ url: string; title: string; tab: string }> {
+    return this.gated(gate, async () => {
       await gate(url);
       if (!this.running) await this.start(engine);
       this.allowed.add(url.host);
-      const cdp = this.cdp as Cdp;
-      this.recorder.reset();
-      const loaded = cdp.once("Page.loadEventFired", () => true, this.timeoutMs);
+      const tab =
+        newTab || !this.tabs.has(this.activeId)
+          ? await this.newTab()
+          : (this.tabs.get(this.activeId) as Tab);
+      this.activeId = tab.id;
+      tab.recorder.reset();
+      const loaded = this.loaded(tab, this.timeoutMs);
       loaded.catch(() => undefined);
-      const nav = await cdp.send("Page.navigate", { url: url.href }, this.sessionId);
+      const nav = await tab.send("Page.navigate", { url: url.href });
       if (typeof nav["errorText"] === "string")
         throw new Error(
           `Navigation failed: ${nav["errorText"]} (a redirect to a destination you have not approved is blocked)`,
         );
       await loaded;
-      const state = JSON.parse(
-        String(await this.evaluate("JSON.stringify({url:location.href,title:document.title})")),
-      ) as { url: string; title: string };
-      this.page = state;
-      return state;
-    } finally {
-      // Later page-initiated navigations get no prompt: only already approved destinations load.
-      this.gate = undefined;
-    }
+      return { ...(await tab.refresh()), tab: tab.id };
+    });
   }
   async read(limit: number): Promise<PageText> {
-    this.requirePage();
-    const value = await this.evaluate(`(${extractPage.toString()})(${limit})`);
-    const text = JSON.parse(String(value)) as PageText;
-    this.page = { url: text.url, title: text.title };
+    const tab = this.active;
+    const text = JSON.parse(
+      String(await tab.evaluate(`(${extractPage.toString()})(${limit})`)),
+    ) as PageText;
+    tab.page = { url: text.url, title: text.title };
     return text;
   }
   async screenshot(fullPage: boolean): Promise<Shot> {
-    this.requirePage();
-    const metrics = await this.send("Page.getLayoutMetrics");
+    const tab = this.active;
+    const metrics = await tab.send("Page.getLayoutMetrics");
     const box = (fullPage ? metrics["cssContentSize"] : metrics["cssVisualViewport"]) as
       | { width?: number; height?: number; clientWidth?: number; clientHeight?: number }
       | undefined;
     const width = box?.width ?? box?.clientWidth ?? 1024;
     const height = Math.min(box?.height ?? box?.clientHeight ?? 768, MAX_HEIGHT);
     for (const [quality, scale] of LADDER) {
-      const result = await this.send("Page.captureScreenshot", {
+      const result = await tab.send("Page.captureScreenshot", {
         format: "jpeg",
         quality,
         captureBeyondViewport: fullPage,
@@ -105,8 +147,8 @@ export class BrowserSession {
     throw new Error("Screenshot is too large to return; use the viewport instead of the full page");
   }
   har(): object {
-    const page = this.requirePage();
-    return this.recorder.build(page, VERSION);
+    const tab = this.active;
+    return tab.recorder.build(tab.page as { url: string; title: string }, VERSION);
   }
   async close(): Promise<boolean> {
     const was = this.launched !== undefined;
@@ -114,37 +156,31 @@ export class BrowserSession {
     this.cdp = undefined;
     await this.launched?.stop();
     this.launched = undefined;
-    this.page = undefined;
+    this.tabs.clear();
+    this.activeId = "";
     this.allowed.clear();
-    this.recorder.reset();
     return was;
   }
-  private requirePage() {
-    if (!this.running || !this.page) throw new Error("No page is open; call browser.open first");
-    return this.page;
+  private find(id: string): Tab {
+    const tab = this.tabs.get(id);
+    if (!tab) throw new Error(`No tab ${id}; call browser.tabs to list them`);
+    return tab;
   }
-  private send(method: string, params: Params = {}): Promise<Params> {
-    return (this.cdp as Cdp).send(method, params, this.sessionId);
+  private loaded(tab: Tab, timeoutMs: number): Promise<unknown> {
+    return (this.cdp as Cdp).once(
+      "Page.loadEventFired",
+      (_params, session) => session === tab.sessionId,
+      timeoutMs,
+    );
   }
-  private async evaluate(expression: string): Promise<unknown> {
-    const result = await this.send("Runtime.evaluate", { expression, returnByValue: true });
-    if (result["exceptionDetails"]) throw new Error("The page could not be read");
-    return (result["result"] as { value?: unknown } | undefined)?.value;
-  }
-  private async start(engine: Engine): Promise<void> {
-    await this.close();
-    const launched = await launchEngine(engine, this.timeoutMs);
-    this.launched = launched;
+  private async newTab(): Promise<Tab> {
+    if (this.tabs.size >= MAX_TABS) throw new Error(`At most ${MAX_TABS} tabs; close one first`);
+    const cdp = this.cdp as Cdp;
+    const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
+    const attached = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
+    const tab = new Tab(`t${++this.serial}`, String(targetId), String(attached["sessionId"]), cdp);
+    this.tabs.set(tab.id, tab);
     try {
-      const cdp = await Cdp.connect(launched.endpoint, this.timeoutMs);
-      this.cdp = cdp;
-      const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
-      const attached = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
-      this.sessionId = String(attached["sessionId"]);
-      this.recorder.attach(cdp, this.sessionId);
-      cdp.on("Fetch.requestPaused", (params, session) => {
-        if (session === this.sessionId) void this.decide(cdp, params);
-      });
       for (const [method, params] of [
         ["Page.enable", {}],
         ["Network.enable", {}],
@@ -154,7 +190,24 @@ export class BrowserSession {
         ],
         ["Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document" }] }],
       ] as const)
-        await this.send(method, params);
+        await tab.send(method, params);
+    } catch (error) {
+      this.tabs.delete(tab.id);
+      throw error;
+    }
+    return tab;
+  }
+  private async start(engine: Engine): Promise<void> {
+    await this.close();
+    const launched = await launchEngine(engine, this.timeoutMs);
+    this.launched = launched;
+    try {
+      const cdp = await Cdp.connect(launched.endpoint, this.timeoutMs);
+      this.cdp = cdp;
+      cdp.on("Fetch.requestPaused", (params, session) => {
+        const tab = [...this.tabs.values()].find((item) => item.sessionId === session);
+        if (tab) void this.decide(cdp, tab, params);
+      });
       this.engineName = engine.name;
     } catch (error) {
       await this.close();
@@ -162,7 +215,7 @@ export class BrowserSession {
     }
   }
   /** Every document load, redirects and frames included, needs an approved destination. */
-  private async decide(cdp: Cdp, params: Params): Promise<void> {
+  private async decide(cdp: Cdp, tab: Tab, params: Params): Promise<void> {
     const requestId = String((params as { requestId?: unknown }).requestId);
     let allow = false;
     try {
@@ -181,12 +234,8 @@ export class BrowserSession {
     if (!cdp.open) return;
     await (
       allow
-        ? cdp.send("Fetch.continueRequest", { requestId }, this.sessionId)
-        : cdp.send(
-            "Fetch.failRequest",
-            { requestId, errorReason: "BlockedByClient" },
-            this.sessionId,
-          )
+        ? tab.send("Fetch.continueRequest", { requestId })
+        : tab.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" })
     ).catch(() => undefined);
   }
 }

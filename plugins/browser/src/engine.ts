@@ -123,6 +123,8 @@ export function launchEngine(engine: Engine, timeoutMs: number): Promise<Launche
       "--no-default-browser-check",
       "--disable-extensions",
       "--disable-background-networking",
+      // macOS: without the stripped-down environment's keychain, the network service stalls every load.
+      "--use-mock-keychain",
       "about:blank",
     ],
     {

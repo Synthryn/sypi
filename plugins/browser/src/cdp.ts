@@ -1,5 +1,5 @@
 type Params = Record<string, unknown>;
-type Listener = (params: Params, sessionId: string | undefined) => void;
+export type Listener = (params: Params, sessionId: string | undefined) => void;
 
 /** A DevTools protocol connection: request/response by id, events by method name. */
 export class Cdp {
@@ -37,14 +37,19 @@ export class Cdp {
   get open(): boolean {
     return !this.closed;
   }
-  send(method: string, params: Params = {}, sessionId?: string): Promise<Params> {
+  send(
+    method: string,
+    params: Params = {},
+    sessionId?: string,
+    timeoutMs = this.timeoutMs,
+  ): Promise<Params> {
     if (this.closed) return Promise.reject(new Error("Browser connection closed"));
     const id = ++this.serial;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`Browser did not answer ${method}`));
-      }, this.timeoutMs);
+      }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       this.socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     });
@@ -56,14 +61,18 @@ export class Cdp {
     return () => set.delete(listener);
   }
   /** Resolves with the next `method` event accepted by `match`. */
-  once(method: string, match: (params: Params) => boolean, timeoutMs: number): Promise<Params> {
+  once(
+    method: string,
+    match: (params: Params, sessionId: string | undefined) => boolean,
+    timeoutMs: number,
+  ): Promise<Params> {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         off();
         reject(new Error(`Timed out waiting for ${method}`));
       }, timeoutMs);
-      const off = this.on(method, (params) => {
-        if (!match(params)) return;
+      const off = this.on(method, (params, sessionId) => {
+        if (!match(params, sessionId)) return;
         clearTimeout(timer);
         off();
         resolve(params);

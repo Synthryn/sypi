@@ -232,7 +232,20 @@ it("installed browser tools disclose the engine, consent per host, drive a fake 
       };
       return selectPluginTools({
         dispatcher: runtime.dispatcher,
-        selectors: ["open", "read", "screenshot", "har", "close"].map((name) => ({
+        selectors: [
+          "open",
+          "read",
+          "screenshot",
+          "har",
+          "click",
+          "type",
+          "select",
+          "scroll",
+          "wait",
+          "eval",
+          "tabs",
+          "close",
+        ].map((name) => ({
           origin: ORIGIN,
           packageId: "browser",
           contributionId: `browser.${name}`,
@@ -252,7 +265,7 @@ it("installed browser tools disclose the engine, consent per host, drive a fake 
 
     // No engine installed: refuses with the install hint, asks no consent and starts nothing.
     let tools = select(settings("/nonexistent/chrome"));
-    expect(tools).toHaveLength(5);
+    expect(tools).toHaveLength(12);
     expect(await tool(tools, "open").invoke({ url: `http://${docsHost}/` })).toMatchObject({
       status: "failed",
       effects: "none",
@@ -318,6 +331,15 @@ it("installed browser tools disclose the engine, consent per host, drive a fake 
         links: [{ text: "link", url: "http://x.test/" }],
       },
     });
+    // eval is approved on every call; the second one is not covered by the first.
+    const evals = () => approvals.filter((item) => item.destination === "browser.eval").length;
+    expect(await tool(tools, "eval").invoke({ expression: "1" })).toMatchObject({
+      status: "completed",
+    });
+    expect(await tool(tools, "eval").invoke({ expression: "1" })).toMatchObject({
+      status: "completed",
+    });
+    expect(evals()).toBe(2);
     // The shot is re-encoded smaller until it fits one result.
     expect(await tool(tools, "screenshot").invoke({ fullPage: true })).toMatchObject({
       status: "completed",

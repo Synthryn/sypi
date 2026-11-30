@@ -17,18 +17,45 @@ disclosure in the tool descriptions.
 
 ## Tools
 
-| Tool                 | What it does                                                   |
-| -------------------- | -------------------------------------------------------------- |
-| `browser.open`       | Open a URL and wait for the load event                         |
-| `browser.read`       | The open page as Markdown plus up to 50 links (untrusted text) |
-| `browser.screenshot` | JPEG of the viewport or full page, shown inline                |
-| `browser.har`        | Write this visit's network activity to `.sypi/har/<name>.har`  |
-| `browser.close`      | Close the page and stop the engine                             |
+| Tool                 | What it does                                                                       |
+| -------------------- | ---------------------------------------------------------------------------------- |
+| `browser.open`       | Open a URL (active tab, or `newTab`) and wait for the load; returns the tab handle |
+| `browser.read`       | The open page as Markdown plus up to 50 links (untrusted text)                     |
+| `browser.screenshot` | JPEG of the viewport or full page, shown inline                                    |
+| `browser.har`        | Write this visit's network activity to `.sypi/har/<name>.har`                      |
+| `browser.click`      | Click an element given by CSS `selector` or its visible `text`                     |
+| `browser.type`       | Type `value` into a text field (replacing it), optionally `submit` with Enter      |
+| `browser.select`     | Choose a `<select>` option by `value` or visible `label`                           |
+| `browser.scroll`     | Scroll an element/text into view, `to` top/bottom, or by `pixels`                  |
+| `browser.wait`       | Wait for a selector, text or `networkIdle` (default 10 s, at most 30 s)            |
+| `browser.eval`       | One read-only expression; JSON result capped at 6000 characters                    |
+| `browser.tabs`       | `list`, `switch` or `close` tabs (at most 8)                                       |
+| `browser.close`      | Close every tab and stop the engine                                                |
 
 Each tool is a separate `tool.invoke` consent. Screenshots are downscaled to fit one
 result frame (64 KiB). HAR files hold URLs, headers, timings and sizes; credential
 headers (`authorization`, `cookie`, `set-cookie`, `proxy-authorization`) are
 redacted and response bodies are not stored. An existing file is never overwritten.
+
+## Interaction
+
+Pages persist across calls, so a multi-step flow works: `open`, `type` into the fields,
+`select`, `click` the button, `wait` for the result, `read`. Tabs have handles (`t1`,
+`t2`, ...): `open` with `newTab: true` makes a tab and activates it, `browser.tabs`
+lists, switches and closes them. `click`, `type`, `select` and `scroll` accept
+`screenshot: true` to return a picture of the result. Typed text is never echoed back.
+
+- `click`, `type` and `select` change page state, so each asks the same per-host
+  approval as `open` for the origin of the page being acted on (choose "allow for the
+  session" to stop being asked for that origin). A refusal stops the action before any
+  input reaches the page. A navigation the action starts is waited for, and a document
+  from a host not yet approved prompts like a redirect would. `scroll` and `wait` change
+  nothing and ask nothing beyond the tool's own consent.
+- `browser.eval` is approved on **every call**, whatever was allowed before. The engine
+  itself rejects expressions with side effects (it evaluates with side-effect checking
+  on), and results that are not plain JSON are refused.
+- Element lookup considers visible elements only; with several matches the first is
+  used and the result says how many there were.
 
 ## Destinations and consent
 
@@ -69,8 +96,10 @@ returns are blocked unless the host was already approved.
 
 - Subresources (images, scripts, XHR) are not gated per host; only documents are.
 - A DNS change between the approval check and the engine's own lookup is not detected.
-- One page at a time; the engine and page stay alive until `browser.close`, uninstall
-  or shutdown.
+- Up to 8 tabs share one engine; the engine and tabs stay alive until `browser.close`,
+  uninstall or shutdown.
+- Clicks are real mouse events at the element's centre; drag, hover, file upload and
+  dialogs are not supported. `networkIdle` ignores WebSocket and event streams.
 
 ## Build
 
