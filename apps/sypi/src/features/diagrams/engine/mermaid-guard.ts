@@ -222,7 +222,10 @@ export const OFFLINE_BROWSER_ARGS = [
   "--disable-breakpad",
 ];
 
-/** The user's puppeteer file (if any) with the offline flags added; `--no-sandbox` when sandbox-exec replaces Chrome's own. */
+/**
+ * The user's puppeteer file (if any) with the offline flags added. Under sandbox-exec, `--no-sandbox` replaces Chrome's
+ * own sandbox and `pipe` talks to Chrome over stdio, because the outer profile denies every socket, localhost included.
+ */
 export function browserConfig(userFile: string, outer: boolean): Record<string, unknown> {
   let user: Record<string, unknown> = {};
   if (userFile !== "") {
@@ -232,5 +235,9 @@ export function browserConfig(userFile: string, outer: boolean): Record<string, 
     user = parsed as Record<string, unknown>;
   }
   const args = Array.isArray(user["args"]) ? (user["args"] as unknown[]) : [];
-  return { ...user, args: [...args, ...OFFLINE_BROWSER_ARGS, ...(outer ? ["--no-sandbox"] : [])] };
+  return {
+    ...user,
+    ...(outer ? { pipe: true } : {}),
+    args: [...args, ...OFFLINE_BROWSER_ARGS, ...(outer ? ["--no-sandbox"] : [])],
+  };
 }

@@ -116,6 +116,9 @@ describe("mermaid-cli guard", () => {
     expect(plain.args).not.toContain("--no-sandbox");
     expect(JSON.parse(read(dir, "args"))[1]).toBe(program);
     expect(browserConfig(mine, true)["args"]).toContain("--no-sandbox");
+    // The outer profile denies every socket, so puppeteer must reach Chrome over stdio.
+    expect(browserConfig(mine, true)["pipe"]).toBe(true);
+    expect(browserConfig(mine, false)["pipe"]).toBeUndefined();
   });
 
   it("builds a sandbox profile that denies the network and the user's files but not its own folders", () => {
