@@ -2994,6 +2994,7 @@ export async function startPrivateRuntimeApplication(
   function pluginChannelServices(): NonNullable<PluginHostServices["channels"]> {
     return {
       // A message becomes a turn of the open session, and only when that session is the routed profile's.
+      redact: (text: string) => redactor.text("transcript", text),
       deliver: async (input: ChannelDelivery, started) => {
         const current = session;
         if (current.profile.id !== input.instance.profileId) return undefined;
@@ -4526,8 +4527,9 @@ export async function startPrivateRuntimeApplication(
         approvalId: request.approvalId,
         summary: redactor.text(
           "transcript",
-          `Run ${[consentAction.executable, ...consentAction.argv].join(" ")}`.slice(0, 1000),
+          `Run ${[consentAction.executable, ...consentAction.argv].join(" ")}`,
         ),
+        partial: Boolean(prompt.action["redacted"] || prompt.action["truncated"]),
       });
       publishQueue();
     });

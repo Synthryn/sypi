@@ -1745,6 +1745,17 @@ export function hostJsonFault(
   }
   return undefined;
 }
+/**
+ * Names the channel frame a host would refuse for its fields (a text past its byte limit, a lone
+ * surrogate, an id of the wrong shape), so the package fails it locally instead of being shut down.
+ */
+export function channelFrameFault(value: PluginHostEnvelope): string | undefined {
+  if (!("method" in value) || !value.method.startsWith("plugin.channel.")) return undefined;
+  const guard = notifications[value.method as PluginHostNotification["method"]];
+  return guard?.((value as { params?: unknown }).params)
+    ? undefined
+    : `${value.method} has a field the host would refuse (text over ${CHANNEL_TEXT_BYTES} bytes, data over ${CHANNEL_DATA_BYTES} bytes, or an invalid id)`;
+}
 function explainFraction(cause: unknown, parsed: unknown): unknown {
   if (!(cause instanceof TypeError) || cause.message !== "invalid plugin host frame") return cause;
   const found = hostJsonFault(parsed);

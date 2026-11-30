@@ -1,5 +1,8 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import type { PluginHostNotification } from "../../../protocol/src/plugin-host-contract.ts";
+import {
+  CHANNEL_TEXT_BYTES,
+  type PluginHostNotification,
+} from "../../../protocol/src/plugin-host-contract.ts";
 import type { PluginManifestChannel } from "../../../protocol/src/schemas/plugin-manifest.ts";
 
 type Notice<M extends PluginHostNotification["method"]> = Extract<
@@ -90,6 +93,10 @@ export interface ChannelPorts {
   occurrence(instanceId: string, ms: number): string | undefined;
   record(entry: ChannelRecord): void;
   open(url: URL): ChannelSocket;
+  /** Takes secrets out of text the host sends into a channel; the same redaction the screen gets. */
+  redact(text: string): string;
+  /** Development only: a plain `ws:` link to this machine is allowed. Never on in production. */
+  readonly loopbackDevelopment: boolean;
 }
 
 const MAX_DATA = 32768;
@@ -99,6 +106,10 @@ const MAX_OFFERS = 64;
 const MAX_DELIVERIES = 4;
 const MAX_NONCE_ATTEMPTS = 3;
 const MAX_LIST = 64;
+/** An approval summary longer than this is never offered remotely: a person must see all of it. */
+const MAX_SUMMARY = 1000;
+const REFUSAL_WINDOW_MS = 60_000;
+const MAX_REFUSALS = 5;
 const BACKOFF_MS = [2_000, 10_000, 30_000, 60_000, 120_000];
 
 interface Offer {
@@ -119,6 +130,20 @@ interface Link {
   readonly socket: ChannelSocket;
   readonly instance: ChannelInstance;
   open: boolean;
+}
+
+/** `value` cut to at most `bytes` UTF-8 bytes on a code-point boundary (a frame carries bytes, not characters). */
+function cutBytes(value: string, bytes: number): string {
+  let used = 0;
+  let out = "";
+  for (const unit of value) {
+    // A lone surrogate is not text; it becomes U+FFFD, as a well-formed string would carry it.
+    const point = /[\ud800-\udfff]/u.test(unit) ? "\ufffd" : unit;
+    used += Buffer.byteLength(point);
+    if (used > bytes) break;
+    out += point;
+  }
+  return out;
 }
 
 const hash = (value: string) => createHash("sha256").update(value).digest();
@@ -158,6 +183,8 @@ export class ChannelHub {
     { attempts: number; timer?: NodeJS.Timeout | undefined }
   >();
   private readonly recent: ChannelRecord[] = [];
+  /** Approval refusals recorded in the current minute, by instance (count-based, no timer). */
+  private readonly refusals = new Map<string, { since: number; count: number }>();
   private readonly ports: ChannelPorts;
   constructor(ports: ChannelPorts) {
     this.ports = ports;
@@ -175,6 +202,17 @@ export class ChannelHub {
     detail: string,
     sender?: string,
   ) {
+    if (event === "approval-refused") {
+      const now = this.ports.now();
+      const state = this.refusals.get(instance.instanceId);
+      if (!state || now - state.since >= REFUSAL_WINDOW_MS)
+        this.refusals.set(instance.instanceId, { since: now, count: 1 });
+      else if (++state.count > MAX_REFUSALS) {
+        // One line says the rest are not listed; members cannot fill the Jobs tray.
+        if (state.count > MAX_REFUSALS + 1) return;
+        detail = "more refusals this minute are not listed";
+      }
+    }
     const entry: ChannelRecord = {
       at: this.ports.now(),
       profileId: instance.profileId,
@@ -200,6 +238,13 @@ export class ChannelHub {
   private declaration(instance: ChannelInstance, channel: string) {
     return this.ports.declared(instance).find((item) => item.id === channel);
   }
+  /** The channel is still allowed to talk: the package is enabled with its grant, and someone may send. */
+  private live(instance: ChannelInstance, channel: string): boolean {
+    return (
+      this.declaration(instance, channel) !== undefined &&
+      this.list(instance, channel, "Senders").length > 0
+    );
+  }
 
   /** A package started: any channel with senders listed is asked to connect. */
   attach(instance: ChannelInstance): void {
@@ -208,6 +253,7 @@ export class ChannelHub {
   }
 
   private wake(instance: ChannelInstance, channel: string): void {
+    if (!this.live(instance, channel)) return;
     const occurrenceId = this.ports.occurrence(instance.instanceId, OCCURRENCE_MS);
     if (occurrenceId === undefined) return;
     this.ports.notify(instance.instanceId, {
@@ -228,8 +274,10 @@ export class ChannelHub {
         this.connect(instance, channel, frame.params.url);
         return;
       case "plugin.channel.send": {
-        const link = this.links.get(this.key(instance, channel));
-        if (link?.open) link.socket.send(frame.params.data);
+        const key = this.key(instance, channel);
+        const link = this.links.get(key);
+        if (!this.live(instance, channel)) this.drop(key);
+        else if (link?.open) link.socket.send(frame.params.data);
         return;
       }
       case "plugin.channel.close":
@@ -259,7 +307,8 @@ export class ChannelHub {
     }
     const secure = url.protocol === "wss:";
     if (
-      (!secure && !(url.protocol === "ws:" && loopback(url.hostname))) ||
+      (!secure &&
+        !(url.protocol === "ws:" && this.ports.loopbackDevelopment && loopback(url.hostname))) ||
       url.username ||
       url.password
     ) {
@@ -292,6 +341,12 @@ export class ChannelHub {
       },
       message: (data) => {
         if (this.links.get(key) !== link) return;
+        // Revoked, disabled or emptied since the link opened: it ends here, nothing is relayed.
+        if (!this.live(instance, channel)) {
+          this.drop(key);
+          this.note(instance, channel, "closed", "channel is no longer allowed");
+          return;
+        }
         if (Buffer.byteLength(data) > MAX_DATA) {
           this.note(instance, channel, "dropped", "a frame over the size limit was discarded");
           return;
@@ -327,8 +382,7 @@ export class ChannelHub {
     state.attempts += 1;
     state.timer = setTimeout(() => {
       state.timer = undefined;
-      if (!this.links.has(key) && this.list(instance, channel, "Senders").length > 0)
-        this.wake(instance, channel);
+      if (!this.links.has(key)) this.wake(instance, channel);
     }, delay);
     state.timer.unref();
     this.retries.set(key, state);
@@ -355,6 +409,7 @@ export class ChannelHub {
     for (const [id, delivery] of this.deliveries)
       if (delivery.instance.instanceId === instanceId) this.deliveries.delete(id);
     this.inflight.delete(instanceId);
+    this.refusals.delete(instanceId);
   }
 
   private reply(instance: ChannelInstance, channel: string, conversation: string, text: string) {
@@ -365,7 +420,7 @@ export class ChannelHub {
       params: {
         channelId: channel,
         conversation,
-        text: text.slice(0, 8000),
+        text: cutBytes(this.ports.redact(text), CHANNEL_TEXT_BYTES),
         occurrenceId,
         remainingMs: OCCURRENCE_MS,
       },
@@ -420,11 +475,22 @@ export class ChannelHub {
    * A waiting approval of a run a channel message started: offered to that conversation when its
    * sender may answer approvals, with a fresh single-use code. Nothing else is ever offered.
    */
-  offerApproval(approval: { submissionId: string; approvalId: string; summary: string }): boolean {
+  offerApproval(approval: {
+    submissionId: string;
+    approvalId: string;
+    summary: string;
+    /** The action's arguments are redacted or cut, so the summary is not the whole of what would run. */
+    partial?: boolean;
+  }): boolean {
     const delivery = this.deliveries.get(approval.submissionId);
     if (!delivery) return false;
     const { instance, channel, sender, conversation } = delivery;
-    if (!this.list(instance, channel, "Approvers").includes(sender)) {
+    // An approval answered from a channel must be reviewable there in full; otherwise only the screen may answer.
+    if (approval.partial || approval.summary.length > MAX_SUMMARY) return false;
+    if (
+      !this.list(instance, channel, "Approvers").includes(sender) ||
+      !this.list(instance, channel, "Senders").includes(sender)
+    ) {
       this.note(instance, channel, "approval-refused", "sender may not answer approvals", sender);
       return false;
     }
@@ -453,7 +519,7 @@ export class ChannelHub {
         conversation,
         approvalId: approval.approvalId,
         nonce,
-        summary: approval.summary.slice(0, 2000),
+        summary: approval.summary,
         expiresAt,
         occurrenceId,
         remainingMs: OCCURRENCE_MS,
@@ -487,7 +553,10 @@ export class ChannelHub {
       offer.conversation !== conversation
     )
       return refuse("answer came from another channel or conversation");
-    if (!this.list(instance, channel, "Approvers").includes(sender))
+    if (
+      !this.list(instance, channel, "Approvers").includes(sender) ||
+      !this.list(instance, channel, "Senders").includes(sender)
+    )
       return refuse("sender may not answer approvals");
     if (offer.expiresAt <= this.ports.now()) {
       this.offers.delete(approvalId);

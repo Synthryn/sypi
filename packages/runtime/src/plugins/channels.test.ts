@@ -51,9 +51,14 @@ interface Harness {
   finish(text: string | undefined): void;
   setSubmission(id: string): string;
   setSettle(value: boolean): boolean;
+  setHosted(value: boolean): boolean;
 }
 
-function harness(settings: Record<string, string> = { chatSenders: "U1 U2", chatApprovers: "U1" }) {
+function harness(
+  settings: Record<string, string> = { chatSenders: "U1 U2", chatApprovers: "U1" },
+  loopbackDevelopment = true,
+) {
+  let hosted = true;
   let now = 1_000_000;
   const notices: ChannelNotice[] = [];
   const records: ChannelRecord[] = [];
@@ -65,7 +70,9 @@ function harness(settings: Record<string, string> = { chatSenders: "U1 U2", chat
   let settle = true;
   const hub = new ChannelHub({
     now: () => now,
-    declared: () => declared,
+    declared: () => (hosted ? declared : []),
+    redact: (text) => text.replaceAll("sk-secret", "[redacted]"),
+    loopbackDevelopment,
     settings: () => settings,
     deliver: (input, started) => {
       deliveries.push(input);
@@ -98,6 +105,7 @@ function harness(settings: Record<string, string> = { chatSenders: "U1 U2", chat
     finish: (text: string | undefined) => release?.(text),
     setSubmission: (id: string) => (submission = id),
     setSettle: (value: boolean) => (settle = value),
+    setHosted: (value: boolean) => (hosted = value),
   };
 }
 const inbound = (sender: string, text = "hello", channel = "chat"): ChannelFrame => ({
@@ -406,4 +414,97 @@ it("an approval settled elsewhere or a package that ended voids its code", async
   h.hub.handle(instance, answer({ approvalId: "a2", nonce: offered(h).nonce }));
   await flush();
   expect(h.decisions).toEqual([]);
+});
+
+const command = (text: string) => `Run ${text}`;
+const connectFrame = (url: string): ChannelFrame => ({
+  jsonrpc: "2.0",
+  method: "plugin.channel.connect",
+  params: { instanceId: "i1", channelId: "chat", url },
+});
+
+it("refuses plain ws to loopback unless development is on", () => {
+  const prod = harness(undefined, false);
+  prod.hub.handle(instance, connectFrame("ws://127.0.0.1:9/link"));
+  expect(prod.sockets).toHaveLength(0);
+  expect(prod.records[0]?.event).toBe("connect-refused");
+});
+
+it("never offers an approval whose summary is long or partial, and offers a short one whole", async () => {
+  const h = harness();
+  h.hub.handle(instance, inbound("U1"));
+  await flush();
+  expect(
+    h.hub.offerApproval({
+      submissionId: "s1",
+      approvalId: "a1",
+      summary: command("x".repeat(1500)),
+    }),
+  ).toBe(false);
+  expect(
+    h.hub.offerApproval({ submissionId: "s1", approvalId: "a2", summary: "Run ls", partial: true }),
+  ).toBe(false);
+  expect(h.notices.some((n) => n.method === "plugin.channel.approval")).toBe(false);
+  expect(
+    h.hub.offerApproval({ submissionId: "s1", approvalId: "a3", summary: command("ls -la") }),
+  ).toBe(true);
+  expect(offered(h).summary).toBe("Run ls -la");
+});
+
+it("closes links and stops waking when the grant is revoked or the senders are removed", () => {
+  vi.useFakeTimers();
+  const settings = { chatSenders: "U1", chatApprovers: "U1" };
+  const h = harness(settings);
+  h.hub.handle(instance, connectFrame("wss://a.chat.example/l"));
+  const socket = h.sockets[0];
+  socket?.handlers?.open();
+  h.setHosted(false);
+  socket?.handlers?.message("late");
+  expect(socket?.closed).toBe(true);
+  expect(
+    h.notices.some((n) => n.method === "plugin.channel.event" && n.params.kind === "message"),
+  ).toBe(false);
+  // A retry that fires after revocation wakes nothing.
+  const before = h.notices.length;
+  vi.advanceTimersByTime(130_000);
+  expect(h.notices.filter((n) => n.method === "plugin.channel.wake")).toHaveLength(0);
+  expect(h.notices.length).toBe(before);
+  h.setHosted(true);
+  h.hub.handle(instance, connectFrame("wss://a.chat.example/l"));
+  const next = h.sockets[1];
+  next?.handlers?.open();
+  settings.chatSenders = "";
+  next?.handlers?.message("late");
+  expect(next?.closed).toBe(true);
+  h.hub.closeInstance("i1");
+});
+
+it("an approver removed from the senders cannot answer, and refusal records are capped", async () => {
+  const settings = { chatSenders: "U1", chatApprovers: "U1" };
+  const h = harness(settings);
+  const offer = await waiting(h);
+  settings.chatSenders = "U2";
+  h.hub.handle(instance, answer({ nonce: offer.nonce }));
+  await flush();
+  expect(h.decisions).toEqual([]);
+  for (let i = 0; i < 20; i++) h.hub.handle(instance, answer({ approvalId: `nope${i}` }));
+  await flush();
+  expect(h.records.filter((entry) => entry.event === "approval-refused")).toHaveLength(6);
+  h.tick(61_000);
+  h.hub.handle(instance, answer({ approvalId: "again" }));
+  await flush();
+  expect(h.records.filter((entry) => entry.event === "approval-refused")).toHaveLength(7);
+});
+
+it("redacts and byte-bounds the text sent back to the channel", async () => {
+  const h = harness();
+  h.hub.handle(instance, inbound("U1"));
+  await flush();
+  h.finish(`key sk-secret ${"世".repeat(5000)}`);
+  await flush();
+  const reply = h.notices.find((n) => n.method === "plugin.channel.reply");
+  if (reply?.method !== "plugin.channel.reply") throw new Error("no reply");
+  expect(reply.params.text).not.toContain("sk-secret");
+  expect(reply.params.text).toContain("[redacted]");
+  expect(Buffer.byteLength(reply.params.text)).toBeLessThanOrEqual(8192);
 });

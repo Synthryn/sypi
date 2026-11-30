@@ -41,3 +41,20 @@ it("refuses nesting past the limit and oversized frames", () => {
   expect(() => send(frame("x".repeat(300)))).toThrow("exceeds the 200 byte frame limit");
   expect(lines).toEqual([]);
 });
+
+const channel = (text: string) =>
+  ({
+    jsonrpc: "2.0",
+    method: "plugin.channel.inbound",
+    params: { instanceId: "i1", channelId: "slack", sender: "U1", conversation: "C1", text },
+  }) as unknown as PluginHostEnvelope;
+
+it("refuses a channel frame the host would refuse, before it is written", () => {
+  const { lines, send } = sink();
+  send(channel("ok"));
+  expect(lines).toHaveLength(1);
+  expect(() => send(channel("x".repeat(8193)))).toThrow("plugin.channel.inbound");
+  expect(() => send(channel("世".repeat(3000)))).toThrow("plugin.channel.inbound");
+  expect(() => send(channel("a\ud83d"))).toThrow("plugin.channel.inbound");
+  expect(lines).toHaveLength(1);
+});

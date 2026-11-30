@@ -1,4 +1,5 @@
 import {
+  channelFrameFault,
   hostJsonFault,
   PLUGIN_HOST_BOOTSTRAP_LIMITS,
   type PluginHostEnvelope,
@@ -14,7 +15,7 @@ export function checkHostFrame(
   frame: PluginHostEnvelope,
   limits: Pick<PluginHostLimits, "frameBytes" | "nesting"> = PLUGIN_HOST_BOOTSTRAP_LIMITS,
 ): string {
-  const fault = hostJsonFault(frame, "$", limits.nesting);
+  const fault = hostJsonFault(frame, "$", limits.nesting) ?? channelFrameFault(frame);
   if (fault) throw new TypeError(`Host frame refused before sending: ${fault}`);
   const line = `${JSON.stringify(frame)}\n`;
   const bytes = Buffer.byteLength(line);

@@ -6,8 +6,10 @@ import { list, record, text } from "./models.ts";
 export const CHANNEL = "slack";
 export const APPROVE = "sypi_approve";
 export const DENY = "sypi_deny";
-/** Longest message text sent on to the host (its frame takes 8 KiB; a Slack message is far shorter). */
-const MAX_TEXT = 4000;
+/** Longest message text, in UTF-8 bytes, the host's frame takes. */
+const MAX_TEXT_BYTES = 8192;
+/** Longest escaped summary shown whole in an approval; a longer one is answered on the screen. */
+const MAX_SUMMARY = 2800;
 const MAX_SEEN = 256;
 /** What fits the host's 16 KiB form with the token and, for an approval, its blocks. */
 const MAX_REPLY = 3000;
@@ -41,6 +43,20 @@ export type ToHost = (
 /** Slack escapes `&`, `<` and `>` in message text; anything else is shown as typed. */
 export const escape = (value: string): string =>
   value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+/** `value` cut to at most `bytes` UTF-8 bytes on a code-point boundary; a lone surrogate becomes U+FFFD. */
+export const cutBytes = (value: string, bytes: number): string => {
+  let used = 0;
+  let out = "";
+  for (const unit of value) {
+    // A lone surrogate is not text; it becomes U+FFFD, as a well-formed string would carry it.
+    const point = /[\ud800-\udfff]/u.test(unit) ? "\ufffd" : unit;
+    used += Buffer.byteLength(point);
+    if (used > bytes) break;
+    out += point;
+  }
+  return out;
+};
 
 /** A conversation is a channel id, plus `:<thread ts>` when the message was a mention (answered in its thread). */
 export const conversationOf = (channel: string, thread?: string): string =>
@@ -121,16 +137,19 @@ export class SlackChannel {
       return;
     const sender = text(event["user"]);
     const channel = text(event["channel"]);
-    const body = text(event["text"])
-      .replace(/^\s*<@[UW][A-Z0-9]+>\s*/u, "")
-      .trim();
+    const body = cutBytes(
+      text(event["text"])
+        .replace(/^\s*<@[UW][A-Z0-9]+>\s*/u, "")
+        .trim(),
+      MAX_TEXT_BYTES,
+    );
     if (sender === "" || channel === "" || body === "" || !this.fresh(text(payload["event_id"])))
       return;
     const thread = direct ? undefined : text(event["thread_ts"]) || text(event["ts"]) || undefined;
     this.toHost("plugin.channel.inbound", {
       sender,
       conversation: conversationOf(channel, thread),
-      text: body.slice(0, MAX_TEXT),
+      text: body,
     });
   }
 
@@ -146,13 +165,21 @@ export class SlackChannel {
     } catch {
       return;
     }
-    const [conversation, approvalId, nonce] = list(value);
+    const [approvalId, nonce] = list(value);
     const sender = text(record(payload["user"])["id"]);
+    // Where the press came from is Slack's word, not the button's: a copied button still names its own place.
+    const channel = text(record(payload["channel"])["id"]);
+    const thread =
+      text(record(payload["container"])["thread_ts"]) ||
+      text(record(payload["message"])["thread_ts"]) ||
+      undefined;
     if (
       sender === "" ||
-      ![conversation, approvalId, nonce].every((part) => typeof part === "string")
+      channel === "" ||
+      ![approvalId, nonce].every((part) => typeof part === "string")
     )
       return;
+    const conversation = conversationOf(channel, thread);
     this.toHost("plugin.channel.answer", {
       sender,
       conversation,
@@ -171,9 +198,13 @@ export class SlackChannel {
   /** An approval with two buttons; the code that makes an answer count rides inside the buttons. */
   async approval(offer: Offer): Promise<void> {
     const { channel, thread } = split(offer.conversation);
-    const value = JSON.stringify([offer.conversation, offer.approvalId, offer.nonce]);
+    const value = JSON.stringify([offer.approvalId, offer.nonce]);
+    const shown = escape(offer.summary);
+    const review = shown.length <= MAX_SUMMARY;
     const minutes = Math.max(1, Math.round((offer.expiresAt - Date.now()) / 60_000));
-    const heading = `*Approval needed*\n${escape(offer.summary).slice(0, 2000)}\n_Answers once; valid for ${minutes} min._`;
+    const heading = review
+      ? `*Approval needed*\n${shown}\n_Answers once; valid for ${minutes} min._`
+      : "*Approval needed*\nToo long to review here - answer on screen.";
     const button = (label: string, id: string, style: "primary" | "danger") => ({
       type: "button",
       text: { type: "plain_text", text: label },
@@ -183,10 +214,14 @@ export class SlackChannel {
     });
     const blocks = [
       { type: "section", text: { type: "mrkdwn", text: heading } },
-      {
-        type: "actions",
-        elements: [button("Approve", APPROVE, "primary"), button("Deny", DENY, "danger")],
-      },
+      ...(review
+        ? [
+            {
+              type: "actions",
+              elements: [button("Approve", APPROVE, "primary"), button("Deny", DENY, "danger")],
+            },
+          ]
+        : []),
     ];
     await (
       await this.api(offer.occurrenceId)
@@ -194,7 +229,9 @@ export class SlackChannel {
       "chat.postMessage",
       {
         channel,
-        text: `Approval needed: ${offer.summary}`.slice(0, 400),
+        text: review
+          ? escape(`Approval needed: ${offer.summary.slice(0, 300)}`)
+          : "Approval needed: too long to review here - answer on screen.",
         blocks: JSON.stringify(blocks),
         unfurl_links: "false",
         ...(thread ? { thread_ts: thread } : {}),

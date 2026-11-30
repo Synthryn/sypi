@@ -1046,9 +1046,19 @@ reaches the machine that it did not ask for.
 ```
 
 - `channel` in `requestedCapabilities` is reviewed and granted like any capability. Without the grant (or when the
-  package is disabled in the profile) the host drops every channel frame and opens nothing.
+  package is disabled in the profile) the host drops every channel frame and opens nothing. The grant and the sender
+  list are checked again on every relayed frame and on every retry, so revoking the grant, disabling the package or
+  emptying `<id>Senders` ends its link at the next frame.
+- **Granting `channel` means trusting the package.** There is no OS sandbox around a package process. A package with this
+  capability can start turns of the profile and answer approvals itself by forging `inbound` and `answer` frames for
+  any id it likes (the host cannot tell a person's message from the package's own). The sender and approver lists, the
+  code and the checks below defend against _other people in the channel_, not against the package.
+- **Shared channels are shared.** Mention replies and approval summaries (the file path or command about to run) are
+  visible to everyone who can read the conversation. Use direct messages for approvals. Text the host sends back
+  (replies, summaries) passes through the same secret redaction as the screen.
 - `hosts` are the only hosts the link may reach: an exact name or `*.suffix` (never a bare `*`). The address must be
-  `wss:`, without a user name or password (`ws:` only on loopback, for tests).
+  `wss:`, without a user name or password (`ws:` to this machine only when a development build turns on the
+  loopback opt-in; never in production).
 - `<id>Senders` and `<id>Approvers` are **text package settings you must declare** (the host refuses the manifest
   otherwise): ids separated by commas or spaces, up to 64 each. The person edits them in Settings > Plugins; the host
   reads them from the profile **at the moment of each message or answer**, so removing an id takes effect at once.
@@ -1094,7 +1104,9 @@ An approval can be answered from a channel only when **all** of these hold, each
 1. The approval belongs to a run a channel message started, and that message's sender is in `<id>Approvers`.
 2. The offer carries a fresh 128-bit code (`nonce`), good for 5 minutes, bound to the approval, the package, the channel
    and the conversation it was offered to. The package only displays it in the buttons.
-3. The answer quotes the exact `approvalId` and `nonce`, comes from a sender who is in `<id>Approvers` **now**, from that
+   An approval is **not offered remotely** (it stays on the screen) when its summary would be cut (over 1000 characters)
+   or the action's arguments are redacted or truncated: a person must be able to review the whole of it before answering.
+3. The answer quotes the exact `approvalId` and `nonce`, comes from a sender who is in `<id>Approvers` **and** `<id>Senders` **now**, from that
    conversation. The code is compared in constant time.
 4. The code is **single use**: it is spent before the decision is made. Three wrong codes void the offer; so does the
    approval being decided on the screen, a stop, or the package ending. There is no timer: expiry is checked when an answer
@@ -1104,14 +1116,15 @@ A remote answer is **allow-once or deny** through the same consent path as the s
 never "allow for the session", and it only covers file and command approvals of that run. Every offer, answer and refusal is
 recorded (event `approval-offered`, `approval-answered`, `approval-refused`; the reason, the sender, never a message text or
 code) and shown in the session's Jobs tray as a finished line (for example `slack: approved once (U123)`), and sent to
-clients as the `runtime.plugin.channel.record` notification. A sender who is not listed hears nothing about a refusal.
+clients as the `runtime.plugin.channel.record` notification. A sender who is not listed hears nothing about a refusal. Refusal records are capped at a handful per package per
+minute (one line says the rest are not listed), so channel members cannot fill the Jobs tray.
 
 ### Threat model
 
 | Threat                                              | Defence                                                                                                                                                                                                                                                                                           |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | An inbound listener on the machine                  | None exists. The host opens one outbound `wss:` connection per channel to a host the reviewed manifest names; a package has no way to bind a port through the host.                                                                                                                               |
-| A package connecting somewhere it did not declare   | `connect` is checked against `channels[].hosts` (exact or `*.suffix`), `wss:` only (loopback `ws:` for tests), no credentials in the address, a granted `channel` capability and a non-empty sender list.                                                                                         |
+| A package connecting somewhere it did not declare   | `connect` is checked against `channels[].hosts` (exact or `*.suffix`), `wss:` only (loopback `ws:` only behind a development opt-in), no credentials in the address, a granted `channel` capability and a non-empty sender list.                                                                  |
 | A stranger messaging the agent                      | Messages are routed only for senders in the profile's own `<id>Senders`; others are dropped silently and recorded. The allow-list is read live from the profile, not cached by the package.                                                                                                       |
 | Prompt injection by a listed sender or a thread     | The sender is the person who would otherwise type the same text; the turn runs under the profile's normal approval policy. Other people's text in a channel is data the model reads, not routed input.                                                                                            |
 | Approving from the wrong place or person            | Needs the exact approval id and 128-bit single-use code, an enabled approver, and the offer's own conversation; refusals are recorded. An unlisted sender gets no feedback.                                                                                                                       |

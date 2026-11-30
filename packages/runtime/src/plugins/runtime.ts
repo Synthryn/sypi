@@ -327,6 +327,8 @@ export function createPluginRuntime(input: {
         decide: channelServices.decide,
         record: channelServices.record,
         open: channelServices.open ?? openWebSocket,
+        redact: channelServices.redact,
+        loopbackDevelopment: channelServices.loopbackDevelopment ?? false,
         notify: (instanceId, notice) => hosts.get(instanceId)?.host.notifyChannel(notice),
         occurrence: (instanceId, ms) => hosts.get(instanceId)?.host.channelOccurrence(ms),
       })

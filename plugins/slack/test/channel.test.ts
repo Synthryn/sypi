@@ -110,6 +110,8 @@ async function startRig(
       occurrence: () => "occ",
       record: (entry) => void full.records.push(entry),
       open: openWebSocket,
+      redact: (text) => text,
+      loopbackDevelopment: true,
     }),
   };
   rigs.push(full);
@@ -142,11 +144,23 @@ const dm = (user: string, text: string, over: Record<string, unknown> = {}) => (
     },
   },
 });
-const press = (r: Rig, user: string, id: string, value: string) =>
+const press = (
+  r: Rig,
+  user: string,
+  id: string,
+  value: string,
+  where: { channel?: string; thread?: string } = {},
+) =>
   r.server.push({
     type: "interactive",
-    envelope_id: `i-${user}-${id}`,
-    payload: { type: "block_actions", user: { id: user }, actions: [{ action_id: id, value }] },
+    envelope_id: `i-${user}-${id}-${where.channel ?? ""}`,
+    payload: {
+      type: "block_actions",
+      user: { id: user },
+      channel: { id: where.channel ?? "D1" },
+      ...(where.thread === undefined ? {} : { container: { thread_ts: where.thread } }),
+      actions: [{ action_id: id, value }],
+    },
   });
 const posts = (r: Rig) => r.h.calls("chat.postMessage");
 
@@ -281,7 +295,7 @@ describe("approvals from Slack", () => {
       ["sypi_deny", "Deny"],
     ]);
     const value = buttons[0]?.value ?? "";
-    expect(JSON.parse(value)).toEqual(["D1", "a1", expect.any(String)]);
+    expect(JSON.parse(value)).toEqual(["a1", expect.any(String)]);
     // Not the approver: refused, nothing decided.
     press(r, "U2", "sypi_approve", value);
     await until(() => r.records.some((entry) => entry.event === "approval-refused"), "the refusal");
@@ -304,9 +318,74 @@ describe("approvals from Slack", () => {
     const r = await startRig();
     await connect(r);
     press(r, "U1", "sypi_approve", "not json");
-    press(r, "U1", "sypi_approve", JSON.stringify(["D1", "a1", "guess"]));
-    press(r, "U1", "other_button", JSON.stringify(["D1", "a1", "guess"]));
+    press(r, "U1", "sypi_approve", JSON.stringify(["a1", "guess"]));
+    press(r, "U1", "other_button", JSON.stringify(["a1", "guess"]));
     await until(() => r.records.some((entry) => entry.event === "approval-refused"), "the refusal");
     expect(r.decisions).toEqual([]);
+  });
+
+  it("takes where a press came from from Slack, not from the button", async () => {
+    const r = await startRig();
+    await connect(r);
+    r.hold = true;
+    r.server.push(dm("U1", "write the file"));
+    await until(() => r.delivered.length === 1, "the delivery");
+    r.hub.offerApproval({ submissionId: "s1", approvalId: "a1", summary: "create notes.md" });
+    await until(() => posts(r).length === 1, "the offer");
+    const blocks = JSON.parse(posts(r)[0]?.params["blocks"] ?? "[]") as {
+      elements?: { value: string }[];
+    }[];
+    const value = blocks[1]?.elements?.[0]?.value ?? "";
+    press(r, "U1", "sypi_approve", value, { channel: "C-other" });
+    press(r, "U1", "sypi_approve", value, { thread: "9.9" });
+    await until(
+      () => r.records.filter((entry) => entry.event === "approval-refused").length === 2,
+      "both refusals",
+    );
+    expect(r.decisions).toEqual([]);
+    r.finish?.();
+  });
+
+  it("escapes the notification text and shows no buttons for a summary too long to review", async () => {
+    const r = await startRig();
+    await connect(r);
+    r.hold = true;
+    r.server.push(dm("U1", "go"));
+    await until(() => r.delivered.length === 1, "the delivery");
+    r.hub.offerApproval({
+      submissionId: "s1",
+      approvalId: "a1",
+      summary: "Run <!channel> <http://x|y>",
+    });
+    await until(() => posts(r).length === 1, "the offer");
+    expect(posts(r)[0]?.params["text"]).toBe(
+      "Approval needed: Run &lt;!channel&gt; &lt;http://x|y&gt;",
+    );
+    const long = "&".repeat(900);
+    r.hub.offerApproval({ submissionId: "s1", approvalId: "a2", summary: long });
+    await until(() => posts(r).length === 2, "the long offer");
+    const blocks = JSON.parse(posts(r)[1]?.params["blocks"] ?? "[]") as {
+      text?: { text: string };
+    }[];
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]?.text?.text).toContain("answer on screen");
+    expect(JSON.stringify(blocks)).not.toContain("&amp;&amp;");
+    r.finish?.();
+  });
+});
+
+describe("oversized messages", () => {
+  it("cuts a long CJK message and a split emoji to what the host accepts", async () => {
+    const r = await startRig();
+    await connect(r);
+    // 3000 CJK characters are 9000 bytes; the surrogate pair straddles the byte limit.
+    const body = `${"世".repeat(2730)}\u{1f600}${"世".repeat(300)}\ud83d`;
+    r.server.push(dm("U1", body));
+    await until(() => r.delivered.length === 1, "the delivery");
+    const text = r.delivered[0]?.replace(/^\[via Slack from U1\]\n/u, "") ?? "";
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(8192);
+    expect(text.isWellFormed()).toBe(true);
+    expect(text.startsWith("世")).toBe(true);
+    expect(r.errors).toEqual([]);
   });
 });

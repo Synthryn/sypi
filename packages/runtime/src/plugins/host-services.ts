@@ -55,8 +55,8 @@ export interface PluginHostServices {
   }) => boolean;
   readonly secrets?: PluginSecrets;
   /** What the application does for channel packages; absent where it cannot run a message as a turn. */
-  readonly channels?: Pick<ChannelPorts, "deliver" | "decide" | "record"> &
-    Partial<Pick<ChannelPorts, "open">>;
+  readonly channels?: Pick<ChannelPorts, "deliver" | "decide" | "record" | "redact"> &
+    Partial<Pick<ChannelPorts, "open" | "loopbackDevelopment">>;
 }
 
 const MAX_LIVE_JOBS = 16;
