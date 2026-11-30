@@ -146,7 +146,7 @@ export async function render(
   directory: string,
   signal: AbortSignal | undefined,
 ): Promise<Rendered> {
-  const source = input.source.replace(/\r\n/gu, "\n");
+  const source = input.source.replace(/\r\n?/gu, "\n");
   if (source.trim() === "") throw new RenderProblem("The diagram source is empty.");
   if (source.length > config.maxSourceChars)
     throw new RenderProblem(

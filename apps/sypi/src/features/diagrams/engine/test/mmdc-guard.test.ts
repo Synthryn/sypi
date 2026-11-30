@@ -65,6 +65,9 @@ describe("mermaid-cli guard", () => {
       "flowchart TD\n A-->B\n style A fill:#fff;background:src(x)",
       "flowchart TD\n A-->B\n linkStyle 0 stroke:red;background:cross-fade(a,b)",
       "flowchart TD\n A-->B\n A-->C; classDef c @import 'http://x'",
+      // a bare CR ends a line for Mermaid (it normalises \r\n? first)
+      'flowchart TD\n%% x\rA@{ img: "file:///etc/x" }\n',
+      'flowchart TD\r%% x\rA@{ img: "file:///etc/x" }\r',
     ];
     for (const source of sources)
       await expect(
@@ -86,6 +89,7 @@ describe("mermaid-cli guard", () => {
       'flowchart TD\n A@{ shape: rect, label: "a } b" }\n A-->B',
       "flowchart TD\n A-->B\n classDef c fill:#fff,stroke:rgb(1,2,3)\n style A fill:hsl(1,2%,3%)",
     ];
+    sources.push("---\r\ntitle: Pets\r\n---\r\nflowchart TD\r\n A-->B\r\n");
     for (const source of sources)
       expect(
         await draw(source, { mmdcPath: program, mmdcSandbox: false, mermaidEngine: "mmdc" }),
