@@ -3,9 +3,13 @@ import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 
-/** The repository's own config can name programs (fsmonitor, textconv, pager); none may run. */
+/**
+ * The repository's own config can name programs (fsmonitor, textconv, pager); none may run.
+ * Paths are literal: a conflicted file named `*` or `:(top)` must stage only itself.
+ */
 const SAFE = [
   "--no-pager",
+  "--literal-pathspecs",
   "--no-optional-locks",
   "-c",
   "core.fsmonitor=false",

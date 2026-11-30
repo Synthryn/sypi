@@ -318,6 +318,18 @@ describe("stage", () => {
     expect((await conflicts.list()).files).toEqual([]);
   });
 
+  it("stages only the named file when its name is a pathspec pattern", async () => {
+    make({ "*": FIVE, "app.ts": FIVE });
+    const root = repo?.root ?? "";
+    writeFileSync(join(root, "*"), "fixed\n");
+    writeFileSync(join(root, "secret.env"), "TOKEN=1\n");
+    await service().conflicts.stage("*");
+    const status = sh(root, "status", "--porcelain");
+    expect(status).toContain("M  *\n");
+    expect(status).toContain("UU app.ts\n");
+    expect(status).toContain("?? secret.env\n");
+  });
+
   it("stages a file the person fixed by hand, which has no hunks left", async () => {
     make({ "app.ts": FIVE });
     writeFileSync(join(repo?.root ?? "", "app.ts"), "fixed\n");
