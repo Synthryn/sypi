@@ -40,8 +40,12 @@ export function Header({ app }: { readonly app: AppStore }): ReactElement {
       className={`flex flex-row items-center shrink-0 bg-surface ${gap(1)} pl-${metrics.page * 2} pr-${Math.max(0, metrics.page - 1) * 2}`}
       style={{ minHeight: `${metrics.headerRows}rem` }}
     >
-      <GemMark rows={Math.min(config.gem.rows, metrics.headerRows)} box={metrics.headerRows} />
-      <span className={`shrink-0 pr-2 ${title} text-ink`}>{config.labels.title}</span>
+      {config.header.showMark && (
+        <GemMark rows={Math.min(config.gem.rows, metrics.headerRows)} box={metrics.headerRows} />
+      )}
+      {config.header.showTitle && (
+        <span className={`shrink-0 pr-2 ${title} text-ink`}>{config.labels.title}</span>
+      )}
       <div
         className={`flex flex-row flex-1 min-w-0 items-center justify-end overflow-hidden ${gap(1)}`}
       >

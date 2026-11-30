@@ -59,9 +59,11 @@ never touches a run already in flight.
 ## The settings page
 
 `settings.open` (Ctrl+, , `/settings`, or the palette entry **Settings**) opens a full-screen page
-with one tab per group of settings: Appearance, Text, Behavior, Interface, Keys, Runtime, Agents,
-Composer, Destinations, Extensions, Grants, MCP, Plugins, Profiles and Skills. Search finds a
-setting by name or description (`@settings` in the palette does the same).
+with one tab per group of settings: Appearance, Chat, Composer, Header, Text, Behavior, Interface,
+Keys, Runtime, Agents, Destinations, Extensions, Grants, MCP, Plugins, Profiles and Skills. Search
+finds a setting by name or description (`@settings` in the palette does the same). Chat, Composer
+and Header open with a live preview of that part of the app, drawn with the values you have staged
+and before anything is saved.
 
 | Key (setting)                   | Action                                                          |
 | ------------------------------- | --------------------------------------------------------------- |
@@ -90,6 +92,23 @@ table names. Counts of keys vary as features grow, so only the shape is listed.
 | `labels`, `transcript`                                                      | Title and placeholders; bubble style, width, spacing, role labels, thinking blocks                                                                    |
 | `composer`, `history`                                                       | Prefixes, completion, paste chips, history size; paging of older messages                                                                             |
 | `statusline`                                                                | Segment groups and order, truncation priority, presets, separators, colours, icons, density, narrow layout, labels (see [status line](statusline.md)) |
+| `keys`, `actions`                                                           | Global chords; `actions.keymap` and `actions.commands` (see [keyboard](keyboard.md))                                                                  |
+| `tools`, `diff`, `edits`, `search`, `har`, `images`                         | Tool cards, diffs, edit formats, search and fetch cards, HAR captures, images                                                                         |
+| `todos`, `intent`, `goal`, `queue`, `memory`, `subagents`                   | Surfaces of the work in progress                                                                                                                      |
+| `approvals`, `grants`, `redaction`, `destinations`, `originals`, `receipts` | Permissions and what is kept (see [security](security.md))                                                                                            |
+| `session`, `runtime`, `runControl`, `quit`, `switching`                     | Context usage, compaction, `/cd`, stop and continue, quitting                                                                                         |
+| `models`, `profiles`, `profileEditor`, `onboarding`, `subscription`         | Model picker and sign-in, profiles, first run, paused subscriptions                                                                                   |
+| `notifications`, `environment`, `copy`, `panes`                             | Alerts, host detection labels, copy buttons and copy on select, lazygit and Neovim panes                                                              |
+| `extensions`, `extensionOps`, `mcp`, `mcpContext`, `skills`, `pluginViews`  | Packages, MCP, skills (see [extensions](extensions.md))                                                                                               |
+| `palette`, `library`, `prompts`, `usage`, `settingsUi`                      | Palette, session library, prompt templates, usage view, this page                                                                                     |
+| Group                                                                       | What it configures                                                                                                                                    |
+| --------------------------------------------------------------------------- | -----------------------------------------------------------------------------------------                                                             |
+| `theme`, `appearance`                                                       | Active theme, user theme folder, token overrides; ASCII mode, high contrast                                                                           |
+| `layout`, `gem`                                                             | Density, composition, sidebar widths and breakpoints, dock heights; the header gem                                                                    |
+| `labels`, `transcript`                                                      | Title and placeholders; bubble style, width, spacing, role labels, thinking blocks                                                                    |
+| `chat`                                                                      | Your side, author marks, time on hover, markdown spacing and headings, code, tool cards                                                               |
+| `composer`, `history`                                                       | Prefixes, completion, paste chips, history size; paging of older messages                                                                             |
+| `statusline`                                                                | Segment order, truncation priority, separators, labels (see [status line](statusline.md))                                                             |
 | `keys`, `actions`                                                           | Global chords; `actions.keymap` and `actions.commands` (see [keyboard](keyboard.md))                                                                  |
 | `tools`, `diff`, `edits`, `search`, `har`, `images`                         | Tool cards, diffs, edit formats, search and fetch cards, HAR captures, images                                                                         |
 | `todos`, `intent`, `goal`, `queue`, `memory`, `subagents`                   | Surfaces of the work in progress                                                                                                                      |

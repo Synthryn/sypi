@@ -79,7 +79,11 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const file = filePathOf(kind, parsed);
   const pictured =
     config.images.startOpen && hasPicture(config.images, kind === "read", file, call.output);
-  const open = (t.collapsed[kind] && !pictured) === toggled;
+  const startFolded =
+    config.chat.toolsOpen === "per-tool"
+      ? t.collapsed[kind] && !pictured
+      : config.chat.toolsOpen === "collapsed";
+  const open = startFolded === toggled;
   const status =
     call.status === "running"
       ? { glyph: spinner, color: "bg-selected text-accent" }
@@ -113,7 +117,10 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const editable =
     file !== "" && editorLabel !== "" && actions.get("panes.nvim.open") !== undefined;
   return (
-    <div {...target} className={`flex flex-col w-full bg-raised ${theme.radius.card} ${padCard}`}>
+    <div
+      {...target}
+      className={`flex flex-col w-full bg-raised ${theme.radius.card} ${config.chat.toolDensity === "compact" ? padCard.replace(/^p-/u, "px-") : padCard}`}
+    >
       <button
         className="flex flex-col w-full"
         onClick={() => client.toggleExpanded(sessionId, toolCallId)}

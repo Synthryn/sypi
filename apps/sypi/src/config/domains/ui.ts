@@ -31,7 +31,7 @@ const headerSize = choiceSetting({
   options: ["auto", "regular", "compact"] as const,
   description:
     "Height of the header: regular is three rows, compact one. Auto is regular and falls back to compact in a short or small window.",
-  ui: ui("Header size"),
+  ui: { tab: "Header", group: "Header", label: "Header size" },
 });
 const minTarget = choiceSetting({
   id: "ui.minTarget",
@@ -69,7 +69,7 @@ const hints = boolSetting({
   id: "ui.hints",
   default: true,
   description: "Show a single quiet hint line (keys, tips) under the composer; off hides it.",
-  ui: ui("Show hints"),
+  ui: { tab: "Composer", group: "Hint", label: "Show hint line" },
 });
 const hintText = textSetting({
   id: "ui.hintText",
@@ -77,7 +77,7 @@ const hintText = textSetting({
   empty: true,
   description:
     "The hint under the composer; {send} and {newline} become the keys bound to those actions. Empty shows none.",
-  ui: ui("Composer hint"),
+  ui: { tab: "Composer", group: "Hint", label: "Hint text" },
 });
 const pageHints = boolSetting({
   id: "ui.pageHints",

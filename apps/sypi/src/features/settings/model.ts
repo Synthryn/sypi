@@ -19,10 +19,17 @@ export const slug = (tab: string): string =>
     .replace(/[^a-z0-9]+/gu, "-")
     .replace(/^-+|-+$/gu, "");
 
-/** Tabs in the order the registry first mentions them. */
-export const tabsOf = (definitions: readonly SettingDefinition[]): string[] => [
-  ...new Set(definitions.map((d) => d.ui.tab)),
-];
+/** The tabs of the app's own surfaces follow Appearance, in this order. */
+const LEADING = ["Appearance", "Chat", "Composer", "Header"];
+
+/** Leading tabs first, the rest in the order the registry first mentions them. */
+export const tabsOf = (definitions: readonly SettingDefinition[]): string[] => {
+  const all = [...new Set(definitions.map((d) => d.ui.tab))];
+  return [
+    ...LEADING.filter((tab) => all.includes(tab)),
+    ...all.filter((tab) => !LEADING.includes(tab)),
+  ];
+};
 
 /** Every word of the query must appear in the setting's tab, group, label, id or description. */
 export function matches(definition: SettingDefinition, query: string): boolean {

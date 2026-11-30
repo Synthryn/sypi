@@ -98,6 +98,27 @@ describe("the header", () => {
     }
   });
 
+  it("shows the title and the mark only while their settings are on", async () => {
+    const t = await mount();
+    try {
+      const titleRow = (): string =>
+        t.view
+          .frame()
+          .split("\n")
+          .find((line) => line.includes("Review work")) ?? "";
+      expect(titleRow()).toContain("SyPi");
+      t.configStore.set((current) => withHeader(current, { showTitle: false }));
+      await t.settle();
+      expect(titleRow()).not.toContain("SyPi");
+      const withMark = titleRow().search(/\S/u);
+      t.configStore.set((current) => withHeader(current, { showTitle: false, showMark: false }));
+      await t.settle();
+      expect(titleRow().search(/\S/u)).toBeGreaterThan(withMark);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
   it("offers the settings icon button only while its setting is on", async () => {
     const t = await mount();
     try {

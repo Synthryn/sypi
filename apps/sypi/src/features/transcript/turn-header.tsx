@@ -8,8 +8,15 @@ import { fill } from "../session-commands/model.ts";
 import { useTicker } from "../ticker.ts";
 import type { TurnMeta, TurnMetas } from "./turn-meta.ts";
 
-/** The time of a message: the clock, or how long ago, by the `turns.timestamps` setting. */
-export function timeText(at: number, now: number, config: SypiConfig["turns"]): string {
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** The time of a message: the clock (with its date when `dated`), or how long ago, by `turns.timestamps`. */
+export function timeText(
+  at: number,
+  now: number,
+  config: SypiConfig["turns"],
+  dated = false,
+): string {
   if (config.timestamps === "relative") {
     const minutes = Math.floor(Math.max(0, now - at) / 60_000);
     if (minutes < 1) return config.justNow;
@@ -20,9 +27,12 @@ export function timeText(at: number, now: number, config: SypiConfig["turns"]): 
   }
   const date = new Date(at);
   const minute = String(date.getMinutes()).padStart(2, "0");
-  if (config.clock === "24h") return `${String(date.getHours()).padStart(2, "0")}:${minute}`;
+  const day = dated ? `${MONTHS[date.getMonth()]} ${date.getDate()} ` : "";
+  if (config.clock === "24h") {
+    return `${day}${String(date.getHours()).padStart(2, "0")}:${minute}`;
+  }
   const hour = date.getHours() % 12 === 0 ? 12 : date.getHours() % 12;
-  return `${hour}:${minute} ${date.getHours() < 12 ? "am" : "pm"}`;
+  return `${day}${hour}:${minute} ${date.getHours() < 12 ? "am" : "pm"}`;
 }
 
 const tokenText = (tokens: number, config: SypiConfig["turns"]): string =>
@@ -38,10 +48,14 @@ export function headerParts(
   now: number,
   ticking: boolean,
   narrow = false,
+  /** Leave the time out (`chat.timestampWhen` hover, pointer away). */
+  hideTime = false,
 ): string[] {
   const t = config.turns;
   const parts: string[] = [];
-  if (t.timestamps !== "off") parts.push(timeText(meta.at, now, t));
+  if (t.timestamps !== "off" && !hideTime) {
+    parts.push(timeText(meta.at, now, t, config.chat.timestampFormat === "date-time"));
+  }
   if (role === "user") return parts;
   // The model name is the first to go when the line would wrap on a narrow window.
   if (t.model && !narrow && meta.model !== undefined) parts.push(meta.model);
@@ -62,6 +76,7 @@ export function TurnHeader({
   role,
   live,
   lead = true,
+  hideTime = false,
 }: {
   readonly metas: Store<TurnMetas>;
   readonly id: string;
@@ -69,6 +84,8 @@ export function TurnHeader({
   readonly live: boolean;
   /** Beside a name: a separator leads. Alone, as a footnote under a bubble: it does not. */
   readonly lead?: boolean;
+  /** The time is left out (`chat.timestampWhen` hover, pointer away). */
+  readonly hideTime?: boolean;
 }): ReactElement | null {
   const { theme, config } = useEnvironment();
   const narrow = useNarrow();
@@ -76,7 +93,7 @@ export function TurnHeader({
   const ticking = live && meta?.endedAt === undefined && !config.progress.reduceMotion;
   useTicker(ticking && config.turns.duration, config.progress.tickMs);
   if (meta === undefined) return null;
-  const parts = headerParts(meta, role, config, Date.now(), ticking, narrow);
+  const parts = headerParts(meta, role, config, Date.now(), ticking, narrow, hideTime);
   if (parts.length === 0) return null;
   return (
     <span className={lead ? `${theme.typography.chrome} text-subtle` : theme.typography.footnote}>

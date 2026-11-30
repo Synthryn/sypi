@@ -1,6 +1,6 @@
 import { boolSetting, choiceSetting, textSetting, type SettingDefinition } from "../registry.ts";
 
-const ui = (label: string) => ({ tab: "Appearance", group: "Turn headers", label });
+const ui = (label: string) => ({ tab: "Chat", group: "Turn headers", label });
 const text = (key: string, value: string, label: string, description: string) =>
   textSetting({
     id: `turns.${key}`,

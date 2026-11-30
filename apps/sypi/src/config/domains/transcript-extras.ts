@@ -1,3 +1,4 @@
+import { CHAT_SETTINGS } from "./chat.ts";
 import { FIND_SETTINGS } from "./find.ts";
 import { HERO_SETTINGS } from "./hero.ts";
 import { KEY_PRESETS_SETTINGS } from "./key-presets.ts";
@@ -9,6 +10,7 @@ import { TURNS_SETTINGS } from "./turns.ts";
 /** Turn headers, the transcript outline progress spinners, session tabs and the landing, in Settings order. */
 /** Turn headers, find, the outline, progress spinners, session tabs and key presets, in Settings order. */
 export const TRANSCRIPT_EXTRAS_SETTINGS = [
+  ...CHAT_SETTINGS,
   ...TURNS_SETTINGS,
   ...FIND_SETTINGS,
   ...OUTLINE_SETTINGS,

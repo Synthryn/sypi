@@ -1,4 +1,4 @@
-import { memo, type ReactElement, type ReactNode } from "react";
+import { memo, useState, type ReactElement, type ReactNode } from "react";
 import { Slot } from "../../slots/slot.tsx";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import { selectBlock, selectMessage, selectToolCall } from "../../state/selectors.ts";
@@ -11,6 +11,7 @@ import { FailedCard } from "./failed-card.tsx";
 import { Shimmer } from "./shimmer.tsx";
 import type { Group } from "./groups.ts";
 import { TurnHeader } from "./turn-header.tsx";
+import { avatarGlyph } from "./chat-look.ts";
 import type { TurnMetas } from "./turn-meta.ts";
 import { createStore, useStore, type Store } from "../../state/store.ts";
 import { useBarState } from "./bar-state.ts";
@@ -84,14 +85,38 @@ function Frame({
   const { reduceMotion, livePulse, pulseMs } = config.progress;
   const live = turn?.live === true && livePulse !== "off" && !reduceMotion;
   const beat = useTicker(live, pulseMs);
+  const [over, setOver] = useState(false);
+  const [tapped, setTapped] = useState(false);
+  const hoverTime = config.chat.timestampWhen === "hover";
+  // The time is drawn while the pointer is over the message (a tap on a touch screen).
+  const hideTime = hoverTime && !over && !tapped;
+  const hover = hoverTime
+    ? {
+        onHoverStart: () => setOver(true),
+        onHoverEnd: () => setOver(false),
+        onClick: () => setTapped((was) => !was),
+      }
+    : {};
   const label = `${theme.typography.chrome} ${theme.typography.strong} text-subtle`;
   // The reply's mark breathes while it streams, on the beat the live pulse already keeps.
   const dim = live && config.progress.typingMark && beat % 2 === 1;
   const tone = role === "user" ? "text-ink" : dim ? "text-subtle" : "text-accent";
-  const marker = (
-    <span className={`${tone}${continued ? " invisible" : ""}`}>{theme.icons[role]}</span>
-  );
   const name = role === "user" ? t.userLabel : t.assistantLabel;
+  const glyph = avatarGlyph(config.chat, theme.icons, role, name === "" ? role : name);
+  const marker = glyph !== "" && (
+    <span className={`${tone}${continued ? " invisible" : ""}`}>{glyph}</span>
+  );
+  const header = (lead: boolean) =>
+    turn !== undefined && (
+      <TurnHeader
+        metas={turn.metas}
+        id={turn.id}
+        role={role}
+        live={turn.live}
+        lead={lead}
+        hideTime={hideTime}
+      />
+    );
   const heading = t.roleLabels && !continued && (
     <div className={`flex flex-row ${gap}`}>
       {marker}
@@ -100,14 +125,12 @@ function Frame({
       ) : (
         <span className={label}>{name}</span>
       )}
-      {turn !== undefined && (
-        <TurnHeader metas={turn.metas} id={turn.id} role={role} live={turn.live} />
-      )}
+      {header(true)}
     </div>
   );
   if (t.style === "compact") {
     return (
-      <div className={`flex flex-row ${gap}`}>
+      <div className={`flex flex-row ${gap}`} {...hover}>
         {t.roleLabels && marker}
         <div className="flex flex-1 flex-col min-w-0">
           {children}
@@ -118,15 +141,16 @@ function Frame({
   }
   if (t.style === "flat") {
     return (
-      <div className="flex flex-col w-full">
+      <div className="flex flex-col w-full" {...hover}>
         {heading}
         {children}
         {footer}
       </div>
     );
   }
-  // The bubble holds the words alone. Who and when are footnotes under it; the assistant's small
-  // mark stands in the left margin, so both sides keep the same margin to the content column.
+  // The bubble holds the words alone. Who and when are footnotes under it; the author's small
+  // mark stands in the margin at the bubble's side, so both sides keep the same margin to the
+  // content column.
   const user = role === "user";
   const tint = failed
     ? "bg-danger-soft"
@@ -134,28 +158,28 @@ function Frame({
       ? "bg-raised"
       : "bg-surface";
   const bubble = `flex flex-col ${wide ? "flex-1 min-w-0 " : ""}${BUBBLE_WIDTH[t.bubbleWidth]} ${theme.radius.card} ${padCard.replace(/^p-/u, "px-")} ${PADDING_Y[t.bubblePaddingY] ?? ""} ${tint}`;
-  const note = turn !== undefined && !continued && (
-    <TurnHeader metas={turn.metas} id={turn.id} role={role} live={turn.live} lead={false} />
-  );
-  const side = user ? "justify-end" : "justify-start";
-  const mark = (
+  const note = !continued && header(false);
+  const right = user && config.chat.userAlign === "right";
+  const side = right ? "justify-end" : "justify-start";
+  // Beside a left-hand bubble the mark's column is kept (empty for yours) so the two sides line up.
+  const mark = !right && glyph !== "" && (
     <span
-      className={`${theme.typography.chrome} ${dim ? "text-subtle" : "text-accent"}${continued ? " invisible" : ""}`}
+      className={`${theme.typography.chrome} ${dim ? "text-subtle" : "text-accent"}${continued || user ? " invisible" : ""}`}
     >
-      {theme.icons.assistant}
+      {glyph}
     </span>
   );
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col" {...hover}>
       <div className={`flex flex-row ${gap} ${side}`}>
-        {!user && mark}
+        {mark}
         <div className={bubble}>{children}</div>
       </div>
       {(note !== false || footer !== undefined) && (
-        // Under the bubble, on its own side; the assistant's note clears the mark's column.
+        // Under the bubble, on its own side; a left-hand note clears the mark's column.
         <div className={`flex flex-row items-center ${gap} ${side}`}>
-          {!user && (
-            <span className={`${theme.typography.chrome} invisible`}>{theme.icons.assistant}</span>
+          {!right && glyph !== "" && (
+            <span className={`${theme.typography.chrome} invisible`}>{glyph}</span>
           )}
           {note}
           {footer}

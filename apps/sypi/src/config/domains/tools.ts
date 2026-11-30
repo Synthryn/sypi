@@ -40,7 +40,7 @@ const WORD: Record<ToolKind, string> = {
   other: "Other tool",
 };
 const START_OPEN: ReadonlySet<ToolKind> = new Set(["edit", "bash", "wait", "ask"]);
-const ui = (group: string, label: string) => ({ tab: "Appearance", group, label });
+const ui = (group: string, label: string) => ({ tab: "Chat", group, label });
 const cap = (kind: ToolKind): string => kind.charAt(0).toUpperCase() + kind.slice(1);
 
 const perKind = <T>(make: (kind: ToolKind) => SettingDefinition<T>) =>

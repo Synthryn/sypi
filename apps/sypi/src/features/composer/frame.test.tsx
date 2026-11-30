@@ -3,6 +3,9 @@ import { mount } from "./harness.tsx";
 
 const rowWith = (frame: string, text: string): number =>
   frame.split("\n").findIndex((line) => line.includes(text));
+/** Rows that carry a box-drawing character. */
+const outline = (frame: string): number =>
+  frame.split("\n").filter((line) => /[\u2500-\u257f]/u.test(line)).length;
 
 describe("the composer card", () => {
   it("sends with the Send button", async () => {
@@ -84,6 +87,17 @@ describe("the composer card", () => {
     } finally {
       await without.view.unmount();
       await withImages.view.unmount();
+    }
+  });
+
+  it("outlines the card for the border setting", async () => {
+    const plain = await mount({ composer: { border: "none" } }, { columns: 120 });
+    const line = await mount({ composer: { border: "line" } }, { columns: 120 });
+    try {
+      expect(outline(line.view.frame())).toBeGreaterThan(outline(plain.view.frame()));
+    } finally {
+      await plain.view.unmount();
+      await line.view.unmount();
     }
   });
 });

@@ -8,12 +8,25 @@
   (Minimal, Developer, Full, Chips), a centre group, per-segment colour and icon, density, separate narrow
   layouts below a column width, plus new `clock` and `focus` segments and `/focus-timer`. The `status-styles`
   package is removed; its git, battery, cost, load and version segments are not carried over.
+
 ### Skills
 
 - The Skills package browses the public skills index that `npx skills` uses: `/skills market` (search as you type,
   popular, trending), a detail with publisher, installs, source and a `SKILL.md` preview, and install through the same
   review sheet with its digest. The index is read through a consented `GET` destination (the guided "Connect an HTTP API"
   form); a panel with no buttons no longer breaks the host's frame contract.
+
+### Chat, composer and header customisation
+
+- Settings has Chat, Composer and Header tabs right after Appearance, each with a live preview drawn from the
+  values you have staged (the real message, tool card, composer and header views over a small sample).
+- New Chat settings: `chat.userAlign` (your bubbles right or left), `chat.avatar` (theme mark, initial or none),
+  `chat.timestampWhen` (always or on hover) and `chat.timestampFormat` (time or date and time),
+  `chat.markdownSpacing` and `chat.headingStyle`, `chat.codeBorder`, `chat.codeBackground` and `chat.codeWrap`,
+  `chat.toolDensity` and `chat.toolsOpen` (per tool, all open or all folded).
+- New `composer.border` (none, line, accent) and `header.showTitle` / `header.showMark`. The composer hint and
+  placeholder and the header size moved into the Composer and Header tabs; the transcript, turn header and tool card
+  settings moved into Chat. No key changed name.
 
 ### Removed plugins
 

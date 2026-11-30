@@ -20,6 +20,8 @@ export interface FrameProps {
   readonly onStop: () => void;
 }
 
+const BORDER = { none: "", line: "border border-border", accent: "border border-accent" } as const;
+
 /**
  * The composer's card: attach and model icon buttons, the text field and a large Send button on one
  * line (stacked above a toolbar on a narrow window), padded two columns by one row, with at most one
@@ -70,7 +72,9 @@ export function ComposerFrame(props: FrameProps): ReactElement {
   return (
     <div className={`flex flex-col ${px(metrics.page)} ${narrow ? "" : py(0)}`}>
       {props.list}
-      <div className={`flex flex-col bg-raised rounded-xl ${px(2)} ${py(1)} ${gap(1)}`}>
+      <div
+        className={`flex flex-col bg-raised rounded-xl ${BORDER[composer.border]} ${px(2)} ${py(1)} ${gap(1)}`}
+      >
         <Slot id="composer.banner" />
         {props.pastes.length === 0 ? null : (
           <div className={`flex flex-row flex-wrap ${gap(1)}`}>

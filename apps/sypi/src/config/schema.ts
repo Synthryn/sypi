@@ -183,6 +183,7 @@ export interface SypiConfig extends DomainConfig {
     readonly shellAddToContext: boolean;
     readonly sendLabel: string;
     readonly stopLabel: string;
+    readonly border: "none" | "line" | "accent";
   };
   readonly transcript: {
     readonly style: "chat" | "flat" | "compact";
@@ -239,7 +240,14 @@ export interface SypiConfig extends DomainConfig {
 
 /** The views' configuration, read from the applied settings; `home` places the default theme folder. */
 export function configFrom(settings: Settings, home: string): SypiConfig {
-  const get = <T>(definition: SettingDefinition<T>): T => settings.get(definition);
+  return configFromGetter((definition) => settings.get(definition), home);
+}
+
+/** The same configuration from any source of values, such as the Settings page's staged choices. */
+export function configFromGetter(
+  get: <T>(definition: SettingDefinition<T>) => T,
+  home: string,
+): SypiConfig {
   const directory = get(themeDirectory);
   return {
     theme: {
@@ -317,6 +325,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       shellAddToContext: get(composer.composerShellAddToContext),
       sendLabel: get(composer.composerSendLabel),
       stopLabel: get(composer.composerStopLabel),
+      border: get(composer.composerBorder),
     },
     transcript: {
       style: get(transcriptStyle),

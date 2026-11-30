@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactElement } from "react";
 import { CodeBlock, Markdown } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
+import { codeBlockProps, markdownClasses, markdownGap } from "./chat-look.ts";
 import { contextMenus } from "../context-menu/controller.ts";
 import { runItem } from "../context-menu/run.ts";
 import { barItems } from "../message-actions/bar.tsx";
@@ -63,7 +64,7 @@ function Fenced({
   const side = ui.toolbarAlign === "end" ? "justify-between" : "justify-start";
   return (
     <div
-      className={`flex flex-col w-full max-w-full min-w-[${cells}ch]`}
+      className={`flex flex-col w-full max-w-full ${config.chat.codeWrap ? "" : `min-w-[${cells}ch]`}`}
       {...(on
         ? {
             ...(ui.toolbar === "focus" ? { tabIndex: 0 } : {}),
@@ -98,7 +99,7 @@ function Fenced({
       <CodeBlock
         code={block.code}
         language={block.language}
-        lineNumbers={config.transcript.codeLineNumbers}
+        {...codeBlockProps(config.chat, config.transcript.codeLineNumbers)}
         showLanguage={false}
         copyButton={false}
       />
@@ -118,15 +119,22 @@ export function MessageMarkdown({
 }): ReactElement {
   const { config } = useEnvironment();
   const parts = useMemo(() => segments(text), [text]);
-  const codeBlock = { lineNumbers: config.transcript.codeLineNumbers };
+  const codeBlock = codeBlockProps(config.chat, config.transcript.codeLineNumbers);
+  const classes = markdownClasses(config.chat);
   return (
-    <div className="flex flex-col gap-1">
+    <div className={`flex flex-col ${markdownGap(config.chat)}`}>
       {parts.map((part, at) =>
         part.kind === "code" ? (
           // Parts have no identity but their position in the text.
           <Fenced key={at} client={client} block={part.block} index={part.index} />
         ) : (
-          <Markdown key={at} source={part.text} streaming={streaming} codeBlock={codeBlock} />
+          <Markdown
+            key={at}
+            source={part.text}
+            streaming={streaming}
+            codeBlock={codeBlock}
+            {...(classes === undefined ? {} : { classes })}
+          />
         ),
       )}
     </div>

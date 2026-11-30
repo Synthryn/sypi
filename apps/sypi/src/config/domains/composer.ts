@@ -2,6 +2,14 @@ import { boolSetting, choiceSetting, intSetting, textSetting } from "../registry
 
 const ui = (group: string, label: string) => ({ tab: "Composer", group, label });
 
+export const composerBorder = choiceSetting({
+  id: "composer.border",
+  default: "none",
+  options: ["none", "line", "accent"] as const,
+  description: "Outline of the composer card: none, a thin line, or the accent colour.",
+  ui: ui("Look", "Border"),
+});
+
 export const composerAutoFocus = boolSetting({
   id: "composer.autoFocus",
   default: true,

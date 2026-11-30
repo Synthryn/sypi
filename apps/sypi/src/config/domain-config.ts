@@ -56,6 +56,7 @@ import { promptHistoryConfig, type PromptHistoryConfig } from "./domains/prompt-
 import { contextMenuConfig, type ContextMenuConfig } from "./domains/context-menu.ts";
 import { gemConfig, type GemConfig } from "./domains/gem.ts";
 import { launchConfig, uiConfig, type LaunchConfig, type UiConfig } from "./domains/ui.ts";
+import { chatConfig, type ChatConfig } from "./domains/chat.ts";
 import { headerConfig, type HeaderConfig } from "./domains/header.ts";
 import { responsiveConfig, type ResponsiveConfig } from "./domains/responsive.ts";
 import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts";
@@ -102,6 +103,7 @@ import { splitConfig, type SplitConfig } from "./domains/split.ts";
 export interface DomainConfig {
   readonly statusline: StatuslineConfig;
   readonly header: HeaderConfig;
+  readonly chat: ChatConfig;
   readonly gem: GemConfig;
   readonly ui: UiConfig;
   readonly launch: LaunchConfig;
@@ -204,6 +206,7 @@ export function domainConfigFrom(
     prompts: promptsConfig(get, home),
     statusline: statuslineConfig(get),
     header: headerConfig(get),
+    chat: chatConfig(get),
     gem: gemConfig(get),
     ui: uiConfig(get),
     launch: launchConfig(get),

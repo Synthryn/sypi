@@ -6,7 +6,8 @@ import { mountSettings } from "./harness.tsx";
 
 const firstTab = SETTINGS.definitions.filter((d) => d.ui.tab === SETTINGS.definitions[0]?.ui.tab);
 const last = firstTab.at(-1);
-const lastText = last?.description ?? "";
+// A label, not the description: a long description wraps across rows and never matches as one line.
+const lastText = last?.ui.label ?? "";
 
 describe("settings page scrolling", () => {
   it("scrolls every tab with PageDown and PageUp", async () => {

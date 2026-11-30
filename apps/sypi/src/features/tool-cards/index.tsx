@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import type { ToolKind } from "../../config/domains/tools.ts";
 import type { ClientStore } from "../../state/client-store.ts";
+import type { SlotRegistry } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
 import { ToolCard, type ToolCardProps } from "./card.tsx";
 import { KIND_SLUGS } from "./model.ts";
@@ -8,15 +9,19 @@ import { KIND_SLUGS } from "./model.ts";
 const card = (client: ClientStore, kind: ToolKind | undefined) => (props: ToolCardProps) =>
   createElement(ToolCard, { client, kind, toolCallId: props.toolCallId });
 
+/** The family default draws any tool, MCP tools and unknown ones included. */
+export function declareCards(slots: SlotRegistry, client: ClientStore): void {
+  slots.declare("tool.card.", card(client, undefined) as never);
+  for (const [id, kind] of Object.entries(KIND_SLUGS)) {
+    slots.declare(`tool.card.${id}`, card(client, kind) as never);
+  }
+}
+
 /** The card of each tool call of a message: header with status and time, expandable body. */
 export const toolCards: Feature = {
   id: "tool-cards",
   install({ slots, client, actions }) {
-    // The family default draws any tool, MCP tools and unknown ones included.
-    slots.declare("tool.card.", card(client, undefined) as never);
-    for (const [id, kind] of Object.entries(KIND_SLUGS)) {
-      slots.declare(`tool.card.${id}`, card(client, kind) as never);
-    }
+    declareCards(slots, client);
     return actions.provide({
       id: "tool.expandLast",
       title: "Expand last tool card",

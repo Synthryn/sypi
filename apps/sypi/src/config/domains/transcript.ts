@@ -1,6 +1,6 @@
 import { boolSetting, choiceSetting, intSetting, textSetting } from "../registry.ts";
 
-const ui = (label: string) => ({ tab: "Appearance", group: "Transcript", label });
+const ui = (label: string) => ({ tab: "Chat", group: "Transcript", label });
 
 export const transcriptStyle = choiceSetting({
   id: "transcript.style",

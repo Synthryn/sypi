@@ -5,6 +5,7 @@ import type { SlotRegistry } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
 import type { ThemeCatalog } from "../../theme/registry.ts";
 import { slug } from "./model.ts";
+import { LivePreview } from "./panels/chat-preview.tsx";
 import { createPanels, PanelButtons } from "./panels/index.tsx";
 import { createSettingsPage } from "./state.ts";
 import { SettingsView } from "./view.tsx";
@@ -30,7 +31,7 @@ export function settingsFeature(deps: {
         saved: () => config.get().settingsUi.saved,
         blocked: () => config.get().settingsUi.blocked,
       });
-      const panels = createPanels({
+      const context = {
         page,
         config,
         app,
@@ -38,10 +39,17 @@ export function settingsFeature(deps: {
         slots,
         actions,
         catalog: deps.catalog,
-      });
+      };
+      const panels = createPanels(context);
       for (const tab of new Set(panels.all.map((panel) => panel.tab))) {
         slots.declare(`settings.section.${slug(tab)}`, () =>
           createElement(PanelButtons, { panels, tab }),
+        );
+      }
+      // Chat, Composer and Header show the part of the app they customise, drawn as staged.
+      for (const part of ["chat", "composer", "header"] as const) {
+        slots.declare(`settings.section.${part}`, () =>
+          createElement(LivePreview, { ctx: context, part }),
         );
       }
       let shown: (() => void) | undefined;

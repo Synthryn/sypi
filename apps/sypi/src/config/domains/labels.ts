@@ -16,12 +16,13 @@ export const labelEmptyTranscript = label(
   "Shown while the transcript is empty.",
   "Empty transcript",
 );
-export const labelComposerPlaceholder = label(
-  "composerPlaceholder",
-  "Message SyPi",
-  "Placeholder in the empty composer.",
-  "Composer placeholder",
-);
+export const labelComposerPlaceholder = textSetting({
+  id: "labels.composerPlaceholder",
+  default: "Message SyPi",
+  empty: true,
+  description: "Placeholder in the empty composer.",
+  ui: { tab: "Composer", group: "Hint", label: "Placeholder" },
+});
 export const labelStatusPlaceholder = label(
   "statusPlaceholder",
   "status line",
