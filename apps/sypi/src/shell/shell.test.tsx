@@ -157,6 +157,28 @@ describe("Shell compositions", () => {
     await view.unmount();
   });
 
+  it("lets the plugin panel use the home share on the empty home screen, by its own setting", async () => {
+    const shown = async (homeShare: number) => {
+      const { view, slots, app, settle } = await mount(
+        { pluginViews: { maxRows: 100, maxShare: 30, homeShare } },
+        { columns: 120, rows: 40 },
+      );
+      slots.declare("plugin.views", Tall);
+      app.set((state) => ({ ...state, panelHome: true }));
+      await settle();
+      const count = (view.frame().match(/panel-row-\d+/gu) ?? []).length;
+      // The transcript keeps its minimum rows whatever the panel takes.
+      const frame = view.frame();
+      await view.unmount();
+      return { count, frame };
+    };
+    const small = await shown(20);
+    const large = await shown(90);
+    expect(small.count).toBeLessThanOrEqual(12);
+    expect(large.count).toBeGreaterThan(small.count + 12);
+    expect(large.frame).toContain("TRANSCRIPT");
+  });
+
   it("with nothing installed the regions draw nothing but the header", async () => {
     const config = testConfig();
     const store = createAppStore({ themeId: config.theme.id, runtime: undefined });

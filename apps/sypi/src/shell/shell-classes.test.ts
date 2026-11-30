@@ -12,6 +12,7 @@ it("lists the plugin panel's class for every window height", () => {
       Array.from({ length: 200 }, (_, rows) => [
         cappedClass(1, panelRows(pluginViews, rows, narrow)),
         cappedClass(1, panelRows(pluginViews, rows, narrow, true)),
+        cappedClass(1, panelRows(pluginViews, rows, narrow, false, true)),
       ]).flat(),
     )
     .filter((className) => !listed.has(className));

@@ -47,6 +47,8 @@ import { Grid } from "./grid.tsx";
 import { NoticeCard } from "./notice.tsx";
 import { Card, SectionHeader } from "../../ui/surfaces.tsx";
 import { ScrollBox } from "./scroll-box.tsx";
+import { HistoryToggle } from "./history-toggle.tsx";
+import { FreshView, Revealed } from "./fresh.tsx";
 import type { PluginViewsModel } from "./model.ts";
 import { ImageRoots, RichNode } from "./rich-nodes.tsx";
 import { isHiddenNode, payloadsOf } from "./payloads.ts";
@@ -162,14 +164,14 @@ function Group({
   const stack = <div className={`flex flex-col ${gap}`}>{body}</div>;
   // The view's frame is the card: a group inside it is a headed section, never a card in a card.
   return (
-    <div className={`flex flex-col ${gap} ${depth > 1 ? "pl-2" : ""}`}>
+    <Revealed nodeId={node.nodeId} className={`flex flex-col ${gap} ${depth > 1 ? "pl-2" : ""}`}>
       {repeated ? null : depth === 1 ? (
         <SectionHeader title={node.label} />
       ) : (
         <span className={`${theme.typography.headline} text-ink`}>{node.label}</span>
       )}
       {stack}
-    </div>
+    </Revealed>
   );
 }
 
@@ -319,7 +321,9 @@ export function PortableView({
             <Grid header={shown.view.rich.columns} rows={shown.view.rich.rows} />
           )}
           <ImageRoots.Provider value={roots}>
-            <Nodes node={shown.view.root} control={control} titles={[maker, title]} />
+            <FreshView owner={model} view={shown.view}>
+              <Nodes node={shown.view.root} control={control} titles={[maker, title]} />
+            </FreshView>
           </ImageRoots.Provider>
           {state.status[deliveryId] !== undefined && (
             <span className={theme.typography.footnote}>{state.status[deliveryId]}</span>
@@ -353,7 +357,7 @@ export function ViewsSurface({
   readonly focused: boolean;
   readonly onFocusChange: (focused: boolean) => void;
 }): ReactElement | null {
-  const { config, theme } = useEnvironment();
+  const { config } = useEnvironment();
   const deliveries = useStore(model.state, (s) => s.deliveries);
   const [opened, setOpened] = useState<readonly string[]>([]);
   if (hidden || !config.pluginViews.show) return null;
@@ -362,7 +366,7 @@ export function ViewsSurface({
   );
   if (shown.length === 0) return null;
   return (
-    <ScrollBox focused={focused} onFocusChange={onFocusChange}>
+    <ScrollBox focused={focused} home={home} onFocusChange={onFocusChange}>
       {shown.map((delivery) => {
         const packageId =
           delivery.delivery.kind === "notification"
@@ -373,20 +377,17 @@ export function ViewsSurface({
         return (
           <Fragment key={delivery.deliveryId}>
             {history && (
-              <button
-                className={`px-2 text-subtle ${theme.typography.chrome}`}
-                onClick={() =>
+              <HistoryToggle
+                packageId={packageId}
+                open={open}
+                onToggle={() =>
                   setOpened((now) =>
                     now.includes(delivery.deliveryId)
                       ? now.filter((item) => item !== delivery.deliveryId)
                       : [...now, delivery.deliveryId],
                   )
                 }
-              >
-                {fill(open ? config.pluginViews.historyHide : config.pluginViews.historyShow, {
-                  package: packageId,
-                })}
-              </button>
+              />
             )}
             {(!history || open) && (
               <PortableView model={model} delivery={delivery} client={client} />

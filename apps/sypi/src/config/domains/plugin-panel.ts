@@ -55,6 +55,15 @@ export const pluginViewsFocusSharePhone = intSetting({
     "Tallest the plugin panel grows, as a percentage of the window's rows, while the keyboard is inside it on a narrow window (a phone).",
   ui: { tab: "Plugins", group, label: "Focused panel max height on a phone (%)" },
 });
+export const pluginViewsHomeShare = intSetting({
+  id: "pluginViews.homeShare",
+  default: 80,
+  min: 10,
+  max: 100,
+  description:
+    "Tallest the plugin panel grows, as a percentage of the window's rows, on the empty home screen, where no conversation needs the room. The larger of this and the panel's other shares applies.",
+  ui: { tab: "Plugins", group, label: "Panel max height on the home screen (%)" },
+});
 export const pluginViewsConfirmDestructive = boolSetting({
   id: "pluginViews.confirmDestructive",
   default: true,
@@ -70,6 +79,7 @@ export const PLUGIN_PANEL_SETTINGS = [
   pluginViewsMaxSharePhone,
   pluginViewsFocusShare,
   pluginViewsFocusSharePhone,
+  pluginViewsHomeShare,
   pluginViewsConfirmDestructive,
 ] as const;
 
@@ -80,6 +90,7 @@ export interface PluginPanelConfig {
   readonly maxSharePhone: number;
   readonly focusShare: number;
   readonly focusSharePhone: number;
+  readonly homeShare: number;
   readonly confirmDestructive: boolean;
 }
 
@@ -93,6 +104,7 @@ export function pluginPanelConfig(
     maxSharePhone: get(pluginViewsMaxSharePhone),
     focusShare: get(pluginViewsFocusShare),
     focusSharePhone: get(pluginViewsFocusSharePhone),
+    homeShare: get(pluginViewsHomeShare),
     confirmDestructive: get(pluginViewsConfirmDestructive),
   };
 }

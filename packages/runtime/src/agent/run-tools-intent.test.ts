@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -77,6 +77,40 @@ describe("a finished call", () => {
         { kind: "edit", outcome: "denied", journaled: true, files: 0, lines: 0 },
       ]);
     } finally {
+      rmSync(directory, { recursive: true });
+    }
+  });
+});
+
+describe("tool elapsed time", () => {
+  it("leaves out the time the run waited for a person to decide an approval", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "elapsed-"));
+    vi.useFakeTimers();
+    try {
+      const scope = { clientId: "c", submissionId: "s" } as unknown as JournalScope;
+      const tools = new RunTools({ todos: new TodoStore(directory), heartbeatMs: 1000 });
+      const events: { kind: string; elapsedMs?: number }[] = [];
+      const activity = new BatchActivity(tools, scope, (event) => events.push(event));
+      activity.intent("call-1", { kind: "mcp-tool", binding: delegate }, undefined);
+      activity.start("call-1", null, "run");
+      await vi.advanceTimersByTimeAsync(500);
+      let approve!: (value: string) => void;
+      const waiting = tools.awaitingApproval(
+        "run",
+        new Promise<string>((resolve) => {
+          approve = resolve;
+        }),
+      );
+      // The heartbeat during the wait shows the work done, not the wait.
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(events.filter((e) => e.kind === "tool.elapsed").at(-1)?.elapsedMs).toBe(500);
+      approve("approved");
+      await waiting;
+      await vi.advanceTimersByTimeAsync(700);
+      activity.finish("call-1", { status: "completed" });
+      expect(events.find((e) => e.kind === "tool.finished")?.elapsedMs).toBe(1200);
+    } finally {
+      vi.useRealTimers();
       rmSync(directory, { recursive: true });
     }
   });

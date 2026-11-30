@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Panels, approvals and slash commands
+
+- A card a package adds to its panel (a staged request to approve, a reply) is scrolled into view when you pressed
+  something in the panel, even when it lands above the part you were looking at.
+- On the empty home screen the plugin panel may use `pluginViews.homeShare` (default 80 %) of the window's rows,
+  since no conversation needs the room; Settings > Plugins has it with the other panel height shares.
+- A tool call's elapsed time no longer counts the time the run waited for you to answer an approval.
+- A package settings change made while the connection holds an unsaved profile edit no longer drops the plugin
+  registry ("profile changed"): commands and panels read the saved profile until the edit is resolved.
+
 ### Bundles and package size
 
 - New quick-start bundles: Assistant (always-on: scheduler, notifications, memory, goals, sub-agents, voice,

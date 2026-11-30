@@ -107,6 +107,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   // A panel open above the composer needs the rows the artwork and the suggestions under the composer would keep.
   const crowded = useStore(app, (state) => state.panelOpen === true);
   const panelFocused = useStore(app, (state) => state.panelFocused === true);
+  const panelHome = useStore(app, (state) => state.panelHome === true);
   const staged = stage === undefined ? undefined : stageLayout(stage, columns, rows);
   return (
     <div
@@ -172,6 +173,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
                   rows,
                   columns < config.responsive.narrowColumns,
                   panelFocused,
+                  panelHome,
                 )}
               >
                 <Slot id="plugin.views" />

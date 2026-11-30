@@ -2787,8 +2787,19 @@ export async function startPrivateRuntimeApplication(
     }
   >();
   const pluginAttachments = new Map<string, Set<string>>();
-  function pluginConfigRevision(connectionId: string, profileId: string): string {
+  /**
+   * The profile a package reads. A draft this client edited that a save elsewhere has overtaken
+   * is in conflict with the saved base: that is the draft's to resolve when it is saved, so the
+   * package reads the saved profile instead of every command and panel refusing until restart.
+   */
+  function admitPluginConfig(connectionId: string, profileId: string) {
     const captured = profileCatalog.admitFollowingSaved(connectionId, profileId);
+    return captured.status === "conflict"
+      ? profileCatalog.admit(`saved-${connectionId}`, profileId)
+      : captured;
+  }
+  function pluginConfigRevision(connectionId: string, profileId: string): string {
+    const captured = admitPluginConfig(connectionId, profileId);
     if (captured.status !== "admitted") throw new Error("profile changed");
     return `sha256:${digest(
       JSON.stringify([
@@ -2801,7 +2812,7 @@ export async function startPrivateRuntimeApplication(
     )}`;
   }
   function pluginLayout(connectionId: string, profileId: string) {
-    const captured = profileCatalog.admitFollowingSaved(connectionId, profileId);
+    const captured = admitPluginConfig(connectionId, profileId);
     if (captured.status !== "admitted") throw new Error("profile changed");
     const layout = captured.snapshot.profile.sections.appearance.values["hostLayout"];
     if (layout === undefined) return [];
@@ -4033,7 +4044,13 @@ export async function startPrivateRuntimeApplication(
       settle(approved: boolean): void;
     }
   >();
-  async function requestPluginConsent(
+  function requestPluginConsent(
+    target: PluginConsentTarget,
+    context: EffectBackendContext,
+  ): Promise<boolean> {
+    return runTools.awaitingApproval(target.execution.runId, askPluginConsent(target, context));
+  }
+  async function askPluginConsent(
     target: PluginConsentTarget,
     context: EffectBackendContext,
   ): Promise<boolean> {
@@ -4326,6 +4343,12 @@ export async function startPrivateRuntimeApplication(
     target: ManagedFileApprovalRequest | ManagedFileWriteApprovalRequest,
     operation: PrivateRuntimeApprovalOperation,
     signal?: AbortSignal,
+  ): Promise<ManagedFileApprovalDecision | undefined> =>
+    runTools.awaitingApproval(target.execution.runId, askFileApproval(target, operation, signal));
+  const askFileApproval = (
+    target: ManagedFileApprovalRequest | ManagedFileWriteApprovalRequest,
+    operation: PrivateRuntimeApprovalOperation,
+    signal?: AbortSignal,
   ): Promise<ManagedFileApprovalDecision | undefined> => {
     const selectedProvider = [...activeTurns.values()].find(
       (active) => active.execution.runId === target.execution.runId,
@@ -4433,6 +4456,10 @@ export async function startPrivateRuntimeApplication(
     Pick<ActiveTurn, "session" | "execution" | "submissionId">
   >();
   const requestCommandApproval = (
+    prompt: RuntimeCommandApprovalPrompt,
+    consentAction: CommandAction,
+  ) => runTools.awaitingApproval(prompt.execution.runId, askCommandApproval(prompt, consentAction));
+  const askCommandApproval = (
     prompt: RuntimeCommandApprovalPrompt,
     consentAction: CommandAction,
   ): Promise<{
@@ -5509,45 +5536,49 @@ export async function startPrivateRuntimeApplication(
                   scope: admitted.admission.scope,
                 },
                 grantService.enforcement,
-                async (target) => {
-                  const { signal } = activeTurn.controller;
-                  if (signal.aborted) return false;
-                  let resolveConsent!: (value: boolean) => void;
-                  const promise = new Promise<boolean>((settle) => {
-                    resolveConsent = settle;
-                  });
-                  pendingMcpApprovals.set(target.approvalId, target);
-                  const abort = () => {
-                    pendingMcpApprovals.delete(target.approvalId);
-                    resolveConsent(false);
-                  };
-                  signal.addEventListener("abort", abort, { once: true });
-                  approvalRecords.set(target.approvalId, {
-                    scope: admitted.admission.scope,
-                    session: current,
-                    execution: actualExecution,
-                    target: controlValue(target.target),
-                    settle: (decision) => {
-                      signal.removeEventListener("abort", abort);
-                      pendingMcpApprovals.delete(target.approvalId);
-                      resolveConsent(decision === "approved");
-                    },
-                  });
-                  appendEvent(
-                    current,
-                    {
-                      kind: "approval.waiting",
-                      approvalId: target.approvalId,
-                      submissionId: admitted.admission.scope.submissionId,
-                      clientId: admitted.admission.scope.clientId,
-                      execution: actualExecution,
-                    },
-                    fanout,
-                  );
-                  notify(fanout, "runtime.mcp.approval.pending", target.target);
-                  publishQueue();
-                  return await promise;
-                },
+                (target) =>
+                  runTools.awaitingApproval(
+                    actualExecution.runId,
+                    (async () => {
+                      const { signal } = activeTurn.controller;
+                      if (signal.aborted) return false;
+                      let resolveConsent!: (value: boolean) => void;
+                      const promise = new Promise<boolean>((settle) => {
+                        resolveConsent = settle;
+                      });
+                      pendingMcpApprovals.set(target.approvalId, target);
+                      const abort = () => {
+                        pendingMcpApprovals.delete(target.approvalId);
+                        resolveConsent(false);
+                      };
+                      signal.addEventListener("abort", abort, { once: true });
+                      approvalRecords.set(target.approvalId, {
+                        scope: admitted.admission.scope,
+                        session: current,
+                        execution: actualExecution,
+                        target: controlValue(target.target),
+                        settle: (decision) => {
+                          signal.removeEventListener("abort", abort);
+                          pendingMcpApprovals.delete(target.approvalId);
+                          resolveConsent(decision === "approved");
+                        },
+                      });
+                      appendEvent(
+                        current,
+                        {
+                          kind: "approval.waiting",
+                          approvalId: target.approvalId,
+                          submissionId: admitted.admission.scope.submissionId,
+                          clientId: admitted.admission.scope.clientId,
+                          execution: actualExecution,
+                        },
+                        fanout,
+                      );
+                      notify(fanout, "runtime.mcp.approval.pending", target.target);
+                      publishQueue();
+                      return await promise;
+                    })(),
+                  ),
                 admitted.grantAuthority,
               ),
             ],
@@ -7336,7 +7367,7 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid command admission");
           if (!route.authenticateAttachment(connectionId, params["attachmentId"], session.identity))
             return rpcError(call, -32001, "attachment is not authorized");
-          const captured = profileCatalog.admitFollowingSaved(connectionId, params["profileId"]);
+          const captured = admitPluginConfig(connectionId, params["profileId"]);
           if (captured.status !== "admitted" || session.profile.id !== params["profileId"])
             return rpcError(call, -32008, "profile changed");
           const commandSkillSettings = skillSettingsStore.read();

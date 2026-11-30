@@ -104,6 +104,8 @@ export class RunTools {
   readonly inFlight = new Map<string, InFlightCall>();
   /** Refused calls by submission; they have no journal record, so the transcript reads them from here. */
   readonly #refused = new Map<string, RefusedCall[]>();
+  /** Time a run has spent waiting for a person to decide an approval; it is not tool time. */
+  readonly #approvalWaits = new Map<string, { total: number; open: number; since: number }>();
 
   constructor(options: RunToolsOptions) {
     this.todos = options.todos;
@@ -124,6 +126,28 @@ export class RunTools {
       if (this.#sinks.get(key) === sink) this.#sinks.delete(key);
       if (completions && this.#completions.get(key) === completions) this.#completions.delete(key);
     };
+  }
+
+  /** `decision` is an approval the person has to answer; the run's tool elapsed time leaves it out. */
+  awaitingApproval<T>(runId: string | null, decision: Promise<T>): Promise<T> {
+    if (runId === null) return decision;
+    const wait = this.#approvalWaits.get(runId) ?? { total: 0, open: 0, since: 0 };
+    if (wait.open++ === 0) wait.since = Date.now();
+    this.#approvalWaits.set(runId, wait);
+    return decision.finally(() => {
+      if (--wait.open === 0) wait.total += Date.now() - wait.since;
+    });
+  }
+
+  /** Milliseconds `runId` has spent waiting for approvals so far. */
+  approvalWaitedMs(runId: string): number {
+    const wait = this.#approvalWaits.get(runId);
+    return wait === undefined ? 0 : wait.total + (wait.open > 0 ? Date.now() - wait.since : 0);
+  }
+
+  /** The run's wait ledger is no longer needed once no approval is open. */
+  forgetApprovalWaits(runId: string): void {
+    if (this.#approvalWaits.get(runId)?.open === 0) this.#approvalWaits.delete(runId);
   }
 
   noteRefusal(submissionId: string, call: RefusedCall): void {
@@ -263,6 +287,9 @@ function outcomeOf(result: ToolResultLike): ToolOutcome {
 interface RunningTool {
   readonly startedAt: number;
   readonly timer: NodeJS.Timeout | undefined;
+  readonly runId: string | undefined;
+  /** The run's approval wait before this call began; later waits are taken off its elapsed time. */
+  readonly waitedBefore: number;
 }
 
 /**
@@ -276,6 +303,8 @@ export class BatchActivity {
   readonly #heartbeatMs: number;
   readonly #redactor: Redactor;
   readonly #running = new Map<string, RunningTool>();
+  /** Runs this batch started calls for; their wait ledgers are dropped when it closes. */
+  readonly #runs = new Set<string>();
   readonly #tools = new Map<string, string>();
   readonly #inFlight: Map<string, InFlightCall>;
   readonly #runTools: RunTools;
@@ -338,25 +367,36 @@ export class BatchActivity {
     });
   }
 
-  start(callId: string, timeoutMs: number | null): void {
+  /** Elapsed tool time: the call's wall time minus what the run spent waiting on approvals. */
+  #elapsed(running: RunningTool): number {
+    const waited =
+      running.runId === undefined
+        ? 0
+        : this.#runTools.approvalWaitedMs(running.runId) - running.waitedBefore;
+    return Math.max(0, Date.now() - running.startedAt - waited);
+  }
+
+  start(callId: string, timeoutMs: number | null, runId?: string): void {
     if (this.#running.has(callId)) return;
     const startedAt = Date.now();
     const tool = this.#tools.get(callId) ?? "tool";
     this.#sink({ kind: "tool.started", ...this.#ids(callId), tool, startedAt, timeoutMs });
+    const waitedBefore = runId === undefined ? 0 : this.#runTools.approvalWaitedMs(runId);
     const timer =
       this.#heartbeatMs > 0
-        ? setInterval(
-            () =>
-              this.#sink({
-                kind: "tool.elapsed",
-                ...this.#ids(callId),
-                elapsedMs: Date.now() - startedAt,
-              }),
-            this.#heartbeatMs,
-          )
+        ? setInterval(() => {
+            const running = this.#running.get(callId);
+            if (running === undefined) return;
+            this.#sink({
+              kind: "tool.elapsed",
+              ...this.#ids(callId),
+              elapsedMs: this.#elapsed(running),
+            });
+          }, this.#heartbeatMs)
         : undefined;
     timer?.unref();
-    this.#running.set(callId, { startedAt, timer });
+    this.#running.set(callId, { startedAt, timer, runId, waitedBefore });
+    if (runId !== undefined) this.#runs.add(runId);
   }
 
   finish(callId: string, result: ToolResultLike): void {
@@ -368,7 +408,7 @@ export class BatchActivity {
     this.#running.delete(callId);
     this.#inFlight.delete(inFlightKey(this.#scope.submissionId, callId));
     const outcome = outcomeOf(result);
-    const elapsedMs = Date.now() - running.startedAt;
+    const elapsedMs = this.#elapsed(running);
     this.#sink({ kind: "tool.finished", ...this.#ids(callId), elapsedMs, outcome });
     const kind = this.#tools.get(callId) ?? "";
     // A refused or stopped call touched nothing.
@@ -388,6 +428,7 @@ export class BatchActivity {
   close(): void {
     for (const running of this.#running.values()) clearInterval(running.timer);
     this.#running.clear();
+    for (const runId of this.#runs) this.#runTools.forgetApprovalWaits(runId);
     for (const callId of this.#tools.keys())
       this.#inFlight.delete(inFlightKey(this.#scope.submissionId, callId));
   }

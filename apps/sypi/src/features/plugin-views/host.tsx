@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type ReactElement } from "react";
+import { useEffect, useSyncExternalStore, type ReactElement } from "react";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessageIds } from "../../state/selectors.ts";
@@ -25,6 +25,10 @@ export function ViewsHost({
   const empty = useStore(client, (s) =>
     s.activeSessionId === undefined ? true : selectMessageIds(s, s.activeSessionId).length === 0,
   );
+  // The shell gives the panel the conversation's room on the home screen.
+  useEffect(() => {
+    app.set((s) => ((s.panelHome ?? false) === empty ? s : { ...s, panelHome: empty }));
+  }, [app, empty]);
   const slots = useSlots();
   useSyncExternalStore(
     (listener) => slots.subscribe(listener),

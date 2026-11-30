@@ -17,11 +17,13 @@ export const sidebarClass = (width: number): string =>
 
 /**
  * The plugin panel's tallest size: its row setting, held to its share of a short window (a smaller
- * one on a phone). While the keyboard is inside the panel it gets its larger focused share.
+ * one on a phone). While the keyboard is inside the panel it gets its larger focused share, and on
+ * the empty home screen, where no conversation needs the room, its home share if that is larger.
  */
 export const panelRows = (
   views: {
     readonly maxRows: number;
+    readonly homeShare: number;
     readonly maxShare: number;
     readonly maxSharePhone: number;
     readonly focusShare: number;
@@ -30,13 +32,12 @@ export const panelRows = (
   rows: number,
   narrow: boolean,
   focused = false,
+  home = false,
 ): number => {
   const share = narrow ? views.maxSharePhone : views.maxShare;
   const grown = narrow ? views.focusSharePhone : views.focusShare;
-  return Math.min(
-    views.maxRows,
-    Math.max(3, Math.floor((rows * (focused ? Math.max(share, grown) : share)) / 100)),
-  );
+  const percent = Math.max(share, focused ? grown : 0, home ? views.homeShare : 0);
+  return Math.min(views.maxRows, Math.max(3, Math.floor((rows * percent) / 100)));
 };
 
 /** Every class string the shell derives from `layout`, the question card's height, and the plugin panel's at every height a window can give it. */

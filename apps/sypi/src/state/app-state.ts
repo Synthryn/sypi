@@ -60,6 +60,8 @@ export interface AppState {
   readonly stage?: Stage | undefined;
   /** A plugin panel is showing above the composer; kept by the plugin-views feature, read by the shell, which gives the landing's artwork up for it. */
   readonly panelOpen?: boolean;
+  /** The conversation is empty (the home screen); kept by the plugin-views feature, read by the shell, which lets the panel use the room the conversation would have. */
+  readonly panelHome?: boolean;
   /** The keyboard is inside that panel; kept by the plugin-views feature, read by the shell, which then lets the panel grow. */
   readonly panelFocused?: boolean;
   /** The plan package's plan mode, kept by the plan-mode feature. */

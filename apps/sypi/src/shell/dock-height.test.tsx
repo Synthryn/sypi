@@ -52,3 +52,40 @@ it.each([
     expect(frame).toContain("PANEL0");
   },
 );
+
+it("the panel's home share applies live when the setting changes", async () => {
+  const panel: Feature = {
+    id: "home-share",
+    install: ({ slots }) => {
+      const result = slots.register({
+        slot: "plugin.views",
+        owner: "home-share",
+        op: { kind: "add" },
+        render: lines("PANEL", 40) as never,
+      });
+      return () => {
+        if (result.ok) result.registration.dispose();
+      };
+    },
+  };
+  mounted = await mountShell(
+    [panel],
+    { pluginViews: { maxShare: 30, homeShare: 30 } },
+    {
+      columns: 100,
+      rows: 40,
+    },
+  );
+  mounted.app.set((state) => ({ ...state, panelHome: true }));
+  await mounted.settle();
+  const rows = () => (mounted?.view.frame().match(/PANEL\d+/gu) ?? []).length;
+  const before = rows();
+  expect(mounted.view.frame()).toContain("TRANSCRIPT");
+  mounted.config.set((current) => ({
+    ...current,
+    pluginViews: { ...current.pluginViews, homeShare: 90 },
+  }));
+  await mounted.settle();
+  expect(rows()).toBeGreaterThan(before + 10);
+  expect(mounted.view.frame()).toContain("TRANSCRIPT");
+});

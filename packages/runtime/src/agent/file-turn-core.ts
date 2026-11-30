@@ -1008,6 +1008,7 @@ async function runFileToolBatch(
     activity?.start(
       call.callId,
       call.kind === "command" ? (commandExecutor?.timeoutMs ?? null) : null,
+      admitted.execution.runId,
     );
     let toolResult:
       | ManagedFileToolResult
