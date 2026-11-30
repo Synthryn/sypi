@@ -19,12 +19,13 @@ export const phaseFinished = (phase: TodoPhase): boolean =>
   phase.items.length > 0 &&
   phase.items.every((item) => item.status === "done" || item.status === "dropped");
 
-/** Collapsed unless flipped: finished phases start collapsed when the setting says so. */
+/** Only the current phase is open by default; the user's flip inverts that for one phase. */
 export const phaseCollapsed = (
   phase: TodoPhase,
   flipped: boolean,
   settings: TodosConfig,
-): boolean => (settings.phase.collapseDone && phaseFinished(phase)) !== flipped;
+  current: TodoPhase | undefined,
+): boolean => (settings.phase.collapseOthers && phase !== current) !== flipped;
 
 /** Flips one drawer of the active session. */
 export function flipDrawer(client: ClientStore, name: string): boolean {
@@ -51,43 +52,38 @@ export interface Change {
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
 
+const STATUS = { start: "in_progress", done: "done", drop: "dropped", rm: "dropped" } as const;
+
+export type TodoCardOp = "init" | "start" | "done" | "drop" | "rm" | "append" | "view";
+
 /** The tasks one `todo` call touches, read from its arguments, and which operation it was. */
 export function changesOf(args: Readonly<Record<string, unknown>>): {
-  readonly op: "init" | "start" | "done" | "drop" | "append";
+  readonly op: TodoCardOp;
   readonly changes: readonly Change[];
 } {
-  const task = typeof args["task"] === "string" ? args["task"] : undefined;
-  switch (args["op"]) {
-    case "start":
-      return {
-        op: "start",
-        changes: task === undefined ? [] : [{ status: "in_progress", content: task }],
-      };
-    case "done":
-      return { op: "done", changes: task === undefined ? [] : [{ status: "done", content: task }] };
-    case "drop":
-      return {
-        op: "drop",
-        changes: task === undefined ? [] : [{ status: "dropped", content: task }],
-      };
-    case "append":
-      return {
-        op: "append",
-        changes: strings(args["items"]).map((content) => ({ status: "pending", content })),
-      };
-    default: {
-      const phases = Array.isArray(args["phases"]) ? (args["phases"] as unknown[]) : [];
-      return {
-        op: "init",
-        changes: phases.flatMap((phase) =>
-          typeof phase === "object" && phase !== null
-            ? strings((phase as Record<string, unknown>)["items"]).map((content) => ({
-                status: "pending" as const,
-                content,
-              }))
-            : [],
-        ),
-      };
-    }
+  const op = args["op"];
+  if (op === "start" || op === "done" || op === "drop" || op === "rm") {
+    const tasks = typeof args["task"] === "string" ? [args["task"]] : strings(args["items"]);
+    const named = tasks.length > 0 ? tasks : strings([args["phase"]]);
+    return { op, changes: named.map((content) => ({ status: STATUS[op], content })) };
   }
+  if (op === "append") {
+    return {
+      op,
+      changes: strings(args["items"]).map((content) => ({ status: "pending", content })),
+    };
+  }
+  if (op === "view") return { op, changes: [] };
+  const phases = Array.isArray(args["phases"]) ? (args["phases"] as unknown[]) : [];
+  return {
+    op: "init",
+    changes: phases.flatMap((phase) =>
+      typeof phase === "object" && phase !== null
+        ? strings((phase as Record<string, unknown>)["items"]).map((content) => ({
+            status: "pending" as const,
+            content,
+          }))
+        : [],
+    ),
+  };
 }

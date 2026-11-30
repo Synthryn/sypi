@@ -15,7 +15,7 @@ export const INTENT_DESCRIPTION =
   "Optional: one short sentence telling the user why you are calling this tool. Use null to omit.";
 
 const TODO_DESCRIPTION =
-  "Keep a phased todo list for multi-step work. Operations: init (replace the list with phases of items), start (make one task the active one), done and drop (finish or abandon tasks), append (add items to a phase). Name tasks by their exact text. Only one task is in progress; call todo alongside your next real tool call, not on its own.";
+  "Phased todo list for multi-step work. init replaces it with phases of items; start makes one task active (exactly one is, the next pending one starts automatically when it finishes); done/drop finish or abandon tasks; rm deletes them; append adds items; view returns the list. Name tasks by exact text. Call alongside your next real tool call.";
 
 const HAR_DESCRIPTION =
   "Query a HAR capture the user attached (a .har file). list: entries matching the filters, each with an index; entry: one request/response by index (headers, cookies, text bodies up to maxBytes; secrets are hidden); timings: totals, percentiles and the slowest requests for the matching entries. Name the file as source when several are attached.";
@@ -53,13 +53,13 @@ const TODO_SCHEMA: ControlObject = {
     phase: nullable({
       type: "string",
       description:
-        "append: target phase (default: the active task's phase); done/drop: a whole phase.",
+        "append: target phase (default: the active task's phase); done/drop/rm: a whole phase.",
     }),
-    task: nullable({ type: "string", description: "start/done/drop: the task's exact text." }),
+    task: nullable({ type: "string", description: "start/done/drop/rm: the task's exact text." }),
     items: nullable({
       type: "array",
       maxItems: 256,
-      description: "append: new task texts; done/drop: several task texts.",
+      description: "append: new task texts; done/drop/rm: several task texts.",
       items: { type: "string" },
     }),
     intent: { type: ["string", "null"], description: INTENT_DESCRIPTION },

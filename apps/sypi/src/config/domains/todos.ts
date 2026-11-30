@@ -73,11 +73,12 @@ export const todosPhaseCount = textSetting({
   description: "Progress after each phase name; {done} and {total} are replaced. Empty hides it.",
   ui: { tab: "Text", group: "Todos", label: "Phase progress" },
 });
-export const todosCollapseDone = boolSetting({
-  id: "todos.collapseDonePhases",
-  default: false,
-  description: "Draw a phase with every task done or dropped as its heading only.",
-  ui: { tab: "Appearance", group: "Todos", label: "Collapse finished phases" },
+export const todosCollapseOthers = boolSetting({
+  id: "todos.collapseOtherPhases",
+  default: true,
+  description:
+    "Draw every phase except the current one as its heading with progress; the current phase stays open.",
+  ui: { tab: "Appearance", group: "Todos", label: "Collapse other phases" },
 });
 export const todosCardEnabled = boolSetting({
   id: "todos.cardEnabled",
@@ -104,7 +105,9 @@ export const todosCardInit = label("cardInit", "Planned", "Plan");
 export const todosCardStart = label("cardStart", "Started", "Start");
 export const todosCardDone = label("cardDone", "Completed", "Done");
 export const todosCardDrop = label("cardDrop", "Dropped", "Drop");
+export const todosCardRemove = label("cardRemove", "Removed", "Remove");
 export const todosCardAppend = label("cardAppend", "Added", "Add");
+export const todosCardView = label("cardView", "Reviewed", "View");
 
 export const TODOS_SETTINGS = [
   todosEnabled,
@@ -120,7 +123,7 @@ export const TODOS_SETTINGS = [
   todosColorDone,
   todosColorDropped,
   todosPhaseCount,
-  todosCollapseDone,
+  todosCollapseOthers,
   todosCardEnabled,
   todosCardMaxTasks,
   todosCardMore,
@@ -128,7 +131,9 @@ export const TODOS_SETTINGS = [
   todosCardStart,
   todosCardDone,
   todosCardDrop,
+  todosCardRemove,
   todosCardAppend,
+  todosCardView,
   ...TODO_BOARD_SETTINGS,
 ] as const;
 
@@ -151,7 +156,7 @@ export interface TodosConfig {
     readonly done: TodoColor;
     readonly dropped: TodoColor;
   };
-  readonly phase: { readonly count: string; readonly collapseDone: boolean };
+  readonly phase: { readonly count: string; readonly collapseOthers: boolean };
   readonly card: {
     readonly enabled: boolean;
     readonly maxTasks: number;
@@ -161,7 +166,9 @@ export interface TodosConfig {
       readonly start: string;
       readonly done: string;
       readonly drop: string;
+      readonly rm: string;
       readonly append: string;
+      readonly view: string;
     };
   };
 }
@@ -184,7 +191,7 @@ export function todosConfig(get: <T>(definition: SettingDefinition<T>) => T): To
       done: get(todosColorDone),
       dropped: get(todosColorDropped),
     },
-    phase: { count: get(todosPhaseCount), collapseDone: get(todosCollapseDone) },
+    phase: { count: get(todosPhaseCount), collapseOthers: get(todosCollapseOthers) },
     card: {
       enabled: get(todosCardEnabled),
       maxTasks: get(todosCardMaxTasks),
@@ -194,7 +201,9 @@ export function todosConfig(get: <T>(definition: SettingDefinition<T>) => T): To
         start: get(todosCardStart),
         done: get(todosCardDone),
         drop: get(todosCardDrop),
+        rm: get(todosCardRemove),
         append: get(todosCardAppend),
+        view: get(todosCardView),
       },
     },
   };

@@ -70,12 +70,16 @@ describe("todo phases", () => {
     expect(view.frame()).toContain("Fix 0/1");
   });
 
-  it("collapses a phase when its heading is pressed and the others stay open", async () => {
+  it("opens only the current phase; pressing a heading flips it", async () => {
     const m = await mount();
+    expect(m.view.frame()).toContain("Reproduce the crash");
+    expect(m.view.frame()).toContain("Fix 0/1");
+    expect(m.view.frame()).not.toContain("Patch the parser");
+    await press(m, /Fix/u);
+    expect(m.view.frame()).toContain("Patch the parser");
     await press(m, /Investigate/u);
     expect(m.view.frame()).toContain("Investigate 1/2");
     expect(m.view.frame()).not.toContain("Read the logs");
-    expect(m.view.frame()).toContain("Patch the parser");
     await press(m, /Investigate/u);
     expect(m.view.frame()).toContain("Read the logs");
   });
@@ -85,26 +89,36 @@ describe("todo phases", () => {
     await m.actions.run("todos.togglePhase");
     await m.settle();
     expect(m.view.frame()).not.toContain("Reproduce the crash");
-    expect(m.view.frame()).toContain("Patch the parser");
+    expect(m.view.frame()).not.toContain("Patch the parser");
   });
 
-  it("collapseDonePhases folds only finished phases, and phaseCount reshapes the count", async () => {
+  it("collapseOtherPhases=false opens every phase, and phaseCount reshapes the count", async () => {
     const m = await mount({
-      todos: { collapseDonePhases: true, phaseCount: "({done} of {total})" },
+      todos: { collapseOtherPhases: false, phaseCount: "({done} of {total})" },
     });
+    expect(m.view.frame()).toContain("Investigate (1 of 2)");
+    expect(m.view.frame()).toContain("Patch the parser");
+    expect(m.view.frame()).toContain("Read the logs");
+    m.config.set(configWith({ todos: { collapseOtherPhases: true } }));
+    await m.settle();
+    expect(m.view.frame()).not.toContain("Patch the parser");
+  });
+
+  it("a finished phase is collapsed once the next one is current", async () => {
+    const m = await mount();
     m.emit({
       type: "todo.updated",
       sessionId: "s1",
       seq: 2,
-      phases: [{ name: "Done phase", items: [{ content: "Old task", status: "done" }] }, ...plan],
+      phases: [
+        { name: "Done phase", items: [{ content: "Old task", status: "done" }] },
+        { name: "Now", items: [{ content: "Current task", status: "in_progress" }] },
+      ],
     });
     await m.settle();
-    expect(m.view.frame()).toContain("Done phase (1 of 1)");
+    expect(m.view.frame()).toContain("Done phase 1/1");
     expect(m.view.frame()).not.toContain("Old task");
-    expect(m.view.frame()).toContain("Read the logs");
-    m.config.set(configWith({ todos: { collapseDonePhases: false } }));
-    await m.settle();
-    expect(m.view.frame()).toContain("Old task");
+    expect(m.view.frame()).toContain("Current task");
   });
 });
 
@@ -129,6 +143,15 @@ describe("todo update card", () => {
     expect(m.view.frame()).toContain("two");
     expect(m.view.frame()).not.toContain("three");
     expect(m.view.frame()).toContain("+2 more");
+  });
+
+  it("names removed tasks and a whole phase with the remove wording", async () => {
+    const m = await callTodo({}, { op: "rm", items: ["one", "two"] });
+    expect(m.view.frame()).toContain("Removed");
+    expect(m.view.frame()).toContain("two");
+    await m.view.unmount();
+    mounted = await callTodo({}, { op: "done", phase: "Investigate" });
+    expect(mounted.view.frame()).toContain("Investigate");
   });
 
   it("cardEnabled=false falls back to the generic tool card", async () => {

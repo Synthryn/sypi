@@ -6,7 +6,15 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { COLLAPSED, fill, flipDrawer, phaseCollapsed, phaseDone, phaseKey } from "./model.ts";
+import {
+  COLLAPSED,
+  currentPhase,
+  fill,
+  flipDrawer,
+  phaseCollapsed,
+  phaseDone,
+  phaseKey,
+} from "./model.ts";
 import { Prose } from "../../text/prose.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Card } from "../../ui/surfaces.tsx";
@@ -60,6 +68,7 @@ export function TodoList({
   const total = countTodos(phases);
   if (!todos.enabled || total === 0) return null;
   const items = phases.flatMap((phase) => phase.items);
+  const current = currentPhase(phases);
   const done = items.filter((item) => item.status === "done").length;
   const glyph: Record<TodoStatus, string> = {
     pending: todos.glyphs.pending,
@@ -76,13 +85,13 @@ export function TodoList({
   const heading = `${collapsed ? todos.glyphs.closed : todos.glyphs.open} ${todos.title} ${done}/${total}`;
   const summary = placement === "bottom" && columns < config.layout.todoSummaryBelowColumns;
   if (summary) {
-    const current = items.find((item) => item.status === "in_progress");
+    const active = items.find((item) => item.status === "in_progress");
     return (
       <div className={`flex flex-row gap-2 px-2 ${theme.typography.chrome}`}>
         <Prose text={heading} className={`${theme.typography.strong} text-ink shrink-0`} />
-        {current !== undefined && (
+        {active !== undefined && (
           <Prose
-            text={`${glyph.in_progress} ${current.content}`}
+            text={`${glyph.in_progress} ${active.content}`}
             className={`${color.in_progress} truncate`}
           />
         )}
@@ -114,7 +123,7 @@ export function TodoList({
         {collapsed
           ? null
           : phases.map((phase) => {
-              const shut = phaseCollapsed(phase, phaseKey(phase.name) in drawers, todos);
+              const shut = phaseCollapsed(phase, phaseKey(phase.name) in drawers, todos, current);
               const count = fill(todos.phase.count, {
                 done: phaseDone(phase),
                 total: phase.items.length,
@@ -136,7 +145,15 @@ export function TodoList({
                     : phase.items.map((item, index) => (
                         <div key={`${index}:${item.content}`} className="flex flex-row pl-2">
                           <span className={color[item.status]}>{`${glyph[item.status]} `}</span>
-                          <span className="text-ink">{item.content}</span>
+                          <span
+                            className={
+                              item.status === "done" || item.status === "dropped"
+                                ? "text-subtle line-through"
+                                : "text-ink"
+                            }
+                          >
+                            {item.content}
+                          </span>
                         </div>
                       ))}
                 </div>

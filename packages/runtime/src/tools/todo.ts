@@ -9,7 +9,7 @@ import type {
 
 export type { TodoItem, TodoPhase, TodoStatus };
 
-export const TODO_OPERATIONS = ["init", "start", "done", "drop", "append"] as const;
+export const TODO_OPERATIONS = ["init", "start", "done", "drop", "rm", "append", "view"] as const;
 export type TodoOperation = (typeof TODO_OPERATIONS)[number];
 
 /** Model-facing arguments; tasks are addressed by their verbatim content, never by generated ids. */
@@ -159,11 +159,14 @@ export function applyTodoOperation(
   } else {
     const names = targets();
     const hits = names.map((content) => ({ content, hit: find(phases, content) }));
-    if (args.op === "start" && names.length !== 1)
+    if (args.op === "view") {
+      // Read-only: the list is returned unchanged.
+    } else if (args.op === "start" && names.length !== 1)
       errors.push("start takes exactly one task: only one task can be in progress");
     else if (names.length === 0 && args.phase !== undefined) {
       const phase = phases.find((candidate) => candidate.name === args.phase);
       if (!phase) errors.push(`Phase "${args.phase}" not found`);
+      else if (args.op === "rm") phases.splice(phases.indexOf(phase), 1);
       else
         for (const item of phase.items) {
           if (item.status === "pending" || item.status === "in_progress")
@@ -182,8 +185,11 @@ export function applyTodoOperation(
               for (const item of phase.items)
                 if (item.status === "in_progress") item.status = "pending";
             hit.item.status = "in_progress";
-          } else hit.item.status = args.op === "done" ? "done" : "dropped";
+          } else if (args.op === "rm") hit.phase.items.splice(hit.phase.items.indexOf(hit.item), 1);
+          else hit.item.status = args.op === "done" ? "done" : "dropped";
         }
+        if (args.op === "rm")
+          phases.splice(0, phases.length, ...phases.filter((p) => p.items.length));
       }
     }
   }
@@ -194,16 +200,29 @@ export function applyTodoOperation(
   return { ok: true, phases };
 }
 
-/** Short model-facing receipt: progress counts plus what is active and what remains. */
+/** Compact model-facing list: `Phase done/total` headings over `[x] done, [>] active, [ ] pending, [-] dropped`. */
+export function formatTodos(phases: readonly TodoPhase[]): string {
+  const mark = { done: "[x]", in_progress: "[>]", pending: "[ ]", dropped: "[-]" } as const;
+  return phases
+    .map((phase) => {
+      const done = phase.items.filter((item) => item.status === "done").length;
+      return [
+        `${phase.name} ${done}/${phase.items.length}`,
+        ...phase.items.map((item) => `${mark[item.status]} ${item.content}`),
+      ].join("\n");
+    })
+    .join("\n");
+}
+
+/** Short model-facing receipt: progress counts plus what is active. */
 export function summarizeTodos(phases: readonly TodoPhase[]): string {
   const items = phases.flatMap((phase) => phase.items);
   if (items.length === 0) return "Todo list is empty.";
   const finished = items.filter((item) => item.status === "done" || item.status === "dropped");
   const active = items.find((item) => item.status === "in_progress");
-  const pending = items.filter((item) => item.status === "pending").length;
   return `${finished.length}/${items.length} finished; ${
-    active ? `in progress: "${active.content}"` : "nothing in progress"
-  }; ${pending} pending.`;
+    active ? `in progress: "${active.content}"` : "all finished"
+  }.`;
 }
 
 function validPhases(value: unknown): value is readonly TodoPhase[] {
@@ -270,6 +289,7 @@ export class TodoStore {
   apply(sessionKey: string, args: TodoArguments): TodoApplyResult {
     const result = applyTodoOperation(this.read(sessionKey), args);
     if (!result.ok) return result;
+    if (args.op === "view") return result;
     mkdirSync(this.#directory, { recursive: true, mode: 0o700 });
     appendFileSync(this.#file(sessionKey), `${JSON.stringify(result.phases)}\n`, {
       mode: 0o600,

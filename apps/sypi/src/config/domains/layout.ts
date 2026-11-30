@@ -95,7 +95,7 @@ export const minTranscriptRows = intSetting({
 
 export const todoMaxRows = intSetting({
   id: "layout.todoMaxRows",
-  default: 8,
+  default: 12,
   min: 1,
   max: 100,
   description: "Tallest the todo stack above the composer grows before it scrolls.",
@@ -120,7 +120,7 @@ export const todosInSidebar = boolSetting({
 
 export const todoSummaryBelowColumns = intSetting({
   id: "layout.todoSummaryBelowColumns",
-  default: 80,
+  default: 44,
   min: 10,
   max: 400,
   description: "Below this terminal width the todo stack collapses to a one-line summary.",

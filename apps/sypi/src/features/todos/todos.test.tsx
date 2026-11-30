@@ -33,18 +33,13 @@ describe("todo list", () => {
     await settle();
     const frame = view.frame();
     expect(frame).toContain("Todos 1/3");
-    for (const text of [
-      "Investigate",
-      "Read the logs",
-      "Reproduce the crash",
-      "Fix",
-      "Patch the parser",
-    ]) {
+    for (const text of ["Investigate", "Read the logs", "Reproduce the crash", "Fix 0/1"]) {
       expect(frame).toContain(text);
     }
+    expect(frame).not.toContain("Patch the parser");
     expect(frame).toContain("\u25cf Read the logs");
     expect(frame).toContain("\u25ba Reproduce the crash");
-    expect(frame).toContain("\u25cb Patch the parser");
+    expect(frame).toContain("\u25b8 Fix");
     emit({
       type: "todo.updated",
       sessionId: "s1",

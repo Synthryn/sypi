@@ -49,7 +49,15 @@ export function TodoUpdateCard({
       {shown.map((change, index) => (
         <div key={`${index}:${change.content}`} className="flex flex-row">
           <span className={color[change.status]}>{`${glyph[change.status]} `}</span>
-          <span className="text-ink">{change.content}</span>
+          <span
+            className={
+              change.status === "done" || change.status === "dropped"
+                ? "text-subtle line-through"
+                : "text-ink"
+            }
+          >
+            {change.content}
+          </span>
         </div>
       ))}
       {hidden > 0 && todos.card.more !== "" && (

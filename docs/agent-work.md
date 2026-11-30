@@ -30,9 +30,14 @@ goes on in the same session.
 
 ## The plan (todos)
 
-The core `todo` tool keeps a phased list per session. It shows in the sidebar and as a card in the
-transcript when it changes (`todos.*`). Alt+T collapses the list and Alt+Shift+T the current phase.
-`todos.collapseDonePhases` folds finished phases to their heading.
+The core `todo` tool keeps a phased list per session, saved with it and restored on resume. Ops: `init`
+(phases of tasks), `start` (one task active; exactly one always is, and the next pending one starts
+when it finishes), `done`, `drop`, `rm` (delete), `append` and `view`. Tasks are named by their exact
+text; a task or phase can be finished out of order. Results are one line of counts, `view` adds the
+list. It shows as a pinned panel (sidebar, or above the composer) with the current phase open and the
+others as a heading with `done/total`, finished items struck through, and as a card in the transcript
+when it changes (`todos.*`). Alt+T collapses the list and Alt+Shift+T the current phase.
+`todos.collapseOtherPhases` (on by default) keeps only the current phase open.
 
 `/board` (or the Board button on the list) shows the plan as kanban columns: To do, In progress,
 Done and Skipped. A card shows the task, how many tasks of its phase are done and how long it has been

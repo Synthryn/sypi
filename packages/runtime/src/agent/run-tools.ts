@@ -7,6 +7,7 @@ import { builtinRedact } from "../tools/har/query.ts";
 import { HarSources } from "../tools/har/tool.ts";
 import {
   applyTodoOperation,
+  formatTodos,
   summarizeTodos,
   type TodoStore,
   type TodoArguments,
@@ -479,16 +480,13 @@ export async function executeTodo(input: {
   if (!applied.ok) return { status: "reconcile", reason: "outcome-unknown" };
   const settled = await input.journal.recordResult(input.scope, input.callId, "completed");
   if (!settled.created) return { status: "reconcile", reason: "prior-effect" };
-  input.sink?.({ kind: "todo.updated", phases: applied.phases });
+  if (input.args.op !== "view") input.sink?.({ kind: "todo.updated", phases: applied.phases });
   return {
     status: "completed",
     operation: "todo",
-    value: {
-      summary: summarizeTodos(applied.phases),
-      phases: applied.phases.map((phase) => ({
-        name: phase.name,
-        items: phase.items.map((item) => ({ content: item.content, status: item.status })),
-      })),
-    },
+    value:
+      input.args.op === "view"
+        ? { summary: summarizeTodos(applied.phases), list: formatTodos(applied.phases) }
+        : { summary: summarizeTodos(applied.phases) },
   };
 }
