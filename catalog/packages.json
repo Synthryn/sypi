@@ -621,6 +621,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/6524ddc82ec8681fc9aa988db679cab3c4210a9e/plugins/heartbeat",
       "manifestSha256": "sha256:ccb2892e20986d9affe9e094a7c75c2fc8ace29f4ff069ae5f0710241141aa90",
       "artifactSha256": "sha256:7bf64af75ba6e37ebe2d15d9ae030dad6d1240d5aab8dfc08149259968e1697a"
+    },
+    {
+      "id": "otel",
+      "origin": "local:sypi-otel",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Export run traces and usage metrics to your OpenTelemetry collector; no message text leaves",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/aaedae8290f1f349387e75921c7a3322d8f42fdb/plugins/otel",
+      "manifestSha256": "sha256:b7f0c70c8289ada73cdbb37b1dd91f85d166a45b65c55261d6e72fbb8e61048f",
+      "artifactSha256": "sha256:a5a4bbf9d23bdb5364c4db795ac858cdd031c625abc66fd71a4cd14abf5a6114"
     }
   ]
 }
