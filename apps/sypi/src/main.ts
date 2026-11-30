@@ -21,4 +21,8 @@ try {
 } catch {
   // A read-only home only loses the speed-up.
 }
-await import("./client.ts");
+// Headless runs (`-p`, `--mode`) never load the TUI, React or SyTUI.
+const { isHeadless } = await import("./headless/args.ts");
+if (isHeadless(process.argv.slice(2))) {
+  await (await import("./headless/index.ts")).main(process.argv.slice(2));
+} else await import("./client.ts");

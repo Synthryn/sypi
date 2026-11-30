@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Headless
+
+- `sypi -p "prompt"` runs one prompt in a new session and streams the answer to stdout; piped stdin
+  is appended (`git diff | sypi -p "review this"`). `--json`, `--model`, `--profile` and
+  `--continue <sessionId|last>` are supported. It exits 0 on success and non-zero with a one-line
+  reason otherwise.
+- A headless run never approves for you: an approval fails the run and names the tool; `--allow
+<tool>` allows that tool's approvals once, for this run only (security trade-off in the docs).
+- `sypi --mode ndjson` speaks line-delimited JSON over stdio: prompts in, text deltas, tool calls,
+  approval requests (answered with an `approval_answer` message) and `done` out.
+- Neither mode loads SyTUI or React (`createStore` moved to a React-free module for this).
+  See [headless](docs/headless.md).
+
 ### Panels, approvals and slash commands
 
 - A card a package adds to its panel (a staged request to approve, a reply) is scrolled into view when you pressed

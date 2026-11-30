@@ -107,6 +107,7 @@ Using the client:
 - [Extensions](docs/extensions.md): packages and the official catalog, plugin tokens, tool
   toggles, MCP, skills, search and fetch, the browser package
 - [Security](docs/security.md): redaction, approvals, grants
+- [Headless](docs/headless.md): `sypi -p` for scripts and CI, `--mode ndjson` over stdio
 
 Runtime and package reference:
 

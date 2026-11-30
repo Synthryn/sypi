@@ -2,7 +2,7 @@ import { EMPTY_ENTITIES, type Entities } from "./entities.ts";
 import { applyEvents, type UiEvent } from "./events.ts";
 import { onFrame } from "./frame.ts";
 import { withHistory, type HistoryMessage } from "./history.ts";
-import { createStore, type Store } from "./store.ts";
+import { createStore, type Store } from "./create-store.ts";
 
 export interface ScrollAnchor {
   readonly messageId: string;

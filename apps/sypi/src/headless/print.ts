@@ -1,0 +1,141 @@
+import type { RuntimeSession } from "../runtime/connect-shared.ts";
+import type { SessionUsage } from "../runtime/control.ts";
+import type { ClientStore } from "../state/client-store.ts";
+import type { HeadlessOptions } from "./args.ts";
+import { prepareSession } from "./session.ts";
+import { watchRun, type HeadlessEvent } from "./watch.ts";
+
+export interface Output {
+  readonly stdout: (text: string) => void;
+  readonly stderr: (text: string) => void;
+}
+
+type Approval = Extract<HeadlessEvent, { type: "approval_request" }>;
+
+/** The one-line reason a run stops at an approval it may not answer. */
+export function approvalRefusal(approval: Approval): string {
+  const first = approval.arguments.split("\n", 1)[0] ?? "";
+  const detail = first === "" ? "" : ` (${first.length > 80 ? `${first.slice(0, 77)}...` : first})`;
+  return (
+    `approval needed for tool "${approval.tool}"${detail}; headless runs never approve for you: ` +
+    `grant it in the profile, or allow it once with --allow ${approval.tool}`
+  );
+}
+
+const usageOf = (usage: SessionUsage | undefined) =>
+  usage === undefined
+    ? null
+    : {
+        requests: usage.requests,
+        inputTokens: usage.input.value,
+        outputTokens: usage.output.value,
+        costUsd: usage.cost.value,
+      };
+
+/**
+ * `sypi -p`: one prompt in a new session, the assistant's text streamed to stdout. Returns the exit
+ * code: 0 on success, 1 with a one-line reason on stderr otherwise.
+ */
+export async function runPrint(
+  session: RuntimeSession,
+  client: ClientStore,
+  options: HeadlessOptions,
+  prompt: string,
+  out: Output,
+): Promise<number> {
+  const { control } = session;
+  const fail = (reason: string): string =>
+    options.color ? `\u001b[31m${reason}\u001b[0m` : reason;
+  let prepared;
+  try {
+    prepared = await prepareSession(session, client, options);
+  } catch (error) {
+    return finish(
+      out,
+      options,
+      {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      },
+      fail,
+    );
+  }
+  let text = "";
+  let separate = false;
+  const tools = new Map<string, { id: string; name: string; status: string }>();
+  let settle!: (outcome: { ok: boolean; error?: string }) => void;
+  const settled = new Promise<{ ok: boolean; error?: string }>((done) => {
+    settle = done;
+  });
+  let stopped = false;
+  const watch = watchRun(client, (event) => {
+    if (event.type === "text") {
+      // Blocks are separated by a blank-free newline so tool-interleaved text does not run together.
+      const lead = separate && !text.endsWith("\n") ? "\n" : "";
+      separate = false;
+      text += lead + event.text;
+      if (!options.json) out.stdout(lead + event.text);
+    } else if (event.type === "tool_started") {
+      tools.set(event.id, { id: event.id, name: event.name, status: "running" });
+      separate = true;
+    } else if (event.type === "tool_finished") {
+      tools.set(event.id, { id: event.id, name: event.name, status: event.status });
+    } else if (event.type === "approval_request") {
+      if (options.allow.includes(event.tool)) {
+        void control.approve(event.approvalId, "once");
+      } else if (!stopped) {
+        stopped = true;
+        const reason = approvalRefusal(event);
+        // Denying lets the model carry on; the run is stopped so nothing else is attempted.
+        void control
+          .approve(event.approvalId, "deny")
+          .then(() => control.stop())
+          .finally(() => settle({ ok: false, error: reason }));
+      }
+    } else if (event.type === "ask_request") {
+      if (!stopped) {
+        stopped = true;
+        void control
+          .answerAsk?.(event.askId, null)
+          .then(() => control.stop())
+          .finally(() =>
+            settle({
+              ok: false,
+              error: "the model asked a question, which a headless run cannot answer",
+            }),
+          );
+      }
+    } else {
+      settle(event.error === undefined ? { ok: true } : { ok: false, error: event.error });
+    }
+  });
+  const sent = await control.send(prompt);
+  if (!sent.ok) settle({ ok: false, error: sent.reason });
+  const outcome = await settled;
+  watch.stop();
+  if (!options.json && text !== "" && !text.endsWith("\n")) out.stdout("\n");
+  return finish(
+    out,
+    options,
+    {
+      ...outcome,
+      text,
+      usage: usageOf(await control.usage?.()),
+      model: prepared.model ?? null,
+      sessionId: prepared.sessionId,
+      toolCalls: [...tools.values()],
+    },
+    fail,
+  );
+}
+
+function finish(
+  out: Output,
+  options: HeadlessOptions,
+  result: { ok: boolean; error?: string } & Record<string, unknown>,
+  fail: (reason: string) => string,
+): number {
+  if (options.json) out.stdout(`${JSON.stringify({ ...result, error: result.error ?? null })}\n`);
+  if (result.error !== undefined) out.stderr(`sypi: ${fail(result.error)}\n`);
+  return result.ok ? 0 : 1;
+}
