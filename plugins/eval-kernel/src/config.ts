@@ -34,7 +34,10 @@ export const DEFAULTS: Configuration = {
   idleMinutes: 30,
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   timeoutSeconds: [1, 600],
   maxTimeoutSeconds: [1, 600],
   maxOutputBytes: [1000, 20000],
@@ -68,26 +71,23 @@ export function configuration(value: unknown): Configuration {
   const input = value as Record<string, unknown>;
   const known = [...Object.keys(RANGES), "python", "node", "outputDirectory"];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
-  const numbers: Record<string, number> = {};
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
-    const given = input[key];
-    if (given === undefined) {
-      numbers[key] = (DEFAULTS as unknown as Record<string, number>)[key] as number;
-      continue;
-    }
-    if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
-      throw fail(`${key} must be a whole number from ${min} to ${max}`);
-    numbers[key] = given;
-  }
   const directory = input["outputDirectory"] ?? DEFAULTS.outputDirectory;
   if (typeof directory !== "string" || !validFolder(directory))
     throw fail("outputDirectory must be a folder inside the workspace");
-  const result = {
-    ...(numbers as unknown as Configuration),
-    python: input["python"] === undefined ? undefined : executable(input["python"], "python"),
-    node: input["node"] === undefined ? undefined : executable(input["node"], "node"),
-    outputDirectory: directory,
-  };
+  const result = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
+    const given = input[key];
+    if (given === undefined) continue;
+    if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
+      throw fail(`${key} must be a whole number from ${min} to ${max}`);
+    result[key] = given;
+  }
+  result.python = input["python"] === undefined ? undefined : executable(input["python"], "python");
+  result.node = input["node"] === undefined ? undefined : executable(input["node"], "node");
+  result.outputDirectory = directory;
   if (result.timeoutSeconds > result.maxTimeoutSeconds)
     throw fail("timeoutSeconds is above maxTimeoutSeconds");
   return result;

@@ -34,7 +34,8 @@ const hook = (id: string, phase: PluginTransformInput["phase"]): ContributionDes
 
 /** The status view is second to last and the panel last: the consumer finds their registrations by position. */
 export const declarations: readonly ContributionDescriptor[] = [
-  ...(manifest.tools as unknown as ContributionDescriptor[]),
+  // Bundled manifest JSON; manifest-contract.ts validates every declaration in the plugin tests.
+  ...(manifest.tools as ContributionDescriptor[]),
   {
     kind: "command",
     contributionId: "linear",

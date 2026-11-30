@@ -35,7 +35,10 @@ export const DEFAULTS: Configuration = {
   ignore: [".git", "node_modules", "dist", "build", "coverage", "target", ".cache", ".sypi"],
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   maxBytes: [2000, 16000],
   layoutDepth: [1, 3],
   layoutEntries: [5, 100],
@@ -72,12 +75,15 @@ export function configuration(value: unknown): Configuration {
     "ignore",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
-  const numbers: Record<string, number> = {};
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
-    const given = input[key] ?? (DEFAULTS as unknown as Record<string, number>)[key];
+  const result = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
+    const given = input[key] ?? DEFAULTS[key];
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
       throw fail(`${key} must be a whole number from ${min} to ${max}`);
-    numbers[key] = given;
+    result[key] = given;
   }
   const fileName = input["fileName"] ?? DEFAULTS.fileName;
   if (!isPlain(fileName))
@@ -96,9 +102,9 @@ export function configuration(value: unknown): Configuration {
   if (typeof role !== "string" || !/^[\w.-]{1,64}$/u.test(role))
     throw fail("role must be a child role id");
   return {
-    ...(numbers as unknown as Configuration),
+    ...result,
     fileName,
-    sections: sections as Section[],
+    sections,
     useModel,
     role,
     contextFiles: names(input["contextFiles"] ?? DEFAULTS.contextFiles, "contextFiles", 20),

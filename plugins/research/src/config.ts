@@ -56,7 +56,10 @@ export const DEFAULTS: Configuration = {
   reportsShown: 5,
 };
 
-const NUMBERS: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const NUMBERS: Readonly<Record<NumberKey, readonly [number, number]>> = {
   depth: [1, 3],
   breadth: [1, 8],
   maxSources: [3, 60],
@@ -67,12 +70,12 @@ const NUMBERS: Readonly<Record<string, readonly [number, number]>> = {
   reportsShown: [0, 12],
 };
 const FLAGS = ["enabled", "writeSummary", "requireWebTools", "hostJobs", "saveReports"] as const;
-const TEXTS: Readonly<Record<string, readonly [number, number]>> = {
+const TEXTS = {
   researcherRole: [1, 128],
   plannerRole: [1, 128],
   searchTool: [1, 128],
   fetchTool: [1, 128],
-};
+} as const satisfies Partial<Record<keyof Configuration, readonly [number, number]>>;
 
 const fail = (why: string) => new Error(`Invalid research configuration: ${why}`);
 
@@ -81,8 +84,11 @@ export function configuration(value: unknown): Configuration {
   if (typeof value !== "object" || Array.isArray(value)) throw fail("expected an object");
   const input = value as Record<string, unknown>;
   for (const key of Object.keys(input)) if (!(key in DEFAULTS)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(NUMBERS)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(NUMBERS) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -95,12 +101,15 @@ export function configuration(value: unknown): Configuration {
     if (typeof given !== "boolean") throw fail(`${key} must be true or false`);
     out[key] = given;
   }
-  for (const [key, [min, max]] of Object.entries(TEXTS)) {
+  for (const [key, [min, max]] of Object.entries(TEXTS) as [
+    keyof typeof TEXTS,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "string" || given.trim().length < min || given.length > max)
       throw fail(`${key} must be text of ${min} to ${max} characters`);
     out[key] = given.trim();
   }
-  return out as unknown as Configuration;
+  return out;
 }

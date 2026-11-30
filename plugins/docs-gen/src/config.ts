@@ -56,7 +56,10 @@ const DEFAULTS: Configuration = {
   applyAllLabel: "Apply all drafts",
   copyLabel: "Copy draft",
 };
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   maxFiles: [1, 40],
   maxSymbols: [1, 1000],
   sampleBytes: [1024, 1_048_576],
@@ -67,9 +70,9 @@ const RANGES: Readonly<Record<string, readonly [number, number]>> = {
 const LABELS = ["runLabel", "applyAllLabel", "copyLabel"] as const;
 const KNOWN = [...Object.keys(RANGES), ...LABELS, "styles", "ignore", "includePrivate"];
 
-const bad = (what: string): never => {
+function bad(what: string): never {
   throw new Error(`Invalid docs-gen configuration: ${what}`);
-};
+}
 
 /** The settings object, or the defaults while nothing is set. */
 export function configuration(value: unknown): Configuration {
@@ -77,8 +80,11 @@ export function configuration(value: unknown): Configuration {
   if (typeof value !== "object" || Array.isArray(value)) return bad("expected an object");
   const input = value as Record<string, unknown>;
   for (const key of Object.keys(input)) if (!KNOWN.includes(key)) bad(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -96,13 +102,14 @@ export function configuration(value: unknown): Configuration {
   if (styles !== undefined) {
     if (styles === null || typeof styles !== "object" || Array.isArray(styles))
       return bad("styles must be an object keyed by language");
-    const chosen: Record<string, string> = { ...DEFAULTS.styles };
-    for (const [language, style] of Object.entries(styles)) {
-      const allowed = STYLES[language as Language];
-      if (allowed === undefined) bad(`styles has an unknown language ${language}`);
-      if (typeof style !== "string" || !allowed?.includes(style))
-        bad(`styles.${language} must be one of: ${allowed?.join(", ")}`);
-      chosen[language] = style as string;
+    const chosen = { ...DEFAULTS.styles };
+    for (const [name, style] of Object.entries(styles)) {
+      const language = LANGUAGES.find((known) => known === name);
+      if (language === undefined) return bad(`styles has an unknown language ${name}`);
+      const allowed = STYLES[language];
+      if (typeof style !== "string" || !allowed.includes(style))
+        bad(`styles.${name} must be one of: ${allowed.join(", ")}`);
+      chosen[language] = style;
     }
     out["styles"] = chosen;
   }
@@ -121,5 +128,5 @@ export function configuration(value: unknown): Configuration {
     if (typeof priv !== "boolean") bad("includePrivate must be true or false");
     out["includePrivate"] = priv;
   }
-  return out as unknown as Configuration;
+  return out;
 }

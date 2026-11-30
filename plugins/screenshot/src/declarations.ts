@@ -13,7 +13,8 @@ export const VIEW_CONTRIBUTION = "screenshot-view";
 
 /** The consumer finds a registration by its contribution id. */
 export const declarations: readonly ContributionDescriptor[] = [
-  ...(manifest.tools as unknown as readonly ContributionDescriptor[]),
+  // Bundled manifest JSON; manifest-contract.ts validates every declaration in the plugin tests.
+  ...(manifest.tools as readonly ContributionDescriptor[]),
   ...manifest.commands.map(
     (command, position): ContributionDescriptor => ({
       kind: "command",

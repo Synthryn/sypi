@@ -44,7 +44,14 @@ export const DEFAULTS: Configuration = {
   entropyThreshold: 4.5,
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+/** Whole-number settings; entropyThreshold is fractional and checked on its own below. */
+type NumberKey = Exclude<
+  {
+    [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+  }[keyof Configuration],
+  "entropyThreshold"
+>;
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   maxFindings: [1, 100],
   maxFiles: [1, 50000],
   maxFileBytes: [1024, 8 * 1024 * 1024],
@@ -65,16 +72,16 @@ export function configuration(value: unknown): Configuration {
     "entropyThreshold",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
-  const numbers: Record<string, number> = {};
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const result = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
-    if (given === undefined) {
-      numbers[key] = (DEFAULTS as unknown as Record<string, number>)[key] as number;
-      continue;
-    }
+    if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
       throw fail(`${key} must be a whole number from ${min} to ${max}`);
-    numbers[key] = given;
+    result[key] = given;
   }
   const ignore = input["ignore"] ?? DEFAULTS.ignore;
   if (
@@ -83,21 +90,15 @@ export function configuration(value: unknown): Configuration {
     ignore.some((item) => typeof item !== "string" || item === "" || item.length > 256)
   )
     throw fail("ignore must be a list of up to 200 non-empty patterns");
-  const minSeverity = input["minSeverity"] ?? DEFAULTS.minSeverity;
-  if (!SEVERITIES.includes(minSeverity as Severity))
-    throw fail(`minSeverity must be one of ${SEVERITIES.join(", ")}`);
+  const wanted = input["minSeverity"] ?? DEFAULTS.minSeverity;
+  const minSeverity = SEVERITIES.find((name) => name === wanted);
+  if (minSeverity === undefined) throw fail(`minSeverity must be one of ${SEVERITIES.join(", ")}`);
   const entropyScan = input["entropyScan"] ?? DEFAULTS.entropyScan;
   if (typeof entropyScan !== "boolean") throw fail("entropyScan must be true or false");
   const threshold = input["entropyThreshold"] ?? DEFAULTS.entropyThreshold;
   if (typeof threshold !== "number" || !(threshold >= 3 && threshold <= 6))
     throw fail("entropyThreshold must be a number from 3 to 6");
-  return {
-    ...(numbers as unknown as Configuration),
-    ignore: ignore as string[],
-    minSeverity: minSeverity as Severity,
-    entropyScan,
-    entropyThreshold: threshold,
-  };
+  return { ...result, ignore, minSeverity, entropyScan, entropyThreshold: threshold };
 }
 
 /** Compiles ignore patterns once; the matcher takes a root-relative path with `/` separators. */

@@ -3,11 +3,10 @@ import { draftEntries, collect, type Entry } from "./api.ts";
 import { argumentsOf, text, whole } from "./args.ts";
 import { APPLY, COMMAND, MISSING } from "./declarations.ts";
 import { DocsError, type Host } from "./host.ts";
+import { clip } from "./scan.ts";
 import type { Panel } from "./session.ts";
 
 type Json = PluginHostJson;
-const clip = (value: string, max: number) =>
-  value.length > max ? `${value.slice(0, max - 1)}…` : value;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function failed(type: string, message: string, extra: Record<string, Json>): Json {

@@ -90,7 +90,10 @@ export const DEFAULTS: Configuration = {
   failedTone: "danger",
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   timeoutSeconds: [5, 600],
   cacheSeconds: [0, 3600],
   waitSeconds: [1, 300],
@@ -112,6 +115,11 @@ const CHOICES = {
 const LISTS = ["path", "envFiles", "productionPatterns"] as const;
 
 const fail = (why: string) => new Error(`Invalid db-migrations configuration: ${why}`);
+const choose = <T extends string>(allowed: readonly T[], key: string, given: unknown): T => {
+  const chosen = allowed.find((name) => name === given);
+  if (chosen === undefined) throw fail(`${key} must be one of ${allowed.join(", ")}`);
+  return chosen;
+};
 
 function words(value: unknown, key: string): string[] {
   if (
@@ -140,8 +148,11 @@ export function configuration(value: unknown): Configuration {
     "urlVariable",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -154,28 +165,21 @@ export function configuration(value: unknown): Configuration {
     if (typeof given !== "boolean") throw fail(`${key} must be true or false`);
     out[key] = given;
   }
-  for (const [key, max] of Object.entries(LABELS)) {
+  for (const [key, max] of Object.entries(LABELS) as [keyof typeof LABELS, number][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "string" || given === "" || given.length > max)
       throw fail(`${key} must be text of 1 to ${max} characters`);
     out[key] = given;
   }
-  for (const [key, allowed] of Object.entries(CHOICES)) {
-    const given = input[key];
-    if (given === undefined) continue;
-    if (typeof given !== "string" || !(allowed as readonly string[]).includes(given))
-      throw fail(`${key} must be one of ${allowed.join(", ")}`);
-    out[key] = given;
-  }
+  if (input["tool"] !== undefined) out.tool = choose(CHOICES.tool, "tool", input["tool"]);
+  if (input["guard"] !== undefined) out.guard = choose(CHOICES.guard, "guard", input["guard"]);
+  for (const key of ["appliedTone", "pendingTone", "failedTone"] as const)
+    if (input[key] !== undefined) out[key] = choose(TONES, key, input[key]);
   for (const key of LISTS) if (input[key] !== undefined) out[key] = words(input[key], key);
-  if (
-    (out["path"] as string[]).some(
-      (entry) => !entry.startsWith("/") && !/^[A-Za-z]:[\\/]/u.test(entry),
-    )
-  )
+  if (out.path.some((entry) => !entry.startsWith("/") && !/^[A-Za-z]:[\\/]/u.test(entry)))
     throw fail("path entries must be absolute folders");
-  if ((out["envFiles"] as string[]).some((entry) => !relative(entry)))
+  if (out.envFiles.some((entry) => !relative(entry)))
     throw fail("envFiles entries must be workspace-relative files");
   const directory = input["directory"];
   if (directory !== undefined) {
@@ -189,5 +193,5 @@ export function configuration(value: unknown): Configuration {
       throw fail("urlVariable must be an environment variable name");
     out["urlVariable"] = variable;
   }
-  return out as unknown as Configuration;
+  return out;
 }

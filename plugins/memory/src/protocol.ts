@@ -30,12 +30,6 @@ export type MemoryAction =
   | ExportAction
   | { kind: "write"; expectedRevision: Rev | null; record: Omit<MemoryRecord, "writtenBy"> }
   | { kind: "delete"; expectedRevision: Rev; id: Id };
-export type MemoryStateRequest = {
-  requestId: Id;
-  operationId: Id;
-  occurrenceId: Id;
-  action: MemoryAction;
-};
 export type MemoryExport = {
   format: "sypi-memory-export";
   schemaVersion: 1;
@@ -208,26 +202,6 @@ function bounds(value: unknown, depth = 1): void {
   } else if (value !== null && typeof value === "object")
     Object.values(value).forEach((item) => bounds(item, depth + 1));
 }
-export function decodeMemoryStateRequest(input: Uint8Array): MemoryStateRequest {
-  if (input.byteLength > 65536) fail("limit-exceeded");
-  let value: unknown;
-  try {
-    if (input[0] === 0xef && input[1] === 0xbb && input[2] === 0xbf) fail();
-    const raw = new TextDecoder("utf-8", { fatal: true }).decode(input);
-    value = JSON.parse(raw);
-    if (raw !== `${JSON.stringify(value)}\n`) fail();
-  } catch (error) {
-    if (error instanceof MemoryCodecError) throw error;
-    fail();
-  }
-  bounds(value);
-  const request = memoryObject(value, ["requestId", "operationId", "occurrenceId", "action"]);
-  validateId(request["requestId"]);
-  validateId(request["operationId"]);
-  validateId(request["occurrenceId"]);
-  action(request["action"]);
-  return value as MemoryStateRequest;
-}
 function records(value: unknown) {
   if (!Array.isArray(value) || value.length > 128) fail("limit-exceeded");
   value.forEach(validateMemoryRecord);
@@ -324,21 +298,6 @@ export function compareMemoryIds(a: string, b: string): number {
     if (leftPoint !== rightPoint) return leftPoint - rightPoint;
   }
   return right.next().done ? 0 : -1;
-}
-export function canonicalizeMemoryAction(actionValue: MemoryAction): string {
-  action(actionValue);
-  function canonical(value: unknown): string {
-    if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-    if (value !== null && typeof value === "object") {
-      const object = value as Record<string, unknown>;
-      return `{${Object.keys(object)
-        .toSorted(compareMemoryIds)
-        .map((key) => `${JSON.stringify(key)}:${canonical(object[key])}`)
-        .join(",")}}`;
-    }
-    return JSON.stringify(value);
-  }
-  return canonical(actionValue);
 }
 export const worstMemoryRequestId = "\u0000".repeat(256);
 export function assertMemoryRecordRoundTrip(

@@ -87,7 +87,10 @@ export const DEFAULTS: Configuration = {
   debugGlyph: "·",
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   limit: [1, 200],
   contextLines: [0, 10],
   maxFiles: [1, 200],
@@ -102,7 +105,7 @@ const RANGES: Readonly<Record<string, readonly [number, number]>> = {
 };
 const FLAGS = ["enabled", "groupRepeats", "redact", "hostJobs"] as const;
 /** Free text settings and the longest each may be. */
-const TEXTS: Readonly<Record<string, number>> = {
+const TEXTS = {
   since: 12,
   askTemplate: 200,
   fatalGlyph: 4,
@@ -110,7 +113,7 @@ const TEXTS: Readonly<Record<string, number>> = {
   warnGlyph: 4,
   infoGlyph: 4,
   debugGlyph: 4,
-};
+} as const satisfies Partial<Record<keyof Configuration, number>>;
 
 /** Whether text is a single printable line (no control characters). */
 export const oneLine = (value: string): boolean =>
@@ -175,8 +178,11 @@ export function configuration(value: unknown): Configuration {
     "redactPatterns",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -189,20 +195,20 @@ export function configuration(value: unknown): Configuration {
     if (typeof given !== "boolean") throw fail(`${key} must be true or false`);
     out[key] = given;
   }
-  for (const [key, max] of Object.entries(TEXTS)) {
+  for (const [key, max] of Object.entries(TEXTS) as [keyof typeof TEXTS, number][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "string" || given.length > max || !oneLine(given))
       throw fail(`${key} must be one line of up to ${max} characters`);
     out[key] = given;
   }
-  if (typeof out["since"] === "string" && !/^\d+[smhdw]$/u.test(out["since"]))
+  if (!/^\d+[smhdw]$/u.test(out.since))
     throw fail("since is a number and s, m, h, d or w, such as 30m");
   const level = input["level"];
   if (level !== undefined) {
-    if (typeof level !== "string" || !(LEVELS as readonly string[]).includes(level))
-      throw fail(`level must be one of ${LEVELS.join(", ")}`);
-    out["level"] = level;
+    const chosen = LEVELS.find((name) => name === level);
+    if (chosen === undefined) throw fail(`level must be one of ${LEVELS.join(", ")}`);
+    out["level"] = chosen;
   }
   if (input["sources"] !== undefined) out["sources"] = sourcesOf(input["sources"]);
   const path = input["path"];
@@ -227,5 +233,5 @@ export function configuration(value: unknown): Configuration {
       }
     out["redactPatterns"] = patterns;
   }
-  return out as unknown as Configuration;
+  return out;
 }

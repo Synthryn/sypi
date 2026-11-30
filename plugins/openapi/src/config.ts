@@ -104,7 +104,10 @@ export const DEFAULTS: Configuration = {
   },
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   discoverDepth: [0, 10],
   maxSpecBytes: [1000, 20_000_000],
   remoteCacheMinutes: [0, 1440],
@@ -128,8 +131,8 @@ const TEXTS = [
   "openGlyph",
   "closedGlyph",
   "deprecatedGlyph",
-];
-const BOOLEANS = ["enabled", "discover", "curlAuth", "curlMultiline"];
+] as const;
+const BOOLEANS = ["enabled", "discover", "curlAuth", "curlMultiline"] as const;
 const KNOWN = [
   ...Object.keys(RANGES),
   ...TEXTS,
@@ -190,8 +193,11 @@ export function configuration(value: unknown): Configuration {
   if (typeof value !== "object" || Array.isArray(value)) throw fail("expected an object");
   const input = value as Record<string, unknown>;
   for (const key of Object.keys(input)) if (!KNOWN.includes(key)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -242,21 +248,21 @@ export function configuration(value: unknown): Configuration {
   }
   const start = input["startOpen"];
   if (start !== undefined) {
-    if (typeof start !== "string" || !(START as readonly string[]).includes(start))
-      throw fail(`startOpen is one of ${START.join(", ")}`);
-    out["startOpen"] = start;
+    const chosen = START.find((name) => name === start);
+    if (chosen === undefined) throw fail(`startOpen is one of ${START.join(", ")}`);
+    out["startOpen"] = chosen;
   }
   const tones = input["methodTones"];
   if (tones !== undefined) {
     if (typeof tones !== "object" || tones === null || Array.isArray(tones))
       throw fail("methodTones must be an object");
-    const merged: Record<string, string> = { ...DEFAULTS.methodTones };
+    const merged: Record<string, Tone> = { ...DEFAULTS.methodTones };
     for (const [method, tone] of Object.entries(tones)) {
       if (!/^[A-Z]{3,7}$/u.test(method))
         throw fail("methodTones names methods in capitals (GET...)");
-      if (typeof tone !== "string" || !(TONES as readonly string[]).includes(tone))
-        throw fail(`methodTones.${method} is one of ${TONES.join(", ")}`);
-      merged[method] = tone;
+      const chosen = TONES.find((name) => name === tone);
+      if (chosen === undefined) throw fail(`methodTones.${method} is one of ${TONES.join(", ")}`);
+      merged[method] = chosen;
     }
     out["methodTones"] = merged;
   }
@@ -266,7 +272,7 @@ export function configuration(value: unknown): Configuration {
       throw fail("destinations is a list of up to 32");
     out["destinations"] = listed.map(destination);
   }
-  const config = out as unknown as Configuration;
+  const config = out;
   if (!regular(config.discoverNames))
     throw fail("discoverNames must be a valid regular expression");
   if (!folder(config.cacheDir)) throw fail("cacheDir must be a folder relative to the workspace");

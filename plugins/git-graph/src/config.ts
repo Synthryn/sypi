@@ -96,7 +96,10 @@ export const DEFAULTS: Configuration = {
   branchLabel: "New branch here",
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   limit: [1, 500],
   rows: [1, 32],
   hashLength: [4, 12],
@@ -119,11 +122,11 @@ const FLAGS = [
   "abortOnConflict",
   "hostJobs",
 ] as const;
-const ENUMS: Readonly<Record<string, readonly string[]>> = {
+const ENUMS = {
   scope: ["all", "head"],
   timeStyle: ["relative", "date"],
   theme: ["dark", "light"],
-};
+} as const;
 const TEXTS = [
   "commitGlyph",
   "mergeGlyph",
@@ -139,6 +142,11 @@ const GLYPH_BYTES = 8;
 const TEXT_BYTES = 256;
 
 const fail = (why: string) => new Error(`Invalid git-graph configuration: ${why}`);
+const choose = <T extends string>(allowed: readonly T[], key: string, given: unknown): T => {
+  const chosen = allowed.find((name) => name === given);
+  if (chosen === undefined) throw fail(`${key} must be ${allowed.join(" or ")}`);
+  return chosen;
+};
 // oxlint-disable-next-line no-control-regex -- refusing control characters is the point
 const CONTROL = /[\u0000-\u001f\u007f]/u;
 
@@ -154,8 +162,11 @@ export function configuration(value: unknown): Configuration {
     "laneColors",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -168,13 +179,10 @@ export function configuration(value: unknown): Configuration {
     if (typeof given !== "boolean") throw fail(`${key} must be true or false`);
     out[key] = given;
   }
-  for (const [key, allowed] of Object.entries(ENUMS)) {
-    const given = input[key];
-    if (given === undefined) continue;
-    if (typeof given !== "string" || !allowed.includes(given))
-      throw fail(`${key} must be ${allowed.join(" or ")}`);
-    out[key] = given;
-  }
+  if (input["scope"] !== undefined) out.scope = choose(ENUMS.scope, "scope", input["scope"]);
+  if (input["timeStyle"] !== undefined)
+    out.timeStyle = choose(ENUMS.timeStyle, "timeStyle", input["timeStyle"]);
+  if (input["theme"] !== undefined) out.theme = choose(ENUMS.theme, "theme", input["theme"]);
   for (const key of TEXTS) {
     const given = input[key];
     if (given === undefined) continue;
@@ -199,5 +207,5 @@ export function configuration(value: unknown): Configuration {
       throw fail("laneColors must be 1 to 16 colours like #4f9cf9");
     out["laneColors"] = colors;
   }
-  return out as unknown as Configuration;
+  return out;
 }

@@ -127,7 +127,6 @@ const PARSERS: readonly [file: string, parse: (text: string) => Pkg[]][] = [
   ],
   ["go.sum", goSum],
 ];
-export const LOCKFILES = PARSERS.map(([file]) => file);
 
 export interface Locked {
   /** The files read. */

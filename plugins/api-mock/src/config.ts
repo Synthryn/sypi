@@ -73,7 +73,10 @@ export const DEFAULTS: Configuration = {
   hostJobs: true,
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   discoverDepth: [0, 10],
   maxSpecBytes: [1000, 20_000_000],
   port: [0, 65535],
@@ -115,8 +118,11 @@ export function configuration(value: unknown): Configuration {
     "examples",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -144,11 +150,11 @@ export function configuration(value: unknown): Configuration {
   }
   const from = input["examples"];
   if (from !== undefined) {
-    if (typeof from !== "string" || !(EXAMPLES as readonly string[]).includes(from))
-      throw fail(`examples is one of ${EXAMPLES.join(", ")}`);
-    out["examples"] = from;
+    const chosen = EXAMPLES.find((name) => name === from);
+    if (chosen === undefined) throw fail(`examples is one of ${EXAMPLES.join(", ")}`);
+    out["examples"] = chosen;
   }
-  const config = out as unknown as Configuration;
+  const config = out;
   try {
     RegExp(config.discoverNames, "iu");
   } catch {

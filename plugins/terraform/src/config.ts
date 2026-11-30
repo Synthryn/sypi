@@ -100,7 +100,10 @@ export const DEFAULTS: Configuration = {
   },
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   planTimeoutSeconds: [1, 3600],
   readTimeoutSeconds: [1, 600],
   applyTimeoutSeconds: [10, 14400],
@@ -115,9 +118,9 @@ const RANGES: Readonly<Record<string, readonly [number, number]>> = {
   panelRows: [1, 60],
   panelAttributes: [1, 60],
 };
-const TEXTS = ["binary", "dir", "protectedDirs", "protectedWorkspaces", "maskAttributes"];
-const FORMATS = ["statusFormat", "chipFormat"];
-const BOOLEANS = ["enabled", "fmtDiff", "statusSegment", "statusTone"];
+const TEXTS = ["binary", "dir", "protectedDirs", "protectedWorkspaces", "maskAttributes"] as const;
+const FORMATS = ["statusFormat", "chipFormat"] as const;
+const BOOLEANS = ["enabled", "fmtDiff", "statusSegment", "statusTone"] as const;
 const KNOWN = [
   ...Object.keys(RANGES),
   ...TEXTS,
@@ -144,8 +147,11 @@ export function configuration(value: unknown): Configuration {
   if (typeof value !== "object" || Array.isArray(value)) throw fail("expected an object");
   const input = value as Record<string, unknown>;
   for (const key of Object.keys(input)) if (!KNOWN.includes(key)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -167,9 +173,9 @@ export function configuration(value: unknown): Configuration {
   }
   const policy = input["protectedApply"];
   if (policy !== undefined) {
-    if (typeof policy !== "string" || !(POLICIES as readonly string[]).includes(policy))
-      throw fail(`protectedApply is one of ${POLICIES.join(", ")}`);
-    out["protectedApply"] = policy;
+    const chosen = POLICIES.find((name) => name === policy);
+    if (chosen === undefined) throw fail(`protectedApply is one of ${POLICIES.join(", ")}`);
+    out["protectedApply"] = chosen;
   }
   const path = input["path"];
   if (path !== undefined) {
@@ -195,17 +201,17 @@ export function configuration(value: unknown): Configuration {
   if (labels !== undefined) {
     if (typeof labels !== "object" || labels === null || Array.isArray(labels))
       throw fail("actionLabels must be an object");
-    const merged: Record<string, string> = { ...DEFAULTS.actionLabels };
-    for (const [key, label] of Object.entries(labels)) {
-      if (!(ACTIONS as readonly string[]).includes(key))
-        throw fail(`actionLabels names ${ACTIONS.join(", ")}`);
+    const merged = { ...DEFAULTS.actionLabels };
+    for (const [name, label] of Object.entries(labels)) {
+      const key = ACTIONS.find((action) => action === name);
+      if (key === undefined) throw fail(`actionLabels names ${ACTIONS.join(", ")}`);
       if (typeof label !== "string" || label === "" || label.length > 32 || !oneLine(label))
         throw fail(`actionLabels.${key} must be a short line of text`);
       merged[key] = label;
     }
     out["actionLabels"] = merged;
   }
-  const config = out as unknown as Configuration;
+  const config = out;
   if (/\s/u.test(config.binary) || config.binary === "")
     throw fail("binary must be a program name or path");
   if (config.dir === "" || config.dir.startsWith("-") || config.dir.startsWith("/"))

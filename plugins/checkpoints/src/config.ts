@@ -35,7 +35,10 @@ export const DEFAULTS: Configuration = {
   gitHint: true,
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   maxTurns: [1, 500],
   maxAgeDays: [1, 365],
   maxFileBytes: [1024, 64 * 1024 * 1024],
@@ -55,8 +58,11 @@ export function configuration(value: unknown): Configuration {
   for (const key of Object.keys(input))
     if (!(key in RANGES) && !(FLAGS as readonly string[]).includes(key))
       throw fail(`unknown ${key}`);
-  const out: Record<string, number | boolean> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -69,5 +75,5 @@ export function configuration(value: unknown): Configuration {
     if (typeof given !== "boolean") throw fail(`${key} must be true or false`);
     out[key] = given;
   }
-  return out as unknown as Configuration;
+  return out;
 }

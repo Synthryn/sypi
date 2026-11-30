@@ -82,7 +82,10 @@ export const DEFAULTS: Configuration = {
   pathFolders: [],
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   port: [0, 65535],
   startSeconds: [3, 600],
   logLines: [1, 100],
@@ -142,8 +145,11 @@ export function configuration(value: unknown): Configuration {
     "pathFolders",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (!whole(given, min, max)) throw fail(`${key} must be a whole number from ${min} to ${max}`);
@@ -181,8 +187,9 @@ export function configuration(value: unknown): Configuration {
   }
   const capture = input["capture"];
   if (capture !== undefined) {
-    if (!CAPTURES.includes(capture as never)) throw fail(`capture must be ${CAPTURES.join(", ")}`);
-    out["capture"] = capture;
+    const chosen = CAPTURES.find((name) => name === capture);
+    if (chosen === undefined) throw fail(`capture must be ${CAPTURES.join(", ")}`);
+    out["capture"] = chosen;
   }
   const folders = input["pathFolders"];
   if (folders !== undefined) {
@@ -196,7 +203,7 @@ export function configuration(value: unknown): Configuration {
       throw fail("pathFolders must be up to 32 absolute folders");
     out["pathFolders"] = folders;
   }
-  const result = out as unknown as Configuration;
+  const result = out;
   if (!result.viewports.some((item) => item.name === result.defaultViewport))
     throw fail(`defaultViewport ${result.defaultViewport} is not in viewports`);
   return result;

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rank, tokenize } from "../host/rank.ts";
-import { fakeHost } from "./fake-host.ts";
+import { fakeHost, type Parsed } from "./fake-host.ts";
 
 const DAY = 86_400_000;
 const START = Date.parse("2026-01-01T00:00:00Z");
@@ -10,7 +10,15 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-const ids = (recalled: { results: { id: string }[] }) => recalled.results.map(({ id }) => id);
+interface Hit {
+  id: string;
+  score: number;
+  recency: number;
+  pinned: boolean;
+}
+/** The recall tool's result list; the tests assert each field they read. */
+const hits = (recalled: Parsed) => recalled["results"] as Hit[];
+const ids = (recalled: Parsed) => hits(recalled).map(({ id }) => id);
 const age = (days: number) => vi.setSystemTime(START + days * DAY);
 
 it("tokenizes words, folds plurals and drops filler", () => {
@@ -31,7 +39,7 @@ it("recall returns the best match first with scores and provenance, and skips no
   expect(recalled["kind"]).toBe("recalled");
   expect(ids(recalled as never)).toEqual(["db"]);
   expect(recalled["considered"]).toBe(3);
-  expect(recalled["results"][0]).toMatchObject({
+  expect(hits(recalled)[0]).toMatchObject({
     id: "db",
     relevance: 1,
     pinned: false,
@@ -40,7 +48,7 @@ it("recall returns the best match first with scores and provenance, and skips no
     sessionId: "session",
     writtenAt: START,
   });
-  expect(recalled["results"][0].score).toBeGreaterThan(1);
+  expect(hits(recalled)[0]?.score).toBeGreaterThan(1);
 });
 
 it("ranks by how well the words match, not by order of saving", async () => {
@@ -50,7 +58,7 @@ it("ranks by how well the words match, not by order of saving", async () => {
   await host.save("c", "Staging database credentials rotate monthly");
   const recalled = await host.call("memory.recall", { query: "staging database migration" });
   expect(ids(recalled as never)).toEqual(["b", "c"]);
-  expect(recalled["results"][0].score).toBeGreaterThan(recalled["results"][1].score);
+  expect(hits(recalled)[0]?.score).toBeGreaterThan(hits(recalled)[1]?.score ?? Infinity);
 });
 
 it("a newer memory outranks an older one with the same words, and the weight is a setting", async () => {
@@ -61,7 +69,7 @@ it("a newer memory outranks an older one with the same words, and the weight is 
   const query = { query: "release notes changelog" };
   const recent = await host.call("memory.recall", query);
   expect(ids(recent as never)).toEqual(["b-new", "a-old"]);
-  expect(recent["results"][0].recency).toBeGreaterThan(recent["results"][1].recency);
+  expect(hits(recent)[0]?.recency).toBeGreaterThan(hits(recent)[1]?.recency ?? Infinity);
   host.config.value = { recencyWeight: 0 };
   const flat = await host.call("memory.recall", query);
   expect(ids(flat as never)).toEqual(["a-old", "b-new"]);
@@ -74,8 +82,8 @@ it("the half-life decides how fast memories age", async () => {
   const fast = await host.call("memory.recall", { query: "backups" });
   host.config.value = { recencyHalfLifeDays: 3650 };
   const slow = await host.call("memory.recall", { query: "backups" });
-  expect(fast["results"][0].recency).toBeLessThan(0.01);
-  expect(slow["results"][0].recency).toBeGreaterThan(0.99);
+  expect(hits(fast)[0]?.recency).toBeLessThan(0.01);
+  expect(hits(slow)[0]?.recency).toBeGreaterThan(0.99);
 });
 
 it("pinning lifts a memory above an equal match, unpinning drops it, and pinBoost is a setting", async () => {
@@ -91,7 +99,7 @@ it("pinning lifts a memory above an equal match, unpinning drops it, and pinBoos
   });
   const pinned = await host.call("memory.recall", query);
   expect(ids(pinned as never)).toEqual(["b", "a"]);
-  expect(pinned["results"][0].pinned).toBe(true);
+  expect(hits(pinned)[0]?.pinned).toBe(true);
   host.config.value = { pinBoost: 0 };
   expect(ids((await host.call("memory.recall", query)) as never)).toEqual(["a", "b"]);
   host.config.value = null;

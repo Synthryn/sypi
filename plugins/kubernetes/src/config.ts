@@ -59,7 +59,10 @@ export const DEFAULTS: Configuration = {
   statusTone: true,
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   timeoutSeconds: [1, 600],
   rolloutSeconds: [1, 600],
   maxReplicas: [1, 1000],
@@ -76,8 +79,8 @@ const TEXTS = [
   "namespace",
   "protectedContexts",
   "statusFormat",
-];
-const BOOLEANS = ["statusSegment", "statusTone"];
+] as const;
+const BOOLEANS = ["statusSegment", "statusTone"] as const;
 const KNOWN = [...Object.keys(RANGES), ...TEXTS, ...BOOLEANS, "protectedMutations"];
 
 /** What a context name, a namespace and a resource name may be: no leading dash, so no argument can pose as a flag. */
@@ -91,8 +94,11 @@ export function configuration(value: unknown): Configuration {
   if (typeof value !== "object" || Array.isArray(value)) throw fail("expected an object");
   const input = value as Record<string, unknown>;
   for (const key of Object.keys(input)) if (!KNOWN.includes(key)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -114,11 +120,11 @@ export function configuration(value: unknown): Configuration {
   }
   const policy = input["protectedMutations"];
   if (policy !== undefined) {
-    if (typeof policy !== "string" || !(MUTATIONS as readonly string[]).includes(policy))
-      throw fail(`protectedMutations is one of ${MUTATIONS.join(", ")}`);
-    out["protectedMutations"] = policy;
+    const chosen = MUTATIONS.find((name) => name === policy);
+    if (chosen === undefined) throw fail(`protectedMutations is one of ${MUTATIONS.join(", ")}`);
+    out["protectedMutations"] = chosen;
   }
-  const config = out as unknown as Configuration;
+  const config = out;
   if (/\s/u.test(config.kubectl)) throw fail("kubectl must be a program name or path");
   if (config.context !== "" && !CONTEXT.test(config.context))
     throw fail("context must be a context name");

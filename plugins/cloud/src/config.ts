@@ -101,7 +101,10 @@ export const DEFAULTS: Configuration = {
   statusTone: true,
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   timeoutSeconds: [1, 600],
   rows: [1, 200],
   cellChars: [10, 300],
@@ -123,9 +126,9 @@ const TEXTS = [
   "productionPattern",
   "statusFormat",
   "logSince",
-];
-const BOOLEANS = ["statusSegment", "statusTone"];
-const LISTS = ["path", "allowCommands", "readCommands", "blockedReads"];
+] as const;
+const BOOLEANS = ["statusSegment", "statusTone"] as const;
+const LISTS = ["path", "allowCommands", "readCommands", "blockedReads"] as const;
 const KNOWN = [
   ...Object.keys(RANGES),
   ...TEXTS,
@@ -149,8 +152,11 @@ export function configuration(value: unknown): Configuration {
   if (typeof value !== "object" || Array.isArray(value)) throw fail("expected an object");
   const input = value as Record<string, unknown>;
   for (const key of Object.keys(input)) if (!KNOWN.includes(key)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -183,17 +189,17 @@ export function configuration(value: unknown): Configuration {
   }
   const provider = input["provider"];
   if (provider !== undefined) {
-    if (provider !== "auto" && !(PROVIDERS as readonly unknown[]).includes(provider))
-      throw fail(`provider is one of auto, ${PROVIDERS.join(", ")}`);
-    out["provider"] = provider;
+    const chosen = ["auto" as const, ...PROVIDERS].find((name) => name === provider);
+    if (chosen === undefined) throw fail(`provider is one of auto, ${PROVIDERS.join(", ")}`);
+    out["provider"] = chosen;
   }
   const policy = input["productionMutations"];
   if (policy !== undefined) {
-    if (typeof policy !== "string" || !(MUTATIONS as readonly string[]).includes(policy))
-      throw fail(`productionMutations is one of ${MUTATIONS.join(", ")}`);
-    out["productionMutations"] = policy;
+    const chosen = MUTATIONS.find((name) => name === policy);
+    if (chosen === undefined) throw fail(`productionMutations is one of ${MUTATIONS.join(", ")}`);
+    out["productionMutations"] = chosen;
   }
-  const config = out as unknown as Configuration;
+  const config = out;
   for (const program of [config.aws, config.gcloud, config.az])
     if (/\s/u.test(program) || program === "")
       throw fail("a client must be a program name or path");

@@ -55,11 +55,10 @@ function destination(value: unknown, what: string): Destination {
 const integer = (
   id: string,
 ): { readonly min: number; readonly max: number; readonly fallback: number } => {
-  const field = manifest.settings.find((entry) => entry.id === id) as unknown as {
-    min: number;
-    max: number;
-    default: number;
-  };
+  const field = manifest.settings.find((entry) => entry.id === id);
+  if (field === undefined || !("min" in field) || !("max" in field) || !("default" in field))
+    return bad(`the manifest declares no integer setting ${id}`);
+  if (typeof field.default !== "number") return bad(`setting ${id} needs a numeric default`);
   return { min: field.min, max: field.max, fallback: field.default };
 };
 const range = (

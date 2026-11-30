@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import {
   assertMemoryRecordRoundTrip,
-  decodeMemoryStateRequest,
+  validateMemoryAction,
   encodeMemoryStateResult,
   type ApprovedMemoryEnvelopePolicy,
   type MemoryRecord,
@@ -17,7 +17,6 @@ const policy: ApprovedMemoryEnvelopePolicy = {
   envelope: "memory-result-v1",
 };
 const revision = "00000000-0000-0000-0000-000000000001";
-const frame = (value: unknown) => new TextEncoder().encode(`${JSON.stringify(value)}\n`);
 const record = (id: string, text = "needle"): MemoryRecord => ({
   id,
   text,
@@ -40,28 +39,7 @@ const snapshot = (records: MemoryRecord[]): MemorySnapshot => ({
     afterRevision: revision,
   },
 });
-it("SyPi memory rejects lossy raw decode and enforces closed uncertainty refusals", () => {
-  const request = {
-    requestId: "request",
-    operationId: "operation",
-    occurrenceId: "effect",
-    action: { kind: "read", id: "one" },
-  };
-  expect(decodeMemoryStateRequest(frame(request))).toEqual(request);
-  const raw = new TextDecoder().decode(frame(request));
-  for (const invalid of [
-    raw.replace('"id":"one"', '"id":"one","id":"two"'),
-    raw.replace('"id":"one"', '"id":"one","\\u0069d":"two"'),
-    raw.trim(),
-    ` ${raw}`,
-    `\ufeff${raw}`,
-  ])
-    expect(() => decodeMemoryStateRequest(new TextEncoder().encode(invalid))).toThrowError(
-      expect.objectContaining({ code: "malformed" }),
-    );
-  expect(() => decodeMemoryStateRequest(new Uint8Array([0xff]))).toThrowError(
-    expect.objectContaining({ code: "malformed" }),
-  );
+it("SyPi memory enforces closed uncertainty refusals", () => {
   for (const reason of ["publication-unknown", "evidence-unavailable"] as const) {
     const result: MemoryStateResult = {
       requestId: "\u0000".repeat(256),
@@ -195,14 +173,7 @@ it("SyPi memory maps schema and semantic cursor failures without inventing reaso
     ),
   ).toThrowError(expect.objectContaining({ code: "malformed" }));
   expect(() =>
-    decodeMemoryStateRequest(
-      frame({
-        requestId: "r",
-        operationId: "o",
-        occurrenceId: "e",
-        action: { kind: "export", expectedRevision: "bad", afterId: null, limit: 1 },
-      }),
-    ),
+    validateMemoryAction({ kind: "export", expectedRevision: "bad", afterId: null, limit: 1 }),
   ).toThrowError(expect.objectContaining({ code: "malformed" }));
   expect(() =>
     assertMemoryRecordRoundTrip(record("a"), revision, {

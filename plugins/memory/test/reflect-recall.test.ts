@@ -11,7 +11,10 @@ it("reflect proposes a summary of the related memories and saves nothing until t
   const before = listed(host);
   const proposed = await host.call("memory-reflect", { arguments: { text: "style" } });
   expect(proposed).toMatchObject({ kind: "proposed", text: SUMMARY, saved: false });
-  expect(proposed["sources"].toSorted()).toEqual(["style-quotes", "style-tabs", "style-width"]);
+  expect(proposed["sources"]).toHaveLength(3);
+  expect(proposed["sources"]).toEqual(
+    expect.arrayContaining(["style-quotes", "style-tabs", "style-width"]),
+  );
   // The model saw the related notes and not the unrelated one.
   expect(host.children[0]).toContain("[style-tabs]");
   expect(host.children[0]).not.toContain("5432");

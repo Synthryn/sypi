@@ -1,3 +1,5 @@
+import { clip } from "./scan.ts";
+
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -65,9 +67,6 @@ export const input = (
   maxBytes,
   ...(rows === undefined ? {} : { multiline: true as const, rows }),
 });
-
-const clip = (value: string, limit: number) =>
-  value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 
 /** At most 8 columns, 64 rows and 300 characters a cell. Without a table the rows are aligned text. */
 export function tableNode(

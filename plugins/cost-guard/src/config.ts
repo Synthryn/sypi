@@ -93,14 +93,17 @@ export const DEFAULTS: Configuration = {
 };
 
 type Range = readonly [number, number];
-const NUMBERS: Readonly<Record<string, Range>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const NUMBERS = {
   sessionLimit: [0, 1e9],
   dailyLimit: [0, 1e9],
   monthlyLimit: [0, 1e9],
   raiseAmount: [0, 1e9],
   currencyRate: [1e-6, 1e9],
-};
-const INTEGERS: Readonly<Record<string, Range>> = {
+} as const satisfies Partial<Record<NumberKey, Range>>;
+const INTEGERS = {
   sessionTokenLimit: [0, 1e12],
   dailyTokenLimit: [0, 1e12],
   monthlyTokenLimit: [0, 1e12],
@@ -109,7 +112,7 @@ const INTEGERS: Readonly<Record<string, Range>> = {
   barWidth: [5, 60],
   modelsShown: [1, 20],
   retainDays: [31, 400],
-};
+} as const satisfies Partial<Record<NumberKey, Range>>;
 const FLAGS = [
   "enabled",
   "hardStop",
@@ -119,7 +122,7 @@ const FLAGS = [
   "statusSegment",
   "statusTone",
 ] as const;
-const TEXTS: Readonly<Record<string, Range>> = {
+const TEXTS = {
   currencySymbol: [0, 4],
   segmentFormat: [1, 120],
   segmentFormatNoLimit: [1, 120],
@@ -128,7 +131,7 @@ const TEXTS: Readonly<Record<string, Range>> = {
   glyphStop: [0, 4],
   barFull: [1, 2],
   barEmpty: [1, 2],
-};
+} as const satisfies Partial<Record<keyof Configuration, Range>>;
 const KNOWN = new Set([
   ...Object.keys(NUMBERS),
   ...Object.keys(INTEGERS),
@@ -180,13 +183,13 @@ export function configuration(value: unknown): Configuration {
   if (value === null || value === undefined) return DEFAULTS;
   if (!isObject(value)) throw fail("expected an object");
   for (const key of Object.keys(value)) if (!KNOWN.has(key)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(NUMBERS)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(NUMBERS) as [NumberKey, Range][]) {
     const given = value[key];
     if (given === undefined) continue;
     out[key] = amount(given, key, min, max);
   }
-  for (const [key, [min, max]] of Object.entries(INTEGERS)) {
+  for (const [key, [min, max]] of Object.entries(INTEGERS) as [NumberKey, Range][]) {
     const given = value[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -199,7 +202,7 @@ export function configuration(value: unknown): Configuration {
     if (typeof given !== "boolean") throw fail(`${key} must be true or false`);
     out[key] = given;
   }
-  for (const [key, [min, max]] of Object.entries(TEXTS)) {
+  for (const [key, [min, max]] of Object.entries(TEXTS) as [keyof typeof TEXTS, Range][]) {
     const given = value[key];
     if (given === undefined) continue;
     if (typeof given !== "string" || given.length < min || given.length > max)
@@ -224,5 +227,5 @@ export function configuration(value: unknown): Configuration {
       throw fail("prices must be a list of at most 64");
     out["prices"] = prices.map(price);
   }
-  return out as unknown as Configuration;
+  return out;
 }

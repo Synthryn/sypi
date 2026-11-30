@@ -33,7 +33,10 @@ export const DEFAULTS: Configuration = {
   hideInternalFrames: true,
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   timeoutSeconds: [1, 60],
   maxTimeoutSeconds: [1, 60],
   maxOutputBytes: [200, 8000],
@@ -56,30 +59,24 @@ export function configuration(value: unknown): Configuration {
   const input = value as Record<string, unknown>;
   const known = [...Object.keys(RANGES), "node", "python", "justMyCode", "hideInternalFrames"];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
-  const numbers: Record<string, number> = {};
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const result = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
-    if (given === undefined) {
-      numbers[key] = (DEFAULTS as unknown as Record<string, number>)[key] as number;
-      continue;
-    }
+    if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
       throw fail(`${key} must be a whole number from ${min} to ${max}`);
-    numbers[key] = given;
+    result[key] = given;
   }
-  const flags: Record<string, boolean> = {};
   for (const key of ["justMyCode", "hideInternalFrames"] as const) {
     const given = input[key] ?? DEFAULTS[key];
     if (typeof given !== "boolean") throw fail(`${key} must be true or false`);
-    flags[key] = given;
+    result[key] = given;
   }
-  const result = {
-    ...(numbers as unknown as Configuration),
-    node: input["node"] === undefined ? undefined : executable(input["node"], "node"),
-    python: input["python"] === undefined ? undefined : executable(input["python"], "python"),
-    justMyCode: flags["justMyCode"] as boolean,
-    hideInternalFrames: flags["hideInternalFrames"] as boolean,
-  };
+  result.node = input["node"] === undefined ? undefined : executable(input["node"], "node");
+  result.python = input["python"] === undefined ? undefined : executable(input["python"], "python");
   if (result.timeoutSeconds > result.maxTimeoutSeconds)
     throw fail("timeoutSeconds is above maxTimeoutSeconds");
   return result;

@@ -139,7 +139,10 @@ export const vulnSetup = (config: Pick<Configuration, "osvUrl">) =>
 export const kevSetup = (config: Pick<Configuration, "kevUrl">) =>
   `CISA's known-exploited list is not connected: run “Connect an HTTP API” for ${config.kevUrl.slice(0, config.kevUrl.lastIndexOf("/") + 1)}, or turn kev off.`;
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   registryLimit: [1, 100],
   timeoutSeconds: [5, 600],
   cacheSeconds: [0, 3600],
@@ -165,17 +168,14 @@ const LABELS = { askLabel: 32, upgradeLabel: 32, askPrompt: 240, advisoryPrompt:
 
 const fail = (why: string) => new Error(`Invalid dep-updates configuration: ${why}`);
 
-function words(value: unknown, key: string, allowed?: readonly string[]): string[] {
+function words(value: unknown, key: string): string[] {
   if (
     !Array.isArray(value) ||
     value.length > 64 ||
     value.some((item) => typeof item !== "string" || item === "" || item.length > 128)
   )
     throw fail(`${key} must be a list of up to 64 short strings`);
-  const list = value as string[];
-  const bad = allowed ? list.find((item) => !allowed.includes(item)) : undefined;
-  if (bad !== undefined) throw fail(`${key} has unknown ${bad}`);
-  return list;
+  return value as string[];
 }
 
 const oneOf = <T extends string>(value: unknown, key: string, allowed: readonly T[]): T => {
@@ -237,8 +237,11 @@ export function configuration(value: unknown): Configuration {
     "kevUrl",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -251,7 +254,7 @@ export function configuration(value: unknown): Configuration {
     if (typeof given !== "boolean") throw fail(`${key} must be true or false`);
     out[key] = given;
   }
-  for (const [key, max] of Object.entries(LABELS)) {
+  for (const [key, max] of Object.entries(LABELS) as [keyof typeof LABELS, number][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "string" || given === "" || given.length > max)
@@ -259,7 +262,11 @@ export function configuration(value: unknown): Configuration {
     out[key] = given;
   }
   if (input["ecosystems"] !== undefined)
-    out["ecosystems"] = words(input["ecosystems"], "ecosystems", ECOSYSTEMS);
+    out["ecosystems"] = words(input["ecosystems"], "ecosystems").map((name) => {
+      const ecosystem = ECOSYSTEMS.find((candidate) => candidate === name);
+      if (ecosystem === undefined) throw fail(`ecosystems has unknown ${name}`);
+      return ecosystem;
+    });
   if (input["ignore"] !== undefined) out["ignore"] = words(input["ignore"], "ignore");
   if (input["path"] !== undefined) {
     const path = words(input["path"], "path");
@@ -294,11 +301,11 @@ export function configuration(value: unknown): Configuration {
       throw fail(
         `${key} must be an http(s) URL without credentials or query${key === "osvUrl" ? ", ending in /" : ""}`,
       );
-    out[key] = given;
+    out[key] = text;
   }
   if (input["vulnTones"] !== undefined)
     out["vulnTones"] = tonesOf(input["vulnTones"], "vulnTones", LEVELS, DEFAULTS.vulnTones);
   if (input["destinations"] !== undefined)
     out["destinations"] = destinationsOf(input["destinations"]);
-  return out as unknown as Configuration;
+  return out;
 }

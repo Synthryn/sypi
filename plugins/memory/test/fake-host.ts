@@ -4,8 +4,7 @@ import { MemoryConsumer, type Request } from "../host/consumer.ts";
 import type { Outcome } from "../host/auto-recall.ts";
 
 /** A tool's parsed JSON result; each test asserts the shape it expects. */
-// oxlint-disable-next-line typescript/no-explicit-any
-export type Parsed = Record<string, any>;
+export type Parsed = Record<string, unknown>;
 
 export interface FakeHost {
   readonly consumer: MemoryConsumer;

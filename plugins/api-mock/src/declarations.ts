@@ -9,7 +9,8 @@ export const IDLE = "Use /mock start to serve the workspace's API spec as a mock
 
 /** The consumer finds the panel's registration by position: it is last. */
 export const declarations: readonly ContributionDescriptor[] = [
-  ...(manifest.tools as unknown as readonly ContributionDescriptor[]),
+  // Bundled manifest JSON; manifest-contract.ts validates every declaration in the plugin tests.
+  ...(manifest.tools as readonly ContributionDescriptor[]),
   {
     kind: "command",
     contributionId: COMMAND,

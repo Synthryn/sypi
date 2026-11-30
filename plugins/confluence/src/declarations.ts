@@ -23,7 +23,8 @@ export const root = {
 
 /** The view is last: the consumer finds its registration by position. */
 export const declarations: readonly ContributionDescriptor[] = [
-  ...(manifest.tools as unknown as ContributionDescriptor[]),
+  // Bundled manifest JSON; manifest-contract.ts validates every declaration in the plugin tests.
+  ...(manifest.tools as ContributionDescriptor[]),
   ...manifest.commands.map(
     (command, position): ContributionDescriptor => ({
       kind: "command",

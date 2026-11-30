@@ -144,13 +144,6 @@ const only = (input: Record<string, unknown>, keys: readonly string[]) => {
   if (extra) throw new GitError(`Unknown argument ${extra}`);
 };
 
-export type ToolName =
-  | "git.status"
-  | "git.diff"
-  | "git.log"
-  | "git.show"
-  | "git.blame"
-  | "git.branch";
 const NO_EXTERNAL = ["--no-ext-diff", "--no-textconv", "--no-color"];
 
 /** The fixed read-only argv for one model tool call. */

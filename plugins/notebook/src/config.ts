@@ -30,7 +30,10 @@ export const DEFAULTS: Configuration = {
   clearOutputsOnEdit: true,
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   maxFileBytes: [1024, 200 * 1024 * 1024],
   maxCells: [1, 500],
   maxSourceChars: [100, 40000],
@@ -55,8 +58,11 @@ export function configuration(value: unknown): Configuration {
   const input = value as Record<string, unknown>;
   const known = [...Object.keys(RANGES), ...FLAGS, "outputDirectory"];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
-  const result: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const result = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -73,5 +79,5 @@ export function configuration(value: unknown): Configuration {
   if (typeof directory !== "string" || !validFolder(directory))
     throw fail("outputDirectory must be a folder inside the workspace");
   result["outputDirectory"] = directory;
-  return result as unknown as Configuration;
+  return result;
 }

@@ -90,7 +90,10 @@ export const DEFAULTS: Configuration = {
   unhealthyGlyph: "⚠",
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   listLimit: [1, 200],
   logTail: [1, 5000],
   outputBytes: [1000, 64000],
@@ -112,7 +115,7 @@ const FLAGS = [
   "statusSegment",
 ] as const;
 /** Free text settings and the longest each may be. */
-const TEXTS: Readonly<Record<string, number>> = {
+const TEXTS = {
   context: 64,
   composeFile: 200,
   statusFormat: 80,
@@ -120,9 +123,14 @@ const TEXTS: Readonly<Record<string, number>> = {
   runningGlyph: 4,
   stoppedGlyph: 4,
   unhealthyGlyph: 4,
-};
+} as const satisfies Partial<Record<keyof Configuration, number>>;
 
 const fail = (why: string) => new Error(`Invalid containers configuration: ${why}`);
+const choose = <T extends string>(allowed: readonly T[], key: string, given: unknown): T => {
+  const chosen = allowed.find((name) => name === given);
+  if (chosen === undefined) throw fail(`${key} must be one of ${allowed.join(", ")}`);
+  return chosen;
+};
 
 export function configuration(value: unknown): Configuration {
   if (value === null || value === undefined) return DEFAULTS;
@@ -137,8 +145,11 @@ export function configuration(value: unknown): Configuration {
     "path",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -151,24 +162,19 @@ export function configuration(value: unknown): Configuration {
     if (typeof given !== "boolean") throw fail(`${key} must be true or false`);
     out[key] = given;
   }
-  for (const [key, max] of Object.entries(TEXTS)) {
+  for (const [key, max] of Object.entries(TEXTS) as [keyof typeof TEXTS, number][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "string" || given.length > max || !oneLine(given))
       throw fail(`${key} must be one line of up to ${max} characters`);
     out[key] = given;
   }
-  if (out["context"] !== "" && !/^[\w.@:/-]+$/u.test(out["context"] as string))
+  if (out.context !== "" && !/^[\w.@:/-]+$/u.test(out.context))
     throw fail("context may hold letters, digits and . _ @ : / -");
-  if ((out["context"] as string).startsWith("-")) throw fail("context must not start with -");
-  const choices = { runtime: RUNTIMES, unhealthyTone: TONES } as const;
-  for (const [key, allowed] of Object.entries(choices)) {
-    const given = input[key];
-    if (given === undefined) continue;
-    if (typeof given !== "string" || !(allowed as readonly string[]).includes(given))
-      throw fail(`${key} must be one of ${allowed.join(", ")}`);
-    out[key] = given;
-  }
+  if (out.context.startsWith("-")) throw fail("context must not start with -");
+  if (input["runtime"] !== undefined) out.runtime = choose(RUNTIMES, "runtime", input["runtime"]);
+  if (input["unhealthyTone"] !== undefined)
+    out.unhealthyTone = choose(TONES, "unhealthyTone", input["unhealthyTone"]);
   const path = input["path"];
   if (path !== undefined) {
     if (
@@ -179,5 +185,5 @@ export function configuration(value: unknown): Configuration {
       throw fail("path must be a list of up to 32 absolute folders");
     out["path"] = path;
   }
-  return out as unknown as Configuration;
+  return out;
 }

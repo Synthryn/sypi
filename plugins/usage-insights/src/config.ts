@@ -72,7 +72,10 @@ function price(value: unknown): Price {
   };
 }
 
-const INTEGERS: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const INTEGERS: Readonly<Record<NumberKey, readonly [number, number]>> = {
   retainDays: [7, 730],
   imageWidth: [480, 1200],
   modelsShown: [3, 12],
@@ -106,13 +109,16 @@ export function configuration(value: unknown): Configuration {
     ...Object.keys(INTEGERS),
   ]);
   for (const key of Object.keys(value)) if (!known.has(key)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const key of ["enabled", "utc"]) {
+  const out = { ...DEFAULTS };
+  for (const key of ["enabled", "utc"] as const) {
     if (value[key] === undefined) continue;
     if (typeof value[key] !== "boolean") throw fail(`${key} must be true or false`);
     out[key] = value[key];
   }
-  for (const [key, [min, max]] of Object.entries(INTEGERS)) {
+  for (const [key, [min, max]] of Object.entries(INTEGERS) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = value[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -131,5 +137,5 @@ export function configuration(value: unknown): Configuration {
       throw fail("prices must be a list of at most 64");
     out["prices"] = prices.map(price);
   }
-  return out as unknown as Configuration;
+  return out;
 }

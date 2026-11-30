@@ -4,7 +4,6 @@ import type { Configuration, Sort } from "./config.ts";
 import {
   Refusal,
   hasLines,
-  percent,
   rangeText,
   runs,
   totals,
@@ -198,5 +197,3 @@ export function snippet(
   }
   return { text: out.join("\n"), shown };
 }
-
-export const linePercent = (file: FileCoverage): string => percent(file.line);

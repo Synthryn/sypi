@@ -25,7 +25,10 @@ const DEFAULTS: Configuration = {
   backLabel: "Back",
   openLabel: "Open in editor",
 };
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   excerptLines: [3, 80],
   contextLines: [0, 20],
 };
@@ -33,9 +36,9 @@ const SWITCHES = ["showDots", "showProgress"] as const;
 const LABELS = ["nextLabel", "backLabel", "openLabel"] as const;
 const KNOWN = ["toursFolder", ...Object.keys(RANGES), ...SWITCHES, ...LABELS];
 
-const bad = (what: string): never => {
+function bad(what: string): never {
   throw new Error(`Invalid code-tour configuration: ${what}`);
-};
+}
 
 /** The settings object, or the defaults while nothing is set. */
 export function configuration(value: unknown): Configuration {
@@ -43,8 +46,11 @@ export function configuration(value: unknown): Configuration {
   if (typeof value !== "object" || Array.isArray(value)) return bad("expected an object");
   const input = value as Record<string, unknown>;
   for (const key of Object.keys(input)) if (!KNOWN.includes(key)) bad(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -75,7 +81,7 @@ export function configuration(value: unknown): Configuration {
       folder.split(/[\\/]/u).includes("..")
     )
       bad("toursFolder must be a folder inside the workspace, such as .sypi/tours");
-    out["toursFolder"] = (folder as string).replace(/\/+$/u, "");
+    out["toursFolder"] = folder.replace(/\/+$/u, "");
   }
-  return out as unknown as Configuration;
+  return out;
 }

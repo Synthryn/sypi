@@ -99,5 +99,3 @@ export function locate(root: string, text: string): { file: string; line: number
   }
   return undefined;
 }
-
-export const NO_FAILURE = { file: "", line: 0, expected: undefined, actual: undefined } as const;

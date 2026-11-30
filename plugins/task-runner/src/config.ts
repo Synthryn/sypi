@@ -49,7 +49,10 @@ export const DEFAULTS: Configuration = {
   hostJobs: true,
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   waitSeconds: [1, 300],
   timeoutSeconds: [1, 3600],
   outputBytes: [1000, 24000],
@@ -61,17 +64,14 @@ const FLAGS = ["enabled", "announceFinished", "hostJobs"] as const;
 
 const fail = (why: string) => new Error(`Invalid task-runner configuration: ${why}`);
 
-function words(value: unknown, key: string, allowed?: readonly string[]): string[] {
+function words(value: unknown, key: string): string[] {
   if (
     !Array.isArray(value) ||
     value.length > 64 ||
     value.some((item) => typeof item !== "string" || item === "" || item.length > 128)
   )
     throw fail(`${key} must be a list of up to 64 short strings`);
-  const list = value as string[];
-  const bad = allowed ? list.find((item) => !allowed.includes(item)) : undefined;
-  if (bad !== undefined) throw fail(`${key} has unknown ${bad}`);
-  return list;
+  return value as string[];
 }
 
 export function configuration(value: unknown): Configuration {
@@ -87,8 +87,11 @@ export function configuration(value: unknown): Configuration {
     "path",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -102,7 +105,12 @@ export function configuration(value: unknown): Configuration {
     out[key] = given;
   }
   if (input["favorites"] !== undefined) out["favorites"] = words(input["favorites"], "favorites");
-  if (input["sources"] !== undefined) out["sources"] = words(input["sources"], "sources", SOURCES);
+  if (input["sources"] !== undefined)
+    out["sources"] = words(input["sources"], "sources").map((name) => {
+      const source = SOURCES.find((candidate) => candidate === name);
+      if (source === undefined) throw fail(`sources has unknown ${name}`);
+      return source;
+    });
   if (input["path"] !== undefined) {
     const path = words(input["path"], "path");
     if (path.some((entry) => !entry.startsWith("/") && !/^[A-Za-z]:[\\/]/u.test(entry)))
@@ -111,9 +119,9 @@ export function configuration(value: unknown): Configuration {
   }
   const manager = input["packageManager"];
   if (manager !== undefined) {
-    if (typeof manager !== "string" || !(MANAGERS as readonly string[]).includes(manager))
-      throw fail(`packageManager must be one of ${MANAGERS.join(", ")}`);
-    out["packageManager"] = manager;
+    const chosen = MANAGERS.find((name) => name === manager);
+    if (chosen === undefined) throw fail(`packageManager must be one of ${MANAGERS.join(", ")}`);
+    out["packageManager"] = chosen;
   }
-  return out as unknown as Configuration;
+  return out;
 }

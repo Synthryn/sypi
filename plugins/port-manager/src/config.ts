@@ -77,7 +77,10 @@ export const DEFAULTS: Configuration = {
   nextLabel: "Next",
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   rowsShown: [3, 64],
   cellWidth: [10, 200],
   toolRows: [5, 200],
@@ -93,13 +96,13 @@ const FLAGS = [
   "confirmPanelActions",
   "escalateToKill",
 ] as const;
-const ENUMS: Readonly<Record<string, readonly string[]>> = {
+const ENUMS = {
   tool: ["auto", "lsof", "ss", "netstat"],
   started: ["time", "age"],
   urlScheme: ["http", "https"],
-};
+} as const;
 /** Setting to its longest text; the mark and the empty text may be empty. */
-const TEXTS: Readonly<Record<string, number>> = {
+const TEXTS = {
   workspaceMark: 8,
   emptyText: 120,
   openCommand: 200,
@@ -116,11 +119,16 @@ const TEXTS: Readonly<Record<string, number>> = {
   cancelLabel: 32,
   previousLabel: 32,
   nextLabel: 32,
-};
+} as const satisfies Partial<Record<keyof Configuration, number>>;
 const EMPTY_OK = ["workspaceMark", "emptyText", "openCommand"];
 const HOST = /^(?:[A-Za-z0-9][A-Za-z0-9.-]*|\[[0-9A-Fa-f:]+\])$/u;
 
 const fail = (why: string) => new Error(`Invalid port-manager configuration: ${why}`);
+const choose = <T extends string>(allowed: readonly T[], key: string, given: unknown): T => {
+  const chosen = allowed.find((name) => name === given);
+  if (chosen === undefined) throw fail(`${key} must be one of ${allowed.join(", ")}`);
+  return chosen;
+};
 
 export function configuration(value: unknown): Configuration {
   if (value === null || value === undefined) return DEFAULTS;
@@ -134,8 +142,11 @@ export function configuration(value: unknown): Configuration {
     "path",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -148,14 +159,12 @@ export function configuration(value: unknown): Configuration {
     if (typeof given !== "boolean") throw fail(`${key} must be true or false`);
     out[key] = given;
   }
-  for (const [key, options] of Object.entries(ENUMS)) {
-    const given = input[key];
-    if (given === undefined) continue;
-    if (typeof given !== "string" || !options.includes(given))
-      throw fail(`${key} must be one of ${options.join(", ")}`);
-    out[key] = given;
-  }
-  for (const [key, max] of Object.entries(TEXTS)) {
+  if (input["tool"] !== undefined) out.tool = choose(ENUMS.tool, "tool", input["tool"]);
+  if (input["started"] !== undefined)
+    out.started = choose(ENUMS.started, "started", input["started"]);
+  if (input["urlScheme"] !== undefined)
+    out.urlScheme = choose(ENUMS.urlScheme, "urlScheme", input["urlScheme"]);
+  for (const [key, max] of Object.entries(TEXTS) as [keyof typeof TEXTS, number][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (
@@ -178,5 +187,5 @@ export function configuration(value: unknown): Configuration {
       throw fail("path must be a list of up to 16 absolute folders");
     out["path"] = path;
   }
-  return out as unknown as Configuration;
+  return out;
 }

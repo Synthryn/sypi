@@ -116,7 +116,10 @@ export const DEFAULTS: Configuration = {
   refreshLabel: "Refresh",
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   maxFiles: [10, 5000],
   maxFileKiB: [4, 4096],
   scanSeconds: [0, 600],
@@ -147,7 +150,7 @@ const FLAGS = [
   "checkExternal",
 ] as const;
 /** Setting to its longest text; `ruleText` and the glyphs may be empty. */
-const TEXTS: Readonly<Record<string, number>> = {
+const TEXTS = {
   bulletGlyph: 8,
   quoteGlyph: 8,
   ruleText: 80,
@@ -160,7 +163,7 @@ const TEXTS: Readonly<Record<string, number>> = {
   fixLabel: 48,
   copyLabel: 40,
   refreshLabel: 32,
-};
+} as const satisfies Partial<Record<keyof Configuration, number>>;
 const EMPTY_OK = ["bulletGlyph", "quoteGlyph", "ruleText"];
 const LISTS = ["docRoots", "extensions", "ignore", "imageExtensions", "ignoreLinks"] as const;
 
@@ -205,8 +208,11 @@ export function configuration(value: unknown): Configuration {
     "destinations",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -219,7 +225,7 @@ export function configuration(value: unknown): Configuration {
     if (typeof given !== "boolean") throw fail(`${key} must be true or false`);
     out[key] = given;
   }
-  for (const [key, max] of Object.entries(TEXTS)) {
+  for (const [key, max] of Object.entries(TEXTS) as [keyof typeof TEXTS, number][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (
@@ -243,7 +249,7 @@ export function configuration(value: unknown): Configuration {
   }
   if (input["destinations"] !== undefined)
     out["destinations"] = destinations(input["destinations"]);
-  const config = out as unknown as Configuration;
+  const config = out;
   if (config.docRoots.length === 0) throw fail("docRoots needs at least one file or folder");
   if (config.extensions.length === 0) throw fail("extensions needs at least one extension");
   return config;

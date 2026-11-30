@@ -95,7 +95,10 @@ export const DEFAULTS: Configuration = {
   askTemplate: "Write tests that cover lines {ranges} of {file} ({percent}% covered now).",
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   timeoutSeconds: [1, 3600],
   goodPercent: [1, 100],
   warnPercent: [0, 99],
@@ -112,7 +115,7 @@ const RANGES: Readonly<Record<string, readonly [number, number]>> = {
 };
 const FLAGS = ["enabled", "diff"] as const;
 /** Free text settings and the longest each may be. */
-const TEXTS: Readonly<Record<string, number>> = {
+const TEXTS = {
   goodGlyph: 4,
   okGlyph: 4,
   badGlyph: 4,
@@ -120,7 +123,7 @@ const TEXTS: Readonly<Record<string, number>> = {
   coveredMark: 2,
   barLabel: 100,
   askTemplate: 300,
-};
+} as const satisfies Partial<Record<keyof Configuration, number>>;
 const LISTS = ["reports", "command", "path", "passEnv"] as const;
 
 /** Whether text is a single printable line (no control characters). */
@@ -167,8 +170,11 @@ export function configuration(value: unknown): Configuration {
     "diffBase",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -181,7 +187,7 @@ export function configuration(value: unknown): Configuration {
     if (typeof given !== "boolean") throw fail(`${key} must be true or false`);
     out[key] = given;
   }
-  for (const [key, max] of Object.entries(TEXTS)) {
+  for (const [key, max] of Object.entries(TEXTS) as [keyof typeof TEXTS, number][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "string" || given.length > max || !oneLine(given))
@@ -191,9 +197,9 @@ export function configuration(value: unknown): Configuration {
   for (const key of LISTS) if (input[key] !== undefined) out[key] = listOf(key, input[key]);
   const sort = input["sort"];
   if (sort !== undefined) {
-    if (typeof sort !== "string" || !(SORTS as readonly string[]).includes(sort))
-      throw fail(`sort must be one of ${SORTS.join(", ")}`);
-    out["sort"] = sort;
+    const chosen = SORTS.find((name) => name === sort);
+    if (chosen === undefined) throw fail(`sort must be one of ${SORTS.join(", ")}`);
+    out["sort"] = chosen;
   }
   const base = input["diffBase"];
   if (base !== undefined) {
@@ -204,7 +210,6 @@ export function configuration(value: unknown): Configuration {
       throw fail("diffBase must be auto or a git ref");
     out["diffBase"] = base;
   }
-  if ((out["warnPercent"] as number) >= (out["goodPercent"] as number))
-    throw fail("warnPercent must be below goodPercent");
-  return out as unknown as Configuration;
+  if (out.warnPercent >= out.goodPercent) throw fail("warnPercent must be below goodPercent");
+  return out;
 }

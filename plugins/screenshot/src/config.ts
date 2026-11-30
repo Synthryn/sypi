@@ -89,7 +89,10 @@ export const DEFAULTS: Configuration = {
   screenLabel: "Screen",
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   delaySeconds: [0, 30],
   timeoutSeconds: [5, 600],
   keepLast: [1, 1000],
@@ -99,7 +102,7 @@ const RANGES: Readonly<Record<string, readonly [number, number]>> = {
 };
 const FLAGS = ["enabled", "modelTool", "cursor", "preview", "systemPath"] as const;
 /** Free text settings and the longest each may be. */
-const TEXTS: Readonly<Record<string, number>> = {
+const TEXTS = {
   title: 40,
   idleText: 200,
   hostNote: 300,
@@ -112,7 +115,7 @@ const TEXTS: Readonly<Record<string, number>> = {
   regionLabel: 24,
   windowLabel: 24,
   screenLabel: 24,
-};
+} as const satisfies Partial<Record<keyof Configuration, number>>;
 /** The display session variables a person may set; nothing else reaches the capture program. */
 export const ENVIRONMENT_NAMES = [
   "DISPLAY",
@@ -128,6 +131,11 @@ export const oneLine = (value: string): boolean =>
   );
 
 const fail = (why: string) => new Error(`Invalid screenshot configuration: ${why}`);
+const choose = <T extends string>(allowed: readonly T[], key: string, given: unknown): T => {
+  const chosen = allowed.find((name) => name === given);
+  if (chosen === undefined) throw fail(`${key} must be one of ${allowed.join(", ")}`);
+  return chosen;
+};
 
 export function configuration(value: unknown): Configuration {
   if (value === null || value === undefined) return DEFAULTS;
@@ -144,8 +152,11 @@ export function configuration(value: unknown): Configuration {
     "environment",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -158,21 +169,16 @@ export function configuration(value: unknown): Configuration {
     if (typeof given !== "boolean") throw fail(`${key} must be true or false`);
     out[key] = given;
   }
-  for (const [key, max] of Object.entries(TEXTS)) {
+  for (const [key, max] of Object.entries(TEXTS) as [keyof typeof TEXTS, number][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "string" || given.length > max || !oneLine(given))
       throw fail(`${key} must be one line of up to ${max} characters`);
     out[key] = given;
   }
-  const choices = { mode: MODES, format: FORMATS, backend: BACKENDS } as const;
-  for (const [key, allowed] of Object.entries(choices)) {
-    const given = input[key];
-    if (given === undefined) continue;
-    if (typeof given !== "string" || !(allowed as readonly string[]).includes(given))
-      throw fail(`${key} must be one of ${allowed.join(", ")}`);
-    out[key] = given;
-  }
+  if (input["mode"] !== undefined) out.mode = choose(MODES, "mode", input["mode"]);
+  if (input["format"] !== undefined) out.format = choose(FORMATS, "format", input["format"]);
+  if (input["backend"] !== undefined) out.backend = choose(BACKENDS, "backend", input["backend"]);
   const path = input["path"];
   if (path !== undefined) {
     if (
@@ -194,5 +200,5 @@ export function configuration(value: unknown): Configuration {
       throw fail(`environment must list NAME=value entries for ${ENVIRONMENT_NAMES.join(", ")}`);
     out["environment"] = environment;
   }
-  return out as unknown as Configuration;
+  return out;
 }

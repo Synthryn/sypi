@@ -3,7 +3,7 @@ import type { Configuration } from "./config.ts";
 import { sampleProblem, sizeProblem, type Draft } from "./draft.ts";
 import { DocsError } from "./host.ts";
 import { locate, readSample } from "./sample.ts";
-import { languageOf } from "./scan.ts";
+import { clip, languageOf } from "./scan.ts";
 import { walk } from "./walk.ts";
 
 export interface Module {
@@ -19,8 +19,6 @@ export interface Module {
   readonly usedBy: readonly string[];
 }
 
-const clip = (value: string, max: number) =>
-  value.length > max ? `${value.slice(0, max - 1)}…` : value;
 const ENTRY_NAMES =
   /^(index|main|mod|lib|app|server|cli|__init__|__main__|cmd)\.[a-z]+$|^main\.go$/u;
 

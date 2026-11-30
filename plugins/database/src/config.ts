@@ -67,7 +67,10 @@ export const DEFAULTS: Configuration = {
   mysql: "mysql",
 };
 
-const RANGES: Readonly<Record<string, readonly [number, number]>> = {
+type NumberKey = {
+  [K in keyof Configuration]: Configuration[K] extends number ? K : never;
+}[keyof Configuration];
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   rows: [1, 200],
   cellChars: [10, 300],
   outputChars: [1000, 40000],
@@ -169,8 +172,11 @@ export function configuration(value: unknown): Configuration {
   if (value === null || value === undefined) return DEFAULTS;
   const input = object(value, "expected an object");
   for (const key of Object.keys(input)) if (!KNOWN.includes(key)) throw fail(`unknown ${key}`);
-  const out: Record<string, unknown> = { ...DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(RANGES)) {
+  const out = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(RANGES) as [
+    NumberKey,
+    readonly [number, number],
+  ][]) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
@@ -202,11 +208,11 @@ export function configuration(value: unknown): Configuration {
   const chosen = input["defaultConnection"];
   if (chosen !== undefined) {
     if (typeof chosen !== "string") throw fail("defaultConnection must be a connection id");
-    if (chosen !== "" && !(out["connections"] as Connection[]).some((entry) => entry.id === chosen))
+    if (chosen !== "" && !out.connections.some((entry) => entry.id === chosen))
       throw fail(`defaultConnection ${chosen} is not one of the connections`);
     out["defaultConnection"] = chosen;
   }
-  return out as unknown as Configuration;
+  return out;
 }
 
 export const SETUP =

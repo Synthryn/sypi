@@ -64,7 +64,7 @@ export function languageOf(path: string): Language | undefined {
   return language;
 }
 
-const clip = (value: string, max: number) =>
+export const clip = (value: string, max: number) =>
   value.length > max ? `${value.slice(0, max - 1)}…` : value;
 const squash = (value: string) => value.replace(/\s+/gu, " ").trim();
 
