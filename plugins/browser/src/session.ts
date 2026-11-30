@@ -82,10 +82,6 @@ export class BrowserSession {
     this.blocked = [];
     return urls;
   }
-  /** Whether documents of `host` were already approved in this engine session. */
-  isAllowed(host: string): boolean {
-    return this.allowed.has(host);
-  }
   allow(host: string): void {
     this.allowed.add(host);
   }

@@ -46,10 +46,10 @@ lists, switches and closes them. `click`, `type`, `select` and `scroll` accept
 `screenshot: true` to return a picture of the result. Typed text is never echoed back.
 
 - `click`, `type` and `select` act on the page's current address, read from the engine
-  just before the action (a page can navigate itself). A host already approved in this
-  browser session (by `open`, a redirect or an earlier action) is not fetched or asked
-  again; any other host gets the same per-host approval as `open` before any input
-  reaches the page, and a refusal stops the action. A navigation the action starts is
+  just before the action (a page can navigate itself). Each action goes through the same
+  per-host approval as `open` before any input reaches the page: choose "allow for the
+  session" to stop being asked for that host, while "allow once" covers only that one
+  call, so the next action asks again. A refusal stops the action. A navigation the action starts is
   waited for, and a document from a host not yet approved prompts like a redirect would.
   `scroll` and `wait` change nothing and ask nothing beyond the tool's own consent.
 - New windows (`target=_blank`, `window.open`) are never opened: the engine pauses them

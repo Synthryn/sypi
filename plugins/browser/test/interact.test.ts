@@ -23,11 +23,15 @@ interface Rig {
   consumer: BrowserConsumer;
   session: BrowserSession;
   asked: string[];
+  /** Approvals the person was actually asked for (the host remembers a session grant itself). */
+  prompts: string[];
   denied: Set<string>;
   host: string;
 }
-const rig = (executable: string, host: string): Rig => {
+const rig = (executable: string, host: string, grant: "once" | "session" = "session"): Rig => {
   const asked: string[] = [];
+  const prompts: string[] = [];
+  const remembered = new Set<string>();
   const denied = new Set<string>();
   let last = "";
   const request = (async (method: string, params: { effect?: { url: string } }) => {
@@ -36,7 +40,13 @@ const rig = (executable: string, host: string): Rig => {
       asked.push(last);
       return { actionId: "a", actionRevision: "r", remainingMs: 1000 };
     }
-    return { status: denied.has(last) ? "denied" : "completed", effects: "none" };
+    const origin = new URL(last).host;
+    if (!remembered.has(origin)) {
+      prompts.push(last);
+      if (denied.has(last)) return { status: "refused", effects: "none" };
+      if (grant === "session") remembered.add(origin);
+    }
+    return { status: "completed", effects: "none" };
   }) as unknown as ConstructorParameters<typeof BrowserConsumer>[1];
   const session = new BrowserSession(15000);
   const config = configuration({
@@ -48,6 +58,7 @@ const rig = (executable: string, host: string): Rig => {
     consumer: new BrowserConsumer("i", request, config, session, undefined),
     session,
     asked,
+    prompts,
     denied,
     host,
   };
@@ -118,7 +129,7 @@ describe("with a fake DevTools engine", () => {
       const input = (calls: string) => commands().filter((c) => c.method === calls);
 
       r.denied.add(url);
-      // The host was approved by open: acting on it asks nothing more and fetches nothing.
+      // Open was allowed for the session, which the host remembers: acting prompts nothing more.
       const clicked = await r.consumer.invoke("o", "browser.click", { text: "Go" });
       expect(clicked).toMatchObject({ note: expect.stringContaining("Clicked <button> Go"), url });
       expect(input("Input.dispatchMouseEvent").map((c) => c.params?.["type"])).toEqual([
@@ -126,7 +137,7 @@ describe("with a fake DevTools engine", () => {
         "mousePressed",
         "mouseReleased",
       ]);
-      expect(r.asked.filter((a) => a === url)).toHaveLength(1);
+      expect(r.prompts).toEqual([url]);
       r.denied.delete(url);
 
       // Scroll changes no state: no approval.
@@ -186,6 +197,60 @@ describe("with a fake DevTools engine", () => {
       ] as const)
         await expect(r.consumer.invoke("o", tool, args)).rejects.toThrow(/Invalid|Give exactly/u);
       expect(r.asked).toHaveLength(asked);
+    } finally {
+      await r.session.close();
+    }
+  }, 30000);
+});
+
+describe("with a fake DevTools engine: consent scope", () => {
+  const rigFor = (grant: "once" | "session") => {
+    const file = join(root, "fake-scope");
+    const log = join(root, "scope.log");
+    rmSync(log, { force: true });
+    writeFileSync(
+      file,
+      `#!/bin/sh\nexport FAKE_ENGINE_LOG='${log}'\nexec '${process.execPath}' '${FIXTURE}' "$@"\n`,
+    );
+    chmodSync(file, 0o755);
+    const clicks = () =>
+      existsSync(log)
+        ? readFileSync(log, "utf8")
+            .trim()
+            .split("\n")
+            .filter(
+              (l) => (JSON.parse(l) as { method: string }).method === "Input.dispatchMouseEvent",
+            ).length
+        : 0;
+    return { r: rig(file, host, grant), clicks };
+  };
+  const url = () => `http://${host}/form`;
+  it("asks again for each action after an allow-once open", async () => {
+    const { r, clicks } = rigFor("once");
+    try {
+      await r.consumer.invoke("o", "browser.open", { url: url() });
+      await r.consumer.invoke("o", "browser.click", { text: "Go" });
+      await r.consumer.invoke("o", "browser.click", { text: "Go" });
+      expect(r.prompts).toEqual([url(), url(), url()]);
+      expect(clicks()).toBe(6);
+      r.denied.add(url());
+      const before = clicks();
+      await expect(r.consumer.invoke("o", "browser.click", { text: "Go" })).rejects.toThrow(
+        /refused/u,
+      );
+      expect(clicks()).toBe(before);
+    } finally {
+      await r.session.close();
+    }
+  }, 30000);
+  it("does not ask again after an allow-for-session open", async () => {
+    const { r, clicks } = rigFor("session");
+    try {
+      await r.consumer.invoke("o", "browser.open", { url: url() });
+      await r.consumer.invoke("o", "browser.click", { text: "Go" });
+      await r.consumer.invoke("o", "browser.click", { text: "Go" });
+      expect(r.prompts).toEqual([url()]);
+      expect(clicks()).toBe(6);
     } finally {
       await r.session.close();
     }

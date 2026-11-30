@@ -164,8 +164,9 @@ export class Interactions {
     }
   }
   /**
-   * A page change needs the page's host approved. The address is read from the engine (the page may
-   * have navigated itself); a host approved earlier in this engine session is not fetched again.
+   * A page change needs the page's host approved on every action. The address is read from the engine
+   * (the page may have navigated itself). The host remembers an "allow for the session" grant and does
+   * not prompt again; an allow-once grant is spent, so it asks again.
    */
   private async consentToAct(occurrenceId: string, tab: Tab): Promise<void> {
     const { url: address } = await this.guard(() => tab.refresh());
@@ -177,7 +178,6 @@ export class Interactions {
     }
     if (url.protocol !== "http:" && url.protocol !== "https:")
       throw new BrowserError("The tab has no http(s) page; call browser.open", "none");
-    if (this.session.isAllowed(url.host)) return;
     url.hash = "";
     await this.approve(occurrenceId, url);
     this.session.allow(url.host);
