@@ -1,7 +1,7 @@
 import { bindPattern, caught, evalExpr } from "./expr.ts";
 import type { Interp } from "./interp.ts";
 import { typeError } from "./lib-array.ts";
-import { Closure, Fatal, Scope, Thrown, type N, type Value } from "./values.ts";
+import { Closure, dataKeys, Fatal, Scope, Thrown, type N, type Value } from "./values.ts";
 
 /** How a statement ended when it did not simply finish. */
 export type Completion =
@@ -112,11 +112,7 @@ export async function execStmt(it: Interp, node: N, scope: Scope): Promise<Compl
       const subject = await evalExpr(it, node["right"] as N, scope);
       let items: Value[];
       if (node.type === "ForInStatement")
-        items = Array.isArray(subject)
-          ? subject.map((_x, i) => String(i))
-          : typeof subject === "object" && subject !== null
-            ? Object.keys(subject)
-            : [];
+        items = subject === null || subject === undefined ? [] : dataKeys(subject);
       else if (Array.isArray(subject) || typeof subject === "string" || subject instanceof Set)
         items = Array.from(subject as Iterable<Value>);
       else if (subject instanceof Map) items = [...subject].map(([k, v]) => [k, v]);

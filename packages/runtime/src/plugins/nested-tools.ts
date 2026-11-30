@@ -27,7 +27,7 @@ export interface ToolSurface {
   }): Promise<PluginHostToolNestedValue>;
 }
 
-/** Most nested calls one tool call may make, and most it may have running at once. */
+/** Most nested calls one top-level tool call may make (nesting is one level deep), and most it may have running at once. */
 export const MAX_NESTED_CALLS = 128;
 export const MAX_NESTED_ACTIVE = 8;
 /** One frame carries a catalog; this leaves room for the frame's envelope. */
@@ -109,7 +109,13 @@ export class NestedToolBackend implements EffectBackend {
       };
     // Only a tool call in progress may call tools: a command, hook or view has no call to nest under.
     const call = operationId ? this.calls.get(operationId) : undefined;
-    if (!call || context.occurrence.purpose !== "invocation" || context.occurrence.hook)
+    // A nested call has `::` in its id; it may not nest again, so one top-level call owns the one budget below.
+    if (
+      !call ||
+      call.parentCallId.includes("::") ||
+      context.occurrence.purpose !== "invocation" ||
+      context.occurrence.hook
+    )
       throw new EffectRefusal("not-authorized");
     return {
       dispatch: async (): Promise<PluginHostJson> => {

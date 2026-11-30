@@ -4,6 +4,8 @@ import type { Interp } from "./interp.ts";
 import {
   checkItems,
   checkString,
+  dataAt,
+  dataKeys,
   Closure,
   Fatal,
   makeError,
@@ -88,9 +90,8 @@ export async function bindPattern(
       for (const prop of node["properties"] as N[]) {
         if (prop.type === "RestElement") {
           const rest = newObject();
-          if (typeof value === "object")
-            for (const k of Object.keys(value))
-              if (!used.includes(k)) rest[k] = (value as Record<string, Value>)[k];
+          for (const k of dataKeys(value))
+            if (!used.includes(k) && k !== "__proto__") rest[k] = dataAt(value, k);
           await bindPattern(it, prop["argument"] as N, rest, scope, mode);
           continue;
         }
@@ -255,10 +256,7 @@ export async function evalExpr(it: Interp, node: N, scope: Scope): Promise<Value
       for (const prop of node["properties"] as N[]) {
         if (prop.type === "SpreadElement") {
           const source = await evalExpr(it, prop["argument"] as N, scope);
-          if (Array.isArray(source)) source.forEach((v, i) => (out[String(i)] = v));
-          else if (typeof source === "object" && source !== null)
-            for (const [k, v] of Object.entries(source as object))
-              if (k !== "__proto__") out[k] = v;
+          for (const k of dataKeys(source)) out[keyOf(k)] = dataAt(source, k);
           continue;
         }
         const key = prop["computed"]

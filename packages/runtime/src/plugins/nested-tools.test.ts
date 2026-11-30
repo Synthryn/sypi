@@ -110,6 +110,24 @@ it("names each nested call under its parent, in order, and tells the surface who
   }
 });
 
+it("refuses a nested call made from inside a nested call, so packages cannot recurse into each other", async () => {
+  const calls: { callId: string }[] = [];
+  const release = exposeToolSurface("run-1", surface(calls));
+  try {
+    const backend = new NestedToolBackend();
+    backend.bindCall("op-1", "call_1", undefined);
+    await run(backend, nested());
+    // Package B, running as call_1::1, asks to nest again (and could name codemode back).
+    backend.bindCall("op-2", "call_1::1", undefined);
+    await expect(backend.prepare(nested(), context({ operationId: "op-2" }))).rejects.toEqual(
+      new EffectRefusal("not-authorized"),
+    );
+    expect(calls.map((call) => call.callId)).toEqual(["call_1::1"]);
+  } finally {
+    release();
+  }
+});
+
 it("limits how many nested calls one tool call makes and how many run together", async () => {
   // The project targets ES2023, without Promise.withResolvers.
   let open!: () => void;

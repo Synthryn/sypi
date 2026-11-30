@@ -101,3 +101,37 @@ describe("confinement", () => {
     );
   });
 });
+
+describe("confinement of enumeration and writes", () => {
+  const refused: [string, string][] = [
+    ["spread of a native function", `return ({...[].map}).impl`],
+    ["spread of a tool function", `return {...tools.echo}`],
+    ["rest of a native function", `const { ...r } = [].map; return r`],
+    ["for-in over a function", `for (const k in [].map) return k`],
+    ["Object.keys of a function", `return Object.keys([].map)`],
+    ["Object.entries of a function", `return Object.entries(tools.echo)`],
+    ["Object.values of a function", `return Object.values(() => 1)`],
+    ["Object.assign onto a function", `return Object.assign([].map, { a: 1 })`],
+    ["Object.assign onto a list", `return Object.assign([], { a: 1 })`],
+    [
+      "Object.assign __proto__",
+      `return Object.assign({}, JSON.parse('{"a":1}'), { ["__proto__"]: {} })`,
+    ],
+    ["fromEntries __proto__", `return Object.fromEntries([["__proto__", { p: 1 }]])`],
+    ["fromEntries constructor", `return Object.fromEntries([["constructor", 1]])`],
+  ];
+  it.each(refused)("refuses %s", async (_name, code) => {
+    const outcome = await run(code);
+    expect(outcome.ok).toBe(false);
+    expect(outcome.calls).toEqual([]);
+  });
+
+  it("still spreads, rests, enumerates and assigns plain data", async () => {
+    expect(
+      await value(
+        `const { a, ...r } = { a: 1, b: 2, c: 3 }; const ks = []; for (const k in { x: 1, y: 2 }) ks.push(k);
+         return [{ ...[7, 8] }, r, ks, Object.assign({ a: 1 }, { b: 2 }), Object.fromEntries([["k", 1]])]`,
+      ),
+    ).toEqual([{ "0": 7, "1": 8 }, { b: 2, c: 3 }, ["x", "y"], { a: 1, b: 2 }, { k: 1 }]);
+  });
+});

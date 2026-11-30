@@ -168,6 +168,21 @@ export function toPlain(
   }
 }
 
+/**
+ * Own keys of a value as spread, rest, `for...in` and `Object.*` see them. Only data has any:
+ * lists, text and plain objects. Functions and promises hold interpreter internals, so reading
+ * their fields is refused rather than answered.
+ */
+export function dataKeys(value: Value): string[] {
+  if (typeof value === "string") return Array.from(value, (_c, i) => String(i));
+  if (Array.isArray(value)) return value.map((_x, i) => String(i));
+  if (value instanceof Closure || value instanceof NativeFn || value instanceof PromiseValue)
+    throw new Fatal("execution-failure", "A function or promise has no fields to enumerate");
+  return isPlainObject(value) ? Object.keys(value) : [];
+}
+export const dataAt = (holder: Value, key: string): Value =>
+  typeof holder === "string" ? holder[Number(key)] : (holder as Record<string, Value>)[key];
+
 export const typeOf = (value: Value): string =>
   value instanceof Closure || value instanceof NativeFn
     ? "function"

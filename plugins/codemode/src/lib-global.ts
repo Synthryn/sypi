@@ -1,6 +1,9 @@
+import { keyOf } from "./access.ts";
 import { ARRAY_STATICS, table, typeError, type Methods } from "./lib-array.ts";
 import {
   checkString,
+  dataAt,
+  dataKeys,
   Closure,
   fromPlain,
   isPlainObject,
@@ -28,16 +31,8 @@ const obj = (entries: Record<string, Value>): Record<string, Value> =>
 const num = (name: keyof Math) => (_c: Ctx, _s: Value, args: Value[]) =>
   (Math[name] as (...numbers: number[]) => number)(...args.map(toNum));
 
-const keysOf = (value: Value): string[] =>
-  typeof value === "string"
-    ? Array.from(value, (_c, i) => String(i))
-    : Array.isArray(value)
-      ? value.map((_x, i) => String(i))
-      : isPlainObject(value)
-        ? Object.keys(value)
-        : [];
-const valueAt = (holder: Value, key: string): Value =>
-  typeof holder === "string" ? holder[Number(key)] : (holder as Record<string, Value>)[key];
+const keysOf = dataKeys;
+const valueAt = dataAt;
 
 const display = (value: Value): string => {
   if (typeof value === "string") return value;
@@ -192,14 +187,14 @@ export function buildGlobals(tools: Record<string, Value>): Map<string, Value> {
         values: fn("values", (_c, _s, [v]) => keysOf(v).map((k) => valueAt(v, k))),
         entries: fn("entries", (_c, _s, [v]) => keysOf(v).map((k) => [k, valueAt(v, k)])),
         assign: fn("assign", (_c, _s, [target, ...sources]) => {
+          if (!isPlainObject(target)) throw typeError("Object.assign needs a plain object target");
           for (const source of sources)
-            for (const k of keysOf(source))
-              (target as Record<string, Value>)[k] = valueAt(source, k);
+            for (const k of keysOf(source)) target[keyOf(k)] = valueAt(source, k);
           return target;
         }),
         fromEntries: fn("fromEntries", (_c, _s, [entries]) => {
           const out = newObject();
-          for (const entry of entries as Value[][]) out[toStr(entry[0])] = entry[1];
+          for (const entry of entries as Value[][]) out[keyOf(entry[0])] = entry[1];
           return out;
         }),
         hasOwn: fn("hasOwn", (_c, _s, [v, key]) => keysOf(v).includes(toStr(key))),

@@ -120,7 +120,7 @@ const labels = labelSettings("extensions", "Extensions", "Extension manager", {
   ],
   capabilityToolNested: [
     "Nested tools permission text",
-    "tool.nested: can call those tools itself, many at a time, from inside its own tool. Each call goes through the same checks and approvals as if the model made it.",
+    "tool.nested: can call this chat's other tools itself, many at a time, from inside its own tool. Each call goes through the same checks and approvals as if the model made it.",
     "Shown under the permission chips for a package that may call the run's tools from inside its own tool.",
   ],
   programLabel: [
