@@ -115,6 +115,9 @@ const lanes = args.length
         workers: process.env["SYPI_UNIT_WORKERS"] ?? "6",
         selection: [
           ...serialFiles.flatMap((path) => ["--exclude", path]),
+          // Positional selectors are substrings ("test" matches client paths); the client lane owns apps.
+          "--exclude",
+          "apps/**",
           "packages",
           "test",
           "tests",

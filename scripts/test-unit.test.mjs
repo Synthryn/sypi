@@ -10,10 +10,10 @@ const serialFiles = [
   "packages/runtime/src/service/plugin-permissions.test.ts",
 ];
 
-function run(args = [], exits = [0, 0]) {
+function run(args = [], exits = [0, 0, 0]) {
   const root = mkdtempSync(join(tmpdir(), "sypi-unit-lanes-"));
   try {
-    for (const path of ["scripts", "catalog", "node_modules/vitest"])
+    for (const path of ["scripts", "catalog", "node_modules/vitest", "apps/sypi"])
       mkdirSync(join(root, path), { recursive: true });
     copyFileSync(new URL("./test-unit.mjs", import.meta.url), join(root, "scripts/test-unit.mjs"));
     writeFileSync(join(root, "catalog/packages.json"), JSON.stringify({ packages: [] }));
@@ -46,11 +46,13 @@ process.exit(${JSON.stringify(exits)}[prior] ?? 0);
 void test("full unit run excludes lease-heavy suites from the pool and runs them once serially", () => {
   const result = run();
   assert.equal(result.status, 0, result.output);
-  assert.equal(result.calls.length, 2);
-  const [parallel, serial] = result.calls;
+  assert.equal(result.calls.length, 3);
+  const [parallel, client, serial] = result.calls;
   assert.equal(parallel[parallel.indexOf("--maxWorkers") + 1], "3");
   assert.equal(serial[serial.indexOf("--maxWorkers") + 1], "1");
-  assert.deepEqual(parallel.slice(-6), ["packages", "apps", "test", "tests", "plugins", "bench"]);
+  assert.deepEqual(parallel.slice(-5), ["packages", "test", "tests", "plugins", "bench"]);
+  assert.equal(parallel[parallel.indexOf("apps/**") - 1], "--exclude");
+  assert.match(client[client.indexOf("--config") + 1], /apps\/sypi\/vitest\.config\.ts$/u);
   assert.deepEqual(serial.slice(-2), serialFiles);
   for (const file of serialFiles) {
     assert.equal(parallel.filter((arg) => arg === file).length, 1);
@@ -58,13 +60,14 @@ void test("full unit run excludes lease-heavy suites from the pool and runs them
   }
 });
 
-void test("either lane failure remains a failure while both lanes execute", () => {
+void test("any lane failure remains a failure while every lane executes", () => {
   for (const exits of [
-    [7, 0],
-    [0, 8],
+    [7, 0, 0],
+    [0, 6, 0],
+    [0, 0, 8],
   ]) {
     const result = run([], exits);
-    assert.equal(result.calls.length, 2);
+    assert.equal(result.calls.length, 3);
     assert.equal(
       result.status,
       exits.find((status) => status !== 0),
