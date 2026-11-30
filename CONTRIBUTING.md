@@ -130,7 +130,7 @@ run its `tsconfig.json` with both NodeNext and Bundler resolution, then
 `node consumer.mjs`. The separate Python corpus check is
 `python3 tests/fixtures/protocol-peer/peer.py tests/fixtures/protocol-peer/control-values.json`.
 
-`pnpm run lint:tests` reports advisory constant/self-comparison assertions,
+`pnpm run lint:tests` fails on constant/self-comparison assertions,
 production-source spelling checks, and potentially empty universal assertions.
 Pass literal test paths with `pnpm run lint:tests -- path/to/example.test.ts`;
 without paths it selects tracked and untracked, non-ignored `.test.ts`,

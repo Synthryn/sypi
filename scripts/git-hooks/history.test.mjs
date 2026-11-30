@@ -122,31 +122,24 @@ void test("new range rejects merge parents while preserving historical merges", 
     assert.equal(oldMergeParents.length, 2);
 
     git(repo, ["checkout", "--quiet", "-b", "linear", repo.base]);
-    const linear = commitFile(repo, "linear.txt", "linear\n", "SYPI-301: Add a linear change");
+    const linear = commitFile(repo, "linear.txt", "linear\n", "feat: add a linear change");
     const accepted = history(repo, ["--range", repo.base, linear]);
     assert.equal(accepted.status, 0, accepted.stderr);
     assert.match(accepted.stdout, /accepted 1 new single-parent ticket commit/u);
 
     git(repo, ["checkout", "--quiet", "-b", "unticketed", repo.base]);
     commitFile(repo, "unticketed.txt", "bad\n", "Add an unticketed change");
-    const unticketed = commitFile(repo, "later.txt", "later\n", "SYPI-302: Add a later change");
+    const unticketed = commitFile(repo, "later.txt", "later\n", "feat: add a later change");
     const rejectedSubject = history(repo, ["--range", repo.base, unticketed]);
     assert.notEqual(rejectedSubject.status, 0);
     assert.match(rejectedSubject.stderr, /invalid ticket subject/u);
 
     git(repo, ["checkout", "--quiet", "-b", "merge-ticket", repo.base]);
     git(repo, ["checkout", "--quiet", "-b", "merge-side", repo.base]);
-    commitFile(repo, "merge-side.txt", "side\n", "SYPI-303: Add side change");
+    commitFile(repo, "merge-side.txt", "side\n", "feat: add side change");
     git(repo, ["checkout", "--quiet", "merge-ticket"]);
-    commitFile(repo, "merge-main.txt", "main\n", "SYPI-303: Add main change");
-    git(repo, [
-      "merge",
-      "--quiet",
-      "--no-ff",
-      "merge-side",
-      "-m",
-      "SYPI-303: Merge ticket changes",
-    ]);
+    commitFile(repo, "merge-main.txt", "main\n", "feat: add main change");
+    git(repo, ["merge", "--quiet", "--no-ff", "merge-side", "-m", "feat: merge ticket changes"]);
     const merge = head(repo);
     const rejectedMerge = history(repo, ["--range", repo.base, merge]);
     assert.notEqual(rejectedMerge.status, 0);
@@ -166,17 +159,10 @@ void test("linear-policy-uses-actual-commit-objects", () => {
   try {
     git(repo, ["checkout", "--quiet", "-b", "merge-ticket", repo.base]);
     git(repo, ["checkout", "--quiet", "-b", "merge-side", repo.base]);
-    commitFile(repo, "merge-side.txt", "side\n", "SYPI-304: Add side change");
+    commitFile(repo, "merge-side.txt", "side\n", "feat: add side change");
     git(repo, ["checkout", "--quiet", "merge-ticket"]);
-    commitFile(repo, "merge-main.txt", "main\n", "SYPI-304: Add main change");
-    git(repo, [
-      "merge",
-      "--quiet",
-      "--no-ff",
-      "merge-side",
-      "-m",
-      "SYPI-304: Merge ticket changes",
-    ]);
+    commitFile(repo, "merge-main.txt", "main\n", "feat: add main change");
+    git(repo, ["merge", "--quiet", "--no-ff", "merge-side", "-m", "feat: merge ticket changes"]);
     const merge = head(repo);
     const actualParents = git(repo, ["--no-replace-objects", "show", "-s", "--format=%P", merge]);
     assert.equal(actualParents.split(/\s+/u).length, 2);
@@ -210,16 +196,11 @@ void test("safe rebase refuses dirty work and leaves unrelated refs unchanged", 
   const repo = fixture();
   try {
     git(repo, ["checkout", "--quiet", "-b", "ticket", repo.base]);
-    const oldTip = commitFile(repo, "ticket.txt", "ticket\n", "SYPI-305: Add ticket change");
+    const oldTip = commitFile(repo, "ticket.txt", "ticket\n", "feat: add ticket change");
     git(repo, ["branch", "ticket-alias", oldTip]);
 
     git(repo, ["checkout", "--quiet", "main"]);
-    const accepted = commitFile(
-      repo,
-      "accepted.txt",
-      "accepted\n",
-      "SYPI-306: Add accepted change",
-    );
+    const accepted = commitFile(repo, "accepted.txt", "accepted\n", "feat: add accepted change");
     git(repo, ["checkout", "--quiet", "ticket"]);
 
     writeFileSync(join(repo.directory, "shared.txt"), "uncommitted\n");
@@ -247,9 +228,9 @@ void test("conflict abort restores ticket tip and leaves accepted history unchan
   const repo = fixture();
   try {
     git(repo, ["checkout", "--quiet", "-b", "ticket", repo.base]);
-    const oldTip = commitFile(repo, "shared.txt", "ticket\n", "SYPI-307: Change shared file");
+    const oldTip = commitFile(repo, "shared.txt", "ticket\n", "feat: change shared file");
     git(repo, ["checkout", "--quiet", "main"]);
-    const accepted = commitFile(repo, "shared.txt", "accepted\n", "SYPI-308: Change shared file");
+    const accepted = commitFile(repo, "shared.txt", "accepted\n", "feat: change shared file");
     git(repo, ["checkout", "--quiet", "ticket"]);
 
     const conflict = rebase(repo, accepted, repo.base);
@@ -270,13 +251,8 @@ void test("stale fast forward refuses without modifying either ticket or accepte
   const repo = fixture();
   try {
     git(repo, ["checkout", "--quiet", "-b", "ticket", repo.base]);
-    const intermediate = commitFile(
-      repo,
-      "step-one.txt",
-      "one\n",
-      "SYPI-309: Add intermediate change",
-    );
-    const candidate = commitFile(repo, "step-two.txt", "two\n", "SYPI-309: Add final change");
+    const intermediate = commitFile(repo, "step-one.txt", "one\n", "feat: add intermediate change");
+    const candidate = commitFile(repo, "step-two.txt", "two\n", "feat: add final change");
 
     git(repo, ["checkout", "--quiet", "main"]);
     git(repo, ["merge", "--quiet", "--ff-only", intermediate]);
@@ -302,13 +278,8 @@ void test("rejects an alternate common directory without changing either reposit
   const repo = fixture();
   try {
     git(repo, ["checkout", "--quiet", "-b", "ticket", repo.base]);
-    const intermediate = commitFile(
-      repo,
-      "step-one.txt",
-      "one\n",
-      "SYPI-310: Add intermediate change",
-    );
-    const candidate = commitFile(repo, "step-two.txt", "two\n", "SYPI-310: Add final change");
+    const intermediate = commitFile(repo, "step-one.txt", "one\n", "feat: add intermediate change");
+    const candidate = commitFile(repo, "step-two.txt", "two\n", "feat: add final change");
 
     const permitted = history(repo, ["--expect-target", "refs/heads/main", repo.base, candidate]);
     assert.equal(permitted.status, 0, permitted.stderr);
