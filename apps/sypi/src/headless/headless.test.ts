@@ -102,7 +102,7 @@ async function start() {
   return { bodies, open };
 }
 
-function io(stdin: string | undefined = undefined): HeadlessIo & { out: string; err: string } {
+function io(stdin?: string): HeadlessIo & { out: string; err: string } {
   const captured = {
     out: "",
     err: "",

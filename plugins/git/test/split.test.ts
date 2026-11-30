@@ -5,6 +5,8 @@ import { commitGroups, readChanges } from "../src/split-apply.ts";
 import { checkPlan, mergeUp, move, parsePlan, splitLast, type Group } from "../src/split.ts";
 import { makeRepo, sh, write, type TestRepo } from "./repo.ts";
 
+const byNumber = (a: number, b: number) => a - b;
+
 let repo: TestRepo | undefined;
 afterEach(() => repo?.remove());
 const fresh = () => (repo = makeRepo());
@@ -86,8 +88,8 @@ it("keeps a lockfile with its manifest and refuses separating them", async () =>
   });
   const plan = parsePlan(units, model);
   expect(plan[0]?.units).toEqual([id("a.txt")]);
-  expect(plan[1]?.units.toSorted()).toEqual(
-    [id("package-lock.json"), id("package.json")].toSorted(),
+  expect(plan[1]?.units.toSorted(byNumber)).toEqual(
+    [id("package-lock.json"), id("package.json")].toSorted(byNumber),
   );
   expect(() =>
     checkPlan(units, [
