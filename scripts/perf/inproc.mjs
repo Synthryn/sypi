@@ -18,7 +18,7 @@ const [{ rank }, { Settings }, { SETTINGS }, { bindSettings }, { configFrom }] =
 const { paletteSources } = await load("features/palette/index.js");
 const { testConfig } = await load("testing/settings.js");
 const { createClientStore } = await load("state/client-store.js");
-const { createStore } = await load("state/store.js");
+const { createStore } = await load("state/create-store.js");
 const { createAppStore } = await load("state/app-state.js");
 
 const words = "the quick agent reads a file then plans an edit while the terminal stays calm".split(
