@@ -1,6 +1,14 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+} from "node:fs";
+import { join, sep } from "node:path";
 
 /** The ecosystem names OSV knows. */
 export type OsvEcosystem = "npm" | "crates.io" | "PyPI" | "Go";
@@ -130,25 +138,56 @@ export interface Locked {
   readonly problems: readonly string[];
 }
 
+const lstatOrUndefined = (path: string) => {
+  try {
+    return lstatSync(path);
+  } catch {
+    return undefined;
+  }
+};
+
+/** Reads a regular file that stays inside the workspace; links out, FIFOs and devices are refused without blocking. */
+function readInside(base: string, path: string): string {
+  const real = realpathSync(path);
+  if (real !== base && !real.startsWith(base + sep)) throw new Error("links outside the workspace");
+  const fd = openSync(real, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile()) throw new Error("not a regular file");
+    if (info.size > LOCKFILE_BYTES) throw new Error("larger than 20 MB");
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /** Every release the workspace's lockfiles pin, once each. A file that cannot be read is reported, not guessed at. */
 export function readLockfiles(workspace: string): Locked {
   const hash = createHash("sha256");
   const files: string[] = [];
   const problems: string[] = [];
   const unique = new Map<string, Pkg>();
+  const base = realpathSync(workspace);
   for (const [file, parse] of PARSERS) {
     const path = join(workspace, file);
-    if (!existsSync(path)) continue;
+    if (!lstatOrUndefined(path)) continue;
+    let text: string;
     try {
-      if (statSync(path).size > LOCKFILE_BYTES) throw new Error("larger than 20 MB");
-      const text = readFileSync(path, "utf8");
+      text = readInside(base, path);
+    } catch (error) {
+      problems.push(`${file}: ${(error as Error).message}`);
+      continue;
+    }
+    try {
       for (const pkg of parse(text))
         unique.set(`${pkg.ecosystem}\0${pkg.name}\0${pkg.version}`, pkg);
-      hash.update(`${file}\0${text}\0`);
-      files.push(file);
-    } catch (error) {
-      problems.push(`${file}: ${(error as Error).message}`.slice(0, 200));
+    } catch {
+      // Parser messages quote the file's own text; never pass them on.
+      problems.push(`${file}: could not be parsed`);
+      continue;
     }
+    hash.update(`${file}\0${text}\0`);
+    files.push(file);
   }
   return { files, packages: [...unique.values()], digest: hash.digest("hex"), problems };
 }
