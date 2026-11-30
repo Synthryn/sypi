@@ -65,11 +65,19 @@ function Permissions({
       ) : permissions.capabilities.length === 0 ? (
         <span className="text-ink break-words">{labels.noPermissionsLabel}</span>
       ) : (
-        <Row>
-          {permissions.capabilities.map((capability) => (
-            <Chip key={capability} tone="warning" text={capability} />
-          ))}
-        </Row>
+        <div className="flex flex-col">
+          <Row>
+            {permissions.capabilities.map((capability) => (
+              <Chip key={capability} tone="warning" text={capability} />
+            ))}
+          </Row>
+          {permissions.capabilities.includes("tool.catalog") && (
+            <span className="text-subtle break-words">{labels.capabilityToolCatalog}</span>
+          )}
+          {permissions.capabilities.includes("tool.nested") && (
+            <span className="text-subtle break-words">{labels.capabilityToolNested}</span>
+          )}
+        </div>
       )}
     </div>
   );

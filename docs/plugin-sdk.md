@@ -942,6 +942,37 @@ already-admitted and new child starts, even after the invocation settles. Effect
 whose owning operation has retired are refused. Hooks cannot change the selected
 tools, model, options, authority or host-counted limits.
 
+## Tools from inside a tool: `tool.catalog` and `tool.nested`
+
+Two capabilities let a package's own model tool (or its request hook) work with the other tools of the run it
+belongs to. Both are listed in `requestedCapabilities`, shown at the installation review with a plain sentence
+under the permission chips, and refused outside a run.
+
+| Effect         | Shape                                          | Value                                                                                                                                                                |
+| -------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tool.catalog` | `{ kind: "tool.catalog" }`                     | `{ selected, tools: [{ name, description, schema }], omitted }`; `schema` is JSON text, empty if over 3000 characters                                                |
+| `tool.nested`  | `{ kind: "tool.nested", name, argumentsJson }` | `{ status, text }`; `status` is `completed`, `denied`, `failed`, `cancelled`, `unknown` or `invalid`; `text` is the result as JSON text or the reason it did not run |
+
+- The catalog is the set the model is offered in that run (built-in, MCP and other packages' tools, narrowed the
+  way the run is: a read-only run offers only its read-only tools), never the calling package's own tools.
+  `selected` says whether the package's own tool is part of the run. A request hook may read it too, to add
+  instructions only while its tool is selected.
+- A nested call is prepared, approved, hooked (plan mode, request hooks, consent) and recorded by the same code a
+  direct model call goes through, so a program is never allowed more than the model. A refused call comes back as
+  `denied` and nothing ran. The result text is capped at 48,000 bytes; a larger one comes back `failed` and asks the
+  caller to narrow the call.
+- Nested calls belong to the parent tool call: Stop cancels them, none starts after the parent ends, a package may
+  not call its own tools, and at most 128 calls are made per parent call and 8 run at once. Each is recorded under
+  the id `<parentCallId>::<n>`, which a client can use to show it under the parent's card.
+- The same surface is available when a plugin-provided loop drives the turn.
+
+Trust: `tool.catalog` shows a package the names, descriptions and input formats of tools it did not bring,
+including other packages' tools. `tool.nested` lets it act with them, at the speed of code, without you seeing each
+call before it happens: the checks and approvals are the ones the model's own calls meet, and the call, its result
+and its place under the parent are kept in the transcript. Grant them only to a package whose program you accept
+running with the run's tools. The `codemode` package (one `run` tool that takes a small JavaScript program, run by an
+owned interpreter on its own thread with no eval, imports, timers or globals) is the reference user: see its README.
+
 ## Host APIs: jobs, secrets and files
 
 Each is a capability the manifest lists in `requestedCapabilities`; the installation review shows it.

@@ -682,6 +682,33 @@ it("an effect result carries a response body past the 16 KiB every other host st
   );
 });
 
+it("a nested tool call names a tool and carries its arguments as bounded text", () => {
+  const admit = (effect: unknown) =>
+    frame({
+      jsonrpc: "2.0",
+      id: "p:effect",
+      method: "host.effect.admit",
+      params: { ...occurrence, remainingMs: 10, effect },
+    });
+  for (const effect of [
+    { kind: "tool.nested", name: "", argumentsJson: "{}" },
+    { kind: "tool.nested", name: "x".repeat(129), argumentsJson: "{}" },
+    { kind: "tool.nested", name: "read", argumentsJson: "x".repeat(32769) },
+    { kind: "tool.nested", name: "read", argumentsJson: {} },
+    { kind: "tool.nested", name: "read" },
+    { kind: "tool.catalog", filter: "x" },
+  ])
+    expect(() => decodePluginHostFrame(admit(effect), routeContext)).toThrow(
+      "invalid plugin host frame",
+    );
+  expect(() =>
+    decodePluginHostFrame(
+      admit({ kind: "tool.nested", name: "read", argumentsJson: "x".repeat(32768) }),
+      routeContext,
+    ),
+  ).not.toThrow();
+});
+
 it("generic effects and event closure reject nested shape and identity substitutions", () => {
   const context = routeContext;
   for (const effect of [
@@ -700,6 +727,8 @@ it("generic effects and event closure reject nested shape and identity substitut
     },
     { kind: "workspace.write", path: "AGENTS.md", expectedDigest: null, newText: "# Notes\n" },
     { kind: "secret.read", secretId: "password", name: "warehouse" },
+    { kind: "tool.catalog" },
+    { kind: "tool.nested", name: "read", argumentsJson: '{"path":"a.txt"}' },
     {
       kind: "network.request",
       destinationId: "destination",

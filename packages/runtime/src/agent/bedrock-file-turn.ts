@@ -359,6 +359,7 @@ export function runAdmittedBedrockConverseFileLoop(input: {
     admitted,
     journal,
     provider: "bedrock-converse",
+    tools: { mcpTools, commandExecutor: commandExecutor },
     prepare: () => appendAdmittedUserMessage(journal, admitted),
     signature: [
       selection.accountId,

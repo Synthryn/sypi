@@ -60,6 +60,7 @@
   "devDependencies": {
     "@types/node": "26.1.1",
     "@types/react": "19.3.0",
+    "acorn": "8.17.0",
     "csstype": "3.2.3",
     "oxfmt": "0.59.0",
     "oxlint": "1.73.0",

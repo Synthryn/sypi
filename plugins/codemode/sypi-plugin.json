@@ -1,0 +1,239 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Code mode",
+  "toolTitles": {
+    "run": "Run program"
+  },
+  "identity": {
+    "origin": "local:sypi-codemode",
+    "id": "codemode",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "run",
+      "description": "Run one small JavaScript program that calls this session's other tools (built-in, MCP and other packages') to sequence, branch, loop and parallelize calls and transform data, returning only what you need. Call tools as `await tools.name({...})` (names and inputs as in the instructions catalog; `$codemode.search(\"words\")` finds more); use `Promise.all` for independent calls; filter and aggregate inside the program and `return` the answer. Every call inside is approved exactly like a direct call, so a denied or failed call throws a catchable error and nothing ran. Language: let/const, functions, arrows, async/await, control flow, try/catch, destructuring, spread, template strings; Array, String, Object, Math, JSON, Number, Date, RegExp, Map, Set, Promise. No classes, imports, eval, timers, `this`, prototypes or globals. The result is `{ok, result (JSON text of your return value), diagnostics, logs, calls}`; failures are diagnostics with a line and a hint.",
+      "handler": {
+        "id": "run",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000,
+            "description": "The program: a script body where top-level await and return work"
+          }
+        },
+        "required": ["code"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "string",
+            "maxLength": 16000,
+            "description": "JSON text of the value the program returned"
+          },
+          "diagnostics": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "parse",
+                    "unsupported-syntax",
+                    "unknown-tool",
+                    "invalid-input",
+                    "invalid-output",
+                    "limit",
+                    "execution-failure"
+                  ]
+                },
+                "message": {
+                  "type": "string",
+                  "maxLength": 1000
+                },
+                "line": {
+                  "type": ["integer", "null"],
+                  "minimum": 0,
+                  "maximum": 10000000
+                },
+                "column": {
+                  "type": ["integer", "null"],
+                  "minimum": 0,
+                  "maximum": 10000000
+                },
+                "tool": {
+                  "type": ["string", "null"],
+                  "maxLength": 128
+                },
+                "hint": {
+                  "type": ["string", "null"],
+                  "maxLength": 600
+                }
+              },
+              "required": ["kind", "message", "line", "column", "tool", "hint"],
+              "additionalProperties": false
+            }
+          },
+          "logs": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 500
+            }
+          },
+          "calls": {
+            "type": "array",
+            "maxItems": 128,
+            "items": {
+              "type": "object",
+              "properties": {
+                "tool": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "status": {
+                  "type": "string",
+                  "enum": ["completed", "denied", "failed", "cancelled", "unknown", "invalid"]
+                },
+                "ms": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 86400000
+                }
+              },
+              "required": ["tool", "status", "ms"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["ok", "result", "diagnostics", "logs", "calls"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [
+    {
+      "event": "model.before_request",
+      "activation": "enabled"
+    }
+  ],
+  "ui": {
+    "portable": true,
+    "surfaces": [],
+    "layouts": []
+  },
+  "state": {
+    "schema": 0,
+    "concurrentGenerationWrites": false
+  },
+  "requestedCapabilities": ["tool.catalog", "tool.nested"],
+  "settings": [
+    {
+      "id": "timeoutSeconds",
+      "kind": "integer",
+      "label": "Time limit (seconds)",
+      "help": "How long one program may run, including approvals it waits for (1 to 300).",
+      "min": 1,
+      "max": 300,
+      "default": 60
+    },
+    {
+      "id": "maxToolCalls",
+      "kind": "integer",
+      "label": "Most tool calls",
+      "help": "Calls one program may make (1 to 128).",
+      "min": 1,
+      "max": 128,
+      "default": 32
+    },
+    {
+      "id": "maxOutputBytes",
+      "kind": "integer",
+      "label": "Largest result (bytes)",
+      "help": "A program returning more is stopped with a diagnostic (500 to 12000).",
+      "min": 500,
+      "max": 12000,
+      "default": 6000
+    },
+    {
+      "id": "concurrency",
+      "kind": "integer",
+      "label": "Calls at once",
+      "help": "How many tool calls run together; the rest wait (1 to 8).",
+      "min": 1,
+      "max": 8,
+      "default": 4
+    },
+    {
+      "id": "catalogSize",
+      "kind": "integer",
+      "label": "Tool catalog size (tokens)",
+      "help": "Room in each request for tool signatures; tools past it are found with $codemode.search (200 to 1800).",
+      "min": 200,
+      "max": 1800,
+      "default": 1200
+    }
+  ],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [
+      {
+        "trigger": "Each model request while the Run program tool is selected",
+        "measurement": "One instruction block: the language rules plus tool signatures, at most the Tool catalog size setting (default 1200 tokens) and 8000 bytes"
+      }
+    ],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 6000
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 1500
+    }
+  }
+}

@@ -53,6 +53,7 @@ import {
   type PluginJobRegistry,
   type SecretLookup,
 } from "./host-services.ts";
+import { NestedToolBackend } from "./nested-tools.ts";
 import type { NetworkCredentialResolver } from "./backends/network.ts";
 import type { PrivateNetworkDestinations } from "./backends/destinations.ts";
 import type { PublicParams } from "../../../protocol/src/public-session-contract.ts";
@@ -257,6 +258,7 @@ export class PluginCommandDispatcher {
   private readonly hosts = new Map<string, BoundHost>();
   private readonly submissions = new Set<string>();
   readonly turns = new PluginTurnBackend();
+  readonly nested = new NestedToolBackend();
   readonly children = new PluginChildBackend();
   private readonly admittedCustomizations = new Map<
     string,
@@ -823,6 +825,8 @@ export class PluginCommandDispatcher {
     ownerInput: CommandOwner,
     runId: string,
     signal?: AbortSignal,
+    /** The model's call id for this call; the tool may then call other tools of the run under it. */
+    parentCallId?: string,
   ): Promise<PluginInvocationResult> {
     const owner = structuredClone(ownerInput);
     const record = this.toolRecord(owner.profileId, runId, reference);
@@ -857,6 +861,7 @@ export class PluginCommandDispatcher {
     const controller = new AbortController();
     let dispatched = false;
     let settled = false;
+    let releaseNested: (() => void) | undefined;
     const abort = () => {
       controller.abort();
       if (dispatched && !settled) binding.host.cancel(invocationId, scope);
@@ -921,6 +926,9 @@ export class PluginCommandDispatcher {
         contributionId: descriptor.contributionId,
       });
       this.toolOperations.add(operationId);
+      releaseNested = parentCallId
+        ? this.nested.bindCall(operationId, parentCallId, signal)
+        : undefined;
       let finish!: () => void;
       const done = new Promise<void>((resolve) => {
         finish = resolve;
@@ -957,6 +965,7 @@ export class PluginCommandDispatcher {
         };
       throw error;
     } finally {
+      releaseNested?.();
       this.loopSettlements.get(operationId)?.settle();
       this.loopSettlements.delete(operationId);
       this.toolOperations.delete(operationId);
@@ -1123,6 +1132,7 @@ const HOOK_CAPABILITIES: ReadonlySet<string> = new Set([
   "presentation.publish",
   "state.read",
   "state.write",
+  "tool.catalog",
 ]);
 /** Request hooks run per model request, so their publishes are bounded: this many per window. */
 const HOOK_PUBLISH_LIMIT = 20;
@@ -1389,6 +1399,7 @@ export async function createPluginEffectLedger(input: {
   readonly destinations: PrivateNetworkDestinations;
   readonly credentials: NetworkCredentialResolver;
   readonly turns?: PluginTurnBackend;
+  readonly nested?: NestedToolBackend;
   readonly children?: PluginChildBackend;
   readonly generations?: PluginGenerationRegistry;
   readonly installedTools?: (profileId: string) => readonly string[];
@@ -1450,6 +1461,7 @@ export async function createPluginEffectLedger(input: {
             "original.read": input.turns,
           }
         : {}),
+      ...(input.nested ? { "tool.catalog": input.nested, "tool.nested": input.nested } : {}),
       ...(input.children
         ? {
             "child.delegate": input.children,

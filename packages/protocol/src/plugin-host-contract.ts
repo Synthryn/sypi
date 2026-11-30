@@ -196,7 +196,42 @@ export interface PluginHostSecretRead {
   readonly name: string;
 }
 export type PluginHostJobStatus = "running" | "exited" | "failed" | "cancelled" | "timed_out";
+/**
+ * What a package's tool call in progress (or a request hook) may learn about the tools of its own
+ * run: the model-facing name, description and input schema (JSON text) of each, never its own tools.
+ */
+export interface PluginHostToolCatalog {
+  readonly kind: "tool.catalog";
+}
+/**
+ * Calls another tool of the same run from inside a tool call. The call is admitted, approved and
+ * recorded exactly as if the model had made it; `argumentsJson` is the call's arguments as JSON text.
+ */
+export interface PluginHostToolNested {
+  readonly kind: "tool.nested";
+  readonly name: string;
+  readonly argumentsJson: string;
+}
+export interface PluginHostToolCatalogValue {
+  /** Whether the calling package's own model tool is part of this run, so its instructions apply. */
+  readonly selected: boolean;
+  readonly tools: readonly {
+    readonly name: string;
+    readonly description: string;
+    /** The input schema as JSON text; empty when it was too large to carry. */
+    readonly schema: string;
+  }[];
+  /** Tools left out because the reply would not fit one frame. */
+  readonly omitted: number;
+}
+export interface PluginHostToolNestedValue {
+  readonly status: "completed" | "denied" | "failed" | "cancelled" | "unknown" | "invalid";
+  /** The tool's result as JSON text, or why it did not run. */
+  readonly text: string;
+}
 export type PluginHostEffectSpec =
+  | PluginHostToolCatalog
+  | PluginHostToolNested
   | PluginTurnEffectSpec
   | {
       readonly kind: "model.submit";
@@ -248,6 +283,8 @@ export type PluginHostEffectSpec =
       readonly responseHeaders?: true;
     };
 export type PluginHostEffectValue =
+  | PluginHostToolCatalogValue
+  | PluginHostToolNestedValue
   | PluginTurnEffectValue
   | { readonly text: string }
   | {
@@ -922,6 +959,12 @@ function effectSpec(value: unknown, mode?: ContributionMode): boolean {
       { role: oneOf(...MODEL_ROLES) },
     ) ||
     isChildWorkEffect(value) ||
+    shape(value, { kind: oneOf("tool.catalog") }) ||
+    shape(value, {
+      kind: oneOf("tool.nested"),
+      name: (item) => text(item, 128, 1),
+      argumentsJson: (item) => text(item, 32768),
+    }) ||
     shape(value, { kind: oneOf("state.read"), key: isPluginHostId }) ||
     shape(value, {
       kind: oneOf("state.compare-exchange"),

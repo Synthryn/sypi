@@ -440,6 +440,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
     admitted: input.admitted,
     journal: input.journal,
     provider: "chat-completions",
+    tools: { mcpTools, commandExecutor: input.commandExecutor },
     prepare: () => appendAdmittedUserMessage(input.journal, input.admitted),
     signature: [
       selection.accountId,

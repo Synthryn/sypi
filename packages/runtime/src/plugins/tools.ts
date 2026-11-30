@@ -24,7 +24,12 @@ export interface SelectedPluginTool {
   readonly entry: { readonly descriptor: ControlObject };
   readonly catalogue: { readonly entries: readonly SelectedPluginTool["entry"][] };
   readonly authorizeInvocation: () => boolean;
-  invoke(arguments_: ControlObject, signal?: AbortSignal): Promise<PluginInvocationResult>;
+  /** `callId` is the model's call id: the tool may call other tools of the run under it. */
+  invoke(
+    arguments_: ControlObject,
+    signal?: AbortSignal,
+    callId?: string,
+  ): Promise<PluginInvocationResult>;
   /** Keeps the call and its result as the effect's original so the saved transcript can show the card. */
   retain(effect: JournalEffect, operation: ControlObject, value: ControlValue): Promise<void>;
   /**
@@ -115,6 +120,7 @@ export function selectPluginTools(input: {
         invoke: async (
           arguments_: ControlObject,
           signal?: AbortSignal,
+          callId?: string,
         ): Promise<PluginInvocationResult> => {
           try {
             return await input.dispatcher.invokeTool(
@@ -126,6 +132,7 @@ export function selectPluginTools(input: {
               input.owner,
               input.scope.runId,
               signal,
+              callId,
             );
           } catch (error) {
             if (error instanceof EffectRefusal) return { status: "cancelled" };

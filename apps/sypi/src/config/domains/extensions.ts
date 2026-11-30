@@ -113,6 +113,16 @@ const labels = labelSettings("extensions", "Extensions", "Extension manager", {
     "A private folder for its own files",
     "Shown for a package that receives a private folder to keep its own files in.",
   ],
+  capabilityToolCatalog: [
+    "Tool list permission text",
+    "tool.catalog: can read the name, description and input format of every tool this chat offers, other packages' tools included.",
+    "Shown under the permission chips for a package that may read the run's tool list.",
+  ],
+  capabilityToolNested: [
+    "Nested tools permission text",
+    "tool.nested: can call those tools itself, many at a time, from inside its own tool. Each call goes through the same checks and approvals as if the model made it.",
+    "Shown under the permission chips for a package that may call the run's tools from inside its own tool.",
+  ],
   programLabel: [
     "Program warning",
     "Runs {command} with full access to your account",

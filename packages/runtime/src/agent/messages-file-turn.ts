@@ -350,6 +350,7 @@ export function runAdmittedMessagesFileLoop(input: {
     admitted,
     journal,
     provider: "messages",
+    tools: { mcpTools, commandExecutor: commandExecutor },
     prepare: () => appendAdmittedUserMessage(journal, admitted),
     signature: [
       selection.accountId,

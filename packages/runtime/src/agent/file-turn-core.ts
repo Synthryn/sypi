@@ -6,6 +6,8 @@ import {
   transformToolCall,
 } from "../plugins/request-transforms.ts";
 import { isReadOnlySubmission } from "../sessions/admission-ceiling.ts";
+import { exposeToolSurface } from "../plugins/nested-tools.ts";
+import { createToolSurface } from "./nested-surface.ts";
 import type { SelectedPluginTool, SelectedModelTool } from "../plugins/tools.ts";
 import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
 import type { CurrentMcpCatalogue, CurrentMcpCatalogueEntry } from "../mcp/tool-catalogue.ts";
@@ -1065,7 +1067,7 @@ async function runFileToolBatch(
               return binding.retainFailure(effect, operation, outcome, reason);
             };
           pluginInvoked = true;
-          const invocation = await binding.invoke(call.arguments, signal);
+          const invocation = await binding.invoke(call.arguments, signal, call.callId);
           if (invocation.status === "completed" && intent.effect) {
             retainPluginFailure = undefined;
             await binding.retain(intent.effect, operation, invocation.output ?? null);
@@ -1428,6 +1430,11 @@ export function runSharedFileTurn<Result>(input: {
   readonly signature: readonly unknown[];
   readonly prepare: () => Promise<void>;
   readonly execute: (scope: JournalScope) => Promise<Result>;
+  /** The run's tools, which its packages may call from inside their own tool calls while it runs. */
+  readonly tools?: {
+    readonly mcpTools: readonly SelectedModelTool[];
+    readonly commandExecutor: CommandToolExecutor | undefined;
+  };
   readonly shouldSuspend: (result: Result) => boolean;
   readonly suspendedResult: () => Result;
   readonly conflictResult: (input: {
@@ -1469,9 +1476,19 @@ export function runSharedFileTurn<Result>(input: {
     : session.tail.then(async () => {
         if (session.suspended) return input.suspendedResult();
         await input.prepare();
-        const turn = await input.execute(scope);
-        if (input.shouldSuspend(turn)) session.suspended = true;
-        return turn;
+        const release = input.tools
+          ? exposeToolSurface(
+              admitted.execution.runId,
+              createToolSurface({ admitted, journal, ...input.tools }),
+            )
+          : undefined;
+        try {
+          const turn = await input.execute(scope);
+          if (input.shouldSuspend(turn)) session.suspended = true;
+          return turn;
+        } finally {
+          release?.();
+        }
       });
   const tail = promise.then(
     () => {

@@ -376,6 +376,7 @@ export function runAdmittedGenerateContentFileLoop(input: {
     admitted,
     journal,
     provider: "generate-content",
+    tools: { mcpTools, commandExecutor: commandExecutor },
     prepare: () => appendAdmittedUserMessage(journal, admitted),
     signature: [
       selection.accountId,

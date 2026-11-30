@@ -30,6 +30,10 @@ export type {
   PluginHostWorkspaceOpen,
   PluginHostWorkspaceWrite,
   PluginHostSecretRead,
+  PluginHostToolCatalog,
+  PluginHostToolCatalogValue,
+  PluginHostToolNested,
+  PluginHostToolNestedValue,
   PluginHostOccurrenceReference,
   PluginHostObserveParams,
 } from "../../protocol/src/plugin-host-contract.ts";

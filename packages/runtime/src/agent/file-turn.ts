@@ -468,6 +468,7 @@ function runFileTurn(
     admitted,
     journal,
     provider: "responses",
+    tools: { mcpTools, commandExecutor: commandExecutor },
     prepare: () => appendAdmittedUserMessage(journal, admitted),
     signature: [
       selection.accountId,

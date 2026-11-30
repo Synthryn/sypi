@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Tools from inside a tool (`tool.catalog`, `tool.nested`)
+
+- Two new plugin capabilities: a package's own tool (or request hook) can read the run's tool list, and its tool
+  can call other tools of the run, each through the same preparation, approval, hooks and recording as a call the
+  model makes. Nested calls end with the parent, are capped (128 per call, 8 at once), cannot target the package's
+  own tools and are recorded as `<parentCallId>::<n>`. Plugin-provided loops get the same surface. Request hooks may
+  now also read the tool list. The installation review explains both capabilities in a sentence
+  ([docs/plugin-sdk.md](docs/plugin-sdk.md#tools-from-inside-a-tool-toolcatalog-and-toolnested)).
+- New `plugins/codemode` package (not in the catalog): one `run` tool takes a small JavaScript program (acorn parser,
+  owned interpreter on its own thread with a memory ceiling and hard time limit, no eval, imports, timers or globals)
+  that calls the session's other tools and returns only what it needs; failures come back as diagnostics.
+
 ### Phone layout fixes (40-45 columns)
 
 - Theme studio keeps its button rows in balanced pairs on a narrow window instead of leaving one button alone.

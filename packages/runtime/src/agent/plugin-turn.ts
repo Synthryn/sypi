@@ -138,6 +138,7 @@ export async function runPluginTurn(
     admitted,
     journal,
     provider: input.provider,
+    tools: { mcpTools: input.tools, commandExecutor: input.commandExecutor },
     signature: [dispatcher, input.selection.apiKey],
     prepare: () => appendAdmittedUserMessage(journal, admitted),
     shouldSuspend: (result) => result.status === "reconciliation-required",
