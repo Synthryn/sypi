@@ -14,6 +14,7 @@ import type {
 } from "../../../protocol/src/plugin-host-contract.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { PluginCommandDispatcher } from "./dispatch.ts";
+import type { PluginEventPublisher } from "./hooks.ts";
 
 type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
 type Binding = NonNullable<Admitted["customization"]>["bindings"][number];
@@ -48,6 +49,7 @@ export class RequestTransformRefusal extends Error {
 interface BoundTransform {
   /** The package's display name: what the user is told stopped the request. */
   readonly source: string;
+  readonly origin: string;
   readonly packageId: string;
   readonly run: (
     input: PluginTransformInput | PluginControllerInput,
@@ -57,6 +59,9 @@ interface BoundTransform {
 const transforms = new WeakMap<Admitted, Record<Phase, BoundTransform[]>>();
 /** The `run.before_settle` controllers of a root run, in the admission's captured order. */
 const settlers = new WeakMap<Admitted, BoundTransform[]>();
+const settleEvents = new WeakMap<Admitted, Pick<PluginEventPublisher, "idle">>();
+/** How long a turn waits for observers to hear what happened before asking whether it may end. */
+export const OBSERVER_DRAIN_MS = 3_000;
 /** A turn-end hook may run commands; the plugin is given this long to answer. */
 export const SETTLE_DEADLINE_MS = 30_000;
 const refusals = new WeakMap<Admitted, string>();
@@ -78,6 +83,7 @@ export function takeRequestRefusal(admitted: Admitted): string | undefined {
 export function bindRequestTransforms(
   admitted: Admitted,
   dispatcher: PluginCommandDispatcher,
+  events?: Pick<PluginEventPublisher, "idle">,
 ): void {
   const runId = admitted.execution.runId;
   const selected: Record<Phase, Binding[]> = {
@@ -114,10 +120,12 @@ export function bindRequestTransforms(
     clientId: admitted.admission.scope.clientId,
     submissionId: admitted.admission.scope.submissionId,
     admittedConfig: admitted.admission.profile as unknown as PluginHostJson,
-    // Hooks may refresh their own panels and status; the dispatcher refuses everything else.
-    permissionCeiling: ["presentation.publish" as const],
+    // Hooks may refresh their own panels and status and keep their own saved state; the
+    // dispatcher refuses everything else.
+    permissionCeiling: ["presentation.publish", "state.read", "state.write"] as const,
   };
   const invoke = (binding: Binding, settle: boolean): BoundTransform => ({
+    origin: binding.key.origin,
     packageId: binding.key.packageId,
     source:
       packages.find(
@@ -144,11 +152,13 @@ export function bindRequestTransforms(
     },
   });
   // A child run never settles on a plugin's say-so: only the user's own turn can be kept going.
-  if (runScopeOf(admitted).kind === "root" && controllers.length > 0)
+  if (runScopeOf(admitted).kind === "root" && controllers.length > 0) {
     settlers.set(
       admitted,
       controllers.map((binding) => invoke(binding, true)),
     );
+    if (events) settleEvents.set(admitted, events);
+  }
   transforms.set(admitted, {
     "message.before_request": selected["message.before_request"].map((binding) =>
       invoke(binding, false),
@@ -343,21 +353,34 @@ export interface SettleContinuation {
   readonly reason: string;
   /** The package's display name. */
   readonly source: string;
+  readonly origin: string;
+  readonly packageId: string;
+}
+
+/** A controller that could not be asked, so the turn ended without its say. */
+export interface SettleSkipped {
+  readonly source: string;
+  readonly why: string;
 }
 
 /**
  * Asks each `run.before_settle` controller, in order, whether the turn may settle; the first that
- * wants more work wins. A controller that fails, times out or answers badly lets the turn settle:
- * a broken plugin never keeps a turn open.
+ * wants more work wins. A controller that fails, times out or answers badly lets the turn settle
+ * (a broken plugin never keeps a turn open), but it is reported in `skipped` so the person is told.
+ * Observers are given a bounded wait to hear the turn's events first, so the controller sees them.
  */
 export async function consultSettleControllers(
   admitted: Admitted,
   requestId: string,
   continuations: number,
   signal?: AbortSignal,
-): Promise<SettleContinuation | undefined> {
+): Promise<{ next?: SettleContinuation; skipped: SettleSkipped[] }> {
+  const skipped: SettleSkipped[] = [];
+  const events = settleEvents.get(admitted);
+  const heard = events === undefined || (await events.idle(OBSERVER_DRAIN_MS, signal));
   for (const [ordinal, controller] of (settlers.get(admitted) ?? []).entries()) {
-    if (signal?.aborted) return undefined;
+    if (signal?.aborted) return { skipped };
+    const skip = (why: string) => skipped.push({ source: controller.source, why });
     const continuationId = randomUUID();
     const request: PluginControllerInput = {
       phase: "run.before_settle",
@@ -367,11 +390,20 @@ export async function consultSettleControllers(
       depth: Math.min(continuations, 8),
       ordinal: Math.min(ordinal, 32),
     };
-    if (!isPluginHookInput(request)) return undefined;
+    if (!isPluginHookInput(request)) {
+      skip("its request could not be built");
+      continue;
+    }
+    // Asking while observers are still busy would be refused as reentry: say why, do not guess.
+    if (!heard) {
+      skip("it was still processing earlier events");
+      continue;
+    }
     let output: unknown;
     try {
       output = capturePluginHookOutput(request, await controller.run(request, signal));
     } catch {
+      if (!signal?.aborted) skip("it did not answer in time or failed");
       continue;
     }
     if (
@@ -385,11 +417,16 @@ export async function consultSettleControllers(
       const said = "reason" in output && typeof output.reason === "string" ? output.reason : "";
       const reason = (said || output.instruction).replace(/\s+/gu, " ").trim();
       return {
-        instruction: output.instruction,
-        reason: reason.slice(0, MAX_REFUSAL_REASON),
-        source: controller.source,
+        next: {
+          instruction: output.instruction,
+          reason: reason.slice(0, MAX_REFUSAL_REASON),
+          source: controller.source,
+          origin: controller.origin,
+          packageId: controller.packageId,
+        },
+        skipped,
       };
     }
   }
-  return undefined;
+  return { skipped };
 }

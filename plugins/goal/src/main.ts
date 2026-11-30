@@ -92,7 +92,11 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
           : id === BEFORE_REQUEST.id
             ? await engine.instructions(p.occurrenceId, input as PluginTransformInput as never)
             : id === SETTLE.id
-              ? await engine.settle(p.occurrenceId, input as PluginControllerInput)
+              ? // Panels and saved state are addressed by the scope the host admitted this call under.
+                await engine.settle(p.occurrenceId, {
+                  ...(input as PluginControllerInput),
+                  scope: p.scope,
+                })
               : (() => {
                   throw new Error("Unknown goal handler");
                 })();

@@ -44,7 +44,19 @@ export interface Summary {
   tokenBudget: number;
   turns: number;
   message: string;
+  /** Asks the host, for a goal the person just started or resumed, to let its turn carry on. */
+  continuation?: { turns: number; tokens: number };
 }
+
+/** The most turns asked for in one go; the host holds its own, lower or equal, ceiling. */
+const GOAL_TURNS = 100;
+/** Room past the budget for the wrap-up turn, and the allowance for a goal with no budget. */
+const WRAP_UP_TOKENS = 200_000;
+const UNBUDGETED_TOKENS = 20_000_000;
+const allowance = (goal: Goal): NonNullable<Summary["continuation"]> => ({
+  turns: GOAL_TURNS,
+  tokens: (model.left(goal) ?? UNBUDGETED_TOKENS) + WRAP_UP_TOKENS,
+});
 
 export class Engine {
   private readonly live = new Map<string, Live>();
@@ -187,8 +199,11 @@ export class Engine {
       case "pause":
       case "stop":
         return this.apply(occ, scope, "paused", (goal) => model.pause(goal, now));
-      case "resume":
-        return this.apply(occ, scope, "resumed", (goal) => model.resume(goal, now));
+      case "resume": {
+        const resumed = await this.apply(occ, scope, "resumed", (goal) => model.resume(goal, now));
+        const goal = this.known.get(scope.sessionId);
+        return goal?.status === "active" ? { ...resumed, continuation: allowance(goal) } : resumed;
+      }
       case "complete":
         return this.apply(occ, scope, "completed", (goal) =>
           model.complete(goal, now, "Marked complete by you"),
@@ -230,11 +245,14 @@ export class Engine {
       if (!result.ok) throw new Error(result.reason);
       this.pending(scope.sessionId).tools = 0;
       await this.commit(occ, scope, previous, result.goal, false);
-      return this.summary(
-        result.goal,
-        `Goal started: ${result.goal.objective.slice(0, 120)}`,
-        "started",
-      );
+      return {
+        ...this.summary(
+          result.goal,
+          `Goal started: ${result.goal.objective.slice(0, 120)}`,
+          "started",
+        ),
+        continuation: allowance(result.goal),
+      };
     });
   }
 
@@ -339,7 +357,7 @@ export class Engine {
               occ,
               scope,
               "info",
-              "Goal still active: the turn limit per message was reached. Send a message or press resume to keep going.",
+              "Goal still active: the turn limit was reached. Press resume to keep going.",
             );
         }).catch(this.report);
         return;

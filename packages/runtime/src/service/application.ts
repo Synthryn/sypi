@@ -28,6 +28,11 @@ import {
   type SessionCatalogQuery,
   type SessionMetadataValues,
 } from "../../../protocol/src/session-catalog.ts";
+import {
+  debitContinuationAllowance,
+  grantContinuationAllowance,
+  revokeContinuationAllowance,
+} from "../plugins/continuation-allowance.ts";
 import { bindRequestTransforms, takeRequestRefusal } from "../plugins/request-transforms.ts";
 import { bindResultProjection } from "../plugins/result-projection.ts";
 import { withModelControls, providerFamily } from "../providers/_shared/model-controls.ts";
@@ -2286,6 +2291,20 @@ export async function startPrivateRuntimeApplication(
         submissionId: scope.submissionId,
         replaced: 0,
         summary: `continued by ${source}: ${reason}`,
+        title: "continuation",
+      });
+    } catch {
+      // The marker is a transcript convenience; failing to save it never changes the turn.
+    }
+  };
+  runTools.onSettleSkipped = ({ scope, profileId, source, why }) => {
+    try {
+      views.saveMarker(scope.identity, {
+        id: `settle-skipped-${scope.submissionId}`,
+        profileId,
+        submissionId: scope.submissionId,
+        replaced: 0,
+        summary: `could not ask ${source} whether to continue: ${why}; the turn ended`,
         title: "continuation",
       });
     } catch {
@@ -5032,6 +5051,7 @@ export async function startPrivateRuntimeApplication(
   };
   const stopActiveTurn = async (active: ActiveTurn): Promise<boolean> => {
     pauseSession(active.identity, "stopped");
+    revokeContinuationAllowance(active.identity);
     // Another Stop also pauses messages admitted after the previous Stop.
     for (const entry of queue.values())
       if (pauseKey(entry.receipt.scope.identity) === pauseKey(active.identity))
@@ -5669,15 +5689,22 @@ export async function startPrivateRuntimeApplication(
       recordUsage: (observation: UsageObservation) => {
         usageReceipts?.record(observation);
         const owner = pluginOwners.get(JSON.stringify(observation.scope));
-        if (owner)
+        if (owner) {
+          const usage = neutralUsage(observation.call);
+          debitContinuationAllowance(
+            owner.admission.scope.identity,
+            Math.max(0, (usage.inputTokens ?? 0) - (usage.cachedInputTokens ?? 0)) +
+              (usage.outputTokens ?? 0),
+          );
           pluginEvent(
             owner,
             "model.usage",
             "completed",
             observation.effectId,
             observation.resultSequence,
-            { modelId: selection.selection.model, ...neutralUsage(observation.call) },
+            { modelId: selection.selection.model, ...usage },
           );
+        }
       },
       journal,
       maxModelRequests: requestBudget(
@@ -6838,7 +6865,7 @@ export async function startPrivateRuntimeApplication(
             return original !== undefined && !original.expired && original.isCurrent();
           });
         }
-        if (route) bindRequestTransforms(admitted, route.dispatcher);
+        if (route) bindRequestTransforms(admitted, route.dispatcher, route.events);
         const pluginTools =
           route && admitted.customization
             ? selectPluginTools({
@@ -7736,6 +7763,14 @@ export async function startPrivateRuntimeApplication(
           };
           const completion = dispatched.completed.then(
             (result) => {
+              // Only a command the person ran can ask for a continuation allowance.
+              if (result.status === "completed")
+                grantContinuationAllowance(
+                  commandSession.identity,
+                  params["profileId"] as string,
+                  dispatched.package,
+                  result.output,
+                );
               const output =
                 result.output === undefined ? undefined : JSON.stringify(result.output);
               outcome({

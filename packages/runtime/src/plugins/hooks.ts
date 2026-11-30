@@ -71,6 +71,39 @@ export class PluginEventPublisher {
     // ES2022 does not expose Promise.withResolvers.
     await new Promise<void>((resolve) => waiters.add(resolve));
   }
+  private readonly idleWaiters = new Set<() => void>();
+  private busy(): boolean {
+    return [...this.subscriptions.values()].some((entry) => entry.active || entry.queue.length);
+  }
+  private wake(): void {
+    if (this.busy()) return;
+    for (const resolve of this.idleWaiters) resolve();
+  }
+  /**
+   * Resolves true once every committed event has reached its observers, false when `ms` or the
+   * signal ran out first. A turn waits here before asking plugins whether it may end, so a
+   * controller sees what the observers counted.
+   */
+  idle(ms: number, signal?: AbortSignal): Promise<boolean> {
+    if (!this.busy()) return Promise.resolve(true);
+    // ES2022 does not expose Promise.withResolvers.
+    let resolve!: (value: boolean) => void;
+    const promise = new Promise<boolean>((accept) => {
+      resolve = accept;
+    });
+    const finish = (value: boolean) => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", giveUp);
+      this.idleWaiters.delete(ready);
+      resolve(value);
+    };
+    const ready = () => finish(true);
+    const giveUp = () => finish(false);
+    const timer = setTimeout(giveUp, ms);
+    signal?.addEventListener("abort", giveUp, { once: true });
+    this.idleWaiters.add(ready);
+    return promise;
+  }
   private readonly activated = new Map<
     string,
     { instance: PluginHostInstance; config: PluginHostJson }
@@ -258,6 +291,7 @@ export class PluginEventPublisher {
       }
     } finally {
       this.draining = false;
+      this.wake();
     }
   }
   private scoped(subscription: Subscription, value: CommittedPluginEvent): boolean {
@@ -359,6 +393,7 @@ export class PluginEventPublisher {
     subscription.connection.release(subscription.id);
     subscription.connection.fence(subscription.id);
     if (subscription.active) subscription.connection.cancel(subscription.active, reason);
+    this.wake();
     if (notify)
       subscription.connection.closed({
         instanceId: subscription.connection.instance.instanceId,

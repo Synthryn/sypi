@@ -1,7 +1,14 @@
-import { expect, it } from "vitest";
+import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
+import { afterEach, describe, expect, it } from "vitest";
 import { configureRunTools, RunTools, type ActivitySink } from "../agent/run-tools.ts";
 import { executeFileToolBatch } from "../agent/file-turn-core.ts";
 import { continueBeforeSettle } from "../agent/settle.ts";
+import {
+  ALLOWANCE_MAX_TURNS,
+  debitContinuationAllowance,
+  grantContinuationAllowance,
+  revokeContinuationAllowance,
+} from "./continuation-allowance.ts";
 import type { OpenJournal } from "../storage/journal.ts";
 import { TodoStore } from "../tools/todo.ts";
 import { consultSettleControllers, hasSettleControllers } from "./request-transforms.ts";
@@ -101,25 +108,32 @@ const settle = (decision: unknown) => ({
 it("a settle controller may keep the turn going with its words; failure or settle lets it end", async () => {
   const plain = fixture([]);
   expect(hasSettleControllers(plain.admitted)).toBe(false);
-  expect(await consultSettleControllers(plain.admitted, "request", 0)).toBeUndefined();
+  expect(await consultSettleControllers(plain.admitted, "request", 0)).toEqual({
+    skipped: [],
+  });
 
   const wants = fixture([
     settle({ decision: "continue", instruction: "Fix the tests", reason: " tests\nfailed " }),
   ]);
   expect(hasSettleControllers(wants.admitted)).toBe(true);
   expect(await consultSettleControllers(wants.admitted, "request", 0)).toEqual({
-    instruction: "Fix the tests",
-    reason: "tests failed",
-    source: "Guard",
+    next: {
+      instruction: "Fix the tests",
+      reason: "tests failed",
+      source: "Guard",
+      origin: "origin",
+      packageId: "guard",
+    },
+    skipped: [],
   });
   // Without a reason the instruction explains itself.
   const terse = fixture([settle({ decision: "continue", instruction: "Run lint" })]);
   expect(await consultSettleControllers(terse.admitted, "request", 0)).toMatchObject({
-    reason: "Run lint",
+    next: { reason: "Run lint" },
   });
   for (const answer of [{ decision: "settle" }, { decision: "continue" }, "junk"]) {
     const quiet = fixture([settle(answer)]);
-    expect(await consultSettleControllers(quiet.admitted, "request", 0)).toBeUndefined();
+    expect((await consultSettleControllers(quiet.admitted, "request", 0)).next).toBeUndefined();
   }
   const broken = fixture([
     {
@@ -129,7 +143,36 @@ it("a settle controller may keep the turn going with its words; failure or settl
       },
     },
   ]);
-  expect(await consultSettleControllers(broken.admitted, "request", 0)).toBeUndefined();
+  // It ends the turn, but not silently.
+  expect(await consultSettleControllers(broken.admitted, "request", 0)).toEqual({
+    skipped: [{ source: "Guard", why: "it did not answer in time or failed" }],
+  });
+});
+
+it("a controller is not asked until observers have heard the turn; one that never finishes is reported", async () => {
+  let release!: () => void;
+  const busy = new Promise<boolean>((resolve) => (release = () => resolve(true)));
+  const waits: number[] = [];
+  const events = {
+    idle: (ms: number) => {
+      waits.push(ms);
+      return busy;
+    },
+  };
+  const guard = fixture([settle({ decision: "continue", instruction: "More" })], undefined, events);
+  const asked = consultSettleControllers(guard.admitted, "r", 0);
+  await Promise.resolve();
+  expect(guard.invoked).toEqual([]);
+  release();
+  expect((await asked).next?.instruction).toBe("More");
+  expect(waits).toEqual([3000]);
+  const stuck = fixture([settle({ decision: "continue", instruction: "More" })], undefined, {
+    idle: async () => false,
+  });
+  expect(await consultSettleControllers(stuck.admitted, "r", 0)).toEqual({
+    skipped: [{ source: "Guard", why: "it was still processing earlier events" }],
+  });
+  expect(stuck.invoked).toEqual([]);
 });
 
 it("controllers are asked in captured order and a child run is never kept going", async () => {
@@ -199,6 +242,106 @@ it("a plugin keeps a turn going as a user message and a marker, up to the profil
   ).toBe(true);
 });
 
+describe("a continuation allowance the person granted by running a command", () => {
+  const grantee = { origin: "origin", id: "guard" };
+  const grant = (turns: PluginHostJson, tokens: PluginHostJson = 1_000_000, from = grantee) =>
+    grantContinuationAllowance(scope.identity, "profile", from, {
+      continuation: { turns, tokens },
+    });
+  const rounds = async (guard: ReturnType<typeof fixture>, most: number) => {
+    const run = conversation();
+    let kept = 0;
+    for (let i = 0; i < most; i++)
+      if (
+        await continueBeforeSettle({
+          admitted: guard.admitted,
+          journal: run.journal,
+          requestId: "r",
+        })
+      )
+        kept++;
+    return kept;
+  };
+  afterEach(() => revokeContinuationAllowance(scope.identity));
+
+  it("lifts the profile limit for its package up to its turns, then ends", async () => {
+    grant(8);
+    expect(await rounds(fixture([always]), 12)).toBe(8);
+    expect(await rounds(fixture([always]), 12)).toBe(3);
+  });
+
+  it("is capped by the host's ceiling whatever the package asks", async () => {
+    grant(1_000_000, Number.MAX_SAFE_INTEGER);
+    expect(await rounds(fixture([always]), ALLOWANCE_MAX_TURNS + 5)).toBe(ALLOWANCE_MAX_TURNS);
+  });
+
+  it("is ignored when malformed, for another package, or when the profile never continues", async () => {
+    for (const bad of [0, -1, 1.5, "9", null]) {
+      grant(bad);
+      expect(await rounds(fixture([always]), 6)).toBe(3);
+    }
+    grant(8, 1000, { origin: "origin", id: "someone-else" });
+    expect(await rounds(fixture([always]), 6)).toBe(3);
+    grant(8);
+    const off = fixture([always]);
+    Object.assign(off.admitted.admission.profile.profile, {
+      sections: { context: { values: { maxContinuationsPerTurn: 0 } } },
+    });
+    expect(await rounds(off, 4)).toBe(0);
+  });
+
+  it("ends when its tokens are spent, the message changes, the profile changes or Stop is pressed", async () => {
+    grant(20, 100);
+    const spent = fixture([always]);
+    expect(await rounds(spent, 3)).toBe(3);
+    debitContinuationAllowance(scope.identity, 60);
+    debitContinuationAllowance(scope.identity, 60);
+    expect(await rounds(spent, 3)).toBe(0);
+
+    grant(20);
+    const moved = fixture([always]);
+    expect(await rounds(moved, 3)).toBe(3);
+    Object.assign(moved.admitted.admission.scope, {
+      submissionId: "typed-later",
+    });
+    expect(await rounds(moved, 3)).toBe(0);
+    expect(await rounds(fixture([always]), 6)).toBe(3);
+
+    grant(20);
+    const switched = fixture([always]);
+    Object.assign(switched.admitted.admission, { profileId: "other" });
+    expect(await rounds(switched, 6)).toBe(3);
+    expect(await rounds(fixture([always]), 6)).toBe(3);
+
+    grant(20);
+    const stopped = fixture([always]);
+    const abort = new AbortController();
+    abort.abort();
+    const run = conversation();
+    await continueBeforeSettle({
+      admitted: stopped.admitted,
+      journal: run.journal,
+      requestId: "r",
+      signal: abort.signal,
+    });
+    expect(await rounds(fixture([always]), 6)).toBe(3);
+  });
+
+  it("ends when the package lets the turn settle", async () => {
+    grant(20);
+    let answers = 0;
+    const flaky = fixture([
+      {
+        ...always,
+        handle: () =>
+          ++answers > 5 ? { decision: "settle" } : { decision: "continue", instruction: "x" },
+      },
+    ]);
+    expect(await rounds(flaky, 12)).toBe(5);
+    expect(await rounds(fixture([always]), 6)).toBe(3);
+  });
+});
+
 it("a limit of zero, a stopped turn or a plugin that lets it settle never continues", async () => {
   const run = conversation();
   const off = fixture([always]);
@@ -226,7 +369,7 @@ it("a limit of zero, a stopped turn or a plugin that lets it settle never contin
   expect(run.records).toEqual([]);
 });
 
-it("a request hook's owner may publish presentation and hold nothing else", async () => {
+it("a request hook's owner may publish presentation and keep its own state, nothing else", async () => {
   const hooked = fixture([
     { id: "panel", phase: "tool.before_effect", handle: () => ({ status: "unchanged" }) },
   ]);
@@ -238,5 +381,7 @@ it("a request hook's owner may publish presentation and hold nothing else", asyn
     undefined,
     tools().journal,
   );
-  expect(hooked.owners.map((owner) => owner.permissionCeiling)).toEqual([["presentation.publish"]]);
+  expect(hooked.owners.map((owner) => owner.permissionCeiling)).toEqual([
+    ["presentation.publish", "state.read", "state.write"],
+  ]);
 });

@@ -70,6 +70,25 @@ describe("goal engine", () => {
     expect(io.notices).toEqual([["info", expect.stringContaining("Goal complete")]]);
   });
 
+  it("asks the host for a continuation allowance only when a person starts or resumes a goal", async () => {
+    const { engine } = setup();
+    expect(await engine.command("o", scope, "Do it --budget 100k")).toMatchObject({
+      continuation: { turns: 100, tokens: 300_000 },
+    });
+    expect(await engine.command("o", scope, "pause")).not.toHaveProperty("continuation");
+    expect(await engine.command("o", scope, "resume")).toMatchObject({
+      continuation: { turns: 100 },
+    });
+    expect(await engine.command("o", scope, "status")).not.toHaveProperty("continuation");
+    // A tool call by the agent never asks.
+    expect(
+      await engine.tool("goal-checkpoint", "o", scope, {
+        progressNote: "halfway",
+        outcome: "checkpoint",
+      }),
+    ).not.toHaveProperty("continuation");
+  });
+
   it("completion needs the explicit tool call with evidence", async () => {
     const { engine } = setup();
     await engine.command("o", scope, "Do it");

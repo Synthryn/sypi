@@ -69,6 +69,14 @@ export interface ContinuedTurn {
   readonly reason: string;
 }
 
+/** A turn-end controller could not be asked, so the turn ended without its say. */
+export interface SettleSkippedTurn {
+  readonly scope: JournalScope;
+  readonly profileId: string;
+  readonly source: string;
+  readonly why: string;
+}
+
 /** A tool call a plugin hook kept from running: the transcript shows it as a card with the hook's words. */
 export interface RefusedCall {
   readonly callId: string;
@@ -99,6 +107,8 @@ export class RunTools {
   readonly jobs: JobManager;
   /** Set by the service: a plugin kept a turn going; it shows in the transcript as a marker. */
   onContinued: ((continuation: ContinuedTurn) => void) | undefined;
+  /** Set by the service: the turn ended without a controller being heard; the person is told. */
+  onSettleSkipped: ((skipped: SettleSkippedTurn) => void) | undefined;
   readonly #sinks = new Map<string, ActivitySink>();
   readonly #completions = new Map<string, CompletionSink>();
   /** Calls announced but not settled, so the transcript can name a tool call that has no outcome yet. */

@@ -66,7 +66,7 @@ export function GoalCard({
             <Button
               label={settings.completeLabel}
               variant="secondary"
-              onPress={commands.complete}
+              onPress={() => commands.complete()}
             />
           )}
         </div>

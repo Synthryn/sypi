@@ -1,5 +1,9 @@
 import { appendContinuationMessage } from "../context/request-context.ts";
 import { contextSettings } from "../profiles/context-settings.ts";
+import {
+  continuationAllowance,
+  revokeContinuationAllowance,
+} from "../plugins/continuation-allowance.ts";
 import { consultSettleControllers, hasSettleControllers } from "../plugins/request-transforms.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { OpenJournal } from "../storage/journal.ts";
@@ -15,7 +19,9 @@ const continued = new WeakMap<object, number>();
  * Called when the model has answered without asking for tools. Asks the plugins that guard the end
  * of a turn whether it may settle; when one wants more work, its instruction becomes the next user
  * message and this returns true, so the loop makes another request. Bounded per turn by the
- * profile's `maxContinuationsPerTurn`, so a plugin that always objects cannot hold a turn open.
+ * profile's `maxContinuationsPerTurn`, so a plugin that always objects cannot hold a turn open;
+ * only an allowance the person granted by running the plugin's command (see
+ * continuation-allowance.ts) lifts that bound, and only for that plugin.
  */
 export async function continueBeforeSettle(input: {
   readonly admitted: AdmittedSubmission;
@@ -24,15 +30,38 @@ export async function continueBeforeSettle(input: {
   readonly signal?: AbortSignal | undefined;
 }): Promise<boolean> {
   const { admitted, journal, signal } = input;
-  if (!hasSettleControllers(admitted) || signal?.aborted) return false;
+  if (!hasSettleControllers(admitted)) return false;
+  const { identity, submissionId } = admitted.admission.scope;
+  if (signal?.aborted) {
+    revokeContinuationAllowance(identity);
+    return false;
+  }
   const limit = contextSettings(
     admitted.admission.profile.profile.sections.context?.values ?? {},
   ).maxContinuationsPerTurn;
+  if (limit === 0) return false;
   const done = continued.get(admitted.admission) ?? 0;
-  if (done >= limit) return false;
-  const next = await consultSettleControllers(admitted, input.requestId, done, signal);
-  if (!next || signal?.aborted) return false;
+  const grant = continuationAllowance(identity, admitted.admission.profileId, submissionId);
+  // Past the profile's limit only the package the person started may carry on, up to its allowance.
+  const beyond = done >= limit;
+  if (beyond && (!grant || done >= grant.turns)) {
+    revokeContinuationAllowance(identity);
+    return false;
+  }
+  const { next, skipped } = await consultSettleControllers(admitted, input.requestId, done, signal);
   const tools = runToolsFor(journal);
+  for (const { source, why } of skipped)
+    tools?.onSettleSkipped?.({
+      scope: admitted.admission.scope,
+      profileId: admitted.admission.profileId,
+      source,
+      why,
+    });
+  if (!next || signal?.aborted) {
+    revokeContinuationAllowance(identity);
+    return false;
+  }
+  if (beyond && (next.origin !== grant?.origin || next.packageId !== grant.packageId)) return false;
   const mask = (text: string) => tools?.redactor.text("transcript", builtinRedact(text)) ?? text;
   await appendContinuationMessage(
     journal,

@@ -9,6 +9,7 @@ export type Handler = (input: Record<string, unknown>) => unknown;
 export function fixture(
   hooks: readonly { id: string; phase: string; handle: Handler; displayName?: string }[],
   role?: object,
+  events?: Parameters<typeof bindRequestTransforms>[2],
 ) {
   const reads: unknown[] = [];
   const invoked: string[] = [];
@@ -80,6 +81,6 @@ export function fixture(
       return { status: "completed", output: hook.handle(input) };
     },
   } as unknown as PluginCommandDispatcher;
-  bindRequestTransforms(admitted, dispatcher);
+  bindRequestTransforms(admitted, dispatcher, events);
   return { admitted, reads, invoked, owners };
 }

@@ -233,6 +233,8 @@ export interface CommandDispatch {
   readonly operationId: string;
   readonly invocationId: string;
   readonly status: "admitted";
+  /** The package that owns the command, as the host admitted it. */
+  readonly package: { readonly origin: string; readonly id: string };
   readonly completed: Promise<PluginInvocationResult>;
 }
 
@@ -689,7 +691,13 @@ export class PluginCommandDispatcher {
       release();
       throw error;
     }
-    return { status: "admitted", operationId, invocationId, completed };
+    return {
+      status: "admitted",
+      operationId,
+      invocationId,
+      package: binding.instance.package,
+      completed,
+    };
   }
   async invokeCustomization(
     reference: ContributionReference,
@@ -1069,11 +1077,10 @@ export class PluginCommandDispatcher {
               )
           ? ["child.delegate"]
           : [];
-    // A request hook may refresh what it published; every other effect stays refused.
+    // A request hook may refresh what it published and read or write its own saved state (a turn
+    // controller keeps its goal there); every other effect stays refused.
     const permissionCeiling = operation.hook
-      ? operation.owner.permissionCeiling.filter(
-          (capability) => capability === "presentation.publish",
-        )
+      ? operation.owner.permissionCeiling.filter((capability) => HOOK_CAPABILITIES.has(capability))
       : [
           ...operation.owner.permissionCeiling.filter(
             (capability) => !capability.startsWith("child."),
@@ -1112,6 +1119,11 @@ export class PluginCommandDispatcher {
   }
 }
 
+const HOOK_CAPABILITIES: ReadonlySet<string> = new Set([
+  "presentation.publish",
+  "state.read",
+  "state.write",
+]);
 /** Request hooks run per model request, so their publishes are bounded: this many per window. */
 const HOOK_PUBLISH_LIMIT = 20;
 /** Live deliveries kept per registration and session: older ones leave the contribution frame. */

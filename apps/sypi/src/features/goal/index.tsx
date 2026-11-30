@@ -30,7 +30,9 @@ export function goalFeature(deps: { readonly control: RuntimeControl }): Feature
         if (goal === wired?.goal) return;
         wired?.undo();
         wired =
-          goal === undefined ? undefined : { goal, undo: wire(goal, deps.control.send, context) };
+          goal === undefined
+            ? undefined
+            : { goal, undo: wire(goal, (text) => deps.control.send(text), context) };
       };
       look();
       const stop = deps.control.onContextChanged?.(look);
