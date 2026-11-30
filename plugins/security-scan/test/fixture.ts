@@ -31,12 +31,6 @@ export const FILES: Record<string, string> = {
   "config/keys.ts":
     'export const blob = "Zx9Qm4Lp2Vb7Nc1Rt8Ys3Hk6Jd5Fg0W";\nexport const id = "abcdefghijklmnopqrstuvwxyz";\n',
   "node_modules/dep/index.js": `const leaked = "${ghToken}";\n`,
-  "package.json": JSON.stringify(
-    { dependencies: { lodash: "4.17.15", express: "^4.0.0" } },
-    null,
-    2,
-  ),
-  "requirements.txt": "Django==3.0.1\nrequests>=2.0\n",
   "logo.bin": "\u0000\u0001binary",
 };
 
@@ -49,33 +43,3 @@ export function makeWorkspace(extra: Record<string, string> = {}) {
   }
   return { root, remove: () => rmSync(root, { recursive: true, force: true }) };
 }
-
-export const ADVISORIES = {
-  advisories: [
-    {
-      id: "GHSA-lodash",
-      ecosystem: "npm",
-      package: "lodash",
-      fixed: "4.17.21",
-      severity: "critical",
-      summary: "Prototype pollution in lodash",
-    },
-    {
-      id: "PYSEC-django",
-      ecosystem: "pypi",
-      package: "django",
-      introduced: "3.0.0",
-      fixed: "3.0.5",
-      severity: "high",
-      summary: "SQL injection in Django",
-    },
-    {
-      id: "GHSA-old",
-      ecosystem: "npm",
-      package: "lodash",
-      fixed: "4.0.0",
-      severity: "low",
-      summary: "Fixed long ago",
-    },
-  ],
-};

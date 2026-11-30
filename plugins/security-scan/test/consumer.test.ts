@@ -72,6 +72,7 @@ describe("security.scan", () => {
     expect(() => checkedInput({ path: "../x" })).toThrow(Refusal);
     expect(() => checkedInput({ path: "/etc" })).toThrow(Refusal);
     expect(() => checkedInput({ categories: ["other"] })).toThrow(Refusal);
+    expect(() => checkedInput({ categories: ["dependencies"] })).toThrow(Refusal);
     expect(() => checkedInput({ extra: 1 })).toThrow(Refusal);
     expect(checkedInput({ path: "src", categories: ["code"] })).toEqual({
       path: "src",
@@ -96,7 +97,13 @@ describe("/security", () => {
     await consumer.command("occ", scope);
     const first = published[0]?.view.root.children ?? [];
     expect(labels(first)).toEqual(
-      expect.arrayContaining(["summary", "severity:critical", "severity:high", "rescan"]),
+      expect.arrayContaining([
+        "summary",
+        "severity:critical",
+        "severity:high",
+        "advisories",
+        "rescan",
+      ]),
     );
     const result = await consumer.action({
       occurrenceId: "occ",

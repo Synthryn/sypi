@@ -29,7 +29,7 @@
     {
       "id": "security",
       "name": "security",
-      "description": "Scan the workspace for secrets, risky code and known-vulnerable dependencies",
+      "description": "Scan the workspace for secrets and risky code",
       "icon": "shield"
     }
   ],
@@ -37,7 +37,7 @@
     {
       "kind": "tool",
       "contributionId": "security.scan",
-      "description": "Scan the workspace locally, offline, for hard-coded secrets (known key shapes and random-looking strings; matches are masked in the result), risky code patterns (eval/exec, shell commands built from strings, disabled TLS verification, SQL built by string concatenation) in JS/TS, Python, Go, Ruby, PHP, Java and shell, and pinned dependencies with known vulnerabilities when an offline advisory file is configured (otherwise the result says to run npm audit or pip-audit). Findings are ordered by severity, each with a snippet and a suggested fix. Respects the ignore list in the package settings. Read-only.",
+      "description": "Scan the workspace locally, offline, for hard-coded secrets (known key shapes and random-looking strings; matches are masked in the result) and risky code patterns (eval/exec, shell commands built from strings, disabled TLS verification, SQL built by string concatenation) in JS/TS, Python, Go, Ruby, PHP, Java and shell. Findings are ordered by severity, each with a snippet and a suggested fix. Respects the ignore list in the package settings. Dependency advisories are not checked here; dep-updates' /vulns covers them. Read-only.",
       "handler": {
         "id": "security.scan",
         "inputContract": "json-v1",
@@ -56,10 +56,10 @@
           },
           "categories": {
             "type": "array",
-            "maxItems": 3,
+            "maxItems": 2,
             "items": {
               "type": "string",
-              "enum": ["secrets", "code", "dependencies"]
+              "enum": ["secrets", "code"]
             },
             "description": "Limit the scan to these kinds of finding"
           }
@@ -91,17 +91,10 @@
           "truncated": {
             "type": "boolean"
           },
-          "message": {
-            "type": "string",
-            "maxLength": 512
-          },
           "scanned": {
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
-          },
-          "dependenciesChecked": {
-            "type": "boolean"
           },
           "matches": {
             "type": "array",
@@ -152,17 +145,7 @@
             }
           }
         },
-        "required": [
-          "language",
-          "pattern",
-          "count",
-          "files",
-          "truncated",
-          "message",
-          "scanned",
-          "dependenciesChecked",
-          "matches"
-        ],
+        "required": ["language", "pattern", "count", "files", "truncated", "scanned", "matches"],
         "additionalProperties": false
       },
       "consent": {

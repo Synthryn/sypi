@@ -30,7 +30,7 @@ export const declarations: readonly ContributionDescriptor[] = [
     kind: "command",
     contributionId: "security",
     name: "security",
-    description: "Scan the workspace for secrets, risky code and known-vulnerable dependencies",
+    description: "Scan the workspace for secrets and risky code",
     handler: commandHandler,
     placement: { surface: "command-palette", position: 0 },
   },

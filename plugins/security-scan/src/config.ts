@@ -19,8 +19,6 @@ export interface Configuration {
   readonly entropyScan: boolean;
   /** Shannon bits per character a quoted string needs to count as random-looking. */
   readonly entropyThreshold: number;
-  /** An offline advisory file (JSON) for the dependency check; unset means no check is possible. */
-  readonly advisoriesFile: string | undefined;
 }
 
 export const DEFAULT_IGNORE: readonly string[] = [
@@ -44,7 +42,6 @@ export const DEFAULTS: Configuration = {
   snippetChars: 160,
   entropyScan: true,
   entropyThreshold: 4.5,
-  advisoriesFile: undefined,
 };
 
 const RANGES: Readonly<Record<string, readonly [number, number]>> = {
@@ -66,7 +63,6 @@ export function configuration(value: unknown): Configuration {
     "minSeverity",
     "entropyScan",
     "entropyThreshold",
-    "advisoriesFile",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
   const numbers: Record<string, number> = {};
@@ -95,22 +91,12 @@ export function configuration(value: unknown): Configuration {
   const threshold = input["entropyThreshold"] ?? DEFAULTS.entropyThreshold;
   if (typeof threshold !== "number" || !(threshold >= 3 && threshold <= 6))
     throw fail("entropyThreshold must be a number from 3 to 6");
-  const advisories = input["advisoriesFile"];
-  if (
-    advisories !== undefined &&
-    (typeof advisories !== "string" ||
-      advisories === "" ||
-      advisories.length > 1024 ||
-      advisories.includes("\0"))
-  )
-    throw fail("advisoriesFile must be a file path");
   return {
     ...(numbers as unknown as Configuration),
     ignore: ignore as string[],
     minSeverity: minSeverity as Severity,
     entropyScan,
     entropyThreshold: threshold,
-    advisoriesFile: advisories,
   };
 }
 

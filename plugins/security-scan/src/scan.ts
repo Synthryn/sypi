@@ -13,7 +13,7 @@ import { CODE_RULES, ENTROPY_RULE, extensionOf, SECRET_RULES, type Rule } from "
 
 export interface Finding {
   readonly severity: Severity;
-  readonly category: "secrets" | "code" | "dependencies";
+  readonly category: "secrets" | "code";
   readonly rule: string;
   readonly title: string;
   /** Workspace-relative, `/` separated. */
@@ -28,11 +28,8 @@ export interface Scanned {
   readonly files: number;
   /** Files read before the file or finding limit stopped the scan. */
   readonly truncated: boolean;
-  /** Dependency manifests met on the way, workspace-relative. */
-  readonly manifests: readonly string[];
 }
 
-export const MANIFEST = /^(?:package\.json|package-lock\.json|requirements[\w.-]*\.txt)$/u;
 /** Files whose long random strings are hashes, not secrets. */
 const NO_ENTROPY =
   /(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock|go\.sum|poetry\.lock|Pipfile\.lock|composer\.lock)$/u;
@@ -155,7 +152,6 @@ export function scanWorkspace(
   const { root, base } = scanRoot(workspace, path);
   const ignored = ignorer(config.ignore);
   const findings: Finding[] = [];
-  const manifests: string[] = [];
   let files = 0;
   let truncated = false;
   const stack = [root];
@@ -178,11 +174,10 @@ export function scanWorkspace(
         truncated = true;
         break;
       }
-      if (MANIFEST.test(entry.name)) manifests.push(rel);
       if (lstatSync(full).size > config.maxFileBytes || isBinary(full)) continue;
       files += 1;
       findings.push(...scanText(rel, readFileSync(full, "utf8"), config));
     }
   }
-  return { findings, files, truncated, manifests: manifests.toSorted() };
+  return { findings, files, truncated };
 }

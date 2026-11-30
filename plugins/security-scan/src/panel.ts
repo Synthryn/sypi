@@ -53,9 +53,11 @@ export function panelChildren(report: Report, notice: string): Node[] {
           },
         ]
       : []),
-    ...(report.dependencies.note === ""
-      ? []
-      : [{ kind: "text" as const, nodeId: "dependencies", text: report.dependencies.note }]),
+    {
+      kind: "text" as const,
+      nodeId: "advisories",
+      text: "Dependency advisories are not checked here: run /vulns (dep-updates) for known-vulnerable packages.",
+    },
     { kind: "button", nodeId: "rescan", label: "Scan again" },
   ];
 }

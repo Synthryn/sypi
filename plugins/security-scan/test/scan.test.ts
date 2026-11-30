@@ -1,10 +1,8 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { configuration, DEFAULTS, ignorer, type Configuration } from "../src/config.ts";
 import { card, run, type Input } from "../src/report.ts";
 import { searchOf } from "../../../apps/sypi/src/features/tool-cards/structured-model.ts";
-import { ADVISORIES, ghToken, makeWorkspace } from "./fixture.ts";
+import { ghToken, makeWorkspace } from "./fixture.ts";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -111,36 +109,6 @@ describe("what is scanned", () => {
       ["critical", "high", "medium", "low"].indexOf(f.severity),
     );
     expect(order).toEqual(order.toSorted((a, b) => a - b));
-  });
-});
-
-describe("dependencies", () => {
-  it("says an audit tool is needed, and which, when no advisory file is set", () => {
-    const { report } = scan();
-    expect(report.dependencies.audited).toBe(false);
-    expect(report.dependencies.note).toMatch(/npm audit and pip-audit/u);
-    expect(report.findings.some((f) => f.category === "dependencies")).toBe(false);
-  });
-
-  it("flags exact pins below the fixed version when an offline advisory file is set", () => {
-    const workspace = makeWorkspace();
-    cleanups.push(workspace.remove);
-    const file = join(workspace.root, "..", `advisories-${Date.now()}.json`);
-    writeFileSync(file, JSON.stringify(ADVISORIES));
-    cleanups.push(() => writeFileSync(file, ""));
-    const { findings, dependencies } = run(
-      workspace.root,
-      {},
-      { ...DEFAULTS, advisoriesFile: file },
-    );
-    const deps = findings.filter((f) => f.category === "dependencies");
-    expect(deps.map((f) => [f.path, f.snippet, f.rule, f.line])).toEqual([
-      ["package.json", "lodash@4.17.15", "GHSA-lodash", 3],
-      ["requirements.txt", "django@3.0.1", "PYSEC-django", 1],
-    ]);
-    expect(deps[0]?.fix).toBe("Upgrade lodash to 4.17.21 or later.");
-    expect(dependencies.audited).toBe(true);
-    expect(dependencies.note).toMatch(/exact pins/u);
   });
 });
 
