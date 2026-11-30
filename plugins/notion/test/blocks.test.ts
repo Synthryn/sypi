@@ -227,7 +227,9 @@ describe("batches", () => {
     const sets = batches(flat);
     expect(sets.map((set) => set.length)).toEqual([100, 100, 50]);
     const wide = toBlocks(Array.from({ length: 60 }, () => "w".repeat(900)).join("\n\n"));
-    for (const set of batches(wide))
+    const wideSets = batches(wide);
+    expect(wideSets.length).toBeGreaterThan(1);
+    for (const set of wideSets)
       expect(Buffer.byteLength(JSON.stringify(set))).toBeLessThanOrEqual(13100);
     expect(blockCount(toBlocks("- a\n  - b\n  - c\n- d"))).toBe(4);
   });

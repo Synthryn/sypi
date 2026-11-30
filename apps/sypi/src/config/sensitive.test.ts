@@ -78,7 +78,9 @@ const REVIEWED_SAFE = [
 
 describe("sensitive settings", () => {
   it("never accept a project file", () => {
-    for (const definition of SETTINGS.definitions.filter((d) => d.sensitive)) {
+    const sensitive = SETTINGS.definitions.filter((d) => d.sensitive);
+    expect(sensitive.length).toBeGreaterThan(0);
+    for (const definition of sensitive) {
       expect(definition.scopes, definition.id).not.toContain("project");
       expect(definition.scopes, definition.id).toContain("global");
     }

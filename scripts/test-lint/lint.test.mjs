@@ -37,10 +37,10 @@ function count(output, rule) {
   return output.split("\n").filter((line) => line.includes(`test-quality(${rule}) `)).length;
 }
 
-void test("reports real AST findings without failing under a parent warning policy", (t) => {
+void test("blocks real AST findings and ignores a parent warning policy flag", (t) => {
   const file = fixture(t, "positive");
   const result = run([file, "--deny-warnings"]);
-  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.status, 1, result.stderr);
   assert.equal(count(result.stdout, "constant-assertion"), 6);
   assert.equal(count(result.stdout, "source-spelling"), 4);
   assert.equal(count(result.stdout, "vacuous-universal"), 5);
@@ -74,7 +74,7 @@ void test("preserves near misses, established observations, and justified contra
   }
   for (const suffix of [".test.mjs", ".native-test.ts", ".native-test.mjs"]) {
     const result = run([fixture(t, "positive", suffix)]);
-    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.status, 1, result.stderr);
     assert.match(result.stdout, /1 files, 15 findings/);
     assert.equal(count(result.stdout, "constant-assertion"), 6);
     assert.equal(count(result.stdout, "source-spelling"), 4);
@@ -156,6 +156,33 @@ const reviewCases = [
   [
     "zero from",
     "const xs = Array.from({length: 0}); expect(xs.every(f)).toBe(true)",
+    "vacuous-universal",
+  ],
+  [
+    "map of a fixed expectation proves the source",
+    'const xs = fn(); expect(xs.map(f)).toEqual(["a"]); expect(xs.every(g)).toBe(true)',
+  ],
+  [
+    "sorted map length proves the source",
+    "const xs = fn(); expect(xs.map(f).toSorted()).toHaveLength(2); expect(xs.every(g)).toBe(true)",
+  ],
+  [
+    "map of an empty expectation proves nothing",
+    "const xs = fn(); expect(xs.map(f)).toEqual([]); expect(xs.every(g)).toBe(true)",
+    "vacuous-universal",
+  ],
+  [
+    "filter does not keep the length",
+    'const xs = fn(); expect(xs.filter(f)).toEqual(["a"]); expect(xs.every(g)).toBe(true)',
+    "vacuous-universal",
+  ],
+  ["positive size", "expect(m.size).toBe(2); for (const [k] of m) assert.ok(k)"],
+  ["zero size", "expect(m.size).toBe(0); for (const [k] of m) assert.ok(k)", "vacuous-universal"],
+  ["spread with a literal", 'const xs = [...items, "a"]; expect(xs.every(f)).toBe(true)'],
+  ["fixed entries", 'for (const [at, x] of ["a", "b"].entries()) assert.ok(x)'],
+  [
+    "entries of a spread",
+    "for (const [at, x] of [...items].entries()) assert.ok(x)",
     "vacuous-universal",
   ],
   ["literal truthy", "expect(true).toBeTruthy()", "constant-assertion"],
@@ -288,7 +315,7 @@ test("contract", () => {
 ${code}; });`,
     );
     const result = run([file]);
-    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.status, rule ? 1 : 0, result.stderr);
     assert.match(result.stdout, new RegExp(`1 files, ${rule ? 1 : 0} findings`));
     if (rule) assert.equal(count(result.stdout, rule), 1, result.stdout);
   });
@@ -360,7 +387,7 @@ void test("default discovery respects Git ignores and skips dot directories", (t
     timeout: 10000,
   });
   assert.ifError(result.error);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stdout, /2 files, 2 findings/);
   assert.match(result.stdout, /tracked\.test\.ts:1 test-quality\(constant-assertion\)/);
   assert.match(result.stdout, /untracked\.native-test\.mjs:1 test-quality\(constant-assertion\)/);

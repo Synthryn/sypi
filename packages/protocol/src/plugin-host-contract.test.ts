@@ -1059,7 +1059,8 @@ it("channel traffic is notifications with a fixed direction, bounded text and no
   for (const [list, right, wrong] of [
     [toHost, inbound, outbound],
     [toPlugin, outbound, inbound],
-  ] as const)
+  ] as const) {
+    expect(list.length).toBeGreaterThan(0);
     for (const note of list) {
       const full = { jsonrpc: "2.0", ...note } as const;
       expect(decodePluginHostFrame(frame(full), right)).toEqual(full);
@@ -1068,6 +1069,7 @@ it("channel traffic is notifications with a fixed direction, bounded text and no
         decodePluginHostFrame(frame({ ...full, params: { ...note.params, extra: 1 } }), right),
       ).toThrow("invalid plugin host frame");
     }
+  }
   expect(() =>
     decodePluginHostFrame(
       frame(badInbound({ ...base, sender: "U1", conversation: "D1", text: "x".repeat(8193) })),

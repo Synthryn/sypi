@@ -127,6 +127,7 @@ describe("familiar aliases", () => {
       m: "model.pick",
       summarize: "session.compact",
     };
+    expect(Object.entries(typed)).not.toHaveLength(0);
     for (const [name, id] of Object.entries(typed)) expect(catalog.bySlash(name)?.id).toBe(id);
     expect(catalog.complete("").map((c) => c.name)).not.toContain("exit");
   });

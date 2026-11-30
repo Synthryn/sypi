@@ -17,8 +17,8 @@ describe("review text", () => {
     const path = "/private/tmp/a-very-long-directory-name/sypi-advisor-0.1.0.tgz";
     const lines = wrapPath(path, 24);
     expect(lines.join("")).toBe(path);
-    expect(lines.every((line) => line.length <= 24)).toBe(true);
-    expect(lines.slice(0, -1).every((line) => /[/-]$/u.test(line))).toBe(true);
+    expect(lines.filter((line) => line.length > 24)).toEqual([]);
+    expect(lines.slice(0, -1).filter((line) => !/[/-]$/u.test(line))).toEqual([]);
   });
 
   it("keeps a short path on one line and cuts only a word wider than the line", () => {

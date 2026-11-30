@@ -11,8 +11,10 @@ import { defaultConfig } from "../config/schema.ts";
 
 it("every shipped action has a known semantic icon", () => {
   const catalog = defaultCatalog(testConfig());
+  expect(catalog.actions).not.toHaveLength(0);
   for (const action of catalog.actions)
     expect(ICON_IDS, `${action.id} has no icon`).toContain(action.icon);
+  expect(Object.entries(ACTION_ICONS)).not.toHaveLength(0);
   for (const [id, icon] of Object.entries(ACTION_ICONS)) expect(ICON_IDS, id).toContain(icon);
 });
 

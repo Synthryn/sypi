@@ -22,6 +22,7 @@ const tools = manifest.tools as unknown as Tool[];
 
 describe("the manifest", () => {
   it("is made of schemas the host accepts, titled, reads read-only and writes asked every call", () => {
+    expect(tools.length).toBeGreaterThan(0);
     for (const tool of tools) {
       expect(isToolSchema(tool.inputSchema), `${tool.contributionId} input`).toBe(true);
       expect(isToolSchema(tool.outputSchema), `${tool.contributionId} output`).toBe(true);
@@ -63,6 +64,7 @@ describe("the manifest", () => {
 
 describe("the declarations", () => {
   it("are accepted by the host's descriptor check", () => {
+    expect(declarations.length).toBeGreaterThan(0);
     for (const descriptor of declarations)
       expect(
         isContributionDescriptor(descriptor, portableContributionMode, true),

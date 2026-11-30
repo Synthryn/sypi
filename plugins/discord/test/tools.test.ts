@@ -115,6 +115,7 @@ describe("discord_read_channel", () => {
       url: `${ENDPOINT}/channels/${GENERAL.id}/messages?limit=7`,
       body: {},
     });
+    expect(h.sent.length).toBeGreaterThan(0);
     for (const entry of h.sent) {
       expect(Object.keys(entry.headers).toSorted()).toEqual(["Accept", "User-Agent"]);
       expect(entry.headers["User-Agent"]).toMatch(/^DiscordBot \(/u);

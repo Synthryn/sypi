@@ -27,7 +27,9 @@ describe("a run's trace", () => {
       "sypi.tool command",
     ]);
     expect(root?.parentSpanId).toBeUndefined();
-    for (const span of mine.filter((s) => s !== root)) expect(span.parentSpanId).toBe(root?.spanId);
+    const children = mine.filter((s) => s !== root);
+    expect(children).toHaveLength(5);
+    for (const span of children) expect(span.parentSpanId).toBe(root?.spanId);
     expect(new Set(mine.map((s) => s.spanId)).size).toBe(mine.length);
     expect(root?.traceId).toMatch(/^[0-9a-f]{32}$/u);
     expect(root?.spanId).toMatch(/^[0-9a-f]{16}$/u);

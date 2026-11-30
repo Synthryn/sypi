@@ -91,6 +91,7 @@ it("opens only declared, credential-free wss addresses (plain ws only on loopbac
   ])
     connect(url);
   expect(h.sockets).toHaveLength(0);
+  expect(h.records.length).toBeGreaterThan(0);
   expect(h.records.every((entry) => entry.event === "connect-refused")).toBe(true);
   expect(JSON.stringify(h.records)).not.toContain("pw@");
   connect("wss://wss-1.chat.example/link?ticket=SECRET-TICKET");

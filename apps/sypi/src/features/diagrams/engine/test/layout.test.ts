@@ -101,6 +101,7 @@ describe("layered layout", () => {
         [edge("a", "b"), edge("a", "c", 50), edge("b", "d"), edge("c", "d"), edge("d", "a")],
         direction,
       );
+      expect(placed.nodes.size, direction).toBe(4);
       for (const [id, [x, y]] of placed.nodes) {
         const w = id === "b" ? 200 : 80;
         const h = id === "b" ? 60 : 40;

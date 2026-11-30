@@ -27,9 +27,9 @@ describe("the kit's icons", () => {
   });
 
   it("are drawn in plain ASCII by the ascii pack, and by every full pack", () => {
-    for (const pack of BUILTIN_ICON_PACKS.filter((p) =>
-      ["ascii", "nerd-font", "emoji"].includes(p.id),
-    )) {
+    const full = BUILTIN_ICON_PACKS.filter((p) => ["ascii", "nerd-font", "emoji"].includes(p.id));
+    expect(full.map((p) => p.id).toSorted()).toEqual(["ascii", "emoji", "nerd-font"]);
+    for (const pack of full) {
       for (const id of UI_ICONS) expect(pack.icons[id], `${pack.id} ${id}`).toBeTruthy();
     }
     const ascii = BUILTIN_ICON_PACKS.find((pack) => pack.id === "ascii");
@@ -109,6 +109,7 @@ describe("the default themes", () => {
   });
 
   it("give every theme an overlay layer that carries body text", () => {
+    expect(catalog.themes.length).toBeGreaterThan(0);
     for (const theme of catalog.themes) {
       expect(theme.colors.overlay, theme.id).toMatch(/^#[0-9a-f]{6}/u);
     }

@@ -12,6 +12,7 @@ const manifest = JSON.parse(
 
 it("the tools that change anything ask on every call and the others are read-only", () => {
   const changing = ["containers.act", "containers.exec", "containers.compose", "containers.build"];
+  expect(manifest.tools.length).toBeGreaterThan(0);
   for (const tool of manifest.tools)
     expect(tool.consent, tool.contributionId).toEqual(
       changing.includes(tool.contributionId)

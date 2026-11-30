@@ -102,7 +102,9 @@ describe("canvas", () => {
       )[3],
     ).toBe(255);
     const clear = new Canvas({ width: 4, height: 4 }, 1, undefined);
-    expect(decode(clear.png()).pixels.every((value) => value === 0)).toBe(true);
+    const { pixels } = decode(clear.png());
+    expect(pixels.length).toBeGreaterThan(0);
+    expect(pixels.every((value) => value === 0)).toBe(true);
   });
 });
 

@@ -90,6 +90,7 @@ const chatOf = async (box: Box) => {
 
 describe.each(CASES)("$provider accounts", (c) => {
   it("posts to the account's own https address with the key as a bearer token", async () => {
+    expect(c.good).toHaveLength(2);
     for (const value of c.good) {
       const box = setup(() => reply());
       box.accounts.saveCredential(account(c, value), KEY);
@@ -101,6 +102,7 @@ describe.each(CASES)("$provider accounts", (c) => {
   });
 
   it("refuses a missing, malformed or smuggled setting before storing anything", () => {
+    expect(c.bad.length).toBeGreaterThan(0);
     for (const value of c.bad) {
       const box = setup(() => reply());
       expect(() => box.accounts.saveCredential(account(c, value), KEY), value).toThrow(

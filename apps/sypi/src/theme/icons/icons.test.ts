@@ -20,20 +20,26 @@ const drawn = (settings: Record<string, Record<string, unknown>>, packs = BUILTI
 describe("icon pack table", () => {
   it("states the value every glyph setting has by default, so a pack never overrides a chosen glyph by mistake", () => {
     const config = testConfig();
+    expect(ICON_KEYS.length).toBeGreaterThan(0);
     for (const key of ICON_KEYS) {
       if (key in theme.icons) continue;
       if (!key.includes(".")) continue;
       const value = key.split(".").reduce<unknown>((node, part) => (node as never)?.[part], config);
       expect(value, key).toBe(UNICODE_ICONS[key]);
     }
+    expect(Object.entries(theme.icons)).not.toHaveLength(0);
     for (const [key, glyph] of Object.entries(theme.icons)) expect(glyph).toBe(UNICODE_ICONS[key]);
   });
 
   it("only lets built-in packs set known glyphs", () => {
-    for (const pack of BUILTIN_ICON_PACKS) {
-      for (const key of Object.keys(pack.icons))
-        expect(ICON_KEYS, `${pack.id} ${key}`).toContain(key);
-    }
+    const known = new Set<string>(ICON_KEYS);
+    expect(
+      BUILTIN_ICON_PACKS.flatMap((pack) =>
+        Object.keys(pack.icons)
+          .filter((key) => !known.has(key))
+          .map((key) => `${pack.id} ${key}`),
+      ),
+    ).toEqual([]);
     expect(BUILTIN_ICON_PACKS.map((pack) => pack.id)).toEqual([
       "unicode",
       "nerd-font",
@@ -48,7 +54,9 @@ describe("icon pack table", () => {
 
   it("ascii pack draws only ASCII", () => {
     const ascii = BUILTIN_ICON_PACKS.find((pack) => pack.id === "ascii");
-    for (const glyph of Object.values(ascii?.icons ?? {})) expect(glyph).toMatch(/^\p{ASCII}*$/u);
+    const glyphs = Object.values(ascii?.icons ?? {});
+    expect(glyphs.length).toBeGreaterThan(0);
+    expect(glyphs.filter((glyph) => !/^\p{ASCII}*$/u.test(glyph))).toEqual([]);
   });
 
   it("classes paths by extension", () => {

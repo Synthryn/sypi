@@ -37,8 +37,10 @@ it("puts children before parents", async () => {
   const { workspace } = fixture();
   const { commits } = await readLog(workspace, base, "all");
   const at = new Map(commits.map((c, i) => [c.hash, i]));
-  for (const c of commits)
-    for (const p of c.parents) expect(at.get(p)).toBeGreaterThan(at.get(c.hash) as number);
+  const edges = commits.flatMap((c) => c.parents.map((p) => [c.hash, p] as const));
+  expect(edges.length).toBeGreaterThan(0);
+  for (const [child, parent] of edges)
+    expect(at.get(parent)).toBeGreaterThan(at.get(child) as number);
 });
 
 it("filters by author, path and branch", async () => {
@@ -60,7 +62,9 @@ it("keeps a path-filtered history connected through rewritten parents", async ()
   const { commits } = await readLog(workspace, { ...base, path: "src/b.ts" }, "all");
   const hashes = new Set(commits.map((c) => c.hash));
   expect(commits.map((c) => c.subject)).toEqual(["Change b", "Add b"]);
-  expect(commits[0]?.parents.every((p) => hashes.has(p))).toBe(true);
+  const parents = commits[0]?.parents ?? [];
+  expect(parents.length).toBeGreaterThan(0);
+  expect(parents.every((p) => hashes.has(p))).toBe(true);
 });
 
 it("pages with skip and reports whether more follow", async () => {

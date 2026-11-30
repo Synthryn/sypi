@@ -72,9 +72,12 @@ describe("the package settings", () => {
       string,
       unknown
     >;
-    for (const field of fields.filter((entry) => entry.default !== undefined))
-      expect(resolved[field.id], field.id).toBe(field.default);
-    for (const field of fields.filter((entry) => entry.kind === "integer")) {
+    const defaulted = fields.filter((entry) => entry.default !== undefined);
+    expect(defaulted.length).toBeGreaterThan(0);
+    for (const field of defaulted) expect(resolved[field.id], field.id).toBe(field.default);
+    const integers = fields.filter((entry) => entry.kind === "integer");
+    expect(integers.length).toBeGreaterThan(0);
+    for (const field of integers) {
       expect(bad({ [field.id]: field.min - 1 }), field.id).toThrow(/whole number/u);
       expect(bad({ [field.id]: field.max + 1 }), field.id).toThrow(/whole number/u);
       expect(configuration({ ...SETTINGS, [field.id]: field.max })).toMatchObject({

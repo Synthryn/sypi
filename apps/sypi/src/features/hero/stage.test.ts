@@ -104,7 +104,7 @@ describe("the landing motion", () => {
       seen.push(r.progress() ?? 1);
     }
     expect(seen.length).toBe(10);
-    expect(seen.slice(0, -1).every((value, at) => value < (seen[at + 1] ?? 2) + 1e-9)).toBe(true);
+    expect(seen).toEqual(seen.toSorted((a, b) => a - b));
     // An ease-in-out starts slow and ends slow: the first step is far smaller than the middle one.
     expect(seen[0]).toBeLessThan(0.05);
     expect((seen[5] ?? 0) - (seen[4] ?? 0)).toBeGreaterThan(0.1);

@@ -211,6 +211,7 @@ describe("gitlab_read of one merge request, issue or pipeline", () => {
   it("asks nothing before the read itself: no project lookup", async () => {
     const h = start();
     await read(h, { kind: "merge_request", ...mine, number: 12 });
+    expect(h.sent.length).toBeGreaterThan(0);
     expect(h.sent.every((entry) => entry.url.includes("/projects/acme%2Fweb/"))).toBe(true);
   });
 

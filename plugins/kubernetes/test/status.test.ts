@@ -72,6 +72,8 @@ describe("status segment", () => {
     const missing = app(dir, "/no/such/kubectl");
     await missing.message();
     expect(missing.statuses).toEqual([]);
-    expect(calls(none.dir).every((args) => args[0] === "config")).toBe(true);
+    const asked = calls(none.dir);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((args) => args[0] === "config")).toBe(true);
   });
 });

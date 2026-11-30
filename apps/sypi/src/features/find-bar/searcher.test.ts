@@ -35,7 +35,7 @@ describe("corpus and searcher", () => {
     client.flush();
     const after = corpus.segments(client.get(), true);
     expect(after).toHaveLength(4);
-    expect(after.slice(0, 3).every((segment, at) => segment === before[at])).toBe(true);
+    expect(after.slice(0, 3).filter((segment, at) => segment !== before[at])).toEqual([]);
   });
 
   it("an invalid expression is reported, not thrown", () => {

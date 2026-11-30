@@ -115,6 +115,7 @@ describe("theme token derivation", () => {
   });
 
   it("keeps every elevation blur within what SyTUI's shadow renderer accepts (max 64)", () => {
+    expect(Object.values(BASE_DESIGN.elevation)).not.toHaveLength(0);
     for (const shadow of Object.values(BASE_DESIGN.elevation)) {
       expect(shadow).toMatch(/^shadow-(sm|md|lg|xl)$/u);
     }

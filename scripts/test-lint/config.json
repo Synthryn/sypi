@@ -4,10 +4,10 @@
   "plugins": [],
   "jsPlugins": ["./plugin.mjs"],
   "rules": {
-    "test-quality/constant-assertion": ["warn", { "assertionFunctionNames": [] }],
-    "test-quality/source-spelling": ["warn", { "assertionFunctionNames": [] }],
+    "test-quality/constant-assertion": ["error", { "assertionFunctionNames": [] }],
+    "test-quality/source-spelling": ["error", { "assertionFunctionNames": [] }],
     "test-quality/vacuous-universal": [
-      "warn",
+      "error",
       { "assertionFunctionNames": [], "nonEmptyAssertionFunctionNames": [] }
     ]
   }

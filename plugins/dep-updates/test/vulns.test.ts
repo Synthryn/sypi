@@ -226,9 +226,9 @@ describe("known-exploited marks (kev)", () => {
 
   it("marks CVEs on the list, also through a GHSA id's alias, once the setting is turned on", async () => {
     const { box, fake } = start(settings({ destinations: [...OSV_DESTINATIONS, KEV_DESTINATION] }));
-    expect(
-      ((await box.call("vulns_check", {}))["rows"] as string[][]).every((row) => row[5] === ""),
-    ).toBe(true);
+    const quiet = (await box.call("vulns_check", {}))["rows"] as string[][];
+    expect(quiet.length).toBeGreaterThan(0);
+    expect(quiet.every((row) => row[5] === "")).toBe(true);
     box.nextConfig(kevSettings());
     const result = await box.call("vulns_check", {});
     expect(

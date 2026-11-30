@@ -26,6 +26,7 @@ it("CSV has one header and every row has the same columns", () => {
   const lines = text.trimEnd().split("\n");
   expect(dropped).toBe(0);
   expect(lines[0]).toMatch(/^day,project,kind,name,count,failed,refused,input_tokens/u);
+  expect(lines.length).toBeGreaterThan(1);
   for (const line of lines) expect(columns(line)).toBe(columns(lines[0] as string));
   expect(lines).toContain("2026-11-28,sypi,model,big,1,0,0,100,20,0,0,0.250000,0,0");
   expect(lines).toContain("2026-11-28,sypi,tool,edit,1,0,0,0,0,0,0,0,7,7");

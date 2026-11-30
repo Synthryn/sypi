@@ -157,7 +157,7 @@ function rule(id, create) {
   return {
     meta: {
       type: "suggestion",
-      docs: { description: `Advisory ${id} test-quality check` },
+      docs: { description: `${id} test-quality check` },
       schema: [
         {
           type: "object",
@@ -313,10 +313,7 @@ const universal = rule("vacuous-universal", ({ source, options, asserts, same, r
     seen.add(node);
     if (node.type === "Identifier") return fixedNonEmpty(initializer(source, node), seen);
     if (node.type === "ArrayExpression")
-      return (
-        node.elements.some(Boolean) &&
-        node.elements.every((part) => part && part.type !== "SpreadElement")
-      );
+      return node.elements.some((part) => part && part.type !== "SpreadElement");
     if (node.type === "CallExpression" && name(node.callee) === "Array.from") {
       const argument = unwrap(node.arguments[0]);
       return (
@@ -331,7 +328,24 @@ const universal = rule("vacuous-universal", ({ source, options, asserts, same, r
         )
       );
     }
+    if (
+      node.type === "CallExpression" &&
+      node.arguments.length === 0 &&
+      node.callee.type === "MemberExpression" &&
+      ["entries", "values", "keys"].includes(node.callee.property.name)
+    )
+      return fixedNonEmpty(node.callee.object, seen);
     return false;
+  }
+  // map/toSorted/toReversed keep the length, so a fixed non-empty result proves a non-empty source.
+  function derivesFrom(node, collection) {
+    node = unwrap(node);
+    return (
+      node?.type === "CallExpression" &&
+      node.callee.type === "MemberExpression" &&
+      ["map", "toSorted", "toReversed"].includes(node.callee.property.name) &&
+      (same(unwrap(node.callee.object), collection) || derivesFrom(node.callee.object, collection))
+    );
   }
   function containsAssertion(node) {
     let found = false;
@@ -371,7 +385,7 @@ const universal = rule("vacuous-universal", ({ source, options, asserts, same, r
         ((a.matcher === "toHaveLength" && same(a.actual, collection)) ||
           (["toBe", "toEqual", "toStrictEqual"].includes(a.matcher) &&
             a.actual?.type === "MemberExpression" &&
-            a.actual.property.name === "length" &&
+            ["length", "size"].includes(a.actual.property.name) &&
             same(a.actual.object, collection)))
       )
         found = true;
@@ -384,6 +398,13 @@ const universal = rule("vacuous-universal", ({ source, options, asserts, same, r
         ["toEqual", "toStrictEqual", "deepEqual", "deepStrictEqual"].includes(a.matcher) &&
         object?.type === "ObjectExpression" &&
         object.properties.some((property) => property.type === "Property")
+      )
+        found = true;
+      if (
+        derivesFrom(a.actual, collection) &&
+        ((a.matcher === "toHaveLength" && a.expected?.type === "Literal" && a.expected.value > 0) ||
+          (["toEqual", "toStrictEqual", "deepEqual", "deepStrictEqual"].includes(a.matcher) &&
+            fixedNonEmpty(a.expected)))
       )
         found = true;
       const positive =
@@ -400,7 +421,7 @@ const universal = rule("vacuous-universal", ({ source, options, asserts, same, r
         found = true;
       if (
         a.actual?.type === "MemberExpression" &&
-        a.actual.property.name === "length" &&
+        ["length", "size"].includes(a.actual.property.name) &&
         same(a.actual.object, collection) &&
         positive &&
         ["toBe", "equal", "strictEqual", "toBeGreaterThanOrEqual"].includes(a.matcher)
@@ -411,7 +432,7 @@ const universal = rule("vacuous-universal", ({ source, options, asserts, same, r
         comparison?.type === "BinaryExpression" &&
         [">", ">="].includes(comparison.operator) &&
         comparison.left.type === "MemberExpression" &&
-        comparison.left.property.name === "length" &&
+        ["length", "size"].includes(comparison.left.property.name) &&
         same(comparison.left.object, collection) &&
         comparison.right.type === "Literal" &&
         typeof comparison.right.value === "number" &&
@@ -422,7 +443,7 @@ const universal = rule("vacuous-universal", ({ source, options, asserts, same, r
       if (
         a.matcher === "toBeGreaterThan" &&
         a.actual?.type === "MemberExpression" &&
-        a.actual.property.name === "length" &&
+        ["length", "size"].includes(a.actual.property.name) &&
         same(a.actual.object, collection) &&
         a.expected?.type === "Literal" &&
         typeof a.expected.value === "number" &&

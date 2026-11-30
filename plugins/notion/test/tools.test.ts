@@ -132,6 +132,7 @@ describe("notion_read of a page", () => {
     expect(paths).toContain("GET /v1/blocks/b-table/children?page_size=25");
     // A subpage is its own page: its blocks are not part of this one.
     expect(paths.some((path) => path.includes(`/blocks/${SUB}/`))).toBe(false);
+    expect(h.sent.length).toBeGreaterThan(0);
     expect(h.sent.every((entry) => entry.method === "GET")).toBe(true);
     expect(out).toMatchObject({
       type: "notion.page",

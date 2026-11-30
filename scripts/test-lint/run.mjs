@@ -64,11 +64,11 @@ try {
     counts.set(rule, (counts.get(rule) ?? 0) + 1);
   }
   console.log(
-    `Test-quality advisory: ${output.number_of_files} files, ${output.diagnostics.length} findings. ${[...counts].map(([rule, count]) => `${rule}=${count}`).join(", ")}`,
+    `Test-quality: ${output.number_of_files} files, ${output.diagnostics.length} findings. ${[...counts].map(([rule, count]) => `${rule}=${count}`).join(", ")}`,
   );
   if (output.number_of_files !== files.length)
     throw new Error(`Oxlint linted ${output.number_of_files} files; requested ${files.length}`);
-  // Warnings exit zero natively. Never turn parser/plugin/config failures into success.
+  // Oxlint exits non-zero for error findings; parser/plugin/config failures must never pass either.
   if (
     result.status !== 0 ||
     output.diagnostics.some((diagnostic) => diagnostic.severity === "error")

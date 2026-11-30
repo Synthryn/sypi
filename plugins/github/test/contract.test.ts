@@ -50,6 +50,7 @@ const WRITE_CALLS: Record<string, unknown> = {
 
 describe("the manifest", () => {
   it("is made of schemas the host accepts", () => {
+    expect(tools.length).toBeGreaterThan(0);
     for (const tool of tools) {
       expect(isToolSchema(tool.inputSchema), `${tool.contributionId} input`).toBe(true);
       expect(isToolSchema(tool.outputSchema), `${tool.contributionId} output`).toBe(true);
@@ -64,6 +65,7 @@ describe("the manifest", () => {
     expect(Object.keys(manifest.toolTitles).toSorted((a, b) => a.localeCompare(b))).toEqual(
       ids.toSorted((a, b) => a.localeCompare(b)),
     );
+    expect(tools.length).toBeGreaterThan(0);
     for (const tool of tools)
       expect(tool.consent.readOnly === true, tool.contributionId).toBe(
         !WRITES.includes(tool.contributionId),

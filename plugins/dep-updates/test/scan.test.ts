@@ -56,7 +56,9 @@ describe("node", () => {
       (await run.scan(settings(bin, { ecosystems: ["go"] }), { force: true })).ecosystems,
     ).toEqual([]);
     const quiet = await run.scan(settings(bin, { audit: false }), { force: true });
-    expect(quiet.ecosystems[0]?.items.every((item) => item.advisories.length === 0)).toBe(true);
+    const items = quiet.ecosystems[0]?.items ?? [];
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((item) => item.advisories.length === 0)).toBe(true);
   });
 
   it("reports a tool that failed with its own words instead of an empty list", async () => {
