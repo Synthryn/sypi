@@ -34,6 +34,7 @@
       "description": "An always-on helper: scheduled jobs, notifications, memory, goals, sub-agents, voice, a browser and Slack",
       "plugins": [
         "scheduler",
+        "heartbeat",
         "notifications",
         "memory",
         "goal",
@@ -86,14 +87,14 @@
       "title": "Writing and docs",
       "icon": "docs",
       "description": "Documentation lookup and preview, diagrams and exports",
-      "plugins": ["docs-lookup", "docs-preview", "export"]
+      "plugins": ["docs-lookup", "docs-preview", "export", "docs-gen"]
     },
     {
       "id": "git-hosting",
       "title": "Git hosting",
       "icon": "git",
       "description": "Pull requests, issues and CI runs on GitHub, plus a history graph",
-      "plugins": ["git", "github", "git-graph"]
+      "plugins": ["git", "github", "git-graph", "merge-conflicts"]
     },
     {
       "id": "team",
