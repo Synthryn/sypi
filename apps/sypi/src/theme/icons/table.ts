@@ -78,7 +78,7 @@ export const UNICODE_ICONS: Readonly<Record<string, string>> = {
   "onboarding.text.bundleIconCode": "\u03bb",
   "onboarding.text.bundleIconAgent": "\u2726",
   "onboarding.text.bundleIconWeb": "\u25cd",
-  "onboarding.text.bundleIconCloud": "\u2601",
+  "onboarding.text.bundleIconCloud": "\u2394",
   "onboarding.text.bundleIconData": "\u25a4",
   "onboarding.text.bundleIconDocs": "\u270e",
   "onboarding.text.bundleIconGit": "\u2387",
