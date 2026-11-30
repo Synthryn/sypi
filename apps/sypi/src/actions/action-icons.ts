@@ -117,6 +117,8 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "home.focus": "home",
   "changes.review": "branch",
   "goal.run": "chart",
+  "goal.toggle": "refresh",
+  "goal.complete": "success",
   "instructions.preview": "book",
   "usage.receipts.open": "book",
   "leftovers.apply": "success",

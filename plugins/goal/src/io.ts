@@ -1,0 +1,204 @@
+import { randomUUID } from "node:crypto";
+import type {
+  PluginHostEffectSpec,
+  PluginHostInstance,
+  PluginHostJson,
+  PluginHostMethodMap,
+  PluginHostScope,
+} from "sypi/sdk/host";
+import { captureGoal, panelText, type Goal } from "./goal.ts";
+
+export type Request = <M extends keyof PluginHostMethodMap>(
+  method: M,
+  params: PluginHostMethodMap[M]["params"],
+) => Promise<PluginHostMethodMap[M]["result"]>;
+
+export type Severity = "info" | "warning" | "error";
+
+/** What the engine needs from the host; tests supply an in-memory one. */
+export interface Io {
+  load(occurrenceId: string, scope: PluginHostScope): Promise<Goal | null>;
+  save(occurrenceId: string, scope: PluginHostScope, goal: Goal | null): Promise<void>;
+  publish(occurrenceId: string, scope: PluginHostScope, goal: Goal | null): Promise<void>;
+  notice(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    severity: Severity,
+    text: string,
+  ): Promise<void>;
+}
+
+export const NOTICE = "goal-notice";
+export const VIEW = "goal-progress";
+
+interface Registration {
+  readonly registrationId: string;
+  readonly revision: string;
+}
+
+const revisionOf = (value: unknown, what: string): string => {
+  const revision = (value as { revision?: unknown } | null)?.revision;
+  if (typeof revision !== "string") throw new Error(`${what} was not confirmed`);
+  return revision;
+};
+
+/** The host-backed `Io`: one state key per session, compare-and-exchange writes, panel and notification publishing. */
+export class HostIo implements Io {
+  private readonly revisions = new Map<string, string | null>();
+  private readonly published = new Map<string, string>();
+
+  constructor(
+    private readonly instance: PluginHostInstance,
+    private readonly request: Request,
+    private readonly registrations: { readonly view: Registration; readonly notice: Registration },
+  ) {}
+
+  private async effect(occurrenceId: string, effect: PluginHostEffectSpec): Promise<unknown> {
+    const admitted = await this.request("host.effect.admit", {
+      instanceId: this.instance.instanceId,
+      occurrenceId,
+      remainingMs: 5000,
+      effect,
+    });
+    const result = await this.request("host.effect.execute", {
+      instanceId: this.instance.instanceId,
+      occurrenceId,
+      actionId: admitted.actionId,
+      actionRevision: admitted.actionRevision,
+      remainingMs: admitted.remainingMs,
+    });
+    if (result.status !== "completed" || result.effects === "unknown")
+      throw new Error(`${effect.kind}: ${result.status}; not retried`);
+    return result.value;
+  }
+
+  private key(scope: PluginHostScope): string {
+    return `goal-v2-${scope.sessionId}`;
+  }
+
+  async load(occurrenceId: string, scope: PluginHostScope): Promise<Goal | null> {
+    const state = (await this.effect(occurrenceId, {
+      kind: "state.read",
+      key: this.key(scope),
+    })) as {
+      revision: string | null;
+      value: unknown;
+    } | null;
+    if (!state || !("revision" in state)) throw new Error("Invalid goal state response");
+    this.revisions.set(scope.sessionId, state.revision);
+    if (state.revision === null) return null;
+    const value = state.value as { v?: unknown; goal?: unknown } | null;
+    if (value?.v !== 1 || value.goal === undefined) throw new Error("Unknown goal record");
+    return captureGoal(value.goal);
+  }
+
+  async save(occurrenceId: string, scope: PluginHostScope, goal: Goal | null): Promise<void> {
+    const expected = this.revisions.get(scope.sessionId);
+    if (expected === undefined) throw new Error("Goal was not loaded before saving");
+    try {
+      const result = await this.effect(occurrenceId, {
+        kind: "state.compare-exchange",
+        key: this.key(scope),
+        expectedRevision: expected,
+        value: { v: 1, goal } as unknown as PluginHostJson,
+      });
+      this.revisions.set(scope.sessionId, revisionOf(result, "Goal state"));
+    } catch (error) {
+      this.revisions.delete(scope.sessionId);
+      throw error;
+    }
+  }
+
+  private target(scope: PluginHostScope) {
+    return {
+      identity: {
+        runtimeId: scope.runtimeId,
+        historyId: scope.historyId,
+        sessionId: scope.sessionId,
+      },
+      operationId: scope.operationId,
+    };
+  }
+
+  private async deliver(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    registration: Registration,
+    delivery: unknown,
+    slot: string,
+  ) {
+    const key = JSON.stringify([slot, scope.sessionId, scope.operationId, scope.runId]);
+    const result = await this.effect(occurrenceId, {
+      kind: "presentation.publish",
+      registrationId: registration.registrationId,
+      expectedRevision: this.published.get(key) ?? registration.revision,
+      delivery,
+    } as never);
+    this.published.set(key, revisionOf(result, "Goal view"));
+  }
+
+  async publish(occurrenceId: string, scope: PluginHostScope, goal: Goal | null): Promise<void> {
+    const text =
+      goal === null ? "No goal. /goal <objective> starts one." : panelText(goal, Date.now());
+    await this.deliver(
+      occurrenceId,
+      scope,
+      this.registrations.view,
+      {
+        kind: "panel",
+        view: {
+          target: this.target(scope),
+          execution: {
+            profileId: scope.profileId,
+            runId: scope.runId,
+            generation: this.instance.generation,
+            configRevision: scope.configRevision,
+          },
+          scope: {
+            pluginId: this.instance.package.id,
+            pluginGeneration: this.instance.generation,
+            viewId: VIEW,
+            viewRevision: randomUUID(),
+          },
+          requiredInteractions: ["text"],
+          fallback: { kind: "text", text },
+          root: { kind: "text", nodeId: "progress", text },
+        },
+      },
+      "view",
+    );
+  }
+
+  async notice(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    severity: Severity,
+    text: string,
+  ): Promise<void> {
+    const { instance } = this;
+    await this.deliver(
+      occurrenceId,
+      scope,
+      this.registrations.notice,
+      {
+        kind: "notification",
+        target: this.target(scope),
+        execution: {
+          profileId: scope.profileId,
+          configRevision: scope.configRevision,
+          generation: instance.generation,
+          runId: scope.runId,
+        },
+        key: {
+          origin: instance.package.origin,
+          packageId: instance.package.id,
+          contributionId: NOTICE,
+          generation: instance.generation,
+        },
+        severity,
+        text: text.slice(0, 1024),
+      },
+      "notice",
+    );
+  }
+}

@@ -109,10 +109,12 @@ running time. Alt+A opens an agent's live view, Alt+X stops it.
 ## Goal
 
 The optional [goal package](../plugins/goal/README.md) keeps one durable goal per session and
-works on it in steps run by a bound child role. `/goal <text>` sets it, `/goal` shows it,
-`/goal stop` fences it and `/goal resume` continues explicitly. Completion is the child's claim,
-not a verified result, and an interrupted step is never replayed. Without the package the
-commands are absent.
+keeps the agent working on it, turn after turn, until the agent proves it done. `/goal <text>
+[--budget 200k]` sets it; `/goal pause`, `resume`, `complete`, `drop`, `budget <tokens>` and
+`status` manage it. The goal card shows status, token budget left, time and the latest note;
+Alt+Shift+G pauses or resumes and Alt+Shift+D completes. Pressing Stop pauses the goal.
+Completion is the agent's `goal-complete` call with its evidence, or yours. Without the package
+the commands are absent.
 
 ## Memory
 

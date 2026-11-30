@@ -7,7 +7,7 @@ import {
 } from "../registry.ts";
 import { TODO_COLORS, type TodoColor } from "./todos.ts";
 
-export const GOAL_STATUSES = ["active", "paused", "complete"] as const;
+export const GOAL_STATUSES = ["active", "paused", "limited", "blocked", "complete"] as const;
 export type GoalStatus = (typeof GOAL_STATUSES)[number];
 
 const cap = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
@@ -27,6 +27,20 @@ export const goalEnabled = boolSetting({
   description: "Show the goal card while the session has a goal.",
   ui: { tab: "Appearance", group: "Goal", label: "Show goal card" },
 });
+export const goalAutoStart = boolSetting({
+  id: "goal.autoStart",
+  default: true,
+  description:
+    "Send the kick-off message right after a goal starts or resumes, so the agent begins at once.",
+  ui: { tab: "Appearance", group: "Goal", label: "Start working at once" },
+});
+export const goalKickoff = text(
+  "kickoff",
+  "Work on the goal now.",
+  "Goal",
+  "Kick-off message",
+  "What is sent to the agent when a goal starts or resumes; the goal itself rides along with every request.",
+);
 export const goalTitle = text("title", "Goal", "Goal", "Title", "Heading of the goal card.");
 export const goalShowNote = boolSetting({
   id: "goal.showNote",
@@ -46,30 +60,56 @@ export const goalBarFilled = text("barFilled", "\u2588", "Goal", "Bar filled", "
 export const goalBarEmpty = text("barEmpty", "\u2591", "Goal", "Bar empty", "Empty bar cell.");
 export const goalStepsLabel = text(
   "stepsLabel",
-  "{step} steps",
+  "{step} turns",
   "Goal",
-  "Steps",
-  "Progress when the total is unknown; {step} is replaced.",
+  "Turns",
+  "Turns the goal has run on its own; {step} is replaced.",
 );
-export const goalProgressLabel = text(
-  "progressLabel",
-  "{step}/{total} steps",
+export const goalBudgetLabel = text(
+  "budgetLabel",
+  "{used} of {budget} tokens \u00b7 {left} left",
   "Goal",
-  "Progress",
-  "Progress when the total is known; {step} and {total} are replaced.",
+  "Budget",
+  "Spend when the goal has a token budget; {used}, {budget} and {left} are replaced.",
+);
+export const goalUsedLabel = text(
+  "usedLabel",
+  "{used} tokens",
+  "Goal",
+  "Spend",
+  "Spend when the goal has no budget; {used} is replaced.",
+);
+export const goalElapsedLabel = text(
+  "elapsedLabel",
+  "{time} active",
+  "Goal",
+  "Time",
+  "Time the goal has been active; {time} is replaced.",
 );
 export const goalResumeLabel = text("resumeLabel", "Resume", "Goal", "Resume button", "Label.");
 export const goalPauseLabel = text("pauseLabel", "Pause", "Goal", "Pause button", "Label.");
+export const goalCompleteLabel = text("completeLabel", "Done", "Goal", "Complete button", "Label.");
 
 const DEFAULT_GLYPHS: Record<GoalStatus, string> = {
   active: "\u25ba",
   paused: "\u2016",
+  limited: "\u25d0",
+  blocked: "!",
   complete: "\u25cf",
 };
 const DEFAULT_COLORS: Record<GoalStatus, TodoColor> = {
   active: "accent",
   paused: "warning",
+  limited: "warning",
+  blocked: "danger",
   complete: "success",
+};
+const DEFAULT_LABELS: Record<GoalStatus, string> = {
+  active: "Active",
+  paused: "Paused",
+  limited: "Budget spent",
+  blocked: "Needs you",
+  complete: "Complete",
 };
 
 const perStatus = <T>(
@@ -77,13 +117,15 @@ const perStatus = <T>(
 ): Record<GoalStatus, SettingDefinition<T>> => ({
   active: make("active"),
   paused: make("paused"),
+  limited: make("limited"),
+  blocked: make("blocked"),
   complete: make("complete"),
 });
 
 export const goalStatusLabels = perStatus((status) =>
   text(
     `label${cap(status)}`,
-    cap(status),
+    DEFAULT_LABELS[status],
     "Goal",
     `${cap(status)} label`,
     `Word for a ${status} goal.`,
@@ -110,15 +152,20 @@ export const goalStatusColors = perStatus((status) =>
 
 export const GOAL_SETTINGS = [
   goalEnabled,
+  goalAutoStart,
+  goalKickoff,
   goalTitle,
   goalShowNote,
   goalBarWidth,
   goalBarFilled,
   goalBarEmpty,
   goalStepsLabel,
-  goalProgressLabel,
+  goalBudgetLabel,
+  goalUsedLabel,
+  goalElapsedLabel,
   goalResumeLabel,
   goalPauseLabel,
+  goalCompleteLabel,
   ...Object.values(goalStatusLabels),
   ...Object.values(goalStatusGlyphs),
   ...Object.values(goalStatusColors),
@@ -126,13 +173,18 @@ export const GOAL_SETTINGS = [
 
 export interface GoalConfig {
   readonly enabled: boolean;
+  readonly autoStart: boolean;
+  readonly kickoff: string;
   readonly title: string;
   readonly showNote: boolean;
   readonly bar: { readonly width: number; readonly filled: string; readonly empty: string };
   readonly stepsLabel: string;
-  readonly progressLabel: string;
+  readonly budgetLabel: string;
+  readonly usedLabel: string;
+  readonly elapsedLabel: string;
   readonly resumeLabel: string;
   readonly pauseLabel: string;
+  readonly completeLabel: string;
   readonly labels: Readonly<Record<GoalStatus, string>>;
   readonly glyphs: Readonly<Record<GoalStatus, string>>;
   readonly colors: Readonly<Record<GoalStatus, TodoColor>>;
@@ -142,17 +194,24 @@ export function goalConfig(get: <T>(definition: SettingDefinition<T>) => T): Goa
   const each = <T>(table: Record<GoalStatus, SettingDefinition<T>>): Record<GoalStatus, T> => ({
     active: get(table.active),
     paused: get(table.paused),
+    limited: get(table.limited),
+    blocked: get(table.blocked),
     complete: get(table.complete),
   });
   return {
     enabled: get(goalEnabled),
+    autoStart: get(goalAutoStart),
+    kickoff: get(goalKickoff),
     title: get(goalTitle),
     showNote: get(goalShowNote),
     bar: { width: get(goalBarWidth), filled: get(goalBarFilled), empty: get(goalBarEmpty) },
     stepsLabel: get(goalStepsLabel),
-    progressLabel: get(goalProgressLabel),
+    budgetLabel: get(goalBudgetLabel),
+    usedLabel: get(goalUsedLabel),
+    elapsedLabel: get(goalElapsedLabel),
     resumeLabel: get(goalResumeLabel),
     pauseLabel: get(goalPauseLabel),
+    completeLabel: get(goalCompleteLabel),
     labels: each(goalStatusLabels),
     glyphs: each(goalStatusGlyphs),
     colors: each(goalStatusColors),

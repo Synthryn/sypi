@@ -20,7 +20,7 @@ const controlOf = (surface: PluginSurface): RuntimeControl =>
 describe("plugins that change while the app runs", () => {
   it("shows the goal card once the goal package is installed after connecting", async () => {
     const runtime = fakeRuntime({});
-    runtime.setGoal("Migrate billing", "running", 1);
+    runtime.setGoal("Migrate billing", "active", 1);
     const surface = await open(runtime);
     mounted = await mountFeature(goalFeature({ control: controlOf(surface) }), ["sidebar.right"], {
       before: ({ slots }) => slots.declare("sidebar.right", () => <></>),

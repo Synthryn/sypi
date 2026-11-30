@@ -1,0 +1,195 @@
+import { describe, expect, it } from "vitest";
+import type { PluginHostScope } from "sypi/sdk/host";
+import type { PluginControllerInput, PluginObserverInput } from "sypi/sdk/hooks";
+import { Engine } from "../src/engine.ts";
+import type { Goal } from "../src/goal.ts";
+import type { Io, Severity } from "../src/io.ts";
+
+/** A host that keeps state in memory, shared between engines like the saved state of a restarted plugin. */
+class Memory implements Io {
+  saved: Goal | null = null;
+  views: (Goal | null)[] = [];
+  notices: [Severity, string][] = [];
+  async load() {
+    return this.saved;
+  }
+  async save(_o: string, _s: PluginHostScope, goal: Goal | null) {
+    this.saved = goal;
+  }
+  async publish(_o: string, _s: PluginHostScope, goal: Goal | null) {
+    this.views.push(goal);
+  }
+  async notice(_o: string, _s: PluginHostScope, severity: Severity, text: string) {
+    this.notices.push([severity, text]);
+  }
+}
+const scope = { sessionId: "s1", runId: "r1" } as PluginHostScope;
+const settle = (depth: number): PluginControllerInput =>
+  ({
+    phase: "run.before_settle",
+    scope,
+    cause: { kind: "provider-complete", requestId: "q" },
+    continuationId: "c",
+    depth,
+    ordinal: 0,
+  }) as PluginControllerInput;
+const event = (phase: string, extra: Record<string, unknown> = {}): PluginObserverInput =>
+  ({
+    phase,
+    context: { kind: "operation", scope },
+    outcome: "completed",
+    ...extra,
+  }) as unknown as PluginObserverInput;
+const usage = (inputTokens: number, outputTokens: number) =>
+  event("model.usage", { usage: { inputTokens, outputTokens, cachedInputTokens: 0 } });
+
+function setup() {
+  const io = new Memory();
+  let now = 1_000_000;
+  const engine = new Engine(io, () => now);
+  return { io, engine, tick: (ms: number) => (now += ms) };
+}
+
+describe("goal engine", () => {
+  it("starts a goal with a budget and keeps the agent going until a verified completion", async () => {
+    const { io, engine } = setup();
+    expect(await engine.command("o", scope, "Fix the flaky test --budget 100k")).toMatchObject({
+      status: "started",
+      tokenBudget: 100_000,
+    });
+    for (let depth = 0; depth < 3; depth++) {
+      await engine.observe("o", event("tool.finished"));
+      expect(await engine.settle("o", settle(depth))).toMatchObject({ decision: "continue" });
+    }
+    expect(io.saved).toMatchObject({ turns: 3, status: "active" });
+    await engine.observe("o", event("tool.finished"));
+    expect(
+      await engine.tool("goal-complete", "o", scope, { evidence: "pnpm test passes" }),
+    ).toMatchObject({ phase: "complete" });
+    expect(await engine.settle("o", settle(3))).toEqual({ decision: "settle" });
+    expect(io.notices).toEqual([["info", expect.stringContaining("Goal complete")]]);
+  });
+
+  it("completion needs the explicit tool call with evidence", async () => {
+    const { engine } = setup();
+    await engine.command("o", scope, "Do it");
+    await expect(engine.tool("goal-complete", "o", scope, {})).rejects.toThrow("evidence");
+    await expect(engine.tool("goal-complete", "o", scope, { evidence: " " })).rejects.toThrow(
+      "evidence",
+    );
+  });
+
+  it("stops continuing at the token budget after one wrap-up turn and notifies", async () => {
+    const { io, engine } = setup();
+    await engine.command("o", scope, "Big job --budget 1000");
+    await engine.observe("o", usage(600, 100));
+    await engine.observe("o", event("tool.finished"));
+    expect(await engine.settle("o", settle(0))).toMatchObject({ decision: "continue" });
+    await engine.observe("o", usage(300, 100));
+    expect(await engine.settle("o", settle(1))).toMatchObject({
+      decision: "continue",
+      reason: expect.stringContaining("budget"),
+    });
+    expect(io.saved).toMatchObject({ status: "limited", used: 1100, steered: true });
+    expect(await engine.settle("o", settle(2))).toEqual({ decision: "settle" });
+    expect(io.notices.map(([, text]) => text)).toEqual([expect.stringContaining("budget reached")]);
+  });
+
+  it("blocks and settles when a continuation turn did nothing", async () => {
+    const { io, engine } = setup();
+    await engine.command("o", scope, "Do it");
+    expect(await engine.settle("o", settle(0))).toMatchObject({ decision: "continue" });
+    expect(await engine.settle("o", settle(1))).toEqual({ decision: "settle" });
+    expect(io.saved).toMatchObject({ status: "blocked" });
+    expect(io.notices[0]?.[0]).toBe("warning");
+  });
+
+  it("pauses when the person stops the run, and does not continue while paused", async () => {
+    const { io, engine } = setup();
+    await engine.command("o", scope, "Do it");
+    await engine.observe("o", event("run.stopped", { outcome: "cancelled" }));
+    expect(io.saved).toMatchObject({ status: "paused" });
+    expect(await engine.settle("o", settle(0))).toEqual({ decision: "settle" });
+    expect(await engine.command("o", scope, "resume")).toMatchObject({ phase: "active" });
+    expect(await engine.settle("o", settle(0))).toMatchObject({ decision: "continue" });
+  });
+
+  it("a model blocked report ends the loop and the user can drop or finish the goal", async () => {
+    const { io, engine } = setup();
+    await engine.command("o", scope, "Do it");
+    expect(
+      await engine.tool("goal-checkpoint", "o", scope, {
+        progressNote: "needs the prod key",
+        outcome: "blocked",
+      }),
+    ).toMatchObject({ phase: "blocked" });
+    expect(await engine.settle("o", settle(0))).toEqual({ decision: "settle" });
+    await engine.command("o", scope, "drop");
+    expect(io.saved).toBeNull();
+    await expect(engine.command("o", scope, "pause")).rejects.toThrow("No goal");
+  });
+
+  it("a verb alone is a command, but inside a sentence it is an objective", async () => {
+    const { io, engine } = setup();
+    await engine.command("o", scope, "pause the migration of billing");
+    expect(io.saved).toMatchObject({
+      objective: "pause the migration of billing",
+      status: "active",
+    });
+  });
+
+  it("budget command changes the allowance and reopens a limited goal", async () => {
+    const { io, engine } = setup();
+    await engine.command("o", scope, "Job --budget 50");
+    await engine.observe("o", usage(80, 0));
+    await engine.settle("o", settle(0));
+    expect(io.saved?.status).toBe("limited");
+    await expect(engine.command("o", scope, "resume")).rejects.toThrow("budget");
+    await engine.command("o", scope, "budget 1k");
+    expect(io.saved).toMatchObject({ status: "active", budget: 1000 });
+  });
+
+  it("survives a restart: a new engine over the same saved state keeps spend and elapsed time", async () => {
+    const { io, engine, tick } = setup();
+    await engine.command("o", scope, "Long job --budget 10k");
+    await engine.observe("o", usage(1000, 500));
+    tick(90_000);
+    await engine.command("o", scope, "pause");
+    const restarted = new Engine(io, () => 5_000_000);
+    expect(await restarted.command("o", scope, "status")).toMatchObject({
+      phase: "paused",
+      tokensUsed: 1500,
+      tokenBudget: 10_000,
+    });
+    expect(io.saved?.elapsedMs).toBe(90_000);
+    expect(await restarted.command("o", scope, "resume")).toMatchObject({ phase: "active" });
+  });
+
+  it("adds the goal to model requests only while it is active", async () => {
+    const { engine } = setup();
+    const input = {
+      phase: "model.before_request",
+      scope,
+      run: { kind: "root" },
+      requestId: "q",
+      instructions: ["base"],
+    } as never;
+    expect(await engine.instructions("o", input)).toEqual({ status: "unchanged" });
+    await engine.command("o", scope, "Do it");
+    expect(await engine.instructions("o", input)).toMatchObject({
+      status: "replaced",
+      value: { instructions: ["base", expect.stringContaining("Do it")] },
+    });
+    await engine.command("o", scope, "pause");
+    expect(await engine.instructions("o", input)).toEqual({ status: "unchanged" });
+  });
+
+  it("tells the person when the per-message turn limit left the goal unfinished", async () => {
+    const { io, engine } = setup();
+    await engine.command("o", scope, "Do it");
+    await engine.observe("o", event("tool.finished"));
+    await engine.settle("o", settle(0));
+    await engine.observe("o", event("run.settled"));
+    expect(io.notices.at(-1)?.[1]).toContain("turn limit");
+  });
+});

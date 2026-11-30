@@ -8,7 +8,8 @@ import { Slot } from "../../slots/slot.tsx";
 import type { Registration } from "../../slots/registry.ts";
 import { createStore } from "../../state/create-store.ts";
 import type { Feature, FeatureContext } from "../feature.ts";
-import { GoalCard, progressText, type GoalCommands } from "./view.tsx";
+import { metaText, offered as offered_, spendText } from "./model.ts";
+import { GoalCard, type GoalCommands } from "./view.tsx";
 
 const refusal = (result: ControlResult): { ok: false; reason: string } | undefined =>
   result.ok ? undefined : { ok: false, reason: result.reason };
@@ -28,7 +29,8 @@ export function goalFeature(deps: { readonly control: RuntimeControl }): Feature
         const goal = deps.control.goal;
         if (goal === wired?.goal) return;
         wired?.undo();
-        wired = goal === undefined ? undefined : { goal, undo: wire(goal, context) };
+        wired =
+          goal === undefined ? undefined : { goal, undo: wire(goal, deps.control.send, context) };
       };
       look();
       const stop = deps.control.onContextChanged?.(look);
@@ -41,7 +43,11 @@ export function goalFeature(deps: { readonly control: RuntimeControl }): Feature
 }
 
 /** The card and the command over one goal package; the returned function removes both. */
-function wire(goal: GoalControl, { slots, actions, config }: FeatureContext): () => void {
+function wire(
+  goal: GoalControl,
+  send: RuntimeControl["send"],
+  { slots, actions, config }: FeatureContext,
+): () => void {
   const store = createStore<GoalView | undefined>(undefined);
   let alive = true;
   let offered: Registration | undefined;
@@ -64,28 +70,40 @@ function wire(goal: GoalControl, { slots, actions, config }: FeatureContext): ()
     const next = await goal.state().catch(() => undefined);
     if (alive) store.set(next);
   };
-  const act = async (run: () => Promise<ControlResult>) => {
+  /** Runs one goal command; a goal that now should be worked on gets the kick-off message. */
+  const act = async (run: () => Promise<ControlResult>, kick = false) => {
     const result = await run();
     await refresh();
+    const { autoStart, kickoff } = config.get().goal;
+    if (kick && result.ok && autoStart && kickoff.trim() !== "") void send(kickoff);
     return refusal(result);
   };
   const commands: GoalCommands = {
-    resume: () => void act(() => goal.resume()),
-    pause: () => void act(() => goal.stop()),
+    resume: () => void act(() => goal.resume(), true),
+    pause: () => void act(() => goal.pause()),
+    complete: () => void act(() => goal.complete()),
   };
   slots.declare("pane.goal", () => <GoalCard store={store} commands={commands} />);
-  const undo = actions.register({
+  const needGoal = (): { ok: false; reason: string } | GoalView => {
+    const current = store.get();
+    return current ?? { ok: false, reason: "No goal in this session." };
+  };
+  const undoRun = actions.register({
     id: "goal.run",
     title: "Goal",
     slash: ["goal"],
-    async run(argument) {
+    async run(argument, context) {
       const text = (argument ?? "").trim();
       switch (text) {
         case "resume":
-          return act(() => goal.resume());
+          return act(() => goal.resume(), context?.running !== true);
         case "stop":
         case "pause":
-          return act(() => goal.stop());
+          return act(() => goal.pause());
+        case "complete":
+          return act(() => goal.complete());
+        case "drop":
+          return act(() => goal.drop());
         case "":
         case "status": {
           await refresh();
@@ -94,12 +112,36 @@ function wire(goal: GoalControl, { slots, actions, config }: FeatureContext): ()
             ? { ok: false, reason: "No goal in this session." }
             : {
                 ok: true,
-                message: `${current.status}: ${current.objective} (${progressText(current, config.get().goal)})`,
+                message: `${config.get().goal.labels[current.status]}: ${current.objective} (${spendText(current, config.get().goal)}, ${metaText(current, config.get().goal)})`,
               };
         }
         default:
-          return act(() => goal.start(text));
+          return act(() => goal.start(text), !/^budget\s/u.test(text));
       }
+    },
+  });
+  const undoToggle = actions.register({
+    id: "goal.toggle",
+    title: "Pause or resume goal",
+    keys: ["alt+shift+g"],
+    run() {
+      const current = needGoal();
+      if (!("objective" in current)) return current;
+      const { toggle } = offered_(current.status);
+      if (toggle === undefined) return { ok: false, reason: `The goal is ${current.status}.` };
+      return act(() => (toggle === "resume" ? goal.resume() : goal.pause()), toggle === "resume");
+    },
+  });
+  const undoComplete = actions.register({
+    id: "goal.complete",
+    title: "Mark goal complete",
+    keys: ["alt+shift+d"],
+    run() {
+      const current = needGoal();
+      if (!("objective" in current)) return current;
+      if (!offered_(current.status).complete)
+        return { ok: false, reason: "The goal is already complete." };
+      return act(() => goal.complete());
     },
   });
   const stops = [
@@ -112,6 +154,8 @@ function wire(goal: GoalControl, { slots, actions, config }: FeatureContext): ()
     alive = false;
     for (const stop of stops) stop();
     offered?.dispose();
-    undo();
+    undoRun();
+    undoToggle();
+    undoComplete();
   };
 }

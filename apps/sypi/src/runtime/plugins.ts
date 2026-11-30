@@ -42,24 +42,35 @@ const SETTINGS_CHANGED = "Settings changed; the package was read again. Run the 
 
 const NOOP = (): void => undefined;
 
-const PHASES: Record<string, GoalView["status"]> = {
-  running: "active",
-  stopping: "paused",
-  stopped: "paused",
-  unknown: "paused",
-  completed: "complete",
-};
+const GOAL_STATUSES: readonly GoalView["status"][] = [
+  "active",
+  "paused",
+  "limited",
+  "blocked",
+  "complete",
+];
 
 /** Reads the goal package's progress panel text back into a view; `undefined` when it is not one. */
 export function parseGoalPanel(text: string): GoalView | undefined {
-  const match = /^Goal: ([\s\S]*)\nProgress: ([\s\S]*)\nWorkflow: (\w+)\nStep: (\d+)\n/u.exec(text);
-  const status = PHASES[match?.[3] ?? ""];
-  if (match === null || status === undefined) return undefined;
+  const fields = new Map<string, string>();
+  for (const line of text.split("\n")) {
+    const colon = line.indexOf(": ");
+    if (colon > 0 && !fields.has(line.slice(0, colon)))
+      fields.set(line.slice(0, colon), line.slice(colon + 2));
+  }
+  const status = GOAL_STATUSES.find((name) => name === fields.get("Workflow"));
+  const objective = fields.get("Goal");
+  if (status === undefined || objective === undefined) return undefined;
+  const [used = "0", budget = "0"] = (fields.get("Tokens") ?? "").split("/");
+  const note = fields.get("Progress") ?? "";
   return {
-    objective: match[1] ?? "",
+    objective,
     status,
-    step: Number(match[4]),
-    ...(match[2] === "" ? {} : { note: match[2] }),
+    step: Number(fields.get("Step") ?? 0) || 0,
+    tokensUsed: Number(used) || 0,
+    ...(Number(budget) > 0 ? { tokenBudget: Number(budget) } : {}),
+    elapsedSeconds: Number(fields.get("Elapsed") ?? 0) || 0,
+    ...(note === "" ? {} : { note }),
   };
 }
 
@@ -301,7 +312,9 @@ export async function openPluginSurface(
     },
     start: tellGoal,
     resume: () => tellGoal("resume"),
-    stop: () => tellGoal("stop"),
+    pause: () => tellGoal("pause"),
+    complete: () => tellGoal("complete"),
+    drop: () => tellGoal("drop"),
   };
 
   const contributions: ContributionFeed = {

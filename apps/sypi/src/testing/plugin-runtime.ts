@@ -10,9 +10,14 @@ import type { ContributionRecord } from "../../../../packages/protocol/src/plugi
 import { openPluginSurface, type PluginPort } from "../runtime/plugins.ts";
 import { setPluginProviders } from "../runtime/roles.ts";
 
-/** The goal package's panel text, as its host publishes it (`GoalConsumer.panelText`). */
-export const goalPanelText = (objective: string, phase: string, step: number): string =>
-  `Goal: ${objective}\nProgress: working\nWorkflow: ${phase}\nStep: ${String(step)}\nSteps run as host child work.`;
+/** The goal package's panel text, as the package publishes it. */
+export const goalPanelText = (
+  objective: string,
+  phase: string,
+  step: number,
+  extra: { used?: number; budget?: number; elapsed?: number; note?: string } = {},
+): string =>
+  `Goal: ${objective.replace(/\s+/gu, " ")}\nProgress: ${extra.note ?? "working"}\nWorkflow: ${phase}\nStep: ${String(step)}\nTokens: ${String(extra.used ?? 0)}/${String(extra.budget ?? 0)}\nElapsed: ${String(extra.elapsed ?? 0)}\n\n/goal pause, resume, complete, drop or budget <tokens>.`;
 
 type Replacement = PublicResult<"client.contributions.snapshot">;
 type Invocation = PublicParams<"client.command.invoke">;
@@ -181,8 +186,10 @@ export function fakeRuntime(packages: { goal?: boolean; memory?: boolean }) {
     push?.(replacement());
   };
   const publishGoal = (): void => {
-    if (goal === undefined) return;
-    const text = goalPanelText(goal.text, goal.phase, goal.step);
+    const text =
+      goal === undefined
+        ? "No goal. /goal <objective> starts one."
+        : goalPanelText(goal.text, goal.phase, goal.step);
     publish(view("goal", "goal-progress", { kind: "text", nodeId: "progress", text }));
   };
   const publishMemoryPage = (after: string | undefined): void => {
@@ -201,10 +208,13 @@ export function fakeRuntime(packages: { goal?: boolean; memory?: boolean }) {
     const args = params.arguments as { text?: string; id?: string; after?: string } | null;
     switch (params.command.registrationId) {
       case "goal/goal":
-        if (args?.text === "resume" && goal !== undefined) goal = { ...goal, phase: "running" };
-        else if (args?.text === "stop" && goal !== undefined) goal = { ...goal, phase: "stopped" };
+        if (args?.text === "resume" && goal !== undefined) goal = { ...goal, phase: "active" };
+        else if (args?.text === "pause" && goal !== undefined) goal = { ...goal, phase: "paused" };
+        else if (args?.text === "complete" && goal !== undefined)
+          goal = { ...goal, phase: "complete" };
+        else if (args?.text === "drop") goal = undefined;
         else if (args?.text !== "status" && args?.text !== undefined) {
-          goal = { text: args.text, phase: "running", step: 0 };
+          goal = { text: args.text, phase: "active", step: 0 };
         }
         publishGoal();
         break;

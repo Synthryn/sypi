@@ -154,13 +154,18 @@ export interface PluginOpenFile {
 /** The session's goal as the goal package reports it. */
 export interface GoalView {
   readonly objective: string;
-  readonly status: "active" | "paused" | "complete";
-  /** Steps recorded so far. */
+  /** `limited`: the token budget is spent; `blocked`: the agent needs the person. */
+  readonly status: "active" | "paused" | "limited" | "blocked" | "complete";
+  /** Continuation turns the goal has started. */
   readonly step: number;
-  /** Planned steps, when the goal knows them. */
-  readonly total?: number;
   /** The latest progress note. */
   readonly note?: string;
+  /** Tokens spent on the goal. */
+  readonly tokensUsed: number;
+  /** The token budget, when the goal has one. */
+  readonly tokenBudget?: number;
+  /** Seconds the goal has been active, as of the package's last update. */
+  readonly elapsedSeconds: number;
 }
 
 export interface GoalControl {
@@ -168,10 +173,15 @@ export interface GoalControl {
   state(): Promise<GoalView | undefined>;
   /** Called whenever the goal changes. Returns the unsubscribe. */
   onChanged(listener: () => void): () => void;
-  start(objective: string): Promise<ControlResult>;
+  /** Start a goal, or run any other `/goal` argument (`budget 200k`, `status`...) as typed. */
+  start(text: string): Promise<ControlResult>;
   resume(): Promise<ControlResult>;
-  /** Pause: no further steps start until resumed. */
-  stop(): Promise<ControlResult>;
+  /** Pause: no further turns start until resumed. */
+  pause(): Promise<ControlResult>;
+  /** Mark the goal done as the person's own decision. */
+  complete(): Promise<ControlResult>;
+  /** Forget the goal. */
+  drop(): Promise<ControlResult>;
 }
 
 export interface LibraryControl {

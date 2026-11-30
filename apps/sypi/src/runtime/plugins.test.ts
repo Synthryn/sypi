@@ -35,9 +35,10 @@ describe("goal through the goal package", () => {
       status: "active",
       step: 0,
       note: "working",
+      tokensUsed: 0,
     });
     expect(changes).toBeGreaterThan(0);
-    await goal.stop();
+    await goal.pause();
     await Promise.resolve();
     expect((await goal.state())?.status).toBe("paused");
     await goal.resume();
@@ -46,7 +47,7 @@ describe("goal through the goal package", () => {
     expect(runtime.invoked.map((call) => call.arguments)).toEqual([
       { text: "status" },
       { text: "Ship the release" },
-      { text: "stop" },
+      { text: "pause" },
       { text: "resume" },
     ]);
   });
@@ -54,7 +55,7 @@ describe("goal through the goal package", () => {
   it("refuses a command read at a stale revision and works again after the registry update", async () => {
     const runtime = fakeRuntime({ goal: true });
     const surface = await open(runtime);
-    runtime.setGoal("Ship", "stopped", 2);
+    runtime.setGoal("Ship", "paused", 2);
     runtime.moveRegistry();
     const refused = await surface.goal?.resume();
     expect(refused).toEqual({ ok: false, reason: expect.stringContaining("revision-conflict") });
@@ -67,7 +68,7 @@ describe("goal through the goal package", () => {
   it("reads a settings change it was not told about and works on the next command", async () => {
     const runtime = fakeRuntime({ goal: true });
     const surface = await open(runtime);
-    runtime.setGoal("Ship", "stopped", 2);
+    runtime.setGoal("Ship", "paused", 2);
     runtime.moveConfig();
     const refused = await surface.goal?.resume();
     expect(refused).toEqual({
@@ -79,13 +80,31 @@ describe("goal through the goal package", () => {
     expect(runtime.invoked).toHaveLength(1);
   });
 
-  it("reads the step and status words back from the panel text", () => {
-    expect(parseGoalPanel(goalPanelText("line one\nline two", "completed", 3))).toEqual({
-      objective: "line one\nline two",
-      status: "complete",
+  it("reads status, spend, budget and time back from the panel text", () => {
+    expect(
+      parseGoalPanel(
+        goalPanelText("line one\nline two", "limited", 3, {
+          used: 1200,
+          budget: 5000,
+          elapsed: 90,
+          note: "half done",
+        }),
+      ),
+    ).toEqual({
+      objective: "line one line two",
+      status: "limited",
       step: 3,
-      note: "working",
+      note: "half done",
+      tokensUsed: 1200,
+      tokenBudget: 5000,
+      elapsedSeconds: 90,
     });
+    expect(parseGoalPanel(goalPanelText("x", "complete", 0))).toMatchObject({
+      status: "complete",
+      tokensUsed: 0,
+    });
+    expect(parseGoalPanel(goalPanelText("x", "complete", 0))).not.toHaveProperty("tokenBudget");
+    expect(parseGoalPanel("No goal. /goal <objective> starts one.")).toBeUndefined();
     expect(parseGoalPanel("something else")).toBeUndefined();
   });
 });
@@ -217,19 +236,19 @@ describe("command outcomes", () => {
     runtime.finish(1, { status: "failed", reason: "transition refused" });
     // The report outruns the admission reply: it waits for the command to be watched.
     runtime.finish(2, { status: "cancelled" });
-    await surface.goal?.stop();
+    await surface.goal?.pause();
     runtime.finish(3, {
       status: "completed",
       output: JSON.stringify({ result: '{"kind":"deleted"}' }),
     });
-    await surface.goal?.stop();
+    await surface.goal?.pause();
     runtime.finish(4, {
       status: "completed",
       output: JSON.stringify({
         result: JSON.stringify({ kind: "refused", reason: "No such memory" }),
       }),
     });
-    await surface.goal?.stop();
+    await surface.goal?.pause();
     expect(seen).toEqual([
       "goal: transition refused",
       "goal: the command cancelled",

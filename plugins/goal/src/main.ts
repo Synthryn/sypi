@@ -1,15 +1,35 @@
 import {
-  hostSender,
   decodePluginHostFrame,
+  hostSender,
   trackEffects,
   type PluginHostMethod,
   type PluginHostMethodMap,
   type PluginHostRequest,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
-import { GoalConsumer, type Request } from "../host/consumer.ts";
-import { declarations } from "../host/declarations.ts";
+import type {
+  PluginControllerInput,
+  PluginObserverInput,
+  PluginTransformInput,
+} from "sypi/sdk/hooks";
+import {
+  BEFORE_REQUEST,
+  CHECKPOINT,
+  COMMAND,
+  COMPLETE,
+  declarations,
+  OBSERVED,
+  SETTLE,
+} from "./declarations.ts";
+import { Engine, USAGE } from "./engine.ts";
+import { HostIo, NOTICE, VIEW, type Request } from "./io.ts";
 
+const FEATURES = [
+  "host.supervision.v1",
+  "host.effects.v1",
+  "host.contributions.v1",
+  "host.observation.v1",
+] as const;
 const pending = new Map<
   string,
   {
@@ -22,11 +42,9 @@ const pending = new Map<
 let serial = 0;
 let instanceId: string | undefined;
 let contributionMode: ContributionMode | undefined;
-let consumer: GoalConsumer;
-let work = Promise.resolve();
-const cancelled = new Set<string>();
+let engine: Engine;
+let initialized: Promise<void>;
 const send = hostSender((line) => process.stdout.write(line));
-// ES2022 does not include Promise.withResolvers.
 const request: Request = <M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
@@ -53,27 +71,31 @@ const request: Request = <M extends PluginHostMethod>(
   });
 const tracker = trackEffects(request);
 const diagnostic = (error: unknown) => {
-  process.stderr.write(`${String(error).slice(0, 1024)}\n`);
+  const message = String(error).slice(0, 1024);
+  process.stderr.write(`${message}\n`);
 };
-async function handle(frame: PluginHostRequest) {
+const cancelled = new Set<string>();
+
+async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>) {
   await initialized;
-  if (frame.method !== "plugin.invoke") throw new Error(`Unsupported goal method: ${frame.method}`);
   const p = frame.params;
   try {
     if (!p.occurrenceId || cancelled.delete(p.invocationId))
       throw new Error("Missing or cancelled admitted invocation");
+    const id = p.handler.id;
+    const input = p.input as never;
     const output =
-      p.handler.id === "goal"
-        ? await consumer.command(p.occurrenceId, p.scope, p.input)
-        : p.handler.id === "goal-checkpoint"
-          ? await consumer.checkpoint(p.occurrenceId, p.scope, p.input)
-          : p.handler.id === "goal-run"
-            ? await consumer.run(p.occurrenceId, p.scope, p.input)
-            : (() => {
-                throw new Error("Unknown goal handler");
-              })();
-    if (cancelled.delete(p.invocationId))
-      throw new Error("Cancelled; checkpoint may already be persisted");
+      id === COMMAND.id
+        ? await engine.command(p.occurrenceId, p.scope, commandText(p.input))
+        : id === CHECKPOINT.id || id === COMPLETE.id
+          ? await engine.tool(id, p.occurrenceId, p.scope, p.input)
+          : id === BEFORE_REQUEST.id
+            ? await engine.instructions(p.occurrenceId, input as PluginTransformInput as never)
+            : id === SETTLE.id
+              ? await engine.settle(p.occurrenceId, input as PluginControllerInput)
+              : (() => {
+                  throw new Error("Unknown goal handler");
+                })();
     send({
       jsonrpc: "2.0",
       id: frame.id,
@@ -83,7 +105,7 @@ async function handle(frame: PluginHostRequest) {
         status: "completed",
         output,
       },
-    });
+    } as never);
   } catch (error) {
     diagnostic(error);
     send({
@@ -96,11 +118,41 @@ async function handle(frame: PluginHostRequest) {
         effects: tracker.effects(p.occurrenceId),
         reason: String(error).slice(0, 1024),
       },
-    });
+    } as never);
   } finally {
     tracker.finish(p.occurrenceId);
   }
 }
+
+function commandText(input: unknown): string {
+  const text = (input as { arguments?: { text?: unknown } } | null)?.arguments?.text;
+  if (text === undefined || text === null) return "";
+  if (typeof text !== "string" || text.length > 4200) throw new Error(`Use ${USAGE}`);
+  return text;
+}
+
+async function observe(frame: Extract<PluginHostRequest, { method: "plugin.observe" }>) {
+  await initialized;
+  const p = frame.params;
+  const reply = (result: Record<string, unknown>) =>
+    send({
+      jsonrpc: "2.0",
+      id: frame.id,
+      result: { instanceId: p.instanceId, observationId: p.observationId, ...result },
+    } as never);
+  try {
+    if (!p.occurrenceId) throw new Error("Missing admitted occurrence");
+    if (!cancelled.delete(p.observationId))
+      await engine.observe(p.occurrenceId, p.event as PluginObserverInput);
+    reply({ status: "observed" });
+  } catch (error) {
+    diagnostic(error);
+    reply({ status: "failed", reason: String(error).slice(0, 1024) });
+  } finally {
+    tracker.finish(p.occurrenceId);
+  }
+}
+
 let buffered: number[] = [];
 process.stdin.on("data", (bytes: Buffer) => {
   try {
@@ -116,7 +168,7 @@ process.stdin.on("data", (bytes: Buffer) => {
         direction: "host-to-plugin",
         responseMethod: waiter?.method,
         protocol: { major: 1, minor: 1 },
-        features: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
+        features: [...FEATURES],
         contributionMode,
       });
       if (!("method" in frame)) {
@@ -153,7 +205,19 @@ process.stdin.on("data", (bytes: Buffer) => {
             status: "accepted",
           },
         });
-      } else if ("id" in frame) work = work.then(() => handle(frame)).catch(diagnostic);
+      } else if (frame.method === "plugin.observe.cancel") {
+        cancelled.add(frame.params.observationId);
+        send({
+          jsonrpc: "2.0",
+          id: frame.id,
+          result: {
+            instanceId: frame.params.instanceId,
+            observationId: frame.params.observationId,
+            status: "accepted",
+          },
+        });
+      } else if (frame.method === "plugin.invoke") void invoke(frame).catch(diagnostic);
+      else if (frame.method === "plugin.observe") void observe(frame).catch(diagnostic);
     }
   } catch (error) {
     diagnostic(error);
@@ -161,7 +225,7 @@ process.stdin.on("data", (bytes: Buffer) => {
   }
 });
 process.stdin.on("end", () => process.exit(0));
-const initialized = (async () => {
+initialized = (async () => {
   const pkg = JSON.parse(process.env["SYPI_PLUGIN_PACKAGE"] ?? "null");
   const revision = process.env["SYPI_PLUGIN_REGISTRY_REVISION"];
   if (!pkg || !revision)
@@ -170,12 +234,7 @@ const initialized = (async () => {
     protocols: [{ major: 1, minor: 1 }],
     applicationVersion: { major: 0, minor: 1, patch: 0 },
     package: pkg,
-    requiredFeatures: [
-      "host.supervision.v1",
-      "host.effects.v1",
-      "host.contributions.v1",
-      "host.child-work.v1",
-    ],
+    requiredFeatures: [...FEATURES],
     optionalFeatures: [],
     limits: { frameBytes: 65536, nesting: 16, identifierBytes: 256, collectionEntries: 128 },
   });
@@ -185,7 +244,12 @@ const initialized = (async () => {
     instanceId,
     handshake: {
       protocols: [{ major: 1, minor: 1 }],
-      requiredFeatures: ["contribution.registry.v1", "contribution.portable.v1"],
+      requiredFeatures: [
+        "contribution.registry.v1",
+        "contribution.portable.v1",
+        "contribution.hooks.v1",
+        "contribution.observers.v1",
+      ],
       optionalFeatures: [],
       requiredInteractions: ["text"],
       optionalInteractions: [],
@@ -200,9 +264,28 @@ const initialized = (async () => {
     mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
   });
   if (described.status !== "described") throw new Error(described.reason);
-  const view = described.results[1];
-  if (!view) throw new Error("Missing goal progress view registration");
-  consumer = new GoalConsumer(handshake.instance, tracker.request, view);
+  const registration = (id: string) => {
+    const found = described.results[declarations.findIndex((item) => item.contributionId === id)];
+    if (!found) throw new Error(`Missing goal registration ${id}`);
+    return found;
+  };
+  engine = new Engine(
+    new HostIo(handshake.instance, tracker.request, {
+      view: registration(VIEW),
+      notice: registration(NOTICE),
+    }),
+    Date.now,
+    diagnostic,
+  );
+  for (const phase of OBSERVED) {
+    const observer = registration(`goal-observe-${phase}`);
+    await request("host.events.subscribe", {
+      instanceId,
+      registrationId: observer.registrationId,
+      expectedRevision: observer.revision,
+      remainingMs: 30000,
+    });
+  }
 })();
 void initialized.catch((error) => {
   diagnostic(error);

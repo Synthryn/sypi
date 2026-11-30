@@ -2,8 +2,8 @@
   "manifestVersion": 1,
   "displayName": "Goal",
   "toolTitles": {
-    "goal-checkpoint": "Record goal checkpoint",
-    "goal-run": "Run goal"
+    "goal-checkpoint": "Record goal progress",
+    "goal-complete": "Complete goal"
   },
   "identity": {
     "origin": "local:sypi-goal",
@@ -30,17 +30,22 @@
     {
       "id": "goal",
       "name": "goal",
-      "description": "Start a durable goal, or resume, stop or show it",
+      "description": "Set a goal the agent keeps working on until it is verified done",
       "icon": "chart",
       "aliases": ["objective"]
     }
   ],
-  "provides": [{ "role": "goal-control", "command": "goal" }],
+  "provides": [
+    {
+      "role": "goal-control",
+      "command": "goal"
+    }
+  ],
   "tools": [
     {
       "kind": "tool",
       "contributionId": "goal-checkpoint",
-      "description": "Persist a progress note for this session's goal. Unknown effects block resume; this tool never replays work.",
+      "description": "Record progress on the session's goal, or report it blocked when only the user can unblock it. Never ends the goal.",
       "handler": {
         "id": "goal-checkpoint",
         "inputContract": "goal-checkpoint-input-v1",
@@ -53,11 +58,12 @@
         "properties": {
           "progressNote": {
             "type": "string",
-            "maxLength": 2048
+            "minLength": 1,
+            "maxLength": 1024
           },
           "outcome": {
             "type": "string",
-            "enum": ["checkpoint", "unknown"]
+            "enum": ["checkpoint", "blocked"]
           }
         },
         "required": ["progressNote", "outcome"],
@@ -68,22 +74,47 @@
         "properties": {
           "status": {
             "type": "string",
-            "enum": ["checkpointed"]
-          },
-          "goalText": {
-            "type": "string",
-            "maxLength": 8192
-          },
-          "progressNote": {
-            "type": "string",
-            "maxLength": 2048
+            "maxLength": 32
           },
           "phase": {
             "type": "string",
-            "enum": ["running", "unknown"]
+            "enum": ["none", "active", "paused", "limited", "blocked", "complete"]
+          },
+          "goalText": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "progressNote": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "tokensUsed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tokenBudget": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "turns": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 4200
           }
         },
-        "required": ["status", "goalText", "progressNote", "phase"],
+        "required": [
+          "status",
+          "phase",
+          "goalText",
+          "progressNote",
+          "tokensUsed",
+          "tokenBudget",
+          "turns",
+          "message"
+        ],
         "additionalProperties": false
       },
       "consent": {
@@ -93,30 +124,25 @@
     },
     {
       "kind": "tool",
-      "contributionId": "goal-run",
-      "description": "Run the goal's next bounded step(s) as host child work through a pre-approved role (user binds the role to contribution goal-run). Only while the goal is running; a stopped or interrupted step is never replayed. Child output is untrusted context, not approval.",
+      "contributionId": "goal-complete",
+      "description": "Mark the session's goal complete. Call it only after checking the real current state against every requirement, and put that evidence in the call.",
       "handler": {
-        "id": "goal-run",
-        "inputContract": "goal-run-input-v1",
-        "outputContract": "goal-run-output-v1"
+        "id": "goal-complete",
+        "inputContract": "goal-complete-input-v1",
+        "outputContract": "goal-complete-output-v1"
       },
-      "inputSchemaRevision": "goal-run-input-v1",
-      "outputSchemaRevision": "goal-run-output-v1",
+      "inputSchemaRevision": "goal-complete-input-v1",
+      "outputSchemaRevision": "goal-complete-output-v1",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "role": {
+          "evidence": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 256
-          },
-          "maxSteps": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 5
+            "maxLength": 1024
           }
         },
-        "required": [],
+        "required": ["evidence"],
         "additionalProperties": false
       },
       "outputSchema": {
@@ -124,50 +150,47 @@
         "properties": {
           "status": {
             "type": "string",
-            "enum": ["stepped", "refused"]
+            "maxLength": 32
           },
           "phase": {
             "type": "string",
-            "enum": ["running", "stopping", "stopped", "completed", "unknown"]
+            "enum": ["none", "active", "paused", "limited", "blocked", "complete"]
           },
           "goalText": {
             "type": "string",
-            "maxLength": 8192
+            "maxLength": 4000
           },
           "progressNote": {
             "type": "string",
-            "maxLength": 2048
+            "maxLength": 1024
           },
-          "steps": {
-            "type": "array",
-            "maxItems": 5,
-            "items": {
-              "type": "object",
-              "properties": {
-                "seq": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 1000000
-                },
-                "outcome": {
-                  "type": "string",
-                  "maxLength": 32
-                },
-                "verdict": {
-                  "type": "string",
-                  "maxLength": 300
-                }
-              },
-              "required": ["seq", "outcome", "verdict"],
-              "additionalProperties": false
-            }
+          "tokensUsed": {
+            "type": "integer",
+            "minimum": 0
           },
-          "detail": {
+          "tokenBudget": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "turns": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "message": {
             "type": "string",
-            "maxLength": 6000
+            "maxLength": 4200
           }
         },
-        "required": ["status", "phase", "goalText", "progressNote", "steps", "detail"],
+        "required": [
+          "status",
+          "phase",
+          "goalText",
+          "progressNote",
+          "tokensUsed",
+          "tokenBudget",
+          "turns",
+          "message"
+        ],
         "additionalProperties": false
       },
       "consent": {
@@ -178,7 +201,32 @@
   ],
   "loops": [],
   "providers": [],
-  "hooks": [],
+  "hooks": [
+    {
+      "event": "model.before_request",
+      "activation": "enabled"
+    },
+    {
+      "event": "run.before_settle",
+      "activation": "enabled"
+    },
+    {
+      "event": "model.usage",
+      "activation": "enabled"
+    },
+    {
+      "event": "tool.finished",
+      "activation": "enabled"
+    },
+    {
+      "event": "run.stopped",
+      "activation": "enabled"
+    },
+    {
+      "event": "run.settled",
+      "activation": "enabled"
+    }
+  ],
   "ui": {
     "portable": true,
     "surfaces": ["session-panel"],
@@ -188,19 +236,15 @@
     "schema": 1,
     "concurrentGenerationWrites": true
   },
-  "requestedCapabilities": [
-    "child.await",
-    "child.cancel",
-    "child.roles",
-    "child.start",
-    "child.status",
-    "presentation.publish",
-    "state.read",
-    "state.write"
-  ],
+  "requestedCapabilities": ["presentation.publish", "state.read", "state.write"],
   "impact": {
     "staticPrompt": [],
-    "conditionalPrompt": [],
+    "conditionalPrompt": [
+      {
+        "trigger": "A goal is active",
+        "measurement": "One instruction block with the objective and completion rules on each model request, and a continuation message after each turn the goal extends"
+      }
+    ],
     "modelCalls": {
       "beforeInvocation": "none",
       "afterInvocation": "unknown"

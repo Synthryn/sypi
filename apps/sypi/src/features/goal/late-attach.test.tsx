@@ -12,11 +12,20 @@ afterEach(async () => {
 });
 
 const GOAL: GoalControl = {
-  state: () => Promise.resolve({ objective: "Migrate billing", status: "active", step: 1 }),
+  state: () =>
+    Promise.resolve({
+      objective: "Migrate billing",
+      status: "active",
+      step: 1,
+      tokensUsed: 0,
+      elapsedSeconds: 0,
+    }),
   onChanged: () => () => undefined,
   start: () => Promise.resolve({ ok: true }),
   resume: () => Promise.resolve({ ok: true }),
-  stop: () => Promise.resolve({ ok: true }),
+  pause: () => Promise.resolve({ ok: true }),
+  complete: () => Promise.resolve({ ok: true }),
+  drop: () => Promise.resolve({ ok: true }),
 };
 
 describe("features that read a runtime capability when they install", () => {
