@@ -7,16 +7,24 @@ import { usageControl } from "./catalog.ts";
 import { statsSource } from "./stats-source.ts";
 import { historyControl } from "./history.ts";
 import type { RuntimeControl } from "./control.ts";
+import { profileDirectories } from "./directories-control.ts";
 
-/** The stored-evidence readbacks of a runtime: older history pages, usage, saved requests, original outputs, instruction preview. */
+/** The profile-bound readbacks of a runtime: older history pages, usage, saved requests, original outputs, instruction preview, and the session's added directories. */
 export function readbackControls(
   peer: RemoteProfilePeerWithProviderBindings,
   snapshot: () => RuntimeClientSnapshot | undefined,
 ): Pick<
   RuntimeControl,
-  "history" | "usage" | "savedRequests" | "stats" | "originals" | "instructionPreview"
+  | "history"
+  | "usage"
+  | "savedRequests"
+  | "stats"
+  | "originals"
+  | "instructionPreview"
+  | "directories"
 > {
   return {
+    directories: profileDirectories(peer, () => snapshot()?.profile.id),
     history: historyControl(peer, snapshot),
     usage: usageControl(peer, () => snapshot()?.profile.id),
     savedRequests: savedRequestsControl(peer, () => {

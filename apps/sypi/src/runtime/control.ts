@@ -1,3 +1,4 @@
+import type { DirectoriesControl } from "./directories-control.ts";
 import type { ForkControl } from "./fork-control.ts";
 import type { HandoffControl } from "./handoff-control.ts";
 import type { InstructionPreviewControl } from "./instructions.ts";
@@ -122,6 +123,8 @@ export interface RuntimeControl {
   fork?: ForkControl | undefined;
   /** Summarize the active session and continue it in a new one; absent when the runtime cannot. */
   handoff?: HandoffControl | undefined;
+  /** Extra directories of the session's workspace; absent when the runtime cannot hold them. */
+  directories?: DirectoriesControl | undefined;
   /** Called when a package asks to show a workspace file in the editor pane (an absolute path); returns the unsubscribe. */
   onPluginOpenFile?: (listener: (request: PluginOpenFile) => void) => () => void;
   /** Called when a package asks to open an address in the person's browser (consent already given); returns the unsubscribe. */

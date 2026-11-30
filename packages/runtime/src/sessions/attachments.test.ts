@@ -82,6 +82,25 @@ describe("resolveAttachments", () => {
     ]);
   });
 
+  it("attaches a file of an added root by absolute path only, and refuses links out of it", async () => {
+    const dir = workspace();
+    const added = join(root ?? "", "added");
+    mkdirSync(added);
+    writeFileSync(join(added, "n.txt"), "note\n");
+    symlinkSync(join(root ?? "", "outside.txt"), join(added, "link.txt"));
+    const attach = async (path: string, roots: readonly string[]) => {
+      const result = await resolveAttachments(dir, [{ path }], undefined, roots);
+      return result.ok ? result.blocks : result.reason;
+    };
+    expect(await attach(join(added, "n.txt"), [added])).toEqual([
+      `<attachment path="${join(added, "n.txt")}">\nnote\n\n</attachment>`,
+    ]);
+    // Removed from the session, the same mention is refused; so is a relative route into it.
+    expect(await attach(join(added, "n.txt"), [])).toContain("outside the workspace");
+    expect(await attach("../added/n.txt", [added])).toContain("outside the workspace");
+    expect(await attach(join(added, "link.txt"), [added])).toContain("outside the workspace");
+  });
+
   it("cuts a large file at the limit and says so", async () => {
     const [block] = await blocks(workspace(), [{ path: "big.txt" }]);
     expect(block).toContain('truncated="true"');

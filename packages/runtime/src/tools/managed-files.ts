@@ -67,6 +67,8 @@ export interface ManagedFileApprovalRequest {
   readonly ceilingGrantId?: string;
   readonly path: string;
   readonly workspaceRoot: string;
+  /** Set when the file is under a directory the session added to its workspace. */
+  readonly addedRoot?: true;
   readonly resourcePath: string;
   readonly resourceIdentity: ManagedFileResourceIdentity;
   readonly journalScope: JournalScope;
@@ -81,6 +83,8 @@ interface ManagedFileWriteApprovalBase {
   readonly grantId: string;
   readonly path: string;
   readonly workspaceRoot: string;
+  /** Set when the file is under a directory the session added to its workspace. */
+  readonly addedRoot?: true;
   readonly resourcePath: string;
   readonly parentIdentity: ManagedFileResourceIdentity;
   readonly journalScope: JournalScope;
@@ -1133,7 +1137,7 @@ async function cleanup(path: string | undefined): Promise<void> {
   if (path) await unlink(path).catch(() => undefined);
 }
 
-export async function createManagedFileTools(input: {
+export interface ManagedFileToolsInput {
   readonly root: string;
   readonly execution: ManagedFileExecution;
   readonly scope: JournalScope;
@@ -1143,11 +1147,21 @@ export async function createManagedFileTools(input: {
   readonly originalStore?: OriginalStore;
   readonly skillSources?: readonly ManagedSkillSource[];
   readonly askUser?: boolean;
+  /**
+   * The root is a directory the session added, not the workspace: persistent consent is by
+   * workspace-relative path, so an added root's consent path is absolute and matches no stored
+   * grant (its calls always ask).
+   */
+  readonly addedRoot?: boolean;
   readonly consent?: {
     readonly enforcement: GrantEnforcement;
     readonly authority: AuthoritySnapshot;
   };
-}): Promise<ManagedFileToolPort> {
+}
+
+export async function createManagedFileTools(
+  input: ManagedFileToolsInput,
+): Promise<ManagedFileToolPort> {
   const options = input;
   const root = await realpath(options.root);
   const rootInfo = await lstat(root, { bigint: true });
@@ -1186,7 +1200,11 @@ export async function createManagedFileTools(input: {
       grants.find((grant) => grant.operations.has(operation) && inside(grant.directory, path));
     if (!base || !consent) return base;
     const id = `consent:${digest(Buffer.from(JSON.stringify([operation, callId, path])))}`;
-    consentGrants.set(id, { base, operation, path: relative(root, path).split(sep).join("/") });
+    consentGrants.set(id, {
+      base,
+      operation,
+      path: options.addedRoot ? path : relative(root, path).split(sep).join("/"),
+    });
     return { ...base, id };
   };
   const consentCurrent = (id: string): boolean => {
@@ -2690,7 +2708,26 @@ async function cancelIntent(
     : { status: "reconcile", reason: "result-unavailable" };
 }
 
+/**
+ * A file path as a model may name it: relative to the workspace, or absolute with no empty, dot or
+ * parent segment. Whether an absolute one lies inside a root the session added is the tools' call.
+ */
+function validateManagedFilePath(value: unknown, label: string): void {
+  if (typeof value === "string" && isAbsolute(value) && !value.includes("\0")) {
+    if (
+      value
+        .split(/[\\/]/u)
+        .slice(1)
+        .every((part) => part !== "" && part !== "." && part !== "..")
+    )
+      return;
+    throw new TypeError(`${label} must not contain empty, dot, or parent segments`);
+  }
+  relativeParts(value, label);
+}
+
 export {
+  validateManagedFilePath,
   relativeParts as validateManagedFileRelativePath,
   checkText as validateManagedFileReplacement,
 };

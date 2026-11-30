@@ -11,6 +11,7 @@ import { CHANGES_REVIEW_OPEN } from "../changes-review/index.tsx";
 import { sameChanges, selectChanges, type FileChange } from "../changes/model.ts";
 import { fill } from "../session-commands/model.ts";
 import { foldersAbove, repoStatus } from "./git.ts";
+import { addedRows, insideRoots } from "./roots.ts";
 import { searchRows, treeRows, type Row } from "./tree.ts";
 
 export const EXPLORER_OPEN = "explorer.open";
@@ -36,6 +37,8 @@ export interface ExplorerState {
   readonly agent: ReadonlyMap<string, string>;
   readonly agentDirs: ReadonlySet<string>;
 }
+
+const NO_ROOTS: readonly string[] = [];
 
 const EMPTY: ExplorerState = {
   root: "",
@@ -129,6 +132,7 @@ export function createExplorer(deps: {
   let running = false;
   let again = false;
   let workspace = "";
+  let roots = NO_ROOTS;
   let lastChanges: readonly FileChange[] = [];
   let lastRuns: unknown;
 
@@ -147,10 +151,16 @@ export function createExplorer(deps: {
     const filter = state.get().filter;
     const repo = ui.markers || ui.respectGitignore ? await repoStatus(folder) : undefined;
     const inRepo = repo !== undefined;
-    const tree =
+    const main =
       filter === ""
         ? await treeRows(folder, open, ui, inRepo)
         : await searchRows(folder, filter, ui, inRepo);
+    // The session's added directories follow the workspace's tree; a filter searches the workspace only.
+    roots = app.get().directories ?? NO_ROOTS;
+    const extra = filter === "" && roots.length > 0 ? await addedRows(roots, open, ui) : undefined;
+    const tree = extra
+      ? { rows: [...main.rows, ...extra.rows], capped: main.capped || extra.capped }
+      : main;
     const changes = selectChanges(client.get());
     lastChanges = changes;
     const agent = agentFiles(changes, folder);
@@ -206,7 +216,8 @@ export function createExplorer(deps: {
     }),
     // `/cd` and project switches move the workspace under a tree that is already showing.
     app.subscribe(() => {
-      if (watching > 0 && here() !== workspace) refresh();
+      if (watching > 0 && (here() !== workspace || (app.get().directories ?? NO_ROOTS) !== roots))
+        refresh();
     }),
   ];
 
@@ -303,7 +314,7 @@ export function createExplorer(deps: {
       if (
         mention === undefined ||
         sessionId === undefined ||
-        resolveInside(here(), path) === undefined
+        (resolveInside(here(), path) ?? insideRoots(roots, path)) === undefined
       )
         return refuse(path);
       const draft = selectDraft(client.get(), sessionId);
@@ -314,7 +325,8 @@ export function createExplorer(deps: {
       postNotice(client, fill(words().attached, { path }));
     },
     edit(path) {
-      if (resolveInside(here(), path) === undefined) return refuse(path);
+      if ((resolveInside(here(), path) ?? insideRoots(roots, path)) === undefined)
+        return refuse(path);
       void (async () => {
         const result = await actions.run(EDIT_ACTION, path);
         if (result.ok) sheet.set(false);

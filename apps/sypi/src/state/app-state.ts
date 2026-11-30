@@ -68,6 +68,8 @@ export interface AppState {
   readonly panelFocused?: boolean;
   /** The plan package's plan mode, kept by the plan-mode feature. */
   readonly planMode?: PlanPhase | undefined;
+  /** Directories the session added to its workspace; kept by the directories feature, read by the explorer and the composer's file mentions. */
+  readonly directories?: readonly string[];
   /** The vim key preset is in normal mode; kept by the key-presets feature, read by the composer. */
   readonly vimNormal?: boolean;
 }

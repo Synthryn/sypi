@@ -18,7 +18,23 @@ describe("describing a file approval", () => {
     );
     const read = describeApproval(approval("read", "")).arguments;
     expect(read).toContain("path: allowed/notes.txt");
+    expect(read).toContain("root: /work\n");
     expect(read).not.toContain("replacement");
+  });
+});
+
+describe("describing which root a file approval is under", () => {
+  it("names an added directory, and says nothing when the path is not a suffix of the file", () => {
+    const added = {
+      approvalId: "a2",
+      path: "src/lib.ts",
+      resourcePath: "/other/repo/src/lib.ts",
+      operation: "edit",
+      replacement: "x",
+    } as unknown as PrivateRuntimeApproval;
+    expect(describeApproval(added).arguments).toContain("root: /other/repo\n");
+    const redacted = { ...added, path: "[redacted]" } as unknown as PrivateRuntimeApproval;
+    expect(describeApproval(redacted).arguments).not.toContain("root:");
   });
 });
 

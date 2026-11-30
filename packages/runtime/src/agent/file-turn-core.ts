@@ -25,6 +25,7 @@ import {
 import { validateWorkspaceSearch, type WorkspaceSearchInput } from "../tools/workspace-search.ts";
 import {
   validateManagedFileReadRange,
+  validateManagedFilePath,
   validateManagedFileRelativePath,
   validateManagedFileReplacement,
   type ManagedFileToolResult,
@@ -742,7 +743,7 @@ export function prepareFileToolBatch(
       try {
         if (Object.hasOwn(value, "range") && value["range"] !== null)
           range = validateManagedFileReadRange(value["range"]);
-        validateManagedFileRelativePath(path, "file path");
+        validateManagedFilePath(path, "file path");
       } catch {
         return { status: "invalid", reason: "malformed-call" };
       }
@@ -762,7 +763,7 @@ export function prepareFileToolBatch(
         return { status: "invalid", reason: "malformed-call" };
       }
       try {
-        validateManagedFileRelativePath(path, "file path");
+        validateManagedFilePath(path, "file path");
         validateManagedFileReplacement(replacement);
       } catch {
         return { status: "invalid", reason: "malformed-call" };
@@ -805,7 +806,7 @@ export function prepareFileToolBatch(
         return { status: "invalid", reason: "malformed-call" };
       }
       try {
-        validateManagedFileRelativePath(path, "file path");
+        validateManagedFilePath(path, "file path");
         validateManagedFileReplacement(content);
       } catch {
         return { status: "invalid", reason: "malformed-call" };
@@ -845,7 +846,7 @@ export function prepareFileToolBatch(
       let range: FileReadRange;
       let maxResults: number;
       try {
-        validateManagedFileRelativePath(path, "file path");
+        validateManagedFilePath(path, "file path");
         validateFileSearchQuery(query);
         range = validateFileSearchRange({ offset, length });
         if (range.length > MAX_FILE_READ_BYTES) {

@@ -1,4 +1,5 @@
 import { imageParts, userContent } from "../sessions/image-parts.ts";
+import { withDirectories } from "./added-directories.ts";
 import { withRuleFiles } from "./rule-files.ts";
 import { SIMPLE_CHAT_SERVICES } from "../providers/_dialects/simple-services.ts";
 import { projectToolResult } from "../plugins/result-projection.ts";
@@ -430,7 +431,7 @@ async function instructionsOf(admitted: AdmittedSubmission): Promise<string> {
     );
   }
   return composeInstructions(
-    withRuleFiles(instructions, admitted.ruleFiles),
+    withDirectories(withRuleFiles(instructions, admitted.ruleFiles), admitted.directories),
     selected.skills,
     admitted.skillResources !== undefined,
   );

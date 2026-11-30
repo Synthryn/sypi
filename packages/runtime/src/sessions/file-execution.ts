@@ -1,3 +1,4 @@
+import { createRootedFileTools, resolveAddedRoots } from "../tools/added-roots.ts";
 import { loadRuleFiles, parseRuleFileSetting, type RuleFiles } from "../context/rule-files.ts";
 import { contextSettings } from "../profiles/context-settings.ts";
 import { resolveChildWork } from "../profiles/child-work.ts";
@@ -21,7 +22,6 @@ import type { AuthoritySnapshot } from "../permissions/grants.ts";
 import type { GrantEnforcement } from "../service/grants.ts";
 import {
   captureManagedFileSnapshotForAdmission,
-  createManagedFileTools,
   type ManagedFileAdmissionSnapshot,
   type ManagedFileExecution,
   type ManagedFileOwnerPort,
@@ -61,6 +61,8 @@ export type RuntimeFileExecutionResult =
       readonly skillResources?: ManagedFileToolPort["skillResources"];
       /** Rule files of other tools read at admission; a queued message keeps what it saw. */
       readonly ruleFiles?: RuleFiles;
+      /** Added workspace roots this run was admitted with; the instructions name them. */
+      readonly directories?: readonly string[];
     }
   | Exclude<RuntimeSubmissionAdmissionResult, { readonly status: "admitted" }>;
 
@@ -320,6 +322,8 @@ interface FrozenFileSelection {
   };
   readonly skills: readonly Omit<RuntimeSkillInstruction, "execution">[];
   readonly skillStatus: "ready" | "unavailable";
+  /** Physical roots the session had added when the run was admitted; absent in older records. */
+  readonly directories?: readonly string[];
 }
 
 /** Internal runtime owner; authority is supplied at bootstrap, never by a submission. */
@@ -443,6 +447,10 @@ export class RuntimeFileExecutionOwner {
               });
         if (authority && !this.#grants?.current(profile.profile.profileId, authority))
           throw new Error("profile authority changed during file admission");
+        const directories = await resolveAddedRoots(
+          contextSettings(profile.profile.sections.context.values).directories,
+          this.#workspaceRoot,
+        );
         const frozen: FrozenFileSelection = {
           workspaceRoot: this.#workspaceRoot,
           ...(customization ? { customization } : {}),
@@ -479,6 +487,7 @@ export class RuntimeFileExecutionOwner {
           selection,
           skills: captured.skills,
           skillStatus: captured.status,
+          ...(directories.length === 0 ? {} : { directories }),
         };
         return frozen as unknown as ControlValue;
       },
@@ -906,7 +915,8 @@ export class RuntimeFileExecutionOwner {
             ),
           ),
         });
-        const tools = await createManagedFileTools({
+        const tools = await createRootedFileTools({
+          directories: frozen?.directories ?? [],
           root: frozen?.workspaceRoot ?? this.#workspaceRoot,
           execution,
           scope: admission.scope,
@@ -948,6 +958,7 @@ export class RuntimeFileExecutionOwner {
           commandAuthorityAvailable: frozen?.commandAuthorityAvailable === true,
           skillInstructions,
           ruleFiles,
+          directories: frozen?.directories ?? [],
           ...(tools.skillResources ? { skillResources: tools.skillResources } : {}),
         });
       })

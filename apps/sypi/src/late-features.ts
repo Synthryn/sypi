@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Settings } from "./config/settings.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { DEFERRED } from "./features/deferred.ts";
+import { directoriesFeature } from "./features/directories/index.tsx";
 import {
   lazyHandoff,
   lazyOriginals,
@@ -179,6 +180,7 @@ export function lateFeatures(deps: {
     createSessionTabsFeature({ home }),
     forkFeature({ control }),
     lazyHandoff({ control }),
+    directoriesFeature({ control }),
     promptHistoryFeature({ control }),
     usageFeature({ control }),
     lazyStats({ control, home }),

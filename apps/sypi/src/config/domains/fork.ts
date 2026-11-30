@@ -1,4 +1,5 @@
 import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { DIRECTORIES_SETTINGS } from "./directories.ts";
 import { HANDOFF_SETTINGS } from "./handoff.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
@@ -87,6 +88,7 @@ export const FORK_SETTINGS = [
   forkNest,
   ...Object.values(FORK_TEXT),
   ...HANDOFF_SETTINGS,
+  ...DIRECTORIES_SETTINGS,
 ] as const;
 
 export type ForkConfig = TextValues<typeof FORK_TEXT> & {

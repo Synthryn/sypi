@@ -41,6 +41,10 @@ export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDeta
     tool: approval.operation ?? "file",
     arguments: [
       `path: ${approval.path}`,
+      // The directory the path is under: the workspace or one the session added.
+      ...(approval.resourcePath.endsWith(`/${approval.path}`)
+        ? [`root: ${approval.resourcePath.slice(0, -(approval.path.length + 1))}`]
+        : []),
       ...(approval.operation === undefined ? [] : [`operation: ${approval.operation}`]),
       ...(model === "" ? [] : [`requested by: ${model}`]),
       // A read changes nothing; only a change has replacement text worth stating.

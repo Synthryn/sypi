@@ -129,6 +129,29 @@ describe("the file tree", () => {
     expect(mentionOf('a"b')).toBeUndefined();
   });
 
+  it("lists a directory the session added under its own heading and attaches its files by absolute path", async () => {
+    const added = project({ "lib/util.ts": "u", "note.md": "n" });
+    const m = await mount(project(FILES));
+    m.app.set((state) => ({ ...state, directories: [added] }));
+    await m.actions.run(EXPLORER_OPEN);
+    await until(m, "README.md");
+    // Closed at first: the heading is there, its files are not read.
+    expect(m.view.frame()).not.toContain("note.md");
+    await m.view.user.press(m.view.getByText(new RegExp(`${added.split("/").at(-1)}/`, "u")));
+    await until(m, "note.md");
+    await m.view.user.press(m.view.getByText("note.md"));
+    await until(m, "Attach");
+    await m.view.user.press(m.view.getByRole("button", { name: "Attach" }));
+    await m.settle();
+    expect(selectDraft(m.client.get(), "s1")).toBe(`@${join(added, "note.md")} `);
+    // Taking the directory away drops its rows.
+    m.app.set((state) => ({ ...state, directories: [] }));
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(m.view.frame()).not.toContain("note.md");
+    });
+  });
+
   it("opens the selected file in the editor pane", async () => {
     const m = await mount(project(FILES));
     const opened: (string | undefined)[] = [];

@@ -76,6 +76,7 @@ it("inherited auto settings remain explicit and admitted resolved snapshots do n
     maxModelRequestsPerChild: 30,
     ruleFiles: "AGENTS.md",
     modelRoles: "{}",
+    directories: "[]",
     maxContinuationsPerTurn: 3,
   });
   expect(admitted.sections.context.provenance["/compaction"]).toMatchObject({
@@ -109,6 +110,9 @@ it("invalid Context choices and thresholds reject without replacing saved settin
     { summaryPrompt: " " },
     { modelRoles: '{"turbo":{}}' },
     { modelRoles: "[]" },
+    { directories: "not json" },
+    { directories: '["relative"]' },
+    { directories: '{"a":1}' },
   ]) {
     expect(() => contextSettings(values)).toThrow("invalid Context settings");
     const resolved = resolveProfile({

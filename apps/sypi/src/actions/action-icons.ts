@@ -95,6 +95,8 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "session.logout": "signout",
   "profile.pick": "user",
   "workspace.cd": "workspace",
+  "session.dirs": "workspace",
+  "session.dirs.add": "workspace",
   "session.side": "ask",
   "session.compact": "compact",
   "session.fork": "branch",

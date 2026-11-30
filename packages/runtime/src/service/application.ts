@@ -82,6 +82,8 @@ import { createContextControl } from "./context-control.ts";
 import { askSide } from "./side-question.ts";
 import { modelContextLimits, type ModelContextLimits } from "../context/capacity.ts";
 import { loadRuleFiles, parseRuleFileSetting, withRuleFiles } from "../context/rule-files.ts";
+import { withDirectories, parseDirectorySetting } from "../context/added-directories.ts";
+import { resolveAddedRoots } from "../tools/added-roots.ts";
 import { MAX_FORK_EXCERPT } from "../../../protocol/src/session-fork.ts";
 import { forkSession, linkHandoff } from "./session-fork.ts";
 import {
@@ -4138,6 +4140,12 @@ export async function startPrivateRuntimeApplication(
         execution: pending.request.target.execution,
         ...(refreshOwner ? { refreshOwner } : {}),
         selectors: fileConsentSelectors(pending.request.operation, pending.request.target.path),
+        ...(pending.request.target.addedRoot === true
+          ? {
+              persistentUnavailableReason:
+                "Persistent consent is unavailable for added directories; each file call asks.",
+            }
+          : {}),
       };
     },
     command: (target) => {
@@ -4347,7 +4355,10 @@ export async function startPrivateRuntimeApplication(
     return undefined;
   };
   const fileApprovalCeiling = (
-    target: Pick<ManagedFileApprovalRequest, "grantId" | "resourcePath" | "ceilingGrantId">,
+    target: Pick<
+      ManagedFileApprovalRequest,
+      "grantId" | "resourcePath" | "ceilingGrantId" | "workspaceRoot" | "addedRoot"
+    >,
     operation: PrivateRuntimeApprovalOperation,
   ): string | undefined => {
     if (!target.grantId.startsWith("consent:")) return target.grantId;
@@ -4355,12 +4366,30 @@ export async function startPrivateRuntimeApplication(
     if (target.ceilingGrantId !== undefined) return target.ceilingGrantId;
     const permission = operation === "read" ? "read" : operation === "edit" ? "edit" : "write";
     return filePolicy.grants.find((grant) => {
-      const directory = resolve(workspaceDirectory, grant.directory);
+      const directory = resolve(
+        target.addedRoot === true ? target.workspaceRoot : workspaceDirectory,
+        grant.directory,
+      );
       return (
         grant.operations.includes(permission) &&
         (target.resourcePath === directory || target.resourcePath.startsWith(`${directory}${sep}`))
       );
     })?.id;
+  };
+  /** The physical roots the profile has added to its session's workspace; none when its setting is unusable. */
+  const addedRootsOf = async (
+    connectionId: string,
+    profileId: string,
+  ): Promise<readonly string[]> => {
+    try {
+      return await resolveAddedRoots(
+        contextSettings(profileCatalog.resolve(connectionId, profileId).sections.context.values)
+          .directories,
+        workspaceDirectory,
+      );
+    } catch {
+      return [];
+    }
   };
   const requestApproval = (
     target: ManagedFileApprovalRequest | ManagedFileWriteApprovalRequest,
@@ -9547,7 +9576,12 @@ export async function startPrivateRuntimeApplication(
               ) ?? [],
             );
             const instructions = composeInstructions(
-              withRuleFiles(text, rules),
+              withDirectories(
+                withRuleFiles(text, rules),
+                parseDirectorySetting(
+                  contextSettings(snapshot.profile.sections.context.values).directories,
+                ),
+              ),
               skills.skills,
               skills.skills.length > 0,
             );
@@ -11187,6 +11221,7 @@ export async function startPrivateRuntimeApplication(
                               path,
                               text,
                             ) ?? "HAR queries are unavailable",
+                          await addedRootsOf(connectionId, current.profile.id),
                         );
                         if (!files.ok) return files;
                         const shell = userShell.pendingContext(current.identity.sessionId);

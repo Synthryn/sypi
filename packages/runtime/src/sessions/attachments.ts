@@ -104,8 +104,16 @@ function decodeUtf8(buffer: Buffer, cutOff: boolean): string | undefined {
   return undefined;
 }
 
+const within = (root: string, path: string): string | undefined => {
+  const inside = relative(root, path);
+  return inside === "" || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)
+    ? undefined
+    : inside;
+};
+
 async function resolveOne(
-  root: string,
+  workspace: string,
+  added: readonly string[],
   ref: AttachmentRef,
   budget: number,
   attachHar: HarAttacher | undefined,
@@ -113,14 +121,19 @@ async function resolveOne(
   const label = ref.path;
   let real: string;
   try {
-    real = await realpath(resolve(root, ref.path));
+    real = await realpath(resolve(workspace, ref.path));
   } catch {
     return { ok: false, reason: `${label}: no such file` };
   }
-  const inside = relative(root, real);
-  if (inside === "" || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside))
+  // A relative path means the workspace; only an absolute one may name an added root.
+  const root = [workspace, ...(isAbsolute(ref.path) ? added : [])].find(
+    (candidate) => within(candidate, real) !== undefined,
+  );
+  const inside = root === undefined ? undefined : within(root, real);
+  if (root === undefined || inside === undefined)
     return { ok: false, reason: `${label}: outside the workspace` };
   const slash = inside.split(sep).join("/");
+  const shown = root === workspace ? slash : real;
   if (slash === ".git" || slash.startsWith(".git/"))
     return { ok: false, reason: `${label}: not available to attach` };
   if (await gitIgnored(root, slash))
@@ -138,9 +151,9 @@ async function resolveOne(
     if (whole.more) return { ok: false, reason: `${label}: HAR file too large` };
     const decodedHar = decodeUtf8(whole.buffer, false);
     if (decodedHar === undefined) return { ok: false, reason: `${label}: not UTF-8 text` };
-    const kept = attachHar(slash, decodedHar);
+    const kept = attachHar(shown, decodedHar);
     if (typeof kept === "string") return { ok: false, reason: `${label}: ${kept}` };
-    return { ok: true, bytes: 0, block: harBlock({ path: slash, entries: kept.entries }) };
+    return { ok: true, bytes: 0, block: harBlock({ path: shown, entries: kept.entries }) };
   }
 
   const ranged = ref.from !== undefined;
@@ -173,7 +186,7 @@ async function resolveOne(
     ok: true,
     bytes: Buffer.byteLength(fitted.text),
     block: fileBlock({
-      path: slash,
+      path: shown,
       ...(ranged ? { from: ref.from, to: ref.to ?? ref.from } : {}),
       truncated: truncated || fitted.clipped,
       content: fitted.text,
@@ -183,19 +196,21 @@ async function resolveOne(
 
 /**
  * Reads each mentioned file as attached context. Every reference must name a regular text file
- * inside `workspaceRoot` that the workspace's ignore rules leave visible; the first one that does
+ * inside `workspaceRoot` (or an added root, by absolute path) that the ignore rules leave visible; the first one that does
  * not refuses the whole set, so a prompt never goes out with silently missing context.
  */
 export async function resolveAttachments(
   workspaceRoot: string,
   refs: readonly AttachmentRef[],
   attachHar?: HarAttacher,
+  /** Physical roots the session added; an absolute path inside one may be mentioned. */
+  addedRoots: readonly string[] = [],
 ): Promise<AttachmentResult> {
   const root = await realpath(workspaceRoot);
   const blocks: string[] = [];
   let budget = MAX_ATTACHED_BYTES;
   for (const ref of refs) {
-    const one = await resolveOne(root, ref, budget, attachHar);
+    const one = await resolveOne(root, addedRoots, ref, budget, attachHar);
     if (!one.ok) return one;
     budget -= one.bytes;
     blocks.push(one.block);

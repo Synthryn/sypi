@@ -72,25 +72,40 @@ function withFolders(files: readonly string[]): string[] {
   return [...folders, ...files];
 }
 
-/** The workspace's own files on disk, a skill catalog from skill folders and `sh -c` for `!`. */
-export function localSources(): ComposerSources {
+/**
+ * The workspace's own files on disk, a skill catalog from skill folders and `sh -c` for `!`. The
+ * directories the session added (`addedRoots`) list too, as absolute paths, so `@` completes and
+ * attaches their files the way the runtime's tools address them.
+ */
+export function localSources(addedRoots: () => readonly string[] = () => []): ComposerSources {
   const cache = new Map<string, { at: number; paths: Promise<readonly string[]> }>();
+  const listed = (workspace: string, signal: AbortSignal): Promise<readonly string[]> => {
+    let cached = cache.get(workspace);
+    if (cached === undefined || Date.now() - cached.at >= PATHS_TTL_MS) {
+      cached = {
+        at: Date.now(),
+        paths: (async () => withFolders((await gitFiles(workspace)) ?? (await walk(workspace))))(),
+      };
+      cache.set(workspace, cached);
+    }
+    // The listing is shared; a cancelled caller stops waiting without cancelling it for others.
+    const aborted = new Promise<never>((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+    return Promise.race([cached.paths, aborted]);
+  };
   return {
-    paths(workspace, signal) {
-      let cached = cache.get(workspace);
-      if (cached === undefined || Date.now() - cached.at >= PATHS_TTL_MS) {
-        cached = {
-          at: Date.now(),
-          paths: (async () =>
-            withFolders((await gitFiles(workspace)) ?? (await walk(workspace))))(),
-        };
-        cache.set(workspace, cached);
-      }
-      // The listing is shared; a cancelled caller stops waiting without cancelling it for others.
-      const aborted = new Promise<never>((_, reject) => {
-        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-      });
-      return Promise.race([cached.paths, aborted]);
+    async paths(workspace, signal) {
+      const own = await listed(workspace, signal);
+      const roots = addedRoots();
+      if (roots.length === 0) return own;
+      const added = await Promise.all(
+        roots.map(async (root) => [
+          `${root}/`,
+          ...(await listed(root, signal)).map((path) => `${root}/${path}`),
+        ]),
+      );
+      return [...own, ...added.flat()];
     },
     skills: (workspace, roots, signal) => listSkills(workspace, roots, signal),
     // Running a command is the runtime's job (its grants and approvals decide): a connected

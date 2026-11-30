@@ -12,6 +12,18 @@
 - The diagram block's "show source" / "show diagram" button is a three-row tap target on a phone.
 - The header chip cuts a long model name with an ellipsis and keeps the reasoning effort visible.
 
+### Added directories
+
+- `/add-dir <path>` adds an existing directory to this session's workspace, `/dirs` lists the session's
+  directories and removes added ones ([docs/directories.md](docs/directories.md)). The agent's read, search, edit
+  and write tools take an absolute path inside an added root and apply the same checks as in the workspace (no
+  symlink in the way, the workspace's root-wide grants, revision and identity guards); `@` mentions and the file
+  explorer list the added roots, and a file approval names its root. Added directories belong to the session: they
+  are stored in the session's profile (Context setting `directories`, saved at once, never exported), bound to the
+  profile snapshot a run is admitted with, so a removal reaches the next message and a restart keeps them. Calls in
+  an added root always ask: persistent "always allow" patterns are by workspace-relative path and are not offered
+  for them. `/wt` (a session-level worktree) is not added; see the doc for why.
+
 ### Model roles and reasoning effort
 
 - Bind a model and account to a job in Settings > Models: `fast` (side questions, commit drafts), `slow` (for packages
