@@ -33,6 +33,7 @@ import * as kubernetes from "./kubernetes.mjs";
 import * as leftovers from "./leftovers.mjs";
 import * as linear from "./linear.mjs";
 import * as slackScenario from "./slack.mjs";
+import * as heartbeatScenario from "./heartbeat.mjs";
 import * as notionScenario from "./notion.mjs";
 import * as confluenceScenario from "./confluence.mjs";
 import * as discordScenario from "./discord.mjs";
@@ -155,6 +156,7 @@ const SCENARIOS = {
   plan: { run: plan.plan, scripts: plan.scripts },
   linear: { run: linear.linear, scripts: linear.scripts },
   slack: { run: slackScenario.slack, scripts: slackScenario.scripts },
+  heartbeat: { run: heartbeatScenario.heartbeat, scripts: heartbeatScenario.scripts },
   notion: { run: notionScenario.notion, scripts: notionScenario.scripts },
   confluence: { run: confluenceScenario.confluence, scripts: confluenceScenario.scripts },
   discord: { run: discordScenario.discord, scripts: discordScenario.scripts },

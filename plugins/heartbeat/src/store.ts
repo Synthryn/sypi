@@ -1,0 +1,94 @@
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export type Outcome = "quiet" | "alert" | "failed" | "skipped";
+
+export interface Entry {
+  readonly at: number;
+  readonly outcome: Outcome;
+  /** The reply that needs attention, the reason it failed or was skipped; empty when quiet. */
+  readonly text: string;
+  /** Started by the person (`/heartbeat now`) rather than by the schedule. */
+  readonly manual: boolean;
+}
+
+export interface Data {
+  /** False until the person first starts it: nothing runs before that. */
+  started: boolean;
+  paused: boolean;
+  /** When the next check-in is due; `null` while paused. */
+  next: number | null;
+  /** The checklist file the person chose in the panel; empty means the setting. */
+  path: string;
+  /** Newest first, at most `KEPT`. */
+  history: Entry[];
+}
+
+export const KEPT = 50;
+export const TEXT_CHARS = 1500;
+const OUTCOMES = ["quiet", "alert", "failed", "skipped"];
+
+const isEntry = (value: unknown): value is Entry => {
+  const entry = value as Record<string, unknown> | null;
+  return (
+    entry !== null &&
+    typeof entry === "object" &&
+    Number.isFinite(entry["at"]) &&
+    OUTCOMES.includes(entry["outcome"] as string) &&
+    typeof entry["text"] === "string" &&
+    typeof entry["manual"] === "boolean"
+  );
+};
+
+const fresh = (): Data => ({ started: false, paused: true, next: null, path: "", history: [] });
+
+/**
+ * The state, kept in one JSON file in the package's data folder. Every change reads the file, applies
+ * the change and writes it back through a temporary file; a file that does not parse is set aside as
+ * `heartbeat.json.bad` rather than lost.
+ */
+export class Store {
+  private queue: Promise<unknown> = Promise.resolve();
+  constructor(readonly dir: string) {}
+
+  private get file() {
+    return join(this.dir, "heartbeat.json");
+  }
+
+  read(): Data {
+    let raw: string;
+    try {
+      raw = readFileSync(this.file, "utf8");
+    } catch {
+      return fresh();
+    }
+    try {
+      const parsed = JSON.parse(raw) as Partial<Data>;
+      return {
+        started: parsed.started === true,
+        paused: parsed.paused !== false,
+        next: Number.isFinite(parsed.next) ? (parsed.next as number) : null,
+        path: typeof parsed.path === "string" ? parsed.path : "",
+        history: Array.isArray(parsed.history) ? parsed.history.filter(isEntry).slice(0, KEPT) : [],
+      };
+    } catch {
+      renameSync(this.file, `${this.file}.bad`);
+      return fresh();
+    }
+  }
+
+  /** Runs `change` on the current data and saves the result; changes run one at a time. */
+  update<T>(change: (data: Data) => T): Promise<T> {
+    const run = this.queue.then(() => {
+      const data = this.read();
+      const result = change(data);
+      mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+      const temporary = `${this.file}.tmp`;
+      writeFileSync(temporary, `${JSON.stringify(data)}\n`, { mode: 0o600 });
+      renameSync(temporary, this.file);
+      return result;
+    });
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+}

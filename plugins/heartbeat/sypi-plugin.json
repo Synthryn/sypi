@@ -1,0 +1,127 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Heartbeat",
+  "identity": {
+    "origin": "local:sypi-heartbeat",
+    "id": "heartbeat",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "heartbeat",
+      "name": "heartbeat",
+      "description": "Periodic check-ins that run in the background: /heartbeat shows when the next one is due and what the last ones found; /heartbeat now runs one, pause and resume stop and restart them",
+      "icon": "clock"
+    }
+  ],
+  "tools": [],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "hostValues": ["dataDirectory"],
+  "guidedSetup": "http-api",
+  "requestedCapabilities": [
+    "presentation.publish",
+    "model.submit",
+    "desktop.submit",
+    "network.request"
+  ],
+  "settings": [
+    {
+      "id": "intervalMinutes",
+      "kind": "integer",
+      "label": "Minutes between check-ins",
+      "help": "How long after one check-in the next is due (5 to 1440).",
+      "min": 5,
+      "max": 1440,
+      "default": 30
+    },
+    {
+      "id": "activeHours",
+      "kind": "text",
+      "label": "Active hours",
+      "help": "Local time window such as 09:00-18:00 (22:00-06:00 runs overnight). Blank means any time.",
+      "maxLength": 11
+    },
+    {
+      "id": "checklistPath",
+      "kind": "text",
+      "label": "Checklist file",
+      "help": "The file whose text is the check-in prompt: a path in the workspace, an absolute path or ~/…. When the file is missing the plugin's data folder is tried; with no file there is no check-in.",
+      "maxLength": 512,
+      "default": "HEARTBEAT.md"
+    },
+    {
+      "id": "quietReply",
+      "kind": "text",
+      "label": "Nothing-to-report reply",
+      "help": "The word the agent is asked to answer with when nothing needs attention; such a check-in is only recorded.",
+      "maxLength": 40,
+      "default": "HEARTBEAT_OK"
+    },
+    {
+      "id": "notify",
+      "kind": "choice",
+      "label": "When something needs attention",
+      "help": "inbox: a notification SyPi keeps (/inbox); desktop: an operating system notification; both; none: only the panel.",
+      "choices": ["inbox", "desktop", "both", "none"],
+      "default": "inbox"
+    },
+    {
+      "id": "postToApi",
+      "kind": "boolean",
+      "label": "Also post to a connected API",
+      "help": "Posts the same text as {\"text\": …} to the first POST address added with the palette action “Connect an HTTP API” for this package (a Slack incoming webhook).",
+      "default": false
+    },
+    {
+      "id": "historySize",
+      "kind": "integer",
+      "label": "Check-ins kept in the panel",
+      "min": 1,
+      "max": 50,
+      "default": 10
+    }
+  ],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

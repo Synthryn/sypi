@@ -1,0 +1,70 @@
+# Heartbeat (optional)
+
+`@sypi/heartbeat` is separately installed; core neither imports nor bundles it. It makes SyPi check in on its own:
+every so often the agent works through a checklist you wrote and you hear about it **only when something needs
+you**. A check-in that finds nothing is recorded in the panel and costs you no attention. It adds no prompt text to
+your own turns and makes no model call until a check-in is due.
+
+## `/heartbeat`
+
+| You type                          | What happens                                                                               |
+| --------------------------------- | ------------------------------------------------------------------------------------------ |
+| `/heartbeat`                      | Opens the panel: next check-in, last result, the history, Start / Pause, Run now, the path |
+| `/heartbeat start`, `resume`      | Starts (or resumes) the schedule; the first check-in is one interval from now              |
+| `/heartbeat pause`                | Stops the schedule; nothing is due until you resume                                        |
+| `/heartbeat now`                  | Runs one check-in now, started or not; the next one is one interval after it               |
+| `/heartbeat path notes/checks.md` | Uses that file instead of the setting; `/heartbeat path` alone goes back to the setting    |
+| `/heartbeat beat`                 | What the wake runs: a check-in when one is due, otherwise nothing                          |
+
+Nothing runs until you start it once. After that the schedule survives restarts (the runtime keeps the wake).
+
+## The checklist
+
+The text of one file is the prompt: a markdown list of what to look at (`- are there failing checks on my open
+PRs?`, `- is the staging site up?`). A relative path is looked for in the workspace, then in the package's data folder;
+an absolute path or `~/…` is used as it is. At most 8000 characters are read. With no file, or an empty one, a
+check-in is recorded as skipped and the model is not asked. The model is asked, read-only (it can read but not edit,
+write or run commands), to reply with exactly the quiet word when nothing needs attention, and otherwise with a short
+note.
+
+## Settings (Settings > Plugins)
+
+| Setting                        | Default        | Meaning                                                                                                    |
+| ------------------------------ | -------------- | ---------------------------------------------------------------------------------------------------------- |
+| Minutes between check-ins      | 30 (5 to 1440) | Time from one check-in to the next due one                                                                 |
+| Active hours                   | any time       | Local `09:00-18:00` (or `22:00-06:00` overnight); a check-in that would fall outside waits for the opening |
+| Checklist file                 | `HEARTBEAT.md` | See above                                                                                                  |
+| Nothing-to-report reply        | `HEARTBEAT_OK` | A reply that is this word with only punctuation or markup around it is quiet; anything else needs you      |
+| When something needs attention | `inbox`        | `inbox` (a notification `/inbox` keeps), `desktop` (an operating system notification), `both`, `none`      |
+| Also post to a connected API   | off            | Posts `{"text": …}` to the first POST address added for this package (below)                               |
+| Check-ins kept in the panel    | 10             | Most recent ones shown (50 are kept)                                                                       |
+
+A changed interval or hours apply at the next time the panel is drawn (open it, or press Refresh) and from the next
+check-in on; the interval is counted from the last check-in.
+
+### Posting to Slack
+
+Create an incoming webhook in Slack, then run the palette action **Connect an HTTP API** with the webhook address and no
+token: that adds a consented `POST` address to this package. Turn on **Also post to a connected API**. An alert is sent
+there as `{"text": "<note>"}` in addition to the notification; a failed post is added to the entry in the panel and never
+hides the notification. Posting is off by default; the address is only reached after you consent to it.
+
+## How it runs
+
+- The package publishes the next due time as a `wake:` node (docs/plugin-sdk.md, "Wake at"). The runtime keeps one timer
+  for it and runs `/heartbeat beat` when it is due, with no client attached. The client holds no timer and nothing polls.
+- A check-in is `model.submit` with `admission: read-only`. A read that needs your approval waits like any run; nobody is
+  attached to answer, so the turn ends at two minutes, is recorded as failed and raises the alert (`The check-in could
+not finish: …`). Keep the checklist to what the agent may read without asking.
+- A late wake (the machine slept, the runtime was down) runs once and the next one is one interval after it.
+- Outside the active hours a check-in that still arrives is recorded as skipped and not run; `/heartbeat now` ignores
+  the hours.
+- State (started or paused, the next time, your path, the history) is `heartbeat.json` in the package's data folder; a file
+  that does not parse is set aside as `heartbeat.json.bad`.
+
+## Limits
+
+- Runs while the SyPi runtime lives. Closing the client ends the runtime after 30 s; start it with
+  `sypi-runtime --state-directory <dir> --workspace <dir> --background` to keep check-ins coming while SyPi is closed.
+- Check-ins are read-only and take the profile's selected model; they appear in the session like any turn.
+- One check-in runs at a time.

@@ -127,6 +127,8 @@ function configFor(pathFromRoot) {
       "plugins/docs-preview/test/",
       "plugins/code-tour/test/",
       "plugins/scheduler/test/",
+      "plugins/heartbeat/test/",
+      "plugins/mcp-market/test/",
       "plugins/docs-gen/test/",
       "plugins/api-mock/test/",
       "plugins/git-graph/test/",
