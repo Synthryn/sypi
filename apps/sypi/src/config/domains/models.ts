@@ -161,7 +161,6 @@ const MODELS_TEXT = textTable(
     ],
     saveButton: ["Save key", "Save button", "Stores the key through the runtime."],
     cancelButton: ["Cancel", "Cancel button", "Abandons the sign-in."],
-    closeButton: ["Close", "Close button", "Closes the sheet."],
     working: ["Working...", "Working text", "Shown while the runtime is asked."],
     signedInDone: [
       "Signed in to {provider}.",

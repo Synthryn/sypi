@@ -8,7 +8,6 @@ const labels = labelSettings("skills", "Skills", "Skills", {
   disableLabel: ["Disable button", "Disable", "Label of the button that turns a skill off."],
   viewLabel: ["View button", "View file", "Label of the button that shows a skill's file."],
   hideLabel: ["Hide button", "Hide file", "Label of the button that hides a skill's file."],
-  closeLabel: ["Close button", "Close", "Label of the button that closes the panel."],
   enabledLabel: ["Enabled text", "enabled", "Status of a skill that is on."],
   disabledLabel: ["Disabled text", "disabled", "Status of a skill that is off."],
   globalLabel: ["Global text", "global", "Names a skill found in your home folder."],

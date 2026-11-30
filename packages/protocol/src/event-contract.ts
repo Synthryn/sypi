@@ -68,6 +68,8 @@ export type ActivityEvent =
       readonly recommended: readonly string[];
       /** Epoch milliseconds when the question answers itself, or null when it waits for ever. */
       readonly deadline: number | null;
+      /** Set only when the host itself asks on a package's behalf (never by the model): who asks. */
+      readonly origin?: { readonly id: string; readonly origin: string };
     }
   | {
       readonly kind: "ask.resolved";
@@ -491,7 +493,16 @@ function activityEvent(
   }
   if (
     kind === "ask.requested" &&
-    exactKeys(fields, [...ids, "askId", "mode", "question", "options", "recommended", "deadline"])
+    exactKeys(fields, [
+      ...ids,
+      "askId",
+      "mode",
+      "question",
+      "options",
+      "recommended",
+      "deadline",
+      ...("origin" in fields ? ["origin"] : []),
+    ])
   ) {
     const askId = text(fields["askId"]);
     const mode = oneOf(fields["mode"], ASK_MODES);
@@ -510,6 +521,11 @@ function activityEvent(
       deadline === undefined
     )
       return undefined;
+    const from = asObject(fields["origin"]);
+    const id = from && text(from["id"]);
+    const address = from && text(from["origin"]);
+    if ("origin" in fields && (!from || !exactKeys(from, ["id", "origin"]) || !id || !address))
+      return undefined;
     return {
       kind,
       clientId,
@@ -521,6 +537,7 @@ function activityEvent(
       options,
       recommended: recommended as readonly string[],
       deadline,
+      ...(id && address ? { origin: { id, origin: address } } : {}),
     };
   }
   if (kind === "ask.resolved" && exactKeys(fields, [...ids, "askId", "outcome"])) {

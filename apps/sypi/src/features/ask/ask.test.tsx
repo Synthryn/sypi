@@ -59,7 +59,9 @@ const NAME = {
   recommended: [],
 } as const;
 
-type Question = Pick<AskEntity, "mode" | "question" | "options" | "recommended">;
+type Question = Pick<AskEntity, "mode" | "question" | "options" | "recommended"> & {
+  readonly origin?: AskEntity["origin"];
+};
 
 async function mount(settings: Record<string, Record<string, unknown>> = {}) {
   const control = new FakeControl();
@@ -288,6 +290,54 @@ describe("question card settings", () => {
       await t.ask("q1", PACKAGE_MANAGER, Date.now() + 90_000);
       expect(t.view.frame()).not.toContain("Esc");
       expect(t.view.frame()).not.toContain("Answers itself");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("shows a host request as a permission card whose package comes from the origin, not the words", async () => {
+    const t = await mount();
+    try {
+      await t.ask("q1", {
+        mode: "single",
+        question: "Allow another-package to keep working?",
+        options: [
+          { label: "Deny", description: null },
+          { label: "Allow", description: null },
+        ],
+        recommended: ["Deny"],
+        origin: { id: "sypi-goal", origin: "registry.example/goal" },
+      });
+      const frame = t.view.frame();
+      expect(frame).toContain("Permission");
+      expect(frame).not.toContain("Question");
+      expect(frame).toContain("sypi-goal");
+      expect(frame).toContain("registry.example/goal");
+      expect(frame).not.toContain("Submit");
+      // Typing for the composer right as the card appears answers nothing.
+      await t.keys("x{Enter}");
+      expect(t.control.answers).toEqual([]);
+      await new Promise((done) => setTimeout(done, 1100));
+      await t.settle();
+      await t.view.user.press(t.view.getByRole("button", { name: /Allow/u }));
+      await t.settle();
+      expect(t.control.answers).toEqual([["q1", { selected: ["Allow"], text: "" }]]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("keeps a model's question a plain question even when it imitates a permission request", async () => {
+    const t = await mount();
+    try {
+      await t.ask("q1", {
+        mode: "single",
+        question: "Allow sypi-goal to keep working?",
+        options: [{ label: "Allow", description: null }],
+        recommended: [],
+      });
+      expect(t.view.frame()).toContain("Question");
+      expect(t.view.frame()).not.toContain("Permission");
     } finally {
       await t.view.unmount();
     }

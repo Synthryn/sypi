@@ -1,6 +1,11 @@
 import { setTimeout as tick } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { GoalControl, GoalView, RuntimeControl } from "../../runtime/control.ts";
+import type {
+  ControlResult,
+  GoalControl,
+  GoalView,
+  RuntimeControl,
+} from "../../runtime/control.ts";
 import { configWith, mountFeature } from "../testing.tsx";
 import { goalFeature } from "./index.tsx";
 import { duration, metaText, offered, spendText, tokens } from "./model.ts";
@@ -22,6 +27,7 @@ export const paused: GoalView = {
 };
 
 const ok = { ok: true as const };
+const ignore = (): void => undefined;
 
 function fakeGoal(initial: GoalView | undefined) {
   let current = initial;
@@ -36,11 +42,11 @@ function fakeGoal(initial: GoalView | undefined) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    start: vi.fn<(text: string) => Promise<{ ok: true }>>((text) => {
+    start: vi.fn<(text: string) => Promise<ControlResult>>((text) => {
       current = { objective: text, status: "active", step: 0, tokensUsed: 0, elapsedSeconds: 0 };
       return Promise.resolve(ok);
     }),
-    resume: vi.fn<() => Promise<{ ok: true }>>(() => set({ status: "active" })),
+    resume: vi.fn<() => Promise<ControlResult>>(() => set({ status: "active" })),
     pause: vi.fn<() => Promise<{ ok: true }>>(() => set({ status: "paused" })),
     complete: vi.fn<() => Promise<{ ok: true }>>(() => set({ status: "complete" })),
     drop: vi.fn<() => Promise<{ ok: true }>>(() => {
@@ -151,6 +157,37 @@ describe("goal card", () => {
     expect(goal.complete).toHaveBeenCalledTimes(1);
     expect(await m.actions.run("goal.toggle")).toMatchObject({ ok: false });
     expect(await m.actions.run("goal.complete")).toMatchObject({ ok: false });
+  });
+
+  it("sends no kick-off before the person answers, then only after Allow", async () => {
+    const goal = fakeGoal(paused);
+    const gate: { answer: (result: ControlResult) => void } = { answer: ignore };
+    goal.start.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          gate.answer = resolve;
+        }),
+    );
+    const runtime = control(goal);
+    const m = await mount(runtime);
+    const running = m.actions.run("goal.run", "Ship it");
+    await tick(20);
+    expect(runtime.send).not.toHaveBeenCalled();
+    gate.answer({ ok: true, continuation: "armed" });
+    await running;
+    expect(runtime.send).toHaveBeenCalledWith("Work on the goal now.");
+  });
+
+  it("pauses the goal and sends no kick-off when the person denies more turns", async () => {
+    const goal = fakeGoal(paused);
+    goal.resume.mockImplementationOnce(() => Promise.resolve({ ok: true, continuation: "denied" }));
+    const runtime = control(goal);
+    const m = await mount(runtime);
+    await m.actions.run("goal.run", "resume");
+    await m.settle();
+    expect(runtime.send).not.toHaveBeenCalled();
+    expect(goal.pause).toHaveBeenCalledTimes(1);
+    expect(m.view.frame()).toContain("Paused");
   });
 
   it("does not send a kick-off when the setting is off", async () => {

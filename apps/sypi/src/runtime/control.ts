@@ -9,7 +9,13 @@ import type { SavedRequestsControl } from "./saved-requests.ts";
 import type { StatsSource } from "./stats-source.ts";
 
 /** What the client can ask of the runtime, as the actions and the run-control feature see it. */
-export type ControlResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+export type ControlResult =
+  | {
+      readonly ok: true;
+      /** A command's request to keep working, as the person decided it (set only when one was made). */
+      readonly continuation?: "armed" | "denied" | "refused";
+    }
+  | { readonly ok: false; readonly reason: string };
 
 /** The session the runtime serves after a switch, or why it did not switch. */
 export type SessionSwitch =

@@ -449,7 +449,8 @@ it("asks the person in the host's own words and arms a bounded allowance only on
   const asked = await run.prompt(5_000);
   expect(asked).toMatchObject({
     mode: "single",
-    options: [{ label: "Allow" }, { label: "Deny" }],
+    options: [{ label: "Deny" }, { label: "Allow" }],
+    recommended: ["Deny"],
   });
   expect(asked?.["question"]).toBe(
     "Allow goal (local:sypi-goal) to keep working up to 100 turns / 20,000,000 tokens in this session?",

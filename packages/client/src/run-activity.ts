@@ -16,6 +16,8 @@ export interface AskActivity {
   readonly options: readonly AskOption[];
   readonly recommended: readonly string[];
   readonly deadline: number | null;
+  /** Set when the host asks on a package's behalf; absent for the model's own questions. */
+  readonly origin?: { readonly id: string; readonly origin: string };
 }
 
 /** A background command, as of its latest `job.updated`. */
@@ -90,6 +92,7 @@ export function applyActivity(view: RunActivityView, event: ActivityEvent): RunA
         options: event.options,
         recommended: event.recommended,
         deadline: event.deadline,
+        ...(event.origin ? { origin: event.origin } : {}),
       };
       return { ...view, asks: [...view.asks.filter((a) => a.askId !== ask.askId), ask] };
     }

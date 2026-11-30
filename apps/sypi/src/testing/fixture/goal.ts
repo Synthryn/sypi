@@ -49,3 +49,21 @@ export function fixtureGoal(initial: GoalView): GoalControl {
     drop: () => set(undefined),
   };
 }
+
+/** The host asks, for a package, to let a goal keep working: the permission card. */
+export const consent: FixtureScript = {
+  async run(turn) {
+    turn.begin("/goal Make the retry loop survive a flaky network");
+    await turn.asks.ask("consent-1", {
+      mode: "single",
+      question:
+        "Allow sypi-goal (registry.sypi.dev/goal) to keep working up to 100 turns / 20,000,000 tokens in this session?",
+      options: [
+        { label: "Deny", description: null },
+        { label: "Allow", description: "Only this session, and only until you press Stop." },
+      ],
+      recommended: ["Deny"],
+      origin: { id: "sypi-goal", origin: "registry.sypi.dev/goal" },
+    });
+  },
+};

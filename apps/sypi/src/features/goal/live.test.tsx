@@ -35,7 +35,7 @@ describe("plugins that change while the app runs", () => {
   });
 
   it("says in the transcript that a command the runtime accepted then failed, in the settings' words", async () => {
-    const runtime = fakeRuntime({ goal: true });
+    const runtime = fakeRuntime({ goal: true, manualOutcomes: true });
     const surface = await open(runtime);
     mounted = await mountFeature(pluginNoticesFeature({ control: controlOf(surface) }), [], {
       settings: { switching: { pluginFailed: "NOPE {command}: {reason}" } },
@@ -43,8 +43,9 @@ describe("plugins that change while the app runs", () => {
     const opened: UiEvent = { type: "session.opened", sessionId: "s1", seq: 1, title: "t" };
     mounted.emit(opened);
     mounted.client.switchSession("s1");
-    await surface.goal?.start("Ship");
+    const started = surface.goal?.start("Ship");
     runtime.finish(1, { status: "failed", reason: "transition refused" });
+    await started;
     mounted.client.flush();
     const { entities } = mounted.client.get();
     const texts = Object.values(entities.blocks).map((block) => block.text);

@@ -85,6 +85,11 @@ const ASK_TEXT = textTable(
   { tab: "Text", group: "Questions from the agent" },
   {
     title: ["Question", "Heading", "Heading of the question card."],
+    permissionTitle: [
+      "Permission",
+      "Permission heading",
+      "Heading of a request the app itself puts to you on a package's behalf, such as letting it keep working.",
+    ],
     queue: [
       "{count} more waiting",
       "Queue label",

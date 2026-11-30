@@ -58,13 +58,14 @@ export async function askContinuationConsent(input: {
         question: `Allow ${from.id} (${from.origin}) to keep working up to ${request.turns} turns / ${compact(request.tokens)} tokens in this session?`,
         mode: "single",
         options: [
-          { label: ALLOW, description: "Only this session, and only until you press Stop." },
           { label: DENY, description: null },
+          { label: ALLOW, description: "Only this session, and only until you press Stop." },
         ],
-        recommended: [],
+        recommended: [DENY],
         timeoutSeconds: PROMPT_SECONDS,
       },
       signal: withdraw.signal,
+      origin: from,
     });
     const allowed =
       answer !== "cancelled" && answer.outcome === "answered" && answer.selected[0] === ALLOW;

@@ -7826,10 +7826,12 @@ export async function startPrivateRuntimeApplication(
             }
           };
           const completion = dispatched.completed.then(
-            (result) => {
+            async (result) => {
+              let continuation: string | undefined;
               if (result.status === "completed") {
-                // The host never arms from this answer: a request goes to the person as a prompt.
-                void askContinuationConsent({
+                // The host never arms from this answer: a request goes to the person as a prompt, and
+                // the outcome (which the client waits for before anything else starts) follows the answer.
+                continuation = await askContinuationConsent({
                   scope: {
                     identity: commandSession.identity,
                     clientId: clientInstances.get(connectionId) ?? connectionId,
@@ -7866,6 +7868,8 @@ export async function startPrivateRuntimeApplication(
                 ...(result.reason === undefined ? {} : { reason: result.reason.slice(0, 512) }),
                 // The package's own answer, when small enough to be worth carrying.
                 ...(output === undefined || output.length > 4096 ? {} : { output }),
+                // What the person decided about a request to keep working, when the command made one.
+                ...(continuation === undefined || continuation === "none" ? {} : { continuation }),
               });
               return undefined;
             },

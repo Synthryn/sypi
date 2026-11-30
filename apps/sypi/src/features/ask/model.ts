@@ -72,6 +72,8 @@ export interface Asks {
   setText(text: string): void;
   /** Sends the answer; refused, with the reason, when nothing is chosen or typed. */
   submit(): Promise<ControlResult>;
+  /** Answers the waiting question with exactly the option `label`, nothing else (a permission request). */
+  choose(label: string): Promise<ControlResult>;
   /** Tells the agent the person chose not to answer. */
   skip(): Promise<ControlResult>;
 }
@@ -156,6 +158,12 @@ export function createAsks(deps: {
         return Promise.resolve({ ok: false, reason });
       }
       return answer(ask, { selected, text: words });
+    },
+    choose(label) {
+      const ask = current();
+      if (ask === undefined)
+        return Promise.resolve({ ok: false, reason: "no question is waiting" });
+      return answer(ask, { selected: [label], text: "" });
     },
     skip() {
       const ask = current();

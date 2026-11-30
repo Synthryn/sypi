@@ -52,6 +52,16 @@ describe("goal through the goal package", () => {
     ]);
   });
 
+  it("hands back the person's answer to a request to keep working, for a start and a resume", async () => {
+    const runtime = fakeRuntime({ goal: true });
+    const surface = await open(runtime);
+    runtime.decide("denied");
+    expect(await surface.goal?.start("Ship")).toEqual({ ok: true, continuation: "denied" });
+    expect(await surface.goal?.pause()).toEqual({ ok: true });
+    runtime.decide("armed");
+    expect(await surface.goal?.resume()).toEqual({ ok: true, continuation: "armed" });
+  });
+
   it("refuses a command read at a stale revision and works again after the registry update", async () => {
     const runtime = fakeRuntime({ goal: true });
     const surface = await open(runtime);
@@ -228,12 +238,13 @@ describe("memory through the memory package", () => {
 
 describe("command outcomes", () => {
   it("reports an admitted command that failed, and one that finished before its reply was read", async () => {
-    const runtime = fakeRuntime({ goal: true });
+    const runtime = fakeRuntime({ goal: true, manualOutcomes: true });
     const surface = await open(runtime);
     const seen: string[] = [];
     surface.onFailure((failure) => seen.push(`${failure.command}: ${failure.reason}`));
-    await surface.goal?.start("a");
+    const started = surface.goal?.start("a");
     runtime.finish(1, { status: "failed", reason: "transition refused" });
+    await started;
     // The report outruns the admission reply: it waits for the command to be watched.
     runtime.finish(2, { status: "cancelled" });
     await surface.goal?.pause();

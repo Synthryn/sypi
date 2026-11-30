@@ -224,6 +224,8 @@ export async function openPluginSurface(
     args: PublicParams<"client.command.invoke">["arguments"],
     /** The person asked for this run (typed or pressed it); only such a run may ask to keep working. */
     interactive = false,
+    /** Resolve only once the command ended, with what the person decided about its request to keep working. */
+    untilDone = false,
   ): Promise<ControlResult> {
     const record = commandOf(pkg, name);
     const replacement = current;
@@ -240,7 +242,10 @@ export async function openPluginSurface(
     try {
       const admitted = await port.invokePluginCommand({
         attachmentId,
-        command: { registrationId: record.registrationId, expectedRevision: record.revision },
+        command: {
+          registrationId: record.registrationId,
+          expectedRevision: record.revision,
+        },
         profileId: profile,
         expectedConfigRevision: replacement.snapshot.configRevision,
         submissionId: randomUUID(),
@@ -248,7 +253,11 @@ export async function openPluginSurface(
         ...(interactive ? { interactive: true as const } : {}),
       });
       outcomes.watch(admitted.invocationId, { package: pkg, command: name });
-      return { ok: true };
+      if (!untilDone) return { ok: true };
+      const done = await outcomes.outcomeOf(admitted.invocationId);
+      return done?.continuation === undefined
+        ? { ok: true }
+        : { ok: true, continuation: done.continuation };
     } catch (error) {
       const result = failure(error);
       // A settings change the registry did not announce: read it again and ask for a retry once.
@@ -292,9 +301,13 @@ export async function openPluginSurface(
     const root = latestView(role.pkg, role.view)?.root;
     return root === undefined ? undefined : parseGoalPanel(textOf(root));
   };
-  const tellGoal = (text: string, interactive = true): Promise<ControlResult> => {
+  const tellGoal = (
+    text: string,
+    interactive = true,
+    untilDone = false,
+  ): Promise<ControlResult> => {
     const role = roleOf("goal-control");
-    return invoke(role.pkg, role.command, { text }, interactive);
+    return invoke(role.pkg, role.command, { text }, interactive, untilDone);
   };
   const goal: GoalControl = {
     async state() {
@@ -313,8 +326,8 @@ export async function openPluginSurface(
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    start: (text) => tellGoal(text),
-    resume: () => tellGoal("resume"),
+    start: (text) => tellGoal(text, true, true),
+    resume: () => tellGoal("resume", true, true),
     pause: () => tellGoal("pause"),
     complete: () => tellGoal("complete"),
     drop: () => tellGoal("drop"),

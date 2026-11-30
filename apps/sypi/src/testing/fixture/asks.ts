@@ -40,6 +40,8 @@ export class FixtureAsks {
       readonly options?: readonly { readonly label: string; readonly description: string | null }[];
       readonly recommended?: readonly string[];
       readonly timeoutMs?: number;
+      /** Set for a request the host itself puts to the person for a package. */
+      readonly origin?: { readonly id: string; readonly origin: string };
     },
   ): Promise<AskOutcome> {
     const ids = { ...this.#ids(`call-${askId}`), askId };
@@ -53,6 +55,7 @@ export class FixtureAsks {
       options: question.options ?? [],
       recommended: question.recommended ?? [],
       deadline,
+      ...(question.origin ? { origin: question.origin } : {}),
     });
     let outcome: AskOutcome = "cancelled";
     try {

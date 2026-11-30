@@ -131,7 +131,13 @@ const PAGE = 30;
  * than the registry's current one are refused, as the runtime does. `install` adds a package after
  * the client connected, as a plugin installed while the app runs.
  */
-export function fakeRuntime(packages: { goal?: boolean; memory?: boolean }) {
+export function fakeRuntime(packages: {
+  goal?: boolean;
+  memory?: boolean;
+  /** The test reports every outcome itself with `finish`; otherwise each command completes at once. */
+  manualOutcomes?: boolean;
+}) {
+  let decision: CommandOutcome["continuation"];
   const invoked: Invocation[] = [];
   const delivered: PublicView[] = [];
   const outcomeListeners = new Set<(outcome: CommandOutcome) => void>();
@@ -258,8 +264,21 @@ export function fakeRuntime(packages: { goal?: boolean; memory?: boolean }) {
         throw new Error("revision-conflict");
       }
       invoked.push(params);
-      queueMicrotask(() => run(params));
-      return { status: "admitted", operationId: "op", invocationId: `inv-${++admitted}` };
+      const invocationId = `inv-${++admitted}`;
+      queueMicrotask(() => {
+        run(params);
+        if (packages.manualOutcomes) return;
+        const text = (params.arguments as { text?: string } | null)?.text;
+        // Only a command that starts or resumes work asks to keep going.
+        const asks = text !== undefined && !["pause", "complete", "drop", "status"].includes(text);
+        for (const listener of outcomeListeners)
+          listener({
+            invocationId,
+            status: "completed",
+            ...(decision !== undefined && asks ? { continuation: decision } : {}),
+          });
+      });
+      return { status: "admitted", operationId: "op", invocationId };
     },
     onCommandOutcome: (listener) => {
       outcomeListeners.add(listener);
@@ -293,6 +312,10 @@ export function fakeRuntime(packages: { goal?: boolean; memory?: boolean }) {
     },
     setMemories: (items: Memory[]) => {
       memories = items;
+    },
+    /** What the person answers to the request to keep working that the next commands make. */
+    decide: (answer: CommandOutcome["continuation"]) => {
+      decision = answer;
     },
     /** The runtime reporting how the command admitted as the `n`th one ended. */
     finish: (n: number, outcome: Omit<CommandOutcome, "invocationId">) => {

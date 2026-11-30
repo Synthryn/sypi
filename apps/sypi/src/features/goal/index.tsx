@@ -34,7 +34,10 @@ export function goalFeature(deps: { readonly control: RuntimeControl }): Feature
         wired =
           goal === undefined
             ? undefined
-            : { goal, undo: wire(goal, (text) => deps.control.send(text), context) };
+            : {
+                goal,
+                undo: wire(goal, (text) => deps.control.send(text), context),
+              };
       };
       look();
       const stop = deps.control.onContextChanged?.(look);
@@ -82,10 +85,23 @@ function wire(
       unreadable = true;
     }
   };
-  /** Runs one goal command; a goal that now should be worked on gets the kick-off message. */
+  /**
+   * Runs one goal command. A goal that should now be worked on gets the kick-off message, but only
+   * once the person allowed it to keep working: a refusal pauses the goal instead of starting a
+   * turn that would end at the limit at once.
+   */
   const act = async (run: () => Promise<ControlResult>, kick = false) => {
     const result = await run();
     await refresh();
+    if (result.ok && (result.continuation === "denied" || result.continuation === "refused")) {
+      const paused = await goal.pause();
+      await refresh();
+      postNotice(
+        client,
+        "Goal paused: it was not allowed to keep working. /goal resume asks again.",
+      );
+      return refusal(paused);
+    }
     const { autoStart, kickoff } = config.get().goal;
     if (kick && result.ok && autoStart && kickoff.trim() !== "") void send(kickoff);
     return refusal(result);

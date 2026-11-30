@@ -9,6 +9,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { revealIn } from "../extensions/reveal.ts";
 import { KeyHints } from "../key-hints.tsx";
 import { fill } from "../session-commands/model.ts";
+import { PermissionCard } from "./permission.tsx";
 import { sameQueue, selectAskQueue, timeLeft, type Asks } from "./model.ts";
 
 interface KeyEvent {
@@ -55,7 +56,21 @@ export function AskDock({
 }): ReactElement | null {
   const { current, queued } = useStore(client, selectAskQueue, sameQueue);
   return current === undefined ? null : (
-    <AskCard key={current.id} ask={current} queued={queued} asks={asks} actions={actions} />
+    <PermissionOrAsk key={current.id} ask={current} queued={queued} asks={asks} actions={actions} />
+  );
+}
+
+/** A question the app itself asked for a package is a permission card, whatever its words say. */
+function PermissionOrAsk(props: {
+  readonly ask: AskEntity;
+  readonly queued: number;
+  readonly asks: Asks;
+  readonly actions: ActionRegistry;
+}): ReactElement {
+  return props.ask.origin === undefined ? (
+    <AskCard {...props} />
+  ) : (
+    <PermissionCard ask={props.ask} origin={props.ask.origin} asks={props.asks} />
   );
 }
 

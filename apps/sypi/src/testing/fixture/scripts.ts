@@ -3,7 +3,7 @@ import type { FixtureEntry, FixtureScript, FixtureTurn } from "./runtime.ts";
 import { hunks } from "./hunks.ts";
 import { catalog } from "./catalog.ts";
 import { codemode } from "./codemode.ts";
-import { goalActive, goalComplete, goalPaused } from "./goal.ts";
+import { consent, goalActive, goalComplete, goalPaused } from "./goal.ts";
 import { plugins } from "./plugins.ts";
 import { polish } from "./polish.ts";
 import { todos } from "./todos.ts";
@@ -369,6 +369,7 @@ export const FIXTURE_SCRIPTS = {
   history,
   stream,
   ask: asking,
+  consent,
   package: packageAsk,
   jobs,
   web,

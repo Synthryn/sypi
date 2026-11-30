@@ -174,6 +174,8 @@ export class AskBroker {
     readonly callId: string;
     readonly args: AskArguments;
     readonly signal?: AbortSignal;
+    /** Only the host sets this, to show the question as its own permission request. */
+    readonly origin?: { readonly id: string; readonly origin: string };
   }): Promise<AskResult | "cancelled"> {
     const { args, scope, callId, sink, signal } = input;
     const askId = randomUUID();
@@ -208,6 +210,7 @@ export class AskBroker {
       options: args.options,
       recommended: args.recommended,
       deadline,
+      ...(input.origin ? { origin: input.origin } : {}),
     };
     this.#pending.set(askId, { args, sessionKey: todoSessionKey(scope.identity), request, settle });
     this.#watch ??= setInterval(() => this.#sweep(), WATCH_INTERVAL_MS);

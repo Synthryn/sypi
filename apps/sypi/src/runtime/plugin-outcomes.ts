@@ -41,11 +41,17 @@ export function createOutcomeTracker(
   const watching = new Map<string, Omit<PluginFailure, "reason">>();
   const early = new Map<string, CommandOutcome>();
   const listeners = new Set<(failure: PluginFailure) => void>();
+  const finished = new Map<string, CommandOutcome>();
+  const waiting = new Map<string, (outcome: CommandOutcome | undefined) => void>();
   const settle = (outcome: CommandOutcome, ran: Omit<PluginFailure, "reason">): void => {
     const reason = failureReason(outcome);
     if (reason !== undefined) for (const listener of listeners) listener({ ...ran, reason });
   };
   const stop = subscribe?.((outcome) => {
+    finished.set(outcome.invocationId, outcome);
+    if (finished.size > KEPT) finished.delete(oldest(finished) ?? "");
+    waiting.get(outcome.invocationId)?.(outcome);
+    waiting.delete(outcome.invocationId);
     const ran = watching.get(outcome.invocationId);
     if (ran !== undefined) {
       watching.delete(outcome.invocationId);
@@ -66,12 +72,21 @@ export function createOutcomeTracker(
       watching.set(invocationId, ran);
       if (watching.size > KEPT) watching.delete(oldest(watching) ?? "");
     },
+    /** How the command ended; `undefined` when the tracker closes first. */
+    outcomeOf: (invocationId: string): Promise<CommandOutcome | undefined> => {
+      const seen = finished.get(invocationId);
+      if (seen !== undefined) return Promise.resolve(seen);
+      return new Promise((resolve) => waiting.set(invocationId, resolve));
+    },
     onFailure: (listener: (failure: PluginFailure) => void): (() => void) => {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
     close: (): void => {
       stop?.();
+      for (const resolve of waiting.values()) resolve(undefined);
+      waiting.clear();
+      finished.clear();
       listeners.clear();
       watching.clear();
       early.clear();

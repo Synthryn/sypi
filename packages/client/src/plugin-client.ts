@@ -21,6 +21,8 @@ export interface CommandOutcome {
   readonly reason?: string;
   /** The package's own answer as JSON text, when the runtime carried it. */
   readonly output?: string;
+  /** What the person decided about the command's request to keep working: allowed, denied or refused. */
+  readonly continuation?: "armed" | "denied" | "refused";
 }
 
 const OUTCOME_STATUSES: readonly string[] = ["completed", "cancelled", "failed", "unknown"];
@@ -29,7 +31,7 @@ const OUTCOME_STATUSES: readonly string[] = ["completed", "cancelled", "failed",
 export function parseCommandOutcome(frame: Uint8Array): CommandOutcome | undefined {
   const envelope = parseRpcEnvelope(frame);
   if (envelope.kind !== "notification" || envelope.method !== "runtime.command.outcome") return;
-  const { invocationId, status, reason, output } = (envelope.params ?? {}) as Record<
+  const { invocationId, status, reason, output, continuation } = (envelope.params ?? {}) as Record<
     string,
     unknown
   >;
@@ -39,6 +41,9 @@ export function parseCommandOutcome(frame: Uint8Array): CommandOutcome | undefin
     status: status as CommandOutcome["status"],
     ...(typeof reason === "string" ? { reason } : {}),
     ...(typeof output === "string" ? { output } : {}),
+    ...(continuation === "armed" || continuation === "denied" || continuation === "refused"
+      ? { continuation }
+      : {}),
   };
 }
 

@@ -113,6 +113,8 @@ export interface AskEntity {
   readonly recommended: readonly string[];
   /** Epoch milliseconds when the question answers itself; null waits for ever. */
   readonly deadline: number | null;
+  /** Set only when the host asks on a package's behalf (a permission request), never for the model's own questions. */
+  readonly origin?: { readonly id: string; readonly origin: string };
   readonly status: "pending" | "resolved";
 }
 
