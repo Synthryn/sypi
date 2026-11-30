@@ -45,6 +45,11 @@ export class BrowserSession {
   private activeId = "";
   private serial = 0;
   private readonly allowed = new Set<string>();
+  // Pop-up targets arrive paused (see start); they are closed unless this session is creating them.
+  private creating = false;
+  private readonly arrivals: Params[] = [];
+  private readonly own = new Set<string>();
+  private blocked: string[] = [];
   private gate: Gate | undefined;
   engineName = "";
   constructor(public timeoutMs: number) {}
@@ -70,6 +75,19 @@ export class BrowserSession {
       title: tab.page?.title ?? "",
       active: tab.id === this.activeId,
     }));
+  }
+  /** Pop-ups closed since the last call, by the address they were opening. */
+  takeBlocked(): string[] {
+    const urls = this.blocked;
+    this.blocked = [];
+    return urls;
+  }
+  /** Whether documents of `host` were already approved in this engine session. */
+  isAllowed(host: string): boolean {
+    return this.allowed.has(host);
+  }
+  allow(host: string): void {
+    this.allowed.add(host);
   }
   switchTo(id: string): void {
     this.activeId = this.find(id).id;
@@ -159,6 +177,9 @@ export class BrowserSession {
     this.tabs.clear();
     this.activeId = "";
     this.allowed.clear();
+    this.own.clear();
+    this.arrivals.length = 0;
+    this.blocked = [];
     return was;
   }
   private find(id: string): Tab {
@@ -176,9 +197,19 @@ export class BrowserSession {
   private async newTab(): Promise<Tab> {
     if (this.tabs.size >= MAX_TABS) throw new Error(`At most ${MAX_TABS} tabs; close one first`);
     const cdp = this.cdp as Cdp;
-    const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
+    this.creating = true;
+    let targetId: string;
+    try {
+      targetId = String(
+        (await cdp.send("Target.createTarget", { url: "about:blank" }))["targetId"],
+      );
+      this.own.add(targetId);
+    } finally {
+      this.creating = false;
+      for (const params of this.arrivals.splice(0)) this.settle(cdp, params);
+    }
     const attached = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
-    const tab = new Tab(`t${++this.serial}`, String(targetId), String(attached["sessionId"]), cdp);
+    const tab = new Tab(`t${++this.serial}`, targetId, String(attached["sessionId"]), cdp);
     this.tabs.set(tab.id, tab);
     try {
       for (const [method, params] of [
@@ -197,6 +228,26 @@ export class BrowserSession {
     }
     return tab;
   }
+  /**
+   * A paused target is resumed when this session made it (or it is no page). A pop-up is resumed only
+   * with every request held (its opener waits for it to start) and is closed at once, never loaded.
+   */
+  private settle(cdp: Cdp, params: Params): void {
+    const info = params["targetInfo"] as { targetId: string; type: string; url?: string };
+    const session = String(params["sessionId"]);
+    const resume = () => cdp.send("Runtime.runIfWaitingForDebugger", {}, session);
+    if (this.own.has(info.targetId) || info.type !== "page") {
+      resume().catch(() => undefined);
+      return;
+    }
+    this.blocked.push((info.url || "about:blank").slice(0, 200));
+    cdp
+      .send("Fetch.enable", { patterns: [{ urlPattern: "*" }] }, session)
+      .then(resume)
+      .catch(() => undefined)
+      .then(() => cdp.send("Target.closeTarget", { targetId: info.targetId }))
+      .catch(() => undefined);
+  }
   private async start(engine: Engine): Promise<void> {
     await this.close();
     const launched = await launchEngine(engine, this.timeoutMs);
@@ -207,6 +258,19 @@ export class BrowserSession {
       cdp.on("Fetch.requestPaused", (params, session) => {
         const tab = [...this.tabs.values()].find((item) => item.sessionId === session);
         if (tab) void this.decide(cdp, tab, params);
+      });
+      // New windows (target=_blank, window.open) attach paused, so they can be closed before they load.
+      cdp.on("Target.attachedToTarget", (params) => {
+        if (params["waitingForDebugger"] !== true) return;
+        const info = params["targetInfo"] as { targetId: string; type: string };
+        if (info.type === "page" && !this.own.has(info.targetId) && this.creating)
+          this.arrivals.push(params);
+        else this.settle(cdp, params);
+      });
+      await cdp.send("Target.setAutoAttach", {
+        autoAttach: true,
+        waitForDebuggerOnStart: true,
+        flatten: true,
       });
       this.engineName = engine.name;
     } catch (error) {

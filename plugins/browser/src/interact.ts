@@ -117,7 +117,7 @@ export class Interactions {
       }
     }
     const tab = this.page();
-    if (tool !== "browser.scroll") await this.consentToAct(occurrenceId, tab.page?.url ?? "");
+    if (tool !== "browser.scroll") await this.consentToAct(occurrenceId, tab);
     const note = await this.guard(() =>
       tool === "browser.scroll"
         ? run(tab)
@@ -163,8 +163,12 @@ export class Interactions {
       throw new BrowserError(String(error instanceof Error ? error.message : error), "none");
     }
   }
-  /** A page change needs the page's origin approved: the same GET approval `open` uses, session-allowable. */
-  private async consentToAct(occurrenceId: string, address: string): Promise<void> {
+  /**
+   * A page change needs the page's host approved. The address is read from the engine (the page may
+   * have navigated itself); a host approved earlier in this engine session is not fetched again.
+   */
+  private async consentToAct(occurrenceId: string, tab: Tab): Promise<void> {
+    const { url: address } = await this.guard(() => tab.refresh());
     let url: URL;
     try {
       url = new URL(address);
@@ -173,8 +177,10 @@ export class Interactions {
     }
     if (url.protocol !== "http:" && url.protocol !== "https:")
       throw new BrowserError("The tab has no http(s) page; call browser.open", "none");
+    if (this.session.isAllowed(url.host)) return;
     url.hash = "";
     await this.approve(occurrenceId, url);
+    this.session.allow(url.host);
   }
   private async guard<T>(action: () => Promise<T>): Promise<T> {
     try {
@@ -184,9 +190,17 @@ export class Interactions {
       throw new BrowserError(String(error instanceof Error ? error.message : error), "unknown");
     }
   }
+  private popups(): string[] {
+    const urls = this.session.takeBlocked();
+    return urls.length
+      ? [
+          `Blocked ${urls.length} pop-up window(s) (${urls.join(", ")}); new windows are never opened.`,
+        ]
+      : [];
+  }
   private async outcome(tab: Tab, note: string, shoot: boolean): Promise<PluginHostJson> {
     const base = {
-      note: note.slice(0, 512),
+      note: [...this.popups(), note].join(" ").slice(0, 512),
       url: tab.page?.url ?? "",
       title: (tab.page?.title ?? "").slice(0, 512),
     };

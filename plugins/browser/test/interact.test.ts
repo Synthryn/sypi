@@ -55,20 +55,36 @@ const rig = (executable: string, host: string): Rig => {
 
 let root = "";
 let host = "";
+const hits: string[] = [];
+const other = createServer((req, res) => {
+  hits.push(req.url ?? "");
+  res.end("<p>other</p>");
+});
 const server = createServer((req, res) => {
   const path = new URL(req.url ?? "/", "http://x").pathname;
   res.setHeader("content-type", "text/html");
+  if (path === "/pop") {
+    const away = `http://localhost:${(other.address() as { port: number }).port}/away`;
+    res.end(
+      `<a target=_blank href="${away}">Link</a><button onclick="window.open('${away}')">Open</button>`,
+    );
+    return;
+  }
   res.end(PAGES[path] ?? "<p>none</p>");
 });
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "sypi-browser-act-"));
+  other.listen(0, "127.0.0.1");
+  await once(other, "listening");
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   host = `127.0.0.1:${(server.address() as { port: number }).port}`;
 });
 afterAll(async () => {
   server.closeAllConnections();
+  other.closeAllConnections();
   server.close();
+  other.close();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -101,14 +117,8 @@ describe("with a fake DevTools engine", () => {
       expect(opened.tab).toBe("t1");
       const input = (calls: string) => commands().filter((c) => c.method === calls);
 
-      // Denial: the engine receives no input and the failure is reported.
       r.denied.add(url);
-      await expect(r.consumer.invoke("o", "browser.click", { text: "Go" })).rejects.toThrow(
-        /denied/u,
-      );
-      expect(input("Input.dispatchMouseEvent")).toHaveLength(0);
-      r.denied.delete(url);
-
+      // The host was approved by open: acting on it asks nothing more and fetches nothing.
       const clicked = await r.consumer.invoke("o", "browser.click", { text: "Go" });
       expect(clicked).toMatchObject({ note: expect.stringContaining("Clicked <button> Go"), url });
       expect(input("Input.dispatchMouseEvent").map((c) => c.params?.["type"])).toEqual([
@@ -116,8 +126,8 @@ describe("with a fake DevTools engine", () => {
         "mousePressed",
         "mouseReleased",
       ]);
-      // The consent is the same destination approval as open, for this page's origin.
-      expect(r.asked.filter((a) => a === url)).toHaveLength(3);
+      expect(r.asked.filter((a) => a === url)).toHaveLength(1);
+      r.denied.delete(url);
 
       // Scroll changes no state: no approval.
       const before = r.asked.length;
@@ -182,6 +192,82 @@ describe("with a fake DevTools engine", () => {
   }, 30000);
 });
 
+describe("with a fake DevTools engine: hostile pages", () => {
+  const launch = () => {
+    const log = join(root, "hostile.log");
+    rmSync(log, { force: true });
+    const file = join(root, "fake-hostile");
+    writeFileSync(
+      file,
+      `#!/bin/sh\nexport FAKE_ENGINE_LOG='${log}'\nexec '${process.execPath}' '${FIXTURE}' "$@"\n`,
+    );
+    chmodSync(file, 0o755);
+    return () =>
+      readFileSync(log, "utf8")
+        .trim()
+        .split("\n")
+        .map(
+          (l) =>
+            JSON.parse(l) as {
+              method: string;
+              params?: Record<string, unknown>;
+              sessionId?: string;
+            },
+        );
+  };
+  it("closes a pop-up before it loads and reports it", async () => {
+    const commands = launch();
+    const r = rig(join(root, "fake-hostile"), host);
+    try {
+      await r.consumer.invoke("o", "browser.open", { url: `http://${host}/popup` });
+      const clicked = (await r.consumer.invoke("o", "browser.click", { text: "Go" })) as {
+        note: string;
+      };
+      expect(clicked.note).toMatch(/Blocked 1 pop-up window/u);
+      const sent = commands();
+      // Its own page is resumed; the pop-up has every request held, is resumed, then closed.
+      expect(
+        sent
+          .filter((c) => c.sessionId === "SP" || c.params?.["targetId"] === "TP")
+          .map((c) => c.method),
+      ).toEqual(["Fetch.enable", "Runtime.runIfWaitingForDebugger", "Target.closeTarget"]);
+      expect(sent.filter((c) => c.method === "Target.closeTarget")).toHaveLength(1);
+      expect(sent.find((c) => c.sessionId === "A1")?.method).toBe(
+        "Runtime.runIfWaitingForDebugger",
+      );
+      expect(sent.find((c) => c.method === "Target.setAutoAttach")?.params).toEqual({
+        autoAttach: true,
+        waitForDebuggerOnStart: true,
+        flatten: true,
+      });
+      // Reported once.
+      const again = (await r.consumer.invoke("o", "browser.scroll", { to: "bottom" })) as {
+        note: string;
+      };
+      expect(again.note).not.toMatch(/pop-up/u);
+    } finally {
+      await r.session.close();
+    }
+  }, 30000);
+  it("asks about the page's current host, not the one it was opened on", async () => {
+    const commands = launch();
+    const r = rig(join(root, "fake-hostile"), host);
+    try {
+      await r.consumer.invoke("o", "browser.open", { url: `http://${host}/drift` });
+      await r.consumer.invoke("o", "browser.click", { text: "Go" });
+      const mouse = () => commands().filter((c) => c.method === "Input.dispatchMouseEvent").length;
+      const before = mouse();
+      // The page moved itself to localhost, which is not configured: nothing is clicked.
+      await expect(r.consumer.invoke("o", "browser.click", { text: "Go" })).rejects.toThrow(
+        /localhost.*not configured/u,
+      );
+      expect(mouse()).toBe(before);
+    } finally {
+      await r.session.close();
+    }
+  }, 30000);
+});
+
 const engine = detectEngine(undefined, process.env["PATH"]);
 describe.skipIf(!engine)("with a locally installed browser", () => {
   it("fills a form, submits it, reads the result and waits for late content", async () => {
@@ -212,6 +298,29 @@ describe.skipIf(!engine)("with a locally installed browser", () => {
       expect(
         await r.consumer.invoke("o", "browser.wait", { networkIdle: true, timeoutMs: 5000 }),
       ).toMatchObject({ note: "The network is idle" });
+    } finally {
+      await r.session.close();
+    }
+  }, 60000);
+  it("never loads a new window opened by a click", async () => {
+    const r = rig(engine?.executable ?? "", host);
+    try {
+      await r.consumer.invoke("o", "browser.open", { url: `http://${host}/pop` });
+      const notes: string[] = [];
+      for (const text of ["Link", "Open"]) {
+        const result = (await r.consumer.invoke("o", "browser.click", { text })) as {
+          note: string;
+        };
+        notes.push(result.note);
+      }
+      await new Promise((done) => setTimeout(done, 1500));
+      const last = (await r.consumer.invoke("o", "browser.scroll", { to: "bottom" })) as {
+        note: string;
+      };
+      notes.push(last.note);
+      expect(notes.join(" ").match(/Blocked 1 pop-up window/gu)).toHaveLength(2);
+      expect(hits).toEqual([]);
+      expect(r.session.list()).toHaveLength(1);
     } finally {
       await r.session.close();
     }

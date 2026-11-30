@@ -45,12 +45,16 @@ Pages persist across calls, so a multi-step flow works: `open`, `type` into the 
 lists, switches and closes them. `click`, `type`, `select` and `scroll` accept
 `screenshot: true` to return a picture of the result. Typed text is never echoed back.
 
-- `click`, `type` and `select` change page state, so each asks the same per-host
-  approval as `open` for the origin of the page being acted on (choose "allow for the
-  session" to stop being asked for that origin). A refusal stops the action before any
-  input reaches the page. A navigation the action starts is waited for, and a document
-  from a host not yet approved prompts like a redirect would. `scroll` and `wait` change
-  nothing and ask nothing beyond the tool's own consent.
+- `click`, `type` and `select` act on the page's current address, read from the engine
+  just before the action (a page can navigate itself). A host already approved in this
+  browser session (by `open`, a redirect or an earlier action) is not fetched or asked
+  again; any other host gets the same per-host approval as `open` before any input
+  reaches the page, and a refusal stops the action. A navigation the action starts is
+  waited for, and a document from a host not yet approved prompts like a redirect would.
+  `scroll` and `wait` change nothing and ask nothing beyond the tool's own consent.
+- New windows (`target=_blank`, `window.open`) are never opened: the engine pauses them
+  as they appear, every request is held and the window is closed, and the next
+  `click`/`type`/`select`/`scroll` result says how many were blocked.
 - `browser.eval` is approved on **every call**, whatever was allowed before. The engine
   itself rejects expressions with side effects (it evaluates with side-effect checking
   on), and results that are not plain JSON are refused.

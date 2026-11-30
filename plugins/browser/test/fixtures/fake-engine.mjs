@@ -57,7 +57,32 @@ server.on("upgrade", (request, socket) => {
     current = sessionId ?? current;
     switch (method) {
       case "Target.createTarget":
-        return send({ id, result: { targetId: `T${++targets}` } });
+        // Like Chromium with browser-level auto-attach: every new page attaches paused.
+        ++targets;
+        send({
+          method: "Target.attachedToTarget",
+          params: {
+            sessionId: `A${targets}`,
+            targetInfo: { targetId: `T${targets}`, type: "page", url: "" },
+            waitingForDebugger: true,
+          },
+        });
+        return send({ id, result: { targetId: `T${targets}` } });
+      case "Input.dispatchMouseEvent":
+        if (params.type === "mousePressed") {
+          // /popup opens a new window; /drift navigates the page itself to another host.
+          if (url.includes("/popup"))
+            send({
+              method: "Target.attachedToTarget",
+              params: {
+                sessionId: "SP",
+                targetInfo: { targetId: "TP", type: "page", url: "" },
+                waitingForDebugger: true,
+              },
+            });
+          if (url.includes("/drift")) url = url.replace("127.0.0.1", "localhost");
+        }
+        return send({ id, result: {} });
       case "Target.attachToTarget":
         return send({ id, result: { sessionId: `S${targets}` } });
       case "Page.navigate":
