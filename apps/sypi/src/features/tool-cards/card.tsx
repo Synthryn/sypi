@@ -129,7 +129,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   return (
     <div
       {...target}
-      className={`flex flex-col w-full bg-raised ${theme.radius.card} ${config.chat.toolDensity === "compact" ? `py-1 ${padCard.replace(/^p-/u, "px-")}` : padCard}`}
+      className={`flex flex-col w-full bg-raised ${theme.radius.card} ${config.chat.toolDensity === "compact" ? padCard.replace(/^p-/u, "px-") : padCard}`}
     >
       <button
         className="flex flex-col w-full"

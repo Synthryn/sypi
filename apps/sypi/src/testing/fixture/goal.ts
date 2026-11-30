@@ -63,6 +63,7 @@ export const consent: FixtureScript = {
         { label: "Allow", description: "Only this session, and only until you press Stop." },
       ],
       recommended: ["Deny"],
+      timeoutMs: 600_000,
       origin: { id: "sypi-goal", origin: "registry.sypi.dev/goal" },
     });
   },
