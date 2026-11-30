@@ -41,13 +41,18 @@ export function TodoUpdateCard({
   const failed = call.status === "failed";
   return (
     <div className={`flex flex-col bg-raised ${theme.radius.card} ${padCard}`}>
-      <div className={`flex flex-row ${gap} ${theme.typography.chrome}`}>
+      <div className={`flex flex-row items-center pb-[8px] ${gap} ${theme.typography.chrome}`}>
         <span className={`${theme.typography.strong} text-ink`}>{todos.title}</span>
-        <span className="flex-1 min-w-0 truncate text-subtle">{todos.card.labels[op]}</span>
+        <span
+          className={`min-w-0 truncate px-2 bg-surface text-subtle ${theme.radius.pill} ${theme.typography.footnote}`}
+        >
+          {todos.card.labels[op]}
+        </span>
+        <span className="flex-1" />
         {failed && <span className="text-danger">{theme.icons.danger}</span>}
       </div>
       {shown.map((change, index) => (
-        <div key={`${index}:${change.content}`} className="flex flex-row">
+        <div key={`${index}:${change.content}`} className="flex flex-row pl-1">
           <span className={color[change.status]}>{`${glyph[change.status]} `}</span>
           <span
             className={

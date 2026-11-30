@@ -170,7 +170,8 @@ describe("goal card", () => {
     const m = await mount(control(fakeGoal(paused)), {
       goal: { title: "Mission", labelPaused: "On hold", resumeLabel: "Go", glyphPaused: "P" },
     });
-    expect(m.view.frame()).toContain("P Mission On hold");
+    expect(m.view.frame()).toContain("P Mission");
+    expect(m.view.frame()).toContain("On hold");
     expect(m.view.frame()).toContain("Go");
     m.config.set(configWith({ goal: { enabled: false } }));
     await m.settle();

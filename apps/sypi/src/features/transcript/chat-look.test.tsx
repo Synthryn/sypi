@@ -160,11 +160,11 @@ describe("chat.code*", () => {
   const long = Array.from({ length: 40 }, () => "a").join(" + ");
   const reply = `see\n\n\`\`\`ts\n${long} + END\n\`\`\``;
 
-  it("folds long lines when wrapping is on and clips them when off", async () => {
+  it("folds long lines by default and clips them when wrapping is off", async () => {
     const m = await conversation({ reply });
-    expect(m.view.frame()).not.toContain("END");
-    await apply(m, { chat: { codeWrap: true } });
     expect(m.view.frame()).toContain("END");
+    await apply(m, { chat: { codeWrap: false } });
+    expect(m.view.frame()).not.toContain("END");
   });
 
   it("outlines the block for the line border and fills it by the background setting", async () => {

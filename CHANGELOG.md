@@ -20,6 +20,17 @@
   card on a desktop window with a dimmed scrim and a margin, and fullscreen on a phone or narrow window (full width and
   height, title bar with the close icon, scrolling content). No bottom sheets. Content scrolls inside the window.
 
+### Chat polish
+
+- Tool calls named `<parentCallId>::<n>` draw nested under their parent tool card as compact rows (status, name,
+  short argument summary, each expandable) and never at the top level of the transcript; they update live while
+  they run, and a nested call whose parent is unknown stays a normal card.
+- Code blocks fold long lines by default (`chat.codeWrap`), the language label is a pill, and a message's time
+  and model line has room under its last block. The composer's Send is a one-row button on a desktop (three rows
+  on a touch screen).
+- Tool, approval, todo and goal cards use pill status badges and icon tiles; Deny in the approval dock is a quiet
+  button.
+
 ### Phone layout fixes (40-45 columns)
 
 - Theme studio keeps its button rows in balanced pairs on a narrow window instead of leaving one button alone.

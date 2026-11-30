@@ -36,7 +36,7 @@ export interface ToolCardProps {
 }
 
 /** Cycles through `tools.spinnerFrames` while `active`. */
-function useSpinner(active: boolean, frames: string, ms: number): string {
+export function useSpinner(active: boolean, frames: string, ms: number): string {
   const tick = useTicker(active, ms);
   const glyphs = Array.from(new Intl.Segmenter().segment(frames), (part) => part.segment);
   return glyphs[tick % Math.max(1, glyphs.length)] ?? "";
@@ -135,7 +135,11 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           className={`flex flex-row flex-nowrap items-center w-full ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem]`}
         >
           <Chevron open={open} closed={t.closedGlyph} opened={t.openGlyph} />
-          {t.icons[kind] !== "" && <span className="text-accent">{t.icons[kind]}</span>}
+          {t.icons[kind] !== "" && (
+            <span className={`shrink-0 px-1 bg-surface text-accent ${theme.radius.control}`}>
+              {t.icons[kind]}
+            </span>
+          )}
           <span
             className={`min-w-0 truncate ${summary === "" ? "flex-1" : ""} ${theme.typography.strong} text-ink`}
           >
@@ -153,7 +157,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
               {formatElapsed(timing.elapsedMs, config.intent)}
             </span>
           )}
-          <span className={`shrink-0 px-1 ${theme.radius.control} ${status.color}`}>
+          <span className={`shrink-0 px-2 ${theme.radius.pill} ${status.color}`}>
             {status.glyph}
           </span>
         </div>

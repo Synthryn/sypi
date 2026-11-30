@@ -24,7 +24,7 @@ function Fenced({
   readonly block: Block;
   readonly index: number;
 }): ReactElement {
-  const { config, theme } = useEnvironment();
+  const { config, theme, graphics } = useEnvironment();
   const copy = useCopy();
   const [over, setOver] = useState(false);
   const [held, setHeld] = useState(false);
@@ -73,10 +73,12 @@ function Fenced({
     >
       {header && (
         <div
-          className={`flex flex-row w-full px-2 ${side} ${theme.spacing[config.density].gap}`}
+          className={`flex flex-row items-center w-full px-4 ${graphics ? "pt-1" : ""} ${side} ${theme.spacing[config.density].gap}`}
           aria-label={ui.toolbarLabel}
         >
-          <span className={`${theme.typography.chrome} text-subtle`}>
+          <span
+            className={`px-2 ${theme.radius.pill} ${named ? "bg-raised" : ""} ${theme.typography.footnote} text-subtle`}
+          >
             {named ? block.language : " "}
           </span>
           <div className={`flex flex-row ${theme.spacing[config.density].gap}`}>

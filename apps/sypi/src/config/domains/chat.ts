@@ -64,7 +64,7 @@ const codeBackground = choiceSetting({
 });
 const codeWrap = boolSetting({
   id: "chat.codeWrap",
-  default: false,
+  default: true,
   description: "Fold long code lines onto further rows instead of clipping them at the edge.",
   ui: ui("Code blocks", "Wrap long lines"),
 });

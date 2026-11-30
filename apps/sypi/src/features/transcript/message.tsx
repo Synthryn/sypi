@@ -1,7 +1,7 @@
 import { memo, useState, type ReactElement, type ReactNode } from "react";
 import { Slot } from "../../slots/slot.tsx";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
-import { selectBlock, selectMessage, selectToolCall } from "../../state/selectors.ts";
+import { selectBlock, selectMessage } from "../../state/selectors.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useTicker } from "../ticker.ts";
 import { MessageMarkdown } from "./code-toolbar.tsx";
@@ -20,6 +20,7 @@ import { MarkedText } from "../find-bar/marked.tsx";
 import { useFound } from "../find-bar/marks.ts";
 import { BUBBLE_WIDTH, PADDING_Y } from "./bubble-style.ts";
 import { useFadeIn } from "./fade.ts";
+import { ToolCall } from "./tool-call.tsx";
 import { useContextTarget } from "../context-menu/target.ts";
 
 /** What the message slots receive: the entity to draw. */
@@ -70,7 +71,11 @@ function Frame({
 }: {
   role: "user" | "assistant";
   /** The message the header speaks for, and whether its reply is still streaming. */
-  turn?: { readonly metas: Store<TurnMetas>; readonly id: string; readonly live: boolean };
+  turn?: {
+    readonly metas: Store<TurnMetas>;
+    readonly id: string;
+    readonly live: boolean;
+  };
   /** A failed turn: the bubble takes the danger tint. */
   failed?: boolean;
   /** A later piece of a long turn: the label row is left out. */
@@ -180,7 +185,7 @@ function Frame({
       </div>
       {(note !== false || footer !== undefined) && (
         // Under the bubble, on its own side; a left-hand note clears the mark's column.
-        <div className={`flex flex-row items-center ${gap} ${side}`}>
+        <div className={`flex flex-row items-center pt-[8px] ${gap} ${side}`}>
           {!right && glyph !== "" && (
             <span className={`${theme.typography.chrome} invisible`}>{glyph}</span>
           )}
@@ -206,20 +211,6 @@ function TextBlock({
   if (block === undefined) return null;
   if (found !== undefined) return <MarkedText text={block.text} found={found} />;
   return <MessageMarkdown client={client} text={block.text} streaming={streaming} />;
-}
-
-/** `tool.card.<kind>`: the kind is the tool name restricted to what a slot id allows. */
-function toolSlot(name: string): string {
-  const kind = name
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/gu, "-")
-    .replace(/^[^a-z]+/u, "");
-  return `tool.card.${kind === "" ? "tool" : kind}`;
-}
-
-function ToolCall({ client, id }: { client: ClientStore; id: string }): ReactElement | null {
-  const call = useStore(client, (s) => selectToolCall(s, id));
-  return call === undefined ? null : <Slot id={toolSlot(call.name)} props={{ toolCallId: id }} />;
 }
 
 function ToolCalls({

@@ -103,7 +103,7 @@ export function TodoList({
       className={`flex flex-col ${placement === "sidebar" ? "px-1" : "px-2"} ${theme.typography.chrome}`}
     >
       <Card compact>
-        <div className="flex flex-row gap-2">
+        <div className="flex flex-row items-center gap-2">
           <button
             className="text-left flex-1 min-w-0"
             onClick={() => flipDrawer(client, COLLAPSED)}
@@ -143,7 +143,7 @@ export function TodoList({
                   {shut
                     ? null
                     : phase.items.map((item, index) => (
-                        <div key={`${index}:${item.content}`} className="flex flex-row pl-2">
+                        <div key={`${index}:${item.content}`} className="flex flex-row pl-4">
                           <span className={color[item.status]}>{`${glyph[item.status]} `}</span>
                           <span
                             className={

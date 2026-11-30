@@ -1,7 +1,9 @@
 import { samplePng } from "./png.ts";
 import type { FixtureEntry, FixtureScript, FixtureTurn } from "./runtime.ts";
 import { hunks } from "./hunks.ts";
+import { codemode } from "./codemode.ts";
 import { plugins } from "./plugins.ts";
+import { polish } from "./polish.ts";
 import { todos } from "./todos.ts";
 import { web } from "./web.ts";
 
@@ -369,6 +371,8 @@ export const FIXTURE_SCRIPTS = {
   jobs,
   web,
   plugins,
+  polish,
+  codemode,
   hunks,
   todos,
 } as const satisfies Record<string, FixtureScript>;

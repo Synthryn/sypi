@@ -40,12 +40,14 @@ describe("tool cards", () => {
   it("marks a card with one disclosure chevron that follows the open and closed settings", async () => {
     const tool = { id: "c1", name: "read", input: "read src/app.ts", output: "y\n", ok: true };
     const m = await mount([tool]);
-    expect(rowWith(m.view.frame(), "src/app.ts")).toMatch(/^\s*\u25b8 read/u);
+    expect(rowWith(m.view.frame(), "src/app.ts")).toMatch(/^\s*\u25b8\s+(\S+\s+)?read/u);
     await toggle(m, /read/u);
-    expect(rowWith(m.view.frame(), "src/app.ts")).toMatch(/^\s*\u25be read/u);
+    expect(rowWith(m.view.frame(), "src/app.ts")).toMatch(/^\s*\u25be\s+(\S+\s+)?read/u);
     await unmountCards();
-    const custom = await mount([tool], { tools: { closedGlyph: "OPEN-ME", iconRead: "R" } });
-    expect(rowWith(custom.view.frame(), "src/app.ts")).toContain("OPEN-ME R read");
+    const custom = await mount([tool], {
+      tools: { closedGlyph: "OPEN-ME", iconRead: "R" },
+    });
+    expect(rowWith(custom.view.frame(), "src/app.ts")).toMatch(/OPEN-ME\s+R\s+read/u);
   });
 
   it("shows a read's line window from title-only input too", async () => {

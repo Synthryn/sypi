@@ -37,10 +37,15 @@ export function GoalCard({
   const buttons = offered(goal.status);
   return (
     <Card compact={config.density === "compact"} className={theme.typography.chrome}>
-      <div className={`flex flex-row ${gap}`}>
+      <div className={`flex flex-row items-center ${gap}`}>
         <span className={color}>{settings.glyphs[goal.status]}</span>
         <span className={`${theme.typography.headline} text-ink`}>{settings.title}</span>
-        <span className={`flex-1 min-w-0 truncate ${color}`}>{settings.labels[goal.status]}</span>
+        <span className="flex-1" />
+        <span
+          className={`min-w-0 truncate px-2 bg-surface ${theme.radius.pill} ${theme.typography.footnote} ${color}`}
+        >
+          {settings.labels[goal.status]}
+        </span>
       </div>
       <p className="text-ink break-words">{goal.objective}</p>
       {goal.tokenBudget !== undefined && bar.width > 0 && (
@@ -48,8 +53,12 @@ export function GoalCard({
           {bar.filled.repeat(filled) + bar.empty.repeat(bar.width - filled)}
         </span>
       )}
-      <span className="text-subtle break-words">{spendText(goal, settings)}</span>
-      <span className="text-subtle break-words">{metaText(goal, settings)}</span>
+      <span className={`text-subtle break-words ${theme.typography.footnote}`}>
+        {spendText(goal, settings)}
+      </span>
+      <span className={`text-subtle break-words ${theme.typography.footnote}`}>
+        {metaText(goal, settings)}
+      </span>
       {settings.showNote && goal.note !== undefined && goal.note !== "" && (
         <p className="text-subtle break-words">{goal.note}</p>
       )}

@@ -159,7 +159,11 @@ export function ApprovalDock({
             className={`flex flex-col min-h-0 shrink bg-raised ${px(2)} ${air} ${theme.radius.card} ${theme.typography.body}`}
           >
             <div className={`flex flex-row items-center shrink-0 ${gap}`}>
-              <Icon name="warning" className="text-warning" />
+              <div
+                className={`shrink-0 flex flex-row px-1 bg-warning-soft ${theme.radius.control}`}
+              >
+                <Icon name="warning" className="text-warning" />
+              </div>
               <span className={`min-w-0 truncate shrink ${theme.typography.strong} text-ink`}>
                 {detail?.tool ?? current.prompt}
               </span>
@@ -280,7 +284,7 @@ export function ApprovalDock({
                 <Button
                   label={chordLabel("deny")}
                   icon="danger"
-                  variant="secondary"
+                  variant="quiet"
                   size="compact"
                   iconOnly={false}
                   onPress={() => void approvals.decide(current.id, "deny")}
@@ -289,6 +293,7 @@ export function ApprovalDock({
                   <MenuTrigger>
                     <IconButton
                       icon="more"
+                      variant="quiet"
                       size="compact"
                       label={settings.moreLabel}
                       onPress={() => undefined}

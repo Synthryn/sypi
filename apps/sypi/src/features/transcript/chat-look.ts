@@ -37,6 +37,10 @@ export function markdownClasses(chat: ChatConfig): MarkdownProps["classes"] {
 export function codeBlockProps(chat: ChatConfig, lineNumbers: boolean): Partial<CodeBlockProps> {
   const fill = { card: "bg-card", sunk: "bg-canvas", none: "" }[chat.codeBackground];
   const border = chat.codeBorder === "line" ? "border border-border" : "";
-  const root = CODE_BLOCK_CLASSES.root.replace("bg-card", fill);
-  return { lineNumbers, wrap: chat.codeWrap, classes: { root: `${root} ${border}`.trim() } };
+  const root = CODE_BLOCK_CLASSES.root.replace("bg-card", fill).replace("px-2", "px-4");
+  return {
+    lineNumbers,
+    wrap: chat.codeWrap,
+    classes: { root: `${root} ${border}`.trim() },
+  };
 }

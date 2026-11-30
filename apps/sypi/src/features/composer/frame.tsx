@@ -13,7 +13,10 @@ export interface FrameProps {
   /** The text field, in a box whose height follows the text. */
   readonly field: ReactNode;
   /** Collapsed pastes still in the draft, each expandable. */
-  readonly pastes: readonly { readonly token: string; readonly expand: () => void }[];
+  readonly pastes: readonly {
+    readonly token: string;
+    readonly expand: () => void;
+  }[];
   readonly notice: string | undefined;
   readonly running: boolean;
   readonly onSend: () => void;
@@ -23,7 +26,7 @@ export interface FrameProps {
 const BORDER = { none: "", line: "border border-border", accent: "border border-accent" } as const;
 
 /**
- * The composer's card: attach and model icon buttons, the text field and a large Send button on one
+ * The composer's card: attach and model icon buttons, the text field and a compact Send button (three rows on a touch screen) on one
  * line (stacked above a toolbar on a narrow window), padded two columns by one row, with at most one
  * quiet hint line under it.
  */
@@ -46,6 +49,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
         <IconButton
           icon="attach"
           variant="quiet"
+          size="compact"
           label={ui.attachLabel}
           onPress={() => void actions.run("images.attach")}
         />
@@ -53,6 +57,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
       <IconButton
         icon="mode"
         variant="quiet"
+        size="compact"
         label={ui.modelLabel}
         onPress={() => void actions.run("model.pick")}
       />
@@ -62,12 +67,19 @@ export function ComposerFrame(props: FrameProps): ReactElement {
     <Button
       icon="stop"
       variant="destructive"
+      size="compact"
       iconOnly={false}
       label={composer.stopLabel}
       onPress={props.onStop}
     />
   ) : (
-    <Button icon="send" variant="primary" label={composer.sendLabel} onPress={props.onSend} />
+    <Button
+      icon="send"
+      variant="primary"
+      size="compact"
+      label={composer.sendLabel}
+      onPress={props.onSend}
+    />
   );
   return (
     <div className={`flex flex-col ${px(metrics.page)} ${narrow ? "" : py(0)}`}>
@@ -102,7 +114,9 @@ export function ComposerFrame(props: FrameProps): ReactElement {
               {tools}
               <div
                 className="flex flex-col flex-1 min-w-0 justify-center"
-                style={{ minHeight: `${metrics.buttonRows}rem` }}
+                style={{
+                  minHeight: `${metrics.touch ? metrics.buttonRows : 1}rem`,
+                }}
               >
                 {props.field}
               </div>
