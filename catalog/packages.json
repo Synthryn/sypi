@@ -631,6 +631,16 @@
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/2f793c2f8890fcd0a88c9dd9cb81306c22c2e8cb/plugins/otel",
       "manifestSha256": "sha256:b7f0c70c8289ada73cdbb37b1dd91f85d166a45b65c55261d6e72fbb8e61048f",
       "artifactSha256": "sha256:a5a4bbf9d23bdb5364c4db795ac858cdd031c625abc66fd71a4cd14abf5a6114"
+    },
+    {
+      "id": "codemode",
+      "origin": "local:sypi-codemode",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Code mode: the model writes one small confined program that calls the session's tools (each call approved as usual) to sequence, branch, loop and filter results",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/5f48efe3a850d569c643962e37623950e522713a/plugins/codemode",
+      "manifestSha256": "sha256:e13ed0cc08f8197d2d8095614cb2f37bbe738ae7087661192394ddaa740d352f",
+      "artifactSha256": "sha256:2875d3ee08c016780245b35240a06138c4ff40e08d76aece8a3970dfcf6a74d9"
     }
   ]
 }
