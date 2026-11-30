@@ -75,14 +75,6 @@ function Editor({
   const { draft, theme, selected } = state;
   if (draft === undefined || theme === undefined) return null;
   const row = FLAT[selected];
-  const reset = isBuiltinTheme(draft.id) && state.saved.has(draft.id);
-  const removeLabel = reset
-    ? state.confirmRemove
-      ? text.confirmReset
-      : text.resetBuiltin
-    : state.confirmRemove
-      ? text.confirmRemove
-      : text.remove;
   const group = GROUPS.find((g) => g.id === row?.group) ?? GROUPS[0];
   const flagged = warned(theme);
   const pairs = row === undefined ? [] : pairsOf(theme, row.role);
@@ -115,9 +107,6 @@ function Editor({
         className={`flex flex-col ${gapY(1)} min-w-0`}
         style={{ flexBasis: "44ch", flexGrow: 1 }}
       >
-        <span className={`text-subtle ${CLIP}`}>
-          {fill(text.baseLabel, { base: draft.extends ?? draft.name })}
-        </span>
         <div className="flex flex-row">
           <Segmented
             label={text.title}
@@ -214,13 +203,6 @@ function Editor({
           />
           <Button size="compact" label={text.export} onPress={() => studio.exportFile()} />
           <Button size="compact" label={text.import} onPress={() => studio.importFile()} />
-          <Button size="compact" label={text.duplicate} onPress={() => studio.duplicate()} />
-          <Button
-            size="compact"
-            variant="destructive"
-            label={removeLabel}
-            onPress={() => studio.remove()}
-          />
         </Toolbar>
       </div>
     </Refocus.Provider>
@@ -240,6 +222,15 @@ export function StudioView({ studio }: { readonly studio: Studio }): ReactElemen
     cells < config.responsive.narrowColumns ? cells : Math.min(config.studio.width, cells - 4);
   const side = width >= config.studio.stackBelow;
   const count = state.theme === undefined ? 0 : failing(state.theme);
+  const reset =
+    state.draft !== undefined && isBuiltinTheme(state.draft.id) && state.saved.has(state.draft.id);
+  const removeLabel = reset
+    ? state.confirmRemove
+      ? text.confirmReset
+      : text.resetBuiltin
+    : state.confirmRemove
+      ? text.confirmRemove
+      : text.remove;
   const row = FLAT[state.selected];
   return (
     <ModalOverlay isOpen initialFocus={hexField} onOpenChange={(next) => !next && studio.close()}>
@@ -257,10 +248,17 @@ export function StudioView({ studio }: { readonly studio: Studio }): ReactElemen
                 <span className={count === 0 ? "flex-1 text-success" : "flex-1 text-warning"}>
                   {count === 0 ? text.contrastOk : fill(text.contrastCount, { n: count })}
                 </span>
+                <Button label={text.duplicate} onPress={() => studio.duplicate()} />
+                <Button variant="destructive" label={removeLabel} onPress={() => studio.remove()} />
                 <Button variant="primary" label={text.save} onPress={() => studio.save()} />
               </>
             }
           >
+            {state.draft?.basedOn !== undefined && (
+              <span className={`text-subtle ${CLIP}`}>
+                {fill(text.baseLabel, { base: state.draft.basedOn })}
+              </span>
+            )}
             <div
               className={`flex ${side ? "flex-row" : "flex-col"} gap-2 overflow-y-auto`}
               style={{ maxHeight: `${Math.max(6, rows - 14)}rem` }}

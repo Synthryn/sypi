@@ -292,6 +292,7 @@ export function createStudio(deps: {
         scheme: theme.scheme,
         edits: { ...theme.colors },
         fresh: true,
+        basedOn: draft.name,
       };
       const file = join(config.get().studio.exportDirectory, `${copy.id}.json`);
       if (setDraft(copy, { notice: undefined, confirmRemove: false })) patch({ file });

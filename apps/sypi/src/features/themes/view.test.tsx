@@ -78,7 +78,6 @@ describe("theme studio", () => {
       "Diff",
       "canvas",
       "#191919",
-      "Based on synthryn",
       "Every text pair reaches AA",
       "Preview",
       "Refactor the parser",
@@ -134,14 +133,34 @@ describe("theme studio", () => {
   it("draws the preview beside the editor when wide and under it when below the stack width", async () => {
     const wide = await mount({ studio: { stackBelow: 100 } });
     await wide.open();
-    expect(rowOf(wide.view.frame(), "Preview")).toBe(rowOf(wide.view.frame(), "Based on"));
+    expect(rowOf(wide.view.frame(), "Preview")).toBeLessThan(rowOf(wide.view.frame(), "Import"));
     await wide.view.unmount();
     unmount = undefined;
     const stacked = await mount({ studio: { stackBelow: 200 } }, 120);
     await stacked.open();
     expect(rowOf(stacked.view.frame(), "Preview")).toBeGreaterThan(
-      rowOf(stacked.view.frame(), "Based on"),
+      rowOf(stacked.view.frame(), "Import"),
     );
+  });
+
+  it("keeps Duplicate, Delete and Save in a footer that stays on screen in a short window", async () => {
+    const m = await mount({}, 30, 90);
+    await m.open();
+    const frame = m.view.frame();
+    const save = rowOf(frame, "Save");
+    expect(save).toBeGreaterThan(-1);
+    expect(rowOf(frame, "Duplicate")).toBe(save);
+    expect(rowOf(frame, "Delete")).toBe(save);
+  });
+
+  it("Duplicate names its source as 'Based on' and a plain edit of a theme names none", async () => {
+    const m = await mount();
+    await m.actions.run(THEME_STUDIO_OPEN, "synthryn");
+    await m.settle();
+    expect(m.view.frame()).not.toContain("Based on");
+    await m.view.user.press(m.view.getByRole("button", { name: "Duplicate" }));
+    await m.settle();
+    expect(m.view.frame()).toContain("Based on Synthryn Dark");
   });
 
   it("Ctrl+S saves the theme as a user theme file and says where", async () => {

@@ -159,6 +159,8 @@ export interface Draft {
   readonly edits: Edits;
   /** Never saved: the id still follows the name. */
   readonly fresh: boolean;
+  /** Name of the theme a duplicate was copied from; shown, never saved. */
+  readonly basedOn?: string;
 }
 
 export function draftSpec(draft: Draft): ThemeSpec {
