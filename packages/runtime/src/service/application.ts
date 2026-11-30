@@ -31,7 +31,11 @@ import {
 import { bindRequestTransforms, takeRequestRefusal } from "../plugins/request-transforms.ts";
 import { bindResultProjection } from "../plugins/result-projection.ts";
 import { withModelControls, providerFamily } from "../providers/_shared/model-controls.ts";
-import { validateModelControls, type ModelControls } from "../../../protocol/src/model-controls.ts";
+import {
+  validateModelControls,
+  type ModelControls,
+  type ModelRole,
+} from "../../../protocol/src/model-controls.ts";
 import type { SubscriptionUsage } from "../../../protocol/src/subscription-usage.ts";
 import type {
   ChildRoleBinding,
@@ -48,6 +52,8 @@ import {
 } from "../sessions/child-worktree.ts";
 import { ProviderPermits } from "../sessions/provider-permits.ts";
 import { resolveChildWork, resolveFallbacks } from "../profiles/child-work.ts";
+import { bindingForRole, resolveModelRoles, type ModelRoles } from "../profiles/model-roles.ts";
+import { userImages } from "../sessions/image-parts.ts";
 import { openQuitSettings } from "./quit-settings.ts";
 import {
   ProviderAccounts,
@@ -5120,6 +5126,11 @@ export async function startPrivateRuntimeApplication(
   let childFallbacks: HostChildWork["fallbacks"];
   let childParallel: number | undefined;
   let editFormats: EditFormatPolicy | undefined;
+  let modelRoles: ModelRoles | undefined;
+  /** The role's bound provider, else the profile's own: roles never leave the admitted profile's reach. */
+  const providerForRole = (profile: ResolvedProfile, role: ModelRole | undefined) =>
+    (role === undefined ? undefined : bindingForRole(modelRoles, providers, role)) ??
+    providerBindingFor(profile, providers);
   const childWorktrees = new ChildWorktrees(workspaceDirectory, join(stateDirectory, "worktrees"));
   // Worktrees a crashed predecessor left behind: settled ones are gone, the rest await the user.
   const worktreeLeftovers = new Map<string, ChildWorktreeLeftover>();
@@ -5129,6 +5140,7 @@ export async function startPrivateRuntimeApplication(
   })();
   const childWork = new RuntimeChildWork({
     fallbacks: () => childFallbacks,
+    taskModel: () => modelRoles?.task,
     parallel: () => childParallel,
     worktrees: childWorktrees,
     runtime,
@@ -5449,7 +5461,14 @@ export async function startPrivateRuntimeApplication(
     );
     pluginEvent(admitted, "run.started", "pending");
     const admittedProfile = admitted.admission.profile.profile;
-    const selectedProvider = providerBindingFor(admittedProfile, providers);
+    const submitted = packageSubmissions.get(admitted.admission.scope.submissionId);
+    const prompt = admitted.admission.message;
+    const turnRole: ModelRole | undefined =
+      submitted?.role ??
+      (isRecord(prompt) && typeof prompt["text"] === "string" && userImages(prompt["text"])
+        ? "vision"
+        : undefined);
+    const selectedProvider = providerForRole(admittedProfile, turnRole);
     const selection = selectionFor(selectedProvider);
     if (!selection || !selectedProvider) {
       let status: "context-unavailable" | "reconciliation-required" = "context-unavailable";
@@ -5988,6 +6007,7 @@ export async function startPrivateRuntimeApplication(
     string,
     {
       settle(): void;
+      role?: ModelRole;
       owner: {
         execution: { profileId: string; runId: string; generation: string; configRevision: string };
         operationId: string;
@@ -6220,7 +6240,7 @@ export async function startPrivateRuntimeApplication(
       const admission = profileCatalog.admit(connectionId, params["profileId"]);
       const selected =
         admission.status === "admitted"
-          ? providerBindingFor(admission.snapshot.profile, providers)
+          ? providerForRole(admission.snapshot.profile, "fast")
           : undefined;
       const peer = selectionFor(selected);
       if (!selected || !peer)
@@ -7398,7 +7418,7 @@ export async function startPrivateRuntimeApplication(
               admittedConfig: controlValue(captured.snapshot) as PluginHostJson,
               permissionCeiling: route.permissions(captured.snapshot.profile),
             },
-            async (text, signal, instance, scope) => {
+            async (text, signal, instance, scope, role) => {
               if (
                 signal.aborted ||
                 session !== commandSession ||
@@ -7412,6 +7432,7 @@ export async function startPrivateRuntimeApplication(
                 settled = finish;
               });
               packageSubmissions.set(submissionId, {
+                ...(role === undefined ? {} : { role }),
                 settle: settled,
                 owner: {
                   operationId: scope.operationId,
@@ -7703,16 +7724,19 @@ export async function startPrivateRuntimeApplication(
               "approvals",
               "pluginToolDeadlines",
               "childParallel",
+              "modelRoles",
             ],
           );
           const backoff = params?.["unstatedBackoffSeconds"];
           const rules = params?.["redaction"];
           const seconds = params?.["resumeJitterSeconds"];
           let fallbacks: HostChildWork["fallbacks"];
+          let roles: ModelRoles | undefined;
           try {
             fallbacks = resolveFallbacks(params?.["childFallbacks"]);
+            roles = resolveModelRoles(params?.["modelRoles"]);
           } catch {
-            return rpcError(call, -32602, "invalid child fallbacks");
+            return rpcError(call, -32602, "invalid child fallbacks or model roles");
           }
           let formats: EditFormatPolicy | undefined;
           try {
@@ -7785,6 +7809,7 @@ export async function startPrivateRuntimeApplication(
           }
           accounts.pause.setJitter(seconds * 1000);
           childFallbacks = fallbacks;
+          modelRoles = roles;
           childParallel = parallel;
           editFormats = formats;
           if (deadlines)

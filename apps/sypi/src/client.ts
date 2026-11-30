@@ -1,3 +1,4 @@
+import { createEffortOnce, withEffortOnce } from "./features/effort/once.ts";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { createElement } from "react";
@@ -206,12 +207,9 @@ async function main(): Promise<void> {
       intake,
       model: () => modelVision(session.models),
     });
-    const control = withMentions(withPictures, {
-      config: configStore,
-      workspace,
-      sources,
-      intake,
-    });
+    const effortOnce = createEffortOnce(); // a one-prompt effort ends when that prompt is admitted
+    const mentions = { config: configStore, workspace, sources, intake };
+    const control = withEffortOnce(withMentions(withPictures, mentions), effortOnce);
     const composer = createComposerFeature(
       {
         ...sources,
@@ -292,6 +290,7 @@ async function main(): Promise<void> {
           home,
           session,
           control,
+          effortOnce,
           config: configStore,
           profiles: () => profileStore.list(),
           onboard: fixture === undefined,

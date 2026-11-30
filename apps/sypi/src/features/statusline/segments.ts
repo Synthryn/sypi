@@ -1,3 +1,4 @@
+import { modelLabel } from "../effort/status.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { AppState } from "../../state/app-state.ts";
 import type { ClientState } from "../../state/client-store.ts";
@@ -74,7 +75,7 @@ export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
           config.statusline.workspaceMax,
           config.statusline.ellipsis,
         ),
-  model: ({ app }) => app.runtime?.model ?? null,
+  model: ({ app, config }) => modelLabel(app.runtime, config.modelRoles.effortFormat) ?? null,
   run: ({ run, config }) =>
     config.statusline.run[
       run === "running" || run === "failed" || run === "cancelled" ? run : "idle"

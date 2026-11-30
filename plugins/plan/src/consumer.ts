@@ -287,6 +287,7 @@ export class PlanConsumer {
     const submitted = await this.effect(occurrenceId, {
       kind: "model.submit",
       admission: "read-only",
+      role: "plan",
       text: [
         "Review the following plan against every requested stage. Read only the named files.",
         "Return only JSON with files: [{path,text}] and stages: [{stage,findings:[{severity,location,text}]}].",

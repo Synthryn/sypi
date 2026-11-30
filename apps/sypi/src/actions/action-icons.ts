@@ -89,6 +89,8 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "multiplexers.layout": "split",
   "multiplexers.shell": "terminal",
   "model.pick": "model",
+  "model.effort": "model",
+  "model.role.pick": "model",
   "provider.login": "signin",
   "session.logout": "signout",
   "profile.pick": "user",

@@ -32,6 +32,9 @@ import { mcpFeature } from "./features/mcp/index.tsx";
 import { memoryFeature } from "./features/memory/index.ts";
 import { launchFeature } from "./features/launch/index.tsx";
 import { leftoversFeature } from "./features/leftovers/index.ts";
+import { effortFeature } from "./features/effort/index.ts";
+import type { EffortOnce } from "./features/effort/once.ts";
+import { modelRoleSettings } from "./config/domains/model-roles.ts";
 import { modelsFeature } from "./features/models/index.tsx";
 import { slashCommandsFeature } from "./features/slash-commands/index.tsx";
 import { onboardingFeature } from "./features/onboarding/index.tsx";
@@ -63,6 +66,7 @@ export function lateFeatures(deps: {
   readonly home: string;
   readonly session: RuntimeSession;
   readonly control: RuntimeControl;
+  readonly effortOnce: EffortOnce;
   readonly config: Store<SypiConfig>;
   /** The palette lists these profiles. */
   readonly profiles: () => readonly string[];
@@ -149,7 +153,18 @@ export function lateFeatures(deps: {
         listSkills(session.status.workspace, skillRoots(config.get().composer.skillRoots)),
       ),
     }),
-    modelsFeature({ source: session.models }),
+    effortFeature({ source: session.models, once: deps.effortOnce }),
+    modelsFeature({
+      source: session.models,
+      bindRole: (role, binding) => {
+        const definition = modelRoleSettings[role];
+        const scope = settings.profile === undefined ? "global" : "profile";
+        const saved = settings.set(definition, binding, scope);
+        return saved.ok || settings.set(definition, binding, "live").ok
+          ? { ok: true }
+          : { ok: false, reason: saved.message };
+      },
+    }),
     slashCommandsFeature({ models: session.models, mcp: session.mcp }),
     ...(session.leftovers === undefined
       ? []

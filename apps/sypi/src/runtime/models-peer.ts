@@ -120,6 +120,15 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
       ? undefined
       : `${binding.credentialReference}/${binding.model}`;
   };
+  /** The references `selectProviderBinding` takes for a model of an account; the runtime binds it when it was not yet. */
+  const refsOf = async (credentialId: string, model: string) => {
+    const known = (await peer.listProviderBindings()).find(
+      (binding) => binding.credentialReference === credentialId && binding.model === model,
+    );
+    const refs = known ?? (await auth({ action: "use-model", credentialId, model })).selected;
+    if (refs === undefined) throw new Error("the runtime named no binding");
+    return refs;
+  };
   const bind = async (
     credentialId: string,
     model: string,
@@ -129,19 +138,7 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
     const id = profileId();
     if (id === undefined) return { ok: false, reason: "no profile is open" };
     try {
-      const known = (await peer.listProviderBindings()).find(
-        (binding) => binding.credentialReference === credentialId && binding.model === model,
-      );
-      const refs =
-        known ??
-        (
-          await auth({
-            action: "use-model",
-            credentialId,
-            model,
-          })
-        ).selected;
-      if (refs === undefined) return { ok: false, reason: "the runtime named no binding" };
+      const refs = await refsOf(credentialId, model);
       await peer.selectProviderBinding(id, refs.credentialReference, refs.modelReference, controls);
       if (!asDefault) return { ok: true };
       const saved = await peer.saveDraft(id);
@@ -192,6 +189,27 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
     },
     select: (entry, controls, asDefault) =>
       bind(entry.credentialId, entry.model, controls, asDefault),
+    async refs(entry) {
+      try {
+        const { credentialReference, modelReference } = await refsOf(
+          entry.credentialId,
+          entry.model,
+        );
+        return { ok: true, credential: credentialReference, model: modelReference };
+      } catch (error) {
+        return refused(error);
+      }
+    },
+    async controls() {
+      try {
+        const id = profileId();
+        if (id === undefined) return undefined;
+        const raw = (await peer.loadDraft(id)).sections.authReferences.values["modelControls"];
+        return typeof raw === "string" ? (JSON.parse(raw) as ModelControls) : undefined;
+      } catch {
+        return undefined;
+      }
+    },
     async providers() {
       try {
         const listed = await auth({ action: "list" });

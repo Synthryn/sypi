@@ -1,3 +1,4 @@
+import type { ActionResult } from "../../actions/registry.ts";
 import { equal } from "../../config/files.ts";
 import type { SettingDefinition, SettingsRegistry } from "../../config/registry.ts";
 import type { Settings } from "../../config/settings.ts";
@@ -83,7 +84,12 @@ const INITIAL: PageState = {
 export function createSettingsPage(
   settings: Settings,
   registry: SettingsRegistry,
-  messages: { readonly saved: () => string; readonly blocked: () => string },
+  messages: {
+    readonly saved: () => string;
+    readonly blocked: () => string;
+    /** Enter on a setting that has its own picker: opens it, resolving to the refusal if any; `undefined` for any other setting. */
+    readonly pick?: (definition: SettingDefinition) => Promise<ActionResult> | undefined;
+  },
 ): SettingsPage {
   const definitions = registry.definitions;
   const tabs = tabsOf(definitions);
@@ -210,6 +216,11 @@ export function createSettingsPage(
     activate() {
       const definition = selectedDefinition();
       if (definition === undefined) return;
+      const picking = messages.pick?.(definition);
+      if (picking !== undefined) {
+        void picking.then((result) => (result.ok ? undefined : patch({ notice: result.reason })));
+        return;
+      }
       const next = stepValue(definition, current(definition), 1);
       if (next !== undefined && definition.type !== "integer") stageValue(definition, next);
       else patch({ editing: editTextOf(definition, current(definition)) });

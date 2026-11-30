@@ -8,6 +8,8 @@ export interface RuntimeStatus {
   readonly workspace: string;
   /** The model in use, once the runtime reports one. */
   readonly model?: string;
+  /** The reasoning effort the model is set to, when one is. */
+  readonly effort?: string;
 }
 
 /** How full the model's context window is, as the runtime last measured it. */

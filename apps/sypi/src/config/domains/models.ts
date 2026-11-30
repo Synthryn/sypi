@@ -1,3 +1,4 @@
+import { MODEL_ROLE_SETTINGS } from "./model-roles.ts";
 import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
@@ -340,6 +341,7 @@ export const MODELS_SETTINGS = [
   modelsSignInModels,
   modelsDefaultAccount,
   modelsKeyMask,
+  ...MODEL_ROLE_SETTINGS,
 ] as const;
 
 export type ModelsConfig = TextValues<typeof MODELS_TEXT> & {

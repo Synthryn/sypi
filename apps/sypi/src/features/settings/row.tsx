@@ -5,7 +5,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useOnCard } from "../../ui/ground.ts";
 import { Chip } from "../../ui/surfaces.tsx";
-import { describeSource, shownValue, show } from "./model.ts";
+import { bindingName, describeSource, shownValue, show } from "./model.ts";
 import type { SettingsPage } from "./state.ts";
 
 function ValueChip({
@@ -15,7 +15,7 @@ function ValueChip({
   readonly value: unknown;
   readonly selected: boolean;
 }): ReactElement {
-  const { theme } = useEnvironment();
+  const { theme, config } = useEnvironment();
   const sunk = useOnCard();
   const tone =
     value === true
@@ -27,7 +27,7 @@ function ValueChip({
           : "bg-raised text-ink";
   return (
     <span className={`min-w-0 max-w-full truncate px-2 ${theme.radius.control} ${tone}`}>
-      {show(value)}
+      {bindingName(value, config.modelRoles.unbound) ?? show(value)}
     </span>
   );
 }

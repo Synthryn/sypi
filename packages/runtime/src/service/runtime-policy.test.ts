@@ -43,6 +43,8 @@ afterEach(async () => {
 
 /** Every request body the provider received, so a test can read what the model was offered. */
 const requests: string[] = [];
+/** What the second account (the one a model role can bind) received. */
+const roleRequests: string[] = [];
 
 async function start() {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-policy-"));
@@ -53,6 +55,18 @@ async function start() {
   const application = await startPrivateRuntimeApplication({
     stateDirectory,
     workspaceDirectory: workspace,
+    additionalProviders: [
+      {
+        label: "Roles",
+        credentialReference: "role-credential",
+        modelReference: "role-model",
+        selection: { accountId: "role-account", apiKey: "role-key", model: "role-model" },
+        fetcher: async (_url, init) => {
+          roleRequests.push(typeof init?.body === "string" ? init.body : "");
+          return finalReply();
+        },
+      },
+    ],
     provider: {
       label: "Synthetic",
       credentialReference: "fixture-credential",
@@ -84,7 +98,7 @@ async function start() {
     rmSync(root, { recursive: true, force: true });
   };
   /** Sends one message and returns the assistant's text as the transcript shows it. */
-  async function say(): Promise<string> {
+  async function say(images: readonly ControlObject[] = []): Promise<string> {
     const id = `say-${++sequence}`;
     const done = notification(
       client,
@@ -93,14 +107,14 @@ async function start() {
     );
     await call("client.session.submit", {
       sequenceId: id,
-      payload: { text: "plan" },
+      payload: { text: "plan", ...(images.length === 0 ? {} : { images }) },
       selectionRevision: revision as string,
     });
     await done;
     const transcript = (await peer.openWorkspace()).runtime.transcript;
     return transcript.filter((entry) => entry.kind === "assistant").at(-1)?.content ?? "";
   }
-  return { call, say };
+  return { call, say, profileId };
 }
 
 const policy = (over: ControlObject = {}): ControlObject => ({
@@ -223,4 +237,63 @@ it("refuses an edit format policy that is not a table of known formats", async (
       ),
     ).toMatchObject({ error: { code: -32602 } });
   }
+});
+
+const role = (credentialReference: string, modelReference: string) => ({
+  credentialReference,
+  modelReference,
+});
+const PIXEL = { name: "dot.png", mimeType: "image/png", data: "iVBORw0KGgo=" };
+
+it("a bound role routes /side and an image turn to its own model; unset, every request keeps the profile's", async () => {
+  const run = await start();
+  const side = async () => {
+    requests.length = 0;
+    roleRequests.length = 0;
+    const reply = await run.call("client.side.ask", {
+      profileId: run.profileId,
+      askId: `ask-${requests.length}-${roleRequests.length}-${Math.random().toString(36).slice(2)}`,
+      question: "what is 6 times 7?",
+    });
+    expect(reply).toMatchObject({ result: { status: "answered" } });
+    return { main: requests.length, role: roleRequests.length };
+  };
+  expect(await side()).toEqual({ main: 1, role: 0 });
+  await run.call(
+    "client.runtime.policy.set",
+    policy({ modelRoles: { fast: role("role-credential", "role-model") } }),
+  );
+  expect(await side()).toEqual({ main: 0, role: 1 });
+  // A role bound to an account that is gone falls back to the profile's model.
+  await run.call(
+    "client.runtime.policy.set",
+    policy({ modelRoles: { fast: role("gone", "gone") } }),
+  );
+  expect(await side()).toEqual({ main: 1, role: 0 });
+
+  await run.call(
+    "client.runtime.policy.set",
+    policy({ modelRoles: { vision: role("role-credential", "role-model") } }),
+  );
+  requests.length = 0;
+  roleRequests.length = 0;
+  await run.say();
+  expect([requests.length > 0, roleRequests.length]).toEqual([true, 0]);
+  requests.length = 0;
+  await run.say([PIXEL]);
+  expect([requests.length, roleRequests.length > 0]).toEqual([0, true]);
+});
+
+it.each([
+  ["an unknown role", { turbo: role("a", "b") }],
+  ["a role with extra keys", { fast: { ...role("a", "b"), effort: "high" } }],
+  ["roles that are not a table", [role("a", "b")]],
+])("refuses %s without changing anything", async (_name, modelRoles) => {
+  const run = await start();
+  expect(
+    await run.call(
+      "client.runtime.policy.set",
+      policy({ modelRoles: modelRoles as ControlObject }),
+    ),
+  ).toMatchObject({ error: { code: -32602 } });
 });

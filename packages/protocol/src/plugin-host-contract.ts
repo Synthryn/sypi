@@ -1,3 +1,4 @@
+import { MODEL_ROLES, type ModelRole } from "./model-controls.ts";
 import { isChildWorkEffect, type ChildWorkEffect } from "./child-work-contract.ts";
 import type {
   PluginTurnEffectSpec,
@@ -201,6 +202,8 @@ export type PluginHostEffectSpec =
       readonly kind: "model.submit";
       readonly text: string;
       readonly admission: "read-only";
+      /** The model role to answer with (`fast` for a title or a commit message); absent: the profile's own model. */
+      readonly role?: ModelRole;
     }
   | ChildWorkEffect
   | {
@@ -909,11 +912,15 @@ function effectSpec(value: unknown, mode?: ContributionMode): boolean {
       offset: integer(0, Number.MAX_SAFE_INTEGER - 8192),
       length: integer(1, 8192),
     }) ||
-    shape(value, {
-      kind: oneOf("model.submit"),
-      text: (item) => text(item, 16384, 1),
-      admission: oneOf("read-only"),
-    }) ||
+    shape(
+      value,
+      {
+        kind: oneOf("model.submit"),
+        text: (item) => text(item, 16384, 1),
+        admission: oneOf("read-only"),
+      },
+      { role: oneOf(...MODEL_ROLES) },
+    ) ||
     isChildWorkEffect(value) ||
     shape(value, { kind: oneOf("state.read"), key: isPluginHostId }) ||
     shape(value, {

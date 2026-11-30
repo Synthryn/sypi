@@ -1,3 +1,4 @@
+import type { ModelRole } from "../../../protocol/src/model-controls.ts";
 import {
   PluginChildBackend,
   type ChildDelegationResult,
@@ -547,6 +548,7 @@ export class PluginCommandDispatcher {
       signal: AbortSignal,
       instance: PluginHostInstance,
       scope: PluginHostScope,
+      role: ModelRole | undefined,
     ) => Promise<string>,
     delegate?: (
       request: Delegation,
@@ -612,8 +614,8 @@ export class PluginCommandDispatcher {
     const invocationId = randomUUID();
     const lease = this.generations.acquire(binding.instance.generation, "invocation", invocationId);
     const releaseSubmission = submit
-      ? this.turns.bindSubmission(operationId, (text, signal) =>
-          submit(text, signal, binding.instance, scope),
+      ? this.turns.bindSubmission(operationId, (text, signal, role) =>
+          submit(text, signal, binding.instance, scope, role),
         )
       : undefined;
     const delegated = new Set<Promise<ChildDelegationResult>>();

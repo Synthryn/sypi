@@ -1,4 +1,11 @@
+import {
+  MODEL_ROLES,
+  type ModelRole,
+} from "../../../../../packages/protocol/src/model-controls.ts";
+import type { RoleBinding } from "../../config/domains/model-roles.ts";
+import type { ActionResult } from "../../actions/registry.ts";
 import type { ModelsSource } from "../../runtime/models.ts";
+import { showEffort } from "../effort/status.ts";
 import type { Feature } from "../feature.ts";
 import { createLogin } from "./login.ts";
 import { LoginView } from "./login-view.tsx";
@@ -7,13 +14,19 @@ import { PickerView } from "./picker-view.tsx";
 
 export const MODEL_PICK = "model.pick";
 export const PROVIDER_LOGIN = "provider.login";
+/** Opens the picker for one role's model (`/settings`); the argument is the role id. */
+export const MODEL_ROLE_PICK = "model.role.pick";
 
 /**
  * `/model` and `/login`: the model picker (grouped by provider, searchable, with what each model can
  * do) and the provider sign-in sheet (browser, device code, API key, sign-out), both over the
  * runtime's accounts. Built per client because the source comes from the runtime attachment.
  */
-export function modelsFeature(deps: { readonly source: ModelsSource }): Feature {
+export function modelsFeature(deps: {
+  readonly source: ModelsSource;
+  /** Saves the model a role was bound to; the reason it could not be saved otherwise. */
+  readonly bindRole: (role: ModelRole, binding: RoleBinding) => ActionResult;
+}): Feature {
   return {
     id: "models",
     install({ slots, actions, config, app }) {
@@ -35,7 +48,11 @@ export function modelsFeature(deps: { readonly source: ModelsSource }): Feature 
       const picker = createPicker({
         source: deps.source,
         config: settings,
-        switched: (entry) => setModel(entry.model),
+        switched: (entry, controls) => {
+          setModel(entry.model);
+          showEffort(app, controls?.effort);
+        },
+        bindRole: deps.bindRole,
       });
       const surface = slots.register({
         slot: "palette",
@@ -55,7 +72,10 @@ export function modelsFeature(deps: { readonly source: ModelsSource }): Feature 
       // when the runtime attaches after the screen was drawn.
       const nameModel = async (): Promise<void> => {
         const model = await deps.source.current();
-        if (app.get().runtime?.model === undefined) setModel(model);
+        if (app.get().runtime?.model === undefined) {
+          setModel(model);
+          showEffort(app, (await deps.source.controls())?.effort);
+        }
       };
       void nameModel();
       let attached = app.get().runtime !== undefined;
@@ -70,6 +90,15 @@ export function modelsFeature(deps: { readonly source: ModelsSource }): Feature 
         slash: ["model"],
         run: () => picker.open(),
       });
+      const undoRole = actions.provide({
+        id: MODEL_ROLE_PICK,
+        title: "Choose model for a role",
+        palette: false,
+        run: (id) =>
+          (MODEL_ROLES as readonly string[]).includes(id ?? "")
+            ? picker.open(id as ModelRole)
+            : { ok: false, reason: `unknown model role ${id ?? ""}` },
+      });
       const undoLogin = actions.provide({
         id: PROVIDER_LOGIN,
         title: "Sign in to a provider",
@@ -79,6 +108,7 @@ export function modelsFeature(deps: { readonly source: ModelsSource }): Feature 
       return () => {
         stopWatching();
         undoPick();
+        undoRole();
         undoLogin();
         picker.close();
         login.close();

@@ -62,6 +62,17 @@ export function defaultTarget(
   return holder ?? allowed[0];
 }
 
+/** A model role's value as its model's name (`unbound` when none); `undefined` for any other value. */
+export function bindingName(value: unknown, unbound: string): string | undefined {
+  if (typeof value !== "object" || value === null || !("credential" in value)) return undefined;
+  const { credential, model, label } = value as {
+    credential: string;
+    model: string;
+    label: string;
+  };
+  return credential === "" ? unbound : label === "" ? model : label;
+}
+
 export function show(value: unknown): string {
   if (typeof value === "string") return value === "" ? '""' : value;
   return JSON.stringify(value) ?? String(value);

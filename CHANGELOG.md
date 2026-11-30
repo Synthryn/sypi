@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Model roles and reasoning effort
+
+- Bind a model and account to a job in Settings > Models: `fast` (side questions, commit drafts), `slow` (for packages
+  that ask for it), `plan` (plan review), `vision` (any turn with images) and `task` (sub-agents still on their
+  suggested model). Enter on a
+  role opens the model picker; an unset role uses the profile's own model, and so does a role whose account is gone.
+  Roles are `[modelRoles]` settings (any layer, including a profile's) and reach the runtime with the other policy,
+  so a change applies to the next request. Package `model.submit` effects may carry a `role` hint.
+- `/effort <low|medium|high|max|default>` sets the session model's reasoning effort, `/effort <level> next` only
+  until the next prompt is admitted (`/think` is the same command). `max` is the highest level the model lists; the
+  header and the status line's model segment show the effort (`[effort] format`).
+
 ### Removed
 
 - The `forgejo`, `plane`, `error-tracker` and `mcp-market` plugins are removed from the catalog, the bundles and the source tree. Diagrams, the file explorer and revert leave the catalog and bundles: they are part of the core app now.

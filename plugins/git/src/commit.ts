@@ -242,6 +242,7 @@ export class CommitConsumer {
       const submitted = await this.effect(occurrenceId, {
         kind: "model.submit",
         admission: "read-only",
+        role: "fast",
         text: prompt({
           branch: branch.stdout.trim().slice(0, 200) || "(detached)",
           recent: recent.stdout.trim().slice(0, 800) || "(none)",

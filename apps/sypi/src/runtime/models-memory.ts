@@ -36,6 +36,7 @@ export interface MemoryModelsLog {
 export function inMemoryModels(options: MemoryModelsOptions): ModelsSource & MemoryModelsLog {
   let providers = [...options.providers];
   let current = options.current;
+  let controls: ModelControls | undefined;
   let approve: (() => void) | undefined;
   const log: Omit<MemoryModelsLog, "approveDevice"> = {
     selected: [],
@@ -77,13 +78,17 @@ export function inMemoryModels(options: MemoryModelsOptions): ModelsSource & Mem
         failures: [],
       });
     },
-    select(entry, controls, asDefault) {
+    select(entry, picked, asDefault) {
       const refusal = refused("select");
       if (refusal !== undefined) return Promise.resolve(refusal);
-      log.selected.push({ entry, controls, asDefault });
+      log.selected.push({ entry, controls: picked, asDefault });
       current = entry.key;
+      controls = picked;
       return Promise.resolve({ ok: true });
     },
+    refs: (entry) =>
+      Promise.resolve({ ok: true, credential: entry.credentialId, model: `ref-${entry.model}` }),
+    controls: () => Promise.resolve(controls),
     providers: () => Promise.resolve({ ok: true, providers, storageWarning: undefined }),
     begin(provider, account) {
       const refusal = refused("begin");

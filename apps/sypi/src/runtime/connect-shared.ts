@@ -75,6 +75,10 @@ export interface RuntimePolicy {
       readonly { readonly credentialReference: string; readonly modelReference: string }[]
     >
   >;
+  /** The model each bound role uses, by the runtime's references; an unbound role is absent. */
+  readonly modelRoles: Readonly<
+    Record<string, { readonly credentialReference: string; readonly modelReference: string }>
+  >;
   /** Minutes a run waiting for an approval outlives the last attached window (0: for ever). */
   readonly approvals: { readonly unattendedMinutes: number };
   /** Agents that run at once; the rest of a parallel call waits its turn. */

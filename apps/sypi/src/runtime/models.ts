@@ -102,6 +102,15 @@ export interface ModelsSource {
     controls: ModelControls | undefined,
     asDefault: boolean,
   ): Promise<ControlResult>;
+  /** The runtime's references to `entry`, for binding a model role to it. */
+  refs(
+    entry: ModelEntry,
+  ): Promise<
+    | { readonly ok: true; readonly credential: string; readonly model: string }
+    | { readonly ok: false; readonly reason: string }
+  >;
+  /** The reasoning controls the session's model is set to now; `undefined` when none are. */
+  controls(): Promise<ModelControls | undefined>;
   providers(): Promise<ProviderListing>;
   /** Start a browser or device sign-in. */
   begin(provider: ProviderEntry, account: SignInAccount): Promise<BeginResult>;
@@ -126,6 +135,8 @@ export function unavailableModels(): ModelsSource {
     current: () => Promise.resolve(undefined),
     models: refused,
     select: refused,
+    refs: refused,
+    controls: () => Promise.resolve(undefined),
     providers: refused,
     begin: refused,
     finish: refused,

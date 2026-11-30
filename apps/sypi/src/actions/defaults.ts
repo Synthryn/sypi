@@ -167,6 +167,8 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "toast.show", title: "Show a toast", palette: false },
     { id: "jobs.cancel", title: "Cancel a background job", slash: ["canceljob"] },
     { id: "model.pick", title: "Choose model", slash: ["model"] },
+    { id: "model.effort", title: "Reasoning effort", slash: ["effort", "think"] },
+    { id: "model.role.pick", title: "Choose model for a role", palette: false },
     { id: "provider.login", title: "Sign in to a provider", slash: ["login"] },
     { id: "session.logout", title: "Sign out", slash: ["logout"] },
     { id: "clipboard.copyLast", title: "Copy last reply", slash: ["copy"] },

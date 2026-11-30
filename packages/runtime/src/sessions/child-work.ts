@@ -16,6 +16,7 @@ import type { ChildWorkStore } from "../storage/child-work.ts";
 import type { QueueJournal } from "../storage/journal.ts";
 import { resolveChildWork } from "../profiles/child-work.ts";
 import { EffectRefusal } from "../plugins/effects.ts";
+import { withTaskRole } from "../profiles/model-roles.ts";
 import { WorktreeError, type ChildWorktree, type ChildWorktrees } from "./child-worktree.ts";
 import { runChain } from "./child-fallback.ts";
 type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
@@ -67,6 +68,8 @@ interface ChildWorkOwnerOptions {
   readonly publish: (snapshot: ChildWorkSnapshot) => void;
   /** The user's live fallback chains; a role listed here uses them in place of the profile's. */
   readonly fallbacks?: () => HostChildWork["fallbacks"];
+  /** The user's `task` model: roles still on their suggested model use it. */
+  readonly taskModel?: () => ChildModelRef | undefined;
   /** Where isolated children's git worktrees live; absent: isolation is refused. */
   readonly worktrees?: ChildWorktrees;
   /** The user's live bound on children running at once; overrides the profile's `active` limit. */
@@ -164,11 +167,12 @@ export class RuntimeChildWork {
     return this.serialize(async () => {
       assertCurrent();
       const family = this.family(effect.parentRunId);
-      const role = this.roles(effect.parentRunId, caller).roles.find(
+      const found = this.roles(effect.parentRunId, caller).roles.find(
         (candidate) =>
           candidate.roleId === effect.roleId &&
           candidate.revision === effect.expectedRoleBindingRevision,
       );
+      const role = found && withTaskRole(found, this.input.taskModel?.());
       if (!role)
         throw new EffectRefusal(
           "not-authorized",

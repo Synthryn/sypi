@@ -1,3 +1,4 @@
+import { modelLabel } from "../features/effort/status.ts";
 import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import type { AppStore } from "../state/app-state.ts";
@@ -27,7 +28,7 @@ export function Header({ app }: { readonly app: AppStore }): ReactElement {
   const chips = [
     // The tabs and the transcript already name the session on a narrow window.
     config.header.showSession && !narrow ? runtime?.profile : undefined,
-    config.header.showModel ? runtime?.model : undefined,
+    config.header.showModel ? modelLabel(runtime, config.modelRoles.effortFormat) : undefined,
   ].filter((text): text is string => text !== undefined && text !== "");
   const { menuButton, menuLabel } = config.responsive;
   // A one-row header holds one-row buttons; a phone's tap targets (the kit) stay tall.

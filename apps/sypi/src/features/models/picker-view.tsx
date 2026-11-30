@@ -6,6 +6,7 @@ import { ModalSheet } from "../modal-sheet.tsx";
 import { PaletteSheet } from "../palette/sheet.tsx";
 import { destinationName, levelSources, pickerSources } from "./model.ts";
 import { fill } from "../session-commands/model.ts";
+import { ROLE_LABEL } from "../../config/domains/model-roles.ts";
 
 import type { Picker } from "./picker.ts";
 
@@ -93,7 +94,11 @@ export function PickerView({
       key="models"
       closeOnAction={false}
       onClose={() => picker.close()}
-      title={text.pickerTitle}
+      title={
+        state.role === undefined
+          ? text.pickerTitle
+          : fill(config.modelRoles.pickerTitle, { role: ROLE_LABEL[state.role] })
+      }
       placeholder={text.pickerPlaceholder}
       emptyLabel={text.emptyLabel}
       maxResults={text.maxResults}

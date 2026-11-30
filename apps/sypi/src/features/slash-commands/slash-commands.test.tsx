@@ -44,6 +44,8 @@ function fakeModels(signedOut: string[], signedIn = true): ModelsSource {
         failures: [],
       }),
     select: refused,
+    refs: refused,
+    controls: () => Promise.resolve(undefined),
     providers: () =>
       Promise.resolve({ ok: true, providers: [provider], storageWarning: undefined }),
     begin: refused,

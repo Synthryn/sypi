@@ -1,4 +1,6 @@
 import { afterEach } from "vitest";
+import type { ModelRole } from "../../../../../packages/protocol/src/model-controls.ts";
+import type { RoleBinding } from "../../config/domains/model-roles.ts";
 import type { ModelEntry, ModelsSource, ProviderEntry } from "../../runtime/models.ts";
 import { inMemoryModels } from "../../runtime/models-memory.ts";
 import { mountFeature } from "../testing.tsx";
@@ -87,10 +89,21 @@ export async function mountModels(
   settings: Values = {},
   size: { readonly columns?: number; readonly rows?: number } = {},
 ) {
-  const mounted = await mountFeature(modelsFeature({ source }), ["statusline", "palette"], {
-    settings: { statusline: { left: "model", right: "" }, ...settings },
-    ...size,
-  });
+  const bound: [ModelRole, RoleBinding][] = [];
+  const mounted = await mountFeature(
+    modelsFeature({
+      source,
+      bindRole: (role, binding) => {
+        bound.push([role, binding]);
+        return { ok: true };
+      },
+    }),
+    ["statusline", "palette"],
+    {
+      settings: { statusline: { left: "model", right: "" }, ...settings },
+      ...size,
+    },
+  );
   statusline.install(mounted);
   unmounts.push(() => mounted.view.unmount());
   await mounted.settle();
@@ -103,5 +116,5 @@ export async function mountModels(
     await mounted.settle();
   };
   const frame = (): string => mounted.view.frame();
-  return { ...mounted, keys, press, frame };
+  return { ...mounted, keys, press, frame, bound };
 }

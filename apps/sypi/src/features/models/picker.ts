@@ -1,4 +1,8 @@
-import type { ModelControls } from "../../../../../packages/protocol/src/model-controls.ts";
+import type {
+  ModelControls,
+  ModelRole,
+} from "../../../../../packages/protocol/src/model-controls.ts";
+import type { RoleBinding } from "../../config/domains/model-roles.ts";
 import type { ModelsConfig } from "../../config/domains/models.ts";
 import type { ActionResult } from "../../actions/registry.ts";
 import type {
@@ -11,6 +15,8 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import { levelOf, takesReasoning } from "./model.ts";
 
 export interface PickerState {
+  /** Set while choosing the model of a role (Settings) instead of switching the session. */
+  readonly role: ModelRole | undefined;
   readonly stage: "closed" | "models" | "destination" | "levels" | "notice";
   readonly listing: Extract<ModelListing, { ok: true }> | undefined;
   /** Providers with no account yet, offered for sign-in from the list. */
@@ -27,6 +33,7 @@ export interface PickerState {
 }
 
 const CLOSED: PickerState = {
+  role: undefined,
   stage: "closed",
   listing: undefined,
   signedOut: [],
@@ -39,8 +46,11 @@ const CLOSED: PickerState = {
 
 export interface Picker {
   readonly state: Store<PickerState>;
-  /** Lists what the runtime offers and opens the picker; refuses, with the runtime's reason, when it cannot be read. */
-  open(): Promise<ActionResult>;
+  /**
+   * Lists what the runtime offers and opens the picker; refuses, with the runtime's reason, when it
+   * cannot be read. With a `role` the choice binds that role instead of switching the session.
+   */
+  open(role?: ModelRole): Promise<ActionResult>;
   close(): void;
   /**
    * A model was chosen: asks to confirm first when the history would go to another account, then
@@ -60,7 +70,9 @@ export function createPicker(deps: {
   readonly source: ModelsSource;
   readonly config: () => ModelsConfig;
   /** The session now uses `entry`. */
-  readonly switched: (entry: ModelEntry) => void;
+  readonly switched: (entry: ModelEntry, controls: ModelControls | undefined) => void;
+  /** Binds a role to a model; the reason it could not be saved otherwise. */
+  readonly bindRole: (role: ModelRole, binding: RoleBinding) => ActionResult;
 }): Picker {
   const state = createStore<PickerState>(CLOSED);
   const patch = (next: Partial<PickerState>): void => state.set((s) => ({ ...s, ...next }));
@@ -82,13 +94,13 @@ export function createPicker(deps: {
       return;
     }
     recent = [entry.key, ...recent.filter((key) => key !== entry.key)].slice(0, 20);
-    deps.switched(entry);
+    deps.switched(entry, controls);
     state.set({ ...CLOSED, recent });
   };
 
   return {
     state,
-    async open() {
+    async open(role) {
       const [listing, providers] = await Promise.all([
         deps.source.models(),
         deps.source.providers(),
@@ -105,13 +117,27 @@ export function createPicker(deps: {
           ? providers.providers.flatMap((p) => p.accounts.map((a) => [a.credentialId, a.accountId]))
           : [],
       );
-      state.set({ ...CLOSED, stage: "models", listing, signedOut, accounts, recent });
+      state.set({ ...CLOSED, role, stage: "models", listing, signedOut, accounts, recent });
       return { ok: true };
     },
     close: () => state.set({ ...CLOSED, recent }),
     async choose(key) {
       const entry = state.get().listing?.models.find((model) => model.key === key);
       if (entry === undefined) return;
+      const { role } = state.get();
+      if (role !== undefined) {
+        const refs = await deps.source.refs(entry);
+        const saved = refs.ok
+          ? deps.bindRole(role, {
+              credential: refs.credential,
+              model: refs.model,
+              label: entry.name,
+            })
+          : refs;
+        if (saved.ok) state.set({ ...CLOSED, recent });
+        else patch({ stage: "notice", pending: undefined, notice: saved.reason });
+        return;
+      }
       const from = state
         .get()
         .listing?.models.find((model) => model.key === state.get().listing?.current);

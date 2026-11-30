@@ -54,7 +54,8 @@ export function withImages(
     const known = await deps.model();
     const refuses =
       known?.vision === false || (known?.vision !== true && t.unknownVision === "refuse");
-    if (refuses)
+    // A vision model the person bound reads the images the session's own model cannot.
+    if (refuses && deps.config.get().modelRoles.roles.vision === undefined)
       return {
         ok: false as const,
         reason: fill(t.noVision, { model: known?.model ?? "The model" }),

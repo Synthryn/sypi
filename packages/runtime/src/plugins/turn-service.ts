@@ -10,6 +10,7 @@ import type {
   PluginHostEffectSpec,
   PluginHostJson,
 } from "../../../protocol/src/plugin-host-contract.ts";
+import type { ModelRole } from "../../../protocol/src/model-controls.ts";
 import { EffectRefusal, type EffectBackend, type EffectBackendContext } from "./effects.ts";
 
 export interface RuntimeTurnService {
@@ -56,11 +57,11 @@ export class PluginTurnBackend implements EffectBackend {
   }
   private readonly submissions = new Map<
     string,
-    (text: string, signal: AbortSignal) => Promise<string>
+    (text: string, signal: AbortSignal, role: ModelRole | undefined) => Promise<string>
   >();
   bindSubmission(
     operationId: string,
-    submit: (text: string, signal: AbortSignal) => Promise<string>,
+    submit: (text: string, signal: AbortSignal, role: ModelRole | undefined) => Promise<string>,
   ): () => void {
     this.submissions.set(operationId, submit);
     return () => this.submissions.delete(operationId);
@@ -122,7 +123,7 @@ export class PluginTurnBackend implements EffectBackend {
       return {
         dispatch: async () => {
           context.assertCurrent();
-          return { text: await submit(effect.text, context.signal) };
+          return { text: await submit(effect.text, context.signal, effect.role) };
         },
         release() {},
       };

@@ -1,9 +1,12 @@
 import { createElement } from "react";
+import { MODEL_ROLES } from "../../../../../packages/protocol/src/model-controls.ts";
+import { modelRoleSettings } from "../../config/domains/model-roles.ts";
 import { SETTINGS } from "../../config/definitions.ts";
 import type { Settings } from "../../config/settings.ts";
 import type { SlotRegistry } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
 import type { ThemeCatalog } from "../../theme/registry.ts";
+import { MODEL_ROLE_PICK } from "../models/index.tsx";
 import { slug } from "./model.ts";
 import { LivePreview } from "./panels/chat-preview.tsx";
 import { createPanels, PanelButtons } from "./panels/index.tsx";
@@ -30,6 +33,12 @@ export function settingsFeature(deps: {
       const page = createSettingsPage(deps.settings, SETTINGS, {
         saved: () => config.get().settingsUi.saved,
         blocked: () => config.get().settingsUi.blocked,
+        pick: (definition) => {
+          const role = MODEL_ROLES.find((id) => modelRoleSettings[id].id === definition.id);
+          return role === undefined
+            ? undefined
+            : Promise.resolve(actions.run(MODEL_ROLE_PICK, role));
+        },
       });
       const context = {
         page,

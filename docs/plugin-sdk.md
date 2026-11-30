@@ -549,6 +549,12 @@ submission and transcript. A changed selection before submission is refused;
 the package cannot supply a provider, account, execution mode or wider ceiling.
 No automatic retries or unsolicited/background submissions are performed.
 
+The optional `role` field (`fast`, `slow`, `plan`, `vision` or `task`) is a hint, not a
+binding: the host answers with the model the user bound to that role in Settings > Models,
+and with the profile's own model when the role is unset or its account is gone. A package
+uses `fast` for short drafting (a commit message) and `plan` for plan review, and never
+names a model or account.
+
 ## Host-owned profile selections
 
 Selections use stable `{origin, packageId, contributionId}` selectors, not runtime

@@ -147,7 +147,8 @@ export async function mountOnboarding(
     },
   );
   paletteFeature.install(mounted);
-  if (models !== undefined) modelsFeature({ source: models }).install(mounted);
+  if (models !== undefined)
+    modelsFeature({ source: models, bindRole: () => ({ ok: true }) }).install(mounted);
   const themed: string[] = [];
   mounted.actions.register({
     id: "theme.set",

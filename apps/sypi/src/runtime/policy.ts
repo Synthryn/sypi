@@ -5,6 +5,7 @@ import type { RuntimePolicy } from "./connect-shared.ts";
 /** What the runtime is told of the user's settings: it masks, resumes, falls back and edits by them. */
 export function runtimePolicy(config: SypiConfig): RuntimePolicy {
   const { subscription: pause, redaction, subagents, edits, ask, approvals } = config;
+  const { modelRoles } = config;
   return {
     resumeJitterSeconds: pause.resumeJitterSeconds,
     unstatedBackoffSeconds: pause.unstatedBackoffSeconds,
@@ -19,6 +20,12 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
       Object.entries(subagents.fallbacks).map(([role, chain]) => [
         role,
         chain.map((step) => ({ credentialReference: step.credential, modelReference: step.model })),
+      ]),
+    ),
+    modelRoles: Object.fromEntries(
+      Object.entries(modelRoles.roles).map(([role, bound]) => [
+        role,
+        { credentialReference: bound.credential, modelReference: bound.model },
       ]),
     ),
     childParallel: subagents.parallel,
