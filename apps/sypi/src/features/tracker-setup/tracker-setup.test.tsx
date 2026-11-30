@@ -56,7 +56,7 @@ async function mount(
   const m = await mountFeature(
     trackerSetupFeature({ destinations, editor, extensions: extensions ?? (await installed()) }),
     ["palette"],
-    { settings, columns: 110 },
+    { settings, columns: 110, rows: 50 },
   );
   unmount = () => m.view.unmount();
   await m.actions.run(TRACKER_SETUP_OPEN);

@@ -46,7 +46,11 @@ async function mount(
   ),
   settings: Record<string, Record<string, unknown>> = {},
 ) {
-  const m = await mountFeature(mcpFeature({ source }), ["palette"], { settings, columns: 110 });
+  const m = await mountFeature(mcpFeature({ source }), ["palette"], {
+    settings,
+    columns: 110,
+    rows: 50,
+  });
   unmount = () => m.view.unmount();
   await m.actions.run(MCP_OPEN);
   await m.settle();

@@ -52,7 +52,7 @@ async function mount(options: Options = {}) {
     await m.view.user.press(m.view.getByRole("button", { name }));
     await m.settle();
   };
-  /** Buttons in the dialog are 0 Keep, 1 Stop, 2 Remember, 3 Cancel; focus starts on the first. */
+  /** The test window focuses the first control in document order: Remember 0, Cancel 1, Stop 2, Keep 3 (a real window autofocuses Keep, the primary). */
   const activate = async (index: number) => {
     await m.view.user.keyboard(`${"{Tab}".repeat(index)}{Enter}`);
     await m.settle();
@@ -88,9 +88,21 @@ describe("quitting", () => {
     expect(t.log).toEqual([]);
   });
 
+  it("puts the one primary action last in the footer, after the quiet and secondary ones", async () => {
+    const t = await mount();
+    await t.run("app.quit");
+    const row =
+      t.view
+        .frame()
+        .split("\n")
+        .find((line) => line.includes("Cancel")) ?? "";
+    expect(row.indexOf("Cancel")).toBeLessThan(row.indexOf("Stop and quit"));
+    expect(row.indexOf("Stop and quit")).toBeLessThan(row.indexOf("Keep running in background"));
+  });
+
   const ANSWERS = [
-    ["Keep running in background", 0, "quit continue"],
-    ["Stop and quit", 1, "quit stop"],
+    ["Keep running in background", 3, "quit continue"],
+    ["Stop and quit", 2, "quit stop"],
   ] as const;
   for (const [name, index, call] of ANSWERS) {
     it(`${name} tells the runtime and leaves, by pointer`, async () => {
@@ -160,7 +172,7 @@ describe("quitting", () => {
   it("Cancel keeps the UI and the work, by keyboard", async () => {
     const t = await mount();
     await t.run("app.quit");
-    await t.activate(3);
+    await t.activate(1);
     expect(t.view.frame()).not.toContain("Quit with work running?");
     expect([t.log, t.exits]).toEqual([[], []]);
   });

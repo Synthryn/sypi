@@ -58,7 +58,7 @@ async function mount(
   const m = await mountFeature(both(source), ["statusline", "palette"], {
     settings: { statusline: { right: "run" }, ...settings },
     columns: 110,
-    rows: 40,
+    rows: 50,
   });
   unmount = () => m.view.unmount();
   await m.actions.run(EXTENSIONS_OPEN);

@@ -1,10 +1,10 @@
 import type { ReactElement } from "react";
-import { Dialog, Modal, ModalOverlay } from "sytui";
 import type { McpContextConfig } from "../../config/domains/mcp-context.ts";
 import type { McpGrantDecision } from "../../runtime/mcp-context.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Card, Field, fill, Heading, Row } from "../extensions/kit.tsx";
+import { ModalSheet } from "../modal-sheet.tsx";
 import { offerFor, type ConsentState, type McpContext } from "./context.ts";
 
 const DECISIONS: readonly (readonly [McpGrantDecision, keyof McpContextConfig])[] = [
@@ -113,17 +113,7 @@ function Panel({ context }: { readonly context: McpContext }): ReactElement {
   const labels = config.mcpContext;
   const state = useStore(context.state, (s) => s);
   return (
-    <div className={`flex flex-col ${theme.spacing[config.density].gap} px-2`}>
-      <Row>
-        <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-          {state.serverId}
-        </span>
-        <div className="flex-1" />
-        {state.pending !== undefined && (
-          <Btn label={labels.cancelLabel} onClick={() => void context.cancel()} />
-        )}
-        <Btn label={labels.backLabel} onClick={context.close} />
-      </Row>
+    <div className={`flex flex-col ${theme.spacing[config.density].gap}`}>
       <span className="text-subtle break-words">{state.status}</span>
       {state.consent === undefined ? (
         <Browser context={context} />
@@ -146,15 +136,26 @@ export function McpContextSheet({
 }: {
   readonly context: McpContext;
 }): ReactElement | null {
-  const open = useStore(context.state, (s) => s.open);
+  const { config } = useEnvironment();
+  const labels = config.mcpContext;
+  const { open, serverId, pending } = useStore(context.state, (s) => s);
   if (!open) return null;
   return (
-    <ModalOverlay isOpen onOpenChange={(next) => !next && context.close()}>
-      <Modal className="w-full h-full bg-canvas">
-        <Dialog aria-label="MCP context" className="flex flex-col h-full w-full overflow-y-auto">
-          <Panel context={context} />
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <ModalSheet
+      label="MCP context"
+      title={serverId ?? ""}
+      onClose={context.close}
+      width={90}
+      footer={
+        <>
+          {pending !== undefined && (
+            <Btn label={labels.cancelLabel} onClick={() => void context.cancel()} />
+          )}
+          <Btn accent label={labels.backLabel} onClick={context.close} />
+        </>
+      }
+    >
+      <Panel context={context} />
+    </ModalSheet>
   );
 }

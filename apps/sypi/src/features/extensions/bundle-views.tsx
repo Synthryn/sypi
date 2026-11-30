@@ -1,9 +1,10 @@
 import { useContext, useEffect, useRef, type ReactElement } from "react";
-import { Dialog, Modal, ModalOverlay, type DirectHandle } from "sytui";
+import type { DirectHandle } from "sytui";
 import type { ExtensionBundle } from "../../runtime/extensions.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
+import { ModalSheet } from "../modal-sheet.tsx";
 import { Refocus, Reveal } from "../ui.tsx";
 import { bundleCoverage, type BundleOutcome, type Bundles } from "./bundles.ts";
 import { Button, fill, Heading, Row } from "./kit.tsx";
@@ -261,30 +262,21 @@ export function BundleReviewBody({ bundles }: { readonly bundles: Bundles }): Re
 
 /** The combined review as a sheet over the manager: a body that scrolls and buttons that stay in view. */
 export function BundleReviewSheet({ bundles }: { readonly bundles: Bundles }): ReactElement | null {
-  const { config, theme } = useEnvironment();
+  const { config } = useEnvironment();
   const text = config.onboarding.text;
   const state = useStore(bundles.state, (s) => s);
   const { review, busy } = state;
   if (review === undefined) return null;
-  const { gap, pad } = theme.spacing[config.density];
   return (
-    <ModalOverlay isOpen onOpenChange={(next) => !next && bundles.cancelReview()}>
-      <Modal
-        className={`flex flex-col w-[${config.extensions.reviewWidth}ch] max-w-full max-h-full bg-surface ${theme.radius.dialog}`}
-      >
-        <Dialog
-          aria-label={text["bundlesTitle"] ?? ""}
-          className={`flex flex-col min-h-0 ${gap} ${pad} ${theme.typography.body}`}
-        >
-          <div className="flex flex-col min-h-0 overflow-y-auto">
-            <div className="flex flex-col shrink-0">
-              <BundleReviewBody bundles={bundles} />
-            </div>
-          </div>
-          <BundleReviewButtons bundles={bundles} count={review.reviews.length} busy={busy} />
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <ModalSheet
+      label={text["bundlesTitle"] ?? ""}
+      title={text["bundlesTitle"] ?? ""}
+      onClose={bundles.cancelReview}
+      width={config.extensions.reviewWidth}
+      footer={<BundleReviewButtons bundles={bundles} count={review.reviews.length} busy={busy} />}
+    >
+      <BundleReviewBody bundles={bundles} />
+    </ModalSheet>
   );
 }
 
@@ -302,6 +294,7 @@ export function BundleReviewButtons({
   const text = config.onboarding.text;
   return (
     <Row>
+      <Button disabled={busy} label={text["bundleBack"] ?? ""} onPress={bundles.cancelReview} />
       {count > 0 && (
         <Button
           variant="primary"
@@ -310,7 +303,6 @@ export function BundleReviewButtons({
           onPress={() => void bundles.installReviewed()}
         />
       )}
-      <Button disabled={busy} label={text["bundleBack"] ?? ""} onPress={bundles.cancelReview} />
     </Row>
   );
 }

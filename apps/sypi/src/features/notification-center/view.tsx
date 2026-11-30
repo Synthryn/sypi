@@ -10,6 +10,8 @@ import type { ToastTone } from "../toasts/hub.ts";
 import { useNarrow } from "../../shell/responsive.ts";
 import { Button } from "../../ui/button.tsx";
 import { SearchField } from "../../ui/list.tsx";
+import { SectionHeader } from "../../ui/surfaces.tsx";
+import { EmptyState } from "../ui.tsx";
 import { ModalSheet, scrollKey } from "../modal-sheet.tsx";
 import {
   applyFilter,
@@ -51,55 +53,52 @@ function Row({
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const words = config.center;
-  const narrow = useNarrow();
   const who = entry.from === "" ? sourceName(words, entry.source) : entry.from;
   return (
-    <div className="flex flex-col">
-      <div className="flex flex-row gap-1">
-        <span className="shrink-0 text-accent" style={{ width: "1ch" }}>
-          {entry.read ? " " : words.unreadMark}
-        </span>
-        <span className="shrink-0 text-subtle">{sourceIcon(words, entry.source)}</span>
-        <span className={`shrink-0 ${TONE_TEXT[entry.severity]}`}>
-          {theme.icons[entry.severity]}
-        </span>
-        <div className="flex flex-col flex-1 min-w-0">
-          {entry.title !== "" && (
-            <Prose text={entry.title} className={`${theme.typography.strong} text-ink`} />
-          )}
-          <Prose text={entry.text} className="text-ink" />
+    <div
+      className={`flex flex-row gap-2 px-2 ${theme.radius.control} ${entry.read ? "" : "bg-selected"}`}
+    >
+      <span className={`shrink-0 ${TONE_TEXT[entry.severity]}`} style={{ width: "2ch" }}>
+        {theme.icons[entry.severity]}
+      </span>
+      <div className="flex flex-col flex-1 min-w-0">
+        <div className="flex flex-row items-center gap-1">
+          <div className="flex-1 min-w-0">
+            {entry.title !== "" ? (
+              <Prose text={entry.title} className={`${theme.typography.strong} text-ink`} />
+            ) : (
+              <Prose text={entry.text} className="text-ink" />
+            )}
+          </div>
+          {!entry.read && <span className="shrink-0 text-accent">{words.unreadMark}</span>}
         </div>
-        {!narrow && (
-          <span
-            className={`shrink-0 ${theme.typography.footnote}`}
-          >{`${who}  ${clock(entry.at)}`}</span>
+        {entry.title !== "" && <Prose text={entry.text} className="text-subtle" />}
+        <span className={theme.typography.footnote}>
+          {`${sourceIcon(words, entry.source)} ${who}  ${clock(entry.at)}`}
+        </span>
+        {entry.actions.length > 0 && (
+          <div className="flex flex-row flex-wrap gap-1">
+            {entry.actions.map((item) => (
+              <Button
+                key={`${item.actionId}:${item.label}`}
+                label={item.label}
+                variant="secondary"
+                size="compact"
+                iconOnly={false}
+                tabStop={false}
+                onPress={() => run(item.actionId, item.argument)}
+              />
+            ))}
+          </div>
         )}
       </div>
-      {narrow && (
-        <span className={`pl-4 ${theme.typography.footnote}`}>{`${who}  ${clock(entry.at)}`}</span>
-      )}
-      {entry.actions.length > 0 && (
-        <div className="flex flex-row flex-wrap gap-1 pl-4">
-          {entry.actions.map((item) => (
-            <Button
-              key={`${item.actionId}:${item.label}`}
-              label={item.label}
-              variant="quiet"
-              size="compact"
-              iconOnly={false}
-              tabStop={false}
-              onPress={() => run(item.actionId, item.argument)}
-            />
-          ))}
-        </div>
-      )}
     </div>
   );
 }
 
 /** The notification center: the history by day, with filters, search and the carried actions. */
 export function CenterPanel(props: PanelProps): ReactElement {
-  const { theme, config } = useEnvironment();
+  const { config } = useEnvironment();
   const words = config.center;
   const { columns, rows } = useRenderContext().viewport;
   const narrow = useNarrow();
@@ -141,19 +140,26 @@ export function CenterPanel(props: PanelProps): ReactElement {
   );
   const footer = (
     <>
-      <Button label={words.markRead} icon="success" iconOnly={narrow} onPress={props.markRead} />
-      <Button
-        label={words.clear}
-        icon="danger"
-        iconOnly={narrow}
-        onPress={() => props.clear(shown.map((entry) => entry.id))}
-      />
       <Button
         label={`${words.dndButton}${manual ? " \u2713" : ""}`}
         icon="mode"
         iconOnly={narrow}
-        variant={manual ? "primary" : "secondary"}
+        variant="quiet"
         onPress={props.toggleDnd}
+      />
+      <Button
+        label={words.clear}
+        icon="danger"
+        iconOnly={narrow}
+        variant="quiet"
+        onPress={() => props.clear(shown.map((entry) => entry.id))}
+      />
+      <Button
+        label={words.markRead}
+        icon="success"
+        iconOnly={narrow}
+        variant="primary"
+        onPress={props.markRead}
       />
     </>
   );
@@ -189,10 +195,10 @@ export function CenterPanel(props: PanelProps): ReactElement {
           className="flex flex-col gap-1 overflow-y-auto"
           style={{ maxHeight: `${Math.max(4, rows - (narrow ? 20 : 16))}rem` }}
         >
-          {days.length === 0 && <span className="text-subtle">{words.empty}</span>}
+          {days.length === 0 && <EmptyState title={words.empty} text={words.emptyHint} />}
           {days.map((day) => (
             <div key={day.label} className="flex flex-col">
-              <span className={`${theme.typography.headline} text-ink`}>{day.label}</span>
+              <SectionHeader title={day.label} note={String(day.entries.length)} />
               {day.entries.map((entry) => (
                 <Row key={entry.id} entry={entry} run={run} />
               ))}

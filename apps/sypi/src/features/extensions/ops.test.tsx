@@ -95,7 +95,7 @@ async function mount(
       ...(profile === undefined ? {} : { profile: { source: profile, views: views.views } }),
     }),
     ["palette"],
-    { settings, columns: 110, rows: 40 },
+    { settings, columns: 110, rows: 50 },
   );
   unmount = () => m.view.unmount();
   await m.actions.run(EXTENSIONS_OPEN);

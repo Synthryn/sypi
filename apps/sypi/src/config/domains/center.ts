@@ -88,6 +88,11 @@ const TEXT = textTable(
   {
     title: ["Notifications", "Title", "Heading of the notification panel."],
     empty: ["Nothing here yet", "Empty", "Shown when the history (or the filtered view) is empty."],
+    emptyHint: [
+      "Runs, jobs and extensions tell you here when something needs you.",
+      "Empty hint",
+      "The line under the empty title.",
+    ],
     badge: [
       "{n} new",
       "Badge",

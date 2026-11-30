@@ -40,7 +40,7 @@ async function mount(
   settings: Record<string, Record<string, unknown>> = {},
   extensions?: Awaited<ReturnType<typeof installed>>,
   packages: { origin: string; packageId: string; value: string }[] = [],
-  size: { columns: number; rows: number } = { columns: 110, rows: 34 },
+  size: { columns: number; rows: number } = { columns: 110, rows: 50 },
 ) {
   const base = inMemoryDestinations();
   const sent: [string, string, CredentialScheme][] = [];

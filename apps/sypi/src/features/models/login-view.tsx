@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
-import { Dialog, Input, Modal, ModalOverlay, type DirectHandle } from "sytui";
+import { Input, type DirectHandle } from "sytui";
 import type { ModelsConfig } from "../../config/domains/models.ts";
 import type { ProviderEntry } from "../../runtime/models.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Button, IconButton } from "../../ui/button.tsx";
+import { Button } from "../../ui/button.tsx";
+import { ModalSheet } from "../modal-sheet.tsx";
 import { PaletteSheet } from "../palette/sheet.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { fill } from "../session-commands/model.ts";
@@ -105,7 +106,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
   const state = useStore(login.state, (s) => s);
   const copy = useCopy();
   const [copied, setCopied] = useState(false);
-  const { gap, padCard } = theme.spacing[config.density];
+  const { gap } = theme.spacing[config.density];
   const { provider, challenge } = state;
   const named = routeSettingsOf(provider);
   const inSheet = useRef(false);
@@ -155,140 +156,120 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
   const title =
     provider === undefined ? text.loginTitle : fill(text.sheetTitle, { provider: provider.label });
   return (
-    <ModalOverlay isOpen onOpenChange={(next) => !next && login.close()}>
-      <Modal className="w-full h-full bg-canvas">
-        <Dialog aria-label={title} className={`flex flex-col h-full w-full ${gap} ${padCard}`}>
-          <div className={`flex flex-row items-center ${gap} bg-surface px-2`}>
-            <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-              {title}
-            </span>
-            <div className="flex-1" />
-            <IconButton
-              icon="close"
-              variant="quiet"
-              label={text.closeButton}
-              shortcut="Esc"
-              onPress={() => login.close()}
-              onFocus={() => {
-                inSheet.current = true;
-              }}
+    <ModalSheet label={title} title={title} onClose={() => login.close()} width={70}>
+      <div className="flex flex-col">
+        {state.stage === "form" && provider !== undefined && (
+          <div className={`flex flex-col ${gap}`}>
+            <Field
+              inSheet={inSheet}
+              label={text.accountLabel}
+              value={state.accountId}
+              onChange={(value) => login.setField("accountId", value)}
+              onSubmit={() => void login.submit()}
             />
-          </div>
-          <div className="flex flex-col flex-1 min-h-0 overflow-y-auto">
-            {state.stage === "form" && provider !== undefined && (
-              <div className={`flex flex-col ${gap} px-2`}>
-                <Field
-                  inSheet={inSheet}
-                  label={text.accountLabel}
-                  value={state.accountId}
-                  onChange={(value) => login.setField("accountId", value)}
-                  onSubmit={() => void login.submit()}
-                />
-                <Field
-                  inSheet={inSheet}
-                  autoFocus={!takesKey}
-                  label={text.modelLabel}
-                  value={state.model}
-                  onChange={(value) => login.setField("model", value)}
-                  onSubmit={() => void login.submit()}
-                />
-                {named !== null
-                  ? named.map((name) => (
-                      <Field
-                        key={name}
-                        inSheet={inSheet}
-                        label={fill(text.settingLabel, { name })}
-                        value={state.settings[name] ?? ""}
-                        onChange={(value) => login.setSetting(name, value)}
-                        onSubmit={() => void login.submit()}
-                      />
-                    ))
-                  : provider.requires.length > 0 && (
-                      <Field
-                        inSheet={inSheet}
-                        label={fill(text.optionsLabel, { requires: provider.requires.join(", ") })}
-                        value={state.options}
-                        onChange={(value) => login.setField("options", value)}
-                        onSubmit={() => void login.submit()}
-                      />
-                    )}
-                {takesKey && (
+            <Field
+              inSheet={inSheet}
+              autoFocus={!takesKey}
+              label={text.modelLabel}
+              value={state.model}
+              onChange={(value) => login.setField("model", value)}
+              onSubmit={() => void login.submit()}
+            />
+            {named !== null
+              ? named.map((name) => (
+                  <Field
+                    key={name}
+                    inSheet={inSheet}
+                    label={fill(text.settingLabel, { name })}
+                    value={state.settings[name] ?? ""}
+                    onChange={(value) => login.setSetting(name, value)}
+                    onSubmit={() => void login.submit()}
+                  />
+                ))
+              : provider.requires.length > 0 && (
                   <Field
                     inSheet={inSheet}
-                    autoFocus
-                    label={flow === "cloud" ? text.cloudLabel : text.keyLabel}
-                    value={config.models.keyMask.repeat(state.secretLength)}
-                    remount={state.secretLength}
-                    onChange={(value) => login.editSecret(value)}
+                    label={fill(text.optionsLabel, { requires: provider.requires.join(", ") })}
+                    value={state.options}
+                    onChange={(value) => login.setField("options", value)}
                     onSubmit={() => void login.submit()}
                   />
                 )}
-                {provider.secretOptional && takesKey && (
-                  <span className="text-subtle">{text.keyOptionalHint}</span>
-                )}
-                {takesKey && state.storageWarning !== undefined && (
-                  <span className="text-warning">
-                    {fill(text.storageWarning, { warning: state.storageWarning })}
-                  </span>
-                )}
-                <div className={`flex flex-row ${gap}`}>
-                  {button(
-                    takesKey || flow === "keyless" ? text.saveButton : text.startButton,
-                    () => void login.submit(),
-                    true,
-                  )}
-                  {button(text.cancelButton, () => void login.back())}
-                </div>
-              </div>
+            {takesKey && (
+              <Field
+                inSheet={inSheet}
+                autoFocus
+                label={flow === "cloud" ? text.cloudLabel : text.keyLabel}
+                value={config.models.keyMask.repeat(state.secretLength)}
+                remount={state.secretLength}
+                onChange={(value) => login.editSecret(value)}
+                onSubmit={() => void login.submit()}
+              />
             )}
-            {state.stage === "challenge" && challenge !== undefined && (
-              <div className={`flex flex-col ${gap} px-2`}>
-                <span className="text-ink">
-                  {flow === "device-code" ? text.deviceInstruction : text.oauthInstruction}
-                </span>
-                <span className="text-subtle">{text.addressLabel}</span>
-                <span className="text-accent">{challenge.url}</span>
-                {copyButton(text.copyAddress, challenge.url)}
-                {challenge.userCode !== undefined && (
-                  <>
-                    <span className="text-subtle">{text.codeLabel}</span>
-                    <span
-                      className={`${theme.typography.title} ${theme.typography.strong} text-accent bg-raised px-2 ${theme.radius.card}`}
-                    >
-                      {challenge.userCode}
-                    </span>
-                    {copyButton(text.copyCode, challenge.userCode)}
-                  </>
-                )}
-                {copied && <span className="text-success">{text.copied}</span>}
-                {flow === "device-code" ? (
-                  state.busy && <span className="text-subtle">{text.waiting}</span>
-                ) : (
-                  <>
-                    <Field
-                      inSheet={inSheet}
-                      autoFocus
-                      label={text.pasteLabel}
-                      value={state.code}
-                      onChange={(value) => login.setField("code", value)}
-                      onSubmit={() => void login.finish()}
-                    />
-                    {button(text.finishButton, () => void login.finish(), true)}
-                  </>
-                )}
-                {button(text.cancelButton, () => void login.back())}
-              </div>
+            {provider.secretOptional && takesKey && (
+              <span className="text-subtle">{text.keyOptionalHint}</span>
             )}
-            {state.stage === "done" && state.message !== undefined && (
-              <span className="px-2 text-success">{state.message}</span>
+            {takesKey && state.storageWarning !== undefined && (
+              <span className="text-warning">
+                {fill(text.storageWarning, { warning: state.storageWarning })}
+              </span>
             )}
-            {state.busy && flow !== "device-code" && (
-              <span className="px-2 text-subtle">{text.working}</span>
-            )}
-            {state.error !== undefined && <span className="px-2 text-danger">{state.error}</span>}
+            <div className={`flex flex-row ${gap}`}>
+              {button(
+                takesKey || flow === "keyless" ? text.saveButton : text.startButton,
+                () => void login.submit(),
+                true,
+              )}
+              {button(text.cancelButton, () => void login.back())}
+            </div>
           </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+        )}
+        {state.stage === "challenge" && challenge !== undefined && (
+          <div className={`flex flex-col ${gap}`}>
+            <span className="text-ink">
+              {flow === "device-code" ? text.deviceInstruction : text.oauthInstruction}
+            </span>
+            <span className="text-subtle">{text.addressLabel}</span>
+            <span className="text-accent">{challenge.url}</span>
+            {copyButton(text.copyAddress, challenge.url)}
+            {challenge.userCode !== undefined && (
+              <>
+                <span className="text-subtle">{text.codeLabel}</span>
+                <span
+                  className={`${theme.typography.title} ${theme.typography.strong} text-accent bg-raised px-2 ${theme.radius.card}`}
+                >
+                  {challenge.userCode}
+                </span>
+                {copyButton(text.copyCode, challenge.userCode)}
+              </>
+            )}
+            {copied && <span className="text-success">{text.copied}</span>}
+            {flow === "device-code" ? (
+              state.busy && <span className="text-subtle">{text.waiting}</span>
+            ) : (
+              <>
+                <Field
+                  inSheet={inSheet}
+                  autoFocus
+                  label={text.pasteLabel}
+                  value={state.code}
+                  onChange={(value) => login.setField("code", value)}
+                  onSubmit={() => void login.finish()}
+                />
+                {button(text.finishButton, () => void login.finish(), true)}
+              </>
+            )}
+            {button(text.cancelButton, () => void login.back())}
+          </div>
+        )}
+        {state.stage === "done" && state.message !== undefined && (
+          <span className="text-success">{state.message}</span>
+        )}
+        {state.busy && flow !== "device-code" && (
+          <span className="text-subtle">{text.working}</span>
+        )}
+        {state.error !== undefined && <span className="text-danger">{state.error}</span>}
+      </div>
+    </ModalSheet>
   );
 }

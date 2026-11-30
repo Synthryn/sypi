@@ -59,8 +59,9 @@ describe("the notification center on a narrow window", () => {
     expect(lines[at + 1]).toMatch(/\d{1,2}:\d{2}/u);
   });
 
-  it("keeps them beside the message on a wide window", async () => {
+  it("keeps the source and the time in the row's own footnote line on a wide window too", async () => {
     const lines = (await opened(120)).view.frame().split("\n");
-    expect(lines.find((line) => line.includes("Run finished"))).toMatch(/\d{1,2}:\d{2}/u);
+    const at = lines.findIndex((line) => line.includes("The agent is done."));
+    expect(lines[at + 1]).toMatch(/\d{1,2}:\d{2}/u);
   });
 });

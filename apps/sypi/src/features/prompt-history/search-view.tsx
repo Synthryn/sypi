@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
-import { Dialog, Modal, ModalOverlay, TextArea } from "sytui";
+import { TextArea } from "sytui";
 import { buildCatalog } from "../../actions/catalog.ts";
 import type { SavedMessageHit } from "../../runtime/control.ts";
 import { useStore } from "../../state/store.ts";
 import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
+import { ListRow } from "../../ui/list.tsx";
+import { ModalSheet } from "../modal-sheet.tsx";
 import { fill } from "../session-commands/model.ts";
 import { PROMPT_SEARCH } from "./ids.ts";
 import { keyName, loadedPrompts, rankPrompts, type Prompt } from "./model.ts";
@@ -127,94 +129,88 @@ export function SearchView({
     </button>
   );
   return (
-    <ModalOverlay isOpen onOpenChange={(next) => !next && recall.close()}>
-      <Modal
-        className={`flex flex-col w-[${ui.width}ch] max-w-full border border-border bg-surface ${theme.radius.card}`}
-      >
-        <Dialog
-          aria-label={ui.searchTitle}
-          className={`flex flex-col gap-1 px-2 py-1 ${theme.typography.body} text-ink`}
+    <ModalSheet
+      label={ui.searchTitle}
+      title={ui.searchTitle}
+      onClose={() => recall.close()}
+      width={ui.width}
+      footer={
+        <span className={`flex-1 truncate ${theme.typography.footnote} text-subtle`}>
+          {fill(ui.hints, { key: keyName(cycleKeys[0] ?? "") })}
+        </span>
+      }
+    >
+      <div className="flex flex-col gap-1">
+        <div className="flex flex-row items-center gap-2">
+          {tab("session", ui.scopeSession)}
+          {tab("all", ui.scopeAll)}
+        </div>
+        <div
+          className={`px-2 bg-raised focus-within:ring-2 focus-within:ring-accent ${theme.radius.control}`}
+          style={{ height: "1rem" }}
         >
-          <div className="flex flex-row items-center gap-2">
-            <span className={`${theme.typography.title} ${theme.typography.strong}`}>
-              {ui.searchTitle}
-            </span>
-            <div className="flex-1" />
-            {tab("session", ui.scopeSession)}
-            {tab("all", ui.scopeAll)}
-          </div>
-          <div
-            className={`px-2 bg-raised focus-within:ring-2 focus-within:ring-accent ${theme.radius.control}`}
-            style={{ height: "1rem" }}
-          >
-            <TextArea
-              autoFocus
-              className="h-full w-full text-ink"
-              placeholder={ui.searchPlaceholder}
-              value={query}
-              onChange={(value) => {
-                setQuery(value.replaceAll("\n", ""));
-                setPicked(0);
-              }}
-              onKeyDown={(event) => {
-                const consume = (): void => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                };
-                if (cycleKeys.some((chord) => matchesChord(event, chord))) {
-                  consume();
-                  recall.setScope(open.scope === "session" ? "all" : "session");
-                } else if (event.modifiers.length === 0 && event.key === "Enter") {
-                  consume();
-                  choose(current);
-                } else if (event.modifiers.length === 0 && event.key === "ArrowDown") {
-                  consume();
-                  setPicked(results.length === 0 ? 0 : (at + 1) % results.length);
-                } else if (event.modifiers.length === 0 && event.key === "ArrowUp") {
-                  consume();
-                  setPicked(results.length === 0 ? 0 : (at - 1 + results.length) % results.length);
-                }
-              }}
-            />
-          </div>
-          <div className="flex flex-col">
-            {results.length === 0 && (
-              <span className="px-2 text-subtle">
-                {saved === "loading" ? ui.loading : ui.empty}
-              </span>
-            )}
-            {results.map((prompt, index) => (
-              <button
-                key={prompt.key}
-                className={`flex flex-row items-center gap-2 px-2 text-ink ${theme.radius.control} ${index === at ? "bg-selected" : ""}`}
-                onClick={() => choose(prompt)}
-              >
-                <span className="flex-1 overflow-hidden whitespace-nowrap text-ellipsis">
-                  {oneLine(prompt.text)}
-                </span>
-                {prompt.saved && <span className="text-subtle">{ui.savedMark}</span>}
-              </button>
-            ))}
-            {saved === "loading" && results.length > 0 && (
-              <span className="px-2 text-subtle">{ui.loading}</span>
-            )}
-            {savedError !== undefined && (
-              <span className="px-2 text-danger">
-                {fill(ui.searchFailed, { reason: savedError })}
-              </span>
-            )}
-          </div>
-          {ui.previewRows > 0 && current !== undefined && (
-            <div className={`flex flex-col px-2 bg-raised ${theme.radius.control}`}>
-              <span className={`${theme.typography.chrome} text-subtle`}>{ui.previewHeading}</span>
-              <span className="break-words text-ink">{preview.join("\n")}</span>
-            </div>
+          <TextArea
+            autoFocus
+            className="h-full w-full text-ink"
+            placeholder={ui.searchPlaceholder}
+            value={query}
+            onChange={(value) => {
+              setQuery(value.replaceAll("\n", ""));
+              setPicked(0);
+            }}
+            onKeyDown={(event) => {
+              const consume = (): void => {
+                event.preventDefault();
+                event.stopPropagation();
+              };
+              if (cycleKeys.some((chord) => matchesChord(event, chord))) {
+                consume();
+                recall.setScope(open.scope === "session" ? "all" : "session");
+              } else if (event.modifiers.length === 0 && event.key === "Enter") {
+                consume();
+                choose(current);
+              } else if (event.modifiers.length === 0 && event.key === "ArrowDown") {
+                consume();
+                setPicked(results.length === 0 ? 0 : (at + 1) % results.length);
+              } else if (event.modifiers.length === 0 && event.key === "ArrowUp") {
+                consume();
+                setPicked(results.length === 0 ? 0 : (at - 1 + results.length) % results.length);
+              }
+            }}
+          />
+        </div>
+        <div className="flex flex-col">
+          {results.length === 0 && (
+            <span className="px-2 text-subtle">{saved === "loading" ? ui.loading : ui.empty}</span>
           )}
-          <span className={`${theme.typography.chrome} text-subtle`}>
-            {fill(ui.hints, { key: keyName(cycleKeys[0] ?? "") })}
-          </span>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+          {results.map((prompt, index) => (
+            <ListRow
+              key={prompt.key}
+              title={oneLine(prompt.text)}
+              selected={index === at}
+              tabStop={false}
+              {...(prompt.saved
+                ? { accessory: <span className="text-subtle">{ui.savedMark}</span> }
+                : {})}
+              onPress={() => choose(prompt)}
+            />
+          ))}
+          {saved === "loading" && results.length > 0 && (
+            <span className="px-2 text-subtle">{ui.loading}</span>
+          )}
+          {savedError !== undefined && (
+            <span className="px-2 text-danger">
+              {fill(ui.searchFailed, { reason: savedError })}
+            </span>
+          )}
+        </div>
+        {ui.previewRows > 0 && current !== undefined && (
+          <div className={`flex flex-col px-2 bg-raised ${theme.radius.control}`}>
+            <span className={`${theme.typography.chrome} text-subtle`}>{ui.previewHeading}</span>
+            <span className="break-words text-ink">{preview.join("\n")}</span>
+          </div>
+        )}
+      </div>
+    </ModalSheet>
   );
 }

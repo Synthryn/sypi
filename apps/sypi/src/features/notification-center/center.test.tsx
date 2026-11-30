@@ -121,6 +121,19 @@ describe("notification center", () => {
     await t.view.user.press(t.view.getByRole("button", { name: /Severity: All severities/u }));
     expect(t.view.frame()).toContain("Severity: danger");
     expect(t.view.frame()).toContain("Nothing here yet");
+    expect(t.view.frame()).toContain("tell you here when something needs you");
+  });
+
+  it("groups a day under its name and a count, and marks an unread row with the mark", async () => {
+    const t = await mount();
+    showToast(t.app, { text: "alpha" });
+    showToast(t.app, { text: "beta" });
+    await t.settle();
+    await open(t);
+    const rows = t.view.frame().split("\n");
+    const day = rows.findIndex((row) => /Today\s+2/u.test(row));
+    expect(day).toBeGreaterThan(-1);
+    expect(rows.slice(day).filter((row) => row.includes("\u25CF"))).toHaveLength(2);
   });
 
   it("marks everything read on close, and Mark all read and Clear work from the panel", async () => {

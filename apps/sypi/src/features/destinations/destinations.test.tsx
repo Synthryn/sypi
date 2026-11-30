@@ -16,6 +16,7 @@ async function mount(
   const m = await mountFeature(destinationsFeature({ source }), ["palette"], {
     settings,
     columns: 110,
+    rows: 50,
   });
   unmount = () => m.view.unmount();
   await m.actions.run(DESTINATIONS_OPEN);

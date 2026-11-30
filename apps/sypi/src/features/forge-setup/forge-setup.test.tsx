@@ -46,7 +46,7 @@ async function mount(
   settings: Record<string, Record<string, unknown>> = {},
   extensions?: Awaited<ReturnType<typeof installed>>,
   action: string = FORGE_SETUP_OPEN,
-  rows = 32,
+  rows = 80,
 ) {
   const destinations = inMemoryDestinations();
   const editor = inMemoryProfileEditor({
@@ -203,7 +203,7 @@ describe("guided Git host setup", () => {
     };
     const m = await mountFeature(together, ["palette", "composer"], {
       columns: 110,
-      rows: 32,
+      rows: 80,
     });
     unmount = () => m.view.unmount();
     await m.actions.run(PALETTE_OPEN);
@@ -216,7 +216,7 @@ describe("guided Git host setup", () => {
     // The address sits in the form's first field, not in the composer behind the sheet.
     const rows = m.view.frame().split("\n");
     const server = rows.findIndex((row) => row.includes("Server"));
-    expect(rows[server + 1]).toContain("git.example.invalid");
+    expect(rows.slice(server + 1, server + 4).join("\n")).toContain("git.example.invalid");
   });
 
   describe("API recipe", () => {
@@ -268,8 +268,8 @@ describe("guided Git host setup", () => {
       it("is disclosed, created with a URL prefix and listed in the settings", async () => {
         const m = await mountDirectory();
         await fill(m, form);
-        expect(m.view.frame()).toContain(
-          "anything under https://api.example.invalid/repos/acme/app/",
+        expect(m.view.frame().replace(/\s+/gu, "")).toContain(
+          "anythingunderhttps://api.example.invalid/repos/acme/app/",
         );
         await connect(m);
         const repo = (await listed(m)).find((row) => row.id === "git-api-repo");

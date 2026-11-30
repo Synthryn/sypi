@@ -25,18 +25,16 @@ export function QuitDialog({ control }: { readonly control: QuitControl }): Reac
     onPress: () => void,
     variant: ButtonVariant,
     autoFocus = false,
-    size: "regular" | "compact" = "regular",
     lead?: string,
   ): ReactElement => (
     <Button
       label={label}
       {...(lead === undefined ? {} : { lead })}
       variant={variant}
-      size={size}
+      size="regular"
       iconOnly={false}
       disabled={ui.pending}
       autoFocus={autoFocus}
-      className="w-full"
       onPress={onPress}
     />
   );
@@ -47,12 +45,24 @@ export function QuitDialog({ control }: { readonly control: QuitControl }): Reac
     </>
   );
   const quit = ui.dialog === "quit";
+  const title = quit ? words.title : words.settingsTitle;
   return (
     <ModalSheet
-      label={quit ? words.title : words.settingsTitle}
-      title={quit ? words.title : words.settingsTitle}
+      label={title}
+      title={title}
       onClose={() => control.cancel()}
       width={words.dialogWidth}
+      footer={
+        quit ? (
+          <>
+            {button(words.cancelLabel, () => control.cancel(), "quiet")}
+            {button(words.stopLabel, () => void control.answer("stop"), "secondary")}
+            {button(words.backgroundLabel, () => void control.answer("continue"), "primary", true)}
+          </>
+        ) : (
+          button(words.closeSettingsLabel, () => control.cancel(), "primary", true)
+        )
+      }
     >
       <div className="flex flex-col gap-1">
         {quit ? (
@@ -67,16 +77,15 @@ export function QuitDialog({ control }: { readonly control: QuitControl }): Reac
               </span>
             )}
             {status}
-            {button(words.backgroundLabel, () => void control.answer("continue"), "primary", true)}
-            {button(words.stopLabel, () => void control.answer("stop"), "destructive")}
-            {button(
-              words.rememberLabel,
-              () => control.toggleRemember(),
-              "quiet",
-              false,
-              "compact",
-              ui.remember ? words.markOn : words.markOff,
-            )}
+            <div className="flex flex-row">
+              {button(
+                words.rememberLabel,
+                () => control.toggleRemember(),
+                "quiet",
+                false,
+                ui.remember ? words.markOn : words.markOff,
+              )}
+            </div>
           </>
         ) : (
           <>
@@ -89,18 +98,13 @@ export function QuitDialog({ control }: { readonly control: QuitControl }): Reac
                 {button(
                   choiceText(words, choice),
                   () => void control.prefer(choice),
-                  choice === ui.choice ? "primary" : "secondary",
+                  "secondary",
+                  false,
+                  choice === ui.choice ? words.markOn : words.markOff,
                 )}
               </div>
             ))}
           </>
-        )}
-        {button(
-          quit ? words.cancelLabel : words.closeSettingsLabel,
-          () => control.cancel(),
-          "quiet",
-          false,
-          "compact",
         )}
       </div>
     </ModalSheet>

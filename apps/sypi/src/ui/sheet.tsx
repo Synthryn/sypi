@@ -4,7 +4,7 @@ import { useEnvironment } from "../theme/context.tsx";
 import { IconButton } from "./button.tsx";
 import { OnCardProvider } from "./ground.ts";
 import { useMetrics } from "./metrics.ts";
-import { gap, px, py } from "./space.ts";
+import { gap, px } from "./space.ts";
 
 /**
  * The frame of a modal: the title at the left, a close icon at the right, scrolling content below
@@ -45,20 +45,22 @@ export function SheetFrame({
         </div>
         {footer === undefined ? null : (
           <div
-            className={`order-3 flex flex-row items-center justify-end ${gap(1)} ${px(metrics.page)} pb-[16px]`}
+            className={`order-3 flex flex-row flex-wrap items-center justify-end ${gap(1)} ${px(metrics.page)} pb-[16px]`}
           >
             {footer}
           </div>
         )}
         {/* After the content in focus order, so a modal opens with its own controls focused. */}
         <div
-          className={`order-1 flex flex-row items-center ${gap(2)} ${px(metrics.page)} ${py(1)}`}
+          className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${px(metrics.page)} pt-1`}
         >
-          <span
-            className={`flex-1 truncate ${theme.typography.headline} ${theme.typography.strong} text-ink`}
-          >
-            {title}
-          </span>
+          <div className="flex flex-row flex-1 min-w-0 items-center self-stretch">
+            <span
+              className={`truncate ${theme.typography.body} ${theme.typography.strong} text-ink`}
+            >
+              {title}
+            </span>
+          </div>
           <IconButton
             icon="close"
             variant="quiet"

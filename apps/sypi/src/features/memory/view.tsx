@@ -1,11 +1,12 @@
 import type { ReactElement } from "react";
-import { Dialog, Modal, ModalOverlay, TextArea } from "sytui";
+import { TextArea } from "sytui";
 import type { MemoryItem, PendingReflection } from "../../runtime/memory.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Button, IconButton } from "../../ui/button.tsx";
+import { Button } from "../../ui/button.tsx";
 import { SearchField } from "../../ui/list.tsx";
 import { Card } from "../../ui/surfaces.tsx";
+import { ModalSheet } from "../modal-sheet.tsx";
 import { filterMemories, provenance, type Memory } from "./model.ts";
 
 const button = (
@@ -120,45 +121,27 @@ export function MemorySheet({ memory }: { readonly memory: Memory }): ReactEleme
             ? labels.noMatchLabel
             : "";
   return (
-    <ModalOverlay isOpen onOpenChange={(next) => !next && memory.close()}>
-      <Modal className="w-full h-full bg-canvas">
-        <Dialog aria-label={labels.title} className="flex flex-col h-full w-full">
-          <div className={`flex flex-row items-center ${gap} px-2`}>
-            <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>
-              {labels.title}
-            </span>
-            <span className="text-subtle">
-              {labels.countLabel
-                .replace("{shown}", String(shown.length))
-                .replace("{total}", String(state.items.length))}
-            </span>
-            <div className="flex-1" />
-            <IconButton
-              icon="close"
-              variant="quiet"
-              label={labels.closeLabel}
-              onPress={memory.close}
-            />
-          </div>
-          <div className="flex flex-col px-2">
-            <SearchField
-              autoFocus
-              label={labels.title}
-              placeholder={labels.searchPlaceholder}
-              value={state.query}
-              onChange={memory.setQuery}
-            />
-          </div>
-          {state.error !== undefined && <span className="px-2 text-danger">{state.error}</span>}
-          {note !== "" && <span className="px-2 text-subtle">{note}</span>}
-          <div className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${gap} px-2`}>
-            {state.pending !== undefined && <Pending memory={memory} pending={state.pending} />}
-            {shown.map((item) => (
-              <Row key={item.id} memory={memory} item={item} />
-            ))}
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <ModalSheet label={labels.title} title={labels.title} onClose={memory.close} width={90}>
+      <div className={`flex flex-col ${gap}`}>
+        <span className={theme.typography.footnote}>
+          {labels.countLabel
+            .replace("{shown}", String(shown.length))
+            .replace("{total}", String(state.items.length))}
+        </span>
+        <SearchField
+          autoFocus
+          label={labels.title}
+          placeholder={labels.searchPlaceholder}
+          value={state.query}
+          onChange={memory.setQuery}
+        />
+        {state.error !== undefined && <span className="text-danger">{state.error}</span>}
+        {note !== "" && <span className="text-subtle">{note}</span>}
+        {state.pending !== undefined && <Pending memory={memory} pending={state.pending} />}
+        {shown.map((item) => (
+          <Row key={item.id} memory={memory} item={item} />
+        ))}
+      </div>
+    </ModalSheet>
   );
 }

@@ -38,6 +38,7 @@ async function mount(
 ) {
   const m = await mountFeature(mcpFeature({ source: inMemoryMcp(), context }), ["palette"], {
     settings,
+    rows: 50,
     before: ({ actions }) => {
       actions.register({
         id: "session.send",

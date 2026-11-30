@@ -29,7 +29,7 @@ const PROPOSED = {
 };
 
 async function mount(settings: Record<string, Record<string, unknown>> = {}, source = seed()) {
-  const m = await mountFeature(memoryFeature({ source }), ["palette"], { settings });
+  const m = await mountFeature(memoryFeature({ source }), ["palette"], { settings, rows: 50 });
   unmount = () => m.view.unmount();
   await m.actions.run(MEMORY_OPEN);
   await m.settle();

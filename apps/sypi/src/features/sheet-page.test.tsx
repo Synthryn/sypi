@@ -31,25 +31,22 @@ async function openGrants(settings: Record<string, Record<string, unknown>> = {}
 }
 
 describe("a full-screen sheet", () => {
-  it("is a page: the shell header and status line around a titled, closable body with hints", async () => {
+  it("is a modal dialog: a titled, closable body with hints, over the shell", async () => {
     const m = await openGrants();
     const frame = m.view.frame().replaceAll(/[ ]{2,}/gu, " ");
-    for (const text of ["SHELL-HEADER", "Permissions", "Esc close", "SHELL-STATUS"])
-      expect(frame).toContain(text);
-    expect(frame.indexOf("SHELL-HEADER")).toBeLessThan(frame.indexOf("Permissions"));
-    expect(frame.indexOf("Permissions")).toBeLessThan(frame.indexOf("SHELL-STATUS"));
+    for (const text of ["Permissions", "Esc close"]) expect(frame).toContain(text);
+    expect(frame.indexOf("Permissions")).toBeLessThan(frame.indexOf("Esc close"));
     await m.view.user.press(m.view.getByRole("button", { name: /^Close$/u }));
     await m.settle();
     expect(m.view.frame()).not.toContain("Permissions");
   });
 
-  it("follows the settings: its hints, its title and the header with the composition", async () => {
+  it("follows the settings: its hints and its title", async () => {
     const m = await openGrants();
     m.config.set(
       configWith({
         sheets: { hints: "q leave" },
         grants: { title: "Access" },
-        layout: { composition: "minimal" },
       }),
     );
     await m.settle();
@@ -57,7 +54,6 @@ describe("a full-screen sheet", () => {
     expect(frame).toContain("q leave");
     expect(frame).toContain("Access");
     expect(frame).not.toContain("Esc close");
-    expect(frame).not.toContain("SHELL-HEADER");
   });
 
   it("shows an empty state with a title, a line of explanation and the action", async () => {
@@ -75,7 +71,7 @@ describe("a full-screen sheet", () => {
     const m = await mountFeature(
       destinationsFeature({ source: inMemoryDestinations() }),
       ["palette"],
-      { columns: 100 },
+      { columns: 100, rows: 50 },
     );
     unmount = () => m.view.unmount();
     await m.actions.run(DESTINATIONS_OPEN);
