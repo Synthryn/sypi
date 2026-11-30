@@ -153,6 +153,19 @@ describe("theme studio", () => {
     expect(rowOf(frame, "Delete")).toBe(save);
   });
 
+  it("on a phone the footer is buttons only: the contrast verdict is a single line above the editor", async () => {
+    const m = await mount({}, 60, 45);
+    await m.open();
+    const frame = m.view.frame();
+    const lines = frame.split("\n");
+    const verdict = lines.filter((line) => line.includes("Every text pair reaches AA"));
+    expect(verdict).toHaveLength(1);
+    const footer = lines[rowOf(frame, "Save")] ?? "";
+    expect(footer).toContain("Duplicate");
+    expect(footer).not.toContain("AA");
+    expect(rowOf(frame, "Every text pair reaches AA")).toBeLessThan(rowOf(frame, "Surface"));
+  });
+
   it("Duplicate names its source as 'Based on' and a plain edit of a theme names none", async () => {
     const m = await mount();
     await m.actions.run(THEME_STUDIO_OPEN, "synthryn");

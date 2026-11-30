@@ -272,6 +272,7 @@ export function ReviewSheet({
               <Row>
                 <Btn
                   accent
+                  autoFocus
                   label={
                     review.installedVersion === undefined ? labels.installLabel : labels.updateLabel
                   }

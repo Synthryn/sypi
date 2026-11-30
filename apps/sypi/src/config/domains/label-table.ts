@@ -1,5 +1,12 @@
 import { textSetting, type SettingDefinition } from "../registry.ts";
 
+/** The wording the guided setup forms share while the runtime has not yet listed its packages. */
+export const LOADING_LABEL = [
+  "Loading text",
+  "Waiting for the runtime to list its extensions…",
+  "Shown while the runtime is still starting and has not yet listed the installed packages.",
+] as const;
+
 /** One text setting per entry of `table`: `[label, default, description]` under `<domain>.<key>`. */
 export function labelSettings<const K extends string>(
   domain: string,

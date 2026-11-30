@@ -1,5 +1,5 @@
 import { intSetting, textSetting, type SettingDefinition } from "../registry.ts";
-import { labelSettings } from "./label-table.ts";
+import { LOADING_LABEL, labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("trackerSetup", "Destinations", "Work tracker setup", {
   title: ["Title", "Connect a work tracker", "Heading of the guided setup."],
@@ -50,6 +50,7 @@ const labels = labelSettings("trackerSetup", "Destinations", "Work tracker setup
     "Install and turn on a work tracker package first",
     "Shown when no installed package supports the guided work tracker setup.",
   ],
+  loading: LOADING_LABEL,
   failed: ["Failure text", "{reason}", "Shown when a step is refused; {reason} is its words."],
 });
 

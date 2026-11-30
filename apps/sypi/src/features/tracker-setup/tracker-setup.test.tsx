@@ -158,4 +158,29 @@ describe("guided work tracker setup", () => {
     ]);
     expect(m.sent[0]?.[0]).toBe("plane-key");
   });
+
+  it("waits for a slow runtime's extension list before Connect does anything", async () => {
+    const real = await installed();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const m = await mount({}, { ...real, list: () => gate.then(() => real.list()) });
+    expect(m.view.frame()).toContain("Waiting for the runtime to list its extensions");
+    await fill(m, ["https://plane.example.invalid", "acme", "key"]);
+    await connect(m);
+    expect(await listed(m)).toEqual([]);
+    release();
+    await m.settle();
+    expect(m.view.frame()).not.toContain("Waiting for the runtime");
+    await connect(m);
+    expect(await listed(m)).not.toEqual([]);
+  });
+
+  it("the loading wording is a setting", async () => {
+    const real = await installed();
+    const m = await mount(
+      { trackerSetup: { loading: "Hold on" } },
+      { ...real, list: () => new Promise(() => undefined) },
+    );
+    expect(m.view.frame()).toContain("Hold on");
+  });
 });

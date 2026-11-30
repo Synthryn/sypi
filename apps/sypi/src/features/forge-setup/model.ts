@@ -18,6 +18,8 @@ export interface ForgeForm {
 
 export interface ForgeSetupState {
   readonly open: boolean;
+  /** True until the runtime has answered with its extension list (a cold runtime takes seconds). */
+  readonly loading: boolean;
   readonly busy: boolean;
   /** The installed package for this recipe takes a directory write destination. */
   readonly offersDirectory: boolean;
@@ -45,6 +47,7 @@ const EMPTY: ForgeForm = {
 };
 const START: ForgeSetupState = {
   open: false,
+  loading: false,
   busy: false,
   offersDirectory: false,
   form: EMPTY,
@@ -88,11 +91,15 @@ export function createForgeSetup(
   const patch = (next: Partial<ForgeSetupState>): void => state.set((s) => ({ ...s, ...next }));
 
   async function offers(): Promise<void> {
-    const listed = await deps.extensions.list();
-    const item = listed.ok
-      ? listed.installed.find((i) => i.enabled && declares(recipe, i.guidedSetup))
-      : undefined;
-    patch({ offersDirectory: item?.guidedSetup === DIRECTORY });
+    try {
+      const listed = await deps.extensions.list();
+      const item = listed.ok
+        ? listed.installed.find((i) => i.enabled && declares(recipe, i.guidedSetup))
+        : undefined;
+      patch({ offersDirectory: item?.guidedSetup === DIRECTORY });
+    } finally {
+      patch({ loading: false });
+    }
   }
 
   async function run(): Promise<string> {
@@ -253,13 +260,17 @@ export function createForgeSetup(
     recipe,
     state,
     open: () => {
-      patch({ open: true, form: { ...state.get().form, directory: config().directoryWrites } });
+      patch({
+        open: true,
+        loading: true,
+        form: { ...state.get().form, directory: config().directoryWrites },
+      });
       void offers();
     },
     close: () => patch({ open: false, error: undefined }),
     patchForm: (change) => patch({ form: { ...state.get().form, ...change } }),
     async connect() {
-      if (state.get().busy) return;
+      if (state.get().busy || state.get().loading) return;
       patch({ busy: true, error: undefined, notice: undefined });
       try {
         const notice = await run();

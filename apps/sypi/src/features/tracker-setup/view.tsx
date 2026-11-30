@@ -27,6 +27,7 @@ function Form({ setup }: { readonly setup: TrackerSetup }): ReactElement {
       className={`flex flex-col ${theme.spacing[config.density].gap} px-2 py-1 ${theme.typography.body}`}
     >
       <span className="text-subtle break-words">{labels.intro}</span>
+      {state.loading && <span className="text-subtle break-words">{labels.loading}</span>}
       {state.error !== undefined && <span className="text-danger break-words">{state.error}</span>}
       {state.notice !== undefined && (
         <span className="text-success break-words">{state.notice}</span>
@@ -68,7 +69,7 @@ function Form({ setup }: { readonly setup: TrackerSetup }): ReactElement {
         <Row>
           <Btn
             accent
-            disabled={state.busy}
+            disabled={state.busy || state.loading}
             label={labels.connectLabel}
             onClick={() => void setup.connect()}
           />

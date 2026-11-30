@@ -14,6 +14,8 @@ export interface TrackerForm {
 
 export interface TrackerSetupState {
   readonly open: boolean;
+  /** True until the runtime has answered with its extension list (a cold runtime takes seconds). */
+  readonly loading: boolean;
   readonly busy: boolean;
   readonly form: TrackerForm;
   readonly notice: string | undefined;
@@ -31,6 +33,7 @@ export interface TrackerSetup {
 
 const START: TrackerSetupState = {
   open: false,
+  loading: false,
   busy: false,
   form: { url: "", workspace: "", key: "" },
   notice: undefined,
@@ -57,6 +60,14 @@ export function createTrackerSetup(
 ): TrackerSetup {
   const state = createStore<TrackerSetupState>(START);
   const patch = (next: Partial<TrackerSetupState>): void => state.set((s) => ({ ...s, ...next }));
+
+  async function load(): Promise<void> {
+    try {
+      await deps.extensions.list();
+    } finally {
+      patch({ loading: false });
+    }
+  }
 
   async function run(): Promise<string> {
     const c = config();
@@ -151,11 +162,14 @@ export function createTrackerSetup(
 
   return {
     state,
-    open: () => patch({ open: true }),
+    open: () => {
+      patch({ open: true, loading: true });
+      void load();
+    },
     close: () => patch({ open: false, error: undefined }),
     patchForm: (change) => patch({ form: { ...state.get().form, ...change } }),
     async connect() {
-      if (state.get().busy) return;
+      if (state.get().busy || state.get().loading) return;
       patch({ busy: true, error: undefined, notice: undefined });
       try {
         const notice = await run();

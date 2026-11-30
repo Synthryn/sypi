@@ -1,0 +1,52 @@
+import { afterEach, expect, it } from "vitest";
+import {
+  inMemoryExtensions,
+  type ExtensionDetails,
+  type ExtensionTarget,
+} from "../../runtime/extensions.ts";
+import { mountFeature } from "../testing.tsx";
+import { EXTENSIONS_OPEN, extensionsFeature } from "./index.tsx";
+
+let unmount: (() => Promise<void>) | undefined;
+afterEach(async () => {
+  await unmount?.();
+  unmount = undefined;
+});
+
+const CLOCK: ExtensionDetails = {
+  id: "clock",
+  name: "Clock",
+  version: "1.0.0",
+  description: "Shows the time",
+  permissions: { mode: "inherit-profile" },
+  program: undefined,
+  files: [],
+  commands: [],
+  tools: [],
+  surfaces: { statusSegments: [], actions: [] },
+};
+
+it("a review that shows a digest still gives Install the first focus", async () => {
+  const base = inMemoryExtensions({ "/ext/clock": CLOCK }, []);
+  const source = {
+    ...base,
+    review: async (target: ExtensionTarget) => {
+      const reviewed = await base.review(target);
+      const fetch = { from: "/c/x.tgz", sha256: "sha256:abc", pinned: "sha256:abc", downloads: [] };
+      return reviewed.ok ? { ...reviewed, review: { ...reviewed.review, fetch } } : reviewed;
+    },
+  };
+  const m = await mountFeature(extensionsFeature({ source }), ["palette"], {
+    columns: 110,
+    rows: 40,
+  });
+  unmount = () => m.view.unmount();
+  await m.actions.run(EXTENSIONS_OPEN);
+  await m.settle();
+  await m.view.user.keyboard("/ext/clock{Enter}");
+  await m.settle();
+  expect(m.view.frame()).toContain("Review before installing");
+  await m.view.user.keyboard("{Enter}");
+  await m.settle();
+  expect(m.view.frame()).toContain("Installed Clock 1.0.0");
+});

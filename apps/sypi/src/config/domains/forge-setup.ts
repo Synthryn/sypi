@@ -1,5 +1,5 @@
 import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
-import { labelSettings } from "./label-table.ts";
+import { LOADING_LABEL, labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("forgeSetup", "Destinations", "Git host setup", {
   title: ["Title", "Connect a Git host", "Heading of the guided setup."],
@@ -90,6 +90,7 @@ const labels = labelSettings("forgeSetup", "Destinations", "Git host setup", {
     "Install and turn on a Git host package first",
     "Shown when no installed package supports the guided Git host setup.",
   ],
+  loading: LOADING_LABEL,
   failed: ["Failure text", "{reason}", "Shown when a step is refused; {reason} is its words."],
 });
 

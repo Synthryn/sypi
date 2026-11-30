@@ -133,6 +133,9 @@ describe("status line segments from packages", () => {
   });
 
   it("expands time tokens and wakes once a minute only while a visible segment has one", async () => {
+    // Mount on the real clock: the engine's start-up awaits timers of its own, which a loaded
+    // machine can leave pending long enough to hit a frozen fake clock.
+    const { m, fake } = await mount();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     // Only the long waits matter: rendering schedules short ones of its own.
     const wakes: number[] = [];
@@ -143,7 +146,6 @@ describe("status line segments from packages", () => {
     }) as never);
     try {
       vi.setSystemTime(new Date(2026, 10, 28, 14, 5, 30));
-      const { m, fake } = await mount();
       fake.set({ deliveries: [line("plain")] });
       await m.settle();
       expect(wakes).toEqual([]);

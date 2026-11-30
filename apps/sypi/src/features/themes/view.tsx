@@ -16,6 +16,7 @@ import { fill } from "../session-commands/model.ts";
 import { HintLine } from "../hint-line.tsx";
 import { Refocus } from "../ui.tsx";
 import { Button } from "../../ui/button.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
 import { ListRow, Segmented } from "../../ui/list.tsx";
 import { SheetFrame } from "../../ui/sheet.tsx";
 import { Card, Toolbar } from "../../ui/surfaces.tsx";
@@ -212,6 +213,7 @@ function Editor({
 /** The theme studio: the token editor beside (or above) a live preview of the draft. */
 export function StudioView({ studio }: { readonly studio: Studio }): ReactElement | null {
   const { theme: chrome, config } = useEnvironment();
+  const metrics = useMetrics();
   const { columns: cells, rows } = useRenderContext().viewport;
   const state = useStore(studio.state, (s) => s);
   const hexField = useRef<DirectHandle>(null);
@@ -245,9 +247,6 @@ export function StudioView({ studio }: { readonly studio: Studio }): ReactElemen
             onClose={() => studio.close()}
             footer={
               <>
-                <span className={count === 0 ? "flex-1 text-success" : "flex-1 text-warning"}>
-                  {count === 0 ? text.contrastOk : fill(text.contrastCount, { n: count })}
-                </span>
                 <Button label={text.duplicate} onPress={() => studio.duplicate()} />
                 <Button variant="destructive" label={removeLabel} onPress={() => studio.remove()} />
                 <Button variant="primary" label={text.save} onPress={() => studio.save()} />
@@ -259,22 +258,31 @@ export function StudioView({ studio }: { readonly studio: Studio }): ReactElemen
                 {fill(text.baseLabel, { base: state.draft.basedOn })}
               </span>
             )}
+            <span className={`${count === 0 ? "text-success" : "text-warning"} ${CLIP}`}>
+              {count === 0 ? text.contrastOk : fill(text.contrastCount, { n: count })}
+            </span>
             <div
-              className={`flex ${side ? "flex-row" : "flex-col"} gap-2 overflow-y-auto`}
+              className="flex flex-col overflow-y-auto"
               style={{ maxHeight: `${Math.max(6, rows - 14)}rem` }}
             >
-              <Editor studio={studio} hexField={hexField} />
-              {state.theme !== undefined && (
-                <div
-                  className={`flex flex-col ${gapY(1)} min-w-0`}
-                  style={{ flexBasis: "44ch", flexGrow: 1 }}
-                >
-                  <span className={`${chrome.typography.headline} text-ink`}>
-                    {text.previewTitle}
-                  </span>
-                  <Preview theme={state.theme} selected={row?.role ?? "canvas"} />
-                </div>
-              )}
+              <div
+                className={`flex ${side ? "flex-row" : "flex-col"} gap-2`}
+                // The bottom padding is the footer's height, so the last lines scroll clear of it.
+                style={{ paddingBottom: `${metrics.buttonRows + 2}rem` }}
+              >
+                <Editor studio={studio} hexField={hexField} />
+                {state.theme !== undefined && (
+                  <div
+                    className={`flex flex-col ${gapY(1)} min-w-0`}
+                    style={{ flexBasis: "44ch", flexGrow: 1 }}
+                  >
+                    <span className={`${chrome.typography.headline} text-ink`}>
+                      {text.previewTitle}
+                    </span>
+                    <Preview theme={state.theme} selected={row?.role ?? "canvas"} />
+                  </div>
+                )}
+              </div>
             </div>
             {state.notice !== undefined && (
               <span className={state.notice.ok ? "text-success" : "text-danger"}>

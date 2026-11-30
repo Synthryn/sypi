@@ -169,9 +169,7 @@ export function peerExtensions(
             item.update?.state === "refused"
               ? item.update.reason
               : item.state === "failed"
-                ? item.remaining.length > 0
-                  ? `the runtime could not keep it running: ${item.remaining.join("; ")}`
-                  : "the runtime could not start it"
+                ? `the runtime could not keep it running: ${item.remaining.join("; ")}`
                 : item.state === "removal-incomplete"
                   ? `removal is incomplete: ${item.remaining.join(", ")}`
                   : // A running package lists the views the runtime refused from it.

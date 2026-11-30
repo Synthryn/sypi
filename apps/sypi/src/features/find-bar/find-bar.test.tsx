@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { UiEvent } from "../../state/events.ts";
 import type { Feature } from "../feature.ts";
 import { configWith, mountFeature } from "../testing.tsx";
@@ -144,17 +144,15 @@ describe("find bar", () => {
   });
 
   it("Escape closes the bar and puts the scroll position back", async () => {
-    await mount();
+    // The glide back runs on the wall clock; jump at once so the test never races a loaded machine.
+    await mount({ progress: { smoothJump: false } });
     const t = await search("kiwi");
     await t.view.user.keyboard("{Enter}");
     await t.settle();
     expect(t.view.frame()).not.toContain("reply 29");
     await t.view.user.keyboard("{Escape}");
-    // Returning to the old position glides, so wait for it to land.
-    await vi.waitFor(async () => {
-      await t.settle();
-      expect(t.view.frame()).toContain("reply 29");
-    });
+    await t.settle();
+    expect(t.view.frame()).toContain("reply 29");
     expect(t.view.frame()).not.toContain("kiwi");
   });
 
