@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import type { Configuration } from "./config.ts";
+import type { Options } from "./options.ts";
 import {
   find,
   pngSize,
@@ -23,7 +23,7 @@ import {
 import { SyntaxProblem } from "./source.ts";
 import { TooLarge } from "./flow-draw.ts";
 import { BUILTIN_TYPES, mermaidScene, mermaidType } from "./mermaid.ts";
-import { palette as paletteOf, type Palette } from "./palette.ts";
+import type { Palette } from "./hex.ts";
 import { draw } from "./scene.ts";
 
 export type Kind = "mermaid" | "dot" | "plantuml";
@@ -31,6 +31,8 @@ export const KINDS: readonly Kind[] = ["mermaid", "dot", "plantuml"];
 
 export interface Rendered {
   readonly path: string;
+  /** The PNG itself. */
+  readonly bytes: Uint8Array;
   readonly kind: Kind;
   /** What drew it: "builtin", "mmdc", "dot" or "plantuml". */
   readonly engine: string;
@@ -43,6 +45,8 @@ export interface Rendered {
 
 /** Bumped whenever the built-in drawing changes, so older cached pictures are not reused. */
 const DRAWING = 1;
+/** Drawing units per font pixel in the built-in renderer. */
+const TEXT_SIZE = 2;
 
 /** `@startuml` starts PlantUML; `graph name {` or `digraph {` is Graphviz; anything else is Mermaid. */
 export function detectKind(source: string): Kind {
@@ -58,7 +62,7 @@ const INSTALL: Record<string, string> = {
 };
 const missing = (program: string, setting: string) =>
   new RenderProblem(
-    `${program} is not installed, and nothing is downloaded for you. Install ${INSTALL[program]}, or set ${setting} in the diagrams settings to its path.`,
+    `${program} is not installed, and nothing is downloaded for you. Install ${INSTALL[program]}, or set diagrams.${setting} in Settings to its path.`,
   );
 
 interface Plan {
@@ -69,7 +73,7 @@ interface Plan {
   readonly program: string;
 }
 
-function plan(kind: Kind, source: string, config: Configuration): Plan {
+function plan(kind: Kind, source: string, config: Options): Plan {
   if (kind === "dot") {
     const program = find(config.dotPath);
     if (!program) throw missing("dot", "dotPath");
@@ -86,25 +90,19 @@ function plan(kind: Kind, source: string, config: Configuration): Plan {
     return { kind, type, engine: "builtin", program: "" };
   if (config.mermaidEngine === "builtin")
     throw new RenderProblem(
-      `The built-in renderer draws ${BUILTIN_TYPES.join(", ")} diagrams; "${type}" is not one of them. Set mermaidEngine to auto or mmdc and install mermaid-cli, or draw it as a flowchart.`,
+      `The built-in renderer draws ${BUILTIN_TYPES.join(", ")} diagrams; "${type}" is not one of them. Set diagrams.mermaidEngine to auto or mmdc in Settings and install mermaid-cli.`,
     );
   const program = find(config.mmdcPath);
   if (!program)
     throw new RenderProblem(
       known
-        ? `mmdc is not installed (mermaidEngine is mmdc). Install ${INSTALL["mmdc"]}, or set mermaidEngine to auto.`
-        : `The built-in renderer draws flowcharts, state diagrams and sequence diagrams; "${type}" needs ${INSTALL["mmdc"]} (nothing is downloaded for you). Or draw it as a flowchart.`,
+        ? `mmdc is not installed (diagrams.mermaidEngine is mmdc). Install ${INSTALL["mmdc"]}, or set it to auto.`
+        : `The built-in renderer draws flowcharts, state diagrams and sequence diagrams; "${type}" needs ${INSTALL["mmdc"]} (nothing is downloaded for you).`,
     );
   return { kind, type, engine: "mmdc", program };
 }
 
-function key(
-  kind: Kind,
-  source: string,
-  chosen: Plan,
-  config: Configuration,
-  palette: Palette,
-): string {
+function key(kind: Kind, source: string, chosen: Plan, config: Options, palette: Palette): string {
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -114,9 +112,7 @@ function key(
         chosen.engine,
         chosen.program,
         palette,
-        config.transparent,
         config.scale,
-        config.textSize,
         config.maxWidth,
         config.maxHeight,
         config.mmdcBrowserConfig,
@@ -143,29 +139,22 @@ export function prune(directory: string, megabytes: number, keep: string): void 
   }
 }
 
+/** Draws `source` into `directory` (the render cache), or returns the picture an earlier call left there. */
 export async function render(
   input: { readonly source: string; readonly kind: Kind | undefined },
-  config: Configuration,
-  themesDirectory: string | undefined,
-  dataDirectory: string,
+  config: Options,
+  palette: Palette,
+  directory: string,
   signal: AbortSignal | undefined,
 ): Promise<Rendered> {
   const source = input.source.replace(/\r\n/gu, "\n");
   if (source.trim() === "") throw new RenderProblem("The diagram source is empty.");
   if (source.length > config.maxSourceChars)
     throw new RenderProblem(
-      `The diagram source is ${source.length} characters; the limit is ${config.maxSourceChars} (maxSourceChars).`,
+      `The diagram source is ${source.length} characters; the limit is ${config.maxSourceChars} (diagrams.maxSourceChars).`,
     );
   const kind = input.kind ?? detectKind(source);
-  const palette = (() => {
-    try {
-      return paletteOf(config, themesDirectory);
-    } catch (error) {
-      throw new RenderProblem(String(error instanceof Error ? error.message : error));
-    }
-  })();
   const chosen = plan(kind, source, config);
-  const directory = join(dataDirectory, "cache");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const name = `${key(kind, source, chosen, config, palette)}.png`;
   const path = join(directory, name);
@@ -173,6 +162,7 @@ export async function render(
     const size = pngSize(bytes) ?? { width: 0, height: 0 };
     return {
       path,
+      bytes,
       kind,
       engine: chosen.engine,
       type: chosen.type,
@@ -181,15 +171,13 @@ export async function render(
       cached,
     };
   };
-  if (config.cache) {
-    try {
-      const bytes = readFileSync(path);
-      const now = new Date();
-      utimesSync(path, now, now);
-      return done(bytes, true);
-    } catch {
-      // Not cached yet.
-    }
+  try {
+    const bytes = readFileSync(path);
+    const now = new Date();
+    utimesSync(path, now, now);
+    return done(bytes, true);
+  } catch {
+    // Not cached yet.
   }
   const bytes = await produce(chosen, source, config, palette, directory, signal);
   const partial = `${path}.${process.pid}.tmp`;
@@ -202,13 +190,13 @@ export async function render(
 async function produce(
   chosen: Plan,
   source: string,
-  config: Configuration,
+  config: Options,
   palette: Palette,
   scratch: string,
   signal: AbortSignal | undefined,
 ): Promise<Buffer> {
   if (chosen.engine === "builtin") {
-    const look = { palette, textSize: config.textSize };
+    const look = { palette, textSize: TEXT_SIZE };
     try {
       return draw(
         mermaidScene(chosen.type, source, look),
@@ -216,7 +204,6 @@ async function produce(
         config.scale,
         config.maxWidth,
         config.maxHeight,
-        config.transparent,
       ).png;
     } catch (error) {
       if (error instanceof SyntaxProblem || error instanceof TooLarge)

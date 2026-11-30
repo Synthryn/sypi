@@ -6,6 +6,19 @@
 
 - The `forgejo`, `plane`, `error-tracker` and `mcp-market` plugins are removed from the catalog, the bundles and the source tree. Diagrams, the file explorer and revert leave the catalog and bundles: they are part of the core app now.
 
+### Diagrams in core
+
+- A fenced `mermaid`, `dot`/`graphviz` or `plantuml` block in a reply is drawn as a picture where the terminal draws
+  images, with a button that swaps it for its source; anywhere else (cell route, renderer missing, bad source, over
+  the limits) it stays a code block with the reason above it. Mermaid flowcharts, state and sequence diagrams use a
+  built-in renderer; other Mermaid kinds need your `mmdc`, dot needs `dot`, PlantUML needs `plantuml` (nothing is
+  downloaded). Pictures use the active theme's colours and are cached under `~/.sypi/cache/diagrams` by a digest of
+  the source and look. The renderer loads only when a diagram block first appears. Settings: `[diagrams]` (per
+  language, renderer paths, size, time and cache limits) in Settings > Interface.
+- The `diagrams` plugin and its `diagram.render` model tool are gone: the tool existed only because a chat reply could
+  not draw a block, which the client now does itself. The picture canvas moved to the client; the git-graph and
+  usage-insights plugins draw with it from there.
+
 ### Headless
 
 - `sypi -p "prompt"` runs one prompt in a new session and streams the answer to stdout; piped stdin

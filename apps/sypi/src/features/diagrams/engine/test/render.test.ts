@@ -9,19 +9,28 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { encodePng } from "../src/canvas.ts";
-import { configuration } from "../src/config.ts";
-import { detectKind, prune, render } from "../src/render.ts";
-import { count, decode, dominant, pixel, scratch } from "./helpers.ts";
+import { encodePng } from "../canvas.ts";
+import { detectKind, prune, render } from "../render.ts";
+import { count, decode, dominant, optionsOf, paletteOf, pixel, scratch } from "./helpers.ts";
 
 const FLOW =
   "flowchart TD\n A[Start] --> B{Ready?}\n B -->|yes| C[Go]\n B -->|no| D[Wait]\n D --> B";
+/** Draws with the defaults (or `settings` over them) in the theme `settings.theme` names (default synthryn). */
 const draw = (
   source: string,
   settings: Record<string, unknown> = {},
-  data = scratch("data"),
+  directory = scratch("data"),
   kind?: "mermaid" | "dot" | "plantuml",
-) => render({ source, kind }, configuration(settings), undefined, data, undefined);
+) => {
+  const { theme, ...rest } = settings;
+  return render(
+    { source, kind },
+    optionsOf(rest),
+    paletteOf(typeof theme === "string" ? theme : "synthryn"),
+    directory,
+    undefined,
+  );
+};
 const picture = async (source: string, settings: Record<string, unknown> = {}) => {
   const done = await draw(source, settings);
   return { done, image: decode(readFileSync(done.path)) };
@@ -31,6 +40,7 @@ const hex = (value: string): [number, number, number] =>
 
 describe("built-in renderer", () => {
   it("draws a PNG as big as it says, in the theme's canvas, surface and accent colours", async () => {
+    const p = paletteOf("synthryn");
     const { done, image } = await picture(FLOW, { theme: "synthryn" });
     expect(done).toMatchObject({
       kind: "mermaid",
@@ -39,36 +49,23 @@ describe("built-in renderer", () => {
       cached: false,
     });
     expect([image.width, image.height]).toEqual([done.width, done.height]);
-    expect(pixel(image, 0, 0)).toEqual([...hex("#191919"), 255]);
-    expect(count(image, hex("#f16a46"))).toBeGreaterThan(300);
-    expect(count(image, hex("#232323"))).toBeGreaterThan(3000);
-    expect(count(image, hex("#ededed"))).toBeGreaterThan(300);
+    expect(pixel(image, 0, 0)).toEqual([...hex(p.canvas), 255]);
+    expect(count(image, hex(p.accent))).toBeGreaterThan(300);
+    expect(count(image, hex(p.surface))).toBeGreaterThan(3000);
+    expect(count(image, hex(p.ink))).toBeGreaterThan(300);
   });
 
-  it("follows the theme: another theme or an accent setting changes what is drawn", async () => {
+  it("follows the theme: another theme changes what is drawn", async () => {
     const dark = await picture(FLOW, { theme: "synthryn" });
     const light = await picture(FLOW, { theme: "paper" });
     expect(dominant(dark.image)).not.toBe(dominant(light.image));
-    expect(pixel(light.image, 0, 0)).toEqual([...hex("#f5f2ec"), 255]);
-    const accented = await picture(FLOW, { theme: "synthryn", accent: "#00aa55" });
-    expect(count(accented.image, hex("#00aa55"))).toBeGreaterThan(300);
-    expect(count(accented.image, hex("#f16a46"))).toBe(0);
-    const background = await picture(FLOW, { background: "#102030" });
-    expect(pixel(background.image, 0, 0)).toEqual([0x10, 0x20, 0x30, 255]);
-  });
-
-  it("leaves the canvas transparent on request", async () => {
-    const { image } = await picture(FLOW, { transparent: true });
-    expect(pixel(image, 0, 0)[3]).toBe(0);
-    expect(count(image, hex("#f16a46"))).toBeGreaterThan(300);
+    expect(pixel(light.image, 0, 0)).toEqual([...hex(paletteOf("paper").canvas), 255]);
   });
 
   it("scales with the scale and text size settings, and shrinks to the size caps", async () => {
     const base = (await picture(FLOW, { scale: 2 })).done;
     const small = (await picture(FLOW, { scale: 1 })).done;
     expect(small.width).toBeCloseTo(base.width / 2, -1);
-    const big = (await picture(FLOW, { textSize: 3 })).done;
-    expect(big.width).toBeGreaterThan(base.width);
     const capped = await picture(FLOW, { maxWidth: 300, maxHeight: 8000 });
     expect(capped.done.width).toBeLessThanOrEqual(300);
     expect(capped.done.height / capped.done.width).toBeCloseTo(base.height / base.width, 1);
@@ -93,12 +90,6 @@ describe("built-in renderer", () => {
       draw(`flowchart TD\n${"A-->B\n".repeat(30)}`, { maxSourceChars: 100 }),
     ).rejects.toThrow(/limit is 100/u);
   });
-
-  it("refuses a theme that does not exist, naming the ones that do", async () => {
-    await expect(draw(FLOW, { theme: "nowhere" })).rejects.toThrow(
-      /Unknown theme "nowhere".*synthryn/u,
-    );
-  });
 });
 
 describe("cache", () => {
@@ -108,21 +99,13 @@ describe("cache", () => {
     const second = await draw(FLOW, {}, data);
     expect([first.cached, second.cached]).toEqual([false, true]);
     expect(second.path).toBe(first.path);
-    expect(first.path.startsWith(join(data, "cache"))).toBe(true);
+    expect(first.path.startsWith(data)).toBe(true);
     const other = await draw(FLOW, { theme: "paper" }, data);
     expect(other.cached).toBe(false);
     expect(other.path).not.toBe(first.path);
     const edited = await draw(`${FLOW}\n C --> E`, {}, data);
     expect(edited.cached).toBe(false);
-    expect(readdirSync(join(data, "cache")).filter((name) => name.endsWith(".png"))).toHaveLength(
-      3,
-    );
-  });
-
-  it("is not reused when the cache setting is off", async () => {
-    const data = scratch("nocache");
-    await draw(FLOW, { cache: false }, data);
-    expect((await draw(FLOW, { cache: false }, data)).cached).toBe(false);
+    expect(readdirSync(data).filter((name) => name.endsWith(".png"))).toHaveLength(3);
   });
 
   it("drops the least recently used pictures past the size limit, never the one just made", () => {
@@ -178,8 +161,10 @@ describe("external renderers", () => {
     expect(done).toMatchObject({ kind: "dot", engine: "dot", width: 300, height: 200 });
     const sent = read(dir, "stdin");
     expect(sent.startsWith("digraph G {")).toBe(true);
-    expect(sent).toMatch(/bgcolor="#191919"/u);
-    expect(sent.indexOf('fillcolor="#232323"')).toBeLessThan(sent.indexOf("a -> b"));
+    expect(sent).toMatch(new RegExp(`bgcolor="${paletteOf("synthryn").canvas}"`, "u"));
+    expect(sent.indexOf(`fillcolor="${paletteOf("synthryn").surface}"`)).toBeLessThan(
+      sent.indexOf("a -> b"),
+    );
     expect(JSON.parse(read(dir, "dot.args0"))).toEqual(
       expect.arrayContaining(["-Tpng", "-Gdpi=192"]),
     );
@@ -212,13 +197,14 @@ describe("external renderers", () => {
     expect(read(dir, "mmdc.calls")).toBe("2");
     const first = JSON.parse(read(dir, "mmdc.args0")) as string[];
     const second = JSON.parse(read(dir, "mmdc.args1")) as string[];
-    expect(first[first.indexOf("-b") + 1]).toBe("#f5f2ec");
+    const paper = paletteOf("paper");
+    expect(first[first.indexOf("-b") + 1]).toBe(paper.canvas);
     expect(first[first.indexOf("-s") + 1]).toBe("2");
     expect(Number(second[second.indexOf("-s") + 1])).toBeCloseTo(2 * 0.98 * (2400 / 3000), 1);
     expect(read(dir, "source0")).toContain("pie title Pets");
     expect(JSON.parse(read(dir, "config0")).themeVariables).toMatchObject({
-      background: "#f5f2ec",
-      primaryBorderColor: "#b8482b",
+      background: paper.canvas,
+      primaryBorderColor: paper.accent,
       darkMode: false,
     });
   });
@@ -234,7 +220,8 @@ describe("external renderers", () => {
     const done = await draw("@startuml\nAlice -> Bob: hi\n@enduml", { plantumlPath: program });
     expect(done).toMatchObject({ kind: "plantuml", engine: "plantuml" });
     const sent = read(dir, "stdin");
-    expect(sent).toMatch(/^@startuml\n<style>\nroot \{\n {2}BackgroundColor #191919/u);
+    expect(sent).toContain(`root {\n  BackgroundColor ${paletteOf("synthryn").canvas}`);
+    expect(sent).toMatch(/^@startuml\n<style>\nroot \{/u);
     expect(sent).toContain("skinparam dpi 192");
     expect(sent).toContain("Alice -> Bob: hi");
     expect(read(dir, "plantuml.env")).toBe("SANDBOX");
@@ -266,8 +253,8 @@ describe("external renderers", () => {
     const controller = new AbortController();
     const running = render(
       { source: "digraph { a }", kind: undefined },
-      configuration({ dotPath: program }),
-      undefined,
+      optionsOf({ dotPath: program }),
+      paletteOf("synthryn"),
       scratch("d"),
       controller.signal,
     );
@@ -282,7 +269,7 @@ describe("external renderers", () => {
       mmdcPath: "/nonexistent/mmdc",
     };
     await expect(draw("digraph { a }", missing)).rejects.toThrow(
-      /dot is not installed, and nothing is downloaded.*Graphviz.*dotPath/u,
+      /dot is not installed, and nothing is downloaded.*Graphviz.*diagrams\.dotPath/u,
     );
     await expect(draw("@startuml\nA -> B\n@enduml", missing)).rejects.toThrow(
       /plantuml is not installed.*PlantUML/u,
@@ -294,7 +281,7 @@ describe("external renderers", () => {
       /draws flowchart, state, sequence diagrams; "gantt" is not one of them/u,
     );
     await expect(draw(FLOW, { ...missing, mermaidEngine: "mmdc" })).rejects.toThrow(
-      /mmdc is not installed \(mermaidEngine is mmdc\)/u,
+      /mmdc is not installed \(diagrams\.mermaidEngine is mmdc\)/u,
     );
   });
 

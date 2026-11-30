@@ -11,8 +11,8 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
-import type { Configuration } from "./config.ts";
-import type { Palette } from "./palette.ts";
+import type { Options } from "./options.ts";
+import type { Palette } from "./hex.ts";
 
 /** A renderer failure the model can act on (bad source, program missing); the message is for the model. */
 export class RenderProblem extends Error {}
@@ -82,7 +82,12 @@ function execute(
   signal: AbortSignal | undefined,
   extra?: NodeJS.ProcessEnv,
 ): Promise<Run> {
-  const { promise, resolve, reject } = Promise.withResolvers<Run>();
+  let resolve!: (run: Run) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<Run>((ok, fail) => {
+    resolve = ok;
+    reject = fail;
+  });
   const child = spawn(program, [...args], {
     env: environment(extra),
     stdio: ["pipe", "pipe", "pipe"],
@@ -136,7 +141,7 @@ export function pngSize(bytes: Uint8Array): { width: number; height: number } | 
 
 export interface Request {
   readonly source: string;
-  readonly config: Configuration;
+  readonly config: Options;
   readonly palette: Palette;
   /** Multiplier on the base pixel density, to bring a first result inside the size caps. */
   readonly factor: number;
@@ -148,12 +153,12 @@ export interface Request {
 const quote = (value: string) => `"${value}"`;
 
 /** The graph source with the theme's colours set first, so the author's own attributes still win. */
-export function themedDot(source: string, palette: Palette, transparent: boolean): string {
+export function themedDot(source: string, palette: Palette): string {
   const open = source.indexOf("{");
   if (open < 0) throw new RenderProblem("a dot graph needs a body in { }");
   const face = 'fontname="Helvetica"';
   const defaults = [
-    `graph [bgcolor=${transparent ? "transparent" : quote(palette.canvas)}, fontcolor=${quote(palette.ink)}, pad="0.3", ${face}];`,
+    `graph [bgcolor=${quote(palette.canvas)}, fontcolor=${quote(palette.ink)}, pad="0.3", ${face}];`,
     `node [style="filled", fillcolor=${quote(palette.surface)}, color=${quote(palette.accent)}, fontcolor=${quote(palette.ink)}, ${face}];`,
     `edge [color=${quote(palette.subtle)}, fontcolor=${quote(palette.ink)}, ${face}];`,
   ].join(" ");
@@ -167,7 +172,7 @@ export async function renderDot(request: Request, program: string): Promise<Buff
   const run = await execute(
     program,
     ["-Tpng", `-Gdpi=${dpi}`, `-Gsize=${size}`],
-    themedDot(request.source, palette, config.transparent),
+    themedDot(request.source, palette),
     config.timeoutSeconds,
     request.signal,
   );
@@ -176,19 +181,14 @@ export async function renderDot(request: Request, program: string): Promise<Buff
 }
 
 /** PlantUML source with the theme's colours set as a root style, after `@start...`. */
-export function themedPlantuml(
-  source: string,
-  palette: Palette,
-  transparent: boolean,
-  dpi: number,
-): string {
+export function themedPlantuml(source: string, palette: Palette, dpi: number): string {
   const start = /^\s*@start\w+[^\n]*\n/mu.exec(source);
   if (!start)
     throw new RenderProblem("PlantUML source starts with @startuml (or another @start line)");
   const style = [
     "<style>",
     "root {",
-    `  BackgroundColor ${transparent ? "transparent" : palette.canvas}`,
+    `  BackgroundColor ${palette.canvas}`,
     `  FontColor ${palette.ink}`,
     `  LineColor ${palette.accent}`,
     "}",
@@ -208,7 +208,7 @@ export async function renderPlantuml(request: Request, program: string): Promise
   const run = await execute(
     program,
     ["-tpng", "-pipe", "-charset", "UTF-8"],
-    themedPlantuml(request.source, palette, config.transparent, dpi),
+    themedPlantuml(request.source, palette, dpi),
     config.timeoutSeconds,
     request.signal,
     // Includes can read files: the sandbox profile refuses them.
@@ -263,11 +263,11 @@ export async function renderMmdc(request: Request, program: string): Promise<Buf
       "-c",
       settings,
       "-b",
-      config.transparent ? "transparent" : palette.canvas,
+      palette.canvas,
       "-s",
       String(Math.max(1, Math.round(config.scale * request.factor * 100) / 100)),
       "-q",
-      ...(config.mmdcBrowserConfig === undefined ? [] : ["-p", config.mmdcBrowserConfig]),
+      ...(config.mmdcBrowserConfig === "" ? [] : ["-p", config.mmdcBrowserConfig]),
     ];
     const run = await execute(program, args, undefined, config.timeoutSeconds, request.signal);
     if (run.code !== 0)

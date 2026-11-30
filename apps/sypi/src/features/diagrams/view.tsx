@@ -1,0 +1,113 @@
+import { useEffect, useState, type ReactElement } from "react";
+import { join } from "node:path";
+import { sypiHome } from "../../config/home.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { fill } from "../images/intake.ts";
+import { ImageView, undrawable } from "../images/view.tsx";
+import type { Drawn } from "./draw.ts";
+import type { Kind } from "./engine/render.ts";
+import type { CodeBlock } from "../transcript/code-blocks.ts";
+
+const KINDS: Readonly<Record<string, Kind>> = {
+  mermaid: "mermaid",
+  dot: "dot",
+  graphviz: "dot",
+  gv: "dot",
+  plantuml: "plantuml",
+  puml: "plantuml",
+};
+
+/** The diagram language a fence names, or nothing for any other code. */
+export const diagramKind = (language: string): Kind | undefined => KINDS[language];
+
+/**
+ * A diagram block as a picture, drawn by the renderer module (loaded the first time a block needs
+ * it), with a button that swaps it for its source. Whatever cannot be drawn stays `code`, with the
+ * reason above it: renderer missing, bad source, too large, no graphics on this route.
+ */
+export function DiagramBlock({
+  kind,
+  block,
+  code,
+}: {
+  readonly kind: Kind;
+  readonly block: CodeBlock;
+  /** The block as code, drawn by the caller. */
+  readonly code: ReactElement;
+}): ReactElement {
+  const { config, theme, graphics } = useEnvironment();
+  const t = config.diagrams;
+  const { colors } = theme;
+  const [source, setSource] = useState<boolean | undefined>(undefined);
+  const [drawn, setDrawn] = useState<Drawn | undefined>(undefined);
+  const wanted =
+    graphics && config.images.enabled && t[kind] && block.code.length <= t.maxSourceChars;
+  // Every setting and colour that changes the picture; a change elsewhere must not redraw it.
+  const look = JSON.stringify([
+    t.scale,
+    t.maxWidth,
+    t.maxHeight,
+    t.maxSourceChars,
+    t.mermaidEngine,
+    t.mmdcPath,
+    t.dotPath,
+    t.plantumlPath,
+    t.mmdcBrowserConfig,
+    t.timeoutSeconds,
+    t.cacheMegabytes,
+    theme.scheme,
+    colors.canvas,
+    colors.surface,
+    colors.raised,
+    colors.ink,
+    colors.subtle,
+    colors.border,
+    colors.accent,
+  ]);
+  useEffect(() => {
+    if (!wanted) return undefined;
+    const controller = new AbortController();
+    setDrawn(undefined);
+    void (async () => {
+      const { drawDiagram } = await import("./draw.ts");
+      const done = await drawDiagram(
+        kind,
+        block.code,
+        t,
+        theme,
+        join(sypiHome(), "cache", "diagrams"),
+        controller.signal,
+      );
+      if (!controller.signal.aborted) setDrawn(done);
+    })();
+    return () => controller.abort();
+    // `look` stands for the settings and theme read above.
+  }, [wanted, kind, block.code, look]);
+  if (!wanted) return code;
+  if (drawn === undefined) return <span className="text-subtle">{t.drawing}</span>;
+  const why = drawn.ok ? undrawable(drawn.image, config.images) : drawn.reason;
+  if (!drawn.ok || why !== undefined)
+    return (
+      <div className="flex flex-col w-full">
+        <span className="text-subtle break-words">{fill(t.notDrawn, { why: why ?? "" })}</span>
+        {code}
+      </div>
+    );
+  const showing = source ?? t.showSource;
+  return (
+    <div className="flex flex-col w-full">
+      <div className={`flex flex-row w-full justify-between ${theme.spacing[config.density].gap}`}>
+        <span className={`${theme.typography.chrome} text-subtle`}>
+          {config.copy.showLanguage ? block.language : " "}
+        </span>
+        <button
+          className={`px-1 ${theme.typography.chrome} text-subtle ${theme.radius.control} data-[hovered]:bg-muted data-[hovered]:text-ink data-[focus-visible]:bg-selected`}
+          onClick={() => setSource(!showing)}
+        >
+          {showing ? t.diagramLabel : t.sourceLabel}
+        </button>
+      </div>
+      {showing ? code : <ImageView image={drawn.image} columns={t.columns} rows={t.rows} />}
+    </div>
+  );
+}

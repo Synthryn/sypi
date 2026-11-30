@@ -9,6 +9,7 @@ import { fill } from "../session-commands/model.ts";
 import { useCopy } from "../tool-cards/copy.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { segments, type CodeBlock as Block } from "./code-blocks.ts";
+import { DiagramBlock, diagramKind } from "../diagrams/view.tsx";
 
 /** The widest a code block asks its bubble to be; the bubble's own maximum still wins. */
 const MAX_CELLS = 100;
@@ -107,6 +108,21 @@ function Fenced({
   );
 }
 
+/** A fenced block: a picture when it is a diagram, else (or when it cannot be drawn) code. */
+function Part({
+  client,
+  block,
+  index,
+}: {
+  readonly client: ClientStore;
+  readonly block: Block;
+  readonly index: number;
+}): ReactElement {
+  const code = <Fenced client={client} block={block} index={index} />;
+  const kind = diagramKind(block.language);
+  return kind === undefined ? code : <DiagramBlock kind={kind} block={block} code={code} />;
+}
+
 /** A reply's markdown, with each closed fenced block drawn by the code view under its header row. */
 export function MessageMarkdown({
   client,
@@ -126,7 +142,7 @@ export function MessageMarkdown({
       {parts.map((part, at) =>
         part.kind === "code" ? (
           // Parts have no identity but their position in the text.
-          <Fenced key={at} client={client} block={part.block} index={part.index} />
+          <Part key={at} client={client} block={part.block} index={part.index} />
         ) : (
           <Markdown
             key={at}

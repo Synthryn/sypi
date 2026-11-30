@@ -1,5 +1,5 @@
 import { Canvas } from "./canvas.ts";
-import type { Palette } from "./palette.ts";
+import type { Palette } from "./hex.ts";
 
 /** What a drawing is drawn with. */
 export interface Look {
@@ -31,18 +31,13 @@ export function draw(
   pixelsPerUnit: number,
   maxWidth: number,
   maxHeight: number,
-  transparent: boolean,
 ): Picture {
   const fit = Math.min(
     1,
     maxWidth / (scene.width * pixelsPerUnit),
     maxHeight / (scene.height * pixelsPerUnit),
   );
-  const canvas = new Canvas(
-    scene,
-    pixelsPerUnit * fit,
-    transparent ? undefined : look.palette.canvas,
-  );
+  const canvas = new Canvas(scene, pixelsPerUnit * fit, look.palette.canvas);
   scene.paint(canvas);
   return { png: canvas.png(), width: canvas.width, height: canvas.height };
 }

@@ -1,0 +1,19 @@
+import { flatten } from "../../../theme/color.ts";
+import type { ColorRole, Theme } from "../../../theme/tokens.ts";
+import type { Palette } from "./hex.ts";
+
+/** The colours a diagram is drawn with: the active theme's roles, translucent ones flattened over the canvas. */
+export function palette(theme: Theme): Palette {
+  const { colors } = theme;
+  const flat = (role: ColorRole): string => flatten(colors[role], colors.canvas);
+  return {
+    scheme: theme.scheme,
+    canvas: flat("canvas"),
+    surface: flat("surface"),
+    raised: flat("raised"),
+    ink: flat("ink"),
+    subtle: flat("subtle"),
+    border: flat("border"),
+    accent: flat("accent"),
+  };
+}

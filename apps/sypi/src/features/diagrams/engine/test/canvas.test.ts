@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { Canvas, ellipse, measure } from "../src/canvas.ts";
-import { configuration } from "../src/config.ts";
-import { palette } from "../src/palette.ts";
-import { sequenceScene } from "../src/sequence.ts";
-import { parseSequence } from "../src/sequence-parse.ts";
-import { count, decode, pixel } from "./helpers.ts";
+import { Canvas, ellipse, measure } from "../canvas.ts";
+import { sequenceScene } from "../sequence.ts";
+import { parseSequence } from "../sequence-parse.ts";
+import { count, decode, paletteOf, pixel } from "./helpers.ts";
 
-const look = { palette: palette(configuration({ theme: "synthryn" }), undefined), textSize: 2 };
+const look = { palette: paletteOf("synthryn"), textSize: 2 };
 const paint = (width: number, height: number, draw: (canvas: Canvas) => void, unit = 1) => {
   const canvas = new Canvas({ width, height }, unit, "#000000");
   draw(canvas);

@@ -1,0 +1,3 @@
+# Font licence
+
+The built-in diagram renderer draws text with the outlines of **JetBrains Mono** (Medium) for printable ASCII, flattened into `glyphs.ts` by `make-font.mjs`. JetBrains Mono is Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono), licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org). The outlines are embedded as data in the renderer, not distributed as a font, and are not renamed or sold separately. Characters outside printable ASCII are drawn as `?` (a few common ones, such as arrows, quotes and ellipsis, are mapped to ASCII).

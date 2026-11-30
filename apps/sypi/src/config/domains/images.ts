@@ -6,6 +6,7 @@ import {
   type SettingDefinition,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
+import { DIAGRAMS_SETTINGS } from "./diagrams.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Interface", group, label });
 
@@ -203,6 +204,8 @@ export const IMAGES_SETTINGS = [
   imagesExtensions,
   imagesUnknownVision,
   ...Object.values(IMAGES_TEXT),
+  // Drawn diagrams are pictures too: their settings register with this domain (config/definitions.ts is full).
+  ...DIAGRAMS_SETTINGS,
 ];
 
 export interface ImagesConfig extends TextValues<typeof IMAGES_TEXT> {

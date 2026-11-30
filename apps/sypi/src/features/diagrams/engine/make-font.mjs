@@ -1,6 +1,6 @@
-// Regenerates src/glyphs.ts: the outlines of printable ASCII from a TrueType font, flattened to
-// straight segments. Usage: node scripts/make-font.mjs <font.ttf>
-// The font must allow embedding (the shipped data comes from JetBrains Mono, SIL OFL 1.1; see README).
+// Regenerates glyphs.ts: the outlines of printable ASCII from a TrueType font, flattened to
+// straight segments. Usage: node make-font.mjs <font.ttf>
+// The font must allow embedding (the shipped data comes from JetBrains Mono, SIL OFL 1.1; see FONT-LICENSE.md).
 import { readFileSync, writeFileSync } from "node:fs";
 
 const file = process.argv[2];

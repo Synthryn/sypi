@@ -1,7 +1,7 @@
-// The charts are drawn with the diagrams plugin's canvas (anti-aliased shapes, built-in font, PNG
+// The charts are drawn with the client's diagram canvas (anti-aliased shapes, built-in font, PNG
 // encoder): nothing is downloaded and no image library is needed.
-import { Canvas, box, ellipse } from "../../diagrams/src/canvas.ts";
-import { ADVANCE, GLYPH_HEIGHT } from "../../diagrams/src/font.ts";
+import { Canvas, box, ellipse } from "../../../apps/sypi/src/features/diagrams/engine/canvas.ts";
+import { ADVANCE, GLYPH_HEIGHT } from "../../../apps/sypi/src/features/diagrams/engine/font.ts";
 import { clip, duration, money, percent, tokens } from "./format.ts";
 import type { DayPoint } from "./query.ts";
 

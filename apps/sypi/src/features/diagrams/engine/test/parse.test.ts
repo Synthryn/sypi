@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { parseFlow } from "../src/flow-parse.ts";
-import { mermaidType } from "../src/mermaid.ts";
-import { parseSequence } from "../src/sequence-parse.ts";
-import { cleanText, SyntaxProblem } from "../src/source.ts";
-import { parseState } from "../src/state-parse.ts";
+import { parseFlow } from "../flow-parse.ts";
+import { mermaidType } from "../mermaid.ts";
+import { parseSequence } from "../sequence-parse.ts";
+import { cleanText, SyntaxProblem } from "../source.ts";
+import { parseState } from "../state-parse.ts";
 
 /** The message parseFlow fails with for `source`. */
 function bad(source: string): string {

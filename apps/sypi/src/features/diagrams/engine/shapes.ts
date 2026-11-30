@@ -8,7 +8,7 @@ import {
   type Point,
 } from "./canvas.ts";
 import type { FlowNode } from "./flow-parse.ts";
-import { blend } from "./palette.ts";
+import { blend } from "./hex.ts";
 import type { Look } from "./scene.ts";
 
 export interface Size {

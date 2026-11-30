@@ -2,6 +2,25 @@ import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
+import { testConfig } from "../../../../testing/settings.ts";
+import { applyOverrides, buildCatalog } from "../../../../theme/registry.ts";
+import { builtinThemes } from "../../../../theme/themes/builtin.ts";
+import type { Theme } from "../../../../theme/tokens.ts";
+import type { Options } from "../options.ts";
+import type { Palette } from "../hex.ts";
+import { palette } from "../palette.ts";
+
+const catalog = buildCatalog(builtinThemes());
+/** A built-in theme, resolved as the client draws it. */
+export const themeOf = (id: string): Theme => {
+  const base = catalog.get(id);
+  if (base === undefined) throw new Error(`no theme ${id}`);
+  return applyOverrides(base, {});
+};
+export const paletteOf = (id: string): Palette => palette(themeOf(id));
+/** The settings' defaults with `values` over them. */
+export const optionsOf = (values: Record<string, unknown> = {}): Options =>
+  testConfig({ diagrams: values }).diagrams;
 
 export const scratch = (name: string) =>
   realpathSync(mkdtempSync(join(realpathSync(tmpdir()), `sypi-diagrams-${name}-`)));

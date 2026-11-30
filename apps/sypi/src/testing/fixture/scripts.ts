@@ -337,9 +337,22 @@ const code: FixtureScript = {
   },
 };
 
+/** A reply with a Mermaid flowchart: drawn as a picture on a graphics route, code elsewhere. */
+const diagram: FixtureScript = {
+  async run(turn) {
+    turn.begin("Draw how a request flows.");
+    await turn.say(
+      "assistant-1",
+      "assistant",
+      "Here is the flow:\n\n```mermaid\nflowchart LR\n  A[Request] --> B{Valid?}\n  B -->|yes| C[Handle]\n  B -->|no| D[Reject]\n  C --> E[Respond]\n```\n\nA bad request never reaches the handler.",
+    );
+  },
+};
+
 export const FIXTURE_SCRIPTS = {
   answer,
   code,
+  diagram,
   markdown,
   thinking,
   tools,

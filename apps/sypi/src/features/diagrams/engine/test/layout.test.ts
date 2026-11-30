@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { arrange } from "../src/arrange.ts";
-import type { LayoutEdge, LayoutNode, Direction } from "../src/layout.ts";
+import { arrange } from "../arrange.ts";
+import type { LayoutEdge, LayoutNode, Direction } from "../layout.ts";
 
 const node = (id: string, width = 80, height = 40): LayoutNode => ({
   id,

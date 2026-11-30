@@ -1,6 +1,6 @@
 import { deflateSync } from "node:zlib";
 import { ADVANCE, drawable, EM, glyph, GLYPH_HEIGHT, LINE } from "./font.ts";
-import { parseHex, type Rgb } from "./palette.ts";
+import { parseHex, type Rgb } from "./hex.ts";
 
 export type Point = readonly [number, number];
 /** Signed distance to a shape's outline in drawing units: negative inside. */
@@ -58,12 +58,16 @@ export class Canvas {
   readonly width: number;
   readonly height: number;
   readonly data: Uint8Array;
+  readonly units: { readonly width: number; readonly height: number };
+  readonly unit: number;
 
   constructor(
-    readonly units: { readonly width: number; readonly height: number },
-    readonly unit: number,
+    units: { readonly width: number; readonly height: number },
+    unit: number,
     background: string | undefined,
   ) {
+    this.units = units;
+    this.unit = unit;
     this.width = Math.max(1, Math.round(units.width * unit));
     this.height = Math.max(1, Math.round(units.height * unit));
     this.data = new Uint8Array(this.width * this.height * 4);
