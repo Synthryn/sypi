@@ -1,8 +1,5 @@
 import { useRef, type ReactElement, type Ref, type RefObject } from "react";
 import {
-  Dialog,
-  Modal,
-  ModalOverlay,
   TextArea,
   useRenderContext,
   type DirectHandle,
@@ -16,9 +13,8 @@ import { fill } from "../session-commands/model.ts";
 import { HintLine } from "../hint-line.tsx";
 import { Refocus } from "../ui.tsx";
 import { Button } from "../../ui/button.tsx";
-import { useMetrics } from "../../ui/metrics.ts";
 import { ListRow, Segmented } from "../../ui/list.tsx";
-import { SheetFrame } from "../../ui/sheet.tsx";
+import { ModalSheet } from "../modal-sheet.tsx";
 import { Card, Toolbar } from "../../ui/surfaces.tsx";
 import { gapY } from "../../ui/space.ts";
 import { FLAT, GROUPS, failing, pairsOf, warned } from "./model.ts";
@@ -283,8 +279,7 @@ function Editor({
 /** The theme studio: the token editor beside (or above) a live preview of the draft. */
 export function StudioView({ studio }: { readonly studio: Studio }): ReactElement | null {
   const { theme: chrome, config } = useEnvironment();
-  const metrics = useMetrics();
-  const { columns: cells, rows } = useRenderContext().viewport;
+  const { columns: cells } = useRenderContext().viewport;
   const state = useStore(studio.state, (s) => s);
   const hexField = useRef<DirectHandle>(null);
   if (!state.open) return null;
@@ -305,65 +300,47 @@ export function StudioView({ studio }: { readonly studio: Studio }): ReactElemen
       : text.remove;
   const row = FLAT[state.selected];
   return (
-    <ModalOverlay isOpen initialFocus={hexField} onOpenChange={(next) => !next && studio.close()}>
-      <Modal className={`bg-raised ${chrome.radius.dialog}`}>
-        <Dialog
-          aria-label={text.title}
-          className={chrome.typography.body}
-          style={{ width: `${width}ch` }}
-        >
-          <SheetFrame
-            title={text.title}
-            onClose={() => studio.close()}
-            footer={
-              <>
-                <Button label={text.duplicate} onPress={() => studio.duplicate()} />
-                <Button variant="destructive" label={removeLabel} onPress={() => studio.remove()} />
-                <Button variant="primary" label={text.save} onPress={() => studio.save()} />
-              </>
-            }
+    <ModalSheet
+      label={text.title}
+      title={text.title}
+      onClose={() => studio.close()}
+      width={width}
+      initialFocus={hexField}
+      footer={
+        <>
+          <Button label={text.duplicate} onPress={() => studio.duplicate()} />
+          <Button variant="destructive" label={removeLabel} onPress={() => studio.remove()} />
+          <Button variant="primary" label={text.save} onPress={() => studio.save()} />
+        </>
+      }
+    >
+      {state.draft?.basedOn !== undefined && (
+        <span className={`text-subtle ${CLIP}`}>
+          {fill(text.baseLabel, { base: state.draft.basedOn })}
+        </span>
+      )}
+      <span className={`${count === 0 ? "text-success" : "text-warning"} ${CLIP}`}>
+        {count === 0 ? text.contrastOk : fill(text.contrastCount, { n: count })}
+      </span>
+      <div className={`flex ${side ? "flex-row" : "flex-col"} gap-2`}>
+        <Editor studio={studio} hexField={hexField} />
+        {state.theme !== undefined && (
+          <div
+            className={`flex flex-col ${gapY(1)} min-w-0`}
+            style={{ flexBasis: "44ch", flexGrow: 1 }}
           >
-            {state.draft?.basedOn !== undefined && (
-              <span className={`text-subtle ${CLIP}`}>
-                {fill(text.baseLabel, { base: state.draft.basedOn })}
-              </span>
-            )}
-            <span className={`${count === 0 ? "text-success" : "text-warning"} ${CLIP}`}>
-              {count === 0 ? text.contrastOk : fill(text.contrastCount, { n: count })}
-            </span>
-            <div
-              className="flex flex-col overflow-y-auto"
-              style={{ maxHeight: `${Math.max(6, rows - 14)}rem` }}
-            >
-              <div
-                className={`flex ${side ? "flex-row" : "flex-col"} gap-2`}
-                // The bottom padding is the footer's height, so the last lines scroll clear of it.
-                style={{ paddingBottom: `${metrics.buttonRows + 2}rem` }}
-              >
-                <Editor studio={studio} hexField={hexField} />
-                {state.theme !== undefined && (
-                  <div
-                    className={`flex flex-col ${gapY(1)} min-w-0`}
-                    style={{ flexBasis: "44ch", flexGrow: 1 }}
-                  >
-                    <span className={`${chrome.typography.headline} text-ink`}>
-                      {text.previewTitle}
-                    </span>
-                    <Preview theme={state.theme} selected={row?.role ?? "canvas"} />
-                  </div>
-                )}
-              </div>
-            </div>
-            {state.notice !== undefined && (
-              <span className={state.notice.ok ? "text-success" : "text-danger"}>
-                {state.notice.text}
-              </span>
-            )}
-            <HintLine hints={text.hint} align="text-left" />
-          </SheetFrame>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+            <span className={`${chrome.typography.headline} text-ink`}>{text.previewTitle}</span>
+            <Preview theme={state.theme} selected={row?.role ?? "canvas"} />
+          </div>
+        )}
+      </div>
+      {state.notice !== undefined && (
+        <span className={state.notice.ok ? "text-success" : "text-danger"}>
+          {state.notice.text}
+        </span>
+      )}
+      <HintLine hints={text.hint} align="text-left" />
+    </ModalSheet>
   );
 }
 

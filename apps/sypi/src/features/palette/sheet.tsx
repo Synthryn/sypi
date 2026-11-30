@@ -168,7 +168,7 @@ export function PaletteSheet({
           <ListBox
             aria-label={title}
             className="flex flex-col overflow-y-auto"
-            style={{ maxHeight: `${Math.max(4, rows - 14)}rem` }}
+            style={{ maxHeight: `${Math.max(4, rows - (narrow ? 9 : 16))}rem` }}
             onAction={(key) => run(results.find((result) => result.key === String(key)))}
             renderEmptyState={() => <span className="px-2 text-subtle">{emptyLabel}</span>}
           >

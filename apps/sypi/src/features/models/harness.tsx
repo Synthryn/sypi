@@ -103,6 +103,8 @@ export async function mountModels(
     ["statusline", "palette"],
     {
       settings: { statusline: { left: "model", right: "" }, ...settings },
+      // The picker keeps a margin and scrolls inside the window: room for the whole list.
+      rows: 32,
       ...size,
     },
   );

@@ -237,7 +237,7 @@ function Tree({
   );
 }
 
-/** `/files`: the tree in a sheet over the conversation (a full-width bottom sheet on a phone). */
+/** `/files`: the tree in a sheet over the conversation (fullscreen on a phone). */
 export function ExplorerSheet({ explorer }: { readonly explorer: Explorer }): ReactElement | null {
   const { config } = useEnvironment();
   const open = useStore(explorer.sheet, (value) => value);

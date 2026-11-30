@@ -14,6 +14,12 @@
   owned interpreter on its own thread with a memory ceiling and hard time limit, no eval, imports, timers or globals)
   that calls the session's other tools and returns only what it needs; failures come back as diagnostics.
 
+### Modals
+
+- Every modal (palette, pickers, cheatsheet, projects, quit, review, theme studio, status and the rest) is a centred dialog
+  card on a desktop window with a dimmed scrim and a margin, and fullscreen on a phone or narrow window (full width and
+  height, title bar with the close icon, scrolling content). No bottom sheets. Content scrolls inside the window.
+
 ### Phone layout fixes (40-45 columns)
 
 - Theme studio keeps its button rows in balanced pairs on a narrow window instead of leaving one button alone.

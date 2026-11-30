@@ -1,17 +1,20 @@
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode, Ref, RefObject } from "react";
 import { Dialog, Modal, ModalOverlay, useRenderContext, type DirectHandle } from "sytui";
 import { Appear } from "../ui/appear.tsx";
-import { useMotion } from "../ui/motion.ts";
 import { SheetFrame } from "../ui/sheet.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 
-/** Rows a bottom sheet starts below its resting place and slides up from. */
-const SLIDE_ROWS = 4;
+/** True on a phone or narrow window, where every modal fills the screen. */
+export function useFullscreen(): boolean {
+  const { config } = useEnvironment();
+  return useRenderContext().viewport.columns < config.responsive.narrowColumns;
+}
 
 /**
- * Every dialog of the app: the kit's sheet frame (title, close icon, footer) inside a modal over a
- * scrim. On a narrow window it is a full-width bottom sheet that slides up; elsewhere it is centred
- * `width` cells wide and rises in. Esc, the close icon and a press on the scrim call `onClose`.
+ * Every dialog of the app: the kit's sheet frame (title, close icon, scrolling content, footer)
+ * inside a modal over a scrim. On a phone or narrow window it is fullscreen (full width and
+ * height, no bottom sheets); elsewhere it is a centred card `width` cells wide that rises in. Esc,
+ * the close icon and a press on the scrim call `onClose`.
  */
 export function ModalSheet({
   label,
@@ -19,6 +22,9 @@ export function ModalSheet({
   onClose,
   width,
   footer,
+  initialFocus,
+  scrollRef,
+  onKeyDown,
   children,
 }: {
   /** The accessible name of the dialog. */
@@ -28,35 +34,54 @@ export function ModalSheet({
   /** Cells wide on a window that has room; capped to the window. */
   readonly width: number;
   readonly footer?: ReactNode;
+  /** The element that takes focus on open, when it is not the first control. */
+  readonly initialFocus?: RefObject<DirectHandle | null>;
+  /** The scrolling content box, for a view that pages it from a search field. */
+  readonly scrollRef?: Ref<DirectHandle>;
+  /** Keys pressed anywhere in the modal, e.g. to page the content while a button has focus. */
+  readonly onKeyDown?: (event: {
+    readonly key: string;
+    readonly modifiers: readonly unknown[];
+    preventDefault(): void;
+  }) => void;
   readonly children: ReactNode;
 }): ReactElement {
-  const { config } = useEnvironment();
   const { columns } = useRenderContext().viewport;
-  const sheet = columns < config.responsive.narrowColumns;
-  const slide = useMotion(0, "standard", "out", 1);
+  const fullscreen = useFullscreen();
   const frame = (
-    <SheetFrame title={title} onClose={onClose} {...(footer === undefined ? {} : { footer })}>
+    <SheetFrame
+      title={title}
+      onClose={onClose}
+      fullscreen={fullscreen}
+      {...(scrollRef === undefined ? {} : { scrollRef })}
+      {...(footer === undefined ? {} : { footer })}
+    >
       {children}
     </SheetFrame>
   );
+  const keyed =
+    onKeyDown === undefined ? (
+      frame
+    ) : (
+      <div className="flex flex-col flex-1 min-h-0 max-h-full" onKeyDown={onKeyDown}>
+        {frame}
+      </div>
+    );
   return (
     <ModalOverlay
       isOpen
       isDismissable
       onOpenChange={(next) => !next && onClose()}
-      className={`w-full h-full flex flex-col items-center ${sheet ? "justify-end" : "justify-center"}`}
+      {...(initialFocus === undefined ? {} : { initialFocus })}
+      className={`w-full h-full flex flex-col items-center justify-center bg-canvas/60 ${fullscreen ? "" : "px-2 py-[16px]"}`}
     >
-      <Modal className={sheet ? "w-full" : ""}>
+      <Modal className={fullscreen ? "w-full h-full" : "max-h-full"}>
         <Dialog
           aria-label={label}
-          className="flex flex-col"
-          style={{ width: sheet ? "100%" : `${Math.min(width, columns - 2)}ch` }}
+          className={`flex flex-col ${fullscreen ? "w-full h-full" : "max-h-full"}`}
+          {...(fullscreen ? {} : { style: { width: `${Math.min(width, columns - 2)}ch` } })}
         >
-          {sheet ? (
-            <div style={{ marginBottom: `-${Math.round(slide * SLIDE_ROWS)}rem` }}>{frame}</div>
-          ) : (
-            <Appear>{frame}</Appear>
-          )}
+          {fullscreen ? keyed : <Appear className="min-h-0 shrink max-h-full">{keyed}</Appear>}
         </Dialog>
       </Modal>
     </ModalOverlay>

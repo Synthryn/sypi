@@ -1,4 +1,5 @@
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode, Ref } from "react";
+import type { DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { IconButton } from "./button.tsx";
 import { OnCardProvider } from "./ground.ts";
@@ -6,39 +7,55 @@ import { useMetrics } from "./metrics.ts";
 import { gap, px, py } from "./space.ts";
 
 /**
- * The frame of a sheet or modal: the title at the left, a close icon at the right, the content below
+ * The frame of a modal: the title at the left, a close icon at the right, scrolling content below
  * and an optional footer of actions. Put it inside the dialog; the close label is a setting.
+ * `fullscreen` (phone and narrow windows) fills its parent with square corners and no shadow;
+ * otherwise it is a raised dialog card that scrolls its content when the window is shorter.
  */
 export function SheetFrame({
   title,
   onClose,
   footer,
+  fullscreen = false,
+  scrollRef = null,
   children,
 }: {
   readonly title: string;
   readonly onClose: () => void;
   readonly footer?: ReactNode;
+  readonly fullscreen?: boolean;
+  /** The scrolling content box, for a view that pages it from a search field. */
+  readonly scrollRef?: Ref<DirectHandle>;
   readonly children: ReactNode;
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const metrics = useMetrics();
+  const card = fullscreen
+    ? "flex-1 w-full"
+    : `max-h-full ${theme.radius.dialog} ${theme.elevation.modal}`;
   return (
     <OnCardProvider value>
-      <div className={`flex flex-col bg-raised ${theme.radius.dialog} ${theme.elevation.popover}`}>
-        <div className={`order-2 flex flex-col ${px(metrics.page)} ${py(1)}`}>{children}</div>
+      <div className={`flex flex-col min-h-0 bg-raised ${card}`}>
+        {/* The padding sits inside the scrolling box: on it, the last row would be clipped by it. */}
+        <div
+          ref={scrollRef}
+          className={`order-2 flex flex-col min-h-0 overflow-y-auto ${fullscreen ? "flex-1" : "shrink"}`}
+        >
+          <div className={`flex flex-col shrink-0 ${px(metrics.page)} pb-[16px]`}>{children}</div>
+        </div>
         {footer === undefined ? null : (
           <div
-            className={`order-3 flex flex-row items-center justify-end ${gap(1)} ${px(metrics.page)} ${py(1)}`}
+            className={`order-3 flex flex-row items-center justify-end ${gap(1)} ${px(metrics.page)} pb-[16px]`}
           >
             {footer}
           </div>
         )}
-        {/* After the content in focus order, so a sheet opens with its own controls focused. */}
+        {/* After the content in focus order, so a modal opens with its own controls focused. */}
         <div
           className={`order-1 flex flex-row items-center ${gap(2)} ${px(metrics.page)} ${py(1)}`}
         >
           <span
-            className={`flex-1 truncate ${theme.typography.body} ${theme.typography.strong} text-ink`}
+            className={`flex-1 truncate ${theme.typography.headline} ${theme.typography.strong} text-ink`}
           >
             {title}
           </span>

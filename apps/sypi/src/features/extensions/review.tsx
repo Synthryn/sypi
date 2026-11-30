@@ -1,6 +1,7 @@
 import { useRef, type ReactElement } from "react";
-import { Dialog, Modal, ModalOverlay, useRenderContext, type DirectHandle } from "sytui";
-import { scrollKey } from "../modal-sheet.tsx";
+import { useRenderContext, type DirectHandle } from "sytui";
+import { ModalSheet, scrollKey } from "../modal-sheet.tsx";
+import { Button } from "../../ui/button.tsx";
 import type { PluginHostValue } from "../../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { ExtensionsConfig } from "../../config/domains/extensions.ts";
 import type { ExtensionDetails, ExtensionReview } from "../../runtime/extensions.ts";
@@ -220,8 +221,8 @@ export function ReviewBody({
 }
 
 /**
- * The review as a sheet over the page: a scrim, a card with the package's name, a body that
- * scrolls and the Install and Cancel buttons that stay in view. Escape cancels.
+ * The review as a modal over the page: the package's name as the title, a body that scrolls and
+ * the Install and Cancel buttons that stay in view. Fullscreen on a phone. Escape cancels.
  */
 export function ReviewSheet({
   extensions,
@@ -233,65 +234,55 @@ export function ReviewSheet({
   const { config, theme } = useEnvironment();
   const labels = config.extensions;
   const { details } = review;
-  const { gap, pad } = theme.spacing[config.density];
+  const { gap } = theme.spacing[config.density];
   const version = fill(labels.versionLabel, { version: details.version });
   const body = useRef<DirectHandle>(null);
   return (
-    <ModalOverlay isOpen onOpenChange={(next) => !next && extensions.cancelReview()}>
-      {/* The sheet floats over the page: its buttons never scroll the page behind it. */}
-      <Reveal.Provider value={() => undefined}>
-        <Modal
-          className={`flex flex-col w-[${labels.reviewWidth}ch] max-w-full max-h-full border border-border bg-surface ${theme.radius.dialog}`}
-        >
-          <Dialog
-            aria-label={labels.reviewTitle}
-            className={`flex flex-col min-h-0 ${pad} ${theme.typography.body}`}
-          >
-            <div
-              className={`flex flex-col min-h-0 ${gap}`}
-              onKeyDown={(event) => {
-                // Focus sits on Install, so the page keys scroll the list the person is reading.
-                if (event.modifiers.length === 0 && scrollKey(body.current, event.key))
-                  event.preventDefault();
-              }}
-            >
-              <Row>
-                <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-                  {details.name}
-                </span>
-                <Chip
-                  tone="accent"
-                  text={
-                    review.installedVersion === undefined
-                      ? version
-                      : fill(labels.upgradeLabel, {
-                          from: fill(labels.versionLabel, { version: review.installedVersion }),
-                          to: version,
-                        })
-                  }
-                />
-                <span className="text-subtle">{labels.reviewTitle}</span>
-              </Row>
-              <div ref={body} className="flex flex-col min-h-0 overflow-y-auto">
-                <div className={`flex flex-col shrink-0 ${gap}`}>
-                  <ReviewBody details={details} review={review} />
-                </div>
-              </div>
-              <Row>
-                <Btn
-                  accent
-                  autoFocus
-                  label={
-                    review.installedVersion === undefined ? labels.installLabel : labels.updateLabel
-                  }
-                  onClick={() => void extensions.install()}
-                />
-                <Btn label={labels.cancelLabel} onClick={extensions.cancelReview} />
-              </Row>
-            </div>
-          </Dialog>
-        </Modal>
-      </Reveal.Provider>
-    </ModalOverlay>
+    // The modal floats over the page: its buttons never scroll the page behind it.
+    <Reveal.Provider value={() => undefined}>
+      <ModalSheet
+        label={labels.reviewTitle}
+        title={details.name}
+        onClose={extensions.cancelReview}
+        width={labels.reviewWidth}
+        scrollRef={body}
+        onKeyDown={(event) => {
+          // Focus sits on Install, so the page keys scroll the list the person is reading.
+          if (event.modifiers.length === 0 && scrollKey(body.current, event.key))
+            event.preventDefault();
+        }}
+        footer={
+          <>
+            <Button variant="quiet" label={labels.cancelLabel} onPress={extensions.cancelReview} />
+            <Button
+              variant="primary"
+              autoFocus
+              label={
+                review.installedVersion === undefined ? labels.installLabel : labels.updateLabel
+              }
+              onPress={() => void extensions.install()}
+            />
+          </>
+        }
+      >
+        <div className={`flex flex-col ${gap}`}>
+          <Row>
+            <Chip
+              tone="accent"
+              text={
+                review.installedVersion === undefined
+                  ? version
+                  : fill(labels.upgradeLabel, {
+                      from: fill(labels.versionLabel, { version: review.installedVersion }),
+                      to: version,
+                    })
+              }
+            />
+            <span className="text-subtle">{labels.reviewTitle}</span>
+          </Row>
+          <ReviewBody details={details} review={review} />
+        </div>
+      </ModalSheet>
+    </Reveal.Provider>
   );
 }

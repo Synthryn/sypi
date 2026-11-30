@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { useEffect, type ReactElement } from "react";
-import { Dialog, Modal, ModalOverlay } from "sytui";
 import type { ModelsSource } from "../../runtime/models.ts";
 import type { McpSource } from "../../runtime/mcp.ts";
 import { useStore } from "../../state/store.ts";
@@ -10,7 +9,7 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import { selectMessage } from "../../state/selectors.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
-import { SheetFrame } from "../../ui/sheet.tsx";
+import { ModalSheet } from "../modal-sheet.tsx";
 import { messageMarkdown, plainText } from "../context-menu/text.ts";
 import { parseSlash } from "../composer/model.ts";
 import type { Feature } from "../feature.ts";
@@ -73,33 +72,29 @@ function SheetView({
   const shown = useStore(sheet, (value) => value);
   if (shown.kind === "none") return null;
   return (
-    <ModalOverlay isOpen onOpenChange={(next) => !next && close()}>
-      <Modal className="w-full max-w-[60ch]">
-        <Dialog aria-label={shown.kind === "status" ? text.statusTitle : shown.ask}>
-          <SheetFrame
-            title={shown.kind === "status" ? text.statusTitle : shown.ask}
-            onClose={close}
-            footer={
-              shown.kind === "logout" ? (
-                <>
-                  <Button variant="quiet" label={text.logoutNo} onPress={close} />
-                  <Button variant="destructive" label={text.logoutYes} onPress={confirm} />
-                </>
-              ) : undefined
-            }
-          >
-            {shown.kind === "status"
-              ? shown.rows.map(([label, value]) => (
-                  <div key={label} className="flex flex-row gap-2">
-                    <span className="w-[14ch] shrink-0 text-subtle">{label}</span>
-                    <span className="flex-1 min-w-0 truncate text-ink">{value}</span>
-                  </div>
-                ))
-              : null}
-          </SheetFrame>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <ModalSheet
+      label={shown.kind === "status" ? text.statusTitle : shown.ask}
+      title={shown.kind === "status" ? text.statusTitle : shown.ask}
+      onClose={close}
+      width={60}
+      footer={
+        shown.kind === "logout" ? (
+          <>
+            <Button variant="quiet" label={text.logoutNo} onPress={close} />
+            <Button variant="destructive" label={text.logoutYes} onPress={confirm} />
+          </>
+        ) : undefined
+      }
+    >
+      {shown.kind === "status"
+        ? shown.rows.map(([label, value]) => (
+            <div key={label} className="flex flex-row gap-2">
+              <span className="w-[14ch] shrink-0 text-subtle">{label}</span>
+              <span className="flex-1 min-w-0 truncate text-ink">{value}</span>
+            </div>
+          ))
+        : null}
+    </ModalSheet>
   );
 }
 

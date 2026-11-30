@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { Button } from "../ui/button.tsx";
+import { mountKit } from "../ui/testing.tsx";
+import { ModalSheet } from "./modal-sheet.tsx";
+
+const sheet = (
+  <ModalSheet
+    label="Pick"
+    title="Pick one"
+    width={50}
+    onClose={() => undefined}
+    footer={<Button variant="primary" label="Done" onPress={() => undefined} />}
+  >
+    <span>Body</span>
+  </ModalSheet>
+);
+
+const settings = { progress: { reduceMotion: true } };
+
+/** Rows of `frame` that hold a piece of the dialog, and the widest column any of them reaches. */
+const extent = (frame: string, texts: readonly string[]) => {
+  const lines = frame.split("\n");
+  const rows = texts.map((text) => lines.findIndex((line) => line.includes(text)));
+  const right = Math.max(...lines.map((line) => line.trimEnd().length));
+  return { rows, right };
+};
+
+describe("modal sheet", () => {
+  it("fills the screen on a phone: title bar on top, actions at the bottom, close at the right", async () => {
+    const t = await mountKit(sheet, settings, { columns: 45, rows: 30 });
+    try {
+      const { rows, right } = extent(t.view.frame(), ["Pick one", "Body", "Done"]);
+      expect(rows.every((row) => row >= 0)).toBe(true);
+      expect(rows[0]).toBeLessThanOrEqual(2);
+      expect(rows[2]).toBeGreaterThanOrEqual(30 - 4);
+      expect(right).toBeGreaterThanOrEqual(40);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("is a centred card on a desktop window", async () => {
+    const t = await mountKit(sheet, settings, { columns: 120, rows: 30 });
+    try {
+      const { rows, right } = extent(t.view.frame(), ["Pick one", "Done"]);
+      expect(rows[0]).toBeGreaterThan(4);
+      expect(rows[1]).toBeLessThan(30 - 4);
+      expect(right).toBeLessThan(100);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});

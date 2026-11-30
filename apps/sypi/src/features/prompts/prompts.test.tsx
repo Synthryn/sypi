@@ -52,6 +52,8 @@ async function mountPrompts(
     },
   };
   const m = await mountFeature(both, ["palette", "composer"], {
+    // The sheet scrolls inside the window, so its buttons need room to be in view.
+    rows: 40,
     ...size,
     settings: {
       prompts: { directory: global, projectDirectory: project, ...settings },
