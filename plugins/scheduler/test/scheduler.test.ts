@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { Store } from "../src/store.ts";
@@ -206,7 +206,12 @@ it("sets a file it cannot read aside instead of losing or crashing on it", async
   writeFileSync(join(dir, "schedules.json"), "{not json");
   const t = app(dir, NOW);
   expect(await t.run("in 5m remind me to a")).toContain("Added #1");
-  expect(readFileSync(join(dir, "schedules.json.bad"), "utf8")).toBe("{not json");
+  expect(
+    readFileSync(
+      join(dir, readdirSync(dir).find((name) => name.startsWith("schedules.json.bad-")) ?? ""),
+      "utf8",
+    ),
+  ).toBe("{not json");
   writeFileSync(
     join(dir, "schedules.json"),
     JSON.stringify({ seq: 4, jobs: [{ id: 4, nonsense: true }] }),

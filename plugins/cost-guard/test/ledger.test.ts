@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -103,7 +103,12 @@ it("meters report percent, the highest threshold crossed and the level", () => {
   expect(meters({ ...DEFAULTS }, box.ledger, "m", DAY)).toEqual([]);
 });
 
-it("keeps a ledger file it cannot use as .bad instead of resetting the spend, and starts empty only when there is none", () => {
+const copies = (directory: string): string[] =>
+  readdirSync(directory)
+    .filter((name) => name.startsWith("ledger.json.bad-"))
+    .map((name) => readFileSync(join(directory, name), "utf8"));
+
+it("keeps a ledger file it cannot use as .bad-<time> instead of resetting the spend, and starts empty only when there is none", () => {
   const directory = mkdtempSync(join(tmpdir(), "sypi-ledger-"));
   try {
     const file = join(directory, "ledger.json");
@@ -115,11 +120,13 @@ it("keeps a ledger file it cannot use as .bad instead of resetting the spend, an
       writeFileSync(file, text);
       const ledger = new Ledger(directory);
       expect(ledger.session("s").usd).toBe(0);
-      expect(readFileSync(`${file}.bad`, "utf8")).toBe(text);
+      expect(copies(directory)).toContain(text);
       ledger.raise("s", 1, 1, DAY);
       expect(new Ledger(directory).session("s").raiseUsd).toBe(1);
       rmSync(file);
     }
+    // Each damaged file kept its own copy; the second did not replace the first.
+    expect(copies(directory)).toHaveLength(2);
     // Not a missing file: a folder where the ledger should be is reported, not treated as empty.
     mkdirSync(file);
     expect(() => new Ledger(directory)).toThrow("EISDIR");

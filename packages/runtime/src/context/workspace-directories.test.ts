@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { openWorkspaceDirectories } from "./workspace-directories.ts";
 
@@ -24,6 +24,11 @@ function open() {
   const directories = openWorkspaceDirectories(state, join(root, "workspace"));
   return { directories, folder: join(state, "directories") };
 }
+
+const asides = (file: string): string[] =>
+  readdirSync(dirname(file))
+    .filter((name) => name.startsWith(`${basename(file)}.bad-`))
+    .map((name) => join(dirname(file), name));
 
 function saved() {
   const { directories, folder } = open();
@@ -40,8 +45,21 @@ it("sets a corrupt file aside instead of reading it as none and overwriting it",
   const { directories, file } = saved();
   writeFileSync(file, "[not json", { mode: 0o600 });
   expect(directories.read()).toEqual([]);
-  expect(readFileSync(`${file}.bad`, "utf8")).toBe("[not json");
+  expect(readFileSync(asides(file)[0] as string, "utf8")).toBe("[not json");
   expect(existsSync(file)).toBe(false);
+});
+
+it("keeps both copies when the file is damaged again", () => {
+  const { directories, file } = saved();
+  writeFileSync(file, "[first", { mode: 0o600 });
+  directories.read();
+  writeFileSync(file, "[second", { mode: 0o600 });
+  directories.read();
+  expect(
+    asides(file)
+      .map((name) => readFileSync(name, "utf8"))
+      .toSorted(),
+  ).toEqual(["[first", "[second"]);
 });
 
 it("refuses an unreadable file rather than report none, and keeps it", () => {

@@ -176,6 +176,15 @@ const reviewCases = [
     'const xs = fn(); expect(xs.filter(f)).toEqual(["a"]); expect(xs.every(g)).toBe(true)',
     "vacuous-universal",
   ],
+  [
+    "equal to an empty expectation proves nothing",
+    "const xs = fn(); expect(xs).toEqual([]); for (const x of xs) expect(x).toBe(1)",
+    "vacuous-universal",
+  ],
+  [
+    "equal to a fixed expectation proves the source",
+    'const xs = fn(); expect(xs).toEqual(["a"]); for (const x of xs) expect(x).toBe(1)',
+  ],
   ["positive size", "expect(m.size).toBe(2); for (const [k] of m) assert.ok(k)"],
   ["zero size", "expect(m.size).toBe(0); for (const [k] of m) assert.ok(k)", "vacuous-universal"],
   ["spread with a literal", 'const xs = [...items, "a"]; expect(xs.every(f)).toBe(true)'],

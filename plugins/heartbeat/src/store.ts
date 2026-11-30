@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type Outcome = "quiet" | "alert" | "failed" | "skipped";
@@ -45,7 +45,7 @@ const fresh = (): Data => ({ started: false, paused: true, next: null, path: "",
 /**
  * The state, kept in one JSON file in the package's data folder. Every change reads the file, applies
  * the change and writes it back through a temporary file; a file that does not parse is set aside as
- * `heartbeat.json.bad` rather than lost.
+ * `heartbeat.json.bad-<time>` rather than lost.
  */
 export class Store {
   private queue: Promise<unknown> = Promise.resolve();
@@ -73,7 +73,7 @@ export class Store {
         history: Array.isArray(parsed.history) ? parsed.history.filter(isEntry).slice(0, KEPT) : [],
       };
     } catch {
-      renameSync(this.file, `${this.file}.bad`);
+      setAside(this.file);
       return fresh();
     }
   }
@@ -91,5 +91,19 @@ export class Store {
     });
     this.queue = run.catch(() => undefined);
     return run;
+  }
+}
+
+/** Moves a damaged file to `<file>.bad-<time>`; the name is taken with an exclusive link, so an earlier copy is never replaced. */
+function setAside(file: string): void {
+  for (let n = 0; ; n++) {
+    try {
+      linkSync(file, `${file}.bad-${Date.now()}${n === 0 ? "" : `-${n}`}`);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+      throw error;
+    }
+    unlinkSync(file);
+    return;
   }
 }

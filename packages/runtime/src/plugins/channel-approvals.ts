@@ -176,9 +176,9 @@ export class ChannelApprovals {
     let settled: boolean;
     try {
       settled = await this.ports.decide(approvalId, decision);
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      this.note(instance, channel, "approval-answered", `decision failed: ${reason}`, sender);
+    } catch {
+      // The record reaches clients as is; the runtime logs the cause where it redacts.
+      this.note(instance, channel, "approval-answered", "decision failed", sender);
       replyTo(
         this.ports,
         instance,

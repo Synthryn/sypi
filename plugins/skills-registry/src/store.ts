@@ -1,12 +1,14 @@
 import { randomBytes } from "node:crypto";
 import {
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
   rmSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -65,7 +67,7 @@ export class Store {
   private get file(): string {
     return join(this.stateDirectory, "installed.json");
   }
-  /** A registry that is not valid is set aside as `.bad`: it only holds update provenance, but the next write must not erase it. */
+  /** A registry that is not valid is set aside as `.bad-<time>`: it only holds update provenance, but the next write must not erase it. */
   private read(): Registry {
     let text: string;
     try {
@@ -81,7 +83,7 @@ export class Store {
       parsed = undefined;
     }
     if (isRegistry(parsed)) return parsed;
-    renameSync(this.file, `${this.file}.bad`);
+    setAside(this.file);
     return { version: 1, skills: {} };
   }
   private write(next: Registry): void {
@@ -187,4 +189,18 @@ function put(stage: string, file: PackageFile): void {
   const path = join(stage, file.path);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, file.bytes, { mode: 0o644, flag: "wx" });
+}
+
+/** Moves a damaged file to `<file>.bad-<time>`; the name is taken with an exclusive link, so an earlier copy is never replaced. */
+function setAside(file: string): void {
+  for (let n = 0; ; n++) {
+    try {
+      linkSync(file, `${file}.bad-${Date.now()}${n === 0 ? "" : `-${n}`}`);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+      throw error;
+    }
+    unlinkSync(file);
+    return;
+  }
 }

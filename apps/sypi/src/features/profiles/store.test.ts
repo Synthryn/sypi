@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { SETTINGS } from "../../config/definitions.ts";
 import { ProfileStore } from "./store.ts";
@@ -8,11 +8,14 @@ import { ProfileStore } from "./store.ts";
 const TITLE = "labels.title";
 let root: string | undefined;
 
-function open(): { store: ProfileStore; meta: (name: string) => string } {
+function open(onProblem?: (message: string) => void): {
+  store: ProfileStore;
+  meta: (name: string) => string;
+} {
   root = mkdtempSync(join(tmpdir(), "sypi-profile-store-"));
   mkdirSync(join(root, "config"), { recursive: true });
   return {
-    store: new ProfileStore(root, SETTINGS),
+    store: new ProfileStore(root, SETTINGS, onProblem),
     meta: (name) => join(root as string, "config", "profiles", name, "profile.json"),
   };
 }
@@ -39,7 +42,22 @@ describe("profile lineage file", () => {
 
     expect(store.detach("child", TITLE)).toEqual({ ok: true });
 
-    expect(readFileSync(`${meta("child")}.bad`, "utf8")).toBe("{ not json");
+    const [aside] = readdirSync(dirname(meta("child"))).filter((n) => n.includes(".bad-"));
+    expect(readFileSync(join(dirname(meta("child")), aside as string), "utf8")).toBe("{ not json");
     expect(store.own("child")[TITLE]).toBe("Child desk");
+  });
+
+  it("reports the damaged file, naming the profile and where the copy went", () => {
+    const problems: string[] = [];
+    const { store, meta } = open((message) => problems.push(message));
+    store.create("base");
+    store.create("child", "base");
+    writeFileSync(meta("child"), "{ not json");
+
+    expect(store.parentOf("child")).toBeUndefined();
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("Profile child");
+    expect(problems[0]).toContain("profile.json.bad-");
   });
 });

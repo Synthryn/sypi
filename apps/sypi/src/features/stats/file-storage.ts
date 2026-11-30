@@ -1,19 +1,21 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { setAside } from "../../set-aside.ts";
 import type { LedgerStorage } from "./book.ts";
 
-/** The ledger as one private file, replaced whole so a crash never leaves half of it. */
+/** The ledger as one private file, replaced whole so a crash never leaves half of it; a damaged file is kept as `.bad-<time>`. */
 export function fileStorage(path: string): LedgerStorage {
   return {
     read() {
       try {
         return readFileSync(path, "utf8");
-      } catch {
-        return undefined;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+        throw error;
       }
     },
     setAside() {
-      renameSync(path, `${path}.bad`);
+      setAside(path);
     },
     write(text) {
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });

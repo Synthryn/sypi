@@ -1,9 +1,29 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { mountProfiles } from "./harness.tsx";
 
 const TITLE = "labels.title";
 
 describe("profiles page", () => {
+  it("tells the user in the transcript when a profile's lineage file was damaged", async () => {
+    const m = await mountProfiles(undefined, {
+      seed: (home) => {
+        const dir = join(home, "config", "profiles", "child");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "profile.json"), "{ not json");
+      },
+    });
+    m.emit({ sessionId: "s1", seq: 1, type: "session.opened", title: "t" });
+    m.client.switchSession("s1");
+    m.client.flush();
+
+    const text = Object.values(m.client.get().entities.blocks)
+      .map((block) => block.text)
+      .join("\n");
+    expect(text).toContain("Profile child: its lineage file was damaged");
+  });
+
   it("creates a child from the page and lists the values it inherits", async () => {
     const m = await mountProfiles();
     m.store.create("work");

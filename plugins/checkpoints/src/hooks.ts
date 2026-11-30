@@ -13,12 +13,18 @@ export type Outcome =
   | { readonly status: "refused"; readonly reason: "policy"; readonly message: string };
 const UNCHANGED: Outcome = { status: "unchanged" };
 const LABEL_CHARS = 100;
+const FAILED = {
+  settings: "could not read its settings",
+  settle: "could not settle the previous change",
+  snapshot: "could not keep this file's bytes",
+} as const;
 
 /**
  * The request hooks. They keep a file's bytes just before the agent edits or writes it, and read
- * the result once the change is done (the next request, or the next batch of tool calls). When the
- * bytes cannot be kept the edit or write is refused: an edit with no checkpoint has no undo. Every
- * other failure is reported on stderr and leaves the request unchanged.
+ * the result once the change is done (the next request, or the next batch of tool calls). When an
+ * edit or write cannot be checkpointed (settings unreadable, the previous change not settled, or
+ * the bytes not kept) it is refused, naming the step: an edit with no checkpoint has no undo. A
+ * failure in any other hook is reported on stderr and leaves the request unchanged.
  */
 export class Hooks {
   private readonly prompts = new Map<string, string>();
@@ -28,9 +34,11 @@ export class Hooks {
   ) {}
 
   async handle(occurrenceId: string, input: PluginTransformInput): Promise<Outcome> {
+    let step: keyof typeof FAILED = "settings";
     try {
       const { scope } = input;
       const config = await this.settings(occurrenceId, scope);
+      step = "settle";
       if (!config.enabled) return UNCHANGED;
       if (input.phase === "message.before_request") {
         const said = input.messages.findLast((message) => message.role === "user")?.text ?? "";
@@ -40,6 +48,7 @@ export class Hooks {
       } else if (input.phase === "tool.before_effect") {
         this.checkpoints.settle(scope.sessionId, config, input.batchId);
         const { tool } = input;
+        step = "snapshot";
         if (tool.kind === "edit" || tool.kind === "write")
           this.checkpoints.record(
             scope.sessionId,
@@ -62,7 +71,7 @@ export class Hooks {
         return {
           status: "refused",
           reason: "policy",
-          message: `Checkpoints could not keep this file's bytes (${why.slice(0, 120)}), so the change is refused`,
+          message: `Checkpoints ${FAILED[step]} (${why.slice(0, 120)}), so the change is refused`,
         };
     }
     return UNCHANGED;

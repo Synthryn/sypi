@@ -2780,6 +2780,7 @@ it("xAI Responses file work preserves admitted authority and native call pairing
         expect.objectContaining({ type: "function", name: "edit" }),
       ]),
     );
+    expect(firstTools.length).toBeGreaterThanOrEqual(2);
     expect(firstTools.every((tool) => isControlObject(tool) && tool["type"] === "function")).toBe(
       true,
     );

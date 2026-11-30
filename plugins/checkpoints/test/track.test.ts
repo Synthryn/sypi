@@ -188,7 +188,9 @@ describe("hooks", () => {
       expect(await hooks.handle("occ", edit("a.txt"))).toMatchObject({
         status: "refused",
         reason: "policy",
-        message: expect.stringContaining("no config"),
+        message: expect.stringContaining(
+          "Checkpoints could not read its settings (Error: no config)",
+        ),
       });
       const read = input("tool.before_effect", {
         batchId: "b0",

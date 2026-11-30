@@ -57,10 +57,14 @@ export function testAdmin(
 }
 
 /** The Profiles feature over real files in a throwaway home; the transcript draws `labels.title`. */
-export async function mountProfiles(admin = testAdmin(), options: { columns?: number } = {}) {
+export async function mountProfiles(
+  admin = testAdmin(),
+  options: { columns?: number; seed?: (home: string) => void } = {},
+) {
   const root = mkdtempSync(join(tmpdir(), "sypi-profiles-"));
   const home = join(root, "home");
   mkdirSync(join(home, "config"), { recursive: true });
+  options.seed?.(home);
   const settings = new Settings({ registry: SETTINGS, home, pollMs: 30, debounceMs: 10 });
   const config = createStore(configFrom(settings, home));
   const store = new ProfileStore(home, SETTINGS);

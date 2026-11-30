@@ -415,8 +415,7 @@ const universal = rule("vacuous-universal", ({ source, options, asserts, same, r
         same(a.actual, collection) &&
         ((a.matcher === "toHaveLength" && positive) ||
           (["toEqual", "toStrictEqual", "deepEqual", "deepStrictEqual"].includes(a.matcher) &&
-            a.expected &&
-            !same(a.actual, a.expected)))
+            fixedNonEmpty(a.expected)))
       )
         found = true;
       if (

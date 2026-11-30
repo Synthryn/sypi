@@ -74,12 +74,11 @@ export class Advisor {
       };
       this.cache.set(scope.sessionId, entry);
       return entry;
-    } catch (error) {
+    } catch {
       if (this.warned.get(scope.sessionId) !== scope.configRevision) {
         this.warned.set(scope.sessionId, scope.configRevision);
-        const reason = error instanceof Error ? error.message : String(error);
         await this.panel.show(occurrenceId, scope, {
-          status: `⚠ Auto mode is off: the advisor could not read its settings (${clip(reason, 200)})`,
+          status: `⚠ Auto mode is off: the advisor could not read its settings.`,
         });
       }
       return { auto: false, config: DEFAULTS };

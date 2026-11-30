@@ -1862,6 +1862,7 @@ await test(CASE, async () => {
   assert.equal(metadata.clock.monotonic, true);
   assert.equal(metadata.clock.unit, "nanoseconds");
   assert.deepEqual(measured, samples);
+  assert.equal(measured.length, 3);
   for (const sample of measured) {
     assert.equal(sample.outcome, "success", `sample ${sample.index} failed; see ${report}`);
     assert.equal(sample.runtime.ready, true);

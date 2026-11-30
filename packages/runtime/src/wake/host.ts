@@ -5,6 +5,7 @@ import type {
   ContributionRecord,
 } from "../../../protocol/src/plugin-contribution-snapshot.ts";
 import type { PublicClientNode } from "../../../protocol/src/public-session-contract.ts";
+import { setAside } from "../storage/set-aside.ts";
 import { systemTimers, Wakes, type Wake, type WakeTimers } from "./wakes.ts";
 
 const NODE = /^wake:(\d{1,16}):([a-z][a-z0-9-]{0,63})$/u;
@@ -75,7 +76,13 @@ function load(
         typeof (wake as Wake).text !== "string"
       )
         continue;
-      const parts: unknown = JSON.parse(key);
+      let parts: unknown;
+      try {
+        parts = JSON.parse(key);
+      } catch {
+        onProblem?.(`a wake in ${file} has a key that is not JSON and was skipped`);
+        continue;
+      }
       if (!Array.isArray(parts) || !parts.every((part) => typeof part === "string")) continue;
       if (parts.length === 2)
         out[keyOf(profileId, parts[0] ?? "", parts[1] ?? "", "")] = wake as Wake;
@@ -85,8 +92,8 @@ function load(
   } catch (error) {
     // Only a damaged file is set aside; one that cannot be read throws rather than be overwritten.
     if (!(error instanceof SyntaxError)) throw error;
-    renameSync(file, `${file}.bad`);
-    onProblem?.(`wakes file was damaged and was set aside as ${file}.bad`);
+    const aside = setAside(file);
+    onProblem?.(`wakes file was damaged and was set aside as ${aside}`);
     return {};
   }
 }

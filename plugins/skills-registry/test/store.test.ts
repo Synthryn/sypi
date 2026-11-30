@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -17,7 +17,9 @@ it("returns recorded installs, and sets aside a registry file that is not one", 
       JSON.stringify({ version: 1, skills: { "/skills": { review: { name: 1 } } } }),
     );
     expect(new Store(directory).record("/skills", "review")).toBeUndefined();
-    expect(existsSync(`${file}.bad`)).toBe(true);
+    expect(readdirSync(directory).some((name) => name.startsWith("installed.json.bad-"))).toBe(
+      true,
+    );
     expect(existsSync(file)).toBe(false);
   } finally {
     rmSync(directory, { recursive: true, force: true });

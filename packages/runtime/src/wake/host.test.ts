@@ -1,6 +1,6 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import type {
   ContributionDelivery,
@@ -12,6 +12,11 @@ import { fakeTimers } from "./testing.ts";
 
 const boxes: string[] = [];
 afterEach(() => boxes.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
+const asides = (file: string): string[] =>
+  readdirSync(dirname(file))
+    .filter((name) => name.startsWith(`${basename(file)}.bad-`))
+    .map((name) => join(dirname(file), name));
 
 type Delivery = { readonly deliveryId: string; readonly delivery: ContributionDelivery };
 
@@ -359,11 +364,46 @@ it("sets a damaged wakes file aside, says so, and keeps new wakes", () => {
     file,
     onProblem: (message) => problems.push(message),
   });
-  expect(readFileSync(`${file}.bad`, "utf8")).toBe("{not json");
+  expect(readFileSync(asides(file)[0] as string, "utf8")).toBe("{not json");
   expect(problems).toHaveLength(1);
   fake.set({ deliveries: [panel(clock.now() + 60_000, "d1")] });
   expect(Object.keys(JSON.parse(readFileSync(file, "utf8")))).toHaveLength(1);
-  expect(existsSync(`${file}.bad`)).toBe(true);
+  expect(asides(file)).toHaveLength(1);
+});
+
+it("keeps both damaged copies when the wakes file is damaged twice", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-wake-"));
+  boxes.push(dir);
+  const file = join(dir, "wakes.json");
+  for (const damage of ["first damage", "second damage"]) {
+    writeFileSync(file, damage);
+    startWakeHost({ views: fakeViews().views, timers: fakeTimers().timers, file });
+  }
+  expect(
+    asides(file)
+      .map((name) => readFileSync(name, "utf8"))
+      .toSorted(),
+  ).toEqual(["first damage", "second damage"]);
+});
+
+it("skips only a wake whose key is not JSON and says so", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-wake-"));
+  boxes.push(dir);
+  const file = join(dir, "wakes.json");
+  const good = JSON.stringify(["a", "scheduler", "scheduler", "local"]);
+  const wake = { at: 1, command: "schedule", text: "x" };
+  writeFileSync(file, JSON.stringify({ "not json": wake, [good]: wake }));
+  const problems: string[] = [];
+  startWakeHost({
+    views: fakeViews().views,
+    timers: fakeTimers().timers,
+    file,
+    onProblem: (message) => problems.push(message),
+  });
+  expect(asides(file)).toEqual([]);
+  expect(problems).toHaveLength(1);
+  const kept = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+  expect(Object.keys(kept)).toEqual([good]);
 });
 
 it("reports a wake command that fails to run", async () => {

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Rule } from "./rules.ts";
 
@@ -67,7 +67,7 @@ const isJob = (value: unknown): value is Job => {
 /**
  * The schedules, kept in one JSON file in the package's data folder. Every change reads the file,
  * applies the change and writes it back through a temporary file, so a crash never leaves half a
- * file; a file that does not parse is set aside as `schedules.json.bad` rather than lost.
+ * file; a file that does not parse is set aside as `schedules.json.bad-<time>` rather than lost.
  */
 export class Store {
   private queue: Promise<unknown> = Promise.resolve();
@@ -91,7 +91,7 @@ export class Store {
       const seq = Number.isSafeInteger(parsed.seq) ? (parsed.seq as number) : 0;
       return { seq: Math.max(seq, ...jobs.map((job) => job.id)), jobs };
     } catch {
-      renameSync(this.file, `${this.file}.bad`);
+      setAside(this.file);
       return { seq: 0, jobs: [] };
     }
   }
@@ -109,5 +109,19 @@ export class Store {
     });
     this.queue = run.catch(() => undefined);
     return run;
+  }
+}
+
+/** Moves a damaged file to `<file>.bad-<time>`; the name is taken with an exclusive link, so an earlier copy is never replaced. */
+function setAside(file: string): void {
+  for (let n = 0; ; n++) {
+    try {
+      linkSync(file, `${file}.bad-${Date.now()}${n === 0 ? "" : `-${n}`}`);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+      throw error;
+    }
+    unlinkSync(file);
+    return;
   }
 }

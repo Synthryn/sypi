@@ -61,13 +61,14 @@ it("denies with the same code and says when the approval was already settled", a
 it("reports a failed decision as a failure, not as already settled", async () => {
   const h = harness();
   const offer = await waiting(h);
-  h.setSettle(new Error("profile unavailable"));
+  h.setSettle(new Error("profile unavailable: token=sk-live-abc123"));
   h.hub.handle(instance, answer({ nonce: offer.nonce }));
   await flush();
   expect(h.records.at(-1)).toMatchObject({
     event: "approval-answered",
-    detail: "decision failed: profile unavailable",
+    detail: "decision failed",
   });
+  expect(JSON.stringify(h.records)).not.toContain("sk-live-abc123");
   expect(h.notices.at(-1)).toMatchObject({
     method: "plugin.channel.reply",
     params: { text: "That answer could not be applied. Answer the approval on screen." },

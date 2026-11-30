@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { realpathSync, renameSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import {
@@ -7,6 +7,7 @@ import {
   readPrivateJson,
   writePrivateJsonAtomic,
 } from "../storage/private-files.ts";
+import { setAside } from "../storage/set-aside.ts";
 import { MAX_ADDED_DIRECTORIES, parseDirectories } from "./added-directories.ts";
 import { broadRootWarning, real, refuseAddedRoot } from "./added-root-policy.ts";
 
@@ -23,7 +24,7 @@ export function openWorkspaceDirectories(stateDirectory: string, workspaceDirect
   );
   return {
     /**
-     * The saved directories; none when nothing is saved. A damaged file is set aside as `.bad` and
+     * The saved directories; none when nothing is saved. A damaged file is set aside as `.bad-<time>` and
      * reads as none; one that cannot be read at all throws, so a write never replaces it blind.
      */
     read(): readonly string[] {
@@ -32,12 +33,12 @@ export function openWorkspaceDirectories(stateDirectory: string, workspaceDirect
         saved = readPrivateJson(path, 128 * 1024);
       } catch (error) {
         if (!(error instanceof SyntaxError)) throw error;
-        renameSync(path, `${path}.bad`);
+        setAside(path);
         return [];
       }
       if (saved === undefined) return [];
       const directories = parseDirectories(saved);
-      if (directories === undefined) renameSync(path, `${path}.bad`);
+      if (directories === undefined) setAside(path);
       return directories ?? [];
     },
     write(directories: readonly string[]): void {

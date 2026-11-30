@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** Model requests of one model in one day and project. */
@@ -172,7 +172,7 @@ export class Store {
     this.data = this.load() ?? this.data;
   }
 
-  /** The stored ledger; none when there is no file. A file that is not a ledger is set aside as `.bad` so the next save cannot erase the history. */
+  /** The stored ledger; none when there is no file. A file that is not a ledger is set aside as `.bad-<time>` so the next save cannot erase the history. */
   private load(): Data | undefined {
     let text: string;
     try {
@@ -188,7 +188,7 @@ export class Store {
       parsed = undefined;
     }
     if (isData(parsed)) return parsed;
-    renameSync(this.file, `${this.file}.bad`);
+    setAside(this.file);
     return undefined;
   }
 
@@ -254,5 +254,19 @@ export class Store {
     const temp = `${this.file}.tmp`;
     writeFileSync(temp, text);
     renameSync(temp, this.file);
+  }
+}
+
+/** Moves a damaged file to `<file>.bad-<time>`; the name is taken with an exclusive link, so an earlier copy is never replaced. */
+function setAside(file: string): void {
+  for (let n = 0; ; n++) {
+    try {
+      linkSync(file, `${file}.bad-${Date.now()}${n === 0 ? "" : `-${n}`}`);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+      throw error;
+    }
+    unlinkSync(file);
+    return;
   }
 }

@@ -1,17 +1,10 @@
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stringify } from "smol-toml";
 import { equal, isRecord, MANAGED_FILE, writeManagedFile } from "../../config/files.ts";
 import type { SettingsRegistry } from "../../config/registry.ts";
 import { parseToml } from "../../config/toml.ts";
+import { setAside } from "../../set-aside.ts";
 
 /** How a profile's setting relates to its parent's: live copy, remembered copy, or its own. */
 export type Link = "follow" | "freeze" | "detach";
@@ -58,10 +51,12 @@ const OK: Outcome = { ok: true };
 export class ProfileStore {
   readonly #home: string;
   readonly #registry: SettingsRegistry;
+  readonly #onProblem: ((message: string) => void) | undefined;
 
-  constructor(home: string, registry: SettingsRegistry) {
+  constructor(home: string, registry: SettingsRegistry, onProblem?: (message: string) => void) {
     this.#home = home;
     this.#registry = registry;
+    this.#onProblem = onProblem;
   }
 
   #dir(name: string): string {
@@ -242,7 +237,7 @@ export class ProfileStore {
     this.sync();
   }
 
-  /** No file is no lineage; one that does not parse is set aside as `.bad` so a later write cannot erase it. */
+  /** No file is no lineage; one that does not parse is set aside as `.bad-<time>` and reported, so a later write cannot erase it. */
   #meta(name: string): Meta {
     const file = join(this.#dir(name), META_FILE);
     let text: string;
@@ -259,7 +254,10 @@ export class ProfileStore {
       raw = undefined;
     }
     if (!isRecord(raw)) {
-      renameSync(file, `${file}.bad`);
+      const aside = setAside(file);
+      this.#onProblem?.(
+        `Profile ${name}: its lineage file was damaged and set aside as ${aside}; it lost its parent link and frozen values.`,
+      );
       return { frozen: {} };
     }
     const parent = typeof raw["parent"] === "string" ? raw["parent"] : undefined;

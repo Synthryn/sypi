@@ -4,6 +4,7 @@ import type { Settings } from "../../config/settings.ts";
 import type { SlotRegistry } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
 import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
+import { postNotice } from "../../state/notice.ts";
 import { GRANTS_OPEN } from "../grants/index.tsx";
 import { createEditorPage } from "./editor-model.ts";
 import { createProfilesPage } from "./page.ts";
@@ -29,8 +30,18 @@ export function profilesFeature(deps: {
 }): Feature {
   return {
     id: "profiles",
-    install({ slots, actions, config }) {
-      const store = new ProfileStore(deps.home, SETTINGS);
+    install({ slots, actions, config, client }) {
+      // A file can be found damaged before any session is open; its notice waits for one.
+      const pending: string[] = [];
+      const deliver = (): void => {
+        if (client.get().activeSessionId === undefined) return;
+        for (const message of pending.splice(0)) postNotice(client, message);
+      };
+      const store = new ProfileStore(deps.home, SETTINGS, (message) => {
+        pending.push(message);
+        deliver();
+      });
+      const stopDelivery = client.subscribe(deliver);
       store.sync();
       const page = createProfilesPage({
         store,
@@ -89,6 +100,7 @@ export function profilesFeature(deps: {
       });
       return () => {
         undo();
+        stopDelivery();
         for (const stop of stops) stop();
         stopActive();
         shown?.();

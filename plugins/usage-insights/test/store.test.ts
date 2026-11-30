@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -25,7 +25,15 @@ it("sets aside a file that is not a usage ledger instead of overwriting it, and 
     const store = new Store(directory);
     expect(store.fresh("e1")).toBe(true);
     store.save(30);
-    expect(readFileSync(`${file}.bad`, "utf8")).toBe(damaged);
+    expect(
+      readFileSync(
+        join(
+          directory,
+          readdirSync(directory).find((name) => name.startsWith("insights.json.bad-")) ?? "",
+        ),
+        "utf8",
+      ),
+    ).toBe(damaged);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
