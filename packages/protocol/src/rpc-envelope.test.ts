@@ -1,12 +1,10 @@
 import { expect, it, vi } from "vitest";
 import {
-  dispatchRpcCall,
   encodeRpcNotification,
   encodeRpcRequest,
   encodeRpcResponse,
   parseRpcEnvelope,
   receiveRpcResponse,
-  type RpcCallEnvelope,
 } from "./rpc-envelope.ts";
 import {
   MAX_CONTROL_FRAME_BYTES,
@@ -21,18 +19,11 @@ function line(json: string): Uint8Array {
 
 it("standard envelopes preserve correlation and notification identity", () => {
   const largeId = "9007199254740993";
-  const requestCalls: RpcCallEnvelope[] = [];
   const request = encodeRpcRequest("client.session.submit", largeId, {
     sequenceId: largeId,
     payload: { text: "keep this value" },
   });
-  expect(
-    dispatchRpcCall(request, (call) => {
-      requestCalls.push(call);
-      return "accepted";
-    }),
-  ).toBe("accepted");
-  expect(requestCalls[0]).toMatchObject({ kind: "request", id: largeId });
+  expect(parseRpcEnvelope(request)).toMatchObject({ kind: "request", id: largeId });
 
   const frameSeed = encodeRpcRequest("client.boundary", "boundary", { payload: "" });
   const frameFiller = "x".repeat(MAX_CONTROL_FRAME_BYTES - frameSeed.byteLength);
@@ -167,16 +158,6 @@ it("standard envelopes preserve correlation and notification identity", () => {
     notification,
   );
 
-  const notificationCalls: RpcCallEnvelope[] = [];
-  expect(
-    dispatchRpcCall(notification, (call) => {
-      notificationCalls.push(call);
-      return "must not become a reply";
-    }),
-  ).toBeUndefined();
-  expect(notificationCalls).toHaveLength(1);
-  expect(notificationCalls[0]).toMatchObject({ kind: "notification", method: "runtime.event" });
-
   const response = encodeRpcResponse(largeId, {
     result: { accepted: true, sequenceId: largeId },
   });
@@ -213,9 +194,8 @@ it("standard envelopes preserve correlation and notification identity", () => {
     line('{"jsonrpc":"2.0","method":"safe","id":"x"'),
   ];
   for (const invalid of invalidCalls) {
-    expect(() => dispatchRpcCall(invalid, responseHandler)).toThrow(SyntaxError);
+    expect(() => parseRpcEnvelope(invalid)).toThrow(SyntaxError);
   }
-  expect(responseHandler).not.toHaveBeenCalled();
 
   const wrongIdResponse = encodeRpcResponse("request:other", { result: null });
   expect(() => receiveRpcResponse(wrongIdResponse, largeId, responseHandler)).toThrow(

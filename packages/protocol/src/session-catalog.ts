@@ -2,13 +2,13 @@ import { Buffer } from "node:buffer";
 import type { EventHistoryIdentity } from "./event-contract.ts";
 
 export const SESSION_CATALOG_PAGE_SIZE = 32;
-export const SESSION_CATALOG_RECOVERIES = Object.freeze([
+const SESSION_CATALOG_RECOVERIES = Object.freeze([
   "pending",
   "outcome-unknown",
   "completed",
   "terminal",
 ] as const);
-export type SessionCatalogRecovery = (typeof SESSION_CATALOG_RECOVERIES)[number];
+type SessionCatalogRecovery = (typeof SESSION_CATALOG_RECOVERIES)[number];
 
 export interface SessionCatalogQuery {
   readonly title: string;
@@ -91,7 +91,7 @@ export function catalogSequence(value: unknown): value is string {
 export function sessionTitleKey(value: string): string {
   return value.normalize("NFKC").toLowerCase();
 }
-export function catalogRecovery(value: unknown): value is SessionCatalogRecovery {
+function catalogRecovery(value: unknown): value is SessionCatalogRecovery {
   return SESSION_CATALOG_RECOVERIES.some((recovery) => recovery === value);
 }
 export function prepareSessionCatalogQuery(value: unknown): SessionCatalogQuery {

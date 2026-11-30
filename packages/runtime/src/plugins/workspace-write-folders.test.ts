@@ -48,8 +48,8 @@ it("refuses a folder reached through a symlink out of the workspace, creating no
 it("refuses a path that climbs out with .. and a parent that is a file", async () => {
   const { workspace } = setup();
   writeFileSync(join(workspace, "file"), "");
-  await expect(run(workspace, "../x/c.json")).rejects.toBeDefined();
-  await expect(run(workspace, "file/c.json")).rejects.toBeDefined();
+  await expect(run(workspace, "../x/c.json")).rejects.toThrow("outside-workspace");
+  await expect(run(workspace, "file/c.json")).rejects.toThrow("folder-missing");
   expect(existsSync(join(workspace, "..", "x"))).toBe(false);
 });
 

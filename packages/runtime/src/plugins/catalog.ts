@@ -86,7 +86,3 @@ export function catalogManifestMatches(entry: CatalogEntry, manifest: PluginMani
       `sha256:${createHash("sha256").update(JSON.stringify(manifest)).digest("hex")}`
   );
 }
-
-export function catalogProvenanceLabel(entry: CatalogEntry): string {
-  return `${entry.provenance === "official" ? "Official (bundled catalog)" : "Community"} — unsigned`;
-}

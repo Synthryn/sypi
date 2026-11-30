@@ -162,16 +162,3 @@ export function parseHostedIndex(value: unknown): HostedIndex {
     packages,
   };
 }
-
-/** Display host of a publisher origin; rendering must not throw on an unparsable value. */
-export function originHost(origin: string): string {
-  try {
-    return new URL(origin).host;
-  } catch {
-    return origin.slice(0, 128);
-  }
-}
-
-export function hostedProvenanceLabel(entry: HostedIndexEntry): string {
-  return `Community (hosted index) — unsigned; metadata served by ${originHost(entry.origin)}; not a safety review`;
-}

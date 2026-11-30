@@ -3,7 +3,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { test } from "vitest";
 import {
   catalogManifestMatches,
-  catalogProvenanceLabel,
   parsePackageCatalog,
   readBundledPackageCatalog,
 } from "./catalog.ts";
@@ -53,13 +52,4 @@ test("catalog rejects malformed versions digests and duplicate identities", () =
   }
   assert.throws(() => parsePackageCatalog({ ...catalog, packages: [entry, entry] }));
   assert.doesNotThrow(() => parsePackageCatalog(catalog));
-});
-test("official curation and community attribution never claim signed artifacts", () => {
-  const entry = readBundledPackageCatalog().packages[0];
-  assert.ok(entry);
-  assert.equal(catalogProvenanceLabel(entry), "Official (bundled catalog) — unsigned");
-  assert.equal(
-    catalogProvenanceLabel({ ...entry, provenance: "community" }),
-    "Community — unsigned",
-  );
 });

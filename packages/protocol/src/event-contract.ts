@@ -19,12 +19,12 @@ export interface EventHistoryIdentity {
   readonly sessionId: string;
 }
 
-export interface EventProtocolVersion {
+interface EventProtocolVersion {
   readonly major: number;
   readonly minor: number;
 }
 
-export type SubmissionDisposition = "started" | "queued" | "handled" | "suspended";
+type SubmissionDisposition = "started" | "queued" | "handled" | "suspended";
 export type SubmissionTerminal = "completed" | "failed" | "cancelled";
 
 export type TodoStatus = "pending" | "in_progress" | "done" | "dropped";
@@ -43,7 +43,7 @@ export type JobStatus = (typeof JOB_STATUSES)[number];
 
 export const ASK_MODES = ["single", "multiple", "text"] as const;
 export type AskMode = (typeof ASK_MODES)[number];
-export const ASK_OUTCOMES = ["answered", "skipped", "timed-out", "cancelled"] as const;
+const ASK_OUTCOMES = ["answered", "skipped", "timed-out", "cancelled"] as const;
 export type AskOutcome = (typeof ASK_OUTCOMES)[number];
 export interface AskOption {
   readonly label: string;
@@ -191,7 +191,7 @@ export interface EventEnvelope {
   readonly event: LifecycleEvent;
 }
 
-export interface ProjectedSubmission {
+interface ProjectedSubmission {
   readonly submissionId: string;
   readonly clientId: string;
   readonly disposition: SubmissionDisposition;
@@ -200,14 +200,14 @@ export interface ProjectedSubmission {
   readonly terminal: SubmissionTerminal | null;
 }
 
-export interface ProjectedApproval {
+interface ProjectedApproval {
   readonly approvalId: string;
   readonly submissionId: string;
   readonly clientId: string;
   readonly execution: ExecutionIdentity;
 }
 
-export interface EventProjectionState {
+interface EventProjectionState {
   readonly submissions: readonly ProjectedSubmission[];
   readonly completedStreams: readonly ExecutionIdentity[];
   readonly waitingApprovals: readonly ProjectedApproval[];

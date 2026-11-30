@@ -11,7 +11,7 @@ import {
 export type RpcId = string | number;
 export type RpcParams = ControlObject | readonly ControlValue[];
 
-export interface RpcErrorObject {
+interface RpcErrorObject {
   readonly code: number;
   readonly message: string;
   readonly data?: ControlValue;
@@ -448,22 +448,6 @@ export function encodeRpcResponse(id: RpcId | null, body: RpcResponseBody): Uint
       message,
       ...(data === undefined ? {} : { data }),
     },
-  });
-}
-
-/** Dispatch only validated requests/notifications; notification return values are discarded. */
-export function dispatchRpcCall<T>(
-  frame: Uint8Array,
-  dispatch: (call: RpcCallEnvelope) => T,
-): T | undefined {
-  return dispatchControlFrame(frame, (value) => {
-    const call = readEnvelope(value);
-    if (call.kind === "request") return dispatch(call);
-    if (call.kind === "notification") {
-      dispatch(call);
-      return undefined;
-    }
-    return invalidEnvelope();
   });
 }
 

@@ -5,7 +5,7 @@ import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import type { AuthoritySnapshot, McpContextGrantSelector } from "../permissions/grants.ts";
 import type { ApprovalConsentTarget, GrantClaim, GrantEnforcement } from "../service/grants.ts";
 
-const digest = (value: unknown): string =>
+export const digest = (value: unknown): string =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 export function mcpContextDeclarationBinding(

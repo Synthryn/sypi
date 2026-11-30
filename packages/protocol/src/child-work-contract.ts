@@ -42,7 +42,7 @@ export interface HostChildWork {
   readonly fallbacks?: Readonly<Record<string, readonly ChildModelRef[]>>;
 }
 /** Why a model in a chain did not serve the child. */
-export type ChildFallbackReason = "unavailable" | "provider-error" | "rate-limit";
+type ChildFallbackReason = "unavailable" | "provider-error" | "rate-limit";
 export interface ChildFallbackNote {
   readonly model: string;
   readonly reason: ChildFallbackReason;

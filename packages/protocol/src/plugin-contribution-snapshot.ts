@@ -280,11 +280,7 @@ function captured<T>(
     : undefined;
 }
 
-export function captureContributionIdentity(input: unknown): ContributionIdentity | undefined {
-  const value = captureContributionData(input);
-  return identity(value) ? value : undefined;
-}
-export function captureContributionCursor(input: unknown): ContributionCursor | undefined {
+function captureContributionCursor(input: unknown): ContributionCursor | undefined {
   const value = captureContributionData(input);
   return cursor(value) ? value : undefined;
 }

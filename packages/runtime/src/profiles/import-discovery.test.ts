@@ -19,6 +19,17 @@ const fixtures = JSON.parse(
     "utf8",
   ),
 ) as Fixture[];
+// Every fixture has an explicit expectation, so a changed fixture cannot silently skip a check.
+const modelMapped = new Set([
+  "home:.claude/settings.json",
+  "project:.claude/settings.local.json",
+  "home:.codex/config.toml",
+  "home:.omp/agent/config.yml",
+  "project:.omp/config.yml",
+  "project:opencode.json",
+  "project:opencode.jsonc",
+]);
+const neverExecuted = new Set(["home:.claude/settings.json"]);
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 
 it("previews each product's settings file without leaking values or changing the source", async () => {
@@ -44,12 +55,12 @@ it("previews each product's settings file without leaking values or changing the
             ]
           : [],
       );
-      if (fixture.source.includes('"model"') || fixture.source.startsWith("model:"))
-        assert.ok(preview.mapped.some((field) => field.startsWith("model →")));
-      if (fixture.source.includes("never-run")) {
-        assert.ok(preview.mapped.join(" ").includes("never executed"));
-        assert.ok(!JSON.stringify(preview).includes("never-run"));
-      }
+      const key = `${fixture.scope}:${fixture.path}`;
+      expect(preview.mapped.some((field) => field.startsWith("model →"))).toBe(
+        modelMapped.has(key),
+      );
+      expect(preview.mapped.join(" ").includes("never executed")).toBe(neverExecuted.has(key));
+      assert.ok(!JSON.stringify(preview).includes("never-run"));
       expect(hash(await readFile(path, "utf8"))).toBe(hash(fixture.source));
     }
   } finally {

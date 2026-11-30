@@ -24,7 +24,7 @@ export type PluginSettingField = PluginSettingBase &
     | { readonly kind: "choice"; readonly choices: readonly string[]; readonly default?: string }
   );
 
-export const PLUGIN_SETTINGS_MAX = 32;
+const PLUGIN_SETTINGS_MAX = 32;
 const ID = /^[A-Za-z][A-Za-z0-9]{0,63}$/u;
 /** A secret is kept in `secretSettings`, never in a profile's package settings. */
 const SECRETLIKE = /secret|token|password|passwd|apikey|credential/iu;
@@ -32,7 +32,7 @@ const TEXT_MAX = 1024;
 const CONTROL = /\p{Cc}/u;
 
 /** The shortest `http(s)` URL form a package takes as a base address: no credentials, query or fragment, no trailing slash. */
-export function normalizedSettingUrl(value: string): string | undefined {
+function normalizedSettingUrl(value: string): string | undefined {
   if (value.length > 2048 || !URL.canParse(value) || !/^https?:\/\//iu.test(value))
     return undefined;
   const url = new URL(value);
@@ -40,7 +40,7 @@ export function normalizedSettingUrl(value: string): string | undefined {
   return url.href.replace(/\/+$/u, "");
 }
 
-export type PluginSettingResult =
+type PluginSettingResult =
   | { readonly ok: true; readonly value: string | number | boolean | undefined }
   | { readonly ok: false; readonly reason: string };
 

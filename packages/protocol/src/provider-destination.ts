@@ -1,4 +1,4 @@
-export type PrivateProviderFamily =
+type PrivateProviderFamily =
   | "responses"
   | "messages"
   | "generate-content"

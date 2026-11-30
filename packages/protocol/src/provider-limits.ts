@@ -4,7 +4,7 @@
  * provider's own reset time. The runtime pauses a blocked account until `blockedUntil` and
  * resumes automatically; the client renders `windows` in the subscription status segment.
  */
-export type ProviderLimitStatus = "ok" | "warning" | "exhausted" | "unknown";
+type ProviderLimitStatus = "ok" | "warning" | "exhausted" | "unknown";
 export type ProviderLimitSource =
   | "response-headers"
   | "usage-endpoint"
@@ -42,7 +42,7 @@ export interface ProviderLimitsEvent {
   readonly limits: ProviderLimits;
 }
 /** Percent at or above which a window is `warning`; the status segment makes it configurable. */
-export const DEFAULT_LIMIT_WARNING_PERCENT = 80;
+const DEFAULT_LIMIT_WARNING_PERCENT = 80;
 
 export function limitStatus(
   usedPercent: number | null,

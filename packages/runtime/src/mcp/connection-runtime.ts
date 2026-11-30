@@ -6,12 +6,12 @@ import {
 } from "./modern-http-generation.ts";
 import { ModernToolCatalogue } from "./modern-tool-catalogue.ts";
 import { DEFAULT_MCP_PROTOCOL_VERSION } from "./current-lifecycle.ts";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.ts";
 import type { McpContextEntry, McpContextPage } from "../../../protocol/src/mcp-context.ts";
 import { ModernContextCatalogue } from "./modern-context-catalogue.ts";
 import { listenModernMcp } from "./modern-listener.ts";
-import { mcpContextDeclarationBinding } from "./context-consent.ts";
+import { digest, mcpContextDeclarationBinding } from "./context-consent.ts";
 import type { SelectedMcpContext } from "./context-operation.ts";
 import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
 import type { OwnedSession } from "../commands/process-runner.ts";
@@ -33,8 +33,6 @@ import {
 import { openMcpStdioTransport } from "./stdio-transport.ts";
 import { preparePinnedMcpFetch } from "./pinned-http.ts";
 
-const digest = (value: unknown): string =>
-  createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const key = (profileId: string, serverId: string): string => JSON.stringify([profileId, serverId]);
 
 export interface McpConnectionStatus {

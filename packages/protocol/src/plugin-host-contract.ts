@@ -173,7 +173,7 @@ export interface PluginHostWorkspaceOpen {
  * Opens an https address (http only for loopback) in the person's browser once they approve its origin;
  * on a remote session the client shows the address and copies it instead.
  */
-export interface PluginHostUrlOpen {
+interface PluginHostUrlOpen {
   readonly kind: "url.open";
   readonly url: string;
 }
@@ -833,7 +833,7 @@ export function isPluginHostInstance(value: unknown): value is PluginHostInstanc
     package: isPluginHostPackage,
   });
 }
-export function isPluginHostLimits(value: unknown): value is PluginHostLimits {
+function isPluginHostLimits(value: unknown): value is PluginHostLimits {
   return shape(value, {
     frameBytes: integer(1024, 65536),
     nesting: integer(4, 16),
@@ -850,7 +850,7 @@ const action = oneOf(
   "command.execute",
   "operation.cancel-own",
 );
-export function isPluginHostGrants(value: unknown): value is PluginHostGrants {
+function isPluginHostGrants(value: unknown): value is PluginHostGrants {
   return shape(value, {
     revision: isPluginHostRevision,
     actions: (items) => list(items, action, 8, true),
@@ -1416,7 +1416,7 @@ const results: Partial<Record<PluginHostMethod, Guard>> = {
     shape(value, { instanceId: isPluginHostId, status: oneOf("accepted") }),
 };
 /** Largest text frame a channel carries either way, and the largest message a person's text may be. */
-export const CHANNEL_DATA_BYTES = 32768;
+const CHANNEL_DATA_BYTES = 32768;
 export const CHANNEL_TEXT_BYTES = 8192;
 /** The most UTF-8 bytes an approval summary may carry in a `plugin.channel.approval` frame. */
 export const CHANNEL_APPROVAL_SUMMARY_BYTES = 2048;

@@ -187,18 +187,28 @@ it("a plugin whose process died is started again, and stays retryable after repe
       await vi.waitFor(() => expect(commands(runtime, "profile").length).toBeGreaterThan(0), {
         timeout: 10000,
       });
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      expect(hostsStarted.length).toBe(initial + 1);
+      await vi.waitFor(() => expect(hostsStarted.length).toBe(initial + 1), { timeout: 10000 });
       // Once the automatic budget is spent the failure is visible, and a refresh retries it.
       for (let round = 0; round < 6; round++) {
+        const before = hostsStarted.length;
         await crash(hostsStarted[hostsStarted.length - 1] as ProcessPluginHost);
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        // Each crash ends with the host restarted and active, or, once the budget is spent, failed.
+        await vi.waitFor(
+          () => {
+            const { state } = management.list().packages[0] ?? {};
+            expect(state === "failed" || (hostsStarted.length > before && state === "active")).toBe(
+              true,
+            );
+          },
+          { timeout: 10000 },
+        );
       }
       expect(management.list().packages[0]).toMatchObject({
         state: "failed",
         remaining: [expect.stringContaining("stopped")],
       });
-      await runtime.refresh({ retainUnchangedHosts: true });
+      // A restart still finishing when the budget ran out refuses a concurrent refresh; retry once it ends.
+      await vi.waitFor(() => runtime.refresh({ retainUnchangedHosts: true }), { timeout: 10000 });
       expect(commands(runtime, "profile").length).toBeGreaterThan(0);
       expect(management.list().packages[0]).toMatchObject({ state: "active" });
       const last = hostsStarted[hostsStarted.length - 1] as ProcessPluginHost;
@@ -227,6 +237,7 @@ it("a crash restart leaves other halted packages down until they are restarted t
       const halt = async (id: string) => {
         for (let round = 0; round < 6; round++) {
           await crash(latest.get(id) as ProcessPluginHost);
+          // Nothing signals that a pending restart has ended, so give it time before the next crash.
           await new Promise((resolve) => setTimeout(resolve, 300));
         }
         expect(state(id)).toBe("failed");
@@ -247,7 +258,7 @@ it("a crash restart leaves other halted packages down until they are restarted t
         const before = latest.get("second");
         await crash(before as ProcessPluginHost);
         await vi.waitFor(() => expect(latest.get("second")).not.toBe(before), { timeout: 10000 });
-        await new Promise((resolve) => setTimeout(resolve, 500));
+        await vi.waitFor(() => expect(state("second")).toBe("active"), { timeout: 10000 });
         expect(latest.get("managed")).toBe(halted);
         expect(state("managed")).toBe("failed");
         expect(state("second")).toBe("active");

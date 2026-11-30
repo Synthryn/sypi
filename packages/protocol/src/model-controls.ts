@@ -6,7 +6,7 @@ export interface ModelControls {
   readonly thinking?: "on" | "off";
   readonly budget?: number;
 }
-export interface ModelCapabilities {
+interface ModelCapabilities {
   readonly efforts?: readonly string[];
   readonly thinking?: readonly ("on" | "off")[];
   readonly budget?: { readonly min: number; readonly max: number };

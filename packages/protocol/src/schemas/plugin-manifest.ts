@@ -26,11 +26,11 @@ export type PluginManifestContributionDeclaration =
   | { readonly status: "measured" | "estimated"; readonly value: number }
   | { readonly status: "unknown" };
 
-export type PluginManifestEntry =
+type PluginManifestEntry =
   | { readonly kind: "declarative" }
   | { readonly kind: "process"; readonly command: string; readonly args: readonly string[] };
 
-export interface PluginManifestRuntime {
+interface PluginManifestRuntime {
   readonly kind: string;
   readonly range: string;
   readonly managed: boolean;
@@ -46,7 +46,7 @@ export interface PluginManifestCommand {
   readonly aliases?: readonly string[];
 }
 
-export interface PluginManifestHook {
+interface PluginManifestHook {
   readonly event: string;
   readonly activation: string;
   /** `message.committed` only: the package is given the committed message text. */

@@ -21,6 +21,10 @@
     "**/*.test.tsx",
     "**/*.perf.test.ts",
     "**/*.perf.test.tsx",
+    "**/*harness.tsx",
+    "**/*.fixture.ts",
+    "**/*-fixture.ts",
+    "**/*-fixtures.ts",
     "bench/**",
     "test/**",
     "tests/**"

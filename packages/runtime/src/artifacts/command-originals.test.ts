@@ -127,7 +127,8 @@ it.each(["preview", "range"] as const)(
                 original: { submissionId: mode, effectId: "capture" },
               },
         );
-        if (result.status === "completed") {
+        if (mode !== "killed") {
+          assert.equal(result.status, "completed");
           assert.ok(Buffer.byteLength(result.stdout) <= 8192);
           assert.ok(!result.stdout.includes("split-canary"));
         }

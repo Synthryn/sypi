@@ -702,7 +702,7 @@ it("purge retains unattributed legacy state until its authenticated key is read"
     if (!file) throw new Error("missing persisted state");
     const document = readPrivateJson(file.path, 65536) as Record<string, unknown>;
     delete document["owner"];
-    // Exactly fills the legacy budget; adding owner used to make this unreadable.
+    // Exactly fills the legacy budget: state at the limit must stay readable once an owner is attributed.
     const legacy = [...Array<string>(4).fill("x".repeat(16000)), ""];
     document["value"] = legacy;
     legacy[4] = "x".repeat(65536 - Buffer.byteLength(JSON.stringify(document)) - 1);

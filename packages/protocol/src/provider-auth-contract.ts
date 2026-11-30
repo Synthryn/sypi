@@ -1,4 +1,4 @@
-export interface ProviderAccountInput {
+interface ProviderAccountInput {
   provider: string;
   accountId: string;
   model: string;

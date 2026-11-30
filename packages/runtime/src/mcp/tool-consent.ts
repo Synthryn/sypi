@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { digest } from "./context-consent.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
@@ -16,7 +17,6 @@ export interface McpConsentTarget extends ApprovalConsentTarget {
     selector: Extract<GrantSelector, { family: "mcp" }>;
   };
 }
-const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 function freeze(value: ControlValue | undefined): void {
   if (value === null || typeof value !== "object") return;
   for (const child of Object.values(value)) freeze(child);

@@ -1,6 +1,6 @@
 import type { ControlObject, ControlValue } from "./session-contract.ts";
 
-export type McpContextFamily = "resources" | "prompts";
+type McpContextFamily = "resources" | "prompts";
 export interface McpContextEntry {
   readonly reference: string;
   readonly family: McpContextFamily;
