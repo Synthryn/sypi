@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { onFrame } from "../../state/frame.ts";
 import { configWith } from "../testing.tsx";
 import { mount, numbered, rowWith, toggle, unmountCards } from "./harness.tsx";
 
@@ -24,19 +25,17 @@ describe("tool cards", () => {
   it("turns the running spinner, and holds its first glyph under reduced motion", async () => {
     const spinner = { tools: { spinnerFrames: "\u25d0\u25d3", spinnerMs: 40 } };
     const run = { id: "c1", name: "bash", input: "run a" };
-    // The spinner's timers start on mount, so the fake clock goes in first.
-    vi.useFakeTimers({
-      toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "performance"],
-    });
+    // Only the ticker's interval is faked: the frame it schedules and the render settle stay real.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const moving = await mount([run], spinner);
     expect(rowWith(moving.view.frame(), "run a")).toContain("\u25d0");
-    // One 40 ms tick, plus the frame it lands on.
-    await vi.advanceTimersByTimeAsync(70);
-    await moving.settle();
-    expect(rowWith(moving.view.frame(), "run a")).toContain("\u25d3");
+    vi.advanceTimersByTime(40);
+    await vi.waitFor(() => expect(rowWith(moving.view.frame(), "run a")).toContain("\u25d3"));
     await unmountCards();
     const still = await mount([run], { ...spinner, progress: { reduceMotion: true } });
-    await vi.advanceTimersByTimeAsync(70);
+    vi.advanceTimersByTime(120);
+    // Frame jobs run in order, so any tick the interval queued has landed once this one does.
+    await new Promise<void>((resolve) => onFrame(resolve));
     await still.settle();
     expect(rowWith(still.view.frame(), "run a")).toContain("\u25d0");
   });
