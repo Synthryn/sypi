@@ -14,7 +14,7 @@ interface Session {
   notice: string;
   draft: string;
   /** The schedule whose delete awaits the person's word. */
-  deleting?: number;
+  deleting?: number | undefined;
 }
 
 const clip = (value: string, max: number) =>

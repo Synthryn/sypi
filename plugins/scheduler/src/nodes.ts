@@ -6,11 +6,11 @@ export type Node =
 export type NodeKind = Node["kind"];
 
 export const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
-export const button = (nodeId: string, label: string, icon: string): Node => ({
+export const button = (nodeId: string, label: string, icon?: string): Node => ({
   kind: "button",
   nodeId,
   label,
-  icon,
+  ...(icon === undefined ? {} : { icon }),
 });
 
 /** The node kinds a tree uses; the host requires a view to declare exactly these. */
