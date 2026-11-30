@@ -170,8 +170,10 @@ export function EmptyState({
   return (
     <Surface compact>
       <div className={`flex ${touch ? "flex-col gap-1" : "flex-row items-center gap-4"}`}>
-        <div className="flex flex-row gap-2 flex-1 min-w-0">
-          <span className={`shrink-0 text-accent ${theme.typography.headline}`}>
+        <div className="flex flex-row items-center gap-2 flex-1 min-w-0">
+          <span
+            className={`shrink-0 px-2 bg-selected text-accent ${theme.radius.pill} ${theme.typography.headline}`}
+          >
             {theme.icons.info}
           </span>
           <div className="flex flex-col flex-1 min-w-0">

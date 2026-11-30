@@ -1,3 +1,9 @@
+import type { GoalView } from "../../runtime/control.ts";
+import type {
+  ExtensionBundle,
+  ExtensionDetails,
+  ExtensionOffer,
+} from "../../runtime/extensions.ts";
 import type {
   EventEnvelope,
   EventHistoryIdentity,
@@ -44,6 +50,14 @@ export type ApprovalDecision = "approved" | "denied" | "cancelled";
 export interface FixtureScript {
   /** Rows already in the transcript before the turn starts. */
   readonly history?: () => readonly FixtureEntry[];
+  /** The goal an in-memory goal package starts with; absent, the session has no goal package. */
+  readonly goal?: GoalView;
+  /** Packages the in-memory extension source can review and install, its catalog offers and bundles. */
+  readonly catalog?: {
+    readonly packages: Readonly<Record<string, ExtensionDetails>>;
+    readonly offers: readonly ExtensionOffer[];
+    readonly bundles: readonly ExtensionBundle[];
+  };
   run(turn: FixtureTurn): Promise<void>;
 }
 

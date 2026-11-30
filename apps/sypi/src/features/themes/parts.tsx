@@ -1,4 +1,4 @@
-import type { ReactElement, Ref } from "react";
+import { useState, type ReactElement, type Ref } from "react";
 import { TextArea, type DirectHandle, type KeyboardEvent as KeyEvent } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
@@ -15,15 +15,20 @@ export function Field({
   onChange,
   onKeyDown,
   handle,
+  fit,
 }: {
   readonly label: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly onKeyDown: (event: KeyEvent) => void;
   readonly handle?: Ref<DirectHandle>;
+  /** Longest value, in cells, shown whole: a longer one reads with its middle cut until the field takes the focus. */
+  readonly fit?: number;
 }): ReactElement {
   const { theme } = useEnvironment();
   const { touch, buttonRows } = useMetrics();
+  const [editing, setEditing] = useState(false);
+  const cut = fit !== undefined && !editing && value.length > fit;
   return (
     <div className="flex flex-row items-center gap-2">
       <span className="shrink-0 text-subtle" style={{ width: "7ch" }}>
@@ -33,13 +38,25 @@ export function Field({
         className={`flex flex-row items-center flex-1 min-w-0 px-2 bg-surface focus-within:ring-2 focus-within:ring-ring ${theme.radius.control}`}
         style={{ height: `${touch ? buttonRows : 1}rem` }}
       >
-        <TextArea
-          {...(handle === undefined ? {} : { ref: handle })}
-          className="h-[1rem] w-full text-ink"
-          value={value}
-          onChange={onChange}
-          onKeyDown={onKeyDown}
-        />
+        {cut ? (
+          // A path with no space to break at would shrink to fit one line; the ends are what tell paths apart.
+          <button
+            className="flex-1 min-w-0 text-left text-ink"
+            onFocus={() => setEditing(true)}
+            onClick={() => setEditing(true)}
+          >
+            {`${value.slice(0, Math.ceil((fit - 1) / 2))}…${value.slice(-Math.floor((fit - 1) / 2))}`}
+          </button>
+        ) : (
+          <TextArea
+            {...(handle === undefined ? {} : { ref: handle })}
+            {...(fit === undefined ? {} : { autoFocus: editing, onBlur: () => setEditing(false) })}
+            className="h-[1rem] w-full text-ink"
+            value={value}
+            onChange={onChange}
+            onKeyDown={onKeyDown}
+          />
+        )}
       </div>
     </div>
   );

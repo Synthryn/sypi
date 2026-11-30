@@ -289,6 +289,14 @@ describe("a package's JSON result", () => {
     expect(m.view.frame()).toContain("deep");
   });
 
+  it("opens the records of a list so a diagnostic's message reads without a click", async () => {
+    const m = await mount(
+      [call({ ok: true, diagnostics: [{ level: "warning", message: "command denied" }] }, "ping")],
+      open,
+    );
+    expect(m.view.frame()).toContain("command denied");
+  });
+
   it("draws a command-style { text, truncated } result as its text, with a chip only when cut", async () => {
     const m = await mount(
       [call({ text: "## main\n M a.txt", truncated: false }, "git_status")],

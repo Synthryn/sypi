@@ -2,9 +2,11 @@ import {
   attachFixture,
   createFixtureRuntime,
   FIXTURE_SCRIPTS,
+  type FixtureScript,
   type FixtureScriptName,
 } from "../testing/fixture/index.ts";
 import type { ClientStore } from "../state/client-store.ts";
+import { fixtureGoal } from "../testing/fixture/goal.ts";
 import { createRuntimeAdapter } from "./adapter.ts";
 import type { RuntimeSession } from "./connect.ts";
 import { createSubscriptionSource } from "./subscription.ts";
@@ -29,6 +31,7 @@ export function fixtureSession(
     readonly onError?: (error: unknown) => void;
   } = {},
 ): RuntimeSession {
+  const { goal, catalog } = FIXTURE_SCRIPTS[name] as FixtureScript;
   const runtime = createFixtureRuntime({
     script: FIXTURE_SCRIPTS[name],
     ...(options.autoApproveMs === false
@@ -52,7 +55,10 @@ export function fixtureSession(
     exit: noWorkQuit(),
     memory: inMemoryMemory(),
     mcp: inMemoryMcp(),
-    extensions: inMemoryExtensions({}),
+    extensions:
+      catalog === undefined
+        ? inMemoryExtensions({})
+        : inMemoryExtensions(catalog.packages, catalog.offers, catalog.bundles),
     skills: () => inMemorySkills(),
     models: fixtureModels(),
     admin: fixtureProfileAdmin(`Fixture ${name}`),
@@ -60,6 +66,7 @@ export function fixtureSession(
     sessionId: attached.snapshot.get().projection.identity.sessionId,
     detach: () => Promise.resolve({ ok: false, reason: "the fixture has no runtime to leave" }),
     control: {
+      ...(goal === undefined ? {} : { goal: fixtureGoal(goal) }),
       send: () =>
         Promise.resolve({
           ok: false,

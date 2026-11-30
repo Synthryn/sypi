@@ -54,6 +54,15 @@ async function mount(
 const rowOf = (frame: string, text: string): number =>
   frame.split("\n").findIndex((line) => line.includes(text));
 
+describe("theme studio file field", () => {
+  it("shows a long path with its middle cut until the field has the focus", async () => {
+    const m = await mount({}, 60, 100);
+    await m.open();
+    // The export directory is the temp folder, far longer than the field is wide.
+    expect(m.view.frame()).toMatch(/File\s+\/nonexistent-sypi-home\/.*….*dark-custom\.json/u);
+  });
+});
+
 describe("theme studio on a phone", () => {
   it("wraps its controls inside the window instead of cutting them at the edge", async () => {
     const m = await mount({}, 70, 40);

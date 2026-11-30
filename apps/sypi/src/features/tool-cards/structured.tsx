@@ -208,7 +208,9 @@ function Node({
             <Limited
               items={children}
               render={(shown) =>
-                shown.map(([key, item]) => <Node key={key} name={key} value={item} open={false} />)
+                shown.map(([key, item]) => (
+                  <Node key={key} name={key} value={item} open={open && Array.isArray(value)} />
+                ))
               }
             />
           ) : (

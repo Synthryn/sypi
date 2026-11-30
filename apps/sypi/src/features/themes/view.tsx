@@ -28,7 +28,10 @@ function Editor({
   readonly hexField: RefObject<DirectHandle | null>;
 }): ReactElement | null {
   const { theme: chrome, config } = useEnvironment();
-  const split = useRenderContext().viewport.columns < config.responsive.narrowColumns;
+  const { columns } = useRenderContext().viewport;
+  const split = columns < config.responsive.narrowColumns;
+  // The field is about half a wide window and all of a narrow one, less its label and padding.
+  const fileFit = Math.max(16, Math.min(columns - 14, 50));
   const text = config.studio.text;
   const state = useStore(studio.state, (s) => s);
   const { draft, theme, selected } = state;
@@ -169,6 +172,7 @@ function Editor({
         <Field
           label={text.fileLabel}
           value={state.file}
+          fit={fileFit}
           onChange={(file) => studio.setFile(file)}
           onKeyDown={submit(() => studio.exportFile())}
         />

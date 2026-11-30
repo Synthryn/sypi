@@ -66,6 +66,7 @@ export function GoalCard({
         <div className={`flex flex-row flex-wrap ${gap}`}>
           {buttons.toggle !== undefined && (
             <Button
+              size="compact"
               label={buttons.toggle === "resume" ? settings.resumeLabel : settings.pauseLabel}
               variant={buttons.toggle === "resume" ? "primary" : "secondary"}
               onPress={() => (buttons.toggle === "resume" ? commands.resume() : commands.pause())}
@@ -73,6 +74,7 @@ export function GoalCard({
           )}
           {buttons.complete && (
             <Button
+              size="compact"
               label={settings.completeLabel}
               variant="secondary"
               onPress={() => commands.complete()}
