@@ -1,5 +1,11 @@
 import { join } from "node:path";
-import { boolSetting, textSetting, type SettingDefinition, sensitive } from "../registry.ts";
+import {
+  boolSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+  sensitive,
+} from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Prompt templates" } as const;
@@ -7,54 +13,100 @@ const UI = { tab: "Interface", group: "Prompt templates" } as const;
 export const promptsEnabled = boolSetting({
   id: "prompts.enabled",
   default: true,
-  description: "The prompt templates plugin: /prompts and its palette entry. Off removes both.",
+  description:
+    "The saved prompts plugin: each prompt as a /command, the /prompts manager and its palette entry. Off removes them.",
   ui: { ...UI, label: "Enabled" },
 });
-export const promptsDirectory = textSetting({
-  id: "prompts.directory",
-  default: "",
-  empty: true,
-  description: "Folder of your own prompt templates (*.md); empty means prompts/ in the SyPi home.",
-  ui: { ...UI, label: "Folder" },
+// A repository's own settings must not redirect where prompts are read and written.
+export const promptsDirectory = sensitive(
+  textSetting({
+    id: "prompts.directory",
+    default: "",
+    empty: true,
+    description: "Folder of your own saved prompts (*.md); empty means prompts/ in the SyPi home.",
+    ui: { ...UI, label: "Folder" },
+  }),
+);
+const width = intSetting({
+  id: "prompts.width",
+  default: 100,
+  min: 40,
+  max: 240,
+  description: "Width of the prompts manager, in cells; it never exceeds the window.",
+  ui: { ...UI, label: "Manager width" },
 });
 
 const PROMPTS_TABLE = textTable("prompts", UI, {
   projectDirectory: [
     ".sypi/prompts",
     "Project folder",
-    "Folder of the project's templates, relative to the workspace; empty reads none.",
+    "Folder of the project's prompts, relative to the workspace; empty reads none.",
   ],
-  title: ["Prompts", "Title", "Heading of the prompt list."],
-  placeholder: ["Search prompts", "Search hint", "Hint in the prompt list's search field."],
-  globalSource: ["global", "Global source name", "Names templates from your own folder."],
-  projectSource: ["project", "Project source name", "Names templates from the project folder."],
-  newCommand: ["new", "New subcommand", "`/prompts new <name>` creates a template and opens it."],
-  editCommand: ["edit", "Edit subcommand", "`/prompts edit <name>` opens a template's file."],
+  title: ["Prompts", "Title", "Heading of the prompt manager."],
+  placeholder: ["Search prompts", "Search hint", "Hint in the prompt manager's search field."],
+  globalSource: ["global", "Global source name", "Names prompts from your own folder."],
+  projectSource: ["project", "Project source name", "Names prompts from the project folder."],
+  newCommand: ["new", "New subcommand", "`/prompts new <name>` starts a prompt in the editor."],
+  editCommand: ["edit", "Edit subcommand", "`/prompts edit <name>` opens a prompt in the editor."],
   starter: [
-    "---\ndescription: \n---\n$ARGUMENTS\n",
-    "New template text",
-    "Text a new template starts with.",
+    "$ARGUMENTS",
+    "New prompt text",
+    "Text a new prompt starts with; $ARGUMENTS and $1, $2... take what follows the command.",
   ],
   openCommand: [
     "",
     "Open command",
-    "Program that opens a template file; empty uses the system opener (open or xdg-open).",
+    "Program that opens a prompt file from the manager; empty uses the system opener (open or xdg-open).",
   ],
-  notFound: ["No prompt template named {name}", "Not found", "{name} is the name asked for."],
+  notFound: ["No prompt named {name}", "Not found", "{name} is the name asked for."],
+  invalidName: [
+    "A name is letters, digits, dot, dash or underscore, starting with a letter or digit",
+    "Invalid name",
+    "Shown when a prompt name cannot be a file name.",
+  ],
+  exists: [
+    "A prompt named {name} already exists here",
+    "Name taken",
+    "{name} is the name asked for.",
+  ],
   empty: [
-    "No prompt templates yet: /prompts new <name> creates one",
-    "No templates",
-    "Shown when no folder holds a template.",
+    "No saved prompts yet. New writes the first one.",
+    "No prompts",
+    "Shown when no folder holds a prompt.",
+  ],
+  noMatch: ["No prompt matches", "No match", "Shown when the search matches nothing."],
+  newLabel: ["New", "New button", "Button that starts a prompt."],
+  editLabel: ["Edit", "Edit button", "Button that edits the chosen prompt."],
+  duplicateLabel: ["Duplicate", "Duplicate button", "Button that copies the chosen prompt."],
+  deleteLabel: ["Delete", "Delete button", "Button that deletes the chosen prompt."],
+  useLabel: ["Use", "Use button", "Button that puts the chosen prompt in the composer."],
+  openLabel: ["Open file", "Open file button", "Button that opens the prompt's file."],
+  saveLabel: ["Save", "Save button", "Button that saves the prompt being edited."],
+  cancelLabel: ["Cancel", "Cancel button", "Button that leaves the editor or a confirmation."],
+  confirmDelete: ["Delete /{name}?", "Delete question", "{name} is the prompt to delete."],
+  confirmYes: ["Delete", "Confirm delete button", "Button that confirms a deletion."],
+  nameLabel: ["Name", "Name field", "Label of the name field."],
+  descriptionLabel: ["About", "Description field", "Label of the description field."],
+  hintLabel: ["Args", "Arguments field", "Label of the arguments hint field."],
+  bodyLabel: ["Prompt text", "Text field", "Accessible name of the prompt text field."],
+  scopeLabel: ["Where", "Scope choice", "Accessible name of the global or project choice."],
+  copySuffix: ["-copy", "Copy suffix", "Added to a duplicate's name."],
+  hints: [
+    "enter use  alt+n new  alt+e edit  alt+d duplicate  alt+x delete  esc close",
+    "Key hints",
+    "Footnote of the manager; empty hides it.",
   ],
 });
 const PROMPTS_TEXT = {
   ...PROMPTS_TABLE,
+  projectDirectory: sensitive(PROMPTS_TABLE.projectDirectory),
   openCommand: sensitive(PROMPTS_TABLE.openCommand),
 };
 
 export const PROMPTS_SETTINGS = [
   promptsEnabled,
   promptsDirectory,
+  width,
   ...Object.values(PROMPTS_TEXT),
 ] as const;
 
@@ -62,6 +114,7 @@ export type PromptsConfig = TextValues<typeof PROMPTS_TEXT> & {
   readonly enabled: boolean;
   /** Resolved: never empty. */
   readonly directory: string;
+  readonly width: number;
 };
 
 export function promptsConfig(
@@ -73,5 +126,6 @@ export function promptsConfig(
     ...textValues(PROMPTS_TEXT, get),
     enabled: get(promptsEnabled),
     directory: directory === "" ? join(home, "prompts") : directory,
+    width: get(width),
   };
 }

@@ -21,43 +21,43 @@ Type `/` at the start of a prompt for the command list. Typing narrows it (fuzzy
 `composer.completionMatch`), Tab or Enter completes, and an argument follows the name
 (`/theme paper`). `composer.slashPrefix` changes the character.
 
-| Command                    | Action id              | What it does                                                                                                               |
-| -------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `/model`                   | `model.pick`           | Choose the model (and its effort/thinking where it has them)                                                               |
-| `/login`                   | `provider.login`       | Sign in to a provider: OAuth, device code or API key                                                                       |
-| `/profile`                 | `profile.pick`         | Choose the profile; the profile editor opens from here                                                                     |
-| `/new`                     | `session.new`          | Start a new session (Ctrl+N)                                                                                               |
-| `/resume`                  | `session.switch`       | Session library: find, resume, pin, archive, rename (Ctrl+O)                                                               |
-| `/fork`, `/fork pick`      | `session.fork`         | Copy the conversation up to the last finished reply (or a picked message) into a new session and switch to it              |
-| `/fork-from`               | `session.fork.pick`    | Pick the message to fork from                                                                                              |
-| `/tree`                    | `session.tree`         | The session family of the current session as a tree; Enter opens one                                                       |
-| `/settings`                | `settings.open`        | The settings page (Ctrl+,)                                                                                                 |
-| `/cd <dir>`, `/move <dir>` | `workspace.cd`         | Move the session to another working directory                                                                              |
-| `/add-dir <path>`          | `session.dirs.add`     | Add a directory to this session's workspace (multi-repo work; see [added directories](directories.md))                     |
-| `/dirs`                    | `session.dirs`         | List the session's directories and remove added ones                                                                       |
-| `/projects`, `/p`, `/open` | `projects.open`        | Projects switcher: recent folders, pin, search, open here or in a new tab (Alt+P)                                          |
-| `/side <q>`, `/btw <q>`    | `session.side`         | Ask a side question without disturbing the conversation                                                                    |
-| `/compact`                 | `session.compact`      | Compact the conversation context                                                                                           |
-| `/help`                    | `help.open`            | Help                                                                                                                       |
-| `/stop`                    | `run.stop`             | Stop the current task (Esc)                                                                                                |
-| `/theme <id>`              | `theme.set`            | Switch theme                                                                                                               |
-| `/theme studio`, `/studio` | `theme.studio`         | The theme studio: edit design tokens with a live preview and save a user theme                                             |
-| `/usage`                   | `usage.open`           | Token, cost and context-window use of the session                                                                          |
-| `/receipts`                | `usage.receipts.open`  | Saved requests and their receipts                                                                                          |
-| `/stats`                   | `stats.open`           | Tokens, cost, models, tools and activity by day (a page with a chart and tables)                                           |
-| `/instructions`            | `instructions.preview` | Preview the instructions of the next request                                                                               |
-| `/prompts`                 | `prompts.open`         | Insert one of your prompt templates                                                                                        |
-| `/older`                   | `transcript.older`     | Load older saved messages                                                                                                  |
-| `/outline`                 | `outline.open`         | Search the turns of the conversation and jump to one                                                                       |
-| `/files [filter]`          | `explorer.open`        | The workspace file tree with git markers: attach `@path`, open in the editor, reveal in review (`explorer.*`)              |
-| `/timeline`                | `session.timeline`     | Timeline of the session: turns, tool calls with durations, approvals, edits and failures; scrub, filter, jump (`replay.*`) |
-| `/find`                    | `find.open`            | Find in the conversation: highlights every match, Enter steps, Esc closes (`find.*` settings, Ctrl+F)                      |
-| `/continue-queue`          | `queue.continue`       | Resume the paused queue of this session                                                                                    |
-| `/quit-settings`           | `quit.settings`        | What quitting does with work still running                                                                                 |
-| `/resume-subscription`     | `subscription.resume`  | Resume a paused subscription now                                                                                           |
-| `/cancel-subscription`     | `subscription.cancel`  | Cancel the requests waiting on a paused subscription                                                                       |
-| `/onboarding`              | `onboarding.run`       | Run the first-run flow again                                                                                               |
-| `/goal ...`                | `goal.run`             | Set, resume, stop or show the session goal (needs the goal package)                                                        |
+| Command                    | Action id              | What it does                                                                                                                |
+| -------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `/model`                   | `model.pick`           | Choose the model (and its effort/thinking where it has them)                                                                |
+| `/login`                   | `provider.login`       | Sign in to a provider: OAuth, device code or API key                                                                        |
+| `/profile`                 | `profile.pick`         | Choose the profile; the profile editor opens from here                                                                      |
+| `/new`                     | `session.new`          | Start a new session (Ctrl+N)                                                                                                |
+| `/resume`                  | `session.switch`       | Session library: find, resume, pin, archive, rename (Ctrl+O)                                                                |
+| `/fork`, `/fork pick`      | `session.fork`         | Copy the conversation up to the last finished reply (or a picked message) into a new session and switch to it               |
+| `/fork-from`               | `session.fork.pick`    | Pick the message to fork from                                                                                               |
+| `/tree`                    | `session.tree`         | The session family of the current session as a tree; Enter opens one                                                        |
+| `/settings`                | `settings.open`        | The settings page (Ctrl+,)                                                                                                  |
+| `/cd <dir>`, `/move <dir>` | `workspace.cd`         | Move the session to another working directory                                                                               |
+| `/add-dir <path>`          | `session.dirs.add`     | Add a directory to this session's workspace (multi-repo work; see [added directories](directories.md))                      |
+| `/dirs`                    | `session.dirs`         | List the session's directories and remove added ones                                                                        |
+| `/projects`, `/p`, `/open` | `projects.open`        | Projects switcher: recent folders, pin, search, open here or in a new tab (Alt+P)                                           |
+| `/side <q>`, `/btw <q>`    | `session.side`         | Ask a side question without disturbing the conversation                                                                     |
+| `/compact`                 | `session.compact`      | Compact the conversation context                                                                                            |
+| `/help`                    | `help.open`            | Help                                                                                                                        |
+| `/stop`                    | `run.stop`             | Stop the current task (Esc)                                                                                                 |
+| `/theme <id>`              | `theme.set`            | Switch theme                                                                                                                |
+| `/theme studio`, `/studio` | `theme.studio`         | The theme studio: edit design tokens with a live preview and save a user theme                                              |
+| `/usage`                   | `usage.open`           | Token, cost and context-window use of the session                                                                           |
+| `/receipts`                | `usage.receipts.open`  | Saved requests and their receipts                                                                                           |
+| `/stats`                   | `stats.open`           | Tokens, cost, models, tools and activity by day (a page with a chart and tables)                                            |
+| `/instructions`            | `instructions.preview` | Preview the instructions of the next request                                                                                |
+| `/prompts`                 | `prompts.open`         | Saved prompts: search, preview, new, edit, duplicate, delete; each prompt is also a `/name` command ([prompts](prompts.md)) |
+| `/older`                   | `transcript.older`     | Load older saved messages                                                                                                   |
+| `/outline`                 | `outline.open`         | Search the turns of the conversation and jump to one                                                                        |
+| `/files [filter]`          | `explorer.open`        | The workspace file tree with git markers: attach `@path`, open in the editor, reveal in review (`explorer.*`)               |
+| `/timeline`                | `session.timeline`     | Timeline of the session: turns, tool calls with durations, approvals, edits and failures; scrub, filter, jump (`replay.*`)  |
+| `/find`                    | `find.open`            | Find in the conversation: highlights every match, Enter steps, Esc closes (`find.*` settings, Ctrl+F)                       |
+| `/continue-queue`          | `queue.continue`       | Resume the paused queue of this session                                                                                     |
+| `/quit-settings`           | `quit.settings`        | What quitting does with work still running                                                                                  |
+| `/resume-subscription`     | `subscription.resume`  | Resume a paused subscription now                                                                                            |
+| `/cancel-subscription`     | `subscription.cancel`  | Cancel the requests waiting on a paused subscription                                                                        |
+| `/onboarding`              | `onboarding.run`       | Run the first-run flow again                                                                                                |
+| `/goal ...`                | `goal.run`             | Set, resume, stop or show the session goal (needs the goal package)                                                         |
 
 `/cd` asks before moving according to `session.cdConfirm` (`always`, `dirty` or `never`). `/compact`
 can also run by itself before a message when `session.autoCompact` is on and the context use

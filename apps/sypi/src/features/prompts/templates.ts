@@ -1,10 +1,12 @@
 import { readdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
-/** A saved prompt: `<name>.md` in a prompts folder, optional `description` front matter. */
+/** A saved prompt: `<name>.md` in a prompts folder, optional `description` and `arguments` front matter. */
 export interface PromptTemplate {
   readonly name: string;
   readonly description: string;
+  /** What the command takes, as the file says it (`arguments:`); empty when it does not say. */
+  readonly arguments: string;
   readonly body: string;
   readonly path: string;
   readonly source: "global" | "project";
@@ -13,16 +15,49 @@ export interface PromptTemplate {
 /** Names a template file may have: no separators, so a name never leaves its folder. */
 export const TEMPLATE_NAME = /^[\w][\w.-]*$/u;
 
-const PLACEHOLDER = /\$(ARGUMENTS|@|[1-9]\d*)/gu;
+/** A file larger than this is not a prompt; it is never read into the composer. */
+const MAX_BYTES = 64 * 1024;
 
-/** Splits off `---` front matter; only its `description:` line is read. */
-export function parseTemplate(text: string): { description: string; body: string } {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/u.exec(text);
+const PLACEHOLDER = /\$(ARGUMENTS|@|[1-9]\d*)|\$\{@:([1-9]\d*)\}/gu;
+
+const FRONT = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/u;
+
+const unquote = (value: string): string => value.replace(/^(["'])(.*)\1$/u, "$2").trim();
+
+function field(front: string, key: string): string {
+  return unquote(new RegExp(`^${key}:[ \\t]*(.*)$`, "mu").exec(front)?.[1]?.trim() ?? "");
+}
+
+/** Splits off `---` front matter; only its `description:` and `arguments:` lines are read, as plain text. */
+export function parseTemplate(text: string): {
+  description: string;
+  arguments: string;
+  body: string;
+} {
+  const match = FRONT.exec(text);
   const body = match === null ? text : text.slice(match[0].length);
-  const front = /^description:\s*(.*)$/mu.exec(match?.[1] ?? "")?.[1]?.trim() ?? "";
+  const front = match?.[1] ?? "";
   const description =
-    front !== "" ? front : (body.split("\n").find((line) => line.trim() !== "") ?? "");
-  return { description: description.trim(), body };
+    field(front, "description") || (body.split("\n").find((line) => line.trim() !== "") ?? "");
+  return {
+    description: description.trim(),
+    arguments: field(front, "arguments") || field(front, "argument-hint"),
+    body,
+  };
+}
+
+/** The file text of a prompt: front matter only for what is set. */
+export function serializeTemplate(parts: {
+  readonly description: string;
+  readonly arguments: string;
+  readonly body: string;
+}): string {
+  const lines = [
+    ...(parts.description.trim() === "" ? [] : [`description: ${parts.description.trim()}`]),
+    ...(parts.arguments.trim() === "" ? [] : [`arguments: ${parts.arguments.trim()}`]),
+  ];
+  const body = parts.body.endsWith("\n") ? parts.body : `${parts.body}\n`;
+  return lines.length === 0 ? body : `---\n${lines.join("\n")}\n---\n${body}`;
 }
 
 /** Arguments as a shell would split them: whitespace separates, quotes group. */
@@ -34,37 +69,57 @@ export function splitArguments(text: string): string[] {
 
 export const hasPlaceholders = (body: string): boolean => new RegExp(PLACEHOLDER).test(body);
 
+/** What the command takes: the file's `arguments`, else the placeholders its text uses (`$1 $2`, `$ARGUMENTS`). */
+export function argumentHint(template: Pick<PromptTemplate, "arguments" | "body">): string {
+  if (template.arguments !== "") return template.arguments;
+  const used = [...template.body.matchAll(new RegExp(PLACEHOLDER))];
+  const numbered = [...new Set(used.map((m) => m[1] ?? m[2] ?? "").filter((n) => /^\d+$/u.test(n)))]
+    .map(Number)
+    .toSorted((a, b) => a - b);
+  const rest = used.some((m) => m[1] === "ARGUMENTS" || m[1] === "@" || m[2] !== undefined);
+  return [...numbered.map((n) => `$${n}`), ...(rest ? ["$ARGUMENTS"] : [])].join(" ");
+}
+
 /**
- * `$1`, `$2`... take the arguments in order, `$ARGUMENTS` and `$@` all of them; a template without
- * placeholders gets the arguments appended after a blank line.
+ * `$1`, `$2`... take the arguments in order, `$ARGUMENTS` and `$@` all of them, `${@:N}` from the
+ * Nth on; a template without placeholders gets the arguments appended after a blank line.
  */
 export function expandTemplate(body: string, args: readonly string[]): string {
   const all = args.join(" ");
   if (!hasPlaceholders(body)) return all === "" ? body.trimEnd() : `${body.trimEnd()}\n\n${all}`;
   return body
-    .replace(PLACEHOLDER, (_, name: string) =>
-      name === "ARGUMENTS" || name === "@" ? all : (args[Number(name) - 1] ?? ""),
+    .replace(PLACEHOLDER, (_, name: string | undefined, from: string | undefined) =>
+      from !== undefined
+        ? args.slice(Number(from) - 1).join(" ")
+        : name === "ARGUMENTS" || name === "@"
+          ? all
+          : (args[Number(name) - 1] ?? ""),
     )
     .trimEnd();
 }
 
-/** Every `*.md` in the folders, sorted by name; a folder that does not exist holds none. */
+/** Every regular `*.md` in the folders, sorted by name; a folder that does not exist holds none. */
 export async function loadTemplates(
   folders: readonly { readonly path: string; readonly source: PromptTemplate["source"] }[],
 ): Promise<PromptTemplate[]> {
   const found = await Promise.all(
     folders.map(async ({ path, source }) => {
-      const names = await readdir(path).catch(() => [] as string[]);
-      const files = names.filter(
-        (name) => name.endsWith(".md") && TEMPLATE_NAME.test(basename(name, ".md")),
+      const entries = await readdir(path, { withFileTypes: true }).catch(() => []);
+      const files = entries.filter(
+        (entry) =>
+          entry.isFile() &&
+          entry.name.endsWith(".md") &&
+          TEMPLATE_NAME.test(basename(entry.name, ".md")),
       );
-      return Promise.all(
+      const read = await Promise.all(
         files.map(async (file) => {
-          const full = join(path, file);
-          const { description, body } = parseTemplate(await readFile(full, "utf8"));
-          return { name: basename(file, ".md"), description, body, path: full, source };
+          const full = join(path, file.name);
+          const text = await readFile(full, "utf8").catch(() => "");
+          if (text.length > MAX_BYTES) return undefined;
+          return { name: basename(file.name, ".md"), ...parseTemplate(text), path: full, source };
         }),
       );
+      return read.filter((t) => t !== undefined);
     }),
   );
   return found.flat().toSorted((a, b) => a.name.localeCompare(b.name));

@@ -1,27 +1,25 @@
 import { spawn } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import type { ReactElement } from "react";
-import { CommandPalette } from "sytui";
-import type { ActionResult } from "../../actions/registry.ts";
 import type { PromptsConfig } from "../../config/domains/prompts.ts";
-import { useStore } from "../../state/store.ts";
-import { createStore, type Store } from "../../state/create-store.ts";
-import { useEnvironment } from "../../theme/context.tsx";
+import type { ActionResult } from "../../actions/registry.ts";
 import type { Feature, FeatureContext } from "../feature.ts";
 import { fill } from "../session-commands/model.ts";
+import { createLibrary } from "./library.ts";
 import {
+  argumentHint,
   expandTemplate,
   findTemplate,
   hasPlaceholders,
-  loadTemplates,
   splitArguments,
   TEMPLATE_NAME,
   type PromptTemplate,
 } from "./templates.ts";
+import { PromptsSheet } from "./view.tsx";
 
 export const PROMPTS_OPEN = "prompts.open";
 const OWNER = "plugin:prompts";
+/** Owner of the one command per saved prompt, so reloading them leaves the manager's own action alone. */
+const OWNER_COMMANDS = "plugin:prompts.commands";
 
 /** Opens a file with the configured program, else the system opener; never waits for it. */
 function systemOpen(path: string, command: string): void {
@@ -31,45 +29,11 @@ function systemOpen(path: string, command: string): void {
   child.unref();
 }
 
-function Picker({
-  open,
-  templates,
-  choose,
-}: {
-  readonly open: Store<boolean>;
-  readonly templates: Store<readonly PromptTemplate[]>;
-  readonly choose: (template: PromptTemplate) => void;
-}): ReactElement | null {
-  const { config } = useEnvironment();
-  const isOpen = useStore(open, (value) => value);
-  const list = useStore(templates, (value) => value);
-  if (!isOpen) return null;
-  const ui = config.prompts;
-  const items = list.map((template) => ({
-    id: template.path,
-    label: template.name,
-    description: `${template.description}  (${template.source === "project" ? ui.projectSource : ui.globalSource})`,
-    keywords: template.body.slice(0, 200),
-  }));
-  return (
-    <CommandPalette
-      isOpen
-      onOpenChange={(next) => open.set(next)}
-      title={ui.title}
-      placeholder={list.length === 0 ? ui.empty : ui.placeholder}
-      sources={[{ id: "prompts", title: ui.title, items }]}
-      onAction={(item) => {
-        const template = list.find((t) => t.path === item.id);
-        if (template !== undefined) choose(template);
-      }}
-    />
-  );
-}
-
 /**
- * The prompt templates plugin: `/prompts` lists the templates of your prompts folder and the
- * project's, `/prompts <name> <args>` puts one in the composer with the arguments filled in, and
- * `/prompts new|edit <name>` opens a template's file. Turned off, it is absent.
+ * Saved prompts: every `<name>.md` of your prompts folder and the project's is a `/name` command
+ * (arguments fill `$1`, `$ARGUMENTS`...) that puts the text in the composer for you to read and
+ * send; `/prompts` manages them (search, preview, new, edit, duplicate, delete). Prompt files are
+ * text only: they run nothing and change no setting. Turned off, it is absent.
  */
 export function createPromptsFeature(
   deps: { readonly open?: (path: string, config: PromptsConfig) => void } = {},
@@ -79,61 +43,85 @@ export function createPromptsFeature(
     id: "prompts",
     install(context: FeatureContext) {
       const { actions, app, client, config, slots } = context;
-      const open = createStore(false);
-      const templates = createStore<readonly PromptTemplate[]>([]);
-      const folders = () => {
-        const ui = config.get().prompts;
-        const workspace = app.get().runtime?.workspace ?? process.cwd();
-        return [
-          { path: ui.directory, source: "global" as const },
-          ...(ui.projectDirectory === ""
-            ? []
-            : [
-                {
-                  path: isAbsolute(ui.projectDirectory)
-                    ? ui.projectDirectory
-                    : join(workspace, ui.projectDirectory),
-                  source: "project" as const,
-                },
-              ]),
-        ];
-      };
+      const prefix = (): string => config.get().composer.slashPrefix;
+      const library = createLibrary({
+        config: () => config.get().prompts,
+        projectDir: () => {
+          const dir = config.get().prompts.projectDirectory;
+          if (dir === "") return undefined;
+          return isAbsolute(dir) ? dir : join(app.get().runtime?.workspace ?? process.cwd(), dir);
+        },
+        changed: (list) => commands(list),
+      });
       const insert = (text: string): void =>
         client.setDraft(client.get().activeSessionId ?? "", text);
-      const choose = (template: PromptTemplate): void => {
-        open.set(false);
-        const prefix = config.get().composer.slashPrefix;
-        // A template with placeholders waits in the composer for its arguments.
-        insert(
-          hasPlaceholders(template.body)
-            ? `${prefix}${actions.get(PROMPTS_OPEN)?.slash?.[0] ?? "prompts"} ${template.name} `
-            : expandTemplate(template.body, []),
+      /** The names that have a command of their own (a name a built-in command uses has none). */
+      const direct = new Set<string>();
+
+      function commands(list: readonly PromptTemplate[]): void {
+        actions.unregisterOwner(OWNER_COMMANDS);
+        direct.clear();
+        if (!config.get().prompts.enabled) return;
+        const taken = new Set(
+          actions
+            .list()
+            .flatMap((a) => a.slash ?? [])
+            .map((name) => name.toLowerCase()),
         );
+        for (const template of list) {
+          const id = `prompts.use.${template.name}`;
+          const winner = findTemplate(list, template.name);
+          if (winner !== template || taken.has(template.name.toLowerCase())) continue;
+          const hint = argumentHint(template);
+          actions.register({
+            id,
+            title: hint === "" ? template.description : `${template.description} · ${hint}`,
+            subtitle: `${prefix()}${template.name} · ${
+              template.source === "project"
+                ? config.get().prompts.projectSource
+                : config.get().prompts.globalSource
+            }`,
+            icon: "note",
+            slash: [template.name],
+            owner: OWNER_COMMANDS,
+            run: (argument) => {
+              insert(expandTemplate(template.body, splitArguments(argument ?? "")));
+            },
+          });
+          direct.add(template.name);
+        }
+      }
+
+      /** Into the composer: a prompt that takes arguments waits there for them. */
+      const use = (template: PromptTemplate): void => {
+        library.close();
+        if (!hasPlaceholders(template.body)) return insert(expandTemplate(template.body, []));
+        const command = direct.has(template.name)
+          ? template.name
+          : `${actions.get(PROMPTS_OPEN)?.slash?.[0] ?? "prompts"} ${template.name}`;
+        insert(`${prefix()}${command} `);
       };
 
       async function run(argument?: string): Promise<ActionResult> {
         const ui = config.get().prompts;
-        const list = await loadTemplates(folders());
-        templates.set(list);
+        await library.reload();
+        const list = library.state.get().list;
         const [name, ...args] = splitArguments(argument ?? "");
         if (name === undefined) {
-          open.set(true);
+          library.open();
           return { ok: true };
         }
         if (name === ui.newCommand || name === ui.editCommand) {
           const target = args[0] ?? "";
           if (!TEMPLATE_NAME.test(target))
             return { ok: false, reason: fill(ui.notFound, { name: target }) };
+          library.open();
           const existing = findTemplate(list, target);
-          if (existing === undefined && name === ui.editCommand) {
+          if (existing !== undefined) library.startEdit(existing);
+          else if (name === ui.editCommand) {
+            library.close();
             return { ok: false, reason: fill(ui.notFound, { name: target }) };
-          }
-          const path = existing?.path ?? join(ui.directory, `${target}.md`);
-          if (existing === undefined) {
-            await mkdir(ui.directory, { recursive: true });
-            await writeFile(path, ui.starter, { flag: "wx" });
-          }
-          openFile(path, ui);
+          } else library.startNew(target);
           return { ok: true };
         }
         const template = findTemplate(list, name);
@@ -143,38 +131,51 @@ export function createPromptsFeature(
       }
 
       let undo: (() => void) | undefined;
+      let scheduled: ReturnType<typeof setImmediate> | undefined;
       const sync = (): void => {
         const enabled = config.get().prompts.enabled;
         if (enabled && undo === undefined) {
           const action = actions.register({
             id: PROMPTS_OPEN,
-            title: "Prompt templates",
+            title: "Saved prompts",
             slash: ["prompts"],
             owner: OWNER,
             run,
           });
-          const picker = slots.register({
+          const sheet = slots.register({
             slot: "palette",
             owner: OWNER,
             op: { kind: "add" },
-            render: () => <Picker open={open} templates={templates} choose={choose} />,
+            render: () => (
+              <PromptsSheet
+                library={library}
+                use={use}
+                openFile={(t) => openFile(t.path, config.get().prompts)}
+              />
+            ),
           });
+          // After the first frame: reading the folders must not delay the start.
+          scheduled = setImmediate(() => void library.reload());
           undo = () => {
             action();
-            if (picker.ok) picker.registration.dispose();
-            open.set(false);
+            if (sheet.ok) sheet.registration.dispose();
+            library.close();
+            actions.unregisterOwner(OWNER_COMMANDS);
+            direct.clear();
           };
         } else if (!enabled && undo !== undefined) {
           undo();
           undo = undefined;
-        }
+        } else if (enabled) void library.reload();
       };
       const stop = config.subscribe(sync);
       sync();
       return () => {
         stop();
+        clearImmediate(scheduled);
         undo?.();
         undo = undefined;
+        library.dispose();
       };
     },
   };
