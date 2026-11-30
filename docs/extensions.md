@@ -11,7 +11,7 @@ tool has its own consent.
 state, and the catalog's packages that are not installed yet (`extensions.showCatalog`). The
 bundled catalog holds the official packages (all unsigned, pinned by digest): `goal`, `memory`,
 `plan`, `search-fetch`, `notifications`, `code-intelligence`, `subagents`, `reducer`, `browser`,
-`export`, `theme-pack`, `git`, `reader-formats`, `ssh-hosts`, `forgejo`, `image-gen`, `advisor`,
+`export`, `theme-pack`, `git`, `reader-formats`, `ssh-hosts`, `forgejo`, `advisor`,
 `skills-registry`, `eval-kernel`, `security-scan`, `debugger` and `stream-rules` (see
 [Official packages](#official-packages)).
 
@@ -122,7 +122,6 @@ nothing, and each tool or command asks for its own consent. Evidence per package
 | `reader-formats`  | Read-only, bounded `pdf.read`, `archive.list`, `archive.read` (zip, tar, tar.gz), `sqlite.query` and `json.query`; no network                                                                                                                                                                        |
 | `ssh-hosts`       | `ssh.hosts`, `ssh.exec`, `ssh.read`, `ssh.ls` through your system `ssh`, and a `/ssh` panel; a host is unusable until you approve it there, and ssh never prompts (`BatchMode`)                                                                                                                      |
 | `forgejo`         | Pull requests (diff, reviews, merge), issues and Actions runs (jobs, logs, re-run) of a Forgejo or Gitea instance you choose: read tools, write tools that wait for your **Post** press, the `/forge` panel and the commit status of HEAD in the status line; needs a destination and a stored token |
-| `image-gen`       | `image.generate`: sends a prompt to an OpenAI-compatible images endpoint you choose and saves the pictures as new workspace files, shown inline; uses file-backed network bodies                                                                                                                     |
 | `advisor`         | `/advisor ask`, `advisor.consult` and an optional auto mode: a bounded, redacted summary of the turn goes to a separately configured model whose advice is untrusted context; loop and token budget limits apply                                                                                     |
 | `skills-registry` | `/skills` panel and commands to search, install, update and remove skills from a git repository or folder after a review sheet, plus `skill.create` for a model-drafted skill you review                                                                                                             |
 | `eval-kernel`     | `eval.run`, `eval.reset` and `/eval`: Python and JavaScript kernels that keep their variables between cells; tables, JSON and PNG figures come back as typed results; every `eval.run` asks and shows the code                                                                                       |
@@ -143,7 +142,7 @@ for authenticated ones, a token under **Plugin tokens**; their READMEs give the 
 [export](../plugins/export/README.md), [theme-pack](../plugins/theme-pack/README.md),
 [git](../plugins/git/README.md), [reader-formats](../plugins/reader-formats/README.md),
 [ssh-hosts](../plugins/ssh-hosts/README.md), [forgejo](../plugins/forgejo/README.md),
-[image-gen](../plugins/image-gen/README.md), [advisor](../plugins/advisor/README.md),
+[advisor](../plugins/advisor/README.md),
 [skills-registry](../plugins/skills-registry/README.md), [eval-kernel](../plugins/eval-kernel/README.md),
 [security-scan](../plugins/security-scan/README.md), [debugger](../plugins/debugger/README.md),
 [stream-rules](../plugins/stream-rules/README.md), [plan](../plugins/plan/README.md),

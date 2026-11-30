@@ -125,8 +125,7 @@ URL-encoded form; the partial file is removed and the result carries `bodyWithhe
 carry `bodyFile` (with an empty `body`): a regular, non-symlink workspace file of at most
 `maxFileBytes`, sent with an exact `Content-Length`. Both paths are resolved against the
 workspace's real location; without `maxFileBytes`, outside paths, relative paths and
-missing directories are refused before any request. See the
-[image package](../plugins/image-gen/README.md).
+missing directories are refused before any request.
 
 ### Reporting effects of a failed invocation
 
@@ -995,5 +994,4 @@ refused with `not-authorized` before the person is asked. Like a network effect 
 consent, per destination **origin** (`https://vercel.com`): the approval dock names the address, and a saved
 or session grant covers that origin for the package, not other origins. A local client hands the address to
 `open` (macOS) or `xdg-open`; a client reached over SSH or mosh never starts a browser on the remote
-machine: it shows the address in a toast and copies it to the terminal's clipboard instead. See the
-[deploy package](../plugins/deploy/README.md) for an Open button.
+machine: it shows the address in a toast and copies it to the terminal's clipboard instead.

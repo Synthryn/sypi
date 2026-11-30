@@ -32,52 +32,29 @@
       "id": "web",
       "title": "Web",
       "icon": "web",
-      "description": "Search and fetch, a browser, API tools and page checks",
-      "plugins": [
-        "search-fetch",
-        "browser",
-        "http-client",
-        "openapi",
-        "web-preview",
-        "screenshot",
-        "a11y-audit"
-      ]
+      "description": "Search and fetch, a browser, API tools and web page previews",
+      "plugins": ["search-fetch", "browser", "http-client", "openapi", "web-preview", "screenshot"]
     },
     {
       "id": "devops",
       "title": "DevOps and cloud",
       "icon": "cloud",
       "description": "Containers, clusters, infrastructure and remote hosts",
-      "plugins": [
-        "containers",
-        "kubernetes",
-        "terraform",
-        "cloud",
-        "ssh-hosts",
-        "log-tail",
-        "env-doctor"
-      ]
+      "plugins": ["containers", "kubernetes", "terraform", "cloud", "ssh-hosts"]
     },
     {
       "id": "data",
       "title": "Data",
       "icon": "data",
       "description": "Databases, data files, notebooks and an evaluation kernel",
-      "plugins": [
-        "database",
-        "data-explorer",
-        "db-migrations",
-        "reader-formats",
-        "notebook",
-        "eval-kernel"
-      ]
+      "plugins": ["database", "db-migrations", "reader-formats", "notebook", "eval-kernel"]
     },
     {
       "id": "docs",
       "title": "Writing and docs",
       "icon": "docs",
-      "description": "Documentation lookup and preview, diagrams, exports and release notes",
-      "plugins": ["docs-lookup", "docs-preview", "diagrams", "export", "i18n", "release-notes"]
+      "description": "Documentation lookup and preview, diagrams and exports",
+      "plugins": ["docs-lookup", "docs-preview", "diagrams", "export"]
     },
     {
       "id": "git-hosting",

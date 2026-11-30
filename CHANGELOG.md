@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Removed plugins
+
+- Removed the skill-like and niche official plugins env-doctor, output-styles, release-notes, env-files, a11y-audit, benchmarks, bundle-size, code-metrics, data-explorer, dep-graph, deploy, experiments, graphql, i18n, licenses, prose-lint, scratchpad, search-replace, snippets, todo-scan, profiler, image-gen, local-models, log-tail, secrets-scan and regex-lab.
+
 ### Plugin panels
 
 - A panel the keyboard is in grows to a larger share of the window (Settings: Focused panel max height, and the phone

@@ -35,16 +35,12 @@ export const DEFAULT_TOOL_DEADLINES: ToolDeadlinePolicy = Object.freeze({
     "ssh-hosts": { tools: { "ssh.exec": 630_000 } },
     // Several children work in parallel and each may run for minutes.
     subagents: { tools: { "delegate-tool": 900_000 } },
-    // Image models routinely take longer than a minute; the network effect itself caps at 120 s.
-    "image-gen": { tools: { "image.generate": 130_000 } },
     // A cell may run for minutes; the plugin clamps each cell to the time the host leaves it.
     "eval-kernel": { tools: { "eval.run": 330_000 } },
     // An interactive capture waits for the person to pick a region or window.
     screenshot: { waitsForUser: ["screenshot.capture"] },
     // A whole test suite may run for minutes; the plugin's own timeout (at most 900 s) ends it first.
     "test-runner": { tools: { "tests.run": 930_000 } },
-    // A model download may take many minutes; the plugin's own pull limit (at most 1700 s) ends it first.
-    "local-models": { tools: { "localmodels.pull": 1_000_000 } },
     // Research plans, runs rounds of parallel children and writes up; its own time budget (at most 1800 s) ends it first.
     research: { tools: { "research.report": 1_800_000 } },
   }),
