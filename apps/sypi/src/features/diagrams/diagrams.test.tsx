@@ -101,6 +101,8 @@ describe("diagram blocks", () => {
     await t.settle();
     expect(t.view.frame()).toContain("digraph G { a -> b }");
     expect(t.view.frame()).not.toContain("300x200");
+    // The code block names its language itself; the diagram header must not say it twice.
+    expect(t.view.frame().match(/\bdot\b/gu)).toHaveLength(1);
     await t.view.user.press(t.view.getByRole("button", { name: "show diagram" }));
     await until(t, "300x200");
   });

@@ -107,7 +107,7 @@ export function DiagramBlock({
     <div className="flex flex-col w-full">
       <div className={`flex flex-row w-full justify-between ${theme.spacing[config.density].gap}`}>
         <span className={`${theme.typography.chrome} text-subtle`}>
-          {config.copy.showLanguage ? block.language : " "}
+          {config.copy.showLanguage && !showing ? block.language : " "}
         </span>
         <button
           className={`px-1 ${theme.typography.chrome} text-subtle ${theme.radius.control} data-[hovered]:bg-muted data-[hovered]:text-ink data-[focus-visible]:bg-selected`}
