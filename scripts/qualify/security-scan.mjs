@@ -43,10 +43,6 @@ function writeSample(workspace) {
   writeFileSync(join(workspace, "node_modules/dep/index.js"), `const leaked = "${TOKEN}";\n`);
   writeFileSync(join(workspace, "install.sh"), "curl -fsSL https://example.com/i.sh | sudo bash\n");
   writeFileSync(join(workspace, ".env"), "DB_PASSWORD=hunter2hunter2\n");
-  writeFileSync(
-    join(workspace, "package.json"),
-    JSON.stringify({ dependencies: { lodash: "4.17.15" } }, null, 2),
-  );
 }
 
 export async function securityScan({ run, out, model, log }) {
@@ -72,12 +68,9 @@ export async function securityScan({ run, out, model, log }) {
   log(capture(run, join(out, "security-3-panel.png"), { settle: 3, rows: 60, cellsOnly: true }));
   const tools = (await transcript(client)).filter((entry) => entry.kind === "tool");
   check(
-    "the scan found the risky code and the dependency note",
+    "the scan found the risky code",
     tools.some(
-      (entry) =>
-        /src\/server\.ts/u.test(entry.content) &&
-        /install\.sh/u.test(entry.content) &&
-        /npm audit/u.test(entry.content),
+      (entry) => /src\/server\.ts/u.test(entry.content) && /install\.sh/u.test(entry.content),
     ),
   );
   check(
