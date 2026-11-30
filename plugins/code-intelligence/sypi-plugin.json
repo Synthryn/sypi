@@ -8,7 +8,9 @@
     "code.rename": "Rename symbol",
     "code.symbols": "List symbols",
     "code.ast-edit": "Rewrite by structure",
-    "code.ast-search": "Search by structure"
+    "code.ast-search": "Search by structure",
+    "code.ast-rewrite": "Rewrite by pattern",
+    "code.ast-rewrite-apply": "Apply rewrite"
   },
   "identity": {
     "origin": "local:sypi-code-intelligence",
@@ -729,21 +731,220 @@
         "capability": "tool.invoke",
         "readOnly": true
       }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "code.ast-rewrite",
+      "description": "Propose a structural (AST) rewrite of TypeScript/JavaScript files in the workspace; never writes. `pattern` is code in which $NAME matches any one node and $$$NAME zero or more list items (as in code.ast-search); `replacement` is the text each match becomes, with $NAME / $$$NAME filled from what the pattern captured, e.g. pattern `oldApi($A, $$$REST)` replacement `newApi($A, $$$REST)`. Returns a proposalId, matches per file and a size-capped diff. The outermost match wins: code nested inside a match is left, so propose again after applying. Files over 1 MiB, binary files and files the rewrite would break are skipped and listed. The user reviews the proposal in the Structural rewrite panel; to apply it yourself call code.ast-rewrite-apply (each file is still approved by the user).",
+      "handler": {
+        "id": "code.ast-rewrite",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "replacement": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "maxItems": 16
+          }
+        },
+        "required": ["pattern", "replacement"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "proposalId": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "files": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "maxLength": 1024
+                },
+                "matches": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["path", "matches"],
+              "additionalProperties": false
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "maxLength": 1024
+                },
+                "reason": {
+                  "type": "string",
+                  "maxLength": 128
+                }
+              },
+              "required": ["path", "reason"],
+              "additionalProperties": false
+            }
+          },
+          "diff": {
+            "type": "string",
+            "maxLength": 12000
+          }
+        },
+        "required": [
+          "proposalId",
+          "language",
+          "summary",
+          "count",
+          "truncated",
+          "files",
+          "skipped",
+          "diff"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "code.ast-rewrite-apply",
+      "description": "Apply a proposal from code.ast-rewrite, optionally only some of its files (`paths`). Every file is shown to the user as a diff and written only once they approve it. A file that changed since the proposal is refused and left alone. Files already written are not written twice.",
+      "handler": {
+        "id": "code.ast-rewrite-apply",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "proposalId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 1024
+            },
+            "maxItems": 100
+          }
+        },
+        "required": ["proposalId"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "applied": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          },
+          "refused": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "maxLength": 1024
+                },
+                "reason": {
+                  "type": "string",
+                  "maxLength": 500
+                }
+              },
+              "required": ["path", "reason"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["summary", "applied", "refused"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
     }
   ],
   "loops": [],
   "providers": [],
   "hooks": [],
   "ui": {
-    "portable": false,
-    "surfaces": [],
+    "portable": true,
+    "surfaces": ["session-panel"],
     "layouts": []
   },
   "state": {
     "schema": 1,
     "concurrentGenerationWrites": true
   },
-  "requestedCapabilities": [],
+  "requestedCapabilities": ["workspace.write", "presentation.publish"],
   "hostValues": ["packageSettings"],
   "impact": {
     "staticPrompt": [],
@@ -758,5 +959,25 @@
     "tokens": {
       "status": "unknown"
     }
-  }
+  },
+  "settings": [
+    {
+      "id": "maxFiles",
+      "kind": "integer",
+      "label": "Rewrite: files per proposal",
+      "help": "A structural rewrite that would change more files is refused; narrow it with paths.",
+      "min": 1,
+      "max": 100,
+      "default": 50
+    },
+    {
+      "id": "maxMatches",
+      "kind": "integer",
+      "label": "Rewrite: matches per proposal",
+      "help": "A structural rewrite with more matches than this is refused.",
+      "min": 1,
+      "max": 2000,
+      "default": 500
+    }
+  ]
 }

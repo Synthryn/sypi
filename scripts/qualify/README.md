@@ -23,6 +23,7 @@ runtime and client without a screen, and without fighting timing:
 
 | `stats` | Four turns, their receipts moved to earlier days, then `/stats` in a fresh client: history is drawn on the days of the runtime's recorded finish times. |
 | `debugger` | A conditional breakpoint in a small Node program, `debug.launch` under the built-in inspector adapter, variables expanded, an evaluation, a step, the `/debug` panel and the program's end. |
+| `ast-rewrite` | `code.ast-rewrite` renames a call across three TypeScript files (`fetchUser($ID, $$$REST)` → `loadUser($ID, $$$REST)`); the rewrite panel lists the files with their diffs, one is deselected, Apply selected writes the rest only after the host's file-write approvals, a file edited after the proposal is refused, then a JavaScript proposal; captured at 150x44 and 45x60. |
 | `ast-search` | `code.ast-search` over a two-file TypeScript sample (`$LOG.info($$$ARGS)`); the match card grouped by file with snippets at their line numbers. |
 | `security-scan` | `security.scan` over a small project with a leaked token, risky calls and a package.json pin; the findings card (severity order, masked snippets, fixes) and the `/security` panel. |
 | `checkpoints` | Two scripted turns (an edit and a created file), `/rewind` with diffs, a restore held by a file the user changed ("Overwrite anyway"), `/undo` and `/redo`. Needs `--allow-file-writes .` (set in `run.mjs`). |

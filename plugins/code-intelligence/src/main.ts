@@ -1,6 +1,7 @@
 import {
   hostSender,
   decodePluginHostFrame,
+  trackEffects,
   type PluginHostMethod,
   type PluginHostRequest,
   type PluginHostMethodMap,
@@ -10,6 +11,14 @@ import type { ContributionMode } from "sypi/sdk/contributions";
 import { Backend, type Configuration, type Input } from "./backend.ts";
 import { declarations } from "./declarations.ts";
 import { present } from "./present.ts";
+import { REWRITE, REWRITE_APPLY, Rewriter } from "./rewriter.ts";
+
+const FEATURES = [
+  "host.supervision.v1",
+  "host.effects.v1",
+  "host.contributions.v1",
+  "host.configuration.v1",
+] as const;
 
 const backend = new Backend(
   JSON.parse(process.env["SYPI_PLUGIN_SETTINGS"] ?? "null") as Configuration,
@@ -28,6 +37,7 @@ const pending = new Map<
 const running = new Map<string, AbortController>();
 let work = Promise.resolve();
 const send = hostSender((line) => process.stdout.write(line));
+let rewriter: Rewriter | undefined;
 function request<M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
@@ -35,10 +45,13 @@ function request<M extends PluginHostMethod>(
   // ES2022 does not expose Promise.withResolvers.
   return new Promise((resolve, reject) => {
     const id = `p:intel-${++serial}`;
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      reject(new Error("Host deadline"));
-    }, 15000);
+    const timer = setTimeout(
+      () => {
+        pending.delete(id);
+        reject(new Error("Host deadline"));
+      },
+      method === "host.effect.execute" ? 120000 : 15000,
+    );
     pending.set(id, { method, resolve: (value) => resolve(value as never), reject, timer });
     try {
       send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
@@ -49,6 +62,7 @@ function request<M extends PluginHostMethod>(
     }
   });
 }
+const tracker = trackEffects(request);
 let stopping = false;
 async function stop() {
   if (stopping) return;
@@ -107,6 +121,61 @@ async function invoke(
     running.delete(p.invocationId);
   }
 }
+/** Rewrite tools and panel presses wait on the person's approval, so they run beside other requests. */
+async function rewrite(
+  frame: Extract<PluginHostRequest, { method: "plugin.invoke" | "plugin.view.action" }>,
+) {
+  const p = frame.params;
+  try {
+    await initialized;
+    if (stopping || !p.occurrenceId) throw new Error("Cancelled or missing occurrence");
+    if (!rewriter) throw new Error("Missing rewrite view registration");
+    const output =
+      frame.method === "plugin.view.action"
+        ? await rewriter.action(frame.params)
+        : await rewriter.invoke(
+            p.occurrenceId,
+            frame.params.scope,
+            frame.params.handler.id,
+            frame.params.input,
+            frame.params.remainingMs,
+          );
+    send({
+      jsonrpc: "2.0",
+      id: frame.id,
+      result: {
+        instanceId: p.instanceId,
+        invocationId: p.invocationId,
+        status: "completed",
+        output,
+      },
+    });
+  } catch (error) {
+    process.stderr.write(`${String(error).slice(0, 1024)}\n`);
+    send({
+      jsonrpc: "2.0",
+      id: frame.id,
+      result:
+        frame.method === "plugin.invoke"
+          ? {
+              instanceId: p.instanceId,
+              invocationId: p.invocationId,
+              status: "failed",
+              // Only a write whose outcome the host did not confirm leaves a file in doubt.
+              effects: tracker.effects(p.occurrenceId as string),
+              reason: String(error).slice(0, 1024),
+            }
+          : {
+              instanceId: p.instanceId,
+              invocationId: p.invocationId,
+              status: "failed",
+              output: null,
+            },
+    });
+  } finally {
+    if (p.occurrenceId) tracker.finish(p.occurrenceId);
+  }
+}
 const fail = (error: unknown) => {
   process.stderr.write(`${String(error)}\n`);
   void stop();
@@ -126,7 +195,7 @@ process.stdin.on("data", (bytes: Buffer) => {
         direction: "host-to-plugin",
         ...(waiter ? { responseMethod: waiter.method } : {}),
         protocol: { major: 1, minor: 1 },
-        features: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
+        features: [...FEATURES],
         ...(mode ? { contributionMode: mode } : {}),
       });
       if (!("method" in frame)) {
@@ -147,6 +216,12 @@ process.stdin.on("data", (bytes: Buffer) => {
           result: { instanceId: frame.params.instanceId, status: "accepted" },
         });
         void stop();
+      } else if (
+        frame.method === "plugin.view.action" ||
+        (frame.method === "plugin.invoke" &&
+          (frame.params.handler.id === REWRITE || frame.params.handler.id === REWRITE_APPLY))
+      ) {
+        void rewrite(frame).catch(fail);
       } else if (frame.method === "plugin.invoke") {
         const controller = new AbortController();
         running.set(frame.params.invocationId, controller);
@@ -169,7 +244,7 @@ const initialized = (async () => {
     protocols: [{ major: 1, minor: 1 }],
     applicationVersion: { major: 0, minor: 1, patch: 0 },
     package: pkg,
-    requiredFeatures: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
+    requiredFeatures: [...FEATURES],
     optionalFeatures: [],
     limits: { frameBytes: 65536, nesting: 16, identifierBytes: 256, collectionEntries: 128 },
   });
@@ -181,7 +256,7 @@ const initialized = (async () => {
       protocols: [{ major: 1, minor: 1 }],
       requiredFeatures: ["contribution.registry.v1", "contribution.portable.v1"],
       optionalFeatures: [],
-      requiredInteractions: ["text"],
+      requiredInteractions: ["text", "group", "button", "diff"],
       optionalInteractions: [],
       limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 32 },
     },
@@ -194,5 +269,8 @@ const initialized = (async () => {
     mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
   });
   if (described.status !== "described") throw new Error(described.reason);
+  const view = described.results[declarations.length - 1];
+  if (!view) throw new Error("Missing rewrite view registration");
+  rewriter = new Rewriter(handshake.instance, tracker.request, view, backend.workspace);
 })();
 void initialized.catch(fail);

@@ -1,8 +1,9 @@
 # Optional code intelligence
 
-This separately installed package adds seven individually consented model tools:
+This separately installed package adds nine individually consented model tools:
 `code.diagnostics`, `code.definition`, `code.references`, `code.rename`,
-`code.symbols`, `code.ast-edit`, and `code.ast-search`. Core does not include this package or its
+`code.symbols`, `code.ast-edit`, `code.ast-search`, `code.ast-rewrite` and
+`code.ast-rewrite-apply`. Core does not include this package or its
 TypeScript dependency. Installation does not select tools or grant invocation.
 
 ## Build and install
@@ -85,7 +86,8 @@ pull diagnostics requires LSP 3.17 `textDocument/diagnostic` or
 `workspace/diagnostic`; push-only diagnostics are not consumed. Client effects,
 server-initiated edits, dynamic registration and external AST refactors are not
 supported. External results preserve server-native URI/range shapes. This package
-does not promise atomic multi-file edits or automatic edit application.
+does not promise atomic multi-file edits. Rename and AST edits are never applied by the package;
+only the structural rewrite below writes files, and only through the host's file-write approvals.
 
 ## Structural search
 
@@ -102,6 +104,32 @@ Results carry path, line range, snippet and captures per match, and say when the
 truncated. `node_modules`, `.git`, symlinks and files over 1 MiB are skipped. Any
 other language returns an explicit "Unsupported language" result with the supported
 list; no external server is consulted for structural search.
+
+## Structural rewrite
+
+`code.ast-rewrite` turns a structural pattern into a staged **proposal** and writes nothing. It
+takes `pattern` (as for `code.ast-search`), `replacement` (text in which `$NAME` and `$$$NAME` are
+filled from what the pattern captured; every name must be captured by the pattern, `$_` and a
+bare `$$$` cannot be used), and the optional `language` and `paths` of the search. Example:
+`oldApi($A, $$$REST)` → `newApi($A, $$$REST)`. An empty `$$$NAME` takes one neighbouring comma
+with it. The outermost match wins: code nested inside a match is left as it was, so propose
+again after applying. The result is a `proposalId`, the matches per file and a size-capped diff.
+Files over 1 MiB, binary or non-UTF-8 files, and files whose rewritten text would no longer
+parse are skipped and listed in `skipped`.
+
+The proposal is also drawn in the **Structural rewrite** panel: every file with its diff, a
+toggle per file (`[x]`/`[ ]`), **Apply selected** and **Discard**, five files per page. Applying
+writes each selected file through the host's `workspace.write` effect, so the person approves a
+diff card per file. Each write carries the SHA-256 the proposal saw; a file that changed since
+is refused (`changed since the proposal; propose again`) and left alone, and a file already
+written is never written twice. A file too large for one host write is written in guarded
+windows. `code.ast-rewrite-apply` (`proposalId`, optional `paths`) does the same for the model,
+with consent asked on every call; the person's approvals still apply to each file. Proposals
+live in the package process (the last eight) and end with it.
+
+Settings (Settings → Extensions → Code intelligence, read afresh for each proposal):
+`maxFiles` (default 50, 1–100) and `maxMatches` (default 500, 1–2000). A proposal over either
+limit is refused with the setting named, never truncated.
 
 ## Results
 

@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 import type * as TSModule from "typescript";
 import type { Node, NodeArray, SourceFile } from "typescript";
 
-type TS = typeof TSModule;
+export type TS = typeof TSModule;
 
 export interface SearchInput {
   pattern?: string;
@@ -29,7 +29,7 @@ export interface SearchResult {
   supported?: string[];
 }
 
-const FAMILIES: Record<string, { name: string; extensions: string[] }> = {
+export const FAMILIES: Record<string, { name: string; extensions: string[] }> = {
   typescript: { name: "typescript", extensions: [".ts", ".tsx", ".mts", ".cts"] },
   ts: { name: "typescript", extensions: [".ts", ".tsx", ".mts", ".cts"] },
   tsx: { name: "typescript", extensions: [".ts", ".tsx", ".mts", ".cts"] },
@@ -37,9 +37,9 @@ const FAMILIES: Record<string, { name: string; extensions: string[] }> = {
   js: { name: "javascript", extensions: [".js", ".jsx", ".mjs", ".cjs"] },
   jsx: { name: "javascript", extensions: [".js", ".jsx", ".mjs", ".cjs"] },
 };
-const SUPPORTED = ["typescript", "javascript"];
-const MAX_FILE_BYTES = 1024 * 1024;
-const MAX_FILES = 20000;
+export const SUPPORTED = ["typescript", "javascript"];
+export const MAX_FILE_BYTES = 1024 * 1024;
+export const MAX_FILES = 20000;
 // The host bounds a result collection to 128 entries.
 const MAX_RESULTS = 100;
 // The host caps a tool result at 24000 bytes; leave room for the envelope.
@@ -80,7 +80,7 @@ function globRegExp(glob: string): RegExp {
  * A glob selects a file when it matches the path or any parent directory; one without a slash is
  * matched against the file name at any depth.
  */
-function globFilter(globs: string[] | undefined): (path: string) => boolean {
+export function globFilter(globs: string[] | undefined): (path: string) => boolean {
   if (!globs || globs.length === 0) return () => true;
   const rules = globs.map((glob) => {
     const clean = glob.replace(/^\.\//u, "").replace(/\/+$/u, "");
@@ -96,7 +96,7 @@ function globFilter(globs: string[] | undefined): (path: string) => boolean {
   };
 }
 
-function* walk(directory: string, budget: { files: number }): Generator<string> {
+export function* walk(directory: string, budget: { files: number }): Generator<string> {
   let entries;
   try {
     entries = readdirSync(directory, { withFileTypes: true });
@@ -123,7 +123,7 @@ interface Meta {
   multi: boolean;
 }
 
-class Matcher {
+export class Matcher {
   captures = new Map<string, string>();
   constructor(private readonly ts: TS) {}
 
@@ -237,7 +237,7 @@ class Matcher {
 }
 
 /** The single expression or statement the pattern describes. */
-function patternNode(ts: TS, pattern: string): { node: Node; source: SourceFile } {
+export function patternNode(ts: TS, pattern: string): { node: Node; source: SourceFile } {
   const source = ts.createSourceFile(
     "pattern.tsx",
     pattern,
@@ -255,6 +255,14 @@ function patternNode(ts: TS, pattern: string): { node: Node; source: SourceFile 
   if (!first || rest.length > 0)
     throw new Error("Invalid pattern: give exactly one statement or expression");
   return { node: ts.isExpressionStatement(first) ? first.expression : first, source };
+}
+
+/**
+ * Loaded on first use only: the compiler is large and most sessions never work by structure. The
+ * CommonJS build is reached through its default export; its named exports are not static.
+ */
+export async function loadTypescript(): Promise<TS> {
+  return ((await import("typescript")) as unknown as { default: TS }).default;
 }
 
 export async function astSearch(
@@ -276,9 +284,7 @@ export async function astSearch(
       message: `Unsupported language: ${requested}. Structural search supports ${SUPPORTED.join(" and ")} only.`,
     };
   if (!input.pattern) throw new Error("Pattern required");
-  // Loaded on first search only: the compiler is large and most sessions never search by structure.
-  // The CommonJS build is reached through its default export; its named exports are not static.
-  const { default: ts } = (await import("typescript")) as unknown as { default: TS };
+  const ts = await loadTypescript();
   const { node: pattern } = patternNode(ts, input.pattern);
   const limit = Math.min(Math.max(input.maxResults ?? 50, 1), MAX_RESULTS);
   const selected = globFilter(input.paths);

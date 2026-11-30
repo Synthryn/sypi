@@ -5,6 +5,7 @@
 // `pnpm run build && pnpm run pack`).
 import { mkdirSync } from "node:fs";
 import * as apiMock from "./api-mock.mjs";
+import * as astRewrite from "./ast-rewrite.mjs";
 import * as astSearch from "./ast-search.mjs";
 import * as checkpointsScenario from "./checkpoints.mjs";
 import * as autoFormat from "./auto-format.mjs";
@@ -68,6 +69,11 @@ import * as voiceScenario from "./voice.mjs";
 import { failures, freeLoopbackProvider, spawnHelper, startRuntime } from "./lib.mjs";
 
 const SCENARIOS = {
+  "ast-rewrite": {
+    run: astRewrite.astRewrite,
+    scripts: astRewrite.scripts,
+    runtimeArgs: ["--allow-files", ".", "--allow-file-writes", "."],
+  },
   "ast-search": { run: astSearch.astSearch, scripts: astSearch.scripts },
   checkpoints: {
     run: checkpointsScenario.checkpoints,

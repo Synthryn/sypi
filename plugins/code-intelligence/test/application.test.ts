@@ -233,7 +233,7 @@ it("installed language tools require separate consent, propose managed edits, an
     await management.approve("user", reviewed.reviewId, "profile");
     scope.generation = management.list().generation;
     const tools = select();
-    expect(tools).toHaveLength(7);
+    expect(tools).toHaveLength(9);
     expect(serverPids(workspace)).toEqual([]);
     const tool = (id: string) => {
       const found = tools.find((entry) => entry.plugin.key.contributionId === `code.${id}`);
@@ -293,6 +293,18 @@ it("installed language tools require separate consent, propose managed edits, an
         ],
       },
     });
+    // The host accepts the rewrite tools and the panel they publish; nothing is written by proposing.
+    expect(
+      await invoke("ast-rewrite", {
+        pattern: "const $N: number = $V",
+        replacement: "export const $N: number = 0;",
+      }),
+    ).toMatchObject({
+      count: 1,
+      files: [{ path: "main.ts", matches: 1 }],
+      diff: expect.stringContaining("+export const answer: number = 0;"),
+    });
+    expect(readFileSync(join(workspace, "main.ts"), "utf8")).toBe(text);
     expect(await invoke("symbols", { query: "answer" })).toMatchObject({
       type: "symbols",
       entries: [{ path: "main.ts/answer (const:1)", dir: false }],

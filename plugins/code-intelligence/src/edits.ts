@@ -152,14 +152,18 @@ function hunksOf(source: Source, edits: Edit[]): string[] {
 }
 
 /** A unified diff of the edits, cut at a hunk boundary once it would exceed `limit` characters. */
-function diffOf(edits: Edit[], ws: Workspace, limit: number): { text: string; cut: boolean } {
+export function diffOf(
+  edits: Edit[],
+  source: (path: string) => Source,
+  limit: number,
+): { text: string; cut: boolean } {
   const byPath = new Map<string, Edit[]>();
   for (const edit of edits) byPath.set(edit.path, [...(byPath.get(edit.path) ?? []), edit]);
   const parts: string[] = [];
   let length = 0;
   for (const [path, group] of [...byPath].toSorted((a, b) => a[0].localeCompare(b[0]))) {
     const head = `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}`;
-    const hunks = hunksOf(ws.source(path), group);
+    const hunks = hunksOf(source(path), group);
     for (const [at, hunk] of hunks.entries()) {
       const piece = at === 0 ? `${head}\n${hunk}` : hunk;
       if (length + piece.length > limit) return { text: parts.join("\n"), cut: true };
@@ -185,6 +189,6 @@ export function proposal(label: string, type: string, unsorted: Edit[], ws: Work
   };
   const room = Math.floor((BUDGET - size(base)) / 2);
   if (room < 0) throw new Error(OVERSIZE);
-  const diff = diffOf(edits, ws, Math.min(DIFF_CHARS, room));
+  const diff = diffOf(edits, (path) => ws.source(path), Math.min(DIFF_CHARS, room));
   return { ...base, text: diff.text, truncated: diff.cut };
 }
