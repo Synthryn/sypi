@@ -120,6 +120,8 @@ const ORDINARY: readonly string[] = [
   "features/profiles/editor-model.ts:export", // a preview kind
   "features/profiles/editor-state.ts:export", // a preview kind
   "features/profiles/transfer-view.tsx:export", // a preview kind
+  "features/statusline/probes.ts:git", // the git executable
+  "features/statusline/sources.ts:git", // the git executable
   "features/subagents/index.ts:subagents", // the client feature's own id
   "features/todos/model.ts:init", // a todo operation
   "testing/plugin-runtime.ts:goal", // fake runtime for tests
