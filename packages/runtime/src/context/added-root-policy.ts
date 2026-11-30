@@ -45,6 +45,24 @@ export interface AddedRootContext {
   readonly env?: NodeJS.ProcessEnv;
 }
 
+/** SyPi's own state, physical: the state directory, `SYPI_HOME` and `~/.sypi`. */
+function sypiState(stateDirectory: string | undefined, env: NodeJS.ProcessEnv): string[] {
+  const home = real(homedir());
+  const sypiHome = env["SYPI_HOME"];
+  return [
+    ...(stateDirectory === undefined ? [] : [real(stateDirectory)]),
+    real(sypiHome !== undefined && sypiHome !== "" ? sypiHome : join(home, ".sypi")),
+    real(join(home, ".sypi")),
+  ];
+}
+
+/** Whether `physical` (symlinks resolved) is SyPi's own state or lies within it. */
+export const insideSypiState = (
+  physical: string,
+  stateDirectory: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean => sypiState(stateDirectory, env).some((state) => inside(state, physical));
+
 /**
  * Why `physical` (an existing directory, symlinks resolved) can never be an added root, or
  * undefined when it may: the workspace itself or anything in it, and SyPi's own state (the state
@@ -52,16 +70,8 @@ export interface AddedRootContext {
  * each time one is resolved for a run.
  */
 export function refuseAddedRoot(physical: string, context: AddedRootContext): string | undefined {
-  const env = context.env ?? process.env;
-  const home = real(homedir());
-  const sypiHome = env["SYPI_HOME"];
-  const guarded = [
-    real(context.stateDirectory),
-    real(sypiHome !== undefined && sypiHome !== "" ? sypiHome : join(home, ".sypi")),
-    real(join(home, ".sypi")),
-  ];
   if (inside(context.workspace, physical)) return `${physical} is already part of the workspace`;
-  if (guarded.some((state) => inside(state, physical)))
+  if (insideSypiState(physical, context.stateDirectory, context.env))
     return `${physical} is or lies within SyPi's own state`;
   return undefined;
 }

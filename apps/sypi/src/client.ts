@@ -89,8 +89,8 @@ async function main(): Promise<void> {
   }
   const config = configFrom(settings, home);
   const loadingThemes = loadUserThemes(config.theme.directory); // overlaps the runtime's start; a failure later cancels it
-  if (fixture === undefined) {
-    const state = stateDirectoryFor(args);
+  const state = fixture === undefined ? stateDirectoryFor(args) : undefined;
+  if (state !== undefined) {
     publishThemesDirectory(state, config.theme.directory); // the runtime hands it to plugins that draw in a user theme
     beginEarlyLaunch(
       state,
@@ -192,7 +192,7 @@ async function main(): Promise<void> {
     const unbind = bindSettings(settings, home, { config: configStore, app: store });
     settings.start();
     // File mentions in a prompt become attachments the runtime reads; `!` lines run in the runtime.
-    const sources = localSources(() => store.get().directories ?? []);
+    const sources = localSources(() => store.get().directories ?? [], state);
     // Images attach to the next prompt: pasted paths and `@` mentions; a model without vision refuses them.
     const environment = detectEnvironment();
     const intake = createImageIntake({
@@ -362,7 +362,7 @@ async function main(): Promise<void> {
         handle.exit();
         return;
       }
-      store.set((state) => ({ ...state, runtime: real.status }));
+      store.set((current) => ({ ...current, runtime: real.status }));
       await early?.settled(); // a prompt sent before the attach clears its own draft first
       adoptSession(client, real.sessionId);
     };

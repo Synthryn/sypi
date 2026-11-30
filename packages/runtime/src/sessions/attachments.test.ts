@@ -101,6 +101,34 @@ describe("resolveAttachments", () => {
     expect(await attach(join(added, "link.txt"), [added])).toContain("outside the workspace");
   });
 
+  it("refuses SyPi's own state under a broad added root, by path or link", async () => {
+    const dir = workspace();
+    const broad = join(root ?? "", "broad");
+    const state = join(broad, "state");
+    const sypiHome = join(broad, "home");
+    mkdirSync(state, { recursive: true });
+    mkdirSync(sypiHome);
+    writeFileSync(join(state, "x.txt"), "secret\n");
+    writeFileSync(join(sypiHome, "auth.json"), "secret\n");
+    writeFileSync(join(broad, "ok.txt"), "fine\n");
+    symlinkSync(join(state, "x.txt"), join(broad, "link.txt"));
+    const previous = process.env["SYPI_HOME"];
+    process.env["SYPI_HOME"] = sypiHome;
+    try {
+      const attach = async (path: string) => {
+        const result = await resolveAttachments(dir, [{ path }], undefined, [broad], state);
+        return result.ok ? "attached" : result.reason;
+      };
+      expect(await attach(join(broad, "ok.txt"))).toBe("attached");
+      expect(await attach(join(state, "x.txt"))).toContain("SyPi's own state");
+      expect(await attach(join(sypiHome, "auth.json"))).toContain("SyPi's own state");
+      expect(await attach(join(broad, "link.txt"))).toContain("SyPi's own state");
+    } finally {
+      if (previous === undefined) delete process.env["SYPI_HOME"];
+      else process.env["SYPI_HOME"] = previous;
+    }
+  });
+
   it("cuts a large file at the limit and says so", async () => {
     const [block] = await blocks(workspace(), [{ path: "big.txt" }]);
     expect(block).toContain('truncated="true"');

@@ -1,7 +1,10 @@
 import { execFile } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { readdir } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { sypiHome } from "../../config/home.ts";
 import type { ControlResult } from "../../runtime/control.ts";
 import { listSkills, type SkillInfo } from "../../runtime/skills.ts";
 
@@ -77,7 +80,24 @@ function withFolders(files: readonly string[]): string[] {
  * directories the session added (`addedRoots`) list too, as absolute paths, so `@` completes and
  * attaches their files the way the runtime's tools address them.
  */
-export function localSources(addedRoots: () => readonly string[] = () => []): ComposerSources {
+export function localSources(
+  addedRoots: () => readonly string[] = () => [],
+  /** SyPi's own state (this state directory, the SyPi home): never offered from an added root. */
+  stateDirectory?: string,
+): ComposerSources {
+  const guarded = [
+    ...(stateDirectory === undefined ? [] : [stateDirectory]),
+    sypiHome(),
+    join(homedir(), ".sypi"),
+  ].flatMap((path) => {
+    try {
+      return [path, realpathSync(path)];
+    } catch {
+      return [path];
+    }
+  });
+  const hidden = (path: string): boolean =>
+    guarded.some((state) => path === state || path.startsWith(`${state}/`));
   const cache = new Map<string, { at: number; paths: Promise<readonly string[]> }>();
   const listed = (workspace: string, signal: AbortSignal): Promise<readonly string[]> => {
     let cached = cache.get(workspace);
@@ -102,7 +122,9 @@ export function localSources(addedRoots: () => readonly string[] = () => []): Co
       const added = await Promise.all(
         roots.map(async (root) => [
           `${root}/`,
-          ...(await listed(root, signal)).map((path) => `${root}/${path}`),
+          ...(await listed(root, signal))
+            .map((path) => `${root}/${path}`)
+            .filter((path) => !hidden(path.replace(/\/$/, ""))),
         ]),
       );
       return [...own, ...added.flat()];

@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { open, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
+import { insideSypiState } from "../context/added-root-policy.ts";
 import { fileBlock, harBlock } from "./user-context.ts";
 
 /** A file the user mentioned: a workspace path and optional 1-based inclusive line range. */
@@ -114,6 +115,7 @@ const within = (root: string, path: string): string | undefined => {
 async function resolveOne(
   workspace: string,
   added: readonly string[],
+  stateDirectory: string | undefined,
   ref: AttachmentRef,
   budget: number,
   attachHar: HarAttacher | undefined,
@@ -134,6 +136,8 @@ async function resolveOne(
     return { ok: false, reason: `${label}: outside the workspace` };
   const slash = inside.split(sep).join("/");
   const shown = root === workspace ? slash : real;
+  if (insideSypiState(real, stateDirectory))
+    return { ok: false, reason: `${label}: SyPi's own state is not available to attach` };
   if (slash === ".git" || slash.startsWith(".git/"))
     return { ok: false, reason: `${label}: not available to attach` };
   if (await gitIgnored(root, slash))
@@ -205,12 +209,13 @@ export async function resolveAttachments(
   attachHar?: HarAttacher,
   /** Physical roots the session added; an absolute path inside one may be mentioned. */
   addedRoots: readonly string[] = [],
+  stateDirectory?: string,
 ): Promise<AttachmentResult> {
   const root = await realpath(workspaceRoot);
   const blocks: string[] = [];
   let budget = MAX_ATTACHED_BYTES;
   for (const ref of refs) {
-    const one = await resolveOne(root, addedRoots, ref, budget, attachHar);
+    const one = await resolveOne(root, addedRoots, stateDirectory, ref, budget, attachHar);
     if (!one.ok) return one;
     budget -= one.bytes;
     blocks.push(one.block);

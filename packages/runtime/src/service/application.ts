@@ -11254,6 +11254,7 @@ export async function startPrivateRuntimeApplication(
                               text,
                             ) ?? "HAR queries are unavailable",
                           await addedRoots(),
+                          stateDirectory,
                         );
                         if (!files.ok) return files;
                         const shell = userShell.pendingContext(current.identity.sessionId);
