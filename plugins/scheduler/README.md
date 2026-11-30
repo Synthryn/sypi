@@ -35,8 +35,9 @@ A field to add a schedule, and one group per schedule: what it does, **Next** (t
 
 ## How it runs
 
-- The package publishes the time of the earliest schedule as a `wake:` node (docs/plugin-sdk.md, "Wake at"). The client
-  keeps one timer for it, nothing while no schedule is waiting, and runs `/schedule fire` when it is due. There is no polling.
+- The package publishes the time of the earliest schedule as a `wake:` node (docs/plugin-sdk.md, "Wake at"). The runtime
+  keeps one timer for it, nothing while no schedule is waiting, and runs `/schedule fire` when it is due, with no client
+  attached. There is no polling.
 - A due prompt is a job in the Jobs tray (`/jobs`): `model.submit` with `admission: read-only`, so the agent can read but
   not edit, write or run commands; its answer is the job's output and the schedule's last result. One prompt runs per
   call; a second that is due runs right after. A prompt that takes more than two minutes fails.
@@ -46,7 +47,9 @@ A field to add a schedule, and one group per schedule: what it does, **Next** (t
 
 ## Limits
 
-- Runs only while SyPi is open with a client attached; a schedule that came due while it was closed runs once on start
-  (when the first `/schedule` command is available), then follows its pattern.
+- Runs while the SyPi runtime lives. Closing the client ends the runtime after 30 s; start it with
+  `sypi-runtime --state-directory <dir> --workspace <dir> --background` to keep schedules firing while SyPi is closed.
+  A schedule that came due while no runtime was running runs once on the next start (and is logged late), then follows its
+  pattern.
 - Daylight-saving changes can move a cron time by an hour that day.
 - Prompts are at most 1500 characters.

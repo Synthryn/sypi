@@ -391,7 +391,11 @@ import type {
 } from "../../../protocol/src/plugin-contribution-contract.ts";
 import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
 import { AttachmentContributions, retainContribution } from "./plugin-contributions.ts";
-import { parsePublicRequest } from "../../../protocol/src/public-session-contract.ts";
+import {
+  parsePublicRequest,
+  type PublicIdentity,
+} from "../../../protocol/src/public-session-contract.ts";
+import type { WakeSession } from "../wake/views.ts";
 import {
   PrivatePluginManagement,
   PluginApprovalRestorationError,
@@ -638,6 +642,13 @@ export interface PrivateRuntimeApplication {
   stopActiveWork(): Promise<void>;
   waitForActiveDispatches(): Promise<void>;
   waitForIdle(): Promise<void>;
+  /**
+   * The runtime's own connection to its current session and plugin registry, for work that must
+   * run with no client attached (plugin wakes). Reading the plugin registry through it is refused
+   * until the runtime has loaded its packages.
+   * It is not an attached client: it neither holds the runtime up nor counts as a controlling user.
+   */
+  openWakeSession(): WakeSession;
   close(): Promise<void>;
 }
 
@@ -11263,6 +11274,35 @@ export async function startPrivateRuntimeApplication(
         idleWait = { timeoutMs: idleTimeoutMs, resolve: resolveIdle };
         updateIdle();
       });
+    },
+    openWakeSession() {
+      const connectionId = `runtime-wake-${randomUUID()}`;
+      const listeners = new Set<(frame: Uint8Array) => void>();
+      const send = (frame: Uint8Array): boolean => {
+        for (const listener of listeners) listener(frame);
+        return true;
+      };
+      savedNoticeChannels.set(connectionId, send);
+      savedSubscribers.add(connectionId);
+      return {
+        identity: () => session.identity as unknown as PublicIdentity,
+        profileId: () => session.profile.id,
+        connection: {
+          async sendFrame(frame) {
+            const reply = await dispatch(frame, "user", send, connectionId);
+            if (reply === undefined) throw new Error("the runtime gave no reply");
+            return reply;
+          },
+          onFrame(listener) {
+            listeners.add(listener);
+            return () => void listeners.delete(listener);
+          },
+          async close() {
+            listeners.clear();
+            connectionClosed(connectionId, "user");
+          },
+        },
+      };
     },
     stopActiveWork: stopAllWork,
     async waitForActiveDispatches(): Promise<void> {

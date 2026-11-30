@@ -2,21 +2,73 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
-import { commandRecord, delivery, fakeViews } from "../plugin-views/testing.ts";
-import type { FeatureContext } from "../feature.ts";
-import { pluginWakeFeature, wakeOf } from "./index.ts";
+import type {
+  ContributionDelivery,
+  ContributionRecord,
+} from "../../../protocol/src/plugin-contribution-snapshot.ts";
+import type { PublicClientNode } from "../../../protocol/src/public-session-contract.ts";
+import { LATE_AFTER_MS, startWakeHost, wakeOf, type WakeViews } from "./host.ts";
 import { fakeTimers } from "./testing.ts";
 
 const boxes: string[] = [];
 afterEach(() => boxes.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
+type Delivery = { readonly deliveryId: string; readonly delivery: ContributionDelivery };
+
+const commandRecord = (packageId: string, name: string): ContributionRecord =>
+  ({
+    state: "eligible",
+    package: { id: packageId },
+    descriptor: { kind: "command", name },
+  }) as unknown as ContributionRecord;
+
+const delivery = (input: {
+  deliveryId: string;
+  packageId: string;
+  viewId: string;
+  root: PublicClientNode;
+}): Delivery => ({
+  deliveryId: input.deliveryId,
+  delivery: {
+    kind: "panel",
+    view: { scope: { pluginId: input.packageId, viewId: input.viewId }, root: input.root },
+  } as unknown as ContributionDelivery,
+});
+
+/** Plugin views held in this process: the test decides what is published and sees what runs. */
+function fakeViews() {
+  let records: readonly ContributionRecord[] = [];
+  let deliveries: readonly Delivery[] = [];
+  const listeners = new Set<() => void>();
+  const runs: { packageId: string; name: string; text: string }[] = [];
+  const views: WakeViews = {
+    records: () => records,
+    deliveries: () => deliveries,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    run(packageId, name, text) {
+      runs.push({ packageId, name, text });
+      return Promise.resolve();
+    },
+  };
+  return {
+    views,
+    runs,
+    set(next: { records?: readonly ContributionRecord[]; deliveries?: readonly Delivery[] }) {
+      records = next.records ?? records;
+      deliveries = next.deliveries ?? deliveries;
+      for (const listener of listeners) listener();
+    },
+  };
+}
 
 const panel = (at: number | undefined, deliveryId: string, view = "scheduler") =>
   delivery({
     deliveryId,
     packageId: "scheduler",
     viewId: view,
-    revision: deliveryId,
     root: {
       kind: "group",
       nodeId: "root",
@@ -30,15 +82,16 @@ const panel = (at: number | undefined, deliveryId: string, view = "scheduler") =
     },
   });
 
-function setup(file?: string) {
+function setup(file?: string, onLate?: (packageId: string, command: string, at: number) => void) {
   const clock = fakeTimers();
   const fake = fakeViews();
   fake.set({ records: [commandRecord("scheduler", "schedule")] });
-  const stop = pluginWakeFeature({
+  const stop = startWakeHost({
     views: fake.views,
     timers: clock.timers,
     ...(file === undefined ? {} : { file }),
-  }).install({} as FeatureContext);
+    ...(onLate === undefined ? {} : { onLate }),
+  });
   return { clock, fake, stop };
 }
 
@@ -108,7 +161,7 @@ it("waits per view, so another view of the package does not cancel a wake", () =
 it("holds a due wake until the package offers its command", () => {
   const clock = fakeTimers();
   const fake = fakeViews();
-  pluginWakeFeature({ views: fake.views, timers: clock.timers }).install({} as FeatureContext);
+  startWakeHost({ views: fake.views, timers: clock.timers });
   fake.set({ deliveries: [panel(clock.now() + 1000, "d1")] });
   clock.advance(1000);
   expect(fake.runs).toEqual([]);
@@ -117,7 +170,7 @@ it("holds a due wake until the package offers its command", () => {
   expect(fake.runs).toEqual([{ packageId: "scheduler", name: "schedule", text: "fire" }]);
 });
 
-it("keeps wakes between runs of the client and runs an overdue one on start", () => {
+it("keeps wakes between runs of the runtime and runs an overdue one on start", () => {
   const dir = mkdtempSync(join(tmpdir(), "sypi-wake-"));
   boxes.push(dir);
   const file = join(dir, "state", "wakes.json");
@@ -138,4 +191,36 @@ it("keeps wakes between runs of the client and runs an overdue one on start", ()
 
   writeFileSync(file, "{broken");
   expect(setup(file).clock.pending).toBe(0);
+});
+
+it("runs a wake that came due while the runtime was down once, and reports it late", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-wake-"));
+  boxes.push(dir);
+  const file = join(dir, "wakes.json");
+  const clock = fakeTimers();
+  const due = clock.now() - LATE_AFTER_MS - 1;
+  const key = JSON.stringify(["scheduler", "scheduler"]);
+  writeFileSync(file, JSON.stringify({ [key]: { at: due, command: "schedule", text: "fire" } }));
+  const late: [string, string, number][] = [];
+  const first = setup(file, (packageId, command, at) => late.push([packageId, command, at]));
+  expect(first.clock.pending).toBe(1);
+  first.clock.advance(0);
+  expect(first.fake.runs).toEqual([{ packageId: "scheduler", name: "schedule", text: "fire" }]);
+  expect(late).toEqual([["scheduler", "schedule", due]]);
+  expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({});
+  first.stop();
+
+  const again = setup(file, (packageId, command, at) => late.push([packageId, command, at]));
+  expect(again.clock.pending).toBe(0);
+  expect(again.fake.runs).toEqual([]);
+  expect(late).toHaveLength(1);
+});
+
+it("does not call a wake that fires on time late", () => {
+  const late: number[] = [];
+  const { clock, fake } = setup(undefined, (_p, _c, at) => late.push(at));
+  fake.set({ deliveries: [panel(clock.now() + 1000, "d1")] });
+  clock.advance(1000);
+  expect(fake.runs).toHaveLength(1);
+  expect(late).toEqual([]);
 });

@@ -6,7 +6,7 @@ const PREFIX = "payload:";
 export const isPayloadNode = (node: PublicClientNode): boolean =>
   node.kind === "text" && node.nodeId.startsWith(PREFIX);
 
-/** A text node whose id starts `wake:` asks the client to run a package command later (see plugin-wake). */
+/** A text node whose id starts `wake:` asks the runtime to run a package command later (docs/plugin-sdk.md, Wake at); the client only hides it. */
 export const isWakeNode = (node: PublicClientNode): boolean =>
   node.kind === "text" && node.nodeId.startsWith("wake:");
 

@@ -177,6 +177,28 @@ it("a runtime nobody is attached to and nothing is running in exits on its idle 
   expect(await idleRuntime(["--fixture-provider"], async () => undefined)).toEqual(EXITED);
 }, 30_000);
 
+it("a runtime started with --background outlives its idle timeout and leaves only when signalled", async () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-background-"));
+  const state = join(root, "state");
+  const workspace = join(root, "workspace");
+  mkdirSync(state, { mode: 0o700 });
+  mkdirSync(workspace);
+  const started = await start(state, workspace, [...IDLE, "--fixture-provider", "--background"]);
+  try {
+    await rpc(started.client, "client.runtime.open", {});
+    await started.client.close();
+    // Several idle timeouts pass with no client attached.
+    expect(await exitWithin(started, 1500)).toBeNull();
+    started.child.kill("SIGTERM");
+    expect(await exitWithin(started, 12_000)).toEqual({ code: 0, signal: null });
+    expect(existsSync(started.socketPath)).toBe(false);
+  } finally {
+    started.child.kill("SIGKILL");
+    await started.closed;
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30_000);
+
 it("a runtime whose last client leaves a run waiting for approval exits on its idle timeout", async () => {
   expect(
     await idleRuntime(["--fixture-provider"], async (started, opened) => {

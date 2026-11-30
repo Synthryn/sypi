@@ -10,6 +10,13 @@
 - The package ships one precompiled stylesheet (the default theme's) instead of 50: the tarball drops from
   34.2 MB to 30.5 MB. Another theme compiles once at its first start and is cached at `<home>/cache/tailwind.json`.
 
+### Scheduled work while closed
+
+- Plugin wakes (the scheduler's reminders, cron and `run:` jobs) now live in the headless runtime: one timer for the
+  earliest due wake, none while no wake exists, persisted in `wakes.json`. They fire with no client attached, and a wake
+  due while the runtime was down runs once on the next start, logged as late. `sypi-runtime --background` keeps the
+  runtime alive with no client until it is signalled. The client no longer keeps a wake timer.
+
 ### Status line
 
 - The status line is customizable in core Settings > Status line with a live wide and phone preview: presets

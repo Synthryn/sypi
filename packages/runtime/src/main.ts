@@ -44,6 +44,8 @@ interface RuntimeCommandOptions {
   readonly lastUserDetach?: "continue" | "stop";
   readonly lastUserDetachGraceMs?: number;
   readonly idleTimeoutMs?: number;
+  /** Stay alive with no client attached, so plugin wakes fire; leaves only when signalled. */
+  readonly background: boolean;
   readonly approvalUnattendedMs?: number;
   readonly toolHeartbeatMs?: number;
   readonly grantDirectory?: string;
@@ -98,6 +100,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
   let lastUserDetach: "continue" | "stop" | undefined;
   let lastUserDetachGraceMs: number | undefined;
   let idleTimeoutMs: number | undefined;
+  let background = false;
   let approvalUnattendedMs: number | undefined;
   let toolHeartbeatMs: number | undefined;
   let grantDirectory: string | undefined;
@@ -216,6 +219,8 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
         throw new Error("--command-reviewer-maximum-risk is unsupported");
       reviewMaximumRisk = value;
       index++;
+    } else if (option === "--background") {
+      background = true;
     } else if (option === "--fixture-provider") {
       fixtureProvider = true;
     } else if (
@@ -231,7 +236,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
       index++;
     } else {
       throw new Error(
-        "usage: node dist/packages/runtime/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--skills-settings-root-directory <owner-only-dir>] [--last-user-detach continue|stop] [--last-user-detach-grace-ms <0..60000>] [--idle-timeout-ms <0..2147483647>] [--approval-unattended-ms <0..>] [--tool-heartbeat-ms <0..>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--no-skills | repeat --skill <id>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider] [repeat --provider-kind <kind> --provider-account <id> --provider-model <model> --provider-credential-reference <ref> --provider-model-reference <ref> --provider-label <label> [--provider-key-env <name>] [--provider-options <JSON>]]",
+        "usage: node dist/packages/runtime/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--skills-settings-root-directory <owner-only-dir>] [--last-user-detach continue|stop] [--last-user-detach-grace-ms <0..60000>] [--idle-timeout-ms <0..2147483647>] [--background] [--approval-unattended-ms <0..>] [--tool-heartbeat-ms <0..>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--no-skills | repeat --skill <id>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider] [repeat --provider-kind <kind> --provider-account <id> --provider-model <model> --provider-credential-reference <ref> --provider-model-reference <ref> --provider-label <label> [--provider-key-env <name>] [--provider-options <JSON>]]",
       );
     }
   }
@@ -299,6 +304,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
     ...(lastUserDetach === undefined ? {} : { lastUserDetach }),
     ...(lastUserDetachGraceMs === undefined ? {} : { lastUserDetachGraceMs }),
     ...(idleTimeoutMs === undefined ? {} : { idleTimeoutMs }),
+    background,
     ...(approvalUnattendedMs === undefined ? {} : { approvalUnattendedMs }),
     ...(toolHeartbeatMs === undefined ? {} : { toolHeartbeatMs }),
     ...(grantDirectory === undefined ? {} : { grantDirectory }),
@@ -385,12 +391,17 @@ export async function loadPrivateFixtureProvider(
 /** A signalled runtime that has not released its socket by then exits anyway; the lease dies with it. */
 const SHUTDOWN_GRACE_MS = 15_000;
 
-/** Runs the separate headless runtime until shutdown, retaining ownership until work settles. */
+/**
+ * Runs the separate headless runtime until shutdown, retaining ownership until work settles. It
+ * runs the plugin wakes (scheduled reminders and jobs) itself, with or without a client attached;
+ * `background` keeps it alive with no client until it is signalled, instead of leaving once idle.
+ */
 export async function runPrivateHeadlessRuntime(
-  options: PrivateRuntimeApplicationOptions,
+  options: PrivateRuntimeApplicationOptions & { readonly background?: boolean },
 ): Promise<void> {
   const runtime = await startPrivateRuntimeApplication(options);
   let signalled = false;
+  let wakes: Promise<(() => Promise<void>) | undefined> = Promise.resolve(undefined);
   let stop!: () => void;
   const stopped = new Promise<void>((resolveStop) => {
     stop = () => {
@@ -412,8 +423,15 @@ export async function runPrivateHeadlessRuntime(
     process.stdout.write(
       `SyPi private runtime ready\nSocket: ${runtime.socketPath}\nUser credential: ${runtime.credentialPaths.user}\n`,
     );
+    // After readiness, so the client never waits for it; a failure leaves the runtime without wakes.
+    wakes = import("./wake/start.ts")
+      .then(({ startWakes }) => startWakes(runtime.openWakeSession(), options.stateDirectory))
+      .catch(() => undefined);
     // A terminal can disappear without sending a quit request.
-    await Promise.race([stopped, runtime.waitForIdle()]);
+    await (options.background === true ? stopped : Promise.race([stopped, runtime.waitForIdle()]));
+    await (
+      await wakes
+    )?.();
     // Unanswered approvals and running work are cancelled durably, never replayed. An idle
     // runtime holds only runs waiting for an answer nobody is attached to give.
     if (signalled) setTimeout(() => process.exit(1), SHUTDOWN_GRACE_MS).unref();
@@ -450,6 +468,7 @@ async function main(): Promise<void> {
   await runPrivateHeadlessRuntime({
     stateDirectory: parsed.stateDirectory,
     workspaceDirectory: parsed.workspaceDirectory,
+    background: parsed.background,
     ...(parsed.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: parsed.idleTimeoutMs }),
     ...(parsed.approvalUnattendedMs === undefined
       ? {}

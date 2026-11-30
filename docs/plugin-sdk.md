@@ -954,19 +954,26 @@ stopped from the tray. When the package process ends its running jobs end as fai
 
 ### Wake at (`wake:` node)
 
-A package cannot run timers of its own that reach the session, and the client keeps no polling timer. The client
+A package cannot run timers of its own that reach the session, and the host keeps no polling timer. The headless runtime
 offers one shared "wake at" instead. A package publishes a view that holds a text node whose id is
 `wake:<epoch milliseconds>:<command>` (the command's `name`, lower case, at most 64 characters) and whose text is the
-argument (at most 200 characters). The node is not drawn. The client keeps ONE timer, set for the earliest wake over every
-package and view, and no timer at all while no view asks for one. When the time comes the client runs
+argument (at most 200 characters). The node is not drawn. The runtime keeps ONE timer, set for the earliest wake over
+every package and view, and no timer at all while no view asks for one. When the time comes the runtime runs
 `/<command> <text>` of that package as the person's own command (the way a typed slash command runs), and that wake is
 spent: the package publishes again, with its next wake or with none, and that publication is the new request. A view
-with no `wake:` node cancels the one it had; each view of a package has its own wake.
+with no `wake:` node cancels the one it had; each view of a package has its own wake. The client only hides the node.
 
-- The client writes the wake it holds to `<state>/wakes.json`, so a wake survives a restart. One that is overdue runs as
-  soon as the package's command is available again, and once only.
-- The command runs with the person's attachment, so it can use `model.submit` and the other effects of a user command. It
-  runs only while a client is attached: nothing wakes SyPi when it is closed, and a laptop's sleep delays the timer.
+- The runtime writes the wakes it holds to `<state>/wakes.json`, so a wake survives a restart.
+- It fires with no client attached: the runtime reads the registry through its own connection, which is not an attached
+  client (it neither holds the runtime up nor counts as the controlling user). A model turn the command starts lands in
+  the session and fires the notification hooks like any other, and runs read-only because nobody is there to approve.
+- A wake whose time passed while no runtime was running (or the machine slept) runs once, as soon as the package's
+  command is offered again, and the runtime logs it as late (more than 30 s after its time). The package still sees the
+  same argument, so a late wake is handled by the same command; its own schedule says what was missed.
+- A runtime leaves 30 s after its last client does unless it is kept alive. For wakes to fire while SyPi is closed, start
+  the headless entry with `--background`: `sypi-runtime --state-directory <dir> --workspace <dir> --background` (the
+  same state directory the client uses, `~/.sypi/state` by default). It never leaves on idle, only on SIGINT or SIGTERM,
+  holds no timer while no wake is due, and `sypi` attaches to it like to any runtime it started itself.
 - The scheduler package (`/schedule`, `plugins/scheduler`) is the user: it publishes `wake:<time>:schedule` with the text
   `fire`, and `/schedule fire` runs what is due.
 
