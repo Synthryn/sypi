@@ -18,7 +18,7 @@ import { waitSummary } from "./call-model.ts";
 import { filePathOf, kindOf, parseCall, summarize } from "./model.ts";
 import { displayNameOf, pluginNames, toolNaming } from "./plugin-names.ts";
 import { AgentStrip } from "../subagents/strip.tsx";
-import { batchSize, pluginText, pluginTitle } from "./plugin-text.ts";
+import { batchSize, delegatedLabels, pluginText, pluginTitle } from "./plugin-text.ts";
 
 /** Kinds whose one-line summary is a command, path or pattern: drawn in the code face. */
 const CODE_KINDS: ReadonlySet<ToolKind> = new Set([
@@ -99,8 +99,12 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           : { glyph: theme.icons.danger, color: "bg-danger-soft text-danger" };
   const { gap, padCard } = theme.spacing[config.density];
   const named = pluginTitle(parsed.text);
-  const batch = batchSize(named.rest);
+  const labels = delegatedLabels(call.output);
   const tool = kind === "other" ? toolNaming(names, call.name) : undefined;
+  // A package's parallel call: its progress line, its settled result's headers, or the tasks it was given.
+  const tasks =
+    tool !== undefined && Array.isArray(parsed.args["tasks"]) ? parsed.args["tasks"].length : 0;
+  const batch = batchSize(named.rest) ?? [labels.length, tasks].find((count) => count > 1);
   const heading =
     kind === "plugin" && t.pluginNamed && named.pkg !== ""
       ? displayNameOf(names, named.pkg)
@@ -162,7 +166,9 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           </span>
         </div>
       </button>
-      {running && kind === "plugin" && batch !== undefined && <AgentStrip count={batch} />}
+      {(kind === "plugin" || tool !== undefined) && batch !== undefined && (
+        <AgentStrip callId={toolCallId} count={batch} running={running} labels={labels} />
+      )}
       <Collapse open={open}>
         {waiting &&
           kind === "edit" && (

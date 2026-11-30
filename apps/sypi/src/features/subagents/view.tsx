@@ -22,6 +22,7 @@ import { Button, IconButton } from "../../ui/button.tsx";
 import { useShortcut } from "../../ui/shortcut.ts";
 import { Card, Chip, SectionHeader } from "../../ui/surfaces.tsx";
 import { elapsedOf, formatElapsed, isActive, visibleAgents, type Subagents } from "./model.ts";
+import { usageText } from "./usage.ts";
 import { COLOR_CLASS, AgentRow } from "./row.tsx";
 
 const NONE: readonly never[] = [];
@@ -107,9 +108,11 @@ function ModelLine({ agent }: { agent: SubagentView }): ReactElement | null {
   const { config } = useEnvironment();
   const settings = config.subagents;
   const passed = agent.served?.fellBackFrom ?? [];
+  const used = usageText(agent.usage, config.stats);
   return (
     <div className="flex flex-col text-subtle">
       {agent.model !== "" && <span>{`${settings.servedBy} ${agent.model}`}</span>}
+      {used !== undefined && <span>{used}</span>}
       {passed.length > 0 && (
         <span className="text-warning">
           {`${settings.fellBack} ${passed

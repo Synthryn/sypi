@@ -1,5 +1,6 @@
 import type {
   ChildFallbackNote,
+  ChildUsage,
   ChildWorkStatus,
 } from "../../../../packages/protocol/src/child-work-contract.ts";
 import { createStore, type Store } from "../state/create-store.ts";
@@ -35,6 +36,8 @@ export interface SubagentView {
   readonly served:
     | { readonly model: string | null; readonly fellBackFrom: readonly ChildFallbackNote[] }
     | undefined;
+  /** Tokens and cost of its provider calls so far, when the runtime reports them. */
+  readonly usage?: ChildUsage;
   /** The child's own transcript, in the shape the real client and the fixture both produce. */
   readonly transcript: readonly RuntimeEntry[];
 }
@@ -156,6 +159,7 @@ export function agentsFromQueue(
       ...(child.isolated === true ? { isolated: true } : {}),
       intent: child.intent,
       served: child.served,
+      ...(child.usage === undefined ? {} : { usage: child.usage }),
       transcript:
         entries.get(id) ??
         (child.resultText === undefined

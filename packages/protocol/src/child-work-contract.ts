@@ -80,6 +80,14 @@ export interface ChildWorkSnapshot {
   readonly handoffs?: readonly ChildHandoffReceipt[];
   readonly served?: ChildServedModel;
 }
+/** What a child's provider calls reported so far, summed; whole numbers only. Input includes cached input. */
+export interface ChildUsage {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cachedInputTokens: number;
+  /** Cost the provider reported, in millionths of a US dollar; absent when none of the calls reported one. */
+  readonly costMicroUsd?: number;
+}
 export interface ChildWorkStatus extends Pick<
   ChildWorkSnapshot,
   "child" | "parent" | "lifecycle" | "outcome" | "retirement" | "served"
@@ -94,6 +102,8 @@ export interface ChildWorkStatus extends Pick<
   readonly resultText?: string;
   /** What the running child says it is doing now (its latest tool intent). */
   readonly intent?: string;
+  /** Tokens and cost of the child's provider calls so far. */
+  readonly usage?: ChildUsage;
 }
 export type ChildWorkEffect =
   | {
@@ -270,6 +280,18 @@ function isServedModel(value: unknown): boolean {
   );
 }
 
+const count = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) >= 0;
+function isChildUsage(value: unknown): boolean {
+  return (
+    object(value) &&
+    keys(value, ["inputTokens", "outputTokens", "cachedInputTokens"], ["costMicroUsd"]) &&
+    count(value["inputTokens"]) &&
+    count(value["outputTokens"]) &&
+    count(value["cachedInputTokens"]) &&
+    (value["costMicroUsd"] === undefined || count(value["costMicroUsd"]))
+  );
+}
+
 export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
   const ref = (candidate: unknown) =>
     object(candidate) &&
@@ -300,6 +322,7 @@ export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
         "served",
         "resultText",
         "intent",
+        "usage",
       ].includes(name),
     ) &&
     (value["handoff"] === undefined ||
@@ -310,6 +333,7 @@ export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
     (value["model"] === undefined || id(value["model"])) &&
     (value["intent"] === undefined ||
       (typeof value["intent"] === "string" && value["intent"].length <= 4096)) &&
+    (value["usage"] === undefined || isChildUsage(value["usage"])) &&
     (value["resultText"] === undefined ||
       (typeof value["resultText"] === "string" && value["resultText"].length <= 65536)) &&
     (value["served"] === undefined || isServedModel(value["served"])) &&

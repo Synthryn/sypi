@@ -116,4 +116,43 @@ describe("a running parallel task card", () => {
     }
     liveAgents.set([]);
   });
+
+  it("keeps one clickable row per child with its outcome once the card settled", async () => {
+    const { batches, liveAgents } = await import("../subagents/live.ts");
+    liveAgents.set([child("a", "Scout"), child("b", "Planner")]);
+    batches.set("p2", ["a", "b"]);
+    liveAgents.set([
+      { ...child("a", "Scout"), state: "completed", endedAt: Date.now() },
+      { ...child("b", "Planner"), state: "failed", endedAt: Date.now() },
+    ]);
+    const m = await mount([parallel]);
+    m.actions.provide({ id: "agents.open", title: "Agents", run: () => ({ ok: true }) });
+    await m.settle();
+    for (const text of ["Scout", "Planner", "done", "failed"]) {
+      expect(m.view.frame()).toContain(text);
+    }
+    liveAgents.set([]);
+    batches.clear();
+  });
+
+  it("finds the rows of a settled card never seen running from the names in its result", async () => {
+    const { liveAgents } = await import("../subagents/live.ts");
+    const done = (id: string, name: string) => ({
+      ...child(id, name),
+      state: "completed" as const,
+    });
+    liveAgents.set([done("a", "Scout"), done("b", "Planner")]);
+    const settled = {
+      ...parallel,
+      id: "p3",
+      output:
+        "Delegated 2 tasks, up to 2 at once.\n[1/2 Scout: completed]\nx\n[2/2 Planner: completed]\ny",
+    };
+    const m = await mount([settled]);
+    m.actions.provide({ id: "agents.open", title: "Agents", run: () => ({ ok: true }) });
+    await m.settle();
+    expect(m.view.frame()).toContain("Scout");
+    expect(m.view.frame()).toContain("Planner");
+    liveAgents.set([]);
+  });
 });

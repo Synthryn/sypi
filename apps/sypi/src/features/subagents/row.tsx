@@ -4,6 +4,7 @@ import type { SubagentView } from "../../runtime/subagents.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
+import { OUTCOME_WORD, briefUsage } from "./usage.ts";
 import { elapsedOf, formatElapsed, isActive } from "./model.ts";
 
 export const COLOR_CLASS: Readonly<Record<TodoColor, string>> = {
@@ -32,6 +33,8 @@ export function AgentRow({
   const settings = config.subagents;
   const elapsed = elapsedOf(agent, now);
   const notes = [
+    isActive(agent) ? "" : (OUTCOME_WORD[agent.state] ?? ""),
+    briefUsage(agent.usage, config.stats) ?? "",
     settings.showModel && agent.model !== "" ? agent.model : "",
     settings.showIntent && isActive(agent) && agent.intent !== undefined ? agent.intent : "",
   ].filter((note) => note !== "");

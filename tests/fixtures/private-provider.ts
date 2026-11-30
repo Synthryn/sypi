@@ -33,6 +33,7 @@ export function call(id: string, callId: string, name: string, args: string): Co
 export function responseParts(
   responseId: string,
   output: readonly ControlObject[],
+  usage?: ControlObject,
 ): readonly string[] {
   const events: string[] = [];
   for (const [outputIndex, item] of output.entries()) {
@@ -121,7 +122,12 @@ export function responseParts(
     sse({
       type: "response.completed",
       response_id: responseId,
-      response: { id: responseId, status: "completed", output },
+      response: {
+        id: responseId,
+        status: "completed",
+        output,
+        ...(usage === undefined ? {} : { usage }),
+      },
     }),
   );
   return events;

@@ -31,6 +31,10 @@ export const batchSize = (text: string): number | undefined => {
   return found === null ? undefined : Number(found[1]);
 };
 
+/** The role labels of a finished parallel result's `[1/3 Scout: completed]` headers, in order. */
+export const delegatedLabels = (output: string): string[] =>
+  [...output.matchAll(/^\[\d+\/\d+ (.+?): \w+\]$/gmu)].map((found) => found[1] ?? "");
+
 /** `subagents · Scout: completed` -> the package and what it said; the whole title when unnamed. */
 export function pluginTitle(text: string): { readonly pkg: string; readonly rest: string } {
   const found = TITLE.exec(text);

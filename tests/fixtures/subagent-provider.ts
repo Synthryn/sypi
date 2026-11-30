@@ -70,9 +70,14 @@ function progress(child: Child, index: number): ControlObject {
 }
 
 const reply = (responseId: string, output: readonly ControlObject[]) =>
-  new Response(responseParts(responseId, output).join(""), {
-    headers: { "content-type": "text/event-stream; charset=utf-8" },
-  });
+  new Response(
+    responseParts(responseId, output, {
+      input_tokens: 1800 + output.length * 700,
+      output_tokens: 240,
+      input_tokens_details: { cached_tokens: 900 },
+    }).join(""),
+    { headers: { "content-type": "text/event-stream; charset=utf-8" } },
+  );
 
 /** The `hostChildWork` of the demo profile: one role per scripted child, all served by this provider. */
 function subagentChildWork(credentialReference: string, modelReference: string) {
@@ -108,7 +113,7 @@ const SUBAGENT_TOOL = {
  * slowly so the tray and the live child view have something to show. It never uses the network.
  */
 export function createSubagentProviderFixture(options: { readonly stepMs?: number } = {}) {
-  const stepMs = options.stepMs ?? DEFAULT_STEP_MS;
+  const stepMs = options.stepMs ?? (Number(process.env["SYPI_FIXTURE_STEP_MS"]) || DEFAULT_STEP_MS);
   const credentialReference = "private-fixture-credential";
   const modelReference = "private-fixture-model";
   const fetcher: typeof fetch = async (_input, init) => {

@@ -13,7 +13,7 @@ import {
 } from "./model.ts";
 import type { Registration } from "../../slots/registry.ts";
 import { createNative } from "../multiplexers/native.ts";
-import { liveAgents } from "./live.ts";
+import { batches, liveAgents } from "./live.ts";
 import { AgentList } from "./list.tsx";
 import { AgentTray, AgentViewer } from "./view.tsx";
 
@@ -124,6 +124,7 @@ export function subagentsFeature(deps: { readonly source: SubagentSource }): {
         stopMirroring();
         stopLive();
         liveAgents.set([]);
+        batches.clear();
         for (const stop of stopRearming) stop();
         clearTimeout(expiry);
         if (viewer.ok) viewer.registration.dispose();

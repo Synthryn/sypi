@@ -30,6 +30,13 @@ describe("child work status", () => {
     expect(isChildWorkStatus({ ...status, served: { model: null, fellBackFrom: [] } })).toBe(true);
   });
 
+  it("takes whole-number usage and refuses fractions or negatives", () => {
+    const usage = { inputTokens: 10, outputTokens: 2, cachedInputTokens: 4, costMicroUsd: 1500 };
+    expect(isChildWorkStatus({ ...status, usage })).toBe(true);
+    expect(isChildWorkStatus({ ...status, usage: { ...usage, costMicroUsd: 1.5 } })).toBe(false);
+    expect(isChildWorkStatus({ ...status, usage: { ...usage, inputTokens: -1 } })).toBe(false);
+  });
+
   it.each([
     ["an unknown key", { extra: 1 }],
     [
