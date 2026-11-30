@@ -31,7 +31,7 @@ async function stored(css: string, classes: string[]): Promise<string> {
   return directory;
 }
 
-function mountRow(tailwind: ReturnType<typeof tailwindOptions>) {
+function mountRow(tailwind: ReturnType<typeof tailwindOptions> | { readonly theme: string }) {
   return render(
     <div className="flex flex-row gap-3 p-1 bg-surface text-ink">
       <span>left</span>
@@ -41,7 +41,9 @@ function mountRow(tailwind: ReturnType<typeof tailwindOptions>) {
   );
 }
 
-async function frameOf(tailwind: ReturnType<typeof tailwindOptions>): Promise<string> {
+async function frameOf(
+  tailwind: ReturnType<typeof tailwindOptions> | { readonly theme: string },
+): Promise<string> {
   const view = await mountRow(tailwind);
   const frame = view.frame();
   await view.unmount();
