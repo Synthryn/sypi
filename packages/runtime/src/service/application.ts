@@ -77,7 +77,7 @@ import { askSide } from "./side-question.ts";
 import { modelContextLimits, type ModelContextLimits } from "../context/capacity.ts";
 import { loadRuleFiles, parseRuleFileSetting, withRuleFiles } from "../context/rule-files.ts";
 import { MAX_FORK_EXCERPT } from "../../../protocol/src/session-fork.ts";
-import { forkSession } from "./session-fork.ts";
+import { forkSession, linkHandoff } from "./session-fork.ts";
 import {
   DEFAULT_CONTEXT_SETTINGS,
   contextSettings,
@@ -417,6 +417,9 @@ const CLIENT_ID = "private-user";
 const HISTORY_ID = "private-history-v1";
 const MAX_HISTORY_ENTRIES = 32;
 const MAX_HISTORY_TEXT = 262_144;
+/** Largest conversation text a handoff summary request carries, and the most it may answer with. */
+const MAX_HANDOFF_BYTES = 262_144;
+const HANDOFF_OUTPUT_TOKENS = 4096;
 const DEFAULT_LAST_USER_DETACH_GRACE_MS = 5_000;
 export const MAX_LAST_USER_DETACH_GRACE_MS = 60_000;
 // Provider capacity is global even though foreground ordering is per session.
@@ -6104,6 +6107,7 @@ export async function startPrivateRuntimeApplication(
       "client.context.compact.request",
       "client.side.ask",
       "client.side.cancel",
+      "client.handoff.summarize",
       "client.ask.answer",
       "client.job.cancel",
       "client.job.output",
@@ -6169,6 +6173,7 @@ export async function startPrivateRuntimeApplication(
       "client.session.usage.requests.page",
       "client.session.fork",
       "client.session.forks.list",
+      "client.session.handoff.link",
       "client.session.catalog.page",
       "client.session.metadata.update",
       "client.session.metadata.get",
@@ -6225,18 +6230,33 @@ export async function startPrivateRuntimeApplication(
       contextControl.stageManual(params["profileId"], instructions.trim());
       return response(call, { staged: true });
     }
-    if (call.method === "client.side.ask") {
-      const params = objectParams(call.params, ["profileId", "askId", "question"]);
+    if (call.method === "client.side.ask" || call.method === "client.handoff.summarize") {
+      // A handoff summary is a side request with the caller's own instructions and a larger body.
+      const handoff = call.method === "client.handoff.summarize";
+      const params = handoff
+        ? objectParams(call.params, ["profileId", "askId", "instructions", "material", "role"])
+        : objectParams(call.params, ["profileId", "askId", "question"]);
+      const question = params?.[handoff ? "material" : "question"];
+      const instructions = params?.["instructions"];
       if (
         !params ||
         !identifier(params["profileId"]) ||
         !identifier(params["askId"]) ||
-        typeof params["question"] !== "string" ||
-        params["question"].trim() === "" ||
-        Buffer.byteLength(params["question"]) > 16_384 ||
+        typeof question !== "string" ||
+        question.trim() === "" ||
+        Buffer.byteLength(question) > (handoff ? MAX_HANDOFF_BYTES : 16_384) ||
+        (handoff &&
+          (typeof instructions !== "string" ||
+            instructions.trim() === "" ||
+            Buffer.byteLength(instructions) > 16_384 ||
+            !identifier(params["role"]))) ||
         sideAsks.has(params["askId"])
       )
-        return rpcError(call, -32602, "invalid side question");
+        return rpcError(
+          call,
+          -32602,
+          handoff ? "invalid handoff request" : "invalid side question",
+        );
       const admission = profileCatalog.admit(connectionId, params["profileId"]);
       const selected =
         admission.status === "admitted"
@@ -6252,7 +6272,9 @@ export async function startPrivateRuntimeApplication(
       )
         return response(call, {
           status: "failed",
-          reason: "side questions are not available for this provider",
+          reason: handoff
+            ? "handoff summaries are not available for this provider"
+            : "side questions are not available for this provider",
         });
       const { provider: family, selection, ...rest } = peer;
       const controller = new AbortController();
@@ -6261,7 +6283,10 @@ export async function startPrivateRuntimeApplication(
         const answer = await askSide({
           provider: family,
           selection,
-          question: params["question"],
+          question,
+          ...(handoff
+            ? { system: instructions as string, outputTokens: HANDOFF_OUTPUT_TOKENS }
+            : {}),
           fetcher: selected.fetcher,
           signal: controller.signal,
           ...("maxOutputTokens" in rest ? { maxOutputTokens: rest.maxOutputTokens } : {}),
@@ -10602,6 +10627,36 @@ export async function startPrivateRuntimeApplication(
         case "client.session.forks.list": {
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
           return response(call, { forks: await journal.readForkLinks() });
+        }
+        case "client.session.handoff.link": {
+          const params = objectParams(call.params, ["targetProfileId", "excerpt"]);
+          const excerpt = params?.["excerpt"];
+          if (
+            !params ||
+            !identifier(params["targetProfileId"]) ||
+            typeof excerpt !== "string" ||
+            Array.from(excerpt).length > MAX_FORK_EXCERPT
+          )
+            return rpcError(call, -32602, "invalid handoff link request");
+          if (
+            params["targetProfileId"] === session.profile.id ||
+            profileCatalog.loadProfile(params["targetProfileId"])?.status !== "available"
+          )
+            return rpcError(call, -32004, "the handoff's profile is unavailable");
+          try {
+            await linkHandoff(
+              { journal },
+              { identity: session.identity },
+              { targetProfileId: params["targetProfileId"], excerpt },
+            );
+            return response(call, { linked: true });
+          } catch (error) {
+            return rpcError(
+              call,
+              -32009,
+              error instanceof Error ? error.message : "the handoff could not be linked",
+            );
+          }
         }
         case "client.session.catalog.page": {
           const params = objectParamsWithOptional(call.params, ["query"], ["cursor"]);

@@ -6,7 +6,9 @@ import type {
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { ForkControl } from "./fork-control.ts";
+import type { HandoffControl } from "./handoff-control.ts";
 import { failure, type LibrarySession, type SessionSwitch } from "./control.ts";
+import { sideOutcome } from "./side-control.ts";
 import { loadRecordedSession } from "./recorded.ts";
 
 /** What the switch needs to know about the session the connection serves now. */
@@ -40,6 +42,7 @@ export function sessionSwitching(deps: SessionSwitchDeps): {
   resume: (target: Pick<LibrarySession, "id" | "title">) => Promise<SessionSwitch>;
   newSession: (name: string) => Promise<SessionSwitch>;
   fork: ForkControl;
+  handoff: HandoffControl;
 } {
   const leave = (): { readonly now: ActiveSession } | { readonly refusal: Refusal } => {
     const now = deps.active();
@@ -118,6 +121,37 @@ export function sessionSwitching(deps: SessionSwitchDeps): {
         }
       },
       links: () => deps.peer.listSessionForks(),
+    },
+    handoff: {
+      summarize: (askId, request) =>
+        sideOutcome(() => {
+          const profileId = deps.active()?.profileId;
+          return profileId === undefined
+            ? Promise.reject(new Error("no profile is open"))
+            : deps.peer.summarizeHandoff(profileId, askId, request);
+        }),
+      async start({ name, excerpt }) {
+        const left = leave();
+        if ("refusal" in left) return left.refusal;
+        try {
+          const copy = await deps.peer.saveDraftAsCopy(left.now.profileId, name);
+          if (copy.status === "conflict") {
+            return { ok: false, reason: "the profile changed elsewhere; try again" };
+          }
+          if (copy.status === "invalid") return { ok: false, reason: copy.error };
+          const target = copy.profile.id;
+          try {
+            await deps.peer.linkHandoff({ targetProfileId: target, excerpt });
+          } catch (error) {
+            // The session was never linked, so the profile made for it has nothing to keep.
+            await deps.peer.deleteProfile(target).catch(() => undefined);
+            return failure(error);
+          }
+          return await arrived(await deps.peer.selectProfile(target, { whileIdle: true }));
+        } catch (error) {
+          return failure(error);
+        }
+      },
     },
   };
 }

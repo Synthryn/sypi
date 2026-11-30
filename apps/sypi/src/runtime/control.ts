@@ -1,4 +1,5 @@
 import type { ForkControl } from "./fork-control.ts";
+import type { HandoffControl } from "./handoff-control.ts";
 import type { InstructionPreviewControl } from "./instructions.ts";
 import type { JobOutputResult } from "./job-control.ts";
 import type { OriginalsControl } from "./originals.ts";
@@ -119,6 +120,8 @@ export interface RuntimeControl {
   newSession?: (name: string) => Promise<SessionSwitch>;
   /** Fork the active session through a message into a new session; absent when the runtime cannot. */
   fork?: ForkControl | undefined;
+  /** Summarize the active session and continue it in a new one; absent when the runtime cannot. */
+  handoff?: HandoffControl | undefined;
   /** Called when a package asks to show a workspace file in the editor pane (an absolute path); returns the unsubscribe. */
   onPluginOpenFile?: (listener: (request: PluginOpenFile) => void) => () => void;
   /** Called when a package asks to open an address in the person's browser (consent already given); returns the unsubscribe. */

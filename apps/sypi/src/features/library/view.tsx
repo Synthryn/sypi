@@ -13,6 +13,7 @@ import { ListRow } from "../../ui/list.tsx";
 import { Card, Chip } from "../../ui/surfaces.tsx";
 import { px } from "../../ui/space.ts";
 import { fill } from "../session-commands/model.ts";
+import { linkLine } from "../fork/model.ts";
 import { windowOf } from "./order.ts";
 import { SavedList, previewRows } from "./saved-view.tsx";
 import type { Library } from "./state.ts";
@@ -52,7 +53,7 @@ function Row({
   );
   const depth = link === undefined ? 0 : library.depthOf(session.id);
   const indent = config.fork.treeIndent.repeat(Math.max(0, depth - 1));
-  const forked = link === undefined ? "" : fill(config.fork.forkedFrom, { excerpt: link.excerpt });
+  const forked = link === undefined ? "" : linkLine(link, config);
   return (
     <ListRow
       selected={selected}

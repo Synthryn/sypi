@@ -1,4 +1,5 @@
 import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { HANDOFF_SETTINGS } from "./handoff.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Forking sessions" } as const;
@@ -81,7 +82,12 @@ const FORK_TEXT = textTable("fork", UI, {
   ],
 });
 
-export const FORK_SETTINGS = [forkExcerptChars, forkNest, ...Object.values(FORK_TEXT)] as const;
+export const FORK_SETTINGS = [
+  forkExcerptChars,
+  forkNest,
+  ...Object.values(FORK_TEXT),
+  ...HANDOFF_SETTINGS,
+] as const;
 
 export type ForkConfig = TextValues<typeof FORK_TEXT> & {
   readonly excerptChars: number;

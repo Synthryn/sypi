@@ -17,6 +17,10 @@ export type SideRequest = Pick<
   "provider" | "selection" | "chat" | "fetcher"
 > & {
   readonly question: string;
+  /** Replaces the side-question system prompt (a handoff summary has its own). */
+  readonly system?: string;
+  /** Raises the answer cap above the side-question default. */
+  readonly outputTokens?: number;
   /** The provider's own output cap, when it has one; the answer never asks for more. */
   readonly maxOutputTokens?: number;
   readonly signal?: AbortSignal;
@@ -66,7 +70,7 @@ export async function askSide(input: SideRequest): Promise<SideAnswer> {
         requestId: `side-${randomUUID()}`,
         modelId: input.selection.model,
         messages: [
-          { kind: "system", text: SIDE_SYSTEM_PROMPT },
+          { kind: "system", text: input.system ?? SIDE_SYSTEM_PROMPT },
           { kind: "user", text: question },
         ],
         tools: [],
@@ -74,7 +78,7 @@ export async function askSide(input: SideRequest): Promise<SideAnswer> {
           effort: null,
           maxOutputTokens: Math.min(
             input.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS,
-            DEFAULT_OUTPUT_TOKENS,
+            input.outputTokens ?? DEFAULT_OUTPUT_TOKENS,
           ),
         },
       },

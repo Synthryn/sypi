@@ -51,6 +51,7 @@ import { replayConfig, type ReplayConfig } from "./domains/replay.ts";
 import { copyConfig, type CopyConfig } from "./domains/copy.ts";
 import { slashCommandsConfig, type SlashCommandsConfig } from "./domains/slash-commands.ts";
 import { forkConfig, type ForkConfig } from "./domains/fork.ts";
+import { handoffConfig, type HandoffConfig } from "./domains/handoff.ts";
 import { projectsConfig, type ProjectsConfig } from "./domains/projects.ts";
 import { messageActionsConfig, type MessageActionsConfig } from "./domains/message-actions.ts";
 import { promptHistoryConfig, type PromptHistoryConfig } from "./domains/prompt-history.ts";
@@ -191,6 +192,7 @@ export interface DomainConfig {
   readonly copy: CopyConfig;
   readonly slashCommands: SlashCommandsConfig;
   readonly fork: ForkConfig;
+  readonly handoff: HandoffConfig;
   readonly projects: ProjectsConfig;
   readonly messageActions: MessageActionsConfig;
   readonly promptHistory: PromptHistoryConfig;
@@ -295,6 +297,7 @@ export function domainConfigFrom(
     copy: copyConfig(get),
     slashCommands: slashCommandsConfig(get),
     fork: forkConfig(get),
+    handoff: handoffConfig(get),
     projects: projectsConfig(get),
     messageActions: messageActionsConfig(get),
     promptHistory: promptHistoryConfig(get),

@@ -3,7 +3,13 @@ import { join } from "node:path";
 import type { Settings } from "./config/settings.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { DEFERRED } from "./features/deferred.ts";
-import { lazyOriginals, lazyReplay, lazySplit, lazyStats } from "./features/lazy-features.ts";
+import {
+  lazyHandoff,
+  lazyOriginals,
+  lazyReplay,
+  lazySplit,
+  lazyStats,
+} from "./features/lazy-features.ts";
 import { createContextMenuFeature } from "./features/context-menu/index.tsx";
 import { createPaletteFeature } from "./features/palette/index.tsx";
 import { changesReviewFeature } from "./features/changes-review/index.tsx";
@@ -172,6 +178,7 @@ export function lateFeatures(deps: {
     libraryFeature({ control }),
     createSessionTabsFeature({ home }),
     forkFeature({ control }),
+    lazyHandoff({ control }),
     promptHistoryFeature({ control }),
     usageFeature({ control }),
     lazyStats({ control, home }),

@@ -8,7 +8,7 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { fill } from "../session-commands/model.ts";
 import { resumeSession } from "../library/index.tsx";
-import { pickItems, sessionFamily } from "./model.ts";
+import { linkLine, pickItems, sessionFamily } from "./model.ts";
 
 /** The declared actions behind `/fork`, the palette's "fork from a message" and `/tree`. */
 export const SESSION_FORK = "session.fork";
@@ -125,7 +125,7 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
             label: `${ui.treeIndent.repeat(Math.max(0, depth - 1))}${depth > 0 ? ui.treeBranch : ""}${session.title ?? config.get().library.untitled}`,
             description: [
               session.id === activeId ? ui.treeCurrent : "",
-              link === undefined ? "" : fill(ui.forkedFrom, { excerpt: link.excerpt }),
+              link === undefined ? "" : linkLine(link, config.get()),
             ]
               .filter((part) => part !== "")
               .join(" · "),

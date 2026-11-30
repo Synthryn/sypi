@@ -3,6 +3,7 @@ import { Markdown } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { SESSION_HANDOFF } from "../handoff/model.ts";
 import {
   fill,
   SESSION_ACTIONS,
@@ -88,6 +89,7 @@ function CompactPanel({ commands, actions }: Props): ReactElement | null {
   const compact = useStore(commands.ui, (state) => state.compact);
   const run = useRun(actions);
   const labels = config.session.compact;
+  const handoff = config.handoff.compactLabel;
   const { gap } = theme.spacing[config.density];
   switch (compact.phase) {
     case "idle":
@@ -105,6 +107,11 @@ function CompactPanel({ commands, actions }: Props): ReactElement | null {
             label={labels.cancel}
             tone={SECONDARY}
             onClick={() => run(SESSION_ACTIONS.compactCancel)}
+          />
+          <Button
+            label={handoff}
+            tone={SECONDARY}
+            onClick={() => void actions.run(SESSION_HANDOFF)}
           />
         </div>
       );
@@ -124,13 +131,23 @@ function CompactPanel({ commands, actions }: Props): ReactElement | null {
             tone={SECONDARY}
             onClick={() => run(SESSION_ACTIONS.compactDecline)}
           />
+          <Button
+            label={handoff}
+            tone={SECONDARY}
+            onClick={() => void actions.run(SESSION_HANDOFF)}
+          />
         </div>
       );
     case "failed":
       return (
-        <span className={`${theme.typography.chrome} text-danger`}>
-          {`${labels.failed}: ${compact.reason}`}
-        </span>
+        <div className={`flex flex-row items-center ${gap} ${theme.typography.chrome}`}>
+          <span className="text-danger flex-1">{`${labels.failed}: ${compact.reason}`}</span>
+          <Button
+            label={handoff}
+            tone={SECONDARY}
+            onClick={() => void actions.run(SESSION_HANDOFF)}
+          />
+        </div>
       );
   }
 }

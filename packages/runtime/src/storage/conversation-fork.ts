@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
-import type { SessionForkLink as ForkLink } from "../../../protocol/src/session-fork.ts";
+import {
+  HANDOFF_MESSAGE_ID,
+  type SessionForkLink as ForkLink,
+} from "../../../protocol/src/session-fork.ts";
 import { decodeAssistantText } from "./conversation.ts";
 
 /**
@@ -248,6 +251,25 @@ export function forkConversation(
     .prepare("INSERT INTO journal_meta (key, value) VALUES (?, ?)")
     .run(`${LINK_PREFIX}${input.targetSessionId}`, JSON.stringify(link));
   return { messageId: named, excerpt, submissions: copied };
+}
+
+/** Marks `targetSessionId` as a handoff from `parentSessionId`; the link reads like a fork's, with this message id. */
+export function linkHandoff(
+  database: DatabaseSync,
+  input: {
+    readonly parentSessionId: string;
+    readonly targetSessionId: string;
+    readonly excerpt: string;
+  },
+): void {
+  const link: Omit<ForkLink, "sessionId"> = {
+    parentSessionId: input.parentSessionId,
+    messageId: HANDOFF_MESSAGE_ID,
+    excerpt: input.excerpt,
+  };
+  database
+    .prepare("INSERT INTO journal_meta (key, value) VALUES (?, ?)")
+    .run(`${LINK_PREFIX}${input.targetSessionId}`, JSON.stringify(link));
 }
 
 /** Every fork the journal knows, in no particular order. */

@@ -27,6 +27,25 @@ describe("/compact", () => {
     }
   });
 
+  it("offers a handoff beside the queued and the consent states, in the setting's words", async () => {
+    const t = await mount({ handoff: { compactLabel: "Continue elsewhere" } });
+    try {
+      const runs: string[] = [];
+      t.actions.provide({
+        id: "session.handoff",
+        title: "Hand off",
+        run: () => void runs.push("handoff"),
+      });
+      await t.run("session.compact");
+      expect(t.view.frame()).toContain("Continue elsewhere");
+      await t.view.user.press(t.view.getByRole("button", { name: "Continue elsewhere" }));
+      await t.settle();
+      expect(runs).toEqual(["handoff"]);
+    } finally {
+      await t.close();
+    }
+  });
+
   it("reports a refusal and does not claim anything is queued", async () => {
     const t = await mount();
     try {

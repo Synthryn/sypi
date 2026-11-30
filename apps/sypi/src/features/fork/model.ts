@@ -1,8 +1,11 @@
+import { HANDOFF_MESSAGE_ID } from "../../../../../packages/protocol/src/session-fork.ts";
+import type { HandoffConfig } from "../../config/domains/handoff.ts";
 import type { ForkConfig } from "../../config/domains/fork.ts";
 import type { LibrarySession } from "../../runtime/control.ts";
 import type { SessionForkLink } from "../../runtime/fork-control.ts";
 import type { ClientState } from "../../state/client-store.ts";
 import { selectMessageIds } from "../../state/selectors.ts";
+import { fill } from "../session-commands/model.ts";
 
 const flat = (text: string): string => text.replace(/\s+/gu, " ").trim();
 
@@ -83,3 +86,12 @@ export function sessionFamily(
   walk(root, 0);
   return rows;
 }
+
+/** The line under a forked or handed-off session: where it came from, in the words of that kind of link. */
+export const linkLine = (
+  link: SessionForkLink,
+  words: { readonly fork: ForkConfig; readonly handoff: HandoffConfig },
+): string =>
+  fill(link.messageId === HANDOFF_MESSAGE_ID ? words.handoff.handoffFrom : words.fork.forkedFrom, {
+    excerpt: link.excerpt,
+  });

@@ -2,6 +2,8 @@ import { join } from "node:path";
 import { detectEnvironment } from "sytui";
 import type { RuntimeControl } from "../runtime/control.ts";
 import type { Feature } from "./feature.ts";
+import { handoffFeature } from "./handoff/index.tsx";
+import { SESSION_HANDOFF } from "./handoff/model.ts";
 import { lazyFeature } from "./lazy.ts";
 import { multiplexersFeature } from "./multiplexers/index.ts";
 import { originalsFeature } from "./originals/index.tsx";
@@ -99,4 +101,12 @@ export const lazyStats = (deps: {
         control: deps.control,
         storage: fileStorage(join(deps.home, "stats-ledger.json")),
       }),
+  });
+
+/** Handing a session over to a fresh one (`/handoff`), also offered beside the compaction states. */
+export const lazyHandoff = (deps: { readonly control: RuntimeControl }): Feature =>
+  lazyFeature({
+    id: "handoff",
+    actions: [{ id: SESSION_HANDOFF, title: "Hand off to a new session", slash: ["handoff"] }],
+    build: () => handoffFeature(deps),
   });

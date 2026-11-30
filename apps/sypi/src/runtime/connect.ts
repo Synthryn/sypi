@@ -284,6 +284,7 @@ export async function connectRuntime(
       library: libraryControl(peer, switching.resume, () => session.snapshot?.projection.identity),
       newSession: switching.newSession,
       fork: switching.fork,
+      handoff: switching.handoff,
       ...(plugins === undefined ? {} : outcomeControls(plugins)),
       ...(plugins?.goal === undefined ? {} : { goal: plugins.goal }),
       ...readbackControls(peer, () => session.snapshot),

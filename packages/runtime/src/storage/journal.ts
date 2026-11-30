@@ -933,6 +933,12 @@ export interface PrivateJournal extends QueueJournal {
   /** Copies a session's history up to one message into a session that has none; see `forkConversation`. */
   forkConversation(input: ConversationForkInput): Promise<ConversationFork>;
   readForkLinks(): Promise<readonly ForkLink[]>;
+  /** Records the session `targetSessionId` as a handoff from `parentSessionId`; refuses a target that already has a link. */
+  linkHandoff(input: {
+    readonly parentSessionId: string;
+    readonly targetSessionId: string;
+    readonly excerpt: string;
+  }): Promise<void>;
   pageConversationHistory(
     identity: EventHistoryIdentity,
     profileId: string,
@@ -1221,6 +1227,7 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
     },
     forkConversation: (input) => request({ type: "conversation-fork", input }),
     readForkLinks: () => request({ type: "conversation-fork-links" }),
+    linkHandoff: (input) => request({ type: "conversation-handoff-link", input }),
     pageConversationHistory: (identity, profileId, before, limit, beforeMessageId) =>
       request({
         type: "conversation-history-page",

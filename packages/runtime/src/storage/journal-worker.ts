@@ -70,6 +70,7 @@ import {
 } from "./conversation.ts";
 import {
   forkConversation,
+  linkHandoff,
   readForkLinks,
   type ConversationForkInput,
 } from "./conversation-fork.ts";
@@ -426,6 +427,10 @@ export type JournalCommand =
     }
   | { readonly type: "conversation-fork"; readonly input: ConversationForkInput }
   | { readonly type: "conversation-fork-links" }
+  | {
+      readonly type: "conversation-handoff-link";
+      readonly input: Parameters<typeof linkHandoff>[1];
+    }
   | {
       readonly type: "conversation-history-page";
       readonly identity: EventHistoryIdentity;
@@ -3392,6 +3397,10 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "conversation-fork-links":
             value = readForkLinks(database);
+            break;
+          case "conversation-handoff-link":
+            transaction(database, () => linkHandoff(database, message.input));
+            value = null;
             break;
           case "conversation-history-page":
             value = readConversationHistoryPage(database, message);

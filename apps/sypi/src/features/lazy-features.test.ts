@@ -14,6 +14,7 @@ import { createStore } from "../state/create-store.ts";
 import { testConfig } from "../testing/settings.ts";
 import type { Feature, FeatureContext } from "./feature.ts";
 import {
+  lazyHandoff,
   lazyMultiplexers,
   lazyOriginals,
   lazyPanes,
@@ -66,6 +67,8 @@ async function real(name: string, home: string): Promise<Feature> {
       return (await import("./multiplexers/index.ts")).multiplexersFeature();
     case "replay":
       return (await import("./session-replay/index.tsx")).sessionReplay;
+    case "handoff":
+      return (await import("./handoff/index.tsx")).handoffFeature({ control });
     case "split":
       return (await import("./split/index.tsx")).splitFeature({ control });
     case "originals":
@@ -90,6 +93,7 @@ const lazy: Record<string, () => Feature> = {
   explorer: lazyExplorer,
   multiplexers: lazyMultiplexers,
   replay: lazyReplay,
+  handoff: () => lazyHandoff({ control }),
   split: () => lazySplit({ control }),
   originals: () => lazyOriginals({ control }),
   stats: () => lazyStats({ control, home }),

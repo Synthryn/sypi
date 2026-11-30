@@ -870,6 +870,14 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   }): Promise<SessionForkResult>;
   /** Where every forked session came from. */
   listSessionForks(): Promise<readonly SessionForkLink[]>;
+  /** One model request that turns `material` into a handoff summary under `instructions`; see `client.handoff.summarize`. */
+  summarizeHandoff(
+    profileId: string,
+    askId: string,
+    request: { instructions: string; material: string; role: string },
+  ): Promise<SideAnswer>;
+  /** Records the session `targetProfileId` as a handoff from the active one. */
+  linkHandoff(request: { targetProfileId: string; excerpt: string }): Promise<void>;
   getApprovalOffers(approval: PrivateRuntimeApproval): Promise<ApprovalOffers>;
   getCommandApprovalOffers(target: PrivateRuntimeCommandApprovalTarget): Promise<ApprovalOffers>;
   getMcpApprovalOffers(approval: McpApproval): Promise<ApprovalOffers>;
@@ -3767,14 +3775,18 @@ export function createRemoteProfilePeer(
       return result["staged"];
     },
     async askSide(profileId, askId, question) {
-      const result = resultObject(await call("client.side.ask", { profileId, askId, question }));
-      const usage = parseSideUsage(result["usage"]);
-      if (result["status"] === "answered" && typeof result["text"] === "string")
-        return { status: "answered", text: result["text"], ...(usage ? { usage } : {}) };
-      if (result["status"] === "cancelled") return { status: "cancelled" };
-      if (result["status"] === "failed" && typeof result["reason"] === "string")
-        return { status: "failed", reason: result["reason"], ...(usage ? { usage } : {}) };
-      throw new Error("invalid side answer");
+      return parseSideAnswer(
+        resultObject(await call("client.side.ask", { profileId, askId, question })),
+      );
+    },
+    async summarizeHandoff(profileId, askId, request) {
+      return parseSideAnswer(
+        resultObject(await call("client.handoff.summarize", { profileId, askId, ...request })),
+      );
+    },
+    async linkHandoff(request) {
+      const result = resultObject(await call("client.session.handoff.link", request));
+      if (result["linked"] !== true) throw new Error("private runtime did not link the handoff");
     },
     async cancelSide(askId) {
       const result = resultObject(await call("client.side.cancel", { askId }));
@@ -4963,6 +4975,16 @@ export function createRemoteProfilePeer(
         throw new Error("private runtime returned an invalid stop acknowledgement");
     },
   };
+}
+
+function parseSideAnswer(result: Record<string, unknown>): SideAnswer {
+  const usage = parseSideUsage(result["usage"]);
+  if (result["status"] === "answered" && typeof result["text"] === "string")
+    return { status: "answered", text: result["text"], ...(usage ? { usage } : {}) };
+  if (result["status"] === "cancelled") return { status: "cancelled" };
+  if (result["status"] === "failed" && typeof result["reason"] === "string")
+    return { status: "failed", reason: result["reason"], ...(usage ? { usage } : {}) };
+  throw new Error("invalid side answer");
 }
 
 /** A side question's usage receipt; anything off-shape is dropped rather than shown wrong. */

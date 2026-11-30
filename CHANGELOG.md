@@ -14,6 +14,14 @@
   until the next prompt is admitted (`/think` is the same command). `max` is the highest level the model lists; the
   header and the status line's model segment show the effort (`[effort] format`).
 
+### Handoff
+
+- `/handoff [focus]` has the runtime's model write a short summary of the session (goal, decisions, files touched,
+  open to-dos, next steps), shows it in a sheet to read and edit, then starts a fresh session in the same workspace
+  and profile whose first message is that summary. The original session is untouched and the library lists the new
+  one as "handed off from" it. The compaction states offer "Hand off instead". Settings (Behaviour, Handoff): summary
+  model role, prompt, to-dos, changed files, conversation limit and every piece of text.
+
 ### Removed
 
 - The `forgejo`, `plane`, `error-tracker` and `mcp-market` plugins are removed from the catalog, the bundles and the source tree. Diagrams, the file explorer and revert leave the catalog and bundles: they are part of the core app now.

@@ -44,6 +44,14 @@ describe("forks in the library", () => {
   // Newest first: s005 is on top, so s002 (a fork of s005) and s001 (a fork of s002) come under it.
   const links = [link("s002", "s005", "the first answer"), link("s001", "s002", "a later one")];
 
+  it("words a handed-off session's line as a handoff, not a fork", async () => {
+    const m = await mount(5, [{ ...link("s002", "s005", "Session 005"), messageId: "handoff" }]);
+    const lines = m.lines();
+    const at = lines.findIndex((line) => line.includes("Session 002"));
+    expect(lines[at + 1]).toContain("handed off from “Session 005”");
+    expect(m.view.frame()).not.toContain("forked from");
+  });
+
   it("lists each fork under its parent with where it was forked from", async () => {
     const m = await mount(5, links);
     const lines = m.lines();

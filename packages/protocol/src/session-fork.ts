@@ -13,6 +13,11 @@ import { catalogRecord } from "./session-catalog.ts";
  *   is used. Refused while a run is active, for a target that already has history, and for a reply that
  *   is not finished. The caller must be the user.
  * - request `client.session.forks.list` `{}` -> `{ forks: SessionForkLink[] }`.
+ * - request `client.session.handoff.link` `{ targetProfileId, excerpt }` -> `{ linked: true }`:
+ *   lists the new session in `forks.list` with `messageId` `handoff`.
+ * - request `client.handoff.summarize` `{ profileId, askId, instructions, material, role }` -> a side
+ *   answer: one request to the model for `role` (the profile's own when the role is unset) that
+ *   reads and writes nothing of the conversation; `client.side.cancel` withdraws it.
  */
 export interface SessionForkResult {
   /** The message the fork ends at, named as in the session it was forked from. */
@@ -30,6 +35,9 @@ export interface SessionForkLink {
   readonly messageId: string;
   readonly excerpt: string;
 }
+
+/** The message id of a link made by a handoff: the new session continues the old one from a summary, not a copy. */
+export const HANDOFF_MESSAGE_ID = "handoff";
 
 /** Longest excerpt a runtime keeps with a fork link. */
 export const MAX_FORK_EXCERPT = 500;

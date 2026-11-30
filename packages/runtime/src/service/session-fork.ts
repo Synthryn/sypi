@@ -58,3 +58,20 @@ export async function forkSession(
   }
   return fork;
 }
+
+/**
+ * Records that the new session `targetProfileId` continues the one `source` serves. No conversation
+ * is copied: the person seeds the new session with a summary of the old one. A session is listed
+ * (and can be titled) only once it has a message, so the link is what ties the two before then.
+ */
+export async function linkHandoff(
+  deps: { readonly journal: PrivateJournal },
+  source: { readonly identity: EventHistoryIdentity },
+  request: { readonly targetProfileId: string; readonly excerpt: string },
+): Promise<void> {
+  await deps.journal.linkHandoff({
+    parentSessionId: source.identity.sessionId,
+    targetSessionId: request.targetProfileId,
+    excerpt: request.excerpt,
+  });
+}
