@@ -24,7 +24,6 @@ import * as editCard from "./edit-card.mjs";
 import * as evalKernel from "./eval-kernel.mjs";
 import * as failureCards from "./failure-cards.mjs";
 import * as fixtureSurfaces from "./fixture-surfaces.mjs";
-import * as fileExplorer from "./file-explorer.mjs";
 import * as github from "./github.mjs";
 import * as httpClient from "./http-client.mjs";
 import * as init from "./init.mjs";
@@ -122,11 +121,6 @@ const SCENARIOS = {
     run: failureCards.failureCards,
     scripts: failureCards.scripts,
     runtimeArgs: ["--allow-files", "."],
-  },
-  "file-explorer": {
-    run: fileExplorer.fileExplorer,
-    scripts: fileExplorer.scripts,
-    runtimeArgs: ["--allow-files", ".", "--allow-file-writes", "."],
   },
   "fixture-surfaces": { run: fixtureSurfaces.fixtureSurfaces, scripts: fixtureSurfaces.scripts },
   github: { run: github.github, scripts: github.scripts },
