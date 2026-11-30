@@ -186,4 +186,38 @@ describe("diagram blocks", () => {
     expect(signal?.aborted).toBe(true);
     draw.mockRestore();
   });
+
+  it("make the source button a three-row tap target on a phone", async () => {
+    const gap = async (columns: number) => {
+      const dot = fakeDot();
+      const t = await mountFeature(transcriptFeature, ["transcript"], {
+        settings: { diagrams: { dotPath: dot.program } },
+        graphics: true,
+        rows: 60,
+        columns,
+      });
+      mounted = t;
+      t.client.switchSession("s1");
+      t.emit(
+        { sessionId: "s1", seq: 1, type: "message.started", messageId: "a1", role: "assistant" },
+        {
+          sessionId: "s1",
+          seq: 2,
+          type: "block.delta",
+          messageId: "a1",
+          blockId: "b1",
+          text: ANSWER,
+        },
+      );
+      await until(t, "300x200");
+      const lines = t.view.frame().split("\n");
+      const at = (text: string) => lines.findIndex((line) => line.includes(text));
+      const span = at("show source") - at("Here is the graph:");
+      await t.view.unmount();
+      mounted = undefined;
+      return span;
+    };
+    // The button's row has a row of padding above it on a phone, so the label sits one row lower.
+    expect(await gap(40)).toBeGreaterThanOrEqual((await gap(100)) + 1);
+  });
 });

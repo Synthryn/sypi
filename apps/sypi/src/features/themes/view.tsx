@@ -62,6 +62,28 @@ function Field({
   );
 }
 
+/** Buttons in one toolbar, or on a narrow window in balanced rows: a wrap must never leave one button alone. */
+function Actions({
+  label,
+  rows,
+  split,
+}: {
+  readonly label: string;
+  readonly rows: readonly (readonly ReactElement[])[];
+  readonly split: boolean;
+}): ReactElement {
+  const lines = split ? rows : [rows.flat()];
+  return (
+    <div className="flex flex-col">
+      {lines.map((line, at) => (
+        <Toolbar key={at} label={label} className="flex-wrap">
+          {line}
+        </Toolbar>
+      ))}
+    </div>
+  );
+}
+
 /** The token list of one group, the selected token's colour field, its contrast pairs and the actions. */
 function Editor({
   studio,
@@ -71,6 +93,7 @@ function Editor({
   readonly hexField: RefObject<DirectHandle | null>;
 }): ReactElement | null {
   const { theme: chrome, config } = useEnvironment();
+  const split = useRenderContext().viewport.columns < config.responsive.narrowColumns;
   const text = config.studio.text;
   const state = useStore(studio.state, (s) => s);
   const { draft, theme, selected } = state;
@@ -159,13 +182,41 @@ function Editor({
         {!state.hexValid && (
           <span className="text-danger">{fill(text.invalidColour, { value: state.hex })}</span>
         )}
-        <Toolbar label={text.colourLabel} className="flex-wrap">
-          <Button size="compact" label={text.lighten} onPress={() => studio.nudge("lighten")} />
-          <Button size="compact" label={text.darken} onPress={() => studio.nudge("darken")} />
-          <Button size="compact" label={text.hueDown} onPress={() => studio.nudge("hueDown")} />
-          <Button size="compact" label={text.hueUp} onPress={() => studio.nudge("hueUp")} />
-          <Button size="compact" label={text.reset} onPress={() => studio.reset()} />
-        </Toolbar>
+        <Actions
+          label={text.colourLabel}
+          split={split}
+          rows={[
+            [
+              <Button
+                key="l"
+                size="compact"
+                label={text.lighten}
+                onPress={() => studio.nudge("lighten")}
+              />,
+              <Button
+                key="d"
+                size="compact"
+                label={text.darken}
+                onPress={() => studio.nudge("darken")}
+              />,
+              <Button
+                key="h"
+                size="compact"
+                label={text.hueDown}
+                onPress={() => studio.nudge("hueDown")}
+              />,
+            ],
+            [
+              <Button
+                key="u"
+                size="compact"
+                label={text.hueUp}
+                onPress={() => studio.nudge("hueUp")}
+              />,
+              <Button key="r" size="compact" label={text.reset} onPress={() => studio.reset()} />,
+            ],
+          ]}
+        />
         <div className="flex flex-col">
           {pairs.length === 0 && <span className="text-subtle">{text.noPairs}</span>}
           {pairs.map((pair) => (
@@ -193,18 +244,37 @@ function Editor({
           onChange={(file) => studio.setFile(file)}
           onKeyDown={submit(() => studio.exportFile())}
         />
-        <Toolbar label={text.title} className="flex-wrap">
-          <Button size="compact" label={text.derive} onPress={() => studio.derive()} />
-          <Button
-            size="compact"
-            label={fill(text.scheme, {
-              scheme: theme.scheme === "dark" ? text.schemeDark : text.schemeLight,
-            })}
-            onPress={() => studio.flipScheme()}
-          />
-          <Button size="compact" label={text.export} onPress={() => studio.exportFile()} />
-          <Button size="compact" label={text.import} onPress={() => studio.importFile()} />
-        </Toolbar>
+        <Actions
+          label={text.title}
+          split={split}
+          rows={[
+            [
+              <Button key="a" size="compact" label={text.derive} onPress={() => studio.derive()} />,
+              <Button
+                key="s"
+                size="compact"
+                label={fill(text.scheme, {
+                  scheme: theme.scheme === "dark" ? text.schemeDark : text.schemeLight,
+                })}
+                onPress={() => studio.flipScheme()}
+              />,
+            ],
+            [
+              <Button
+                key="e"
+                size="compact"
+                label={text.export}
+                onPress={() => studio.exportFile()}
+              />,
+              <Button
+                key="i"
+                size="compact"
+                label={text.import}
+                onPress={() => studio.importFile()}
+              />,
+            ],
+          ]}
+        />
       </div>
     </Refocus.Provider>
   );

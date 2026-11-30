@@ -64,6 +64,17 @@ describe("theme studio on a phone", () => {
       Math.max(...frame.split("\n").map((line) => Array.from(line).length)),
     ).toBeLessThanOrEqual(40);
   });
+
+  it("keeps button pairs together at 45 columns: no row holds one button alone", async () => {
+    const m = await mount({}, 70, 45);
+    await m.open();
+    const lines = m.view.frame().split("\n");
+    const together = (a: string, b: string) =>
+      lines.some((line) => line.includes(a) && line.includes(b));
+    expect(together("Hue +", "Reset")).toBe(true);
+    expect(together("Export", "Import")).toBe(true);
+    expect(together("From accent", "Scheme")).toBe(true);
+  });
 });
 
 describe("theme studio", () => {

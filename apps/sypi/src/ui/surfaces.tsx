@@ -66,10 +66,13 @@ const TONE: Readonly<Record<Tone, string>> = {
 /** A short read-only label (a model, a state): one row, rounded, an optional icon before the words. */
 export function Chip({
   text,
+  tail,
   icon,
   tone = "neutral",
 }: {
   readonly text: string;
+  /** Words kept whole when the chip is cut: `text` takes the ellipsis. */
+  readonly tail?: string;
   readonly icon?: IconId;
   readonly tone?: Tone;
 }): ReactElement {
@@ -81,7 +84,14 @@ export function Chip({
       className={`flex flex-row items-center shrink min-w-0 max-w-full ${gap(1)} ${px(1)} ${sunk ? "bg-canvas text-subtle" : TONE[tone]} ${theme.radius.control} ${theme.typography.chrome}`}
     >
       {icon === undefined ? null : <Icon name={icon} />}
-      <span className="min-w-0 truncate">{text}</span>
+      {tail === undefined || tail === "" ? (
+        <span className="min-w-0 truncate">{text}</span>
+      ) : (
+        <div className="flex flex-row min-w-0">
+          <span className="min-w-0 truncate">{text}</span>
+          <span className="shrink-0">{tail}</span>
+        </div>
+      )}
     </div>
   );
 }

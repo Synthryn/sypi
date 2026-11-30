@@ -16,13 +16,21 @@ const catalog = buildCatalog(builtinThemes());
 
 async function mountWith(
   settings: Record<string, Record<string, unknown>> = {},
-  size = { columns: 100, model: "gpt-6.1-sol" },
+  size: { columns: number; model: string; effort?: string } = {
+    columns: 100,
+    model: "gpt-6.1-sol",
+  },
 ) {
   const config = testConfig(settings);
   const configStore = createStore<SypiConfig>(config);
   const store = createAppStore({
     themeId: config.theme.id,
-    runtime: { profile: "Review work", workspace: "/work", model: size.model },
+    runtime: {
+      profile: "Review work",
+      workspace: "/work",
+      model: size.model,
+      ...(size.effort === undefined ? {} : { effort: size.effort }),
+    },
   });
   const actions = createActionRegistry();
   registerDefaultActions(actions, { store, catalog, exit: () => undefined });
@@ -62,6 +70,20 @@ describe("the header", () => {
     try {
       const row = t.view.frame().split("\n")[1] ?? "";
       expect(row).toContain("\u2026");
+      expect(row).not.toContain("long-name");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("cuts the model's name, not its reasoning effort, when the chip is too long", async () => {
+    const t = await mountWith(
+      {},
+      { columns: 40, model: "private-fixture-model-with-a-long-name", effort: "high" },
+    );
+    try {
+      const row = t.view.frame().split("\n")[1] ?? "";
+      expect(row).toContain("\u2026 (high)");
       expect(row).not.toContain("long-name");
     } finally {
       await t.view.unmount();

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Phone layout fixes (40-45 columns)
+
+- Theme studio keeps its button rows in balanced pairs on a narrow window instead of leaving one button alone.
+- The profile editor's label column is at most 55% of a narrow window and `profileEditor.labelWidth` now counts
+  columns as documented (default 32, the width the editor always had on a desktop), so values are no longer cut to
+  "n…" beside long labels.
+- Settings names a model role's default as "Same as default" instead of printing its empty JSON binding.
+- The diagram block's "show source" / "show diagram" button is a three-row tap target on a phone.
+- The header chip cuts a long model name with an ellipsis and keeps the reasoning effort visible.
+
 ### Model roles and reasoning effort
 
 - Bind a model and account to a job in Settings > Models: `fast` (side questions, commit drafts), `slow` (for packages

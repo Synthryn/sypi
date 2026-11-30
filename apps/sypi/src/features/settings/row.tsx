@@ -56,7 +56,11 @@ export function SettingRow({
   const detail = [
     definition.id,
     `${ui.setIn} ${where}`,
-    ...(ui.defaults ? [`${ui.defaultLabel} ${show(definition.default)}`] : []),
+    ...(ui.defaults
+      ? [
+          `${ui.defaultLabel} ${bindingName(definition.default, config.modelRoles.unbound) ?? show(definition.default)}`,
+        ]
+      : []),
     ...(definition.type === "integer" ? [`${definition.min}..${definition.max}`] : []),
   ].join("  |  ");
   return (

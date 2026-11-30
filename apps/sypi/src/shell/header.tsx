@@ -1,4 +1,4 @@
-import { modelLabel } from "../features/effort/status.ts";
+import { modelParts } from "../features/effort/status.ts";
 import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import type { AppStore } from "../state/app-state.ts";
@@ -25,11 +25,14 @@ export function Header({ app }: { readonly app: AppStore }): ReactElement {
   const menuKey = useShortcut("palette.open");
   const settingsKey = useShortcut("settings.open");
   const narrow = columns < config.responsive.narrowColumns;
+  const model = config.header.showModel
+    ? modelParts(runtime, config.modelRoles.effortFormat)
+    : undefined;
   const chips = [
     // The tabs and the transcript already name the session on a narrow window.
-    config.header.showSession && !narrow ? runtime?.profile : undefined,
-    config.header.showModel ? modelLabel(runtime, config.modelRoles.effortFormat) : undefined,
-  ].filter((text): text is string => text !== undefined && text !== "");
+    config.header.showSession && !narrow ? { head: runtime?.profile ?? "", tail: "" } : undefined,
+    model,
+  ].flatMap((chip) => (chip === undefined || chip.head === "" ? [] : [chip]));
   const { menuButton, menuLabel } = config.responsive;
   // A one-row header holds one-row buttons; a phone's tap targets (the kit) stay tall.
   const size = metrics.headerRows === 1 ? "compact" : "regular";
@@ -50,8 +53,8 @@ export function Header({ app }: { readonly app: AppStore }): ReactElement {
       <div
         className={`flex flex-row flex-1 min-w-0 items-center justify-end overflow-hidden ${gap(1)}`}
       >
-        {chips.map((text) => (
-          <Chip key={text} text={text} />
+        {chips.map((chip) => (
+          <Chip key={chip.head + chip.tail} text={chip.head} tail={chip.tail} />
         ))}
       </div>
       <PanelsButton app={app} size={size} />

@@ -329,7 +329,7 @@ export const profileEditorVisibleRows = intSetting({
 
 export const profileEditorLabelWidth = intSetting({
   id: "profileEditor.labelWidth",
-  default: 16,
+  default: 32,
   min: 4,
   max: 60,
   description: "Width, in columns, of the label column of the selected profile's rows.",

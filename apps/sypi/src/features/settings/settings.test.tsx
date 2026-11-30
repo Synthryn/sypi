@@ -176,4 +176,12 @@ describe("settings page", () => {
     expect(m.frame()).not.toContain("Left/Right adjust");
     expect(m.frame()).not.toContain("Heading of the command palette");
   });
+
+  it("names a model role's default as its words, not as the empty binding's JSON", async () => {
+    const m = await mountSettings();
+    await m.open("modelRoles.fast");
+    const frame = m.frame();
+    expect(frame).toContain("modelRoles.fast");
+    expect(frame).not.toContain('"credential"');
+  });
 });

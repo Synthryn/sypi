@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import { join } from "node:path";
 import { sypiHome } from "../../config/home.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
 import { fill } from "../images/intake.ts";
 import { ImageView, undrawable } from "../images/view.tsx";
 import type { Drawn } from "./draw.ts";
@@ -36,6 +37,7 @@ export function DiagramBlock({
   readonly code: ReactElement;
 }): ReactElement {
   const { config, theme, graphics } = useEnvironment();
+  const { touch } = useMetrics();
   const t = config.diagrams;
   const { colors } = theme;
   const [source, setSource] = useState<boolean | undefined>(undefined);
@@ -106,12 +108,14 @@ export function DiagramBlock({
   const showing = source ?? t.showSource;
   return (
     <div className="flex flex-col w-full">
-      <div className={`flex flex-row w-full justify-between ${theme.spacing[config.density].gap}`}>
+      <div
+        className={`flex flex-row w-full items-center justify-between ${theme.spacing[config.density].gap}`}
+      >
         <span className={`${theme.typography.chrome} text-subtle`}>
           {config.copy.showLanguage && !showing ? block.language : " "}
         </span>
         <button
-          className={`px-1 ${theme.typography.chrome} text-subtle ${theme.radius.control} data-[hovered]:bg-muted data-[hovered]:text-ink data-[focus-visible]:bg-selected`}
+          className={`px-1 ${touch ? "py-[16px]" : ""} ${theme.typography.chrome} text-subtle ${theme.radius.control} data-[hovered]:bg-muted data-[hovered]:text-ink data-[focus-visible]:bg-selected`}
           onClick={() => setSource(!showing)}
         >
           {showing ? t.diagramLabel : t.sourceLabel}
