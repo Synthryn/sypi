@@ -169,10 +169,12 @@ const crash = (host: ProcessPluginHost) =>
 it("a plugin whose process died is started again, and stays retryable after repeated crashes", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
     const hostsStarted: ProcessPluginHost[] = [];
+    const instanceIds = new Map<ProcessPluginHost, string>();
     const real = ProcessPluginHost.start.bind(ProcessPluginHost);
     const started = vi.spyOn(ProcessPluginHost, "start").mockImplementation(async (...args) => {
       const host = await real(...args);
       hostsStarted.push(host);
+      instanceIds.set(host, args[0].instance.instanceId);
       return host;
     });
     try {
@@ -189,17 +191,26 @@ it("a plugin whose process died is started again, and stays retryable after repe
       });
       await vi.waitFor(() => expect(hostsStarted.length).toBe(initial + 1), { timeout: 10000 });
       // Once the automatic budget is spent the failure is visible, and a refresh retries it.
-      for (let round = 0; round < 6; round++) {
+      const isHalted = () =>
+        management
+          .list()
+          .packages[0]?.remaining?.some((reason) => reason.includes("restart it to retry")) ??
+        false;
+      const published = () =>
+        runtime.generations
+          .current()
+          .bindings.some(
+            ({ instance }) =>
+              instance.instanceId ===
+              instanceIds.get(hostsStarted[hostsStarted.length - 1] as ProcessPluginHost),
+          );
+      for (let round = 0; round < 4; round++) {
         const before = hostsStarted.length;
-        await crash(hostsStarted[hostsStarted.length - 1] as ProcessPluginHost);
-        // Each crash ends with the host restarted and active, or, once the budget is spent, failed.
+        await crash(hostsStarted[before - 1] as ProcessPluginHost);
+        // The crashed host stays selected until its replacement is published; crash the
+        // replacement only then (or once the budget is spent), so no restart is still activating.
         await vi.waitFor(
-          () => {
-            const { state } = management.list().packages[0] ?? {};
-            expect(state === "failed" || (hostsStarted.length > before && state === "active")).toBe(
-              true,
-            );
-          },
+          () => expect(isHalted() || (hostsStarted.length > before && published())).toBe(true),
           { timeout: 10000 },
         );
       }
@@ -207,8 +218,7 @@ it("a plugin whose process died is started again, and stays retryable after repe
         state: "failed",
         remaining: [expect.stringContaining("stopped")],
       });
-      // A restart still finishing when the budget ran out refuses a concurrent refresh; retry once it ends.
-      await vi.waitFor(() => runtime.refresh({ retainUnchangedHosts: true }), { timeout: 10000 });
+      await runtime.refresh({ retainUnchangedHosts: true });
       expect(commands(runtime, "profile").length).toBeGreaterThan(0);
       expect(management.list().packages[0]).toMatchObject({ state: "active" });
       const last = hostsStarted[hostsStarted.length - 1] as ProcessPluginHost;
@@ -225,21 +235,41 @@ it("a crash restart leaves other halted packages down until they are restarted t
       profiles.splice(1);
       profiles[0]?.packages.push({ origin: "fixture", packageId: "second", enabled: true });
       const latest = new Map<string, ProcessPluginHost>();
+      const latestInstance = new Map<string, string>();
       const real = ProcessPluginHost.start.bind(ProcessPluginHost);
       const started = vi.spyOn(ProcessPluginHost, "start").mockImplementation(async (...args) => {
         const host = await real(...args);
         latest.set(args[0].instance.package.id, host);
+        latestInstance.set(args[0].instance.package.id, args[0].instance.instanceId);
         return host;
       });
       const state = (id: string) =>
         management.list().packages.find(({ binding }) => binding.manifest.identity.id === id)
           ?.state;
+      const isHalted = (id: string) =>
+        management
+          .list()
+          .packages.find(({ binding }) => binding.manifest.identity.id === id)
+          ?.remaining?.some((reason) => reason.includes("restart it to retry")) ?? false;
+      const published = (id: string) =>
+        runtime.generations
+          .current()
+          .bindings.some(({ instance }) => instance.instanceId === latestInstance.get(id));
       const halt = async (id: string) => {
-        for (let round = 0; round < 6; round++) {
+        for (let round = 0; round < 4; round++) {
+          // The crashed host stays selected until its replacement is published; crash the
+          // replacement only then (or once the budget is spent), so no restart is still activating.
+          const crashed = latestInstance.get(id);
           await crash(latest.get(id) as ProcessPluginHost);
-          // Nothing signals that a pending restart has ended, so give it time before the next crash.
-          await new Promise((resolve) => setTimeout(resolve, 300));
+          await vi.waitFor(
+            () =>
+              expect(isHalted(id) || (latestInstance.get(id) !== crashed && published(id))).toBe(
+                true,
+              ),
+            { timeout: 10000 },
+          );
         }
+        await vi.waitFor(() => expect(isHalted(id)).toBe(true), { timeout: 10000 });
         expect(state(id)).toBe("failed");
       };
       try {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -80,4 +80,33 @@ void test("explicit Vitest selectors retain one invocation without adding unrela
   assert.equal(result.calls.length, 1);
   assert.deepEqual(result.calls[0].slice(-args.length), args);
   assert.equal(result.calls[0].includes(serialFiles[1]), false);
+});
+
+void test("node lane selects every tracked node:test file except those needing prepared inputs", () => {
+  const tracked = execFileSync("git", ["ls-files", "-z", "--", "*.test.mjs"], {
+    cwd: new URL("..", import.meta.url),
+    encoding: "utf8",
+  })
+    .split("\0")
+    .filter(Boolean);
+  const selected = execFileSync(
+    process.execPath,
+    [new URL("./test-unit.mjs", import.meta.url).pathname, "--node", "--list"],
+    { encoding: "utf8" },
+  )
+    .trim()
+    .split("\n");
+  const excluded = tracked.filter((path) => !selected.includes(path));
+  assert.deepEqual(excluded.toSorted(), [
+    "bench/context-workload.test.mjs",
+    "bench/history-reopen-workload.test.mjs",
+    "bench/startup.test.mjs",
+    "bench/task-cost-workload.test.mjs",
+    "bench/tool-output-workload.test.mjs",
+    "scripts/test.test.mjs",
+    "tests/consumer/build-package.test.mjs",
+    "tests/consumer/missing-native-asset.test.mjs",
+    "tests/consumer/private-forward-reopen.test.mjs",
+  ]);
+  assert.equal(selected.length, tracked.length - excluded.length);
 });

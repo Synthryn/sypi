@@ -28,6 +28,7 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+// Starts a real private runtime: about 5.5 s alone, over the 5 s default.
 it("private recorded-session pages preserve scope without replay", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-session-catalog-"));
   const stateDirectory = join(directory, "state");
@@ -208,7 +209,7 @@ it("private recorded-session pages preserve scope without replay", async () => {
     await application.close();
     rmSync(directory, { recursive: true, force: true });
   }
-});
+}, 15000);
 
 it("private user session metadata cannot be changed by model or plugin principals", async () => {
   const f = await recordedServiceFixture("session-metadata", "client.session.metadata.update");

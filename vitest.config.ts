@@ -4,7 +4,7 @@ export default defineConfig({
   test: {
     setupFiles: ["./test/harness.setup.ts"],
     include: ["test/**/*.test.ts"],
-    exclude: ["**/node_modules/**"],
+    exclude: ["**/node_modules/**", "**/.pnpm-store/**"],
     globals: false,
     environment: "node",
     testTimeout: 5000,

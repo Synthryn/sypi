@@ -9,6 +9,7 @@ export default defineConfig({
     environment: "node",
     // A test must not drive the tmux or rex it happens to run in.
     setupFiles: ["src/testing/no-multiplexer.ts"],
+    // UI journeys mount the whole app and take 5-20 s under load; the repository default is 5 s.
     testTimeout: 15000,
   },
 });

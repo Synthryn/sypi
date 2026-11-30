@@ -2,20 +2,80 @@
 // Local full unit run: every Vitest file under the source roots on one machine, no selection.
 //
 //   node scripts/test-unit.mjs [VITEST ARGS...]
+//   node scripts/test-unit.mjs --node [--list]
 //
-// This is local evidence; CI keeps its literal selections through scripts/test.mjs. Two machine
-// facts are handled here rather than left to the caller:
+// `--node` runs every tracked `*.test.mjs` (node:test) file except the ones that need inputs only
+// a prepared package job has; `--list` prints that selection without running it. CI runs both
+// forms (the `unit` job), and keeps its literal selections through scripts/test.mjs for the
+// qualification job. Two machine facts are handled here rather than left to the caller:
 //  - private runtime sockets must fit the platform path limit (103 bytes on macOS), so TMPDIR is
 //    the canonical short `/tmp` (on macOS `/private/tmp`), not the per-user `/var/folders/...`;
 //  - the private state store rejects symlinked ancestors, so TMPDIR must already be canonical.
 // Official catalog archives (`node scripts/catalog.mjs`) are an input of the optional-workflow
 // tests; a missing one stops the run with the command that builds it.
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const tmpEnv = process.platform === "win32" ? {} : { TMPDIR: realpathSync("/tmp") };
+
+// node:test files that cannot run without inputs prepared elsewhere; each runs in the job that
+// prepares them. Every entry must stay tracked, so a rename cannot silently drop a test.
+const nodeTestsNeedingPreparedInputs = new Map([
+  [
+    "tests/consumer/build-package.test.mjs",
+    "packed package archive (SYPI_PACKED_PACKAGE); CI package job",
+  ],
+  [
+    "tests/consumer/missing-native-asset.test.mjs",
+    "hash-bound current archive (SYPI_CURRENT_ARCHIVE); local qualification",
+  ],
+  [
+    "tests/consumer/private-forward-reopen.test.mjs",
+    "hash-bound baseline archive (SYPI_BASELINE_ARCHIVE); local qualification",
+  ],
+  [
+    "scripts/test.test.mjs",
+    "reviewed supervisor input manifest; CI package job runs its named cases",
+  ],
+  ["bench/startup.test.mjs", "packed runtime workload inputs; measurement runs"],
+  ["bench/context-workload.test.mjs", "packed runtime workload inputs; measurement runs"],
+  ["bench/history-reopen-workload.test.mjs", "packed runtime workload inputs; measurement runs"],
+  ["bench/task-cost-workload.test.mjs", "packed runtime workload inputs; measurement runs"],
+  ["bench/tool-output-workload.test.mjs", "packed runtime workload inputs; measurement runs"],
+]);
+
+function nodeTestFiles() {
+  const tracked = execFileSync("git", ["ls-files", "-z", "--", "*.test.mjs"], {
+    cwd: root,
+    encoding: "utf8",
+  })
+    .split("\0")
+    .filter(Boolean);
+  const stale = [...nodeTestsNeedingPreparedInputs.keys()].filter(
+    (path) => !tracked.includes(path),
+  );
+  if (stale.length > 0)
+    throw new Error(`test-unit: excluded node:test files not tracked: ${stale.join(", ")}`);
+  return tracked.filter((path) => !nodeTestsNeedingPreparedInputs.has(path)).toSorted();
+}
+
+if (process.argv[2] === "--node") {
+  const files = nodeTestFiles();
+  if (process.argv.includes("--list")) {
+    console.log(files.join("\n"));
+    process.exit(0);
+  }
+  const result = spawnSync(
+    process.execPath,
+    ["--experimental-strip-types", "--test", "--test-concurrency=1", ...files],
+    { cwd: root, stdio: "inherit", env: { ...process.env, ...tmpEnv } },
+  );
+  process.exit(result.status ?? 1);
+}
+
 const catalog = JSON.parse(readFileSync(join(root, "catalog/packages.json"), "utf8"));
 const missing = catalog.packages
   .map((entry) => `.cache/catalog/sypi-${entry.id}-${entry.version}.tgz`)
@@ -74,17 +134,9 @@ for (const lane of lanes) {
       "run",
       "--config",
       "vitest.base.ts",
-      "--exclude",
-      "**/node_modules/**",
-      "--exclude",
-      ".cache/**",
-      "--exclude",
-      "dist/**",
       // node:test files share the `.test.` name; they run through their own lanes.
       "--exclude",
       "**/*.mjs",
-      "--testTimeout",
-      "30000",
       "--hookTimeout",
       "30000",
       "--maxWorkers",
@@ -94,10 +146,7 @@ for (const lane of lanes) {
     {
       cwd: root,
       stdio: "inherit",
-      env: {
-        ...process.env,
-        ...(process.platform === "win32" ? {} : { TMPDIR: realpathSync("/tmp") }),
-      },
+      env: { ...process.env, ...tmpEnv },
     },
   );
   if (result.status !== 0) status = result.status ?? 1;

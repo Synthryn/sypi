@@ -67,6 +67,33 @@ the parallel pool can consume those leases before assertions observe the held
 run. The remaining files use `SYPI_UNIT_WORKERS` (default six). Explicit Vitest
 arguments retain the single-invocation selection behavior.
 
+The canonical local full run is two commands, the same two the CI `unit` job runs:
+
+```sh
+node scripts/test-unit.mjs         # every Vitest file, default test timeout 5 s
+node scripts/test-unit.mjs --node  # every tracked *.test.mjs (node:test) file
+```
+
+`--node --list` prints the selection without running it. The selection is
+`git ls-files '*.test.mjs'` minus the files in `nodeTestsNeedingPreparedInputs`
+(`scripts/test-unit.mjs`), which need archives or manifests only a prepared job
+has: `tests/consumer/build-package.test.mjs` (CI package job),
+`scripts/test.test.mjs` (CI package job runs its named cases),
+`tests/consumer/{missing-native-asset,private-forward-reopen}.test.mjs`
+(local qualification with hash-bound archives) and the `bench/` workloads. A new
+`*.test.mjs` is therefore run by default and must be listed there, with its
+reason, to be left out. The suites need `node scripts/catalog.mjs` and
+`pnpm --dir plugins/<id> run pack` first (the runner names what is missing), and
+`tests/consumer/rust-peer.test.mjs` needs `rustc`.
+
+CI jobs: `history` (pull request commit policy), `check` (`pnpm run check`,
+test-quality lint, tier-routing and MCP `node:test` files), `unit` (the two
+commands above on every run, regardless of tier), `package` (staging and master
+only: literal supervised selections through `scripts/test.mjs` plus the packed
+runtime closure), and `gate`, which requires all of them. Vitest never collects
+`.pnpm-store/`, and the default test timeout is 5 s everywhere; a test that
+needs longer sets it on the test and says why.
+
 The MCP revision transport matrix uses Node's built-in test runner with real
 local stdio and HTTP fixtures, rather than the Vitest lane. CI checks the TAP
 summary for at least 22 executed passing cases, no failures or incomplete cases,
