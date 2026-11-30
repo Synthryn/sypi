@@ -5,7 +5,7 @@ import type {
   PluginHostScope,
 } from "sypi/sdk/host";
 import { Gitlab, GitlabError } from "./api.ts";
-import type { Configuration } from "./config.ts";
+import { UNCONNECTED, type Configuration } from "./config.ts";
 import { navigate, reload } from "./actions.ts";
 import { USAGE, words } from "./command.ts";
 import { COMMAND, VIEW, root } from "./declarations.ts";
@@ -190,7 +190,7 @@ export class Consumer {
     } catch (error) {
       session.notice = error instanceof Error ? error.message : String(error);
     }
-    if (config) await this.publish(occurrenceId, scope, session, config);
+    await this.publish(occurrenceId, scope, session, config ?? UNCONNECTED);
     return { status: clip(session.notice || "shown", 256) };
   }
 

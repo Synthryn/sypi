@@ -131,6 +131,9 @@ describe("/slack", () => {
     for (const id of ["back", "close", "reload"])
       expect(ids(h).indexOf(id), id).toBeLessThan(ids(h).indexOf("m0"));
     expect(ids(h).indexOf("back")).toBeLessThan(ids(h).indexOf("compose"));
+    // The first button is drawn as primary: Reload, never a way out.
+    expect(ids(h).indexOf("reload")).toBeLessThan(ids(h).indexOf("back"));
+    expect(ids(h).indexOf("back")).toBeLessThan(ids(h).indexOf("close"));
   });
 
   it("says how to use it for words it does not know, and what a refusal was", async () => {
@@ -148,6 +151,7 @@ describe("/slack", () => {
   it("says how to connect while there is no destination, without calling Slack", async () => {
     const h = start({ destinations: [] });
     expect(await h.command()).toMatchObject({ status: expect.stringContaining("not connected") });
+    expect(h.panel()).toContain("Slack is not connected");
     expect(h.sent).toEqual([]);
   });
 

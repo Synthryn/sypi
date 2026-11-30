@@ -130,6 +130,26 @@ describe("/notion", () => {
     expect(h.panels.at(-1)?.required.toSorted()).toEqual(["button", "group", "text"]);
   });
 
+  it("puts Preview after the fields of the draft form", async () => {
+    const h = createHarness();
+    await h.command(PAGE);
+    await h.press("create-here");
+    const ids = h.panelIds();
+    expect(ids.indexOf("stage")).toBeGreaterThan(ids.indexOf("c-body"));
+    expect(ids.indexOf("stage")).toBeGreaterThan(ids.indexOf("c-title"));
+  });
+
+  it("puts the main action first and Back last in every opened view", async () => {
+    const h = createHarness();
+    await h.command(PAGE);
+    const buttons = () => h.panelNodes("button").map((node) => node.nodeId);
+    expect(buttons()[0]).toBe("append");
+    expect(buttons().indexOf("close")).toBeGreaterThan(buttons().indexOf("create-here"));
+    await h.command(`db ${DB}`);
+    expect(buttons()[0]).toBe("create-here");
+    expect(buttons().indexOf("close")).toBeGreaterThan(0);
+  });
+
   it("tells a person who has not connected where to start", async () => {
     const h = createHarness({ settings: null });
     await h.command("anything");

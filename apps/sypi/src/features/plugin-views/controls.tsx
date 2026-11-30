@@ -41,6 +41,7 @@ export function ViewButton({
   tone,
   disabled,
   icon,
+  named = false,
   handle,
   onClick,
 }: {
@@ -48,6 +49,8 @@ export function ViewButton({
   readonly tone: ButtonTone;
   readonly disabled: boolean;
   readonly icon?: string | undefined;
+  /** Say the words even on a phone: the arrow of a text field would otherwise be a bare icon. */
+  readonly named?: boolean;
   readonly handle?: RefCallback<DirectHandle>;
   readonly onClick: () => void;
 }): ReactElement {
@@ -61,7 +64,9 @@ export function ViewButton({
   // on a phone the icon stands for it, with the label as its accessible name and tooltip.
   const narrow = useRenderContext().viewport.columns < config.responsive.narrowColumns;
   const words =
-    glyph !== undefined && tone !== "primary" && config.ui.labels !== "none" ? !narrow : undefined;
+    glyph !== undefined && tone !== "primary" && config.ui.labels !== "none"
+      ? named || !narrow
+      : undefined;
   return (
     <Button
       label={armed ? config.pluginViews.confirmText || label : label}
@@ -209,7 +214,9 @@ export function ChoiceControl({
               tabStop={false}
               disabled={disabled}
               selected={here || chosen}
-              {...(glyph === undefined ? {} : { icon: glyph })}
+              {...(glyph === undefined
+                ? { leading: <span className="text-subtle">{chosen ? "●" : "○"}</span> }
+                : { icon: glyph })}
               {...(chosen
                 ? {
                     accessory:
@@ -280,6 +287,7 @@ export function InputControl({
         <ViewButton
           label={apply}
           icon="send"
+          named
           tone="secondary"
           disabled={disabled}
           onClick={onApply}

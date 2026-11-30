@@ -96,10 +96,10 @@ function openedNode(opened: Opened, shown: number, chars: number, compose: strin
   const kept = opened.lines.slice(start, start + shown);
   const hidden = opened.lines.length - kept.length + (opened.more ? 1 : 0);
   return group("opened", opened.title, [
-    // Navigation leads: below eight messages and the message field it would be a long scroll away.
+    // Actions lead, Reload first (the client draws the first button as primary) and the ways out last.
+    button("reload", "Reload"),
     ...(opened.kind === "thread" && opened.channelId ? [button("back", "Back to channel")] : []),
     button("close", "Close"),
-    button("reload", "Reload"),
     ...(kept.length === 0 ? [text("opened-empty", "Nothing to show.")] : []),
     ...kept.map((line, at) => lineNode(opened, line, start + at, chars)),
     ...(hidden > 0

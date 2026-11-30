@@ -9,7 +9,7 @@ afterEach(async () => {
   unmount = undefined;
 });
 
-const root = {
+const rootOf = (selectedId: string | null) => ({
   kind: "group" as const,
   nodeId: "root",
   label: "Docs",
@@ -18,16 +18,16 @@ const root = {
       kind: "choice" as const,
       nodeId: "status",
       label: "Draft status",
-      selectedId: "b",
+      selectedId,
       options: ["a", "b", "c", "d"].map((id) => ({ id, label: `Option ${id}` })),
     },
   ],
-};
+});
 
 /** Rows between the first two options of a list of four, at `columns` wide. */
-const rowsBetween = async (columns: number): Promise<number> => {
+const mountList = async (columns: number, selectedId: string | null) => {
   const fake = fakeViews();
-  fake.set({ deliveries: [delivery({ packageId: "docs", root })] });
+  fake.set({ deliveries: [delivery({ packageId: "docs", root: rootOf(selectedId) })] });
   const release = holdBack(fake);
   const m = await mountFeature(pluginViewsFeature({ views: fake.views }), ["plugin.views"], {
     columns,
@@ -36,6 +36,11 @@ const rowsBetween = async (columns: number): Promise<number> => {
   release(m);
   unmount = () => m.view.unmount();
   await m.settle();
+  return m;
+};
+
+const rowsBetween = async (columns: number): Promise<number> => {
+  const m = await mountList(columns, "b");
   const a = m.view.getByRole("button", { name: "Option a" });
   const b = m.view.getByRole("button", { name: "Option b" });
   return (b.row ?? 0) - (a.row ?? 0);
@@ -46,5 +51,10 @@ describe("a choice of more than three options", () => {
     expect(await rowsBetween(45)).toBeGreaterThanOrEqual(3);
     await unmount?.();
     expect(await rowsBetween(150)).toBe(1);
+  });
+
+  it("marks every row as pickable while nothing is selected", async () => {
+    const m = await mountList(45, null);
+    expect(m.view.frame().match(/○/g)).toHaveLength(4);
   });
 });

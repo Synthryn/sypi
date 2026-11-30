@@ -62,6 +62,7 @@ describe("/gitlab", () => {
   it("tells how to connect while the package has no destinations", async () => {
     const h = start({}, undefined, { destinations: [] });
     expect(await status(h)).toMatch(/not connected/u);
+    expect(h.panel()).toContain("GitLab is not connected");
   });
 
   it("lists merge requests as a phone-sized column: one button and one line of facts a row", async () => {
@@ -124,6 +125,11 @@ describe("/gitlab", () => {
         "client:open:https://gitlab.test/acme/web/-/merge_requests/12",
       ]),
     );
+    // The client draws the first button as primary: Open leads and Back is the last of the actions.
+    const ids = h.panelIds();
+    expect(ids.indexOf("back")).toBeGreaterThan(ids.indexOf("pipeline:9001"));
+    expect(ids.indexOf("back")).toBeLessThan(ids.indexOf("compose"));
+    expect(ids.findIndex((id) => id.startsWith("client:open:"))).toBeLessThan(ids.indexOf("back"));
     const lists = h.calls(`GET ${P}/merge_requests`).length;
     await h.press("back");
     expect(h.calls(`GET ${P}/merge_requests`)).toHaveLength(lists);

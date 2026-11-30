@@ -72,6 +72,7 @@ export function TextAreaControl({
         <ViewButton
           label={apply}
           icon="send"
+          named
           tone="secondary"
           disabled={disabled}
           onClick={onApply}

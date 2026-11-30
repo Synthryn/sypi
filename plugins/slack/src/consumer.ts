@@ -5,7 +5,7 @@ import type {
   PluginHostScope,
 } from "sypi/sdk/host";
 import { Slack, SlackError } from "./api.ts";
-import type { Configuration } from "./config.ts";
+import { UNCONNECTED, type Configuration } from "./config.ts";
 import { VIEW, root } from "./declarations.ts";
 import { viewDelivery } from "./delivery.ts";
 import { coverage, Host } from "./host.ts";
@@ -175,6 +175,7 @@ export class Consumer {
     if (!config) {
       session.notice =
         "Slack is not connected. Run the palette action “Connect an HTTP API” with https://slack.com/api, then enter your token under Plugins → Package secrets.";
+      await this.publish(occurrenceId, scope, session, UNCONNECTED);
       return { status: session.notice };
     }
     const api = this.api(occurrenceId, config);

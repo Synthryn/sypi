@@ -42,6 +42,8 @@ const DEFAULTS: Omit<Configuration, "destinations"> = {
   textChars: 1500,
   timeoutSeconds: 30,
 };
+/** What the panel draws with while the package has no destination: its notice says how to connect. */
+export const UNCONNECTED: Configuration = { ...DEFAULTS, destinations: [] };
 const RANGES: Readonly<Record<string, readonly [number, number]>> = {
   limit: [1, 30],
   panelRows: [1, 20],

@@ -198,12 +198,12 @@ function itemNode(
   ];
   const files = view.files.slice(0, FILES_SHOWN);
   return group("opened", `${mark(item.kind, item.iid)} ${item.title}`, [
-    // Navigation leads: below the description and the comments it would be a long scroll away.
-    button("back", "Back"),
+    // Actions lead, Back last of them: the client draws the first button as primary.
     ...browse(item.url),
     ...(item.pipeline
       ? [button(`pipeline:${item.pipeline.id}`, `Pipeline #${item.pipeline.id}`)]
       : []),
+    button("back", "Back"),
     badges("opened-badges", tags, drawn),
     ...(merge ? [text("opened-change", clip(change.join("  ·  "), 400))] : []),
     text("opened-facts", clip(who.join("  ·  "), 400)),
@@ -245,8 +245,8 @@ function pipelineNode(view: PipelineView, drawn: Drawn, rows: number): Node {
   const { pipeline } = view;
   const shown = view.jobs.slice(0, Math.max(rows, 4));
   return group("opened", `Pipeline #${pipeline.id}`, [
-    button("back", "Back"),
     ...browse(pipeline.url),
+    button("back", "Back"),
     badges("opened-badges", [{ label: pipeline.status, tone: tone(pipeline.status) }], drawn),
     text(
       "opened-facts",

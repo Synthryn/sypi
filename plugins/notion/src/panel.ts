@@ -243,11 +243,11 @@ function pageNode(open: OpenPage, drawn: Drawn): Node {
       ],
       drawn,
     ),
-    // Actions lead: on a long page Back and Append would otherwise sit below the whole body.
-    button("close", "Back"),
+    // Actions lead, the main one first (the client draws the first button as primary) and Back last.
     button("append", "Append"),
     button("create-here", "New subpage"),
     ...copyLink(doc.url),
+    button("close", "Back"),
     ...(doc.meta.length > 0
       ? [
           text(
@@ -288,9 +288,9 @@ function databaseNode(open: OpenDatabase, drawn: Drawn): Node {
       ],
       drawn,
     ),
-    button("close", "Back"),
     button("create-here", "New row"),
     ...copyLink(doc.url),
+    button("close", "Back"),
     text(
       "filter",
       doc.narrowed ? `Filter: ${clip(doc.narrowed, 300)}` : "No filter: the latest edits.",
