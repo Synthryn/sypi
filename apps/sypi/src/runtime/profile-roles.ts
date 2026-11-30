@@ -19,7 +19,8 @@ export function profileRoles(peer: Peer, profile: () => string | undefined) {
   let wanted: Roles = {};
   let done = "";
   let turn: Promise<unknown> = Promise.resolve();
-  const written = new Map<string, readonly string[]>();
+  /** What this window wrote per profile and role: an unbound role is only taken out while it still holds that. */
+  const written = new Map<string, Roles>();
   /** The profile's own value of a role this window overwrote, put back when the settings stop binding it. */
   const overwritten = new Map<string, Record<string, Roles[string]>>();
   const apply = async (): Promise<ControlResult> => {
@@ -34,24 +35,27 @@ export function profileRoles(peer: Peer, profile: () => string | undefined) {
       if (profile() !== id) return { ok: true };
       const held: Roles = (typeof stored === "string" ? parseRoleSetting(stored) : undefined) ?? {};
       const next: Record<string, Roles[string]> = { ...held };
-      const mine = written.get(id) ?? [];
-      const own = overwritten.get(id) ?? {};
-      for (const role of mine) {
+      const mine = written.get(id) ?? {};
+      const own = { ...overwritten.get(id) };
+      for (const [role, value] of Object.entries(mine)) {
         if (role in roles) continue;
         const before = own[role];
+        Reflect.deleteProperty(own, role);
+        // The profile's value moved on since this window wrote it (a newer edit): that edit stays.
+        if (!isDeepStrictEqual(held[role], value)) continue;
         if (before === undefined) Reflect.deleteProperty(next, role);
         else next[role] = before;
-        Reflect.deleteProperty(own, role);
       }
       for (const role of Object.keys(roles)) {
         const current = held[role];
-        if (current !== undefined && !mine.includes(role)) own[role] = current;
+        if (current !== undefined && !(role in mine)) own[role] = current;
       }
-      overwritten.set(id, own);
       Object.assign(next, roles);
-      written.set(id, Object.keys(roles));
       if (!isDeepStrictEqual(next, held))
         await peer.setContextSettings(id, { updates: { modelRoles: JSON.stringify(next) } });
+      // Remembered only once the draft took the write, so a failed one is retried from what it held.
+      overwritten.set(id, own);
+      written.set(id, roles);
       done = key;
       return { ok: true };
     } catch (error) {

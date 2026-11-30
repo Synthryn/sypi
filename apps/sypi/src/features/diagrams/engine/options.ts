@@ -15,6 +15,8 @@ export interface Options {
   readonly plantumlPath: string;
   /** Puppeteer configuration file passed to mermaid-cli (`-p`); empty for none. */
   readonly mmdcBrowserConfig: string;
+  /** macOS: run mermaid-cli under sandbox-exec with no network and no access to the user's files. */
+  readonly mmdcSandbox: boolean;
   /** Seconds an external renderer may take. */
   readonly timeoutSeconds: number;
   /** Megabytes of cached pictures kept; the least recently used go first. */

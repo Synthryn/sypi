@@ -1,4 +1,11 @@
-import { mkdtempSync, realpathSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
@@ -6,6 +13,7 @@ import { testConfig } from "../../../../testing/settings.ts";
 import { applyOverrides, buildCatalog } from "../../../../theme/registry.ts";
 import { builtinThemes } from "../../../../theme/themes/builtin.ts";
 import type { Theme } from "../../../../theme/tokens.ts";
+import { encodePng } from "../canvas.ts";
 import type { Options } from "../options.ts";
 import type { Palette } from "../hex.ts";
 import { palette } from "../palette.ts";
@@ -94,3 +102,19 @@ export function count(image: Decoded, rgb: readonly [number, number, number], sl
       n += 1;
   return n;
 }
+
+/** A program in `dir` that records how it was run and answers with `png`. */
+export function fake(dir: string, name: string, body: string, png?: Buffer): string {
+  mkdirSync(dir, { recursive: true });
+  if (png) writeFileSync(join(dir, `${name}.png`), png);
+  const file = join(dir, name);
+  writeFileSync(
+    file,
+    `#!/usr/bin/env node\nconst fs = require("node:fs");\nconst dir = ${JSON.stringify(dir)}; const name = ${JSON.stringify(name)};\nconst calls = fs.existsSync(dir + "/" + name + ".calls") ? Number(fs.readFileSync(dir + "/" + name + ".calls", "utf8")) : 0;\nfs.writeFileSync(dir + "/" + name + ".calls", String(calls + 1));\nfs.writeFileSync(dir + "/" + name + ".args" + calls, JSON.stringify(process.argv.slice(2)));\nfs.writeFileSync(dir + "/" + name + ".env", process.env.PLANTUML_SECURITY_PROFILE || "");\n${body}\n`,
+  );
+  chmodSync(file, 0o755);
+  return file;
+}
+export const blank = (width: number, height: number) =>
+  encodePng(width, height, new Uint8Array(width * height * 4).fill(200));
+export const read = (dir: string, name: string) => readFileSync(join(dir, name), "utf8");

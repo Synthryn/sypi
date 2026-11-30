@@ -256,4 +256,16 @@ describe("rule files", () => {
     );
     expect(() => contextSettings({ ruleFiles: "notes.txt" })).toThrow("invalid Context settings");
   });
+
+  it("shares one 128-choice glob budget across every rule of an admission", async () => {
+    put("a1", "x");
+    for (let at = 0; at < 64; at += 1)
+      put(
+        `.cursor/rules/r${String(at).padStart(2, "0")}.mdc`,
+        `---\nglobs: "{a1,a2,a3,a4}"\n---\nrule ${at}`,
+      );
+    const rules = await loadRuleFiles(root, [".cursor/rules"]);
+    expect(used(rules)).toHaveLength(32);
+    expect(rules.sources.filter((s) => s.id.endsWith("(invalid glob)"))).toHaveLength(32);
+  });
 });

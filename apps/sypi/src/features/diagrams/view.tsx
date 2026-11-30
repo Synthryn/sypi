@@ -53,6 +53,7 @@ export function DiagramBlock({
     t.dotPath,
     t.plantumlPath,
     t.mmdcBrowserConfig,
+    t.mmdcSandbox,
     t.timeoutSeconds,
     t.cacheMegabytes,
     theme.scheme,

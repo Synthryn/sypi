@@ -96,4 +96,38 @@ describe("model roles in the attached profile", () => {
     await roles.sync();
     expect(writes).toEqual(["new"]);
   });
+
+  it("keeps a newer edit of the profile when the setting is unbound", async () => {
+    const { peer, drafts } = runtime({ main: JSON.stringify({ fast: ref("own") }) });
+    const roles = profileRoles(peer, () => "main");
+    roles.split(policy({ fast: ref("window") }));
+    await roles.sync();
+    drafts["main"] = JSON.stringify({ fast: ref("edited") });
+    roles.split(policy({}));
+    await roles.sync();
+    expect(JSON.parse(drafts["main"] ?? "")).toEqual({ fast: ref("edited") });
+  });
+
+  it("remembers a write only once the draft took it", async () => {
+    const { peer, drafts } = runtime({ main: JSON.stringify({ fast: ref("own") }) });
+    const real = peer as unknown as {
+      loadDraft: unknown;
+      setContextSettings: (id: string, patch: never) => Promise<unknown>;
+    };
+    let fail = true;
+    const flaky = {
+      ...real,
+      setContextSettings: (id: string, patch: never) =>
+        fail ? Promise.reject(new Error("busy")) : real.setContextSettings(id, patch),
+    };
+    const roles = profileRoles(flaky as never, () => "main");
+    roles.split(policy({ fast: ref("window") }));
+    expect((await roles.sync()).ok).toBe(false);
+    fail = false;
+    expect((await roles.sync()).ok).toBe(true);
+    roles.split(policy({}));
+    await roles.sync();
+    // The failed attempt must not have recorded the window's value as the profile's own.
+    expect(JSON.parse(drafts["main"] ?? "")).toEqual({ fast: ref("own") });
+  });
 });

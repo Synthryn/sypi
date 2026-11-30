@@ -3,6 +3,7 @@ import type { PluginViewsConfig } from "../../config/domains/plugin-views.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectDraft } from "../../state/selectors.ts";
 import { fill } from "../extensions/kit.tsx";
+import { COMMAND_NAME } from "../../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { parseOpenableUrl } from "../../../../../packages/protocol/src/open-url.ts";
 import type { ClipboardText } from "../tool-cards/copy.ts";
 import { displayNameOf, pluginNames } from "../tool-cards/plugin-names.ts";
@@ -19,8 +20,6 @@ const EDIT_ACTION = "panes.nvim.open";
 const ATTACH_ACTION = "images.attach";
 const FOCUS_ACTION = "composer.focus";
 const TOAST_ACTION = "toast.show";
-/** What a package's command name may be; it cannot hold the dot that separates package from command. */
-const COMMAND_NAME = /^[a-z][a-z0-9-]{0,63}$/u;
 
 export type Intent = {
   readonly verb:

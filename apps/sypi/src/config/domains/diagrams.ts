@@ -84,6 +84,13 @@ const mmdcBrowserConfig = textSetting({
   description: "Puppeteer config file given to mermaid-cli (-p), for browsers that need flags.",
   ui: ui("Diagram renderers", "mermaid-cli browser config"),
 });
+const mmdcSandbox = boolSetting({
+  id: "diagrams.mmdcSandbox",
+  default: true,
+  description:
+    "macOS: run mermaid-cli in a sandbox with no network and no access to your files; turn off only if your mermaid-cli install cannot start in it.",
+  ui: ui("Diagram renderers", "Sandbox mermaid-cli (macOS)"),
+});
 const maxWidth = intSetting({
   id: "diagrams.maxWidth",
   default: 1600,
@@ -164,6 +171,7 @@ export const DIAGRAMS_SETTINGS = [
   dotPath,
   plantumlPath,
   mmdcBrowserConfig,
+  mmdcSandbox,
   maxWidth,
   maxHeight,
   maxSourceChars,
@@ -196,6 +204,7 @@ export function diagramsConfig(get: <T>(definition: SettingDefinition<T>) => T):
     dotPath: get(dotPath),
     plantumlPath: get(plantumlPath),
     mmdcBrowserConfig: get(mmdcBrowserConfig),
+    mmdcSandbox: get(mmdcSandbox),
     maxWidth: get(maxWidth),
     maxHeight: get(maxHeight),
     maxSourceChars: get(maxSourceChars),

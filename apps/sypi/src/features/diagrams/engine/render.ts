@@ -114,6 +114,7 @@ function key(kind: Kind, source: string, chosen: Plan, config: Options, palette:
         config.maxWidth,
         config.maxHeight,
         config.mmdcBrowserConfig,
+        config.mmdcSandbox,
       ]),
     )
     .digest("hex")

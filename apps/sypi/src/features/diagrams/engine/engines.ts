@@ -11,6 +11,15 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
+import {
+  browserConfig,
+  MERMAID_SECURE,
+  mermaidRefusal,
+  readableRoots,
+  sandboxCommand,
+  sandboxSupported,
+  sandboxProfile,
+} from "./mermaid-guard.ts";
 import type { Options } from "./options.ts";
 import type { Palette } from "./hex.ts";
 
@@ -167,43 +176,6 @@ export function themedDot(source: string, palette: Palette): string {
 
 /** Attributes and tags that make a renderer open a file or fetch a URL named in the diagram. */
 const DOT_FILE_ATTRIBUTES = /\b(?:image|shapefile|imagepath|fontpath|stylesheet)"?\s*=|<\s*img\b/iu;
-const MERMAID_EMBEDS = /<\s*(?:img|image|iframe|object|embed|svg|use|link|script|style)\b/iu;
-const MERMAID_SECURE = [
-  "secure",
-  "securityLevel",
-  "startOnLoad",
-  "maxTextSize",
-  "maxEdges",
-  "suppressErrorRendering",
-  "themeCSS",
-  "themeVariables",
-  "fontFamily",
-  "htmlLabels",
-  "flowchart",
-  "look",
-  "theme",
-] as const;
-
-/**
- * Why a Mermaid source may not be rendered, or undefined. The renderer is a browser: an `img`/`icon` shape,
- * a `url(` in CSS, an embedded tag, or any directive / front-matter `config:` (which can set themeCSS and
- * more) could make it load a local file or a URL, so they are refused before mmdc starts.
- */
-export function mermaidRefusal(source: string): string | undefined {
-  if (MERMAID_EMBEDS.test(source))
-    return "mermaid diagrams may not embed <img>, <svg>, <iframe> or similar: the browser would load local files";
-  if (source.includes("%%{"))
-    return "mermaid diagrams may not use %%{ }%% directives: they can override the renderer's settings";
-  const front = /^\s*---\r?\n([\s\S]*?)\r?\n\s*---/u.exec(source);
-  if (front !== null && /^\s*config\s*:/mu.test(front[1] as string))
-    return "mermaid diagrams may not set `config:` in front matter";
-  if (/@\{[^}]*\b(?:img|icon)\b/iu.test(source))
-    return "mermaid diagrams may not use img or icon shapes: the browser would load their address";
-  if (/url\s*\(/iu.test(source))
-    return "mermaid diagrams may not use url(...): the browser would load its address";
-  return undefined;
-}
-
 /**
  * Graphviz reads any file `image=`, `shapefile=` or `<IMG>` names, and its SERVER_NAME sandbox is gone in
  * current releases. So the source is parsed once with `-Tcanon` (no layout, no file access; string
@@ -279,13 +251,14 @@ export async function renderPlantuml(request: Request, program: string): Promise
 
 export async function renderMmdc(request: Request, program: string): Promise<Buffer> {
   const { config, palette } = request;
-  const refused = mermaidRefusal(request.source);
+  const refused = await mermaidRefusal(request.source);
   if (refused !== undefined) throw new RenderProblem(refused);
   const base = join(request.scratch, randomUUID());
   mkdirSync(base, { recursive: true });
   const input = join(base, "diagram.mmd");
   const output = join(base, "diagram.png");
   const settings = join(base, "config.json");
+  const puppeteer = join(base, "puppeteer.json");
   try {
     writeFileSync(input, request.source);
     writeFileSync(
@@ -332,9 +305,42 @@ export async function renderMmdc(request: Request, program: string): Promise<Buf
       "-s",
       String(Math.max(1, Math.round(config.scale * request.factor * 100) / 100)),
       "-q",
-      ...(config.mmdcBrowserConfig === "" ? [] : ["-p", config.mmdcBrowserConfig]),
+      "-p",
+      puppeteer,
     ];
-    const run = await execute(program, args, undefined, config.timeoutSeconds, request.signal);
+    // The browser gets no network flags, and (on macOS) a profile that hides the user's files from it.
+    const sandboxed = config.mmdcSandbox && sandboxSupported();
+    let browser: Record<string, unknown>;
+    try {
+      browser = browserConfig(config.mmdcBrowserConfig, sandboxed);
+    } catch (error) {
+      throw new RenderProblem(
+        `could not read the mermaid-cli browser config ${config.mmdcBrowserConfig}: ${(error as Error).message}`,
+      );
+    }
+    writeFileSync(puppeteer, JSON.stringify(browser));
+    const guarded = sandboxed
+      ? sandboxCommand(
+          program,
+          args,
+          sandboxProfile(
+            readableRoots(
+              program,
+              find("node"),
+              typeof browser["executablePath"] === "string" ? browser["executablePath"] : "",
+            ),
+            base,
+          ),
+        )
+      : { program, args };
+    const run = await execute(
+      guarded.program,
+      guarded.args,
+      undefined,
+      config.timeoutSeconds,
+      request.signal,
+      { TMPDIR: base },
+    );
     if (run.code !== 0)
       throw new RenderProblem(
         `mermaid-cli failed: ${firstLines(run.stderr || run.stdout.toString("utf8"))}`,

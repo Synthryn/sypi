@@ -1,18 +1,20 @@
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { encodePng } from "../canvas.ts";
 import { find } from "../engines.ts";
 import { detectKind, prune, render } from "../render.ts";
-import { count, decode, dominant, optionsOf, paletteOf, pixel, scratch } from "./helpers.ts";
+import {
+  blank,
+  count,
+  decode,
+  dominant,
+  fake,
+  optionsOf,
+  paletteOf,
+  pixel,
+  read,
+  scratch,
+} from "./helpers.ts";
 
 const FLOW =
   "flowchart TD\n A[Start] --> B{Ready?}\n B -->|yes| C[Go]\n B -->|no| D[Wait]\n D --> B";
@@ -133,22 +135,6 @@ describe("kind detection", () => {
   });
 });
 
-/** A program in `dir` that records how it was run and answers with `png`. */
-function fake(dir: string, name: string, body: string, png?: Buffer): string {
-  mkdirSync(dir, { recursive: true });
-  if (png) writeFileSync(join(dir, `${name}.png`), png);
-  const file = join(dir, name);
-  writeFileSync(
-    file,
-    `#!/usr/bin/env node\nconst fs = require("node:fs");\nconst dir = ${JSON.stringify(dir)}; const name = ${JSON.stringify(name)};\nconst calls = fs.existsSync(dir + "/" + name + ".calls") ? Number(fs.readFileSync(dir + "/" + name + ".calls", "utf8")) : 0;\nfs.writeFileSync(dir + "/" + name + ".calls", String(calls + 1));\nfs.writeFileSync(dir + "/" + name + ".args" + calls, JSON.stringify(process.argv.slice(2)));\nfs.writeFileSync(dir + "/" + name + ".env", process.env.PLANTUML_SECURITY_PROFILE || "");\n${body}\n`,
-  );
-  chmodSync(file, 0o755);
-  return file;
-}
-const blank = (width: number, height: number) =>
-  encodePng(width, height, new Uint8Array(width * height * 4).fill(200));
-const read = (dir: string, name: string) => readFileSync(join(dir, name), "utf8");
-
 describe("external renderers", () => {
   it("runs dot with the theme's colours ahead of the author's, and the density from the settings", async () => {
     const dir = scratch("dot");
@@ -192,6 +178,7 @@ describe("external renderers", () => {
     writeFileSync(join(dir, "fit.png"), blank(2300, 300));
     const done = await draw('pie title Pets\n "Dogs" : 3\n "Cats" : 2', {
       mmdcPath: program,
+      mmdcSandbox: false,
       theme: "paper",
       maxWidth: 2400,
     });
@@ -296,11 +283,12 @@ describe("external renderers", () => {
     await expect(
       draw("flowchart TD\n A[\"<img src='file:///etc/hosts'>\"]", {
         mmdcPath: program,
+        mmdcSandbox: false,
         mermaidEngine: "mmdc",
       }),
     ).rejects.toThrow(/may not embed/u);
     expect(existsSync(join(dir, "mmdc.calls"))).toBe(false);
-    await draw(FLOW, { mmdcPath: program, mermaidEngine: "mmdc" });
+    await draw(FLOW, { mmdcPath: program, mmdcSandbox: false, mermaidEngine: "mmdc" });
     expect(JSON.parse(read(dir, "config"))).toMatchObject({
       securityLevel: "strict",
       flowchart: { htmlLabels: false },
@@ -317,28 +305,6 @@ describe("external renderers", () => {
         "theme",
       ]),
     );
-  });
-
-  it("refuses Mermaid directives, front-matter config, image shapes and url() before mmdc starts", async () => {
-    const dir = scratch("mmdc-bypass");
-    const program = fake(
-      dir,
-      "mmdc",
-      `fs.copyFileSync(dir + "/mmdc.png", process.argv[process.argv.indexOf("-o") + 1]);`,
-      blank(100, 80),
-    );
-    const sources = [
-      'flowchart TD\n A@{ img: "file:///etc/hosts", label: "x" }',
-      'flowchart TD\n A@{ icon: "fa:car" }',
-      '%%{init: {"themeCSS": ".node{background:url(file:///etc/hosts)}"}}%%\nflowchart TD\n A-->B',
-      "---\nconfig:\n  themeCSS: x\n---\nflowchart TD\n A-->B",
-      "flowchart TD\n A-->B\n classDef c background:url(http://x/y)",
-    ];
-    for (const source of sources)
-      await expect(draw(source, { mmdcPath: program, mermaidEngine: "mmdc" })).rejects.toThrow(
-        /may not/u,
-      );
-    expect(existsSync(join(dir, "mmdc.calls"))).toBe(false);
   });
 
   it("stops the program when the call is cancelled", async () => {
@@ -387,7 +353,7 @@ describe("external renderers", () => {
       `fs.copyFileSync(dir + "/mmdc.png", process.argv[process.argv.indexOf("-o") + 1]);`,
       blank(100, 80),
     );
-    const done = await draw(FLOW, { mmdcPath: program, mermaidEngine: "mmdc" });
+    const done = await draw(FLOW, { mmdcPath: program, mmdcSandbox: false, mermaidEngine: "mmdc" });
     expect(done.engine).toBe("mmdc");
     expect(existsSync(join(dir, "mmdc.calls"))).toBe(true);
     const auto = await draw(FLOW, { mmdcPath: program });
