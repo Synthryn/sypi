@@ -127,6 +127,8 @@ void test("Forgejo retains bounded Linux checks and GitHub has no active workflo
   assert.equal(forgejo.env.CARGO_BUILD_JOBS, "1");
   assert.equal(forgejo.env.npm_config_jobs, "1");
 
+  const jobs = Object.values(forgejo.jobs);
+  assert.equal(jobs.length, 6);
   assert.deepEqual(Object.keys(forgejo.jobs).toSorted(), [
     "check",
     "gate",
@@ -135,7 +137,7 @@ void test("Forgejo retains bounded Linux checks and GitHub has no active workflo
     "package",
     "unit",
   ]);
-  for (const job of Object.values(forgejo.jobs)) {
+  for (const job of jobs) {
     assert.equal(job["runs-on"], "homelab");
     assert.ok(job["timeout-minutes"] <= 20);
     assert.ok(job.container.image);
