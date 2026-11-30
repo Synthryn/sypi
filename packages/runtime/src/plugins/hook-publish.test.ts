@@ -154,7 +154,7 @@ it("a hook's publishes are rate limited per window, then allowed again", async (
   expect(await hook().publish()).toMatchObject({ status: "completed" });
 });
 
-it("hooks outlast the delivery cap: the oldest delivery of the registration is replaced", async () => {
+it("hooks outlast the retained notifications: the oldest delivery of the registration is replaced", async () => {
   const clock = { at: 0 };
   const { hook, backend } = setup(clock);
   for (let i = 0; i < 140; i++) {
@@ -163,5 +163,5 @@ it("hooks outlast the delivery cap: the oldest delivery of the registration is r
     expect(await invocation.publish()).toMatchObject({ status: "completed" });
     invocation.close();
   }
-  expect(backend.snapshot()).toHaveLength(128);
+  expect(backend.snapshot()).toHaveLength(16);
 });

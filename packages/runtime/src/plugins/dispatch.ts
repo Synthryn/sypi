@@ -1112,6 +1112,9 @@ export class PluginCommandDispatcher {
 
 /** Request hooks run per model request, so their publishes are bounded: this many per window. */
 const HOOK_PUBLISH_LIMIT = 20;
+/** Live deliveries kept per registration and session: older ones leave the contribution frame. */
+const RETAINED_VIEWS = 4;
+const RETAINED_NOTIFICATIONS = 16;
 const HOOK_PUBLISH_WINDOW_MS = 10_000;
 
 export interface PresentationDelivery {
@@ -1201,6 +1204,29 @@ export class PluginPresentationBackend implements EffectBackend {
       for (const [name, times] of this.hookPublishes)
         if (times.every((at) => now - at >= HOOK_PUBLISH_WINDOW_MS))
           this.hookPublishes.delete(name);
+  }
+  /**
+   * Every command invocation publishes under a new operation, so a long-running package would keep
+   * every copy live until a replacement no longer fits one frame and each client has to be
+   * repaired. Earlier operations keep their bound actions, but only this many; a notification has
+   * no controls and is kept less.
+   */
+  private trim(
+    registrationId: string,
+    occurrence: EffectOccurrenceInput,
+    delivery: ContributionDelivery,
+  ): void {
+    const viewId = delivery.kind === "notification" ? undefined : delivery.view.scope.viewId;
+    const identity = JSON.stringify(occurrence.identity);
+    const same = [...this.records].filter(
+      ([, { presentation: p }]) =>
+        p.registrationId === registrationId &&
+        p.occurrence.instance.instanceId === occurrence.instance.instanceId &&
+        JSON.stringify(p.occurrence.identity) === identity &&
+        (p.delivery.kind === "notification" ? undefined : p.delivery.view.scope.viewId) === viewId,
+    );
+    const keep = (viewId === undefined ? RETAINED_NOTIFICATIONS : RETAINED_VIEWS) - 1;
+    for (const [key] of same.slice(0, Math.max(0, same.length - keep))) this.records.delete(key);
   }
   /** At the cap a publish replaces the oldest delivery of the same registration instead of failing. */
   private oldestOf(registrationId: string, occurrence: EffectOccurrenceInput) {
@@ -1304,6 +1330,7 @@ export class PluginPresentationBackend implements EffectBackend {
       dispatch: async (): Promise<PluginHostJson> => {
         const record = check();
         if (occurrence.hook) this.admitHookPublish(effect.registrationId, occurrence);
+        if (!this.records.has(key)) this.trim(effect.registrationId, occurrence, delivery);
         if (!this.records.has(key) && this.records.size >= 128)
           this.evict(effect.registrationId, occurrence);
         const deliveryId = randomUUID();
