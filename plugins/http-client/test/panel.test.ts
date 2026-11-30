@@ -132,6 +132,8 @@ it("deletes the picked request with its history, and switches collections with /
   await t.choose("pick", "r1");
   await t.press("run");
   await t.press("delete");
+  expect(t.texts().join("\n")).toContain("Delete a?");
+  await t.press("delete-confirm");
   expect(t.store.collection("default").requests).toEqual({});
   expect(t.store.keys()).toEqual([]);
   await t.open("other");

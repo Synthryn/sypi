@@ -18,6 +18,7 @@ interface Session {
   notice: string;
   selected: string | undefined;
   confirm: string | undefined;
+  deleting: string | undefined;
   response: Last | undefined;
   editor: Editor | undefined;
   history: PanelState["history"];
@@ -70,6 +71,7 @@ export class Panel {
         notice: "",
         selected: undefined,
         confirm: undefined,
+        deleting: undefined,
         response: undefined,
         editor: undefined,
         history: undefined,
@@ -93,6 +95,7 @@ export class Panel {
       notice: session.notice,
       selected: session.selected,
       confirm: session.confirm,
+      deleting: session.deleting,
       response: session.response,
       editor: session.editor,
       history: session.history,
@@ -163,7 +166,12 @@ export class Panel {
     if (saved === undefined) throw new HttpError(`No saved request “${name}”.`);
     const done = await this.runner.perform(occurrenceId, config, {
       collection: session.collection,
-      draft: { method: saved.method, url: saved.url, headers: saved.headers, body: saved.body },
+      draft: {
+        method: saved.method,
+        url: saved.url,
+        headers: saved.headers,
+        body: saved.body,
+      },
       key: savedKey(session.collection, name),
       label: name,
     });
@@ -202,7 +210,14 @@ export class Panel {
           headers: saved.headers,
           body: saved.body,
         }
-      : { original: "", name: "", method: "GET", url: "", headers: {}, body: "" };
+      : {
+          original: "",
+          name: "",
+          method: "GET",
+          url: "",
+          headers: {},
+          body: "",
+        };
   }
 
   /** A press, a typed field or a choice in the panel. */
@@ -220,9 +235,13 @@ export class Panel {
       if (value.kind === "choice" && nodeId === "pick") {
         session.selected = session.order[Number(value.optionId.slice(1)) - 1];
         session.confirm = undefined;
+        session.deleting = undefined;
         session.history = undefined;
       } else if (value.kind === "choice" && nodeId === "env")
-        notice = changeEnv(this.store, session.collection, { env: value.optionId, activate: true });
+        notice = changeEnv(this.store, session.collection, {
+          env: value.optionId,
+          activate: true,
+        });
       else if (value.kind === "choice" && nodeId === "ed-method" && editor)
         session.editor = { ...editor, method: value.optionId };
       else if (value.kind === "input" && nodeId === "ed-name" && editor)
@@ -232,7 +251,10 @@ export class Panel {
       else if (value.kind === "input" && nodeId === "ed-body" && editor)
         session.editor = { ...editor, body: typed };
       else if (value.kind === "input" && nodeId === "ed-header" && editor && typed.trim() !== "")
-        session.editor = { ...editor, headers: { ...editor.headers, ...headerList([typed]) } };
+        session.editor = {
+          ...editor,
+          headers: { ...editor.headers, ...headerList([typed]) },
+        };
       else if (value.kind === "input" && nodeId === "var" && typed.trim() !== "") {
         const at = typed.indexOf("=");
         if (at < 1) throw new HttpError("Write a variable as name=value (name= removes it).");
@@ -245,7 +267,10 @@ export class Panel {
           ...(text === "" ? { remove: true } : { value: text }),
         });
       } else if (value.kind === "input" && nodeId === "newenv" && typed.trim() !== "")
-        notice = changeEnv(this.store, session.collection, { env: typed.trim(), activate: true });
+        notice = changeEnv(this.store, session.collection, {
+          env: typed.trim(),
+          activate: true,
+        });
       else if (value.kind === "input" && nodeId === "import" && typed.trim() !== "") {
         const source = /^\s*curl\s/u.test(typed)
           ? typed
@@ -263,10 +288,14 @@ export class Panel {
           const name = session.confirm;
           session.confirm = undefined;
           notice = await this.runSaved(occurrenceId, config, session, name);
-        } else if (nodeId === "cancel") session.confirm = undefined;
-        else if (nodeId === "edit") session.editor = this.editorOf(this.selectedRequest(session));
+        } else if (nodeId === "cancel") {
+          session.confirm = undefined;
+          session.deleting = undefined;
+        } else if (nodeId === "edit") session.editor = this.editorOf(this.selectedRequest(session));
         else if (nodeId === "new") session.editor = this.editorOf(undefined);
-        else if (nodeId === "delete") {
+        else if (nodeId === "delete") session.deleting = this.selectedRequest(session).name;
+        else if (nodeId === "delete-confirm" && session.deleting !== undefined) {
+          session.deleting = undefined;
           notice = deleteRequest(
             this.store,
             session.collection,
@@ -308,7 +337,10 @@ export class Panel {
       } else notice = "That action is no longer available.";
     } catch (error) {
       notice = error instanceof Error ? error.message : String(error);
-      if (error instanceof StoreError || error instanceof HttpError) session.confirm = undefined;
+      if (error instanceof StoreError || error instanceof HttpError) {
+        session.confirm = undefined;
+        session.deleting = undefined;
+      }
     }
     session.notice = notice;
     await this.publish(occurrenceId, scope, config);

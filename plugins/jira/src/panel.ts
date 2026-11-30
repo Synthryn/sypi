@@ -98,7 +98,7 @@ function openedNode(opened: Opened, view: View): Node {
     text("opened-facts", opened.facts.join("  ·  ")),
     ...(opened.description ? [text("opened-description", opened.description)] : []),
     ...opened.comments.map((comment, at) => text(`opened-comment-${at}`, comment)),
-    ...opened.moves.map((name, at) => button(`move:${opened.identifier}:${at}`, `→ ${name}`)),
+    ...opened.moves.map((name, at) => button(`move:${opened.identifier}:${at}`, `Move to ${name}`)),
     ...clientButtons(view, opened.identifier, opened.url),
     button("close", "Close"),
   ]);

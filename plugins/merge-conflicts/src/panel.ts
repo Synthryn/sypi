@@ -142,7 +142,7 @@ function fileNodes({ open, at, draft }: View): Node[] {
   if (!open || !hunk)
     return [
       text("clean", `${open?.path ?? "This file"} has no conflict markers left.`),
-      button("stage", "Mark resolved (git add)"),
+      button("stage", "Mark resolved"),
       back,
     ];
   const base = hunk.base !== undefined;

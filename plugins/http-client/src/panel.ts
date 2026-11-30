@@ -7,7 +7,13 @@ import type { Collection, Run, SavedRequest } from "./store.ts";
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
   | { kind: "button"; nodeId: string; label: string }
-  | { kind: "input"; nodeId: string; label: string; value: string; maxBytes: number }
+  | {
+      kind: "input";
+      nodeId: string;
+      label: string;
+      value: string;
+      maxBytes: number;
+    }
   | {
       kind: "choice";
       nodeId: string;
@@ -60,6 +66,8 @@ export interface PanelState {
   readonly selected: string | undefined;
   /** A write waiting for the person's word: the request's name. */
   readonly confirm: string | undefined;
+  /** A delete waiting for the person's word: the request's name. */
+  readonly deleting: string | undefined;
   readonly response: Last | undefined;
   readonly editor: Editor | undefined;
   readonly history:
@@ -74,8 +82,16 @@ export interface PanelState {
 }
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
-const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
-const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
+const text = (nodeId: string, body: string): Node => ({
+  kind: "text",
+  nodeId,
+  text: body,
+});
+const button = (nodeId: string, label: string): Node => ({
+  kind: "button",
+  nodeId,
+  label,
+});
 const input = (nodeId: string, label: string, value: string, maxBytes = 1024): Node => ({
   kind: "input",
   nodeId,
@@ -97,7 +113,7 @@ export const requestIds = (data: Collection, limit: number): string[] =>
     .slice(0, limit);
 
 function requestNodes(state: PanelState, names: readonly string[]): Node[] {
-  const { data, now, selected, confirm } = state;
+  const { data, now, selected, confirm, deleting } = state;
   if (names.length === 0)
     return [
       text(
@@ -134,7 +150,13 @@ function requestNodes(state: PanelState, names: readonly string[]): Node[] {
       ].join("\n"),
     ),
   );
-  if (confirm === saved.name)
+  if (deleting === saved.name)
+    out.push(
+      text("confirm", `Delete ${saved.name}? This removes the saved request.`),
+      button("delete-confirm", "Delete request"),
+      button("cancel", "Keep it"),
+    );
+  else if (confirm === saved.name)
     out.push(
       text("confirm", `This ${saved.method} changes data on the server. Send it now?`),
       button("send", `Send ${saved.method} ${clip(saved.name, 40)}`),

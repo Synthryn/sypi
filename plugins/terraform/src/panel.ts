@@ -125,8 +125,8 @@ function planNodes(planned: Planned, view: View, config: Configuration, drawn: D
   if (pages > 1)
     children.push(
       group("pager", `Page ${at} of ${pages} · ${changes.length} resources`, [
-        ...(at > 1 ? [button("page:prev", "‹ Previous")] : []),
-        ...(at < pages ? [button("page:next", "Next ›")] : []),
+        ...(at > 1 ? [button("page:prev", "Previous")] : []),
+        ...(at < pages ? [button("page:next", "Next")] : []),
       ]),
     );
   if (shown.length > 0)
@@ -158,7 +158,7 @@ function pendingNodes(pending: Pending, config: Configuration, drawn: Drawn): No
     .join(", ");
   const where = `${pending.dir} (${pending.workspace})`;
   if (pending.stage === 1)
-    return group("confirming", "Really apply?", [
+    return group("confirming", "Apply anyway?", [
       badgesNode(
         "danger",
         [
@@ -176,16 +176,16 @@ function pendingNodes(pending: Pending, config: Configuration, drawn: Drawn): No
           ...(pending.destroys.length > 8 ? [`… ${pending.destroys.length - 8} more`] : []),
         ].join("\n") || `A protected place: ${where}.`,
       ),
-      button("confirm", "⚠ Apply anyway"),
-      button("cancel", "✕ Cancel"),
+      button("confirm", "Apply anyway"),
+      button("cancel", "Cancel"),
     ]);
   return group("confirming", "Apply the saved plan?", [
     text(
       "counts",
       `${words}\nin ${where}. Only this saved plan (${pending.digest.slice(0, 8)}) is applied.`,
     ),
-    button("confirm", pending.destroys.length > 0 || pending.protected ? "→ Review" : "✓ Apply"),
-    button("cancel", "✕ Cancel"),
+    button("confirm", pending.destroys.length > 0 || pending.protected ? "Review" : "Apply"),
+    button("cancel", "Cancel"),
   ]);
 }
 
@@ -193,7 +193,7 @@ export function panelChildren(view: View, config: Configuration, drawn: Drawn): 
   const out: Node[] = [];
   if (view.notice !== "") out.push(text("notice", view.notice.slice(0, 600)));
   if (view.tool === "") {
-    out.push(button("refresh", "↻ Refresh"));
+    out.push(button("refresh", "Refresh"));
     return out;
   }
   out.push(badges(view, config, drawn));
@@ -211,15 +211,15 @@ export function panelChildren(view: View, config: Configuration, drawn: Drawn): 
   // The buttons come first: on a phone a long plan would push them off the screen.
   out.push(
     group("run", "Run", [
-      button("run:plan", "▶ Plan"),
-      ...(view.planned && view.planned.review.changes.length > 0
-        ? [button("apply", "⚡ Apply")]
-        : []),
-      button("run:validate", "✓ Validate"),
-      button("run:fmt", "✎ Check format"),
-      button("run:state", "☰ List state"),
-      button("run:workspaces", "⎇ Workspaces"),
-      button("refresh", "↻ Refresh"),
+      button("run:plan", "Plan"),
+      ...(view.planned && view.planned.review.changes.length > 0 ? [button("apply", "Apply")] : []),
+    ]),
+    group("inspect", "Inspect", [
+      button("run:validate", "Validate"),
+      button("run:fmt", "Check format"),
+      button("run:state", "List state"),
+      button("run:workspaces", "Workspaces"),
+      button("refresh", "Refresh"),
     ]),
   );
   if (view.workspaces)

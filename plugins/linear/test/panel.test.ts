@@ -83,7 +83,7 @@ describe("/linear", () => {
     expect(panel).toContain("jarod · Bug · Website · Cycle 12");
     expect(panel).toContain("ana: Reproduced on Safari.");
     expect(buttons(h).filter((id) => id.startsWith("move:ENG-1:"))).toHaveLength(4);
-    expect(panel).not.toContain("→ In Progress");
+    expect(panel).not.toContain("Move to In Progress");
   });
 
   it("colours the chip by the settings: another tone for a type, or none at all", async () => {

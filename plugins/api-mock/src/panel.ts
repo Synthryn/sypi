@@ -86,7 +86,7 @@ export function panelChildren(view: View, drawn: Drawn): Node[] {
   out.push(button(view.running ? "stop" : "start", view.running ? "Stop mock" : "Start mock"));
   if (view.running) out.push(button("restart", "Restart"));
   out.push(button("refresh", "Refresh"));
-  if (view.log.length > 0) out.push(button("clear", "Clear the log"));
+  if (view.log.length > 0) out.push(button("clear", "Clear log"));
   const copy = `client:copy:${view.url}`;
   if (view.url !== undefined && Buffer.byteLength(copy) <= ID_BYTES)
     out.push(button(copy, "Copy URL"));

@@ -158,7 +158,7 @@ describe("the /conflicts panel", () => {
     await press(who, "take:both");
     expect(read("app.ts")).toBe("one\nside2\nthree\nfour\nfive\nsix\nseven\nmain8\nside8\nnine\n");
     expect(textOf("notice")).toContain("No conflicts left: mark the file resolved.");
-    expect(labels()).toContain("Mark resolved (git add)");
+    expect(labels()).toContain("Mark resolved");
 
     await press(who, "stage");
     expect(sh(repo.root, "status", "--porcelain")).toBe("M  app.ts\n");

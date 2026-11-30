@@ -30,7 +30,7 @@ Opens the panel in the session. It lists the conflicted files with how many conf
 - **Previous** / **Next** walk the file's conflicts.
 - **Take ours**, **Take theirs**, **Take both** (ours first) and **Both, theirs first** resolve the conflict on screen.
 - **Edit result** is a text area filled with both sides; **Use edited text** writes what you typed (empty removes the lines).
-- When no markers are left, **Mark resolved (git add)** stages the file. It is refused while any marker remains.
+- When no markers are left, **Mark resolved** stages the file. It is refused while any marker remains.
 
 ## Model tools
 

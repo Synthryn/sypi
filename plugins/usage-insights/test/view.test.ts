@@ -57,9 +57,9 @@ it("/insights shows filters, a headline, four chart pictures that exist, cards a
     "work",
     "habits",
     "filters",
-    "refresh",
     "export-csv",
     "export-json",
+    "refresh",
   ]);
   const charts = find(tree, "charts");
   const images = charts?.kind === "group" ? charts.children : [];

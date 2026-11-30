@@ -315,13 +315,13 @@ describe("changes need the user's word", () => {
     const h = start();
     await h.command("ENG-1");
     const names = h.panelNodes("button").map((node) => node.label);
-    const at = names.indexOf("→ Done");
+    const at = names.indexOf("Move to Done");
     expect(at).toBeGreaterThan(-1);
     await h.press(
       `move:ENG-1:${h
         .panelNodes("button")
         .filter((n) => n.nodeId.startsWith("move:"))
-        .findIndex((n) => n.label === "→ Done")}`,
+        .findIndex((n) => n.label === "Move to Done")}`,
     );
     expect(h.mutations()).toEqual([]);
     await h.press(button(h, "approve") ?? "");

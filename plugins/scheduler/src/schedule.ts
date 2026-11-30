@@ -13,6 +13,8 @@ interface Registration {
 interface Session {
   notice: string;
   draft: string;
+  /** The schedule whose delete awaits the person's word. */
+  deleting?: number;
 }
 
 const clip = (value: string, max: number) =>
@@ -52,7 +54,10 @@ export class Scheduler {
   private queue: Promise<unknown> = Promise.resolve();
   constructor(
     private readonly host: Host,
-    private readonly registrations: { readonly panel: Registration; readonly notice: Registration },
+    private readonly registrations: {
+      readonly panel: Registration;
+      readonly notice: Registration;
+    },
     private readonly store: Store,
     private readonly clock: () => number = Date.now,
   ) {}
@@ -113,6 +118,7 @@ export class Scheduler {
       now: this.clock(),
       notice: session.notice,
       draft: session.draft,
+      deleting: session.deleting,
     };
     await this.publish(
       occurrenceId,
@@ -264,11 +270,21 @@ export class Scheduler {
           ? value.text
           : "";
       report("exited", reply);
-      return { at, ok: true, jobId: registered ? jobId : "", result: clip(reply, RESULT_CHARS) };
+      return {
+        at,
+        ok: true,
+        jobId: registered ? jobId : "",
+        result: clip(reply, RESULT_CHARS),
+      };
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       report("failed", why);
-      return { at, ok: false, jobId: registered ? jobId : "", result: clip(why, RESULT_CHARS) };
+      return {
+        at,
+        ok: false,
+        jobId: registered ? jobId : "",
+        result: clip(why, RESULT_CHARS),
+      };
     }
   }
 
@@ -312,11 +328,20 @@ export class Scheduler {
         session.notice = "";
       } else if (value.kind === "press") {
         const [verb = "", at = ""] = nodeId.split(":");
-        if (nodeId === "add") {
+        if (verb === "remove" && session.deleting === idOf(at)) {
+          session.deleting = undefined;
+          session.notice = await this.change("delete", idOf(at));
+        } else if (nodeId === "add") {
           session.notice = await this.add(session.draft);
           session.draft = "";
         } else if (nodeId === "refresh") session.notice = "";
-        else if (verb === "pause" || verb === "resume" || verb === "delete")
+        else if (verb === "delete") {
+          session.deleting = idOf(at);
+          session.notice = `Delete #${session.deleting}? It stops firing and cannot be restored.`;
+        } else if (verb === "keep") {
+          session.deleting = undefined;
+          session.notice = "";
+        } else if (verb === "pause" || verb === "resume")
           session.notice = await this.change(verb, idOf(at));
         else if (nodeId.startsWith("client:"))
           session.notice =

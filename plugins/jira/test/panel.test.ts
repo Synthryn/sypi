@@ -131,7 +131,7 @@ describe("/jira", () => {
         .panelNodes("button")
         .filter((n) => n.nodeId.startsWith("move:ENG-1:"))
         .map((n) => n.label),
-    ).toEqual(["→ Start progress", "→ Done", "→ Send to review"]);
+    ).toEqual(["Move to Start progress", "Move to Done", "Move to Send to review"]);
   });
 
   it("colours the chip by the settings: another tone for a category, or none at all", async () => {

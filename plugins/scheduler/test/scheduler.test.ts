@@ -182,6 +182,12 @@ it("adds from the panel's field and acts on its buttons", async () => {
   await t.press("pause:1");
   expect(t.texts()[0]).toBe("Paused #1.");
   await t.press("delete:1");
+  expect(t.node("job:1")).toBeDefined();
+  expect(t.texts()[0]).toContain("Delete #1?");
+  await t.press("keep:1");
+  expect(t.node("job:1")).toBeDefined();
+  await t.press("delete:1");
+  await t.press("remove:1");
   expect(t.node("job:1")).toBeUndefined();
   await t.press("nothing");
   expect(t.texts()[0]).toBe("That action is no longer available.");

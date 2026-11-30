@@ -79,7 +79,7 @@ function turnNode(view: View, turn: Turn, lines: number, last: boolean): Node {
   const buttons: Node[] = [
     ...(undone < turn.files.length ? [button(`u:${turn.n}`, "Restore this turn")] : []),
     ...(undone > 0 ? [button(`r:${turn.n}`, "Redo this turn")] : []),
-    ...(last ? [] : [button(`w:${turn.n}`, "Rewind to before this turn (and everything after)")]),
+    ...(last ? [] : [button(`w:${turn.n}`, "Rewind to before this turn")]),
   ];
   const label = `#${turn.n}  ${clock(turn.at)}  ${turn.files.length} file${turn.files.length === 1 ? "" : "s"}${
     undone === turn.files.length ? "  (all reverted)" : undone > 0 ? `  (${undone} reverted)` : ""

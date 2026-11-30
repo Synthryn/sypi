@@ -280,8 +280,8 @@ export function panelChildren(input: PanelInput): Node[] {
           ...cards(input),
         ]),
     filters(input),
-    { kind: "button", nodeId: "refresh", label: "Refresh" },
     { kind: "button", nodeId: "export-csv", label: "Export CSV" },
     { kind: "button", nodeId: "export-json", label: "Export JSON" },
+    { kind: "button", nodeId: "refresh", label: "Refresh" },
   ];
 }
