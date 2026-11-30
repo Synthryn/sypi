@@ -12,9 +12,10 @@ import type { HttpSetup } from "./model.ts";
 const FIELD_RESERVE = 12;
 
 function Labeled({ label, children }: { readonly label: string; readonly children: ReactNode }) {
+  const { theme } = useEnvironment();
   return (
     <div className="flex flex-col">
-      <span className="text-subtle">{label}</span>
+      <span className={theme.typography.footnote}>{label}</span>
       {children}
     </div>
   );
@@ -46,7 +47,11 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
     >
       <span className="text-subtle break-words">{labels.intro}</span>
       {state.loading && <span className="text-subtle break-words">{labels.loading}</span>}
-      {state.error !== undefined && <span className="text-danger break-words">{state.error}</span>}
+      {state.error !== undefined && (
+        <div className={`bg-danger-soft px-2 ${theme.radius.control}`}>
+          <span className="text-danger break-words">{state.error}</span>
+        </div>
+      )}
       {state.notice !== undefined && (
         <span className="text-success break-words">{state.notice}</span>
       )}

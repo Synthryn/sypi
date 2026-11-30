@@ -13,7 +13,11 @@ import { moveCursor, nextCursor } from "./tree-keys.ts";
 
 export type ButtonTone = "primary" | "secondary" | "danger";
 
-const VARIANT = { primary: "primary", secondary: "secondary", danger: "destructive" } as const;
+const VARIANT = {
+  primary: "primary",
+  secondary: "secondary",
+  danger: "destructive",
+} as const;
 
 /** The pack icon a package named, when this client has one; an unknown id draws the words alone. */
 export function iconOf(id: string | undefined): IconId | undefined {
@@ -198,9 +202,9 @@ export function ChoiceControl({
         else if (step.move !== undefined) setCursor(step.move);
       }}
     >
-      <span className={`${theme.typography.headline} text-ink`}>{label}</span>
+      {label !== "" && <span className={`${theme.typography.headline} text-ink`}>{label}</span>}
       <div
-        className={`flex flex-col bg-surface border ${focused && !disabled ? "border-ring" : "border-transparent"} ${theme.radius.card}`}
+        className={`flex flex-col bg-raised border ${focused && !disabled ? "border-ring" : "border-transparent"} ${theme.radius.card}`}
       >
         {options.map((option) => {
           const chosen = option.id === selectedId;
@@ -213,9 +217,15 @@ export function ChoiceControl({
               dense
               tabStop={false}
               disabled={disabled}
-              selected={here || chosen}
+              selected={focused && !disabled ? here : chosen}
               {...(glyph === undefined
-                ? { leading: <span className="text-subtle">{chosen ? "●" : "○"}</span> }
+                ? {
+                    leading: (
+                      <span className={chosen ? "text-accent" : "text-subtle"}>
+                        {chosen ? "●" : "○"}
+                      </span>
+                    ),
+                  }
                 : { icon: glyph })}
               {...(chosen
                 ? {

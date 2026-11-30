@@ -1,6 +1,9 @@
 import type { ReactElement } from "react";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import type { ClientStore } from "../../state/client-store.ts";
+import { useRenderContext } from "sytui";
+import { panelRows } from "../../shell/shell-classes.ts";
+import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { PluginViewsModel } from "./model.ts";
@@ -28,18 +31,25 @@ export function DockedViews({
 }): ReactElement {
   const { config } = useEnvironment();
   const deliveries = useStore(model.state, (s) => s.deliveries);
+  const { columns, rows } = useRenderContext().viewport;
+  const more = useMoreBelow();
+  // The sidebar never outgrows the window's share: past it the panels scroll, with a cue below.
+  const max = panelRows(config.pluginViews, rows, columns < config.responsive.narrowColumns, true);
   return (
-    <div className="flex flex-col">
-      {dockedOf(model, deliveries, config.pluginViews.dockedPanels).map((delivery) => (
-        <PortableView
-          // One place per view, whatever its revision: a pick republishes it and must not drop the keyboard.
-          key={keyOf(delivery)}
-          model={model}
-          delivery={delivery}
-          client={client}
-          docked
-        />
-      ))}
+    <div className="flex flex-col min-h-0">
+      <div {...more.track} className={`flex flex-col min-h-0 overflow-y-auto max-h-[${max}rem]`}>
+        {dockedOf(model, deliveries, config.pluginViews.dockedPanels).map((delivery) => (
+          <PortableView
+            // One place per view, whatever its revision: a pick republishes it and must not drop the keyboard.
+            key={keyOf(delivery)}
+            model={model}
+            delivery={delivery}
+            client={client}
+            docked
+          />
+        ))}
+      </div>
+      {more.below && <MoreBelow />}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, type ReactElement } from "react";
 import type { PluginSettingField } from "../../../../../packages/protocol/src/schemas/plugin-settings.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Segmented } from "../../ui/list.tsx";
 import { Btn, Card, Field, fill, Row } from "../extensions/kit.tsx";
 import { cardKey, inputKey, type PluginSettings, type SettingsCard } from "./model.ts";
 
@@ -23,24 +24,27 @@ function FieldRow({
   if (field.kind === "boolean") {
     const on = effective === true;
     control = (
-      <Btn
-        accent={on}
-        label={on ? labels.onLabel : labels.offLabel}
-        onClick={() => settings.edit(card, field, !on)}
+      <Segmented
+        label={field.label}
+        value={on ? "on" : "off"}
+        segments={[
+          { id: "on", label: labels.onLabel },
+          { id: "off", label: labels.offLabel },
+        ]}
+        onChange={(id) => settings.edit(card, field, id === "on")}
       />
     );
   } else if (field.kind === "choice") {
     control = (
-      <Row>
-        {field.choices.map((choice) => (
-          <Btn
-            key={choice}
-            accent={effective === choice}
-            label={choice}
-            onClick={() => settings.edit(card, field, choice)}
-          />
-        ))}
-      </Row>
+      <Segmented
+        label={field.label}
+        value={String(effective ?? "")}
+        segments={field.choices.map((choice) => ({
+          id: choice,
+          label: choice,
+        }))}
+        onChange={(id) => settings.edit(card, field, id)}
+      />
     );
   } else {
     control = (
@@ -100,7 +104,11 @@ export function PluginSettingsSection({
             <FieldRow key={field.id} settings={settings} card={card} field={field} />
           ))}
           <Row>
-            <Btn accent label={labels.saveLabel} onClick={() => void settings.save(card)} />
+            <Btn
+              accent={state.cards.length === 1}
+              label={labels.saveLabel}
+              onClick={() => void settings.save(card)}
+            />
           </Row>
         </Card>
       ))}

@@ -50,7 +50,7 @@ function Form({ setup }: { readonly setup: TrackerSetup }): ReactElement {
         </Labeled>
         <Labeled label={labels.keyLabel}>
           <div
-            className={`flex-1 px-2 bg-raised focus-within:ring-2 focus-within:ring-accent ${theme.radius.control}`}
+            className={`flex-1 px-2 bg-canvas focus-within:ring-2 focus-within:ring-accent ${theme.radius.control}`}
             style={{ height: "1rem" }}
           >
             <TextArea

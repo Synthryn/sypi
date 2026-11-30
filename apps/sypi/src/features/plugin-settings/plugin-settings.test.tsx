@@ -100,7 +100,7 @@ describe("package settings form", () => {
   it("saves the typed fields into the package's profile settings and keeps every other key", async () => {
     const m = await mount();
     await typeInto(m, /default 10/u, "15");
-    await press(m, /^Off$/u);
+    await press(m, /^On$/u);
     await press(m, /^self$/u);
     await press(m, /Save settings/u);
     expect(m.view.frame()).toContain("Settings saved");

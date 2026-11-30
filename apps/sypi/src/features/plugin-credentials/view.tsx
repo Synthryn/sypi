@@ -13,11 +13,14 @@ function TokenRow({
   credentials,
   row,
   autoFocus,
+  primary,
 }: {
   readonly credentials: Credentials;
   readonly row: Reference;
   /** The first row of a sheet has the focus when it opens. */
   readonly autoFocus: boolean;
+  /** Only a lone card commits with the accent. */
+  readonly primary: boolean;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const labels = config.pluginCredentials;
@@ -39,10 +42,7 @@ function TokenRow({
       <span className="text-subtle break-words">
         {fill(labels.usedBy, { destinations: row.destinations.join(", ") })}
       </span>
-      <div
-        className={`border border-border bg-raised px-2 ${theme.radius.control}`}
-        style={{ height: "3rem" }}
-      >
+      <div className={`bg-canvas px-2 ${theme.radius.control}`} style={{ height: "3rem" }}>
         <TextArea
           autoFocus={autoFocus}
           className="h-full w-full text-ink"
@@ -53,7 +53,7 @@ function TokenRow({
       </div>
       <Row>
         <Btn
-          accent
+          accent={primary}
           label={row.stored === true ? labels.replaceLabel : labels.saveLabel}
           onClick={() => void credentials.save(row.reference)}
         />
@@ -105,7 +105,10 @@ export function PluginCredentials({
         <EmptyState
           title={labels.emptyLabel}
           text={labels.emptyHint}
-          action={{ label: labels.refreshLabel, run: () => void credentials.refresh() }}
+          action={{
+            label: labels.refreshLabel,
+            run: () => void credentials.refresh(),
+          }}
         />
       )}
       {state.references.map((row, at) => (
@@ -114,6 +117,7 @@ export function PluginCredentials({
           credentials={credentials}
           row={row}
           autoFocus={onClose !== undefined && at === 0}
+          primary={state.references.length === 1}
         />
       ))}
     </div>

@@ -31,24 +31,15 @@ import {
   type ButtonTone,
 } from "./controls.tsx";
 import { ButtonRun, PrimaryButton } from "./button-run.tsx";
-import {
-  toneOf,
-  isDocked,
-  keyOf,
-  newestPerView,
-  primaryButtonId,
-  runsOf,
-  sameTitle,
-  tableOf,
-} from "./text.ts";
+import { toneOf, primaryButtonId, runsOf, sameTitle, tableOf } from "./text.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { TextNode } from "./text-node.tsx";
 import { TextAreaControl } from "./text-area.tsx";
 import { Grid } from "./grid.tsx";
 import { NoticeCard } from "./notice.tsx";
-import { Card, SectionHeader } from "../../ui/surfaces.tsx";
-import { ScrollBox } from "./scroll-box.tsx";
-import { HistoryToggle } from "./history-toggle.tsx";
+import { SectionHeader } from "../../ui/surfaces.tsx";
+import { MarkedChoice, MarkedRun, markedRun } from "./marked-run.tsx";
+import { PanelFrame } from "./panel-frame.tsx";
 import { FreshView, Revealed } from "./fresh.tsx";
 import type { PluginViewsModel } from "./model.ts";
 import { ImageRoots, RichNode } from "./rich-nodes.tsx";
@@ -115,6 +106,7 @@ function Group({
   const { gap } = theme.spacing[config.density];
   const views = config.pluginViews;
   const primary = useContext(PrimaryButton);
+  const marked = useContext(MarkedRun);
   const shown = node.children.filter((child) => !isHiddenNode(child));
   const texts = shown.flatMap((child) => (child.kind === "text" ? [child.text] : []));
   const cells = texts.length === shown.length ? tableOf(texts) : undefined;
@@ -123,7 +115,9 @@ function Group({
       <Grid rows={cells} />
     ) : (
       runsOf(shown).map((run) =>
-        run[0]?.kind === "button" ? (
+        marked !== undefined && markedRun(run) ? (
+          <Fragment key={run[0]?.nodeId ?? ""}>{marked(run)}</Fragment>
+        ) : run[0]?.kind === "button" ? (
           <ButtonRun
             key={run[0].nodeId}
             sizes={run.map((button) =>
@@ -294,15 +288,28 @@ export function PortableView({
         return null;
     }
   };
+  const marked = (run: readonly PublicClientNode[]): ReactNode => (
+    <MarkedChoice
+      run={run}
+      mark={labels.selectedMark}
+      disabled={run.some((button) => isUsed(button.nodeId))}
+      onPick={(id) => {
+        refocus.remember(id);
+        void model.press(deliveryId, id);
+      }}
+    />
+  );
   const { gap } = theme.spacing[config.density];
   // Who drew the view comes first, so what follows cannot pose as the host; then the view's own title.
   const title =
     shown.kind !== "notification" && shown.view.root.kind === "group" ? shown.view.root.label : "";
-  const maker = fill(labels.frameTitle, { package: displayNameOf(names, packageId) });
+  const maker = fill(labels.frameTitle, {
+    package: displayNameOf(names, packageId),
+  });
   if (shown.kind === "notification")
     return <NoticeCard severity={shown.severity} maker={maker} text={shown.text} />;
   return (
-    <Card compact={config.density === "compact"} className={theme.typography.body}>
+    <PanelFrame>
       <PanelHeader
         maker={maker}
         title={title}
@@ -316,7 +323,9 @@ export function PortableView({
           )}
           <ImageRoots.Provider value={roots}>
             <FreshView owner={model} view={shown.view}>
-              <Nodes node={shown.view.root} control={control} titles={[maker, title]} />
+              <MarkedRun.Provider value={marked}>
+                <Nodes node={shown.view.root} control={control} titles={[maker, title]} />
+              </MarkedRun.Provider>
             </FreshView>
           </ImageRoots.Provider>
           {state.status[deliveryId] !== undefined && (
@@ -324,71 +333,6 @@ export function PortableView({
           )}
         </div>
       )}
-    </Card>
-  );
-}
-
-/**
- * Every view and notice the installed packages publish for the session. What a package published
- * before this run began is one collapsed line until the person opens it, and is left out of the
- * home screen.
- */
-export function ViewsSurface({
-  model,
-  client,
-  hidden,
-  home,
-  focused,
-  onFocusChange,
-}: {
-  readonly model: PluginViewsModel;
-  readonly client: ClientStore;
-  /** A full-screen page has replaced the conversation: it keeps the screen. */
-  readonly hidden: boolean;
-  /** The conversation is empty: the home screen shows live panels, not what an earlier run left. */
-  readonly home: boolean;
-  /** The keyboard is in the panels, which gives them the larger share of the window. */
-  readonly focused: boolean;
-  readonly onFocusChange: (focused: boolean) => void;
-}): ReactElement | null {
-  const { config } = useEnvironment();
-  const deliveries = useStore(model.state, (s) => s.deliveries);
-  const [opened, setOpened] = useState<readonly string[]>([]);
-  if (hidden || !config.pluginViews.show) return null;
-  const shown = newestPerView(deliveries).filter((delivery) =>
-    model.isHistory(delivery) ? !home : !isDocked(config.pluginViews.dockedPanels, delivery),
-  );
-  if (shown.length === 0) return null;
-  return (
-    <ScrollBox focused={focused} home={home} onFocusChange={onFocusChange}>
-      {shown.map((delivery) => {
-        const packageId =
-          delivery.delivery.kind === "notification"
-            ? delivery.delivery.key.packageId
-            : delivery.delivery.view.scope.pluginId;
-        const history = model.isHistory(delivery);
-        const open = opened.includes(delivery.deliveryId);
-        return (
-          <Fragment key={keyOf(delivery)}>
-            {history && (
-              <HistoryToggle
-                packageId={packageId}
-                open={open}
-                onToggle={() =>
-                  setOpened((now) =>
-                    now.includes(delivery.deliveryId)
-                      ? now.filter((item) => item !== delivery.deliveryId)
-                      : [...now, delivery.deliveryId],
-                  )
-                }
-              />
-            )}
-            {(!history || open) && (
-              <PortableView model={model} delivery={delivery} client={client} />
-            )}
-          </Fragment>
-        );
-      })}
-    </ScrollBox>
+    </PanelFrame>
   );
 }

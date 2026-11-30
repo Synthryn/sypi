@@ -5,7 +5,7 @@ import { selectMessageIds } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useSlots } from "../../slots/slot.tsx";
 import type { PluginViewsModel } from "./model.ts";
-import { ViewsSurface } from "./nodes.tsx";
+import { ViewsSurface } from "./surface.tsx";
 
 /**
  * The panels' slot content. On the home screen (empty conversation) they sit above the composer

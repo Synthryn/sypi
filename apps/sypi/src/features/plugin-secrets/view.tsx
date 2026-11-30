@@ -12,9 +12,12 @@ import { rowKey, type PluginSecrets } from "./model.ts";
 function SecretCard({
   secrets,
   row,
+  primary,
 }: {
   readonly secrets: PluginSecrets;
   readonly row: PluginSecretRow;
+  /** Only a lone card commits with the accent: a list of them would be rows of accent buttons. */
+  readonly primary: boolean;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const labels = config.pluginSecrets;
@@ -22,7 +25,7 @@ function SecretCard({
   const value = useStore(secrets.state, (s) => s.values[key] ?? "");
   const name = useStore(secrets.state, (s) => s.names[key] ?? "");
   const stored = row.keyed ? row.names : row.names.length > 0 ? [""] : [];
-  const field = `border border-border bg-raised px-2 ${theme.radius.control}`;
+  const field = `bg-canvas px-2 ${theme.radius.control}`;
   return (
     <Card>
       <Row>
@@ -68,7 +71,7 @@ function SecretCard({
       </div>
       <Row>
         <Btn
-          accent
+          accent={primary}
           label={stored.length > 0 && !row.keyed ? labels.replaceLabel : labels.saveLabel}
           onClick={() => void secrets.save(key)}
         />
@@ -112,11 +115,19 @@ export function PluginSecretsSection({
         <EmptyState
           title={labels.emptyLabel}
           text={labels.emptyHint}
-          action={{ label: labels.refreshLabel, run: () => void secrets.refresh() }}
+          action={{
+            label: labels.refreshLabel,
+            run: () => void secrets.refresh(),
+          }}
         />
       )}
       {state.rows.map((row) => (
-        <SecretCard key={rowKey(row)} secrets={secrets} row={row} />
+        <SecretCard
+          key={rowKey(row)}
+          secrets={secrets}
+          row={row}
+          primary={state.rows.length === 1}
+        />
       ))}
     </div>
   );

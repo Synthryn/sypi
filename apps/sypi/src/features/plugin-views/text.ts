@@ -151,7 +151,12 @@ export function blocksOf(text: string): readonly Block[] {
   const closeCode = (): void => {
     const [language = "", first] = info.trim().split(/\s+/u);
     const firstLine = first !== undefined && /^\d+$/u.test(first) ? Number(first) : undefined;
-    blocks.push({ code: true, text: (code ?? []).join("\n"), language, firstLine });
+    blocks.push({
+      code: true,
+      text: (code ?? []).join("\n"),
+      language,
+      firstLine,
+    });
     code = undefined;
   };
   for (const line of text.split("\n")) {
@@ -193,18 +198,46 @@ export function runsOf(
   return runs;
 }
 
+/** First words of buttons that look around or step away: never a view's one commit action. */
+const QUIET = new Set([
+  "refresh",
+  "reload",
+  "cancel",
+  "close",
+  "dismiss",
+  "back",
+  "open",
+  "view",
+  "show",
+  "hide",
+  "copy",
+  "edit",
+  "more",
+  "retry",
+  "skip",
+]);
+
+/** Every run of buttons in a view, however deep. */
+function buttonRuns(node: PublicClientNode, out: PublicClientNode[][] = []): PublicClientNode[][] {
+  if (node.kind !== "group") return out;
+  for (const run of runsOf(node.children.filter((child) => !isHiddenNode(child)))) {
+    if (run[0]?.kind === "button") out.push([...run]);
+    else for (const child of run) buttonRuns(child, out);
+  }
+  return out;
+}
+
 /**
- * The one button of a view drawn as primary: the first button of its first run of buttons, however
- * deep. Every other button is secondary, so a panel never shows rows of accent buttons.
+ * The one button of a view drawn as primary: the first affirmative button of the view's only run
+ * of buttons. A view with several runs (row actions repeated per item) or only looking-around
+ * buttons (Refresh, Open) has none, so a panel never shows rows of accent buttons.
  */
 export function primaryButtonId(node: PublicClientNode): string | undefined {
-  if (node.kind !== "group") return undefined;
-  for (const run of runsOf(node.children.filter((child) => !isHiddenNode(child)))) {
-    if (run[0]?.kind === "button") return run[0].nodeId;
-    for (const child of run) {
-      const inner = primaryButtonId(child);
-      if (inner !== undefined) return inner;
-    }
-  }
-  return undefined;
+  const runs = buttonRuns(node);
+  const only = runs.length === 1 ? runs[0] : undefined;
+  return only?.find(
+    (button) =>
+      button.kind === "button" &&
+      !QUIET.has(button.label.trim().toLowerCase().split(/\s+/u)[0] ?? ""),
+  )?.nodeId;
 }

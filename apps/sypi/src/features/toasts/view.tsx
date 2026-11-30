@@ -17,10 +17,10 @@ import { useCountdown } from "./countdown.ts";
 import type { ToastButton, ToastRequest, ToastTone } from "./hub.ts";
 
 const TONE: Readonly<Record<ToastTone, { readonly look: string; readonly text: string }>> = {
-  info: { look: "bg-info-soft", text: "text-info" },
-  success: { look: "bg-success-soft", text: "text-success" },
-  warning: { look: "bg-warning-soft", text: "text-warning" },
-  danger: { look: "bg-danger-soft", text: "text-danger" },
+  info: { look: "bg-overlay", text: "text-info" },
+  success: { look: "bg-overlay", text: "text-success" },
+  warning: { look: "bg-overlay", text: "text-warning" },
+  danger: { look: "bg-overlay", text: "text-danger" },
 };
 
 function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"] }): ReactElement {
@@ -59,7 +59,7 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
       <span className={`shrink-0 ${TONE[tone].text}`}>{theme.icons[tone]}</span>
       <div className="flex flex-col flex-1 min-w-0">
         {request.title !== undefined && (
-          <span className={`${theme.typography.strong} text-ink`}>{request.title}</span>
+          <span className={`${theme.typography.strong} text-ink truncate`}>{request.title}</span>
         )}
         <span className="text-ink">{request.text}</span>
       </div>

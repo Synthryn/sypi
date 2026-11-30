@@ -63,7 +63,9 @@ describe("destructive buttons", () => {
   it("are recognised by the first word of the label and the settings' word list", () => {
     expect(isDestructive("Delete branch", views)).toBe(true);
     expect(isDestructive("Commit", views)).toBe(false);
-    const custom = configWith({ pluginViews: { destructiveWords: "commit" } }).pluginViews;
+    const custom = configWith({
+      pluginViews: { destructiveWords: "commit" },
+    }).pluginViews;
     expect(isDestructive("Commit", custom)).toBe(true);
   });
 });
@@ -72,7 +74,12 @@ describe("fenced code in a package's text", () => {
   it("splits plain lines from code, with its language and first line number", () => {
     expect(blocksOf("src/a.ts\n```ts 5\nconst a = 1;\nconst b = 2;\n```\nmore")).toEqual([
       { code: false, text: "src/a.ts" },
-      { code: true, text: "const a = 1;\nconst b = 2;", language: "ts", firstLine: 5 },
+      {
+        code: true,
+        text: "const a = 1;\nconst b = 2;",
+        language: "ts",
+        firstLine: 5,
+      },
       { code: false, text: "more" },
     ]);
     expect(blocksOf("```\nx")).toEqual([
@@ -82,7 +89,11 @@ describe("fenced code in a package's text", () => {
   });
 });
 
-const btn = (nodeId: string): PublicClientNode => ({ kind: "button", nodeId, label: nodeId });
+const btn = (nodeId: string): PublicClientNode => ({
+  kind: "button",
+  nodeId,
+  label: nodeId,
+});
 const group = (nodeId: string, ...children: PublicClientNode[]): PublicClientNode => ({
   kind: "group",
   nodeId,
@@ -91,25 +102,31 @@ const group = (nodeId: string, ...children: PublicClientNode[]): PublicClientNod
 });
 
 describe("the primary button of a view", () => {
-  it("is the first button of the first run, even inside a nested section", () => {
+  it("is the first button of the only run, even inside a nested section", () => {
     const root = group(
       "root",
       { kind: "text", nodeId: "t", text: "hello" },
-      group("draft", { kind: "text", nodeId: "n", text: "note" }, btn("apply")),
-      btn("again"),
-      btn("copy"),
+      group("draft", { kind: "text", nodeId: "n", text: "note" }, btn("apply"), btn("again")),
     );
     expect(primaryButtonId(root)).toBe("apply");
   });
 
-  it("skips data nodes between buttons and takes the first run at this level", () => {
+  it("skips looking-around buttons for the first affirmative one", () => {
+    const root = group("root", btn("Refresh"), btn("Connect"));
+    expect(primaryButtonId(root)).toBe("Connect");
+    expect(primaryButtonId(group("root", btn("Refresh"), btn("Open")))).toBeUndefined();
+  });
+
+  it("is none when buttons repeat in several runs (row actions)", () => {
     const root = group(
       "root",
       btn("a"),
       { kind: "text", nodeId: "payload:x", text: "x" },
       btn("b"),
+      { kind: "text", nodeId: "t", text: "row" },
+      btn("c"),
     );
-    expect(primaryButtonId(root)).toBe("a");
+    expect(primaryButtonId(root)).toBeUndefined();
   });
 
   it("is none for a view with no button", () => {
