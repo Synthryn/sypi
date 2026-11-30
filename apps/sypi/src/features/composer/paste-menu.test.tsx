@@ -95,7 +95,7 @@ describe("paste menu in the composer", () => {
       await f.settle();
       expect(f.view.frame()).not.toContain("Keep as chip");
       await f.view.user.keyboard("{Enter}");
-      expect(f.sent).toEqual([`${"```"}ts\n${text}\n${"```"}`]);
+      expect(f.sent).toEqual(["```ts\n" + text + "\n```"]);
     } finally {
       await f.view.unmount();
     }
