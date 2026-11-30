@@ -34,6 +34,7 @@
 - A repeat start remembers the native engine's verified digest at `<home>/cache/native-trust.json` instead of hashing
   the 24 MB binary again, and the settings registry resolves each layer's entries once rather than every setting
   against every layer (about 5 ms off the warm start to the composer; the first frame is unchanged).
+- The tooltip library (react-stately, about 50 ms to load) is loaded in a task of its own right after the first screen and the late features, so the first hover or keystroke no longer stalls on it; the settings registry no longer re-checks every definition's id and default at startup (a test does).
 
 ### Removed
 

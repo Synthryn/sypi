@@ -7,10 +7,17 @@ import { gemRows } from "./domains/gem.ts";
 import { createStore } from "../state/create-store.ts";
 import { createAppStore } from "../state/app-state.ts";
 import { bindSettings } from "./bind.ts";
+import { checkDefinition } from "./registry.ts";
 import { configFrom } from "./schema.ts";
 import { formatProblem, Settings, type ChangeSet } from "./settings.ts";
 
 const roots: string[] = [];
+describe("setting definitions", () => {
+  it("have a table.key id and a default their own parser accepts", () => {
+    expect(SETTINGS.definitions.map(checkDefinition).filter((p) => p !== undefined)).toEqual([]);
+  });
+});
+
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });

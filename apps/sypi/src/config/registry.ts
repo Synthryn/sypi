@@ -45,6 +45,7 @@ interface Common<T> {
   readonly hot?: boolean;
 }
 
+/** Builds one definition; `checkDefinition` (run over the whole registry by its test) vets the id and default, which startup does not pay for. */
 function define<T>(
   spec: Common<T>,
   type: SettingType,
@@ -55,11 +56,6 @@ function define<T>(
     readonly max?: number;
   } = {},
 ): SettingDefinition<T> {
-  if (!/^[a-z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*$/u.test(spec.id)) {
-    throw new Error(`setting id "${spec.id}" must be table.key`);
-  }
-  const checked = parse(spec.default);
-  if ("error" in checked) throw new Error(`default of ${spec.id} is invalid: ${checked.error}`);
   return {
     id: spec.id,
     type,
@@ -131,6 +127,17 @@ export function objectSetting<T extends object>(
   spec: Common<T> & { readonly parse: SettingDefinition<T>["parse"] },
 ): SettingDefinition<T> {
   return define(spec, "object", spec.parse);
+}
+
+/** The problem with a definition's id or default, if any. */
+export function checkDefinition(definition: SettingDefinition): string | undefined {
+  if (!/^[a-z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*$/u.test(definition.id)) {
+    return `setting id "${definition.id}" must be table.key`;
+  }
+  const checked = definition.parse(definition.default);
+  return "error" in checked
+    ? `default of ${definition.id} is invalid: ${checked.error}`
+    : undefined;
 }
 
 export interface SettingsRegistry {

@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { createStore } from "../state/create-store.ts";
 
 /**
@@ -6,3 +7,19 @@ import { createStore } from "../state/create-store.ts";
  * features are in; every other mount (tests, overlays opened later) has it from the start.
  */
 export const tooltipsReady = createStore(true);
+
+/**
+ * Turn the tooltips on, loading react-stately first in a task of its own, so the stall lands while
+ * the screen is idle instead of inside the first hover or keystroke that renders a tooltip.
+ * Requiring it from SyTUI's location fills the same module cache entry SyTUI's own lazy load reads.
+ */
+export function enableTooltips(): void {
+  setImmediate(() => {
+    try {
+      createRequire(import.meta.resolve("sytui"))("react-stately");
+    } catch {
+      // not resolvable from here: SyTUI loads it on the first tooltip, as before
+    }
+    tooltipsReady.set(true);
+  });
+}
