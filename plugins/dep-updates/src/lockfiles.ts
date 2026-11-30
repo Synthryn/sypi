@@ -5,8 +5,9 @@ import {
   fstatSync,
   lstatSync,
   openSync,
-  readFileSync,
+  readSync,
   realpathSync,
+  statSync,
 } from "node:fs";
 import { join, sep } from "node:path";
 
@@ -146,16 +147,35 @@ const lstatOrUndefined = (path: string) => {
   }
 };
 
-/** Reads a regular file that stays inside the workspace; links out, FIFOs and devices are refused without blocking. */
-function readInside(base: string, path: string): string {
+/**
+ * Reads a regular file that stays inside the workspace; links out, FIFOs and devices are refused
+ * without blocking. The opened file must be the one the resolved path names (a swap between the
+ * two is refused), and no more than `limit` bytes are ever read, whatever the size said.
+ * `afterOpen` is a seam for tests to swap or grow the file once it is open and sized.
+ */
+export function readInside(
+  base: string,
+  path: string,
+  limit = LOCKFILE_BYTES,
+  afterOpen?: (real: string) => void,
+): string {
   const real = realpathSync(path);
   if (real !== base && !real.startsWith(base + sep)) throw new Error("links outside the workspace");
-  const fd = openSync(real, constants.O_RDONLY | constants.O_NONBLOCK);
+  const fd = openSync(real, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
   try {
     const info = fstatSync(fd);
+    afterOpen?.(real);
     if (!info.isFile()) throw new Error("not a regular file");
-    if (info.size > LOCKFILE_BYTES) throw new Error("larger than 20 MB");
-    return readFileSync(fd, "utf8");
+    const named = statSync(real);
+    if (named.dev !== info.dev || named.ino !== info.ino)
+      throw new Error("changed while being read");
+    if (info.size > limit) throw new Error("larger than 20 MB");
+    const buffer = Buffer.allocUnsafe(Math.min(info.size, limit) + 1);
+    let used = 0;
+    for (let n = 1; n > 0 && used < buffer.length; used += n)
+      n = readSync(fd, buffer, used, buffer.length - used, null);
+    if (used > info.size) throw new Error("changed while being read");
+    return buffer.toString("utf8", 0, used);
   } finally {
     closeSync(fd);
   }

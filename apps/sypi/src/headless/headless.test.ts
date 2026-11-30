@@ -297,6 +297,47 @@ describe("sypi --mode ndjson", () => {
     ).toContain("All done.");
   }, 60_000);
 
+  it("refuses an approval answer it did not raise, and EOF denies the one it did", async () => {
+    const runtime = await start();
+    const input = caller();
+    const events: Record<string, unknown>[] = [];
+    const finished = runHeadless(
+      ["--mode", "ndjson"],
+      {
+        ...io(),
+        stdout: (text) => {
+          for (const line of text.split("\n").filter(Boolean))
+            events.push(JSON.parse(line) as Record<string, unknown>);
+        },
+      },
+      {},
+      runtime.open,
+      input.lines,
+    );
+    await vi.waitFor(() => expect(events[0]).toMatchObject({ type: "ready" }), { timeout: 20_000 });
+    input.send({ type: "prompt", text: "please run it" });
+    await vi.waitFor(
+      () => expect(events.some((e) => e["type"] === "approval_request")).toBe(true),
+      {
+        timeout: 20_000,
+      },
+    );
+    input.send({ type: "approval_answer", approvalId: "someone-elses", choice: "once" });
+    await vi.waitFor(
+      () =>
+        expect(events).toContainEqual({
+          type: "error",
+          message: "approval_answer: that approval is not waiting on this run",
+        }),
+      { timeout: 10_000 },
+    );
+    // The own approval is still waiting: the refusal did not answer it.
+    expect(events.some((e) => e["type"] === "tool_finished")).toBe(false);
+    input.end();
+    expect(await finished).toBe(0);
+    expect(events.find((e) => e["type"] === "done")).toMatchObject({ ok: false });
+  }, 60_000);
+
   it("reports a malformed line without ending the run", async () => {
     const runtime = await start();
     const input = caller();

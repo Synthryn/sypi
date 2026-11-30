@@ -81,3 +81,28 @@ describe("watchRun approvals", () => {
     expect(client.get().entities.approvals["foreign"]?.status).toBe("pending");
   });
 });
+
+describe("watchRun runs", () => {
+  it("ignores a run another session starts on the same runtime", () => {
+    const client = createClientStore({ schedule: () => () => undefined });
+    client.push({ type: "session.opened", sessionId: "s1", seq: 1, title: "Mine" });
+    client.push({ type: "session.opened", sessionId: "s2", seq: 1, title: "Other" });
+    client.switchSession("s1");
+    const events: HeadlessEvent[] = [];
+    watchRun(client, (event) => events.push(event));
+    client.push({ type: "run.started", sessionId: "s2", seq: 2, runId: "foreign" });
+    client.push({
+      type: "run.finished",
+      sessionId: "s2",
+      seq: 3,
+      runId: "foreign",
+      status: "done",
+    });
+    client.flush();
+    expect(events).toEqual([]);
+    client.push({ type: "run.started", sessionId: "s1", seq: 2, runId: "mine" });
+    client.push({ type: "run.finished", sessionId: "s1", seq: 3, runId: "mine", status: "done" });
+    client.flush();
+    expect(events).toEqual([{ type: "done", ok: true }]);
+  });
+});

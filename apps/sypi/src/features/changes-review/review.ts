@@ -98,6 +98,7 @@ export function createReview(deps: {
       };
     });
   const go = (fileIndex: number, hunk: number): void => {
+    asked = undefined;
     const file = selectReview(client.get())[fileIndex];
     if (file !== undefined) patch({ path: file.path, hunk, notice: "" });
   };
@@ -112,7 +113,10 @@ export function createReview(deps: {
       asked = undefined;
       patch({ open: false, notice: "" });
     },
-    select: (path, hunk) => patch({ path, hunk, notice: "" }),
+    select(path, hunk) {
+      asked = undefined;
+      patch({ path, hunk, notice: "" });
+    },
     moveFile(delta) {
       const files = selectReview(client.get());
       const at = selected();
@@ -130,6 +134,7 @@ export function createReview(deps: {
       go(fileIndex, delta < 0 ? (files[fileIndex]?.hunks.length ?? 1) - 1 : 0);
     },
     keep() {
+      asked = undefined;
       const at = guarded(ui().allowKeep, ui().keepLabel);
       if (at === undefined) return;
       const kept = state.get().decisions[at.hunk.id]?.kind === "kept";
@@ -165,12 +170,14 @@ export function createReview(deps: {
       patch({ notice: "" });
     },
     copy(write) {
+      asked = undefined;
       const at = guarded(ui().allowCopy, ui().copyLabel);
       if (at === undefined) return;
       write(diffText(at.hunk));
       patch({ notice: ui().copied });
     },
     async openEditor() {
+      asked = undefined;
       const at = guarded(ui().allowOpen, ui().openLabel);
       if (at === undefined) return;
       const line = ui().openAtLine && at.hunk.line !== undefined ? `:${String(at.hunk.line)}` : "";
@@ -178,6 +185,7 @@ export function createReview(deps: {
       patch({ notice: result.ok ? fill(ui().opened, { path: at.file.path }) : result.reason });
     },
     rework() {
+      asked = undefined;
       const at = guarded(ui().allowRework, ui().reworkLabel);
       if (at === undefined) return;
       const line = at.hunk.line === undefined ? "" : ` at line ${String(at.hunk.line)}`;

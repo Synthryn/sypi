@@ -115,14 +115,34 @@ export async function commitGroups(
     const reason = error instanceof Error ? error.message : String(error);
     let outcome: string;
     try {
-      outcome = await rewind(cwd, start, last, branch, subjects.length);
-    } finally {
-      await writeFile(`${file}.split`, saved);
-      await rename(`${file}.split`, file);
+      const rewound = await rewind(cwd, start, last, branch);
+      outcome = rewound.message(subjects.length);
+      // Commits that stay need an index that matches them: the saved one would stage their reversal.
+      const keep = !rewound.done && subjects.length > 0;
+      if (keep && (await run(cwd, ["read-tree", "HEAD"])).code !== 0) {
+        await restore(file, saved);
+        outcome += " The index could not be reset to the new HEAD and was put back as before.";
+      } else if (keep) {
+        outcome +=
+          " The index was reset to the new HEAD (files untouched), so a commit now does not undo them.";
+      } else {
+        await restore(file, saved);
+      }
+    } catch (inner) {
+      await restore(file, saved);
+      throw inner;
     }
     throw new GitError(`${reason}\n${outcome}`);
   }
 }
+
+async function restore(file: string, saved: Buffer): Promise<void> {
+  await writeFile(`${file}.split`, saved);
+  await rename(`${file}.split`, file);
+}
+
+const kept = (made: number) =>
+  `Nothing was rewound: ${made} ${made === 1 ? "commit was" : "commits were"} not undone and stay on the branch. Your files are untouched.`;
 
 /** Moves HEAD back only if nothing but this run's own commits sit on it; otherwise says why it did not. */
 async function rewind(
@@ -130,14 +150,24 @@ async function rewind(
   start: string,
   last: string,
   branch: string,
-  made: number,
-): Promise<string> {
-  const kept = `Nothing was rewound: ${made} ${made === 1 ? "commit was" : "commits were"} not undone and stay on the branch; the index is as before. Your files are untouched.`;
+): Promise<{ done: boolean; message: (made: number) => string }> {
   const now = (await run(cwd, ["symbolic-ref", "-q", "HEAD"])).stdout.trim();
   if (now !== branch)
-    return `The checked-out branch changed meanwhile, so commits were not undone. ${kept}`;
+    return {
+      done: false,
+      message: (made) =>
+        `The checked-out branch changed meanwhile, so commits were not undone. ${kept(made)}`,
+    };
   const moved = await run(cwd, ["update-ref", "-m", "split aborted", "HEAD", start, last]);
   if (moved.code !== 0)
-    return `HEAD could not be moved back (it moved, or the ref is locked), so commits were not undone. ${kept}`;
-  return `Nothing was kept: ${made} earlier ${made === 1 ? "commit was" : "commits were"} undone and the index is as before. Your files are untouched.`;
+    return {
+      done: false,
+      message: (made) =>
+        `HEAD could not be moved back (it moved, or the ref is locked), so commits were not undone. ${kept(made)}`,
+    };
+  return {
+    done: true,
+    message: (made) =>
+      `Nothing was kept: ${made} earlier ${made === 1 ? "commit was" : "commits were"} undone and the index is as before. Your files are untouched.`,
+  };
 }

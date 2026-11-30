@@ -1,9 +1,16 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { readLockfiles } from "../src/lockfiles.ts";
+import { readInside, readLockfiles } from "../src/lockfiles.ts";
 import { cleanup, project } from "./helpers.ts";
 
 afterEach(cleanup);
@@ -26,4 +33,23 @@ it("does not echo lockfile text in a parse error", () => {
   const [problem] = readLockfiles(root).problems;
   expect(problem).toContain("package-lock.json");
   expect(problem).not.toContain("secret-token");
+});
+
+it("refuses a file swapped after it was opened, one that grew, and one over the cap", () => {
+  const { root } = project({});
+  const base = realpathSync(root);
+  const file = join(root, "go.sum");
+  writeFileSync(file, "abcde");
+  expect(readInside(base, file)).toBe("abcde");
+  expect(() =>
+    readInside(base, file, 20_000_000, (real) => {
+      renameSync(real, `${real}.old`);
+      writeFileSync(real, "other");
+    }),
+  ).toThrow("changed while being read");
+  writeFileSync(file, "abcde");
+  expect(() => readInside(base, file, 20_000_000, (real) => appendFileSync(real, "more"))).toThrow(
+    "changed while being read",
+  );
+  expect(() => readInside(base, file, 4)).toThrow("larger than");
 });

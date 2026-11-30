@@ -197,6 +197,16 @@ describe("revert", () => {
     expect(m.flat()).toContain("Press r again");
   });
 
+  it("asks again after moving away and back, instead of writing on the second r", async () => {
+    const m = await mount({}, { files: { "src/app.ts": APP } });
+    await m.keys("r");
+    await m.keys("j");
+    await m.keys("k");
+    await m.keys("r");
+    expect(m.file("src/app.ts")).toBe(APP);
+    expect(m.flat()).toContain("Press r again");
+  });
+
   it("refuses a file that is gone or outside the workspace", async () => {
     mounted = await mountReview([["c1", { path: "../escape.ts", oldText: "a", newText: "b" }]]);
     await mounted.open();

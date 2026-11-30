@@ -64,7 +64,10 @@ export function watchRun(
     const { entities } = client.get();
     const session = entities.sessions[sessionId];
     if (session === undefined) return;
-    const runs = Object.values(entities.runs).filter((run) => !knownRuns.has(run.id));
+    // Only this session's new runs: another client may start one on the same runtime meanwhile.
+    const runs = Object.values(entities.runs).filter(
+      (run) => !knownRuns.has(run.id) && run.sessionId === sessionId,
+    );
     for (const run of runs) ownRuns.add(run.id);
     for (const messageId of session.messageIds) {
       const message = entities.messages[messageId];

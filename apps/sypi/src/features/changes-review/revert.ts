@@ -1,7 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  closeSync,
+  constants,
+  fstatSync,
   lstatSync,
-  readFileSync,
+  openSync,
+  readSync,
   realpathSync,
   renameSync,
   unlinkSync,
@@ -22,21 +26,41 @@ export interface RevertPlan {
   readonly next: string;
 }
 
-/** The file's text and mode, or why it cannot be used: only plain, small files inside the workspace. */
+/**
+ * The file's text, mode and real path, or why it cannot be used: only plain, small files inside the
+ * workspace. Everything after the workspace check goes through the resolved path, and the file read
+ * must still be the one that path names when the read is done.
+ */
 function readPlain(workspace: string, file: string): { path: string; text: string; mode: number } {
-  const path = resolve(workspace, file);
+  const requested = resolve(workspace, file);
   const root = realpathSync(workspace);
-  const rel = relative(workspace, path);
+  const rel = relative(workspace, requested);
   if (file.includes("\0") || rel === "" || rel.startsWith("..") || isAbsolute(rel))
     throw new Error(`${file}: outside the workspace. Nothing was written.`);
-  const info = lstatSync(path, { throwIfNoEntry: false });
+  const info = lstatSync(requested, { throwIfNoEntry: false });
   if (!info) throw new Error(`${file}: the file no longer exists. Nothing was written.`);
   if (!info.isFile()) throw new Error(`${file}: not a regular file. Nothing was written.`);
-  const real = relative(root, realpathSync(path));
-  if (real.startsWith("..") || isAbsolute(real))
+  const path = realpathSync(requested);
+  const inside = relative(root, path);
+  if (inside.startsWith("..") || isAbsolute(inside))
     throw new Error(`${file}: outside the workspace. Nothing was written.`);
-  if (info.size > MAX_FILE) throw new Error(`${file}: too large to rewrite. Nothing was written.`);
-  return { path, text: readFileSync(path, "utf8"), mode: info.mode & 0o777 };
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+  try {
+    const opened = fstatSync(fd);
+    if (!opened.isFile()) throw new Error(`${file}: not a regular file. Nothing was written.`);
+    if (opened.size > MAX_FILE)
+      throw new Error(`${file}: too large to rewrite. Nothing was written.`);
+    const buffer = Buffer.allocUnsafe(opened.size + 1);
+    let used = 0;
+    for (let n = 1; n > 0 && used < buffer.length; used += n)
+      n = readSync(fd, buffer, used, buffer.length - used, null);
+    const now = lstatSync(path, { throwIfNoEntry: false });
+    if (used > opened.size || now?.dev !== opened.dev || now.ino !== opened.ino)
+      throw new Error(`${file}: the file changed while it was read. Nothing was written.`);
+    return { path, text: buffer.toString("utf8", 0, used), mode: opened.mode & 0o777 };
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /**

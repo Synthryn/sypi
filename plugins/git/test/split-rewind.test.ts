@@ -22,9 +22,15 @@ const setup = async () => {
   return { root, index, changes: await readChanges(root) };
 };
 const plan = [group("feat: add c", [1]), group("fix: shout", [0])];
+/** A plain `git commit` now must not commit the undo of the commits that stay. */
+const expectIndexMatchesKeptCommits = (root: string) => {
+  const status = sh(root, "status", "--porcelain");
+  expect(status).toContain(" M a.txt");
+  expect(status).not.toContain("c.txt");
+};
 
-it("never drops a commit a hook made, says so, and restores the index", async () => {
-  const { root, index, changes } = await setup();
+it("never drops a commit a hook made, says so, and resets the index to what stays", async () => {
+  const { root, changes } = await setup();
   hook(
     root,
     "post-commit",
@@ -34,11 +40,11 @@ it("never drops a commit a hook made, says so, and restores the index", async ()
   const subjects = sh(root, "log", "--format=%s").trim().split("\n");
   expect(subjects).toContain("chore: from hook");
   expect(subjects).toContain("feat: add c");
-  expect(readFileSync(join(root, ".git/index")).equals(index)).toBe(true);
+  expectIndexMatchesKeptCommits(root);
 });
 
-it("restores the index even when the branch cannot be rewound", async () => {
-  const { root, index, changes } = await setup();
+it("resets the index to the kept commits when the branch cannot be rewound", async () => {
+  const { root, changes } = await setup();
   hook(
     root,
     "commit-msg",
@@ -47,7 +53,7 @@ it("restores the index even when the branch cannot be rewound", async () => {
   await expect(commitGroups(root, changes, plan)).rejects.toThrow(
     /no fix commits[\s\S]*not undone/iu,
   );
-  expect(readFileSync(join(root, ".git/index")).equals(index)).toBe(true);
+  expectIndexMatchesKeptCommits(root);
 });
 
 it("refuses to rewind when the checkout moved to another branch", async () => {
