@@ -56,7 +56,8 @@ async function mount(
   settings: Record<string, Record<string, unknown>> = {},
 ) {
   const m = await mountFeature(both(source), ["statusline", "palette"], {
-    settings: { statusline: { right: "run" }, ...settings },
+    // Reduced motion: the sheet rises in over real time, and a click aimed during the rise misses.
+    settings: { statusline: { right: "run" }, progress: { reduceMotion: true }, ...settings },
     columns: 110,
     rows: 50,
   });
@@ -244,9 +245,12 @@ describe("extension manager", () => {
   });
 
   it("is the content of the Extensions tab of Settings", async () => {
-    const m = await mountFeature(extensionsFeature({ source: source() }), [
-      "settings.section.extensions",
-    ]);
+    // The catalog cards (standard Card empty state, hint footer) are taller than the default 24 rows.
+    const m = await mountFeature(
+      extensionsFeature({ source: source() }),
+      ["settings.section.extensions"],
+      { rows: 50 },
+    );
     unmount = () => m.view.unmount();
     await m.settle();
     expect(m.view.frame()).toContain("Shows the weather");

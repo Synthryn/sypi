@@ -2341,7 +2341,7 @@ export async function startPrivateRuntimeApplication(
     }
   };
   /** Prompts asking the person to allow a package to keep working; closing the runtime withdraws them. */
-  const consentPrompts = new Set<AbortController>();
+  const consentPrompts = new Map<AbortController, EventHistoryIdentity>();
   runTools.asks.attached = () => controllingUsers.size > 0;
   const assistantText = new Map<string, string>();
   const userText = new Map<string, string>();
@@ -5096,6 +5096,9 @@ export async function startPrivateRuntimeApplication(
   const stopActiveTurn = async (active: ActiveTurn): Promise<boolean> => {
     pauseSession(active.identity, "stopped");
     revokeContinuationAllowance(active.identity);
+    // A pending "keep working" prompt of this session answers Deny.
+    for (const [consent, identity] of consentPrompts)
+      if (pauseKey(identity) === pauseKey(active.identity)) consent.abort();
     // Another Stop also pauses messages admitted after the previous Stop.
     for (const entry of queue.values())
       if (pauseKey(entry.receipt.scope.identity) === pauseKey(active.identity))
@@ -5114,7 +5117,7 @@ export async function startPrivateRuntimeApplication(
   };
   const stopAllWork = async () => {
     for (const pending of pendingPluginApprovals.values()) pending.settle(false);
-    for (const consent of consentPrompts) consent.abort();
+    for (const consent of consentPrompts.keys()) consent.abort();
     await serializeQueue(async () => {
       pauseAllSessions();
       for (const active of activeTurns.values()) await stopActiveTurn(active);
@@ -11787,7 +11790,7 @@ export async function startPrivateRuntimeApplication(
       cancelMcpConnectionRequests();
       updateIdle();
       await runTools.jobs.cancelAll();
-      for (const consent of consentPrompts) consent.abort();
+      for (const consent of consentPrompts.keys()) consent.abort();
       accounts.auth.close();
       mcpOAuth.close();
       await mcpConnections.close();

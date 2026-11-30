@@ -1,4 +1,4 @@
-import { getMember, hasMember, keyOf, setMember } from "./access.ts";
+import { dataKeyOf, getMember, hasMember, setMember } from "./access.ts";
 import { typeError } from "./lib-array.ts";
 import type { Interp } from "./interp.ts";
 import {
@@ -96,8 +96,8 @@ export async function bindPattern(
           continue;
         }
         const key = prop["computed"]
-          ? keyOf(await evalExpr(it, prop["key"] as N, scope))
-          : keyOf((prop["key"] as N)["name"] ?? (prop["key"] as N)["value"]);
+          ? dataKeyOf(await evalExpr(it, prop["key"] as N, scope))
+          : dataKeyOf((prop["key"] as N)["name"] ?? (prop["key"] as N)["value"]);
         used.push(key);
         await bindPattern(it, prop["value"] as N, getMember(value, key), scope, mode);
       }
@@ -256,12 +256,12 @@ export async function evalExpr(it: Interp, node: N, scope: Scope): Promise<Value
       for (const prop of node["properties"] as N[]) {
         if (prop.type === "SpreadElement") {
           const source = await evalExpr(it, prop["argument"] as N, scope);
-          for (const k of dataKeys(source)) out[keyOf(k)] = dataAt(source, k);
+          for (const k of dataKeys(source)) out[dataKeyOf(k)] = dataAt(source, k);
           continue;
         }
         const key = prop["computed"]
-          ? keyOf(await evalExpr(it, prop["key"] as N, scope))
-          : keyOf((prop["key"] as N)["name"] ?? (prop["key"] as N)["value"]);
+          ? dataKeyOf(await evalExpr(it, prop["key"] as N, scope))
+          : dataKeyOf((prop["key"] as N)["name"] ?? (prop["key"] as N)["value"]);
         out[key] = await evalExpr(it, prop["value"] as N, scope);
       }
       return out;

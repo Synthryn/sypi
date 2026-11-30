@@ -1,4 +1,4 @@
-import { keyOf } from "./access.ts";
+import { dataKeyOf } from "./access.ts";
 import { ARRAY_STATICS, table, typeError, type Methods } from "./lib-array.ts";
 import {
   checkString,
@@ -189,12 +189,12 @@ export function buildGlobals(tools: Record<string, Value>): Map<string, Value> {
         assign: fn("assign", (_c, _s, [target, ...sources]) => {
           if (!isPlainObject(target)) throw typeError("Object.assign needs a plain object target");
           for (const source of sources)
-            for (const k of keysOf(source)) target[keyOf(k)] = valueAt(source, k);
+            for (const k of keysOf(source)) target[dataKeyOf(k)] = valueAt(source, k);
           return target;
         }),
         fromEntries: fn("fromEntries", (_c, _s, [entries]) => {
           const out = newObject();
-          for (const entry of entries as Value[][]) out[keyOf(entry[0])] = entry[1];
+          for (const entry of entries as Value[][]) out[dataKeyOf(entry[0])] = entry[1];
           return out;
         }),
         hasOwn: fn("hasOwn", (_c, _s, [v, key]) => keysOf(v).includes(toStr(key))),

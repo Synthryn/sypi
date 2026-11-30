@@ -118,7 +118,8 @@ describe("confinement of enumeration and writes", () => {
       `return Object.assign({}, JSON.parse('{"a":1}'), { ["__proto__"]: {} })`,
     ],
     ["fromEntries __proto__", `return Object.fromEntries([["__proto__", { p: 1 }]])`],
-    ["fromEntries constructor", `return Object.fromEntries([["constructor", 1]])`],
+    ["spread of a computed __proto__", `return { ...{}, ["__proto__"]: {} }`],
+    ["reading constructor off data", `return ({ constructor: 1 }).constructor`],
   ];
   it.each(refused)("refuses %s", async (_name, code) => {
     const outcome = await run(code);
@@ -133,5 +134,30 @@ describe("confinement of enumeration and writes", () => {
          return [{ ...[7, 8] }, r, ks, Object.assign({ a: 1 }, { b: 2 }), Object.fromEntries([["k", 1]])]`,
       ),
     ).toEqual([{ "0": 7, "1": 8 }, { b: 2, c: 3 }, ["x", "y"], { a: 1, b: 2 }, { k: 1 }]);
+  });
+
+  it("treats constructor and prototype as plain data keys that round-trip", async () => {
+    expect(
+      await value(
+        `const d = JSON.parse('{"constructor":{"prototype":1},"prototype":2}');
+         return [{ ...d }, Object.assign({}, d), Object.fromEntries([["constructor", 1], ["prototype", 2]]), { constructor: 3, prototype: 4 }]`,
+      ),
+    ).toEqual([
+      { constructor: { prototype: 1 }, prototype: 2 },
+      { constructor: { prototype: 1 }, prototype: 2 },
+      { constructor: 1, prototype: 2 },
+      { constructor: 3, prototype: 4 },
+    ]);
+  });
+
+  it("pollutes no real prototype when such keys are spread or assigned", async () => {
+    await value(
+      `const d = JSON.parse('{"constructor":1,"prototype":2,"__proto__":{"p":1}}'); return [{ ...d }, Object.assign({}, d)]`,
+    ).catch(() => undefined);
+    expect(({} as Record<string, unknown>)["p"]).toBeUndefined();
+    expect(Object.getPrototypeOf({})).toBe(Object.prototype);
+    expect(await value(`return Object.keys({ ...JSON.parse('{"constructor":1}') })`)).toEqual([
+      "constructor",
+    ]);
   });
 });

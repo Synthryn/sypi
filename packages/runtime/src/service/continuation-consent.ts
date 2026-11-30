@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ActivityEvent } from "../../../protocol/src/event-contract.ts";
+import type { ActivityEvent, EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
 import {
   armContinuationAllowance,
@@ -24,8 +24,8 @@ export async function askContinuationConsent(input: {
   readonly scope: JournalScope;
   readonly profileId: string;
   readonly from: { readonly origin: string; readonly id: string };
-  /** Open prompts, so closing the runtime or stopping all work can withdraw them. */
-  readonly prompts: Set<AbortController>;
+  /** Open prompts and the session each belongs to, so Stop (one session) or stop-all/shutdown can withdraw them. */
+  readonly prompts: Map<AbortController, EventHistoryIdentity>;
   readonly answer: PluginHostJson | undefined;
   /** The command was run by the person (not by the runtime's wake service or an automatic client call). */
   readonly interactive: boolean;
@@ -48,7 +48,7 @@ export async function askContinuationConsent(input: {
   const begun = beginContinuationRequest(scope.identity);
   if ("refused" in begun) return refuse(begun.refused);
   const withdraw = new AbortController();
-  input.prompts.add(withdraw);
+  input.prompts.set(withdraw, scope.identity);
   try {
     const answer = await input.asks.ask({
       sink: input.sink,
