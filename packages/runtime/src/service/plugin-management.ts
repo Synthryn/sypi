@@ -463,7 +463,11 @@ export class PrivatePluginManagement {
         const chunks: Buffer[] = [];
         entry.on("data", (chunk: Buffer) => chunks.push(chunk));
         entry.on("end", () => {
-          manifest = parseCachedManifest(Buffer.concat(chunks));
+          const content = Buffer.concat(chunks);
+          // Validate before any field is read, but review the archive's own JSON: extraction
+          // compares it deep-equal against the unpacked file, not against the normalized form.
+          parseCachedManifest(content);
+          manifest = JSON.parse(content.toString("utf8")) as PluginManifest;
         });
       },
     }).end(bytes);

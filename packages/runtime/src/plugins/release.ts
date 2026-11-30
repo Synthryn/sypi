@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { t } from "tar";
 import { catalogManifestMatches, type CatalogEntry } from "./catalog.ts";
-import { parseCachedManifest } from "./manifest.ts";
+import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 
 /**
  * Dry-run release bundles for first-party optional packages. A bundle describes an already
@@ -70,7 +70,7 @@ export function buildReleaseBundle(input: ReleaseInput): {
   const packageBytes = inside.get("package.json");
   if (!manifestBytes || !packageBytes)
     throw new Error("Archive lacks package.json or plugin-manifest.json");
-  const manifest = parseCachedManifest(manifestBytes);
+  const manifest = JSON.parse(manifestBytes.toString("utf8")) as PluginManifest;
   const metadata = JSON.parse(packageBytes.toString("utf8")) as {
     scripts?: Record<string, string>;
     dependencies?: Record<string, string>;
