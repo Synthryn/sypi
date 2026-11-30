@@ -6,9 +6,9 @@ import { DirectoriesView } from "./view.tsx";
 const OWNER = "directories";
 
 /**
- * `/add-dir <path>` adds another directory to this session's workspace (the agent reads and writes
+ * `/add-dir <path>` adds another directory to this workspace (the agent reads and writes
  * its files by absolute path, `@` mentions and the file explorer list it) and `/dirs` lists the
- * session's directories and removes them. They belong to the session, never to the whole install.
+ * workspace's directories and removes them. Every session in the workspace shares them.
  */
 export function directoriesFeature(deps: { readonly control: RuntimeControl }): Feature {
   return {
@@ -31,13 +31,13 @@ export function directoriesFeature(deps: { readonly control: RuntimeControl }): 
       const undo = [
         actions.provide({
           id: DIRS_ADD,
-          title: "Add a directory to the session",
+          title: "Add a directory to the workspace",
           slash: ["add-dir"],
           run: (argument) => model.add(argument ?? ""),
         }),
         actions.provide({
           id: DIRS_OPEN,
-          title: "Session directories",
+          title: "Workspace directories",
           slash: ["dirs"],
           run() {
             void model.sync();
@@ -46,7 +46,7 @@ export function directoriesFeature(deps: { readonly control: RuntimeControl }): 
           },
         }),
       ];
-      // The roots belong to the session served now: read them for it, once the runtime is there.
+      // The roots belong to the workspace, but a session switch can follow a new runtime: read them again, once the runtime is there.
       let served: string | undefined;
       const follow = (): void => {
         const session = client.get().activeSessionId;

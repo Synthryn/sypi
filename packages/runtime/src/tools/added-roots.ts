@@ -1,5 +1,6 @@
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, relative, sep } from "node:path";
+import { inside, refuseAddedRoot } from "../context/added-root-policy.ts";
 import {
   createManagedFileTools,
   type ManagedFileOwnerPort,
@@ -9,19 +10,16 @@ import {
 
 type WriteCall = Parameters<NonNullable<ManagedFileToolPort["write"]>>[0];
 
-const inside = (root: string, path: string): boolean => {
-  const rest = relative(root, path);
-  return rest === "" || (rest !== ".." && !rest.startsWith(`..${sep}`) && !isAbsolute(rest));
-};
-
 /**
- * The physical paths of the directories a session added, as one run will use them: each must still
- * be a real directory, outside the workspace (which already covers it) and listed once. A root that
+ * The physical paths of the directories added to the workspace, as one run will use them: each
+ * must still be the very directory that was stored (a path that has since become, or runs through,
+ * a symlink is dropped), outside the workspace and SyPi's own state, and listed once. A root that
  * vanished or is not a directory is left out, so the run never sees authority over it.
  */
 export async function resolveAddedRoots(
   listed: readonly string[],
   workspaceRoot: string,
+  stateDirectory: string,
 ): Promise<readonly string[]> {
   if (listed.length === 0) return [];
   const workspace = await realpath(workspaceRoot);
@@ -30,8 +28,9 @@ export async function resolveAddedRoots(
     try {
       const physical = await realpath(directory);
       if (
+        physical !== directory ||
         !(await lstat(physical)).isDirectory() ||
-        inside(workspace, physical) ||
+        refuseAddedRoot(physical, { workspace, stateDirectory }) !== undefined ||
         roots.includes(physical)
       )
         continue;
@@ -105,7 +104,7 @@ async function openAddedRoots(
 }
 
 /**
- * The managed file tools for the workspace root plus the roots a session added. A relative path
+ * The managed file tools for the workspace root plus the roots added to the workspace. A relative path
  * means the workspace root as before; an absolute path must lie inside one added root and is then
  * handled by that root's own tools, so each root gets the very same symlink, identity, grant and
  * revision checks as the workspace (an added root takes the workspace's root-wide grants). An

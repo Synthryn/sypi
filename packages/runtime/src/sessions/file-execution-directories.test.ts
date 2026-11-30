@@ -60,10 +60,10 @@ it("a run keeps the roots it was admitted with; removal reaches the next run", a
       isRevoked: () => false,
       isRevokedNow: () => false,
     };
-    // Each session's roots, named by its profile id; "profile-b" never added any.
-    const sessions: Record<string, readonly string[]> = { "profile-a": [added] };
+    // The workspace's roots as the runtime resolves them for the next run.
+    let roots: readonly string[] = [added];
     const runtime = new RuntimeFileExecutionOwner({
-      directories: (sessionId) => sessions[sessionId] ?? [],
+      addedRoots: () => Promise.resolve(roots),
       workspaceRoot: workspace,
       policy: { grants: [{ id: "root", directory: ".", operations: ["read"] }] },
       owner,
@@ -82,7 +82,7 @@ it("a run keeps the roots it was admitted with; removal reaches the next run", a
       first.tools.read({ callId: "first-read", path: join(added, "a.txt") }),
     ).resolves.toMatchObject({ status: "completed", text: "added\n" });
 
-    sessions["profile-a"] = [];
+    roots = [];
     const second = await runtime.submit({
       scope: { ...scope("two"), clientId: "client-1" },
       profileId: "profile-a",

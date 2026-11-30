@@ -1,16 +1,16 @@
 # Added directories
 
 A session works in one directory, the workspace. For work across repositories,
-`/add-dir <path>` adds another existing directory to **this session** and `/dirs`
-lists the session's directories and removes the added ones.
+`/add-dir <path>` adds another existing directory to **this workspace** and `/dirs`
+lists the workspace's directories and removes the added ones.
 
 | Command           | What it does                                                                                  |
 | ----------------- | --------------------------------------------------------------------------------------------- |
 | `/add-dir <path>` | Adds `<path>`: absolute, `~/...`, or relative to the workspace. It must exist and be a folder |
 | `/dirs`           | The workspace and the added directories; the trash button removes one                         |
 
-A directory the workspace already contains (or is) is refused, as is one added twice. A
-session holds at most 16.
+A directory that is (or lies in) the workspace is refused, as is one added twice. A
+workspace holds at most 16.
 
 ## What an added directory changes
 
@@ -30,36 +30,46 @@ session holds at most 16.
   refused). `/files` lists each added root under a heading of its own, closed until you
   open it; its filter searches the workspace only.
 
-## Per session, saved with it
+## Per workspace, remembered
 
-The directories belong to the session alone. The runtime keeps them in its private state
-directory, keyed by the workspace and the session (the session's profile id), and never in
-the profile: another session, another workspace sharing the same state directory, a profile
-export or import, and a copy of the profile never carry them. `/add-dir` and removal write at
-once, so a restart keeps them.
+The directories belong to the workspace. The runtime keeps them in its private state
+directory, keyed by the workspace, and never in the profile or the repository: a repository
+cannot add folders to itself, another workspace sharing the same state directory never sees
+them, and a profile export or import never carries them. The RPC that changes them
+(`client.workspace.directories`) answers only the user, never an agent. `/add-dir` and removal
+write at once, so a restart keeps them.
 
-- **New, forked and handed-off sessions start with none.** They are never copied, whatever
-  the source session held; add them again where they are needed.
-- **Subagent runs** use the session of the run that started them and get its directories
-  only when they run on that session's profile; a child on its own profile gets none.
+- **Every session in the workspace sees them**: new, forked, handed-off and restarted
+  sessions, on any profile.
+- **Subagent runs** in the workspace get them too.
 - A run keeps the roots it was admitted with: removing a directory reaches the next
-  message, not one already running or queued before the removal. A directory that has
-  disappeared since is left out of the next run.
+  message, not one already running or queued before the removal.
+- Roots are checked again each time a run is admitted. One that has disappeared, is no longer
+  a directory, was replaced by (or now runs through) a symlink, or now falls in the workspace
+  or SyPi's state is left out of that run.
 
 ## What is refused
 
 The agent's file tools reach everything under a root, so the runtime (not just the
 command) refuses, with the reason shown:
 
+- the workspace itself or anything inside it;
+- SyPi's own state: the runtime's state directory, `SYPI_HOME` or `~/.sypi`, or anything inside
+  one (a link to one is refused too, the real path counts).
+
+## Broad roots are allowed, with a warning
+
+These are accepted, but `/add-dir` reports a warning and `/dirs` shows it beside the root
+(the RPC reply carries it as `warnings`):
+
 - the filesystem root `/` and your home directory;
-- a directory that contains the workspace (a parent of it), or is or lies within it;
-- a directory that is, contains or lies within the runtime's state directory, `SYPI_HOME`
-  or `~/.sypi` (a link to one is refused too, the real path counts);
+- a directory that contains the workspace (a parent of it);
 - system directories: `/etc`, `/usr`, `/bin`, `/sbin`, `/System`, `/Library`, `/dev`,
   `/proc`, `/sys`, `/boot`, `/lib`, `/var/lib`, `/var/log` and the like, and the folders
   that hold other people's data (`/Users`, `/home`, `/Volumes`, `/var`, `/private`, `/opt`).
 
-Anything else you name is accepted, so keep roots to the repositories you mean to work in.
+Everything under such a root is reachable by the agent's file tools, including SyPi's own
+state when the root holds it, so keep roots to the repositories you mean to work in.
 
 ## `/wt` (a session in its own git worktree) is not added
 

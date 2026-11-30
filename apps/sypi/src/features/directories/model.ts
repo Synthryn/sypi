@@ -1,6 +1,7 @@
 import { isAbsolute, relative, sep } from "node:path";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
+import type { DirectoriesResult } from "../../runtime/directories-control.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
@@ -18,7 +19,7 @@ export interface Directories {
   /** Adds the directory `argument` names (absolute, `~` or relative to the workspace). */
   add(argument: string): Promise<ActionResult>;
   remove(path: string): Promise<ActionResult>;
-  /** Reads what the session holds from the runtime into the app state. */
+  /** Reads what the workspace holds from the runtime into the app state. */
   sync(): Promise<void>;
 }
 
@@ -28,7 +29,7 @@ const inside = (root: string, path: string): boolean => {
 };
 
 /**
- * The session's added directories: the runtime holds them (saved with the session), the app state
+ * The workspace's added directories: the runtime holds them (shared by every session there), the app state
  * mirrors them for the explorer and the composer's file mentions, and this reads and changes them.
  */
 export function createDirectories(deps: {
@@ -40,8 +41,12 @@ export function createDirectories(deps: {
   const { client, app, config, control } = deps;
   const sheet = createStore(false);
   const words = () => config.get().directories;
-  const publish = (directories: readonly string[]): void =>
-    app.set((state) => ({ ...state, directories }));
+  const publish = (result: Extract<DirectoriesResult, { ok: true }>): void =>
+    app.set((state) => ({
+      ...state,
+      directories: result.directories,
+      directoryWarnings: result.warnings,
+    }));
   const fail = (reason: string): ActionResult => {
     postNotice(client, fill(words().failed, { reason }));
     return { ok: false, reason };
@@ -51,8 +56,7 @@ export function createDirectories(deps: {
     const session = client.get().activeSessionId;
     const result = await control.directories?.list();
     // A read that finished after the person moved to another session is that session's no more.
-    if (result?.ok === true && client.get().activeSessionId === session)
-      publish(result.directories);
+    if (result?.ok === true && client.get().activeSessionId === session) publish(result);
   }
 
   return {
@@ -70,8 +74,10 @@ export function createDirectories(deps: {
         return fail(fill(words().inWorkspace, { path: found.path }));
       const result = await directories.add(found.path);
       if (!result.ok) return fail(result.reason);
-      publish(result.directories);
+      publish(result);
       postNotice(client, fill(words().added, { path: found.path }));
+      const broad = result.warnings.find((warning) => warning.path === found.path);
+      if (broad) postNotice(client, fill(words().warning, { reason: broad.reason }));
       return { ok: true };
     },
     async remove(path) {
@@ -79,7 +85,7 @@ export function createDirectories(deps: {
       if (directories === undefined) return fail(words().unavailable);
       const result = await directories.remove(path);
       if (!result.ok) return fail(result.reason);
-      publish(result.directories);
+      publish(result);
       postNotice(client, fill(words().removed, { path }));
       return { ok: true };
     },

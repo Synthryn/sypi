@@ -5,7 +5,11 @@ const UI = { tab: "Behaviour", group: "Added directories" } as const;
 
 const DIRECTORIES_TEXT = textTable("directories", UI, {
   title: ["Directories", "Sheet title", "Heading of the `/dirs` sheet."],
-  workspace: ["Workspace", "Workspace label", "Label of the session's own directory in the list."],
+  workspace: [
+    "Workspace",
+    "Workspace label",
+    "Label of the workspace's own directory in the list.",
+  ],
   hint: [
     "Add another with /add-dir <path>. A removal applies from the next message.",
     "Hint",
@@ -14,13 +18,18 @@ const DIRECTORIES_TEXT = textTable("directories", UI, {
   empty: [
     "No added directories. Add one with /add-dir <path>.",
     "Empty list",
-    "Shown when the session has added no directories.",
+    "Shown when the workspace has no added directories.",
   ],
   usage: ["usage: /add-dir <path>", "Usage", "Reply to `/add-dir` typed without a path."],
   added: [
     "Added {path}. Files in it are read and written by absolute path.",
     "Added notice",
     "Notice after adding a directory; {path} is the directory.",
+  ],
+  warning: [
+    "Warning: {reason}",
+    "Broad root warning",
+    "Line after the added notice, and beside the root in `/dirs`, when a root is far broader than one project; {reason} is the runtime's words.",
   ],
   removed: [
     "Removed {path}. Messages sent from now on no longer reach it.",

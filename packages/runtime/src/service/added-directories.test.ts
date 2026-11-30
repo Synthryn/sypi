@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import {
   connectPrivateLocalService,
@@ -35,7 +35,13 @@ afterEach(() => {
   else process.env["SYPI_HOME"] = sypiHome;
 });
 
-it("added directories belong to one session: never another session, workspace or copy", async () => {
+const ok = (directories: readonly string[], warnings: readonly object[] = []) => ({
+  ok: true,
+  directories,
+  warnings,
+});
+
+it("added directories belong to the workspace: every session there, never another workspace", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-added-dirs-"));
   const stateDirectory = join(directory, "state");
   const workspaceDirectory = join(directory, "workspace");
@@ -80,43 +86,35 @@ it("added directories belong to one session: never another session, workspace or
   try {
     await lifetime(workspaceDirectory, async (peer, connection) => {
       sessionA = await servedId(connection);
-      await expect(peer.sessionDirectories("add", added)).resolves.toEqual({
-        ok: true,
-        directories: [added],
-      });
+      await expect(peer.workspaceDirectories("add", added)).resolves.toEqual(ok([added]));
       expect(await instructions(connection, sessionA)).toContain(`- ${added}`);
 
-      // Another session on the same state directory never sees session A's roots.
+      // A session on another profile of the same workspace sees the roots too.
       const created = await peer.createProfile("Session B");
       if (created.status !== "created") throw new Error("session B was not created");
       const sessionB = created.profile.id;
-      expect(await instructions(connection, sessionB)).not.toContain(added);
+      expect(await instructions(connection, sessionB)).toContain(`- ${added}`);
       await peer.selectProfile(sessionB);
-      await expect(peer.sessionDirectories("list")).resolves.toEqual({ ok: true, directories: [] });
-      await peer.selectProfile(sessionA);
-      await expect(peer.sessionDirectories("list")).resolves.toEqual({
-        ok: true,
-        directories: [added],
-      });
-      // A copy of the profile (a fork or handoff target) starts with none.
+      await expect(peer.workspaceDirectories("list")).resolves.toEqual(ok([added]));
+      // So does a copy of the profile (a fork or handoff target).
       const copy = await peer.saveDraftAsCopy(sessionA, "Copy of A");
       if (copy.status !== "copied") throw new Error("copy failed");
-      expect(await instructions(connection, copy.profile.id)).not.toContain(added);
+      expect(await instructions(connection, copy.profile.id)).toContain(`- ${added}`);
     });
-    // Another workspace on the same state directory never sees them either, and a restart keeps them.
+    // Another workspace on the same state directory never sees them.
     await lifetime(otherWorkspace, async (peer, connection) => {
       expect(await instructions(connection, sessionA)).not.toContain(added);
       await servedId(connection);
-      await expect(peer.sessionDirectories("add", added)).resolves.toMatchObject({ ok: true });
+      await expect(peer.workspaceDirectories("list")).resolves.toEqual(ok([]));
     });
+    // A restart keeps them, for any session; removal ends them for all.
     await lifetime(workspaceDirectory, async (peer, connection) => {
       expect(await instructions(connection, sessionA)).toContain(`- ${added}`);
-      await peer.selectProfile(sessionA);
-      await expect(peer.sessionDirectories("remove", added)).resolves.toEqual({
-        ok: true,
-        directories: [],
+      await servedId(connection);
+      await expect(peer.workspaceDirectories("remove", added)).resolves.toEqual(ok([]));
+      await expect(peer.workspaceDirectories("remove", added)).resolves.toMatchObject({
+        ok: false,
       });
-      await expect(peer.sessionDirectories("remove", added)).resolves.toMatchObject({ ok: false });
       expect(await instructions(connection, sessionA)).not.toContain(added);
     });
   } finally {
@@ -124,15 +122,16 @@ it("added directories belong to one session: never another session, workspace or
   }
 }, 40_000);
 
-it("refuses roots that hold the workspace, SyPi's state or the system", async () => {
+it("refuses the workspace and SyPi's state, allows broad roots with a warning, drops swapped roots", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-added-refuse-"));
   const stateDirectory = join(directory, "state");
   const workspaceDirectory = join(directory, "workspace");
   const home = join(directory, "sypi-home");
   const linkToState = join(directory, "link-to-state");
+  const added = join(directory, "added");
   mkdirSync(stateDirectory, { mode: 0o700 });
-  mkdirSync(workspaceDirectory);
-  mkdirSync(home);
+  for (const folder of [workspaceDirectory, home, added, join(workspaceDirectory, "inner")])
+    mkdirSync(folder);
   symlinkSync(stateDirectory, linkToState);
   process.env["SYPI_HOME"] = home;
   const application = await startPrivateRuntimeApplication({
@@ -146,27 +145,88 @@ it("refuses roots that hold the workspace, SyPi's state or the system", async ()
   });
   try {
     const peer = createRemoteProfilePeer(user);
-    await rpc(user, "client.runtime.open", {});
+    const profileId = object((await rpc(user, "client.runtime.open", {}))["profile"])["id"];
     const refused: [string, RegExp][] = [
-      ["/", /filesystem root/],
-      [homedir(), /home directory/],
-      [dirname(workspaceDirectory), /contains the workspace/],
       [workspaceDirectory, /part of the workspace/],
+      [join(workspaceDirectory, "inner"), /part of the workspace/],
       [stateDirectory, /SyPi's own state/],
       [linkToState, /SyPi's own state/],
-      [dirname(stateDirectory), /contains the workspace/],
       [home, /SyPi's own state/],
-      [join(homedir(), ".sypi"), /SyPi's own state|does not exist/],
-      ["/etc", /system directory/],
-      ["/usr", /system directory/],
+      [join(stateDirectory, "directories"), /SyPi's own state/],
     ];
     for (const [path, reason] of refused) {
-      const result = await peer.sessionDirectories("add", path);
+      const result = await peer.workspaceDirectories("add", path);
       expect(result, path).toMatchObject({ ok: false });
       expect(result.ok ? "" : result.reason, path).toMatch(reason);
     }
-    await expect(peer.sessionDirectories("list")).resolves.toEqual({ ok: true, directories: [] });
+    await expect(peer.workspaceDirectories("list")).resolves.toEqual(ok([]));
+
+    // Broad roots are allowed and flagged.
+    const broad: [string, RegExp][] = [
+      ["/", /filesystem root/],
+      [homedir(), /home directory/],
+      [directory, /contains the workspace/],
+      ["/etc", /system directory/],
+    ];
+    for (const [path, reason] of broad) {
+      const result = await peer.workspaceDirectories("add", path);
+      expect(result, path).toMatchObject({ ok: true });
+      const physical = realpathSync(path);
+      expect(result.ok ? result.warnings : [], path).toContainEqual({
+        path: physical,
+        reason: expect.stringMatching(reason),
+      });
+      await peer.workspaceDirectories("remove", physical);
+    }
+    // An ordinary root carries no warning.
+    await expect(peer.workspaceDirectories("add", added)).resolves.toEqual(ok([added]));
+
+    // A stored root later replaced by a link to the state directory is dropped when resolved.
+    const preview = async () =>
+      object(await rpc(user, "client.profile.instructions.preview", { profileId }))["instructions"];
+    expect(await preview()).toContain(`- ${added}`);
+    rmSync(added, { recursive: true });
+    symlinkSync(stateDirectory, added);
+    expect(await preview()).not.toContain(`- ${added}`);
   } finally {
+    await user.close();
+    await application.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 30_000);
+
+it("keeps the directories user-only: an agent-side principal is refused", async () => {
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-added-principal-"));
+  const stateDirectory = join(directory, "state");
+  const workspaceDirectory = join(directory, "workspace");
+  const added = join(directory, "added");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  mkdirSync(added);
+  const application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+  const connect = (credentialPath: string) =>
+    connectPrivateLocalService({
+      clientInstanceId: "private-other",
+      socketPath: application.socketPath,
+      credentialPath,
+    });
+  const model = await connect(application.credentialPaths.model);
+  const user = await connect(application.credentialPaths.user);
+  try {
+    const refused = parseRpcEnvelope(
+      await model.sendFrame(
+        encodeRpcRequest("client.workspace.directories", "dirs-model", {
+          action: "add",
+          path: added,
+        }),
+      ),
+    );
+    expect(refused).toMatchObject({ kind: "response", error: { code: -32001 } });
+    await expect(createRemoteProfilePeer(user).workspaceDirectories("list")).resolves.toEqual(
+      ok([]),
+    );
+  } finally {
+    await model.close();
     await user.close();
     await application.close();
     rmSync(directory, { recursive: true, force: true });

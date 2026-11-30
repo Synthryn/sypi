@@ -871,14 +871,19 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   /** Where every forked session came from. */
   listSessionForks(): Promise<readonly SessionForkLink[]>;
   /**
-   * Lists, adds (an absolute path) or removes the extra workspace directories of the served
-   * session; see `client.session.directories`. A refusal comes back as `ok: false` with its reason.
+   * Lists, adds (an absolute path) or removes the extra directories of the workspace, which every
+   * session there shares; see `client.workspace.directories`. A refusal comes back as `ok: false`
+   * with its reason; `warnings` names the broad roots among the directories.
    */
-  sessionDirectories(
+  workspaceDirectories(
     action: "list" | "add" | "remove",
     path?: string,
   ): Promise<
-    | { readonly ok: true; readonly directories: readonly string[] }
+    | {
+        readonly ok: true;
+        readonly directories: readonly string[];
+        readonly warnings: readonly { readonly path: string; readonly reason: string }[];
+      }
     | { readonly ok: false; readonly reason: string }
   >;
   /** One model request that turns `material` into a handoff summary under `instructions`; see `client.handoff.summarize`. */
@@ -4426,9 +4431,9 @@ export function createRemoteProfilePeer(
       if (forks === undefined) throw new Error("private runtime returned an invalid fork list");
       return forks;
     },
-    async sessionDirectories(action, path) {
+    async workspaceDirectories(action, path) {
       const result = resultObject(
-        await call("client.session.directories", {
+        await call("client.workspace.directories", {
           action,
           ...(path === undefined ? {} : { path }),
         }),
@@ -4436,12 +4441,28 @@ export function createRemoteProfilePeer(
       if (result["ok"] === false && typeof result["reason"] === "string")
         return { ok: false, reason: result["reason"] };
       const directories = result["directories"];
+      const warnings = result["warnings"];
       if (
         result["ok"] === true &&
         Array.isArray(directories) &&
-        directories.every((directory) => typeof directory === "string")
+        directories.every((directory) => typeof directory === "string") &&
+        Array.isArray(warnings) &&
+        warnings.every(
+          (warning) =>
+            typeof warning === "object" &&
+            warning !== null &&
+            typeof (warning as ControlObject)["path"] === "string" &&
+            typeof (warning as ControlObject)["reason"] === "string",
+        )
       )
-        return { ok: true, directories };
+        return {
+          ok: true,
+          directories,
+          warnings: (warnings as ControlObject[]).map((warning) => ({
+            path: warning["path"] as string,
+            reason: warning["reason"] as string,
+          })),
+        };
       throw new Error("private runtime returned an invalid directories result");
     },
     async getStarterOffer(profileId) {

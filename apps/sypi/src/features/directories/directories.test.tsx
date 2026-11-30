@@ -15,9 +15,10 @@ afterEach(async () => {
   for (const box of boxes.splice(0)) rmSync(box, { recursive: true, force: true });
 });
 
-/** A runtime that holds the session's directories in memory. */
+/** A runtime that holds the workspace's directories in memory. */
 class FakeDirectories {
   held: string[] = [];
+  broad: string[] = [];
   refuse: string | undefined;
   control = {
     directories: {
@@ -34,7 +35,13 @@ class FakeDirectories {
     },
   } as unknown as RuntimeControl;
   #ok(): DirectoriesResult {
-    return { ok: true, directories: [...this.held] };
+    return {
+      ok: true,
+      directories: [...this.held],
+      warnings: this.held
+        .filter((path) => this.broad.includes(path))
+        .map((path) => ({ path, reason: `${path} is your home directory` })),
+    };
   }
 }
 
@@ -125,6 +132,23 @@ describe("/add-dir and /dirs", () => {
     expect(m.notices()).toContain("Removed");
   });
 
+  it("warns about a broad root in the add result and beside it in /dirs, not about an ordinary one", async () => {
+    const { workspace, other } = folders();
+    const runtime = new FakeDirectories();
+    runtime.broad = [other];
+    const m = await mount(runtime, workspace);
+    expect(await m.actions.run(DIRS_ADD, other)).toEqual({ ok: true });
+    expect(m.notices()).toContain(`Warning: ${other} is your home directory`);
+    await m.actions.run(DIRS_OPEN);
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(m.view.frame()).toContain("Warning:");
+    });
+    const quiet = await mount(new FakeDirectories(), workspace);
+    expect(await quiet.actions.run(DIRS_ADD, other)).toEqual({ ok: true });
+    expect(quiet.notices()).not.toContain("Warning:");
+  });
+
   it("follows the settings: the notice and the sheet words change with the value", async () => {
     const { workspace, other } = folders();
     const runtime = new FakeDirectories();
@@ -140,7 +164,7 @@ describe("/add-dir and /dirs", () => {
     });
   });
 
-  it("reads the session's directories when it is served and says so when the runtime cannot hold them", async () => {
+  it("reads the workspace's directories when it is served and says so when the runtime cannot hold them", async () => {
     const { workspace, other } = folders();
     const runtime = new FakeDirectories();
     runtime.held = [other];

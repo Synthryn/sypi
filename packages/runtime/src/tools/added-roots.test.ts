@@ -195,17 +195,25 @@ it("refuses symlinks inside an added root that point outside it", async () => {
   await expect(written).rejects.toThrow(/symlinks/);
 });
 
-it("resolves only roots that exist, are directories, and lie outside the workspace", async () => {
+it("resolves only roots that exist, are directories, lie outside the workspace and state, and are still the stored path", async () => {
   writeFileSync(join(base, "file"), "x");
+  const state = join(base, "state");
+  mkdirSync(join(state, "inner"), { recursive: true });
+  const swapped = join(base, "swapped");
+  symlinkSync(state, swapped);
   const listed = [
     added,
     join(base, "gone"),
     join(base, "file"),
-    join(workspace, "..", "workspace"),
+    workspace,
+    join(workspace, "inner"),
+    swapped,
     join(added, "dir-link"),
+    state,
+    join(state, "inner"),
     outside,
   ];
-  const roots = await resolveAddedRoots(listed, workspace);
+  const roots = await resolveAddedRoots(listed, workspace, state);
   expect(roots).toEqual([added, outside]);
-  await expect(resolveAddedRoots([], workspace)).resolves.toEqual([]);
+  await expect(resolveAddedRoots([], workspace, state)).resolves.toEqual([]);
 });

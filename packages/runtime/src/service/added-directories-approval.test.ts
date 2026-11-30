@@ -136,9 +136,10 @@ it("a read in an added root asks, names its root, offers no lasting consent and 
   try {
     const peer = createRemoteProfilePeer(user);
     await rpc(user, "client.runtime.open", {});
-    await expect(peer.sessionDirectories("add", added)).resolves.toEqual({
+    await expect(peer.workspaceDirectories("add", added)).resolves.toEqual({
       ok: true,
       directories: [added],
+      warnings: [],
     });
     const opened = await rpc(user, "client.runtime.open", {});
     const approvals: PrivateRuntimeApproval[] = [];

@@ -8,12 +8,14 @@ import { Button, IconButton } from "../../ui/button.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { gap } from "../../ui/space.ts";
 import { ModalSheet } from "../modal-sheet.tsx";
+import { fill } from "../session-commands/model.ts";
 import { shortPath } from "../projects/row.tsx";
 
 const NONE: readonly string[] = [];
+const NO_WARNINGS: readonly { readonly path: string; readonly reason: string }[] = [];
 const noop = (): void => undefined;
 
-/** `/dirs`: the session's own directory and the ones it added, each with a button that removes it. */
+/** `/dirs`: the workspace's own directory and the ones added to it, each with a button that removes it. */
 export function DirectoriesView({
   app,
   sheet,
@@ -25,6 +27,7 @@ export function DirectoriesView({
 }): ReactElement | null {
   const open = useStore(sheet, (value) => value);
   const added = useStore(app, (state) => state.directories ?? NONE);
+  const warnings = useStore(app, (state) => state.directoryWarnings ?? NO_WARNINGS);
   const workspace = useStore(app, (state) => state.runtime?.workspace ?? "");
   const { config, theme } = useEnvironment();
   if (!open) return null;
@@ -45,25 +48,35 @@ export function DirectoriesView({
           subtitle={`${ui.workspace} \u00b7 ${shortPath(workspace)}`}
           onPress={noop}
         />
-        {added.map((path) => (
-          <div key={path} className={`flex flex-row items-center ${gap(0)}`}>
-            <div className="flex flex-col flex-1 min-w-0">
-              <ListRow
-                icon="workspace"
-                title={basename(path) || path}
-                subtitle={shortPath(path)}
-                onPress={noop}
-              />
+        {added.map((path) => {
+          const broad = warnings.find((warning) => warning.path === path);
+          return (
+            <div key={path} className="flex flex-col">
+              <div className={`flex flex-row items-center ${gap(0)}`}>
+                <div className="flex flex-col flex-1 min-w-0">
+                  <ListRow
+                    icon="workspace"
+                    title={basename(path) || path}
+                    subtitle={shortPath(path)}
+                    onPress={noop}
+                  />
+                </div>
+                <IconButton
+                  icon="trash"
+                  variant="quiet"
+                  tabStop={false}
+                  label={`${ui.remove} ${path}`}
+                  onPress={() => onRemove(path)}
+                />
+              </div>
+              {broad && (
+                <span className={`px-2 ${theme.typography.footnote}`}>
+                  {fill(ui.warning, { reason: broad.reason })}
+                </span>
+              )}
             </div>
-            <IconButton
-              icon="trash"
-              variant="quiet"
-              tabStop={false}
-              label={`${ui.remove} ${path}`}
-              onPress={() => onRemove(path)}
-            />
-          </div>
-        ))}
+          );
+        })}
         <span className={`px-2 pt-1 ${theme.typography.footnote}`}>
           {added.length === 0 ? ui.empty : ui.hint}
         </span>

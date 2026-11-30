@@ -7,9 +7,9 @@ import { usageControl } from "./catalog.ts";
 import { statsSource } from "./stats-source.ts";
 import { historyControl } from "./history.ts";
 import type { RuntimeControl } from "./control.ts";
-import { sessionDirectories } from "./directories-control.ts";
+import { workspaceDirectories } from "./directories-control.ts";
 
-/** The profile-bound readbacks of a runtime: older history pages, usage, saved requests, original outputs, instruction preview, and the session's added directories. */
+/** The profile-bound readbacks of a runtime: older history pages, usage, saved requests, original outputs, instruction preview, and the workspace's added directories. */
 export function readbackControls(
   peer: RemoteProfilePeerWithProviderBindings,
   snapshot: () => RuntimeClientSnapshot | undefined,
@@ -24,7 +24,7 @@ export function readbackControls(
   | "directories"
 > {
   return {
-    directories: sessionDirectories(peer),
+    directories: workspaceDirectories(peer),
     history: historyControl(peer, snapshot),
     usage: usageControl(peer, () => snapshot()?.profile.id),
     savedRequests: savedRequestsControl(peer, () => {

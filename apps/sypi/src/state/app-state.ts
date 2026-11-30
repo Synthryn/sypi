@@ -70,6 +70,8 @@ export interface AppState {
   readonly planMode?: PlanPhase | undefined;
   /** Directories the session added to its workspace; kept by the directories feature, read by the explorer and the composer's file mentions. */
   readonly directories?: readonly string[];
+  /** Why some of `directories` are broad roots (the filesystem root, home, a system folder, a parent of the workspace); shown beside them in `/dirs`. */
+  readonly directoryWarnings?: readonly { readonly path: string; readonly reason: string }[];
   /** The vim key preset is in normal mode; kept by the key-presets feature, read by the composer. */
   readonly vimNormal?: boolean;
 }

@@ -1,11 +1,11 @@
 import { isAbsolute } from "node:path";
 
-/** Most extra roots one session can hold; each costs a confinement check per file call. */
+/** Most extra roots one workspace can hold; each costs a confinement check per file call. */
 export const MAX_ADDED_DIRECTORIES = 16;
 const MAX_PATH_LENGTH = 4096;
 
 /**
- * The directories a session added, as the runtime keeps them: an array of absolute paths.
+ * The directories added to a workspace, as the runtime keeps them: an array of absolute paths.
  * `undefined` for anything else, so a damaged value is refused rather than silently widening or
  * narrowing what the agent may touch.
  */

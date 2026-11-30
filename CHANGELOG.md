@@ -14,16 +14,17 @@
 
 ### Added directories
 
-- `/add-dir <path>` adds an existing directory to this session's workspace, `/dirs` lists the session's
+- `/add-dir <path>` adds an existing directory to this workspace, `/dirs` lists the workspace's
   directories and removes added ones ([docs/directories.md](docs/directories.md)). The agent's read, search, edit
   and write tools take an absolute path inside an added root and apply the same checks as in the workspace (no
   symlink in the way, the workspace's root-wide grants, revision and identity guards); `@` mentions and the file
-  explorer list the added roots, and a file approval names its root. Added directories belong to the session alone: the
-  runtime keeps them by workspace and session in its private state (not in the profile, so another session, another
-  workspace, an export or a copy never carries them; new, forked and handed-off sessions start empty), resolved when
-  a run is admitted, so a removal reaches the next message and a restart keeps them. The runtime refuses `/`, your
-  home directory, any parent of the workspace, the state directory, `SYPI_HOME` / `~/.sypi` and system directories.
-  Calls in
+  explorer list the added roots, and a file approval names its root. Added directories belong to the workspace: the
+  runtime keeps them by workspace in its private state (not in the profile or the repository, so no repository can
+  add folders to itself and another workspace never sees them), every session there (new, forked, handed off,
+  restarted, any profile, subagents) uses them, and they are re-checked each time a run is admitted (a root that
+  became a symlink, or fell into the workspace or SyPi's state, is dropped). The runtime refuses the workspace and
+  SyPi's state (state directory, `SYPI_HOME`, `~/.sypi`); broad roots (`/`, your home, system folders, a parent of the
+  workspace) are allowed with a warning in the `/add-dir` result and beside the root in `/dirs`. Calls in
   an added root always ask: persistent "always allow" patterns are by workspace-relative path and are not offered
   for them. `/wt` (a session-level worktree) is not added; see the doc for why.
 
