@@ -91,10 +91,11 @@ export class ChannelHub {
     this.ports.record(entry, listedEntry);
   }
 
-  /** A package started: any channel with senders listed is asked to connect. */
+  /** Any channel with senders listed and no link is asked to connect (a package started, or its settings changed). */
   attach(instance: ChannelInstance): void {
     for (const { id } of this.ports.declared(instance))
-      if (listed(this.ports, instance, id, "Senders").length > 0) this.wake(instance, id);
+      if (listed(this.ports, instance, id, "Senders").length > 0 && !this.links.has(instance, id))
+        this.wake(instance, id);
   }
 
   private wake(instance: ChannelInstance, channel: string): void {

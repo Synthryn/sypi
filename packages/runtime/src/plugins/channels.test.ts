@@ -205,3 +205,14 @@ it("redacts and byte-bounds the text sent back to the channel", async () => {
   expect(reply.params.text).toContain("[redacted]");
   expect(Buffer.byteLength(reply.params.text)).toBeLessThanOrEqual(8192);
 });
+
+it("attaching again asks only a channel that has no link", () => {
+  const h = harness();
+  const wakes = () => h.notices.filter((notice) => notice.method === "plugin.channel.wake").length;
+  h.hub.attach(instance);
+  h.hub.attach(instance);
+  expect(wakes()).toBe(2);
+  h.hub.handle(instance, connectFrame("ws://127.0.0.1:9/chat"));
+  h.hub.attach(instance);
+  expect(wakes()).toBe(2);
+});

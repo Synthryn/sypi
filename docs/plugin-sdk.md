@@ -1050,7 +1050,8 @@ reaches the machine that it did not ask for.
 - `channel` in `requestedCapabilities` is reviewed and granted like any capability. Without the grant (or when the
   package is disabled in the profile) the host drops every channel frame and opens nothing. The grant and the sender
   list are checked again on every relayed frame and on every retry, so revoking the grant, disabling the package or
-  emptying `<id>Senders` ends its link at the next frame.
+  emptying `<id>Senders` ends its link at the next frame. The link opens as soon as the package is approved for the
+  profile, or the profile's settings are saved, with senders listed; no restart is needed.
 - **Granting `channel` means trusting the package.** There is no OS sandbox around a package process. A package with this
   capability can start turns of the profile and answer approvals itself by forging `inbound` and `answer` frames for
   any id it likes (the host cannot tell a person's message from the package's own). The sender and approver lists, the

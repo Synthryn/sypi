@@ -43,6 +43,11 @@ export class ChannelLinks {
     this.wakeChannel = wakeChannel;
   }
 
+  /** Whether the channel has a link, open or still connecting. */
+  has(instance: ChannelInstance, channel: string): boolean {
+    return this.links.has(channelKey(instance, channel));
+  }
+
   /** A frame the package asked to send over its link; a channel no longer allowed ends the link. */
   send(instance: ChannelInstance, channel: string, data: string): void {
     const key = channelKey(instance, channel);

@@ -335,6 +335,10 @@ export function createPluginRuntime(input: {
         occurrence: (instanceId, ms) => hosts.get(instanceId)?.host.channelOccurrence(ms),
       })
     : undefined;
+  /** Asks every running channel package that has senders listed and no link to connect; settings or an approval may have just allowed it. */
+  const attachRunning = () => {
+    for (const { instance } of hosts.values()) channels?.attach(channelOf(instance));
+  };
   const jobs = input.services?.jobs
     ? new PluginJobRegistry(input.services.jobs, (instanceId, jobId) =>
         hosts.get(instanceId)?.host.notifyJobStop(jobId),
@@ -1051,6 +1055,7 @@ export function createPluginRuntime(input: {
       let restoreProfile: (() => void) | undefined;
       const finish = () => {
         approvingProfiles.delete(key);
+        attachRunning();
       };
       return {
         publish: async () => {
@@ -1627,6 +1632,8 @@ export function createPluginRuntime(input: {
       // Explicit refresh still replaces concurrent writers when no bindings changed.
       if (retainUnchangedHosts && bindingsUnchanged) {
         activate();
+        // Saved settings may have just listed the senders of a package that is already running.
+        attachRunning();
         return;
       }
       const packages = graph.packages.map(({ review, directory }) => ({

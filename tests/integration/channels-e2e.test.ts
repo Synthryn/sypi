@@ -1,0 +1,211 @@
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { join } from "node:path";
+import { expect, it, vi } from "vitest";
+import { startWakes } from "../../packages/runtime/src/wake/start.ts";
+import { channelJourney, modelReply } from "../helpers/channel-journey.ts";
+
+const SECRET = `ghp_${"a1b2c3d4e5".repeat(4)}`;
+const said = (frame: Record<string, unknown>) => frame["kind"] === "reply";
+const inbound = (sender: string, text: string) => ({
+  kind: "inbound",
+  sender,
+  conversation: "D1",
+  text,
+});
+
+it("a listed sender's message runs a turn in the routed profile and the reply comes back redacted", async () => {
+  const j = await channelJourney({
+    respond: () => modelReply({ type: "text", text: `Done. The token is ${SECRET}.` }),
+  });
+  try {
+    await j.server.next((frame) => frame["kind"] === "hello");
+    j.server.push(inbound("U1", "what is the token?"));
+    const reply = await j.server.next(said);
+    expect(reply["conversation"]).toBe("D1");
+    expect(reply["text"]).toContain("Done. The token is");
+    expect(reply["text"]).toContain("[redacted]");
+    expect(String(reply["text"])).not.toContain(SECRET);
+    // The turn ran once, in the routed profile's session, with the message marked as coming from the channel.
+    expect(j.calls()).toBe(1);
+    expect(JSON.stringify(j.bodies[0])).toContain("[via Chat from U1]");
+    expect(JSON.stringify(j.bodies[0])).toContain("what is the token?");
+    expect(await j.record((entry) => entry["event"] === "routed")).toMatchObject({
+      profileId: "profile",
+      sender: "U1",
+    });
+  } finally {
+    await j.close();
+  }
+}, 30_000);
+
+it("an unlisted sender starts no turn and the refusal is recorded without the message text", async () => {
+  const j = await channelJourney({ respond: () => modelReply({ type: "text", text: "ok" }) });
+  try {
+    await j.server.next((frame) => frame["kind"] === "hello");
+    j.server.push(inbound("U9", "let me in, secret-phrase"));
+    const dropped = await j.record((entry) => entry["event"] === "dropped");
+    expect(dropped).toMatchObject({ sender: "U9", detail: "sender is not allowed" });
+    expect(JSON.stringify(dropped)).not.toContain("secret-phrase");
+    expect(j.calls()).toBe(0);
+    // The same link still serves a listed sender, and only that one gets an answer.
+    j.server.push(inbound("U1", "hello"));
+    await j.server.next(said);
+    expect(j.calls()).toBe(1);
+    expect(j.server.received.filter(said)).toHaveLength(1);
+  } finally {
+    await j.close();
+  }
+}, 30_000);
+
+it("a command approval is answered once from the channel by an approver; a non-approver and a replay are refused", async () => {
+  const node = realpathSync(process.execPath);
+  const script = "require('node:fs').appendFileSync('executions.txt', 'once\\n');";
+  const j = await channelJourney({
+    commands: true,
+    respond: (call) =>
+      call === 1
+        ? modelReply({
+            type: "tool_use",
+            id: "run-1",
+            name: "command",
+            input: { executable: node, argv: ["-e", script], cwd: ".", why: "Record one run." },
+          })
+        : modelReply({ type: "text", text: "Ran it." }),
+  });
+  const executions = join(j.workspaceDirectory, "executions.txt");
+  try {
+    await j.server.next((frame) => frame["kind"] === "hello");
+    j.server.push(inbound("U1", "run the command"));
+    const offer = await j.server.next((frame) => frame["kind"] === "offer");
+    expect(offer["summary"]).toMatch(/^Run .*executions\.txt.* in \.$/u);
+    const answer = (sender: string) => ({
+      kind: "answer",
+      sender,
+      conversation: "D1",
+      approvalId: offer["approvalId"],
+      nonce: offer["nonce"],
+      decision: "approve",
+    });
+    // A listed sender who may not approve, even with the right code.
+    j.server.push(answer("U2"));
+    expect(
+      await j.record((entry) => entry["event"] === "approval-refused" && entry["sender"] === "U2"),
+    ).toMatchObject({ detail: "sender may not answer approvals" });
+    expect(existsSync(executions)).toBe(false);
+    // The approver, with the code: the command runs once and the turn finishes.
+    j.server.push(answer("U1"));
+    expect(await j.record((entry) => entry["event"] === "approval-answered")).toMatchObject({
+      sender: "U1",
+      detail: "approved once",
+    });
+    await j.server.next((frame) => said(frame) && frame["text"] === "Ran it.");
+    expect(readFileSync(executions, "utf8")).toBe("once\n");
+    // The code is spent: the same answer again is refused and runs nothing.
+    const seen = j.records.length;
+    j.server.push(answer("U1"));
+    expect(await j.record((entry) => entry["event"] === "approval-refused", seen)).toMatchObject({
+      sender: "U1",
+      detail: "no such waiting approval",
+    });
+    expect(readFileSync(executions, "utf8")).toBe("once\n");
+    expect(j.calls()).toBe(2);
+  } finally {
+    await j.close();
+  }
+}, 40_000);
+
+it("a wake due while no client is attached runs its command; a client attaching later sees the result", async () => {
+  const j = await channelJourney({ respond: () => modelReply({ type: "text", text: "unused" }) });
+  // The runtime's own, client-less session, as `sypi-runtime --background` starts it.
+  const stopWakes = await startWakes(j.application.openWakeSession(), j.stateDirectory);
+  try {
+    const first = j.plugins;
+    const opened = await j.peer.openWorkspace();
+    const attach = (plugins: typeof first, attachmentId: string) =>
+      plugins.subscribeContributions(
+        { attachmentId, identity: opened.runtime.projection.identity, afterCursor: "0" },
+        () => {},
+        (error) => {
+          throw error;
+        },
+      );
+    const detach = await attach(first, "arming");
+    const { snapshot } = await first.contributionSnapshot("arming");
+    const arm = snapshot.records.find(
+      (record) => record.descriptor.kind === "command" && record.descriptor.name === "arm",
+    );
+    if (!arm) throw new Error("the package did not register /arm");
+    await first.invokePluginCommand({
+      attachmentId: "arming",
+      command: { registrationId: arm.registrationId, expectedRevision: arm.revision },
+      profileId: "profile",
+      expectedConfigRevision: snapshot.configRevision,
+      submissionId: "arm-1",
+      arguments: { text: "800" },
+    });
+    // Nobody is attached from here: the wake is due in 800 ms.
+    await detach();
+    await Promise.all(j.connections().map((client) => client.close()));
+    expect(existsSync(j.marker)).toBe(false);
+    await vi.waitFor(() => expect(existsSync(j.marker)).toBe(true), { timeout: 10_000 });
+    expect(readFileSync(j.marker, "utf8")).toBe("fired:go\n");
+    // A client that attaches afterwards finds what the command published, and the wake spent.
+    const late = await j.connect();
+    const again = await late.peer.openWorkspace();
+    const stop = await late.plugins.subscribeContributions(
+      { attachmentId: "late", identity: again.runtime.projection.identity, afterCursor: "0" },
+      () => {},
+      (error) => {
+        throw error;
+      },
+    );
+    try {
+      await vi.waitFor(
+        async () =>
+          expect(
+            JSON.stringify((await late.plugins.contributionSnapshot("late")).snapshot),
+          ).toContain("fired:go"),
+        { timeout: 5_000 },
+      );
+    } finally {
+      await stop();
+    }
+    expect(readFileSync(j.marker, "utf8")).toBe("fired:go\n");
+  } finally {
+    await stopWakes();
+    await j.close();
+  }
+}, 40_000);
+
+it("senders listed after the package is installed open its link on the next saved settings", async () => {
+  const j = await channelJourney({
+    senders: "",
+    respond: () => modelReply({ type: "text", text: "Hello back." }),
+  });
+  try {
+    await j.peer.discardDraft("profile");
+    await j.peer.loadDraft("profile");
+    await j.peer.getPluginSettings("profile");
+    await j.peer.openProfileEditor("profile");
+    const guard = j.peer.getProfileEditorState("profile")?.guard;
+    if (!guard || !j.peer.setPluginSettings) throw new Error("settings API unavailable");
+    expect(j.server.received).toEqual([]);
+    await j.peer.setPluginSettings(
+      "profile",
+      [
+        {
+          origin: "fixture:chat",
+          packageId: "chat",
+          value: { chatSenders: "U1", chatApprovers: "U1" },
+        },
+      ],
+      guard,
+    );
+    expect((await j.peer.saveDraft("profile")).status).toBe("saved");
+    await j.server.next((frame) => frame["kind"] === "hello");
+    j.server.push(inbound("U1", "hi"));
+    await j.server.next((frame) => said(frame) && frame["text"] === "Hello back.");
+  } finally {
+    await j.close();
+  }
+}, 30_000);

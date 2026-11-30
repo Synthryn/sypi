@@ -506,6 +506,8 @@ export interface PrivateRuntimeApplicationOptions {
    * client is attached (default 60 minutes; 0 waits for ever). The user's policy replaces it.
    */
   readonly approvalUnattendedMs?: number;
+  /** Lets channel packages open `ws:` links to this machine; development builds and tests only, never production. */
+  readonly channelLoopbackDevelopment?: boolean;
   readonly skillsSettingsRootDirectory?: string;
   readonly mcpSettingsRootDirectory?: string;
   readonly originalRetentionClock?: () => number;
@@ -2996,6 +2998,7 @@ export async function startPrivateRuntimeApplication(
     return {
       // A message becomes a turn of the open session, and only when that session is the routed profile's.
       redact: (text: string) => redactor.text("transcript", text),
+      loopbackDevelopment: options.channelLoopbackDevelopment ?? false,
       deliver: async (input: ChannelDelivery, started) => {
         const current = session;
         if (current.profile.id !== input.instance.profileId) return undefined;
