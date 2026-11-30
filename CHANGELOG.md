@@ -24,6 +24,17 @@
   an added root always ask: persistent "always allow" patterns are by workspace-relative path and are not offered
   for them. `/wt` (a session-level worktree) is not added; see the doc for why.
 
+### OpenTelemetry export
+
+- New plugin `otel`: exports each run as an OpenTelemetry trace (a `sypi.run` root with child spans for model requests,
+  tool calls, approvals, compactions and subagents) and cumulative token, cost, model-request and tool-call counters
+  over OTLP/HTTP JSON to a collector connected with "Connect an HTTP API" (the host stores and adds the API key; plain
+  http only for loopback). Never exports message text, tool arguments, outputs or paths; tool kinds are named only
+  when `includeToolNames` is on. Spans are sent when a run ends (no idle timers) from a bounded queue; a down collector
+  is left alone for 30 s, the oldest spans are dropped and counted. The panel shows the last export, the queue,
+  failures and drops and has Test connection. Settings: service name, resource attributes, traces and metrics paths,
+  sampling percent, metrics on/off, tool and model names, queue size, timeout.
+
 ### Model roles and reasoning effort
 
 - Bind a model and account to a job in Settings > Models: `fast` (side questions, commit drafts), `slow` (for packages

@@ -1,0 +1,163 @@
+{
+  "manifestVersion": 1,
+  "displayName": "OpenTelemetry export",
+  "identity": {
+    "origin": "local:sypi-otel",
+    "id": "otel",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "otel",
+      "name": "otel",
+      "description": "OpenTelemetry export: the collector, the queue and the last export; Test connection",
+      "icon": "status"
+    }
+  ],
+  "tools": [],
+  "loops": [],
+  "providers": [],
+  "hooks": [
+    { "event": "run.started", "activation": "on-demand" },
+    { "event": "model.requested", "activation": "on-demand" },
+    { "event": "model.completed", "activation": "on-demand" },
+    { "event": "model.usage", "activation": "on-demand" },
+    { "event": "tool.finished", "activation": "on-demand" },
+    { "event": "approval.waiting", "activation": "on-demand" },
+    { "event": "approval.resolved", "activation": "on-demand" },
+    { "event": "compaction.waiting", "activation": "on-demand" },
+    { "event": "child.finished", "activation": "on-demand" },
+    { "event": "child.failed", "activation": "on-demand" },
+    { "event": "run.settled", "activation": "on-demand" }
+  ],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "guidedSetup": "http-api",
+  "requestedCapabilities": ["network.request", "presentation.publish"],
+  "settings": [
+    {
+      "id": "enabled",
+      "kind": "boolean",
+      "label": "Export telemetry",
+      "help": "Turn off to pause the export without removing the collector address.",
+      "default": true
+    },
+    {
+      "id": "serviceName",
+      "kind": "text",
+      "label": "Service name",
+      "help": "The service.name every exported span and metric carries.",
+      "maxLength": 64,
+      "default": "sypi"
+    },
+    {
+      "id": "resourceAttributes",
+      "kind": "text",
+      "label": "Resource attributes",
+      "help": "Extra attributes on every export as key=value pairs separated by commas, such as team=platform,env=dev (up to 16).",
+      "maxLength": 512
+    },
+    {
+      "id": "tracesPath",
+      "kind": "text",
+      "label": "Traces path",
+      "help": "Appended to the collector address for traces; the OTLP/HTTP default is /v1/traces.",
+      "maxLength": 128,
+      "default": "/v1/traces"
+    },
+    {
+      "id": "metricsPath",
+      "kind": "text",
+      "label": "Metrics path",
+      "help": "Appended to the collector address for metrics; the OTLP/HTTP default is /v1/metrics.",
+      "maxLength": 128,
+      "default": "/v1/metrics"
+    },
+    {
+      "id": "samplingPercent",
+      "kind": "integer",
+      "label": "Runs traced (percent)",
+      "help": "Share of runs whose trace is exported (0 to 100). Metrics always count every run.",
+      "min": 0,
+      "max": 100,
+      "default": 100
+    },
+    {
+      "id": "exportMetrics",
+      "kind": "boolean",
+      "label": "Export metrics",
+      "help": "Also send counters for tokens, cost, model requests and tool calls.",
+      "default": true
+    },
+    {
+      "id": "includeToolNames",
+      "kind": "boolean",
+      "label": "Name the tools",
+      "help": "Add the kind of each tool (command, read, edit, mcp-tool...) to its span and counter. Never its arguments or output.",
+      "default": false
+    },
+    {
+      "id": "includeModelNames",
+      "kind": "boolean",
+      "label": "Name the models",
+      "help": "Add the model id to model spans and counters. Turn off if model ids are private.",
+      "default": true
+    },
+    {
+      "id": "queueSpans",
+      "kind": "integer",
+      "label": "Spans kept for a down collector",
+      "help": "Finished spans waiting to be sent; the oldest are dropped past this and counted in the panel.",
+      "min": 16,
+      "max": 4096,
+      "default": 512
+    },
+    {
+      "id": "timeoutSeconds",
+      "kind": "integer",
+      "label": "Seconds a request may take",
+      "min": 1,
+      "max": 20,
+      "default": 10
+    }
+  ],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

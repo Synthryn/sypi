@@ -37,6 +37,7 @@ import * as notionScenario from "./notion.mjs";
 import * as confluenceScenario from "./confluence.mjs";
 import * as discordScenario from "./discord.mjs";
 import * as gitlabScenario from "./gitlab.mjs";
+import * as otelScenario from "./otel.mjs";
 import * as vulnsScenario from "./vulns.mjs";
 import * as logsSearch from "./logs-search.mjs";
 import * as notebook from "./notebook.mjs";
@@ -155,6 +156,11 @@ const SCENARIOS = {
   confluence: { run: confluenceScenario.confluence, scripts: confluenceScenario.scripts },
   discord: { run: discordScenario.discord, scripts: discordScenario.scripts },
   gitlab: { run: gitlabScenario.gitlab, scripts: gitlabScenario.scripts },
+  otel: {
+    run: otelScenario.otel,
+    scripts: otelScenario.scripts,
+    runtimeArgs: ["--allow-files", ".", "--allow-file-writes", "."],
+  },
   vulns: { run: vulnsScenario.vulns, scripts: vulnsScenario.scripts },
   stats: { run: stats.stats, scripts: stats.scripts },
   "stream-rules": { run: streamRules.streamRules, scripts: streamRules.scripts },
