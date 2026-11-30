@@ -32,3 +32,31 @@ it("marks a toast as a package's when the host names it, whatever the JSON claim
   });
   expect(withOrigin("{broken", "demo")).toBe("{broken");
 });
+
+const request = (extra: object): string =>
+  withOrigin(JSON.stringify({ text: "hi", ...extra }), "demo");
+
+it("strips actions a package's toast asks for unless they are its own commands", () => {
+  expect(parseToast(request({ actionId: "session.dirs.add", argument: "/x" }))).toEqual({
+    text: "hi",
+    from: "demo",
+    source: "plugin",
+  });
+  expect(parseToast(request({ actionId: "plugin.command.demo.tools.x" }))?.actionId).toBe(
+    undefined,
+  );
+  expect(parseToast(request({ actionId: "plugin.command.other.go" }))?.actionId).toBe(undefined);
+  expect(parseToast(request({ actionId: "plugin.command.demo.go", argument: "a" }))).toMatchObject({
+    actionId: "plugin.command.demo.go",
+    argument: "a",
+  });
+  const buttons = [
+    { label: "Bad", actionId: "approval.allowAlways" },
+    { label: "Ok", actionId: "plugin.command.demo.go" },
+  ];
+  expect(parseToast(request({ buttons }))?.buttons).toEqual([buttons[1]]);
+  // A core toast (no origin) keeps whatever it asks for.
+  expect(parseToast('{"text":"hi","actionId":"session.dirs.add"}')?.actionId).toBe(
+    "session.dirs.add",
+  );
+});

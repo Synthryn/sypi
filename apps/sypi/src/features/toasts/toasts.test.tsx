@@ -6,6 +6,7 @@ import { useCopy } from "../tool-cards/copy.ts";
 import { mountFeature } from "../testing.tsx";
 import { showToast } from "./hub.ts";
 import { parseToast, toastsFeature } from "./index.tsx";
+import { withOrigin } from "./parse.ts";
 
 type Mounted = Awaited<ReturnType<typeof mountFeature>>;
 let mounted: Mounted | undefined;
@@ -137,6 +138,32 @@ describe("toasts", () => {
     expect(ran).toEqual(["job-7"]);
     await t.settle();
     expect(t.view.frame()).not.toContain("open it");
+  });
+
+  it("runs only a package's own command from its toast, and any action from a core one", async () => {
+    const t = await mount();
+    const ran: string[] = [];
+    for (const id of ["session.dirs.add", "approval.allowAlways", "plugin.command.demo.go"])
+      t.actions.register({ id, title: "x", run: () => void ran.push(id) });
+    const own = { text: "own toast", actionId: "plugin.command.demo.go" };
+    const foreign = { text: "foreign toast", actionId: "session.dirs.add" };
+    const buttons = {
+      text: "button toast",
+      buttons: [{ label: "Allow", actionId: "approval.allowAlways" }],
+    };
+    for (const request of [foreign, buttons, own])
+      await t.actions.run("toast.show", withOrigin(JSON.stringify(request), "demo"));
+    await t.settle();
+    await t.view.user.press(t.view.getByText(/foreign toast/u));
+    await t.view.user.press(t.view.getByText(/button toast/u));
+    expect(t.view.frame()).not.toContain("Allow");
+    expect(ran).toEqual([]);
+    await t.view.user.press(t.view.getByText(/own toast/u));
+    expect(ran).toEqual(["plugin.command.demo.go"]);
+    showToast(t.app, { text: "core toast", actionId: "session.dirs.add" });
+    await t.settle();
+    await t.view.user.press(t.view.getByText(/core toast/u));
+    expect(ran).toEqual(["plugin.command.demo.go", "session.dirs.add"]);
   });
 
   it("says so when text was copied, in the settings' words, and not when the text is empty", async () => {

@@ -1,3 +1,5 @@
+import { COMMAND_NAME } from "../../../../../packages/protocol/src/plugin-contribution-contract.ts";
+import { commandActionId } from "../plugin-views/commands.ts";
 import type { ToastButton, ToastRequest, ToastTone } from "./hub.ts";
 
 const TONES: readonly ToastTone[] = ["info", "success", "warning", "danger"];
@@ -26,6 +28,22 @@ function buttonsOf(value: unknown): readonly ToastButton[] {
  * toast as a package's.
  */
 export function parseToast(argument: string): ToastRequest | undefined {
+  const request = readToast(argument);
+  if (request?.from === undefined) return request;
+  // A package's toast may only ask for the package's own commands; other actions are stripped.
+  const { from } = request;
+  const { actionId, argument: arg, buttons, ...rest } = request;
+  const own = buttons?.filter((button) => ownCommand(from, button.actionId));
+  return {
+    ...rest,
+    ...(actionId !== undefined && ownCommand(from, actionId)
+      ? { actionId, ...(arg === undefined ? {} : { argument: arg }) }
+      : {}),
+    ...(own === undefined || own.length === 0 ? {} : { buttons: own }),
+  };
+}
+
+function readToast(argument: string): ToastRequest | undefined {
   const text = argument.trim();
   if (!text.startsWith("{")) return text === "" ? undefined : { text };
   try {
@@ -72,4 +90,10 @@ export function withOrigin(argument: string, from: string): string {
   } catch {
     return argument;
   }
+}
+
+/** Is the action one of the package's own commands (a dotted name would be another package's)? */
+function ownCommand(from: string, actionId: string): boolean {
+  const prefix = commandActionId(from, "");
+  return actionId.startsWith(prefix) && COMMAND_NAME.test(actionId.slice(prefix.length));
 }
