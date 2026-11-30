@@ -2,9 +2,7 @@
 
 Both modes use the same runtime as the TUI: an existing runtime (including a `--background` one) is
 attached, else one starts. Neither loads SyTUI, React or any view, so they start faster than the
-client: process start to a ready runtime connection is about 140 ms on a warm runtime (bare
-`node` is about 50 ms), and a complete fixture-model `-p` run takes about 200 ms. A cold start that
-also launches the runtime takes about 500 ms.
+client.
 
 Both start **a new session** under the active profile (the same as `/new`), unless `--continue` or
 `--profile` says otherwise, so a script never writes into the conversation you have open.
