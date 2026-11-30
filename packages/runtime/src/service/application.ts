@@ -52,7 +52,12 @@ import {
 } from "../sessions/child-worktree.ts";
 import { ProviderPermits } from "../sessions/provider-permits.ts";
 import { resolveChildWork, resolveFallbacks } from "../profiles/child-work.ts";
-import { bindingForRole, resolveModelRoles, type ModelRoles } from "../profiles/model-roles.ts";
+import {
+  bindingForRole,
+  isModelRole,
+  resolveModelRoles,
+  type ModelRoles,
+} from "../profiles/model-roles.ts";
 import { userImages } from "../sessions/image-parts.ts";
 import { openQuitSettings } from "./quit-settings.ts";
 import {
@@ -6260,7 +6265,11 @@ export async function startPrivateRuntimeApplication(
       const admission = profileCatalog.admit(connectionId, params["profileId"]);
       const selected =
         admission.status === "admitted"
-          ? providerForRole(admission.snapshot.profile, "fast")
+          ? providerForRole(
+              admission.snapshot.profile,
+              // A handoff names its role; any other value ("default") means the profile's own model.
+              handoff ? (isModelRole(params["role"]) ? params["role"] : undefined) : "fast",
+            )
           : undefined;
       const peer = selectionFor(selected);
       if (!selected || !peer)
