@@ -1,0 +1,359 @@
+{
+  "manifestVersion": 1,
+  "displayName": "Merge conflicts",
+  "toolTitles": {
+    "conflicts_list": "List conflicts",
+    "conflicts_show": "Show conflict",
+    "conflicts_resolve": "Resolve conflict"
+  },
+  "identity": {
+    "origin": "local:sypi-merge-conflicts",
+    "id": "merge-conflicts",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "conflicts",
+      "name": "conflicts",
+      "description": "Resolve git merge and rebase conflicts: each conflict side by side, take ours, theirs or both, edit the result, mark the file resolved; writes need your approval",
+      "icon": "branch"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "conflicts_list",
+      "description": "List the files a git merge, rebase, cherry-pick or revert left in conflict (from git status): path, kind (both modified, deleted by us, ...), how many conflict blocks each text file still holds, and what to do about the ones this package cannot resolve (binary files, delete/modify conflicts). Read-only.",
+      "handler": {
+        "id": "conflicts_list",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": ["merge", "rebase", "cherry-pick", "revert", "none"]
+          },
+          "files": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                "state": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "hunks": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100000
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 500
+                }
+              },
+              "required": ["path", "state", "hunks", "note"],
+              "additionalProperties": false
+            }
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": ["operation", "files", "summary"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "conflicts_show",
+      "description": "Show the conflict blocks of one conflicted text file: for each, the lines from ours, theirs and (with diff3 style) the base, the marker labels, line numbers and a few lines of context. Binary files are refused. Read-only. During a rebase, ours is the branch being rebuilt and theirs is the commit being replayed.",
+      "handler": {
+        "id": "conflicts_show",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "Workspace-relative path of a conflicted file, as conflicts_list gives it."
+          },
+          "context": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10,
+            "description": "Lines of context around each block. Default 3."
+          }
+        },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "digest": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "crlf": {
+            "type": "boolean"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "hunks": {
+            "type": "array",
+            "maxItems": 128,
+            "items": {
+              "type": "object",
+              "properties": {
+                "hunk": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000
+                },
+                "startLine": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000000
+                },
+                "endLine": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000000
+                },
+                "oursLabel": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "theirsLabel": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "baseLabel": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "ours": {
+                  "type": "string",
+                  "maxLength": 4100
+                },
+                "theirs": {
+                  "type": "string",
+                  "maxLength": 4100
+                },
+                "base": {
+                  "type": "string",
+                  "maxLength": 4100
+                },
+                "before": {
+                  "type": "string",
+                  "maxLength": 4100
+                },
+                "after": {
+                  "type": "string",
+                  "maxLength": 4100
+                }
+              },
+              "required": [
+                "hunk",
+                "startLine",
+                "endLine",
+                "oursLabel",
+                "theirsLabel",
+                "baseLabel",
+                "ours",
+                "theirs",
+                "before",
+                "after"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["path", "digest", "crlf", "total", "truncated", "hunks"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "conflicts_resolve",
+      "description": "Resolve conflict blocks of one file: per block take ours, take theirs, take both (ours first, or theirs first) or replace it with your own text. Every call shows the change as a diff and writes only once the user approves. Line endings are kept. A result that still has conflict markers is refused unless allowMarkers is true; set that only when the user asked for a partial resolution. This does not run git add: the user marks the file resolved in the /conflicts panel, or you can ask them to run git add.",
+      "handler": {
+        "id": "conflicts_resolve",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "Workspace-relative path of a conflicted file, as conflicts_list gives it."
+          },
+          "resolutions": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "hunk": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000,
+                  "description": "Block number from conflicts_show, starting at 1."
+                },
+                "choice": {
+                  "type": "string",
+                  "enum": ["ours", "theirs", "both", "both-theirs-first", "text"]
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 12000,
+                  "description": "The replacement lines, only with choice \"text\"."
+                }
+              },
+              "required": ["hunk", "choice"],
+              "additionalProperties": false
+            }
+          },
+          "digest": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The digest conflicts_show returned; the call is refused if the file changed since."
+          },
+          "allowMarkers": {
+            "type": "boolean"
+          }
+        },
+        "required": ["path", "resolutions"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["resolved", "partial"]
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "applied": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "remaining": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": ["status", "path", "applied", "remaining", "note"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "requestedCapabilities": ["workspace.write", "presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

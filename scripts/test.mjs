@@ -135,6 +135,7 @@ function configFor(pathFromRoot) {
       "plugins/openapi/test/",
       "plugins/web-preview/test/",
       "plugins/revert/test/",
+      "plugins/merge-conflicts/test/",
       "plugins/coverage/test/",
       "plugins/cloud/test/",
       "plugins/terraform/test/",

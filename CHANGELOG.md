@@ -27,6 +27,15 @@
 - Slack: receive direct messages and mentions and answer them over Socket Mode, with Approve and Deny buttons. See
   [Channels](docs/plugin-sdk.md#channels-inbound-messages-and-remote-approvals).
 
+### Merge conflicts
+
+- New official `merge-conflicts` package: after a merge, rebase, cherry-pick or revert stops on conflicts, `/conflicts`
+  lists the conflicted files (from `git status`) and shows each conflict side by side (ours, theirs and the diff3 base,
+  with the marker labels; the columns stack on a phone). Per conflict: take ours, theirs or both, edit the result in a
+  text area, then mark the file resolved (`git add`). The model has `conflicts_list`, `conflicts_show` and
+  `conflicts_resolve` (consent every call). Every file change is a host `workspace.write` shown as a diff and written
+  only on approval; binary files are refused, CRLF is kept, and a result that still has markers is refused unless asked.
+
 ### Status line
 
 - The status line is customizable in core Settings > Status line with a live wide and phone preview: presets

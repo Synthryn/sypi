@@ -47,6 +47,7 @@ import * as plan from "./plan.mjs";
 import * as plane from "./plane.mjs";
 import * as pluginPanels from "./plugin-panels.mjs";
 import * as gitGraph from "./git-graph.mjs";
+import * as mergeConflictsScenario from "./merge-conflicts.mjs";
 import * as webPreviewScenario from "./web-preview.mjs";
 import * as portManager from "./port-manager.mjs";
 import * as readerFormats from "./reader-formats.mjs";
@@ -175,6 +176,11 @@ const SCENARIOS = {
     run: gitGraph.gitGraph,
     scripts: gitGraph.scripts,
     runtimeArgs: ["--allow-files", "."],
+  },
+  "merge-conflicts": {
+    run: mergeConflictsScenario.mergeConflicts,
+    scripts: mergeConflictsScenario.scripts,
+    runtimeArgs: ["--allow-files", ".", "--allow-file-writes", "."],
   },
   "api-mock": {
     run: apiMock.apiMock,
