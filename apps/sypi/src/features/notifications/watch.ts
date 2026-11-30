@@ -2,7 +2,7 @@ import type { NotificationEvent } from "../../config/domains/notifications.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import type { Store } from "../../state/store.ts";
+import type { Store } from "../../state/create-store.ts";
 import type { Notice } from "./notifier.ts";
 
 /** The notice for `event` from the settings text; `{state}` is filled in. */

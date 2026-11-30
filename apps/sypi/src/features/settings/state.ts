@@ -1,7 +1,7 @@
 import { equal } from "../../config/files.ts";
 import type { SettingDefinition, SettingsRegistry } from "../../config/registry.ts";
 import type { Settings } from "../../config/settings.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import {
   defaultTarget,
   parseText,

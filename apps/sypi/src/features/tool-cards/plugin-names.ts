@@ -1,4 +1,4 @@
-import { createStore } from "../../state/store.ts";
+import { createStore } from "../../state/create-store.ts";
 import { packageName } from "./plugin-text.ts";
 
 /** What an installed package asks to be called, and its tools' human titles by tool id. */

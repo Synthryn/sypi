@@ -5,7 +5,7 @@ import {
 import type { PluginSettingsConfig } from "../../config/domains/plugin-settings.ts";
 import type { ExtensionsSource } from "../../runtime/extensions.ts";
 import type { ProfileDraft, ProfileEditorSource } from "../../runtime/profile-editor.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../extensions/kit.tsx";
 
 type Saved = Readonly<Record<string, unknown>>;

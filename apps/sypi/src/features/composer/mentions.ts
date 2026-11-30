@@ -1,6 +1,6 @@
 import type { SypiConfig } from "../../config/schema.ts";
 import type { FileRef, ImagePart, RuntimeControl } from "../../runtime/control.ts";
-import type { Store } from "../../state/store.ts";
+import type { Store } from "../../state/create-store.ts";
 import { splitImageMentions } from "../images/control.ts";
 import type { ImageIntake } from "../images/intake.ts";
 import type { ComposerSources } from "./sources.ts";

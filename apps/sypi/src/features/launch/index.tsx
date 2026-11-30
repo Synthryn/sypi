@@ -1,7 +1,8 @@
 import { createElement } from "react";
 import { launchPlayed } from "../../config/domains/ui.ts";
 import type { Settings } from "../../config/settings.ts";
-import { createStore, useStore, type Store } from "../../state/store.ts";
+import { useStore } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { Launch } from "./view.tsx";
 

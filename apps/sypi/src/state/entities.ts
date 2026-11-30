@@ -136,6 +136,8 @@ export interface ApprovalEntity {
   readonly id: string;
   readonly sessionId: string;
   readonly toolCallId: string | undefined;
+  /** The run (submission) of this session that raised it; absent when it belongs to none. */
+  readonly runId?: string;
   readonly prompt: string;
   readonly detail?: ApprovalDetail;
   readonly status: "pending" | "approved" | "denied";

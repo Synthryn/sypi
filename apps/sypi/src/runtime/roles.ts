@@ -2,7 +2,7 @@ import type {
   PluginManifestProvision,
   PluginRole,
 } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
-import { createStore } from "../state/store.ts";
+import { createStore } from "../state/create-store.ts";
 
 /** A package and its own command that fill a role. */
 export interface RoleProvider {

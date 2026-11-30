@@ -67,6 +67,8 @@ export type UiEvent =
       readonly type: "approval.requested";
       readonly approvalId: string;
       readonly toolCallId?: string;
+      /** The run that raised it; absent for an approval that belongs to no run of this session. */
+      readonly runId?: string;
       readonly prompt: string;
       /** May arrive in a later event for an approval already pending; the first one sticks. */
       readonly detail?: ApprovalDetail;
@@ -279,6 +281,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
             id: event.approvalId,
             sessionId: event.sessionId,
             toolCallId: event.toolCallId,
+            ...(event.runId === undefined ? {} : { runId: event.runId }),
             prompt: event.prompt,
             status: "pending",
             ...(event.detail === undefined ? {} : { detail: event.detail }),
@@ -290,6 +293,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
               approval.detail = event.detail;
             }
             if (event.toolCallId !== undefined) approval.toolCallId = event.toolCallId;
+            if (event.runId !== undefined) approval.runId = event.runId;
           }
         }
         break;

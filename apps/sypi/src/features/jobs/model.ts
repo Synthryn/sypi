@@ -4,7 +4,7 @@ import type { SypiConfig } from "../../config/schema.ts";
 import type { ControlResult, RuntimeControl } from "../../runtime/control.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import type { JobEntity } from "../../state/entities.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../subagents/model.ts";
 
 export const JOB_ACTIONS = {

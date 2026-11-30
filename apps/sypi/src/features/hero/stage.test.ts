@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { SypiConfig } from "../../config/schema.ts";
 import { createAppStore, type AppStore } from "../../state/app-state.ts";
 import { createClientStore, type ClientStore } from "../../state/client-store.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { testConfig } from "../../testing/settings.ts";
 import { runStage } from "./stage.ts";
 

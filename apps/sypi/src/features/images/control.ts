@@ -2,7 +2,7 @@ import type { SypiConfig } from "../../config/schema.ts";
 import type { FileRef, ImagePart, RuntimeControl } from "../../runtime/control.ts";
 import type { ModelsSource } from "../../runtime/models.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import type { Store } from "../../state/store.ts";
+import type { Store } from "../../state/create-store.ts";
 import { fill, type ImageAttachment, type ImageIntake } from "./intake.ts";
 
 /** The model the session uses and whether it reads images (`null`: the provider did not say). */

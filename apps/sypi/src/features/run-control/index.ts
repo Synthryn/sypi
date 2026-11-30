@@ -2,7 +2,7 @@ import { createElement } from "react";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import type { Store } from "../../state/store.ts";
+import type { Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { createRunControl, type RunControl } from "./model.ts";
 import { StopLine } from "./view.tsx";

@@ -1,6 +1,6 @@
 import type { InstructionPreview, InstructionPreviewControl } from "../../runtime/instructions.ts";
 import type { AppStore } from "../../state/app-state.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 export interface InstructionsState {
   readonly open: boolean;

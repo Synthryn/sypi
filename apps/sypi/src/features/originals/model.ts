@@ -1,6 +1,6 @@
 import type { SypiConfig } from "../../config/schema.ts";
 import type { CaptureNote, OriginalRef, OriginalsControl } from "../../runtime/originals.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 /** What the line under the title says; the view words it from the settings. */
 export type OriginalMessage =

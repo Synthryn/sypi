@@ -6,7 +6,7 @@ import type {
   ProviderEntry,
   SignInAccount,
 } from "../../runtime/models.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../session-commands/model.ts";
 
 export interface LoginState {

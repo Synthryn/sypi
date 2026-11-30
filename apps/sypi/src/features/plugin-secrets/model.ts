@@ -4,7 +4,7 @@ import type {
   PluginSecretRow,
   PluginSecretsSource,
 } from "../../runtime/plugin-secrets.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { editMasked } from "../mcp/model.ts";
 
 export const rowKey = (row: Pick<PluginSecretRow, "origin" | "packageId" | "secretId">): string =>

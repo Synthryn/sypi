@@ -1,7 +1,7 @@
 import type { ActionRegistry, ActionResult } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../session-commands/model.ts";
 import { REVEAL_ACTION } from "../transcript/index.ts";
 import {

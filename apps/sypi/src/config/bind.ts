@@ -1,5 +1,5 @@
 import type { AppStore } from "../state/app-state.ts";
-import type { Store } from "../state/store.ts";
+import type { Store } from "../state/create-store.ts";
 import { themeId } from "./definitions.ts";
 import { configFrom, type SypiConfig } from "./schema.ts";
 import type { Settings } from "./settings.ts";

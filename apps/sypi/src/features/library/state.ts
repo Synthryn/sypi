@@ -7,7 +7,7 @@ import type {
   LibrarySession,
 } from "../../runtime/control.ts";
 import type { SessionForkLink } from "../../runtime/fork-control.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../session-commands/model.ts";
 import { changeEach } from "./bulk.ts";
 import { parseFilter, remoteKey } from "./filter.ts";

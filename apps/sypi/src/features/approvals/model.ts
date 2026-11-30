@@ -4,7 +4,7 @@ import type { ApprovalChoice, RuntimeControl } from "../../runtime/control.ts";
 import type { ApprovalEntity } from "../../state/entities.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import { createReview, type Review } from "./review.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 export const APPROVAL_ACTIONS = {
   once: "approval.allowOnce",

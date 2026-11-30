@@ -5,7 +5,7 @@ import { SETTINGS } from "../../config/definitions.ts";
 import { configFrom } from "../../config/schema.ts";
 import { Settings } from "../../config/settings.ts";
 import { ACTION_ICONS } from "../../actions/action-icons.ts";
-import { createStore } from "../../state/store.ts";
+import { createStore } from "../../state/create-store.ts";
 import { freshRoot } from "../onboarding/harness.tsx";
 import { mountFeature } from "../testing.tsx";
 import { VIM_TOGGLE, vimToggleFeature } from "./vim-toggle.ts";

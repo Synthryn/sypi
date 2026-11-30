@@ -4,7 +4,7 @@ import type {
   DestinationsSource,
   NetworkDestination,
 } from "../../runtime/destinations.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 export interface DestinationForm {
   readonly mode: "new" | "edit";

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { ThemeOverrides } from "../../config/domains/theme.ts";
 import type { SypiConfig } from "../../config/schema.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { LiveCatalog } from "../../theme/live.ts";
 import { layer, type ThemeCatalog } from "../../theme/registry.ts";

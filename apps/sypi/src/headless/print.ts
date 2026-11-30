@@ -68,47 +68,51 @@ export async function runPrint(
     settle = done;
   });
   let stopped = false;
-  const watch = watchRun(client, (event) => {
-    if (event.type === "text") {
-      // Blocks are separated by a blank-free newline so tool-interleaved text does not run together.
-      const lead = separate && !text.endsWith("\n") ? "\n" : "";
-      separate = false;
-      text += lead + event.text;
-      if (!options.json) out.stdout(lead + event.text);
-    } else if (event.type === "tool_started") {
-      tools.set(event.id, { id: event.id, name: event.name, status: "running" });
-      separate = true;
-    } else if (event.type === "tool_finished") {
-      tools.set(event.id, { id: event.id, name: event.name, status: event.status });
-    } else if (event.type === "approval_request") {
-      if (options.allow.includes(event.tool)) {
-        void control.approve(event.approvalId, "once");
-      } else if (!stopped) {
-        stopped = true;
-        const reason = approvalRefusal(event);
-        // Denying lets the model carry on; the run is stopped so nothing else is attempted.
-        void control
-          .approve(event.approvalId, "deny")
-          .then(() => control.stop())
-          .finally(() => settle({ ok: false, error: reason }));
+  const watch = watchRun(
+    client,
+    (event) => {
+      if (event.type === "text") {
+        // Blocks are separated by a blank-free newline so tool-interleaved text does not run together.
+        const lead = separate && !text.endsWith("\n") ? "\n" : "";
+        separate = false;
+        text += lead + event.text;
+        if (!options.json) out.stdout(lead + event.text);
+      } else if (event.type === "tool_started") {
+        tools.set(event.id, { id: event.id, name: event.name, status: "running" });
+        separate = true;
+      } else if (event.type === "tool_finished") {
+        tools.set(event.id, { id: event.id, name: event.name, status: event.status });
+      } else if (event.type === "approval_request") {
+        if (options.allow.includes(event.tool)) {
+          void control.approve(event.approvalId, "once");
+        } else if (!stopped) {
+          stopped = true;
+          const reason = approvalRefusal(event);
+          // Denying lets the model carry on; the run is stopped so nothing else is attempted.
+          void control
+            .approve(event.approvalId, "deny")
+            .then(() => control.stop())
+            .finally(() => settle({ ok: false, error: reason }));
+        }
+      } else if (event.type === "ask_request") {
+        if (!stopped) {
+          stopped = true;
+          void control
+            .answerAsk?.(event.askId, null)
+            .then(() => control.stop())
+            .finally(() =>
+              settle({
+                ok: false,
+                error: "the model asked a question, which a headless run cannot answer",
+              }),
+            );
+        }
+      } else {
+        settle(event.error === undefined ? { ok: true } : { ok: false, error: event.error });
       }
-    } else if (event.type === "ask_request") {
-      if (!stopped) {
-        stopped = true;
-        void control
-          .answerAsk?.(event.askId, null)
-          .then(() => control.stop())
-          .finally(() =>
-            settle({
-              ok: false,
-              error: "the model asked a question, which a headless run cannot answer",
-            }),
-          );
-      }
-    } else {
-      settle(event.error === undefined ? { ok: true } : { ok: false, error: event.error });
-    }
-  });
+    },
+    session.readback,
+  );
   const sent = await control.send(prompt);
   if (!sent.ok) settle({ ok: false, error: sent.reason });
   const outcome = await settled;

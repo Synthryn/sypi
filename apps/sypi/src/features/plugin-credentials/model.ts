@@ -5,7 +5,7 @@ import {
   type CredentialScheme,
   type DestinationsSource,
 } from "../../runtime/destinations.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { editMasked } from "../mcp/model.ts";
 
 /** A credential reference some destination names, with what is known about its secret. */

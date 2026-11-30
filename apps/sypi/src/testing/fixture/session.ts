@@ -9,7 +9,7 @@ import {
   type RunActivityView,
 } from "../../../../../packages/client/src/run-activity.ts";
 import type { ApprovalDetail } from "../../state/entities.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import type { FixtureEntry, FixtureRuntime } from "./runtime.ts";
 
 /** What the client has after attaching: the projection the real client replays, plus the transcript. */

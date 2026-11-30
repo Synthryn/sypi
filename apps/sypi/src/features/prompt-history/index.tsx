@@ -1,5 +1,5 @@
 import type { RuntimeControl } from "../../runtime/control.ts";
-import { createStore } from "../../state/store.ts";
+import { createStore } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { createEditing } from "./edit.ts";
 import {

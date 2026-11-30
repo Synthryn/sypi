@@ -1,5 +1,5 @@
 import type { StatsMetric, StatsRange } from "../../config/domains/stats.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 export interface StatsState {
   readonly open: boolean;

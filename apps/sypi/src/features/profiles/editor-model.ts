@@ -2,7 +2,7 @@ import type { ProfileEditorConfig } from "../../config/domains/profile-editor.ts
 import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
 import type { ImportView } from "../../runtime/profile-transfer.ts";
 import type { DraftResult, ProfileDraft, SectionId } from "../../runtime/profile-editor.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { draftOf, START, type EditorState } from "./editor-state.ts";
 import { chosen, moved, toggled } from "./sources-model.ts";
 import { fill } from "../session-commands/model.ts";

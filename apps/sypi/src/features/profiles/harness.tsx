@@ -6,7 +6,7 @@ import { bindSettings } from "../../config/bind.ts";
 import { SETTINGS } from "../../config/definitions.ts";
 import { configFrom } from "../../config/schema.ts";
 import { Settings } from "../../config/settings.ts";
-import { createStore } from "../../state/store.ts";
+import { createStore } from "../../state/create-store.ts";
 import { mountFeature } from "../testing.tsx";
 import { inMemoryDestinations } from "../../runtime/destinations.ts";
 import { inMemoryGrants } from "../../runtime/grants.ts";

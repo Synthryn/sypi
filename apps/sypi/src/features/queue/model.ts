@@ -3,7 +3,7 @@ import type { ControlResult } from "../../runtime/control.ts";
 import type { QueueRow, QueueSource } from "../../runtime/queue.ts";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 export const QUEUE_CONTINUE = "queue.continue";
 /** Declared with its key in `actions/defaults.ts`; this feature gives it its handler. */

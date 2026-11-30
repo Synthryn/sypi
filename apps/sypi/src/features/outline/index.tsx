@@ -1,5 +1,5 @@
 import type { Registration } from "../../slots/registry.ts";
-import { createStore } from "../../state/store.ts";
+import { createStore } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { REVEAL_ACTION } from "../transcript/index.ts";
 import { OutlineList, OutlinePicker } from "./view.tsx";

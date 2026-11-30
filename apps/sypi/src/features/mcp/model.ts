@@ -1,7 +1,7 @@
 import type { McpConfig } from "../../config/domains/mcp.ts";
 import type { McpScope, McpServerView, McpSource } from "../../runtime/mcp.ts";
 import { graphemes } from "../../text/graphemes.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { createSignIn, type SignIn } from "./signin.ts";
 
 /** Arguments as typed in one line: separated by spaces, with "double quotes" around one that holds spaces. */

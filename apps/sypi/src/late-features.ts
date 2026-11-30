@@ -50,7 +50,7 @@ import { usageFeature } from "./features/usage/index.tsx";
 import type { RuntimeSession } from "./runtime/connect.ts";
 import type { RuntimeControl } from "./runtime/control.ts";
 import { listSkills } from "./runtime/skills.ts";
-import type { Store } from "./state/store.ts";
+import type { Store } from "./state/create-store.ts";
 import type { ThemeCatalog } from "./theme/registry.ts";
 
 /**

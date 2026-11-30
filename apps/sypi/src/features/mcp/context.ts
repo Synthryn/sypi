@@ -7,7 +7,7 @@ import type {
   McpContextSource,
   McpGrantDecision,
 } from "../../runtime/mcp-context.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../extensions/kit.tsx";
 
 /** What the person is being asked, with the choices the runtime issued for it. */

@@ -5,7 +5,7 @@ import type { Registration } from "../../slots/registry.ts";
 import { DockedViews, dockedOf } from "./docked.tsx";
 import { isDocked, newestPerView } from "./text.ts";
 import { ViewsHost } from "./host.tsx";
-import { createStore } from "../../state/store.ts";
+import { createStore } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import type { ExtensionsSource } from "../../runtime/extensions.ts";
 import { commandMetaOf, syncCommands, unregisterCommands, type CommandMeta } from "./commands.ts";

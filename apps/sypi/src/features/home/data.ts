@@ -1,7 +1,7 @@
 import type { HomeConfig } from "../../config/domains/home.ts";
 import type { StatsConfig } from "../../config/domains/stats.ts";
 import type { LibraryControl } from "../../runtime/control.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import type { ActivityBook } from "./activity.ts";
 import { todayUsage, type Today } from "./today.ts";
 import type { readWorkspace, WorkspaceInfo } from "./workspace.ts";

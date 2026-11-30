@@ -3,7 +3,7 @@ import type { SypiConfig } from "../config/schema.ts";
 import type { SlotRegistry } from "../slots/registry.ts";
 import type { AppStore } from "../state/app-state.ts";
 import type { ClientStore } from "../state/client-store.ts";
-import type { Store } from "../state/store.ts";
+import type { Store } from "../state/create-store.ts";
 
 /** What a feature gets to install itself: the shared registries and stores of one client. */
 export interface FeatureContext {

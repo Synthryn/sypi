@@ -1,7 +1,8 @@
 import { useMemo, type ReactElement } from "react";
 import { Chart, useRenderContext } from "sytui";
 import type { StatsConfig, StatsMetric, StatsRange } from "../../config/domains/stats.ts";
-import { useStore, type Store } from "../../state/store.ts";
+import { useStore } from "../../state/store.ts";
+import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { PageShell, type PageKey } from "../page-shell.tsx";

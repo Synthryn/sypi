@@ -1,7 +1,7 @@
 import type { TodoBoardConfig } from "../../../config/domains/todo-board.ts";
 import type { ClientStore } from "../../../state/client-store.ts";
 import type { TodoPhase, TodoStatus } from "../../../state/entities.ts";
-import { createStore, type Store } from "../../../state/store.ts";
+import { createStore, type Store } from "../../../state/create-store.ts";
 import { fill } from "../model.ts";
 
 export const BOARD_OPEN = "todos.board.open";

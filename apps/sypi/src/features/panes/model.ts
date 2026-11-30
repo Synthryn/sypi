@@ -6,7 +6,7 @@ import type { Mux } from "../multiplexers/service.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../session-commands/model.ts";
 import { filePathOf, kindOf, parseCall } from "../tool-cards/model.ts";
 

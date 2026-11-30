@@ -8,7 +8,7 @@ import { Slot, SlotsProvider } from "../../slots/slot.tsx";
 import { createAppStore } from "../../state/app-state.ts";
 import { createClientStore } from "../../state/client-store.ts";
 import type { UiEvent } from "../../state/events.ts";
-import { createStore } from "../../state/store.ts";
+import { createStore } from "../../state/create-store.ts";
 import { testConfig, testSettings } from "../../testing/settings.ts";
 import { EnvironmentProvider } from "../../theme/context.tsx";
 import { tailwindThemeCss } from "../../theme/css.ts";

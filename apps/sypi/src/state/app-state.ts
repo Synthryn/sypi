@@ -1,6 +1,6 @@
 import type { SubscriptionPauseView } from "../../../../packages/protocol/src/subscription-pause.ts";
 import type { Certainty } from "../runtime/control.ts";
-import { createStore, type Store } from "./store.ts";
+import { createStore, type Store } from "./create-store.ts";
 
 /** What the runtime reported when the client attached. */
 export interface RuntimeStatus {

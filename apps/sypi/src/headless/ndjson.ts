@@ -36,6 +36,7 @@ export async function runNdjson(
   }
   send({ type: "ready", sessionId: prepared.sessionId, model: prepared.model ?? null });
   let running: Promise<void> | undefined;
+  const offered = new Set<string>(); // approvals this run raised: the only ones it may answer
   let closed = false; // input ended: nobody is left to answer
   const refuseUnanswerable = (approvalId: string): void => {
     void control.approve(approvalId, "deny").then(() => control.stop());
@@ -50,18 +51,23 @@ export async function runNdjson(
     running = new Promise<void>((done) => {
       resolve = done;
     });
-    const watch = watchRun(client, (event) => {
-      if (event.type === "approval_request" && options.allow.includes(event.tool)) {
-        void control.approve(event.approvalId, "once");
-        return; // allowed up front: the caller is not asked
-      }
-      send({ ...event, ...(event.type === "done" ? { sessionId: prepared.sessionId } : {}) });
-      if (event.type === "approval_request" && closed) refuseUnanswerable(event.approvalId);
-      if (event.type !== "done") return;
-      watch.stop();
-      running = undefined;
-      resolve();
-    });
+    const watch = watchRun(
+      client,
+      (event) => {
+        if (event.type === "approval_request" && options.allow.includes(event.tool)) {
+          void control.approve(event.approvalId, "once");
+          return; // allowed up front: the caller is not asked
+        }
+        if (event.type === "approval_request") offered.add(event.approvalId);
+        send({ ...event, ...(event.type === "done" ? { sessionId: prepared.sessionId } : {}) });
+        if (event.type === "approval_request" && closed) refuseUnanswerable(event.approvalId);
+        if (event.type !== "done") return;
+        watch.stop();
+        running = undefined;
+        resolve();
+      },
+      session.readback,
+    );
     void control.send(text).then((sent) => {
       if (sent.ok) return true;
       watch.stop();
@@ -97,7 +103,9 @@ export async function runNdjson(
     ) {
       answered(
         "approval_answer",
-        await control.approve(message["approvalId"], message["choice"] as ApprovalChoice),
+        offered.has(message["approvalId"])
+          ? await control.approve(message["approvalId"], message["choice"] as ApprovalChoice)
+          : { ok: false, reason: "that approval is not waiting on this run" },
       );
     } else if (type === "ask_answer" && typeof message["askId"] === "string") {
       const selected = message["selected"];
@@ -127,7 +135,8 @@ export async function runNdjson(
   if (running !== undefined) {
     client.flush();
     for (const approval of Object.values(client.get().entities.approvals)) {
-      if (approval.status === "pending") refuseUnanswerable(approval.id);
+      if (approval.status === "pending" && offered.has(approval.id))
+        refuseUnanswerable(approval.id);
     }
   }
   await running;

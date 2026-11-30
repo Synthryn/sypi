@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { density, keyQuit, labelTitle, SETTINGS, themeDirectory, themeId } from "./definitions.ts";
 import { gemRows } from "./domains/gem.ts";
-import { createStore } from "../state/store.ts";
+import { createStore } from "../state/create-store.ts";
 import { createAppStore } from "../state/app-state.ts";
 import { bindSettings } from "./bind.ts";
 import { configFrom } from "./schema.ts";

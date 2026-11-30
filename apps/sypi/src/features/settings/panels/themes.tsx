@@ -1,7 +1,8 @@
 import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import type { SypiConfig } from "../../../config/schema.ts";
-import { createStore, useStore } from "../../../state/store.ts";
+import { useStore } from "../../../state/store.ts";
+import { createStore } from "../../../state/create-store.ts";
 import { useEnvironment } from "../../../theme/context.tsx";
 import { builtinThemes } from "../../../theme/themes/builtin.ts";
 import type { Theme } from "../../../theme/tokens.ts";

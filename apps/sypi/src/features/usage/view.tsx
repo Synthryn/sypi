@@ -1,7 +1,8 @@
 import type { ReactElement } from "react";
 import type { UsageConfig } from "../../config/domains/usage.ts";
 import type { Certainty, ContextView, Measured, SessionUsage } from "../../runtime/control.ts";
-import { createStore, useStore, type Store } from "../../state/store.ts";
+import { useStore } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { PageShell } from "../page-shell.tsx";
 import { fill } from "../session-commands/model.ts";

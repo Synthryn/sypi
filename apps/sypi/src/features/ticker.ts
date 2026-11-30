@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { onFrame } from "../state/frame.ts";
-import { createStore, useStore } from "../state/store.ts";
+import { useStore } from "../state/store.ts";
+import { createStore } from "../state/create-store.ts";
 
 /**
  * A counter that advances every `ms` while `active`, and holds still (no timer at all) otherwise,

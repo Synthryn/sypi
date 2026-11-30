@@ -2,7 +2,7 @@ import type { ActionRegistry } from "../../actions/registry.ts";
 import type { FindConfig } from "../../config/domains/find.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectSessionUi } from "../../state/selectors.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { JUMP_ACTION } from "../transcript/transcript.tsx";
 import { OLDER_ACTION, REVEAL_ACTION } from "../transcript/index.ts";
 import { createCorpus } from "./corpus.ts";

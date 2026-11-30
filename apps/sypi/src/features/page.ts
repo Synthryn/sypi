@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import type { SlotRegistry } from "../slots/registry.ts";
-import type { Store } from "../state/store.ts";
+import type { Store } from "../state/create-store.ts";
 
 /** What a full-screen page takes over while open: it replaces the transcript, the rest steps aside. */
 const HIDDEN = ["composer", "todos", "intent", "stop", "session.dock"] as const;

@@ -2,7 +2,7 @@ import type { ActionRegistry } from "../../actions/registry.ts";
 import type { ChangesReviewConfig } from "../../config/domains/changes-review.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { replaceDraft } from "../context-menu/draft.ts";
 import { PANES_NVIM } from "../panes/model.ts";
 import { providerOf } from "../../runtime/roles.ts";

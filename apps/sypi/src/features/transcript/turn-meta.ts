@@ -1,7 +1,7 @@
 import type { Receipt } from "../../runtime/saved-requests.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 /** What the client saw happen to one message: when, under which model, how long the reply took. */
 export interface TurnMeta {

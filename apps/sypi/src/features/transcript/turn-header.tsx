@@ -1,7 +1,8 @@
 import type { ReactElement } from "react";
 import type { SypiConfig } from "../../config/schema.ts";
 import { useNarrow } from "../../shell/responsive.ts";
-import { useStore, type Store } from "../../state/store.ts";
+import { useStore } from "../../state/store.ts";
+import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { formatElapsed } from "../intent/model.ts";
 import { fill } from "../session-commands/model.ts";

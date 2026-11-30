@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FileRef, RuntimeControl } from "../../runtime/control.ts";
-import { createStore } from "../../state/store.ts";
+import { createStore } from "../../state/create-store.ts";
 import { testConfig } from "../../testing/settings.ts";
 import { parseMentions, withMentions } from "./mentions.ts";
 

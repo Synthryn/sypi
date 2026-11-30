@@ -1,6 +1,6 @@
 import type { McpConfig } from "../../config/domains/mcp.ts";
 import type { McpSignIn, McpSource } from "../../runtime/mcp.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 /** One OAuth sign-in on screen: what it asks, the address to open, and where it stands. */
 export interface SignInState {

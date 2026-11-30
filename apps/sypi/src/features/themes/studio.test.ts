@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, describe, expect, it } from "vitest";
 import { createAppStore } from "../../state/app-state.ts";
-import { createStore } from "../../state/store.ts";
+import { createStore } from "../../state/create-store.ts";
 import { testConfig } from "../../testing/settings.ts";
 import { watchThemes, type ThemeWatch } from "../../theme/live.ts";
 import { buildCatalog } from "../../theme/registry.ts";

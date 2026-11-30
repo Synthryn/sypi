@@ -6,7 +6,7 @@ import {
 } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import type { PluginViewsConfig } from "../../config/domains/plugin-views.ts";
 import type { PluginViews, ViewDelivery } from "../../runtime/plugin-views.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { buttonIds, groupIds, type PendingFocus } from "./refocus.ts";
 import { panelDeliveries } from "./status.ts";
 

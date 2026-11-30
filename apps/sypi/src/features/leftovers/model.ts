@@ -1,6 +1,6 @@
 import type { ControlResult } from "../../runtime/control.ts";
 import type { LeftoverSource, LeftoverView } from "../../runtime/leftovers.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 export const LEFTOVER_ACTIONS = {
   apply: "leftovers.apply",

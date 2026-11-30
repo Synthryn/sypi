@@ -6,7 +6,7 @@ import { MAX_SELECTED_PLUGIN_TOOLS } from "../../../../../packages/runtime/src/p
 import type { ExtensionOpsConfig } from "../../config/domains/extension-ops.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
 import type { PluginOrderEntry, PluginProfileSource } from "../../runtime/plugin-profile.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { changeLayout, type LayoutAction } from "../plugin-views/layout.ts";
 import { fill } from "./kit.tsx";
 

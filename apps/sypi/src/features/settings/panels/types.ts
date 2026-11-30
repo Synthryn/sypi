@@ -4,7 +4,7 @@ import type { SypiConfig } from "../../../config/schema.ts";
 import type { SlotRegistry } from "../../../slots/registry.ts";
 import type { AppStore } from "../../../state/app-state.ts";
 import type { ClientStore } from "../../../state/client-store.ts";
-import type { Store } from "../../../state/store.ts";
+import type { Store } from "../../../state/create-store.ts";
 import type { ThemeCatalog } from "../../../theme/registry.ts";
 import type { SettingsPage } from "../state.ts";
 

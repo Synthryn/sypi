@@ -5,7 +5,7 @@ import type { Settings } from "../../config/settings.ts";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import type { ExtensionsSource } from "../../runtime/extensions.ts";
 import { createBundles, type Bundles } from "../extensions/bundles.ts";
 import { fill } from "../session-commands/model.ts";

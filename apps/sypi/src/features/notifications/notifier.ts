@@ -1,6 +1,6 @@
 import type { NotificationChannel, NotificationEvent } from "../../config/domains/notifications.ts";
 import type { SypiConfig } from "../../config/schema.ts";
-import type { Store } from "../../state/store.ts";
+import type { Store } from "../../state/create-store.ts";
 
 /** What a notification says. Built from settings text only, never from transcript or tool content. */
 export interface Notice {

@@ -1,5 +1,5 @@
 import type { DirectHandle } from "sytui";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { createRegistry, type ContextMenuRegistry, type TargetRef } from "./registry.ts";
 
 /** An element that can have a menu: what it stands for and how to find it on screen. */

@@ -1,7 +1,7 @@
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { McpContextConfig } from "../../config/domains/mcp-context.ts";
 import type { McpContextSource, McpPromptCommand } from "../../runtime/mcp-context.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { parseSlash } from "../composer/model.ts";
 import { fill } from "../extensions/kit.tsx";
 import { parseStringArgs, type McpContext } from "./context.ts";

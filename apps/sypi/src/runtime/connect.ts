@@ -94,13 +94,12 @@ export async function connectRuntime(
     const commandPatternCache = new Map<string, readonly ApprovalPattern[]>();
     let followedQueue: RuntimeClientSnapshot["queue"];
     const feed = (snapshot: RuntimeClientSnapshot): void => {
-      const packages = consent.waiting();
       const details = {
         ...openApprovalDetails(pending, pendingCommand, commandPatternCache),
-        ...packages,
+        ...consent.waiting(),
       };
       const inProjection = snapshot.projection.waitingApprovals.some(
-        (waiting) => waiting.approvalId === pendingCommand?.approvalId,
+        (w) => w.approvalId === pendingCommand?.approvalId,
       );
       if (snapshot.queue !== followedQueue) queue.follow((followedQueue = snapshot.queue));
       adapter.ingest({
@@ -108,10 +107,9 @@ export async function connectRuntime(
         activity: session.activity,
         approvalDetails: details,
         // The user's own `!` commands wait in a control history, outside the projection.
-        waitingElsewhere: [
-          ...(pendingCommand === undefined || inProjection ? [] : [pendingCommand.approvalId]),
-          ...Object.keys(packages),
-        ],
+        ...consent.elsewhere(
+          pendingCommand === undefined || inProjection ? undefined : pendingCommand.approvalId,
+        ),
       });
       // A waiting approval the last read did not describe: read once more to learn what it asks.
       for (const waiting of snapshot.projection.waitingApprovals) {
@@ -368,6 +366,7 @@ export async function connectRuntime(
           files,
         ),
       setPolicy: (policy) => call("client.runtime.policy.set", policy as unknown as ControlObject),
+      readback: () => exclusive(async () => apply(...(await read()))),
       get sessionId() {
         return session.snapshot?.projection.identity.sessionId;
       },

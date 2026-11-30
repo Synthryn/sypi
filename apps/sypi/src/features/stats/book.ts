@@ -1,4 +1,4 @@
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { parseLedger, type Ledger } from "./ledger.ts";
 
 /** Where the ledger lives between runs. */

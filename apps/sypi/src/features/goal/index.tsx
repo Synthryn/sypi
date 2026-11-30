@@ -6,7 +6,7 @@ import type {
 } from "../../runtime/control.ts";
 import { Slot } from "../../slots/slot.tsx";
 import type { Registration } from "../../slots/registry.ts";
-import { createStore } from "../../state/store.ts";
+import { createStore } from "../../state/create-store.ts";
 import type { Feature, FeatureContext } from "../feature.ts";
 import { GoalCard, progressText, type GoalCommands } from "./view.tsx";
 

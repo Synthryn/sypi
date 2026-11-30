@@ -6,7 +6,7 @@ import type { SypiConfig } from "../../config/schema.ts";
 import { maskPatchForDisplay } from "../../redaction.ts";
 import type { ApprovalReview } from "../../runtime/control.ts";
 import type { ApprovalDetail } from "../../state/entities.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 /** The changes of an edit that can be kept one by one, and which of them hide a secret. */
 export interface ReviewPlan {

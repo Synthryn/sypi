@@ -4,7 +4,7 @@ import type { AppStore, Stage } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import { selectMessageIds } from "../../state/selectors.ts";
-import type { Store } from "../../state/store.ts";
+import type { Store } from "../../state/create-store.ts";
 import { ease } from "./easing.ts";
 
 /** A session that appears with this many messages or fewer has just begun; more is a history. */

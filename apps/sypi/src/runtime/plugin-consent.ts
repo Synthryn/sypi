@@ -163,6 +163,13 @@ export function createPluginConsent(deps: {
           describePluginApproval(approval),
         ]),
       ),
+    /** What waits outside the projection: `commandId` (a user command) and the held requests, with each one's run. */
+    elsewhere: (commandId?: string) => ({
+      waitingElsewhere: [...(commandId === undefined ? [] : [commandId]), ...held.keys()],
+      approvalRuns: Object.fromEntries(
+        [...held.values()].map((a) => [a.approvalId, a.execution.runId ?? ""]),
+      ),
+    }),
     owns: (approvalId: string): boolean => held.has(approvalId),
     async answer(approvalId: string, choice: ApprovalChoice): Promise<ControlResult> {
       const approval = held.get(approvalId);

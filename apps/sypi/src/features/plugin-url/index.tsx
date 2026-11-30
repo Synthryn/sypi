@@ -1,6 +1,7 @@
 import { createElement, useEffect, type ReactElement } from "react";
 import type { RuntimeControl } from "../../runtime/control.ts";
-import { createStore, useStore, type Store } from "../../state/store.ts";
+import { useStore } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { openLink } from "../context-menu/open.ts";
 import type { Feature } from "../feature.ts";
 import { showToast } from "../toasts/hub.ts";

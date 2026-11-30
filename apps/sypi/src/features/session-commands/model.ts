@@ -5,7 +5,7 @@ import type { ContextView, RuntimeControl, SideUsage } from "../../runtime/contr
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { UiEvent } from "../../state/events.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { resolveDirectory } from "./directory.ts";
 import { compactionText } from "./marker.ts";
 

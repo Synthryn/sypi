@@ -2,7 +2,7 @@ import {
   parseSubscriptionPauses,
   type SubscriptionPauseView,
 } from "../../../../packages/protocol/src/subscription-pause.ts";
-import { createStore, type Store } from "../state/store.ts";
+import { createStore, type Store } from "../state/create-store.ts";
 import type { ControlResult } from "./control.ts";
 
 /** The accounts the runtime currently holds back, and the two things a person can do about it. */

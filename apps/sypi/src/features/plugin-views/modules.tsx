@@ -1,7 +1,8 @@
 import { useRef, useState, type ReactElement } from "react";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import { useStore, type Store } from "../../state/store.ts";
+import { useStore } from "../../state/store.ts";
+import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../extensions/kit.tsx";
 import { Button } from "../../ui/button.tsx";

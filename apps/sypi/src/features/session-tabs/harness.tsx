@@ -1,5 +1,5 @@
 import type { SypiConfig } from "../../config/schema.ts";
-import type { Store } from "../../state/store.ts";
+import type { Store } from "../../state/create-store.ts";
 import { SESSION_NEW, SESSION_RESUME } from "../library/index.tsx";
 import { mountFeature } from "../testing.tsx";
 import type { TabsStorage } from "./controller.ts";

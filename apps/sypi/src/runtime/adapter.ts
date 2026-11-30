@@ -43,6 +43,8 @@ export interface RuntimeView {
   readonly approvalDetails?: Readonly<Record<string, ApprovalDetail>>;
   /** Approvals that wait outside the session's own projection (the user's `!` commands), by ID. */
   readonly waitingElsewhere?: readonly string[];
+  /** The runtime run (execution) each approval waiting elsewhere belongs to, by approval ID. */
+  readonly approvalRuns?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -327,12 +329,32 @@ export function createRuntimeAdapter(
         (entry) =>
           entry.kind === "tool" && (entry.status === "running" || entry.status === "unknown"),
       );
+      // The run an approval belongs to: its submission, or the one whose execution it names.
+      const submissionOf = new Map(
+        submissions.flatMap((submission) =>
+          submission.execution === null
+            ? []
+            : [[submission.execution.runId, submission.submissionId]],
+        ),
+      );
+      const ownerOf = (approvalId: string): string | undefined => {
+        const own = waitingApprovals.find((approval) => approval.approvalId === approvalId);
+        if (own !== undefined) return own.submissionId;
+        const run = view.approvalRuns?.[approvalId];
+        return run === undefined ? undefined : submissionOf.get(run);
+      };
       for (const approvalId of waiting) {
         const known = entities.approvals[approvalId];
+        const runId = ownerOf(approvalId);
         const detail = view.approvalDetails?.[approvalId];
         // Its call's row can reach the transcript after the approval does: link it once it shows.
         const linked = runningTool === undefined || known?.toolCallId === runningTool.id;
-        if (known !== undefined && linked && (known.detail !== undefined || detail === undefined)) {
+        if (
+          known !== undefined &&
+          linked &&
+          known.runId === runId &&
+          (known.detail !== undefined || detail === undefined)
+        ) {
           continue;
         }
         emit({
@@ -340,6 +362,7 @@ export function createRuntimeAdapter(
           approvalId,
           ...(runningTool === undefined ? {} : { toolCallId: runningTool.id }),
           prompt: runningTool?.title ?? approvalId,
+          ...(runId === undefined ? {} : { runId }),
           ...(detail === undefined ? {} : { detail }),
         });
       }

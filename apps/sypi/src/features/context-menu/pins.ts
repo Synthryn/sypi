@@ -1,4 +1,4 @@
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 /** A pinned message: what the list shows is kept with it, so it reads the same after a restart. */
 export interface Pin {

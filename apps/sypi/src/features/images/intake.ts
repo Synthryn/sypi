@@ -1,6 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import type { SypiConfig } from "../../config/schema.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import {
   absolutePath,
   describeImage,

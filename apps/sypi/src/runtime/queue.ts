@@ -1,6 +1,6 @@
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snapshot.ts";
-import { createStore, type Store } from "../state/store.ts";
+import { createStore, type Store } from "../state/create-store.ts";
 import { failure, type ControlResult } from "./control.ts";
 
 type RuntimeQueue = NonNullable<RuntimeClientSnapshot["queue"]>;

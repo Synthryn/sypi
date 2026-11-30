@@ -1,4 +1,4 @@
-import type { Store } from "../../../state/store.ts";
+import type { Store } from "../../../state/create-store.ts";
 import type { Density } from "../../../theme/tokens.ts";
 import type { PanelContext } from "./types.ts";
 

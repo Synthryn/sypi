@@ -1,7 +1,7 @@
 import type { PluginManifestMenu } from "../../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import { createStore } from "../../state/store.ts";
+import { createStore } from "../../state/create-store.ts";
 import { commandActionId } from "../plugin-views/commands.ts";
 import { selectDraft } from "../../state/selectors.ts";
 import { replaceDraft } from "./draft.ts";

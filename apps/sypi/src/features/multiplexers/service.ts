@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { detectEnvironment } from "sytui";
 import type { MultiplexerMode, MultiplexersConfig } from "../../config/domains/multiplexers.ts";
 import type { SypiConfig } from "../../config/schema.ts";
-import type { Store } from "../../state/store.ts";
+import type { Store } from "../../state/create-store.ts";
 import { findExecutable } from "../panes/model.ts";
 import {
   DRIVERS,

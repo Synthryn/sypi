@@ -7,7 +7,7 @@ import type {
   ExtensionTarget,
   InstalledExtension,
 } from "../../runtime/extensions.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 export interface ExtensionsState {
   /** The palette sheet is open; the settings section shows the manager regardless. */

@@ -1,4 +1,4 @@
-import { createStore } from "../../state/store.ts";
+import { createStore } from "../../state/create-store.ts";
 
 /** Epoch milliseconds the running focus session ends, or `undefined` with none. One per client; it needs no process. */
 export const focusEnd = createStore<number | undefined>(undefined);

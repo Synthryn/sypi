@@ -1,7 +1,8 @@
 import type { ReactElement } from "react";
 import { CommandPalette } from "sytui";
 import type { ClientStore } from "../../state/client-store.ts";
-import { useStore, type Store } from "../../state/store.ts";
+import { useStore } from "../../state/store.ts";
+import { type Store } from "../../state/create-store.ts";
 import { Prose } from "../../text/prose.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../session-commands/model.ts";

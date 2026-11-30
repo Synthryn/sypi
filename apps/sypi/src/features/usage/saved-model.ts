@@ -7,7 +7,7 @@ import type {
   SavedRequestsControl,
 } from "../../runtime/saved-requests.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 /** What a read of one piece of evidence has come to. */
 export type Read = "idle" | "loading" | "ready" | "failed" | "mismatch" | "unsupported";

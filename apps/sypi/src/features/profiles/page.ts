@@ -1,7 +1,7 @@
 import type { ProfilesConfig } from "../../config/domains/profiles.ts";
 import { profilesActive } from "../../config/definitions.ts";
 import type { Settings } from "../../config/settings.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../session-commands/model.ts";
 import type { Outcome, ProfileRow, ProfileStore } from "./store.ts";
 

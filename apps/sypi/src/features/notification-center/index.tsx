@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
-import { createStore, useStore, type Store } from "../../state/store.ts";
+import { useStore } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { observeNotices } from "../notifications/observers.ts";
 import type { SegmentRender } from "../statusline/segments.ts";

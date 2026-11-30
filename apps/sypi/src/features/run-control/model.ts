@@ -2,7 +2,7 @@ import type { ActionHandler } from "../../actions/defaults.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 /**
  * What the stop surface says. `stopping` lasts until the runtime reports the run ended; it turns

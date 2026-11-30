@@ -42,6 +42,8 @@ export type HeadlessEvent =
 export function watchRun(
   client: ClientStore,
   emit: (event: HeadlessEvent) => void,
+  /** Re-reads the runtime; a call whose outcome the run's end beat to the client waits for it. */
+  readback?: () => Promise<void>,
 ): { readonly stop: () => void } {
   client.flush();
   const before = client.get().entities;
@@ -52,13 +54,18 @@ export function watchRun(
   const toolState = new Map(Object.values(before.toolCalls).map((call) => [call.id, call.status]));
   const announced = new Set([...Object.keys(before.approvals), ...Object.keys(before.asks)]);
   const knownRuns = new Set(Object.keys(before.runs));
+  const ownRuns = new Set<string>();
   let finished = false;
+  let reading = false;
+  let readBack = readback === undefined;
 
   const look = (): void => {
     if (finished || sessionId === undefined) return;
     const { entities } = client.get();
     const session = entities.sessions[sessionId];
     if (session === undefined) return;
+    const runs = Object.values(entities.runs).filter((run) => !knownRuns.has(run.id));
+    for (const run of runs) ownRuns.add(run.id);
     for (const messageId of session.messageIds) {
       const message = entities.messages[messageId];
       if (message === undefined || message.role !== "assistant") continue;
@@ -78,7 +85,7 @@ export function watchRun(
         if (was === undefined) {
           emit({ type: "tool_started", id: call.id, name: call.name, input: call.input });
         }
-        if (call.status !== "running" && (was === undefined || was === "running")) {
+        if (call.status !== "running" && call.status !== was) {
           emit({
             type: "tool_finished",
             id: call.id,
@@ -92,6 +99,8 @@ export function watchRun(
       }
     }
     for (const approval of Object.values(entities.approvals)) {
+      // Only what this run raised: the runtime tells every connection about everyone's approvals.
+      if (approval.runId === undefined || !ownRuns.has(approval.runId)) continue;
       // The tool is named once the runtime has described the request.
       if (approval.status !== "pending" || approval.detail === undefined) continue;
       if (announced.has(approval.id)) continue;
@@ -116,8 +125,24 @@ export function watchRun(
         options: ask.options.map((option) => option.label),
       });
     }
-    const runs = Object.values(entities.runs).filter((run) => !knownRuns.has(run.id));
     if (runs.length === 0 || runs.some((run) => run.status === "running")) return;
+    // The run ended before the readback with its tools' results: read it before reporting the end.
+    const unsettled = Object.values(entities.toolCalls).some(
+      (call) => call.status === "unknown" && !(call.id in before.toolCalls),
+    );
+    if (unsettled && !readBack) {
+      if (!reading) {
+        reading = true;
+        void readback?.()
+          .catch(() => undefined)
+          .finally(() => {
+            readBack = true;
+            client.flush();
+            look();
+          });
+      }
+      return;
+    }
     finished = true;
     const failed = session.messageIds
       .map((id) => entities.messages[id])

@@ -2,7 +2,7 @@ import type { SubscriptionPauseView } from "../../../../../packages/protocol/src
 import type { SubscriptionConfig } from "../../config/domains/subscription.ts";
 import type { ControlResult } from "../../runtime/control.ts";
 import type { SubscriptionSource } from "../../runtime/subscription.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 export const SUBSCRIPTION_ACTIONS = {
   resume: "subscription.resume",

@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SypiConfig } from "../config/schema.ts";
-import type { Store } from "../state/store.ts";
+import type { Store } from "../state/create-store.ts";
 import { buildCatalog, type ThemeCatalog } from "./registry.ts";
 import { loadIconPacks } from "./icons/load.ts";
 import { loadUserThemes } from "./spec.ts";

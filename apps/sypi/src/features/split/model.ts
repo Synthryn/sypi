@@ -4,7 +4,7 @@ import { recordedEvents } from "../../runtime/recorded.ts";
 import type { LibrarySession, RuntimeControl } from "../../runtime/control.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import { resumeSession } from "../library/index.tsx";
 import { fill } from "../todos/model.ts";
 import { showToast } from "../toasts/hub.ts";

@@ -1,6 +1,6 @@
 import type { MemoryConfig } from "../../config/domains/memory.ts";
 import type { MemoryItem, MemorySource, PendingReflection } from "../../runtime/memory.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 export interface MemoryState {
   readonly open: boolean;

@@ -2,7 +2,7 @@ import type { ActionRegistry, ActionResult } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { postNotice } from "../../state/notice.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import type { Store } from "../../state/store.ts";
+import type { Store } from "../../state/create-store.ts";
 import { COMPOSER_SEND } from "../composer/index.ts";
 import { SESSION_FORK } from "../fork/index.tsx";
 import { SESSION_NEW } from "../library/index.tsx";

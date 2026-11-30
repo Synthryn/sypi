@@ -6,7 +6,7 @@ import {
 } from "./control.ts";
 import type { RuntimeSession } from "./connect.ts";
 import type { PluginDone, PluginFailure } from "./plugin-outcomes.ts";
-import { createStore } from "../state/store.ts";
+import { createStore } from "../state/create-store.ts";
 import type { SubscriptionSource } from "./subscription.ts";
 import type { SubagentSource } from "./subagents.ts";
 import type { QueueSource } from "./queue.ts";

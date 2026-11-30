@@ -4,7 +4,7 @@ import type { RuntimeControl } from "../../runtime/control.ts";
 import { SCROLL_ACTIONS } from "../../actions/preset-meta.ts";
 import type { SlotRegistry } from "../../slots/registry.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import type { Store } from "../../state/store.ts";
+import type { Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { WelcomeCard, type HomeProps } from "./empty.tsx";
 import { assistantMessage, userMessage } from "./message.tsx";

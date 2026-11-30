@@ -1,7 +1,8 @@
 import type { ReactElement } from "react";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { keyQuit } from "../../config/domains/keys.ts";
-import { createStore, useStore, type Store } from "../../state/store.ts";
+import { useStore } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { CHEATSHEET_OPEN } from "./model.ts";
 import { CheatsheetView } from "./view.tsx";

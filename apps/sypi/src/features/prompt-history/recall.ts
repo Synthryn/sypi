@@ -2,7 +2,7 @@ import type { ActionRegistry, ActionResult } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { RecordedControl, RuntimeControl } from "../../runtime/control.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import type { Store } from "../../state/store.ts";
+import type { Store } from "../../state/create-store.ts";
 import type { Prompt } from "./model.ts";
 
 /** An open prompt search: which prompts it covers and the session whose composer receives the choice. */

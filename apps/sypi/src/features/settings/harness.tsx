@@ -6,7 +6,7 @@ import { bindSettings } from "../../config/bind.ts";
 import { SETTINGS } from "../../config/definitions.ts";
 import { configFrom } from "../../config/schema.ts";
 import { Settings } from "../../config/settings.ts";
-import { createStore } from "../../state/store.ts";
+import { createStore } from "../../state/create-store.ts";
 import { buildCatalog } from "../../theme/registry.ts";
 import { builtinThemes } from "../../theme/themes/builtin.ts";
 import type { Feature } from "../feature.ts";

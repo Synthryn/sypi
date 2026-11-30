@@ -3,7 +3,7 @@ import type { SubagentsConfig } from "../../config/domains/subagents.ts";
 import { createRuntimeAdapter, type RuntimeView } from "../../runtime/adapter.ts";
 import type { SubagentSource, SubagentView } from "../../runtime/subagents.ts";
 import { createClientStore, type ClientStore } from "../../state/client-store.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 export const AGENT_ACTIONS = {
   open: "agents.open",

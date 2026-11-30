@@ -5,7 +5,7 @@ import { createQueueSource } from "../../runtime/queue.ts";
 import { createAppStore } from "../../state/app-state.ts";
 import { createClientStore } from "../../state/client-store.ts";
 import { createSlotRegistry } from "../../slots/registry.ts";
-import { createStore } from "../../state/store.ts";
+import { createStore } from "../../state/create-store.ts";
 import { fakeQueuePort, queueOf, queuedRow, type TestQueue } from "../../testing/queue.ts";
 import { testConfig } from "../../testing/settings.ts";
 import { buildCatalog } from "../../theme/registry.ts";

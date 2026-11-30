@@ -1,8 +1,6 @@
 import { useRef, useSyncExternalStore } from "react";
 import type { Store } from "./create-store.ts";
 
-export { createStore, type Store } from "./create-store.ts";
-
 /** Subscribe to a slice; `equal` keeps the previous result when a recomputed slice is equivalent. */
 export function useStore<S, T>(
   store: Store<S>,

@@ -1,6 +1,6 @@
 import type { SkillsConfig } from "../../config/domains/skills.ts";
 import type { SkillEntry, SkillsSource } from "../../runtime/skill-settings.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 export interface SkillsState {
   readonly open: boolean;

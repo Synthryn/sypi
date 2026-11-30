@@ -3,7 +3,7 @@ import type { SypiConfig } from "../../config/schema.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import type { SubagentSource } from "../../runtime/subagents.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import type { Store } from "../../state/store.ts";
+import type { Store } from "../../state/create-store.ts";
 import { createFeeds, followCommand } from "./feeds.ts";
 import { createMux, type Mux } from "./service.ts";
 

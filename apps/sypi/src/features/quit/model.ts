@@ -1,5 +1,5 @@
 import type { QuitChoice, QuitSource } from "../../runtime/quit.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 export const QUIT_SETTINGS_ACTION = "quit.settings";
 

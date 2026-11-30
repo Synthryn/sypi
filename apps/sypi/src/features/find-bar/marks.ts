@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { createStore, useStore } from "../../state/store.ts";
+import { useStore } from "../../state/store.ts";
+import { createStore } from "../../state/create-store.ts";
 import type { Matcher, Range } from "./search.ts";
 
 /** What the transcript draws for the find bar: the matcher, and which match the bar is on. */

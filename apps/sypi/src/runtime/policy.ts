@@ -1,5 +1,5 @@
 import type { SypiConfig } from "../config/schema.ts";
-import type { Store } from "../state/store.ts";
+import type { Store } from "../state/create-store.ts";
 import type { RuntimePolicy } from "./connect-shared.ts";
 
 /** What the runtime is told of the user's settings: it masks, resumes, falls back and edits by them. */

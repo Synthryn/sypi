@@ -2,7 +2,7 @@ import type { SypiConfig } from "../../config/schema.ts";
 import type { ControlResult, RuntimeControl } from "../../runtime/control.ts";
 import type { AskEntity } from "../../state/entities.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 /** What the card draws: the oldest question still waiting in the active session, and how many follow it. */
 export interface AskQueue {

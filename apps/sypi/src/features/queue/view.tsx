@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
-import { useStore, type Store } from "../../state/store.ts";
+import { useStore } from "../../state/store.ts";
+import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import {

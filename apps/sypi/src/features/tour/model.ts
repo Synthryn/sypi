@@ -3,7 +3,7 @@ import { defaultCatalog } from "../../actions/defaults.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { tourDone, type TourConfig } from "../../config/domains/tour.ts";
 import type { Settings } from "../../config/settings.ts";
-import { createStore, type Store } from "../../state/store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 type StepId = TourConfig["steps"][number];
 

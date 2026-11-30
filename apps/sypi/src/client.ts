@@ -52,7 +52,7 @@ import { queueFeature } from "./features/queue/index.ts";
 import { quitFeature } from "./features/quit/index.ts";
 import { createAppStore } from "./state/app-state.ts";
 import { createClientStore } from "./state/client-store.ts";
-import { createStore } from "./state/store.ts";
+import { createStore } from "./state/create-store.ts";
 import { tailwindThemeCss } from "./theme/css.ts";
 import { tailwindOptions } from "./theme/snapshot.ts";
 import { applyOverrides, buildCatalog } from "./theme/registry.ts";

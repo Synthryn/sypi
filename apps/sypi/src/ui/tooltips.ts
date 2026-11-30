@@ -1,4 +1,4 @@
-import { createStore } from "../state/store.ts";
+import { createStore } from "../state/create-store.ts";
 
 /**
  * Whether icon-only buttons wear their tooltip. The tooltip machinery (react-stately) costs tens of

@@ -1,4 +1,4 @@
-import { createStore, type Store } from "../state/store.ts";
+import { createStore, type Store } from "../state/create-store.ts";
 import type { ControlResult } from "./control.ts";
 
 /** An isolated child's worktree that a crashed runtime left holding changes nobody settled. */
