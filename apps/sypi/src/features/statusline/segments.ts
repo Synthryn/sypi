@@ -3,6 +3,14 @@ import type { AppState } from "../../state/app-state.ts";
 import type { ClientState } from "../../state/client-store.ts";
 import type { Theme } from "../../theme/tokens.ts";
 import type { SegmentTone } from "./layout.ts";
+import {
+  batterySegment,
+  costSegment,
+  gitSegment,
+  loadSegment,
+  versionsSegment,
+} from "./machine-segments.ts";
+import type { Readings } from "./probes.ts";
 import { clockSegment, focusSegment } from "./time-segments.ts";
 
 /** What a segment may show. Plain data: segments are pure functions of it. */
@@ -16,6 +24,8 @@ export interface SegmentData {
   /** Epoch milliseconds when the bar was drawn; segments that count down read it. */
   readonly now: number;
   readonly config: SypiConfig;
+  /** What the git, cost, load, battery and tool-version segments last read (see `probes.ts`). */
+  readonly readings: Readings;
 }
 
 /** A segment's text with the tone its publisher gave it. */
@@ -72,5 +82,10 @@ export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
   theme: ({ theme }) => theme.name,
   clock: clockSegment,
   focus: focusSegment,
+  git: gitSegment,
+  cost: costSegment,
+  load: loadSegment,
+  battery: batterySegment,
+  versions: versionsSegment,
   host: ({ host, config }) => (host.length === 0 ? null : host.join(config.statusline.hostJoin)),
 };

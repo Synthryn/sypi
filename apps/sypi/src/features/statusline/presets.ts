@@ -29,9 +29,9 @@ export const PRESETS: readonly Preset[] = [
     id: "developer",
     name: "Developer",
     values: {
-      left: "runtime,workspace",
+      left: "runtime,workspace,git",
       center: "",
-      right: "mode,plan,context,model,changes,run",
+      right: "mode,plan,context,cost,model,changes,run",
       separator: "  \u00b7  ",
       chips: false,
       density: "comfortable",
@@ -41,9 +41,10 @@ export const PRESETS: readonly Preset[] = [
     id: "full",
     name: "Full",
     values: {
-      left: "runtime,workspace,changes",
+      left: "runtime,workspace,git,changes",
       center: "focus,clock",
-      right: "mode,plan,subscription,context,agents,jobs,notifications,model,run,theme,host",
+      right:
+        "mode,plan,subscription,context,cost,agents,jobs,notifications,model,versions,load,battery,run,host",
       separator: "  \u00b7  ",
       chips: false,
       density: "compact",

@@ -35,7 +35,8 @@ const minuteOf = (): number => Math.floor(Date.now() / MINUTE);
 /**
  * Redraws the caller at each wall-clock minute while `active`. Every caller shares one timer, and
  * with none active there is no timer at all, so an idle screen with no time segment costs nothing.
+ * Returns the current minute number, which changes when the tick passes.
  */
-export function useMinuteTick(active: boolean): void {
-  useSyncExternalStore(active ? subscribe : never, minuteOf);
+export function useMinuteTick(active: boolean): number {
+  return useSyncExternalStore(active ? subscribe : never, minuteOf);
 }

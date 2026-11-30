@@ -7,23 +7,33 @@ row.
 
 ## Segments
 
-| Id             | Shows                                                       | Text settings                                                                                                                                                      |
-| -------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `runtime`      | Whether the client is attached to the runtime               | `statusline.runtimeLabel`; `labels.statusPlaceholder` while detached                                                                                               |
-| `profile`      | The active profile                                          |                                                                                                                                                                    |
-| `workspace`    | The workspace path, leading folders dropped to fit          | `statusline.workspaceMax` (28 cells), `statusline.ellipsis`                                                                                                        |
-| `model`        | The model in use                                            |                                                                                                                                                                    |
-| `run`          | idle, running, failed or cancelled                          | `statusline.runIdle`, `runRunning`, `runFailed`, `runCancelled`                                                                                                    |
-| `theme`        | The active theme's name                                     |                                                                                                                                                                    |
-| `host`         | SSH host, mosh, tmux, zellij or herdr when you are in one   | `environment.sshLabel` (`ssh {host}`), `statusline.hostJoin` (`+`)                                                                                                 |
-| `context`      | Context-window use of the conversation                      | `session.contextLabel` (`ctx {percent}%`), `contextEstimatedLabel` (`ctx ~{percent}%`), `contextUnavailableLabel` (`ctx ?`; empty hides it), `session.contextShow` |
-| `subscription` | A paused subscription and the time until it resumes         | `subscription.segment`, `subscription.resuming`, `subscription.enabled`                                                                                            |
-| `agents`       | Subagents: active and total                                 | `subagents.segmentLabel`, `subagents.segmentFormat` (`{label} {active}/{total}`)                                                                                   |
-| `clock`        | The time of day (minute resolution)                         | `statusline.clock24h`                                                                                                                                              |
-| `focus`        | Focus timer: `focus 12m`, then `focus done` for ten minutes | `statusline.focusMinutes`                                                                                                                                          |
-| `changes`      | Files the agent changed, with added and removed lines       | `changes.segment` (`{files} files +{added} -{removed}`; empty hides it)                                                                                            |
+| Id             | Shows                                                          | Text settings                                                                                                                                                      |
+| -------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `runtime`      | Whether the client is attached to the runtime                  | `statusline.runtimeLabel`; `labels.statusPlaceholder` while detached                                                                                               |
+| `profile`      | The active profile                                             |                                                                                                                                                                    |
+| `workspace`    | The workspace path, leading folders dropped to fit             | `statusline.workspaceMax` (28 cells), `statusline.ellipsis`                                                                                                        |
+| `model`        | The model in use                                               |                                                                                                                                                                    |
+| `run`          | idle, running, failed or cancelled                             | `statusline.runIdle`, `runRunning`, `runFailed`, `runCancelled`                                                                                                    |
+| `theme`        | The active theme's name                                        |                                                                                                                                                                    |
+| `host`         | SSH host, mosh, tmux, zellij or herdr when you are in one      | `environment.sshLabel` (`ssh {host}`), `statusline.hostJoin` (`+`)                                                                                                 |
+| `context`      | Context-window use of the conversation                         | `session.contextLabel` (`ctx {percent}%`), `contextEstimatedLabel` (`ctx ~{percent}%`), `contextUnavailableLabel` (`ctx ?`; empty hides it), `session.contextShow` |
+| `subscription` | A paused subscription and the time until it resumes            | `subscription.segment`, `subscription.resuming`, `subscription.enabled`                                                                                            |
+| `agents`       | Subagents: active and total                                    | `subagents.segmentLabel`, `subagents.segmentFormat` (`{label} {active}/{total}`)                                                                                   |
+| `clock`        | The time of day (minute resolution)                            | `statusline.clock24h`                                                                                                                                              |
+| `focus`        | Focus timer: `focus 12m`, then `focus done` for ten minutes    | `statusline.focusMinutes`                                                                                                                                          |
+| `changes`      | Files the agent changed, with added and removed lines          | `changes.segment` (`{files} files +{added} -{removed}`; empty hides it)                                                                                            |
+| `git`          | Branch, `±n` changed paths, `↑n` unpushed, `↓n` unpulled       |                                                                                                                                                                    |
+| `cost`         | Session spend and tokens from the runtime's receipts           |                                                                                                                                                                    |
+| `load`         | One-minute load average (warns at one per core)                |                                                                                                                                                                    |
+| `battery`      | Battery charge; hidden on a machine without one (macOS, Linux) |                                                                                                                                                                    |
+| `versions`     | Versions of the tools the workspace uses (node, py, go, rust)  |                                                                                                                                                                    |
 
 A segment that has nothing to say (no host facts, no pause, no changes) takes no room.
+
+`git`, `cost`, `load`, `battery` and `versions` read the machine, and only while they are on the bar:
+`git` and `cost` when they first show, when a run ends and when the workspace or session changes;
+`versions` once per workspace; `load` and `battery` at the shared minute tick. Nothing polls, and a
+bar without them never runs a probe.
 
 ## Choosing and ordering
 
@@ -40,8 +50,8 @@ decides where segments added by packages, and the built-in `changes` segment, go
 names them. `statusline.separator` (`  ·  `) is drawn between the segments of a group.
 
 When the terminal is too narrow, the segment last in `statusline.priority` is dropped first
-(default order, most to least important: `runtime, subscription, run, agents, context, model,
-profile, workspace, theme, host`), always keeping at least one. A segment missing from the list
+(default order, most to least important: `runtime, mode, plan, subscription, run, host, agents, jobs,
+notifications, git, context, model, clock, cost, profile, workspace, theme, versions, load, battery`), always keeping at least one. A segment missing from the list
 goes before any listed one.
 
 The **status line editor** (Alt+S, `editors.keyStatusline`; also on the settings page) lists every
@@ -56,7 +66,8 @@ below) every choice previews live, once as wide as the page and once at 45 colum
 
 - **Presets** (Minimal, Developer, Full, Chips) stage `left`, `center`, `right`, `separator`,
   `chips` and `density` together; Save keeps them.
-- **Groups**: `statusline.center` is a third group between left and right.
+- **Groups**: `statusline.center` is a third group between left and right. It sits in the exact middle
+  of the bar whenever both sides leave room for it, and flows between them on a narrower bar.
 - **Colour and icon per segment**: `segmentTones = "model=accent,run=info"` (neutral, info, success,
   warning, danger, accent) and `segmentIcons = "model=✦,workspace=▸"`. A pair wins over the colour a
   segment asks for, and over `tones = false`.

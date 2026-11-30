@@ -32,7 +32,10 @@
 - The status line is customizable in core Settings > Status line with a live wide and phone preview: presets
   (Minimal, Developer, Full, Chips), a centre group, per-segment colour and icon, density, separate narrow
   layouts below a column width, plus new `clock` and `focus` segments and `/focus-timer`. The `status-styles`
-  package is removed; its git, battery, cost, load and version segments are not carried over.
+  package is removed; its segments are core again: `git` (branch, `±n`, `↑n`, `↓n`), `cost` (session spend from
+  receipts), `load`, `battery` (macOS and Linux; hidden without one) and `versions` (node, python, go, rust). They
+  read only while shown: git and cost on run end and workspace change, load and battery on the shared minute tick,
+  versions once; no timers otherwise. The centre group is centred on the bar when both sides leave room.
 
 ### Skills
 

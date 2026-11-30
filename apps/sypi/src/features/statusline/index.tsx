@@ -1,21 +1,45 @@
+import type { RuntimeControl } from "../../runtime/control.ts";
 import type { Feature } from "../feature.ts";
 import { focusCommand } from "./focus.ts";
+import { probes, type ProbeDeps } from "./probes.ts";
 import { BUILTIN_SEGMENTS } from "./segments.ts";
 import { StatusLine } from "./view.tsx";
 
-/** The status line: a row of segments, each its own `statusline.segment.<id>` slot. */
-export const statusline: Feature = {
-  id: "statusline",
-  install({ slots, app, client, actions, config }) {
-    for (const [id, render] of Object.entries(BUILTIN_SEGMENTS)) {
-      slots.declare(`statusline.segment.${id}`, render as never);
-    }
-    slots.declare("statusline", () => <StatusLine app={app} client={client} />);
-    return actions.provide({
-      id: "statusline.focus",
-      title: "Focus timer",
-      slash: ["focus-timer", "pomodoro"],
-      run: (argument) => focusCommand(argument, config.get().statusline.focusMinutes, Date.now()),
-    });
-  },
-};
+/**
+ * The status line: a row of segments, each its own `statusline.segment.<id>` slot. With a runtime
+ * the cost segment reads the open session's totals; `sources` replaces the machine reads in tests.
+ */
+export function createStatusline(
+  deps: {
+    readonly usage?: () => RuntimeControl["usage"];
+    readonly sources?: ProbeDeps["sources"];
+  } = {},
+): Feature {
+  return {
+    id: "statusline",
+    install({ slots, app, client, actions, config }) {
+      for (const [id, render] of Object.entries(BUILTIN_SEGMENTS)) {
+        slots.declare(`statusline.segment.${id}`, render as never);
+      }
+      slots.declare("statusline", () => <StatusLine app={app} client={client} />);
+      const detach = probes.attach({
+        client,
+        app,
+        usage: () => deps.usage?.()?.() ?? Promise.resolve(undefined),
+        ...(deps.sources === undefined ? {} : { sources: deps.sources }),
+      });
+      const undo = actions.provide({
+        id: "statusline.focus",
+        title: "Focus timer",
+        slash: ["focus-timer", "pomodoro"],
+        run: (argument) => focusCommand(argument, config.get().statusline.focusMinutes, Date.now()),
+      });
+      return () => {
+        undo();
+        detach();
+      };
+    },
+  };
+}
+
+export const statusline: Feature = createStatusline();

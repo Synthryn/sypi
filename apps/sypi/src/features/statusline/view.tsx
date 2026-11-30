@@ -1,5 +1,5 @@
 import { Prose } from "../../text/prose.tsx";
-import { useSyncExternalStore, type ReactElement } from "react";
+import { useEffect, useRef, useSyncExternalStore, type ReactElement } from "react";
 import { hostname } from "node:os";
 import { useRenderContext } from "sytui";
 import { hostSegments, useTerminalEnvironment } from "../environment/host.ts";
@@ -9,11 +9,12 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { StatuslineConfig } from "../../config/domains/statusline.ts";
-import { fitSegments, type Placed, type SegmentTone } from "./layout.ts";
+import { centres, fitSegments, type Placed, type SegmentTone } from "./layout.ts";
 import { latestRun, type SegmentData, type SegmentRender, type TonedText } from "./segments.ts";
 import { useMinuteTick } from "./minute.ts";
 import { useNow } from "../subscription/clock.ts";
 import { focusEnd } from "./focus.ts";
+import { probes } from "./probes.ts";
 
 /** Horizontal padding of the bar by `density`: the cells at each end and the class that draws them. */
 const PADDING = {
@@ -32,8 +33,9 @@ const TEXT: Readonly<Record<SegmentTone, string>> = {
   danger: "text-danger",
 };
 const FILL: Readonly<Record<SegmentTone, string>> = {
-  neutral: "bg-raised",
-  accent: "bg-raised text-accent",
+  // Inset (canvas) so a chip never melts into the raised composer above the bar, in dark or light.
+  neutral: "bg-canvas text-ink",
+  accent: "bg-canvas text-accent",
   info: "bg-info-soft text-info",
   success: "bg-success-soft text-success",
   warning: "bg-warning-soft text-warning",
@@ -62,12 +64,14 @@ export function StatusLine({
   const appState = useStore(app, (state) => state);
   const run = useStore(client, latestRun);
   useStore(focusEnd, (end) => end);
+  const readings = useStore(probes.readings, (all) => all);
+  const owner = useRef(Symbol("statusline")).current;
   const { viewport } = useRenderContext();
   const terminal = useTerminalEnvironment();
   const now = useNow((appState.subscription?.length ?? 0) > 0, config.subscription.tickMs);
   let minute = false;
   const host = hostSegments(terminal, hostname(), config.environment.sshLabel);
-  const data: SegmentData = { app: appState, run, host, theme, config, now };
+  const data: SegmentData = { app: appState, run, host, theme, config, now, readings };
   const sc = settings ?? config.statusline;
   const columns = width ?? viewport.columns;
   const place = (id: string): Placed | undefined => {
@@ -107,7 +111,8 @@ export function StatusLine({
     .contributedUnder("statusline.segment.")
     .map((slot) => slot.slice("statusline.segment.".length))
     .filter((id) => !lists.some((ids) => ids.includes(id)));
-  const [fitLeft = [], fitCenter = [], fitRight = []] = fitSegments(
+  const room = columns - 2 * pad - (chips ? 4 : 0);
+  const fit = fitSegments(
     [
       group(sc.unlisted === "left" ? [...left, ...extra] : left),
       group(center),
@@ -115,9 +120,19 @@ export function StatusLine({
     ],
     sc.priority,
     separator,
-    columns - 2 * pad - (chips ? 4 : 0),
+    room,
+    // Wide bars keep the centre in the middle and the sides give way; a phone's flow side by side.
+    columns >= sc.narrowBelow,
   );
-  useMinuteTick(minute);
+  const [fitLeft = [], fitCenter = [], fitRight = []] = fit;
+  const tick = useMinuteTick(minute);
+  // The machine segments read only while listed, and load and battery again at each minute.
+  const listed = lists.flat().join(",");
+  useEffect(() => {
+    probes.show(owner, listed.split(","));
+    return () => probes.show(owner, []);
+  }, [owner, listed]);
+  useEffect(() => probes.refresh(), [tick]);
   const draw = (items: readonly Placed[]): ReactElement =>
     chips ? (
       <div className="flex flex-row gap-1">
@@ -144,15 +159,25 @@ export function StatusLine({
     );
   return (
     <div className={`flex flex-row bg-surface ${padClass} ${theme.typography.chrome} text-subtle`}>
-      {draw(fitLeft)}
-      <div className="flex-1" />
-      {fitCenter.length > 0 && (
+      {centres(fit, separator, room) ? (
         <>
+          <div className="flex flex-row flex-1 min-w-0">{draw(fitLeft)}</div>
           {draw(fitCenter)}
+          <div className="flex flex-row flex-1 min-w-0 justify-end">{draw(fitRight)}</div>
+        </>
+      ) : (
+        <>
+          {draw(fitLeft)}
           <div className="flex-1" />
+          {fitCenter.length > 0 && (
+            <>
+              {draw(fitCenter)}
+              <div className="flex-1" />
+            </>
+          )}
+          {draw(fitRight)}
         </>
       )}
-      {draw(fitRight)}
     </div>
   );
 }

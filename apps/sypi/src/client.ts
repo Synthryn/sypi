@@ -31,6 +31,7 @@ import { approvalsFeature } from "./features/approvals/index.ts";
 import { agentToolFeatures } from "./features/agent-tools/index.ts";
 import { subscriptionFeature } from "./features/subscription/index.ts";
 import { ProfileStore } from "./features/profiles/store.ts";
+import { createStatusline } from "./features/statusline/index.tsx";
 import { createTranscriptFeature } from "./features/transcript/index.ts";
 import { createComposerFeature, withMentions } from "./features/composer/index.ts";
 import { followRuntimePolicy } from "./runtime/policy.ts";
@@ -255,6 +256,7 @@ async function main(): Promise<void> {
       ...FIRST_SCREEN.map((feature) => {
         if (feature.id === "composer") return composer;
         if (feature.id === "transcript") return createTranscriptFeature({ runtime: () => control });
+        if (feature.id === "statusline") return createStatusline({ usage: () => control.usage });
         return feature;
       }),
       imagesFeature(intake),
