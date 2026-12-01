@@ -73,6 +73,18 @@ const EXPECTED_IDS = [
   "qwen-portal",
   "alibaba-coding-plan",
   "alibaba-coding-plan-cn",
+  "scaleway",
+  "minimax-cn",
+  "kimi-code-global",
+  "xiaomi-token-plan-sgp",
+  "xiaomi-token-plan-ams",
+  "xiaomi-token-plan-cn",
+  "alibaba-token-plan",
+  "liquid",
+  "modular",
+  "umans",
+  "verda",
+  "cline-pass",
 ];
 /** Settings an account has to provide because the descriptor cannot default them. */
 const SUPPLIED: Record<string, ChatCompletionsOptions> = {
@@ -241,7 +253,7 @@ describe("chat provider registry", () => {
     const keyless = CHAT_PROVIDERS.filter((entry) => entry.auth.key === "none");
     expect(keyless.length).toBeGreaterThan(0);
     for (const provider of keyless) expect(provider.auth.envKeys).toEqual([]);
-    expect(CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required")).toHaveLength(48);
+    expect(CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required")).toHaveLength(60);
   });
 });
 
@@ -683,5 +695,38 @@ describe("host-specific request quirks", () => {
         fetcher,
       ),
     ).rejects.toThrow(/loopback/u);
+  });
+});
+
+describe("regional and plan providers", () => {
+  it("each Xiaomi Token Plan region posts only to its own cluster and lists there", async () => {
+    for (const region of ["sgp", "ams", "cn"]) {
+      const host = byId(`xiaomi-token-plan-${region}`);
+      const { seen, fetcher } = recorder(() => answerFor(host));
+      await requestChatCompletions(requestOf(host), fetcher);
+      expect(seen[0]?.url).toBe(`https://token-plan-${region}.xiaomimimo.com/v1/chat/completions`);
+      expect(host.modelsUrl).toBe(`https://token-plan-${region}.xiaomimimo.com/v1/models`);
+      expect(host.auth.envKeys).toEqual([`XIAOMI_TOKEN_PLAN_${region.toUpperCase()}_API_KEY`]);
+    }
+  });
+
+  it("the overseas Kimi Code host keeps its own key and sends the install identity", async () => {
+    const global = byId("kimi-code-global");
+    const china = byId("kimi-code");
+    expect(global.auth.envKeys).not.toEqual(china.auth.envKeys);
+    expect(global.login).toBeUndefined();
+    const { seen, fetcher } = recorder(() => answerFor(global));
+    await requestChatCompletions(requestOf(global), fetcher);
+    expect(seen[0]?.url).toBe("https://api.kimi.ai/coding/v1/chat/completions");
+    expect(global.headers?.("acct")["x-msh-device-id"]).toBe(
+      china.headers?.("acct")["x-msh-device-id"],
+    );
+  });
+
+  it("ClinePass asks for the OpenAI answer shape and keeps the host's prefixed model ids", () => {
+    const cline = byId("cline-pass");
+    expect(cline.headers?.("acct")).toEqual({ "x-response-format": "openai" });
+    expect(cline.models.every((model) => model.id.startsWith("cline-pass/"))).toBe(true);
+    expect(cline.modelsUrl).toBeNull();
   });
 });

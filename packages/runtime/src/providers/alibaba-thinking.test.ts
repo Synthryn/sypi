@@ -18,7 +18,7 @@ const stream = (deltas: Record<string, unknown>[]) =>
   );
 
 async function run(
-  service: "alibaba-coding-plan" | "alibaba-coding-plan-cn",
+  service: "alibaba-coding-plan" | "alibaba-coding-plan-cn" | "alibaba-token-plan",
   thinking: unknown,
   deltas: Record<string, unknown>[] = [{ content: "ok" }],
 ) {
@@ -42,7 +42,7 @@ async function run(
 }
 
 describe("Alibaba plan thinking switch", () => {
-  it.each(["alibaba-coding-plan", "alibaba-coding-plan-cn"] as const)(
+  it.each(["alibaba-coding-plan", "alibaba-coding-plan-cn", "alibaba-token-plan"] as const)(
     "sends enable_thinking as the account chose on %s, and nothing when it did not",
     async (service) => {
       expect((await run(service, { enabled: true })).body?.["enable_thinking"]).toBe(true);

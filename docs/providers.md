@@ -34,7 +34,7 @@ GitLab Duo (Claude).
 not allow third-party sign-in to it and accounts have been suspended for it; the registry says to
 use a Gemini API key or Vertex AI instead).
 
-**Chat Completions family (54 providers):** `xai` xAI, `deepseek` DeepSeek, `groq` Groq,
+**Chat Completions family (66 providers):** `xai` xAI, `deepseek` DeepSeek, `groq` Groq,
 `cerebras` Cerebras, `fireworks` Fireworks, `together` Together AI, `mistral` Mistral, `nvidia`
 NVIDIA, `novita` Novita, `moonshot` Moonshot (Kimi), `siliconflow` and `siliconflow-cn`
 SiliconFlow, `venice` Venice, `baseten` Baseten, `huggingface` Hugging Face Inference,
@@ -50,7 +50,12 @@ Bedrock Mantle, `kilo` Kilo Gateway,
 Custom endpoint (any OpenAI-compatible server, see below),
 `github-copilot` GitHub Copilot, `github-copilot-enterprise` GitHub Copilot Enterprise,
 `kimi-code` Kimi Code, `devin` Devin, `cursor` Cursor, `qwen-portal` Qwen Portal,
-`alibaba-coding-plan` and `alibaba-coding-plan-cn` Alibaba Coding Plan.
+`alibaba-coding-plan` and `alibaba-coding-plan-cn` Alibaba Coding Plan, `alibaba-token-plan`
+Alibaba Token Plan (QwenCloud), `scaleway` Scaleway Generative APIs, `minimax-cn` MiniMax (China
+platform), `kimi-code-global` Kimi Code (overseas, API key), `xiaomi-token-plan-sgp` /
+`xiaomi-token-plan-ams` / `xiaomi-token-plan-cn` Xiaomi MiMo Token Plan (Singapore, Europe, China),
+`liquid` Liquid AI, `modular` Modular Cloud, `umans` Umans, `verda` Verda Inference, `cline-pass`
+ClinePass.
 
 ### Custom endpoint
 

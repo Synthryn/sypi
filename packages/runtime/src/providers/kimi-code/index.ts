@@ -13,7 +13,7 @@ export const kimiCodeDevice: DeviceFlow = {
 };
 
 /** The plan endpoint tells installs apart by a stable device id; one per account is enough. */
-function kimiCodeHeaders(accountId: string): Record<string, string> {
+export function kimiCodeHeaders(accountId: string): Record<string, string> {
   return {
     "user-agent": "sypi",
     "x-msh-platform": "sypi",

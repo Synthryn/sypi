@@ -145,6 +145,54 @@ export const SIMPLE_CHAT_SERVICES = {
     endpoint: "https://bedrock-mantle.invalid/v1/chat/completions",
     reasoningFields: ["reasoning", "reasoning_content"],
   },
+  scaleway: {
+    endpoint: "https://api.scaleway.ai/v1/chat/completions",
+    reasoningFields: ["reasoning", "reasoning_content"],
+  },
+  "minimax-cn": {
+    endpoint: "https://api.minimax.cn/v1/chat/completions",
+    reasoningFields: [],
+  },
+  "kimi-code-global": {
+    endpoint: "https://api.kimi.ai/coding/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  "xiaomi-token-plan-sgp": {
+    endpoint: "https://token-plan-sgp.xiaomimimo.com/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  "xiaomi-token-plan-ams": {
+    endpoint: "https://token-plan-ams.xiaomimimo.com/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  "xiaomi-token-plan-cn": {
+    endpoint: "https://token-plan-cn.xiaomimimo.com/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  "alibaba-token-plan": {
+    endpoint: "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  liquid: {
+    endpoint: "https://api.liquid.ai/openai/v1/chat/completions",
+    reasoningFields: ["reasoning_content", "reasoning"],
+  },
+  modular: {
+    endpoint: "https://api.modular.com/v1/chat/completions",
+    reasoningFields: ["reasoning", "reasoning_content"],
+  },
+  umans: {
+    endpoint: "https://api.code.umans.ai/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  verda: {
+    endpoint: "https://inference.verda.com/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  "cline-pass": {
+    endpoint: "https://api.cline.bot/api/v1/chat/completions",
+    reasoningFields: ["reasoning"],
+  },
 } as const satisfies Record<
   string,
   { readonly endpoint: string; readonly reasoningFields: readonly string[] }
@@ -159,6 +207,10 @@ export function isSimpleChatService(service: string): service is SimpleChatServi
 /** Plan hosts whose models take a boolean `enable_thinking` switch in the request body. */
 export function isAlibabaService(
   service: string,
-): service is "alibaba-coding-plan" | "alibaba-coding-plan-cn" {
-  return service === "alibaba-coding-plan" || service === "alibaba-coding-plan-cn";
+): service is "alibaba-coding-plan" | "alibaba-coding-plan-cn" | "alibaba-token-plan" {
+  return (
+    service === "alibaba-coding-plan" ||
+    service === "alibaba-coding-plan-cn" ||
+    service === "alibaba-token-plan"
+  );
 }

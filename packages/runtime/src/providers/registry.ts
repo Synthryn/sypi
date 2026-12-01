@@ -10,6 +10,20 @@ import { chutesProvider } from "./chutes/index.ts";
 import { inceptionProvider } from "./inception/index.ts";
 import { zenmuxProvider } from "./zenmux/index.ts";
 import { xiaomiProvider } from "./xiaomi/index.ts";
+import { alibabaTokenPlanProvider } from "./alibaba-token-plan/index.ts";
+import { clinePassProvider } from "./cline-pass/index.ts";
+import { kimiCodeGlobalProvider } from "./kimi-code-global/index.ts";
+import { liquidProvider } from "./liquid/index.ts";
+import { minimaxCnProvider } from "./minimax-cn/index.ts";
+import { modularProvider } from "./modular/index.ts";
+import { scalewayProvider } from "./scaleway/index.ts";
+import { umansProvider } from "./umans/index.ts";
+import { verdaProvider } from "./verda/index.ts";
+import {
+  xiaomiTokenPlanAmsProvider,
+  xiaomiTokenPlanCnProvider,
+  xiaomiTokenPlanSgpProvider,
+} from "./xiaomi-token-plan/index.ts";
 import { zhipuCodingPlanProvider } from "./zhipu-coding-plan/index.ts";
 import { syntheticProvider } from "./synthetic/index.ts";
 import { sambanovaProvider } from "./sambanova/index.ts";
@@ -218,6 +232,18 @@ export const CHAT_PROVIDERS: readonly ChatProviderDescriptor[] = [
   qwenPortalProvider,
   alibabaCodingPlanProvider,
   alibabaCodingPlanCnProvider,
+  scalewayProvider,
+  minimaxCnProvider,
+  kimiCodeGlobalProvider,
+  xiaomiTokenPlanSgpProvider,
+  xiaomiTokenPlanAmsProvider,
+  xiaomiTokenPlanCnProvider,
+  alibabaTokenPlanProvider,
+  liquidProvider,
+  modularProvider,
+  umansProvider,
+  verdaProvider,
+  clinePassProvider,
 ];
 
 /** Hosts served by the Responses dialect, in picker order. */
