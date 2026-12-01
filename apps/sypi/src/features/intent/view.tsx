@@ -3,14 +3,14 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { gap } from "../../ui/space.ts";
+import { gap, px, type Cols } from "../../ui/space.ts";
 import { useTicker } from "../ticker.ts";
 import { intentText, sameIntent, selectIntent } from "./model.ts";
 
 /** One line above the composer: what the agent is doing now; nothing when idle. */
 export function IntentLine({ client }: { readonly client: ClientStore }): ReactElement | null {
   const { theme, config } = useEnvironment();
-  const { touch } = useMetrics();
+  const { touch, page } = useMetrics();
   const model = useStore(client, selectIntent, sameIntent);
   const { spinner, spinnerMs } = config.intent;
   const { reduceMotion, smoothElapsed, tickMs, waitingTickMs } = config.progress;
@@ -33,7 +33,7 @@ export function IntentLine({ client }: { readonly client: ClientStore }): ReactE
   // One row: what is happening, and at the right how to stop it (a phone has the Stop button).
   return (
     <div
-      className={`flex flex-row items-center px-2 ${gap(1)} ${theme.typography.chrome} text-subtle`}
+      className={`flex flex-row items-center ${px((page + 2) as Cols)} ${gap(1)} ${theme.typography.chrome} text-subtle`}
     >
       {glyph !== "" && <span className="shrink-0 text-accent">{glyph}</span>}
       <span className="flex-1 min-w-0 truncate whitespace-pre">

@@ -251,4 +251,19 @@ describe("status line styling", () => {
     await t.settle();
     expect(t.view.frame()).not.toContain("focus");
   });
+
+  it("pads each end of the bar by the density in whole columns", async () => {
+    const t = await mount({ statusline: { left: "theme", right: "", density: "comfortable" } });
+    const lead = () =>
+      /^ */u.exec(
+        t.view
+          .frame()
+          .split("\n")
+          .find((line) => line.includes("Synthryn")) ?? "",
+      )?.[0].length;
+    expect(lead()).toBe(2);
+    t.config.set(configWith({ statusline: { left: "theme", right: "", density: "compact" } }));
+    await t.settle();
+    expect(lead()).toBe(1);
+  });
 });

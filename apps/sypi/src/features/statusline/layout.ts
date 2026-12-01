@@ -1,10 +1,12 @@
 import { graphemes } from "../../text/graphemes.ts";
 const width = (text: string): number => graphemes(text).length;
 
-/** Cells a pressable segment's button adds around its text (`px-1` at each side). */
+/** Cells a pressable segment's button adds around its text on a desktop (a column at each side). */
 export const PRESS_PAD = 2;
-const span = (item: Placed): number =>
-  width(item.text) + (item.action === undefined ? 0 : PRESS_PAD);
+/** The same on a phone, where the button is a full tap target (two columns at each side). */
+export const TOUCH_PRESS_PAD = 4;
+const span = (item: Placed, pressPad: number): number =>
+  width(item.text) + (item.action === undefined ? 0 : pressPad);
 
 /** How a package marks a segment; `neutral` leaves the bar's own colour. */
 export type SegmentTone = "neutral" | "accent" | "info" | "success" | "warning" | "danger";
@@ -18,9 +20,9 @@ export interface Placed {
 }
 
 /** Cells of one group: its texts and the separators between them. */
-function cells(group: readonly Placed[], separator: string): number {
+function cells(group: readonly Placed[], separator: string, pressPad: number): number {
   return (
-    group.reduce((sum, item) => sum + span(item), 0) +
+    group.reduce((sum, item) => sum + span(item, pressPad), 0) +
     Math.max(0, group.length - 1) * width(separator)
   );
 }
@@ -33,12 +35,10 @@ export function centres(
   [left = [], center = [], right = []]: readonly (readonly Placed[])[],
   separator: string,
   budget: number,
+  pressPad = PRESS_PAD,
 ): boolean {
-  return (
-    center.length > 0 &&
-    2 * Math.max(cells(left, separator), cells(right, separator)) + cells(center, separator) + 2 <=
-      budget
-  );
+  const of = (group: readonly Placed[]): number => cells(group, separator, pressPad);
+  return center.length > 0 && 2 * Math.max(of(left), of(right)) + of(center) + 2 <= budget;
 }
 
 /**
@@ -54,15 +54,17 @@ export function fitSegments(
   separator: string,
   budget: number,
   centre = false,
+  pressPad = PRESS_PAD,
 ): Placed[][] {
+  const of = (group: readonly Placed[]): number => cells(group, separator, pressPad);
   const rank = (id: string): number => {
     const at = priority.indexOf(id);
     return at === -1 ? Number.POSITIVE_INFINITY : at;
   };
   const crowded = (all: readonly (readonly Placed[])[]): boolean => {
-    if (centre && (all[1]?.length ?? 0) > 0) return !centres(all, separator, budget);
+    if (centre && (all[1]?.length ?? 0) > 0) return !centres(all, separator, budget, pressPad);
     const used = all.filter((group) => group.length > 0);
-    return used.reduce((sum, group) => sum + cells(group, separator), 0) + used.length - 1 > budget;
+    return used.reduce((sum, group) => sum + of(group), 0) + used.length - 1 > budget;
   };
   let fit = groups.map((group) => [...group]);
   while (fit.reduce((n, group) => n + group.length, 0) > 1 && crowded(fit)) {
@@ -72,8 +74,8 @@ export function fitSegments(
       centre && middle.length > 0
         ? [
             ...middle,
-            ...(cells(left, separator) >= cells(right, separator) ? left : []),
-            ...(cells(right, separator) >= cells(left, separator) ? right : []),
+            ...(of(left) >= of(right) ? left : []),
+            ...(of(right) >= of(left) ? right : []),
           ]
         : fit.flat();
     const worst = reach.reduce((a, b) => (rank(b.id) >= rank(a.id) ? b : a));

@@ -8,8 +8,17 @@ import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
+import { px } from "../../ui/space.ts";
 import type { StatuslineConfig } from "../../config/domains/statusline.ts";
-import { centres, fitSegments, type Placed, type SegmentTone } from "./layout.ts";
+import {
+  centres,
+  fitSegments,
+  PRESS_PAD,
+  TOUCH_PRESS_PAD,
+  type Placed,
+  type SegmentTone,
+} from "./layout.ts";
 import {
   ACTION_OF,
   latestRun,
@@ -25,9 +34,9 @@ import { probes } from "./probes.ts";
 
 /** Horizontal padding of the bar by `density`: the cells at each end and the class that draws them. */
 const PADDING = {
-  compact: [1, "px-1"],
-  comfortable: [2, "px-2"],
-  spacious: [3, "px-3"],
+  compact: [1, px(1)],
+  comfortable: [2, px(2)],
+  spacious: [3, px(3)],
 } as const;
 
 /** The theme colours of a tone: text on the bar, and a soft fill for a chip. */
@@ -74,6 +83,7 @@ export function StatusLine({
   const readings = useStore(probes.readings, (all) => all);
   const owner = useRef(Symbol("statusline")).current;
   const { viewport } = useRenderContext();
+  const { touch } = useMetrics();
   const terminal = useTerminalEnvironment();
   const now = useNow((appState.subscription?.length ?? 0) > 0, config.subscription.tickMs);
   let minute = false;
@@ -121,6 +131,7 @@ export function StatusLine({
     .contributedUnder("statusline.segment.")
     .map((slot) => slot.slice("statusline.segment.".length))
     .filter((id) => !lists.some((ids) => ids.includes(id)));
+  const pressPad = touch ? TOUCH_PRESS_PAD : PRESS_PAD;
   const room = columns - 2 * pad - (chips ? 4 : 0);
   const fit = fitSegments(
     [
@@ -133,6 +144,7 @@ export function StatusLine({
     room,
     // Wide bars keep the centre in the middle and the sides give way; a phone's flow side by side.
     columns >= sc.narrowBelow,
+    pressPad,
   );
   const [fitLeft = [], fitCenter = [], fitRight = []] = fit;
   const tick = useMinuteTick(minute);
@@ -161,7 +173,7 @@ export function StatusLine({
       <div className="flex flex-row items-center">
         {items.map((item, at) => (
           <div key={item.id} className="flex flex-row items-center">
-            {at > 0 && <Prose text={separator} />}
+            {at > 0 && <Prose text={separator} className="shrink-0" />}
             {press(
               item,
               `${TEXT[item.tone ?? "neutral"]} px-1`,
@@ -179,7 +191,7 @@ export function StatusLine({
     <div
       className={`flex flex-row items-center bg-canvas ${padClass} ${theme.typography.chrome} text-subtle`}
     >
-      {centres(fit, separator, room) ? (
+      {centres(fit, separator, room, pressPad) ? (
         <>
           <div className="flex flex-row items-center flex-1 min-w-0">{draw(fitLeft)}</div>
           {draw(fitCenter)}
