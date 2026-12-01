@@ -162,7 +162,7 @@ describe("a setting change put to the person", () => {
   const change = { key: "ask.timeoutSeconds", value: "30" };
 
   it("shows the exact change and maps the three choices", async () => {
-    let choice = "This session only";
+    let choice = "Until SyPi restarts";
     const { asks, sink, events } = person(() => choice);
     const port = settingsChangePort(fakeContext({ asks, sink }));
     expect(await port.request(makeRun(), change)).toEqual({ outcome: "session" });

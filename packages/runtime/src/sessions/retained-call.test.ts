@@ -54,6 +54,25 @@ describe("a built-in search or write call a client lists", () => {
   });
 });
 
+describe("an address write whose stored original has expired", () => {
+  const write = { kind: "address-write", address: "@reply", reply: "Thanks, done." };
+  it("still shows the reply, without output", () => {
+    expect(describeOriginal({ operation: write, result: { status: "expired" } })).toEqual({
+      tool: "write",
+      input: { path: "@reply", content: "Thanks, done." },
+    });
+  });
+  it("shows the output while the original lives", () => {
+    expect(
+      describeOriginal({ operation: write, result: { operation: "address-write", text: "ok" } }),
+    ).toEqual({
+      tool: "write",
+      input: { path: "@reply", content: "Thanks, done." },
+      output: '"ok"',
+    });
+  });
+});
+
 const operation = (tool: string, target: string) => ({
   kind: "provider-action",
   tool,

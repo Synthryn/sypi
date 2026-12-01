@@ -52,7 +52,11 @@ export function settingsChangePort(ctx: RuntimeContext): SettingsChangePort {
           mode: "single",
           options: [
             { label: choices.decline, description: null },
-            { label: choices.session, description: "Back to normal when this session ends." },
+            {
+              label: choices.session,
+              description:
+                "Back to normal when SyPi restarts; it applies to every session in this window.",
+            },
             { label: choices.save, description: "Kept in your settings file." },
           ],
           recommended: [choices.decline],

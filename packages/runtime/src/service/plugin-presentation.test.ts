@@ -219,11 +219,14 @@ it("portable action consumes current attachment binding and fences replaced view
       ).toMatchObject({ status: "completed" });
     };
     await publish(record.revision);
-    // The package offers its view to its own profile only: that is what hides its saved lines.
-    expect(joiner.registeredViews("profile")).toEqual(
+    // Only the session showing the view live has its saved line hidden; another session or profile keeps it.
+    expect(joiner.liveViews(identity, "profile")).toEqual(
       new Set([liveKey("profile", { pluginId: "portable", viewId: "preferences" })]),
     );
-    expect(joiner.registeredViews("other")).toEqual(new Set());
+    expect(joiner.liveViews(identity, "other")).toEqual(new Set());
+    expect(joiner.liveViews({ ...identity, sessionId: "old-session" }, "profile")).toEqual(
+      new Set(),
+    );
     const send = vi.fn<(frame: Uint8Array) => boolean>(() => true);
     joiner.attach("connection", "attachment", identity, "profile", send);
     expect(() => joiner.attach("connection", "attachment", identity, "other", () => true)).toThrow(

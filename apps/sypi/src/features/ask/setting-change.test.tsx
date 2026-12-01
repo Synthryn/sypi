@@ -19,7 +19,7 @@ const timeout = () => {
   return definition;
 };
 
-async function open() {
+async function open(withChanges = true) {
   root = mkdtempSync(join(tmpdir(), "sypi-setting-change-"));
   const home = join(root, "home");
   mkdirSync(join(home, "config"), { recursive: true });
@@ -35,7 +35,7 @@ async function open() {
     },
   } as unknown as RuntimeControl;
   const m = await mountFeature(
-    askFeature({ control, changes: settingChanges(settings, SETTINGS) }),
+    askFeature({ control, changes: withChanges ? settingChanges(settings, SETTINGS) : undefined }),
     ["ask"],
     { columns: 45, rows: 60 },
   );
@@ -95,11 +95,11 @@ describe("approving a setting change the agent proposed", () => {
     }
   });
 
-  it("applies it for this session only when that is chosen, then tells the agent", async () => {
+  it("applies it until SyPi restarts when that is chosen, then tells the agent", async () => {
     const t = await open();
     try {
       await t.propose("ask.timeoutSeconds", "30");
-      await t.press(/This session only/u);
+      await t.press(/Until SyPi restarts/u);
       expect(t.settings.get(timeout())).toBe(30);
       expect(t.settings.get(timeout(), "global")).toBeUndefined();
       expect(t.answers).toEqual([["q1", { selected: [SETTING_CHANGE_CHOICES.session], text: "" }]]);
@@ -151,6 +151,20 @@ describe("approving a setting change the agent proposed", () => {
         await t.view.unmount();
         rmSync(root, { recursive: true, force: true });
       }
+    }
+  });
+
+  it("leaves a proposal to another window when this client cannot apply changes", async () => {
+    const t = await open(false);
+    try {
+      await t.propose("ask.timeoutSeconds", "30");
+      await t.settle();
+      expect(t.answers).toEqual([]);
+      await t.press(/Until SyPi restarts/u);
+      expect(t.answers).toEqual([]);
+      expect(t.settings.get(timeout())).toBe(0);
+    } finally {
+      await t.view.unmount();
     }
   });
 });

@@ -172,21 +172,29 @@ it("a republished panel replaces its saved line, other views and notices stay", 
         deliveryId,
         pluginId,
         content,
-        ...(viewId === undefined ? {} : { viewId }),
+        ...(viewId === undefined ? { kind: "notice" as const } : { viewId }),
       });
     // Saved before views were tracked: the same words from the same package are the same panel.
-    save("legacy", "goal", "No goal.");
+    store.saveContribution(identity, {
+      ...base,
+      deliveryId: "legacy",
+      pluginId: "goal",
+      content: "No goal.",
+    });
     for (let index = 0; index < 7; index++) save(`goal-${index}`, "goal", "No goal.", "progress");
     save("other", "goal", "Other view", "summary");
     save("notice-1", "goal", "Heads up");
     save("notice-2", "goal", "Heads up");
     save("elsewhere", "memory", "No goal.", "progress");
+    // A panel saying the same words as a notice leaves the notice alone.
+    save("panel-same-words", "goal", "Heads up", "alert");
     expect(store.loadContributions(identity).map((item) => item.deliveryId)).toEqual([
       "goal-6",
       "other",
       "notice-1",
       "notice-2",
       "elsewhere",
+      "panel-same-words",
     ]);
   } finally {
     rmSync(root, { recursive: true, force: true });

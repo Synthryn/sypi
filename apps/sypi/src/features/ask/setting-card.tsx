@@ -14,7 +14,7 @@ const SETTLE_MS = 1000;
 /**
  * The approval card for a settings change the agent proposed: the setting, its value today and
  * where that comes from, and the exact value proposed. Nothing is applied until a choice here:
- * decline, this session only, or save. The primary action is the one that keeps the change.
+ * decline, until SyPi restarts, or save. The primary action is the one that keeps the change.
  */
 export function SettingChangeCard({
   ask,

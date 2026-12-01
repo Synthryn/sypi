@@ -82,7 +82,7 @@ export function settingsKind(port?: SettingsChangePort): AddressKindSpec {
               const verdict = await port.request(run, { key, value });
               if (verdict.outcome === "declined")
                 throw new AddressError(`the user declined the change: ${verdict.reason}`);
-              return `${key} = ${value} (${verdict.outcome === "saved" ? "saved to the user's settings" : "this session only"})`;
+              return `${key} = ${value} (${verdict.outcome === "saved" ? "saved to the user's settings" : "until SyPi restarts"})`;
             },
           },
         }),

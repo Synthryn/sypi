@@ -66,7 +66,7 @@ describe("a slash command typed before the late features install", () => {
   });
 
   it("waits for its handler, runs it, and refuses only when none ever arrives", async () => {
-    const registry = createActionRegistry();
+    const registry = createActionRegistry(() => ({ activeSessionId: "s1" }));
     let resolve!: () => void;
     const installed = new Promise<void>((release) => {
       resolve = release;
@@ -78,16 +78,18 @@ describe("a slash command typed before the late features install", () => {
       ready: () => installed,
     });
     const opened: (string | undefined)[] = [];
+    const contexts: unknown[] = [];
     const typed = registry.run("extensions.open", "arg");
     const never = registry.run("help.open");
     registry.provide({
       id: "extensions.open",
       title: "Extensions",
-      run: (argument) => void opened.push(argument),
+      run: (argument, context) => void (opened.push(argument), contexts.push(context)),
     });
     resolve();
     expect(await typed).toEqual({ ok: true });
     expect(opened).toEqual(["arg"]);
+    expect(contexts).toEqual([{ activeSessionId: "s1" }]);
     expect(await never).toEqual({ ok: false, reason: "Help is not available yet" });
   });
 });

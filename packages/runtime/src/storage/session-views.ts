@@ -106,6 +106,8 @@ interface SavedContribution {
   readonly content: string;
   /** The view a panel belongs to; absent for a notice. */
   readonly viewId?: string;
+  /** Marks a notice; lines saved before views were tracked have neither this nor a view. */
+  readonly kind?: "notice";
 }
 
 /**
@@ -147,11 +149,13 @@ function contribution(raw: unknown): SavedContribution {
       raw,
       [...fields, "operationId", "runId", "content"].concat(
         Object.hasOwn(raw, "viewId") ? ["viewId"] : [],
+        Object.hasOwn(raw, "kind") ? ["kind"] : [],
       ),
     ) ||
     !fields.every((field) => identifier(raw[field])) ||
     !["operationId", "runId"].every((field) => raw[field] === null || identifier(raw[field])) ||
     (raw["viewId"] !== undefined && !identifier(raw["viewId"])) ||
+    (raw["kind"] !== undefined && raw["kind"] !== "notice") ||
     typeof raw["content"] !== "string" ||
     raw["content"].length > CONTRIBUTION_TEXT_LIMIT
   )
@@ -161,8 +165,8 @@ function contribution(raw: unknown): SavedContribution {
 
 /**
  * A republished panel replaces what its view said before: the saved line is the view's latest
- * state, never one line per publication. A line saved before views were tracked is replaced by
- * the same words. A notice has no view and always stays.
+ * state, never one line per publication. A line saved before views were tracked (no view, no
+ * notice mark) is replaced by the same words. A notice always stays.
  */
 function supersedes(next: SavedContribution, old: SavedContribution): boolean {
   return (
@@ -170,7 +174,9 @@ function supersedes(next: SavedContribution, old: SavedContribution): boolean {
     old.profileId === next.profileId &&
     old.pluginOrigin === next.pluginOrigin &&
     old.pluginId === next.pluginId &&
-    (old.viewId === undefined ? old.content === next.content : old.viewId === next.viewId)
+    (old.viewId !== undefined
+      ? old.viewId === next.viewId
+      : old.kind === undefined && old.content === next.content)
   );
 }
 

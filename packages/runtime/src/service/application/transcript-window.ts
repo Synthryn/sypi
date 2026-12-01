@@ -432,7 +432,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
     );
     const todos = runToolsFor(ctx.journal)?.todos.read(todoSessionKey(session.identity));
     const asks = runToolsFor(ctx.journal)?.asks.pendingFor(session.identity) ?? [];
-    const live = ctx.portable?.registeredViews(session.profile.id) ?? new Set<string>();
+    const live = ctx.portable?.liveViews(session.identity, session.profile.id) ?? new Set<string>();
     return {
       ...snapshot,
       ...(todos === undefined || todos.length === 0 ? {} : { todos }),

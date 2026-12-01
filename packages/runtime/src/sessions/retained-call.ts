@@ -169,10 +169,11 @@ export function retainedCall(
     return { tool: kind, input, output: JSON.stringify(result["value"]) };
   }
   if (
-    live &&
     (operation?.["kind"] === "address-read" ||
       operation?.["kind"] === "address-search" ||
       operation?.["kind"] === "address-write") &&
+    // A reply is part of the stored operation and outlives the original; its output does not.
+    (live || operation["kind"] === "address-write") &&
     matchesJournalOperation(effect, operation)
   ) {
     const written = operation["kind"] === "address-write";
@@ -182,9 +183,13 @@ export function retainedCall(
         path: operation["address"],
         ...(typeof operation["reply"] === "string" ? { content: operation["reply"] } : {}),
       },
-      output: JSON.stringify(
-        typeof result["text"] === "string" ? result["text"] : (result["review"] ?? result),
-      ),
+      ...(live
+        ? {
+            output: JSON.stringify(
+              typeof result["text"] === "string" ? result["text"] : (result["review"] ?? result),
+            ),
+          }
+        : {}),
     };
   }
   if (operation?.["kind"] === "provider-action" && matchesJournalOperation(effect, operation)) {

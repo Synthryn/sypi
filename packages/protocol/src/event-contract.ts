@@ -47,7 +47,7 @@ export interface AskOption {
 /** The three answers the host offers to a setting change the agent proposed; the first is the safe one. */
 export const SETTING_CHANGE_CHOICES = {
   decline: "Decline",
-  session: "This session only",
+  session: "Until SyPi restarts",
   save: "Save to my settings",
 } as const;
 /** A settings change the agent proposed: the setting's key and the new value as text. */

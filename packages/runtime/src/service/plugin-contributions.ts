@@ -94,7 +94,9 @@ export function retainContribution(store: SessionViewStore, item: PresentationDe
     operationId: occurrence.operationId,
     runId: occurrence.runId,
     content: text.length <= 4096 ? text : `${text.slice(0, 4096 - 15)}\n[truncated]`,
-    ...(delivery.kind === "notification" ? {} : { viewId: delivery.view.scope.viewId }),
+    ...(delivery.kind === "notification"
+      ? { kind: "notice" as const }
+      : { viewId: delivery.view.scope.viewId }),
   });
 }
 /** Bytes of a page frame that are not records or deliveries: identity, revisions, envelope. */
@@ -203,22 +205,23 @@ export class AttachmentContributions {
     return entry;
   }
   /**
-   * The views eligible packages offer `profileId`, as `liveKey`s: such a package publishes its
-   * view live, so its saved line would only repeat it. A package that is gone has none, and its
-   * saved lines stay readable.
+   * The views this session is showing live, as `liveKey`s: their saved lines would only repeat
+   * them. Deliveries are kept in memory, so a reopened or restarted session has none until its
+   * package publishes again, and its saved lines stay readable meanwhile.
    */
-  registeredViews(profileId: string): ReadonlySet<string> {
+  liveViews(identity: PublicIdentity, profileId: string): ReadonlySet<string> {
     return new Set(
-      this.dispatcher.discover(profileId).flatMap((record) =>
-        record.state === "eligible" && record.descriptor.kind === "view"
-          ? [
-              liveKey(profileId, {
-                pluginId: record.package.id,
-                viewId: record.descriptor.viewId,
-              }),
-            ]
-          : [],
-      ),
+      this.presentation
+        .snapshot()
+        .flatMap(({ occurrence, delivery }) =>
+          delivery.kind !== "notification" &&
+          occurrence.identity?.runtimeId === identity.runtimeId &&
+          occurrence.identity.historyId === identity.historyId &&
+          occurrence.identity.sessionId === identity.sessionId &&
+          occurrence.instance.profileId === profileId
+            ? [liveKey(profileId, delivery.view.scope)]
+            : [],
+        ),
     );
   }
   /** Reads the registry and this attachment's deliveries once, split into pages that each fit a frame. */

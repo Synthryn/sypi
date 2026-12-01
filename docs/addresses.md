@@ -167,7 +167,7 @@ turns replies off). A refused reply is an ordinary failed tool card.
 With model writes allowed, the model may propose one change at a time by writing the new value
 (one line) to `@settings/<key>`. Nothing happens until the person approves that exact change in
 an approval card showing the setting, its value today, where that value comes from, and the proposed
-value, with three choices: decline, this session only, or save to the user's settings. The change
+value, with three choices: decline, until SyPi restarts, or save to the user's settings. The change
 is refused, without asking, for credentials and secrets, for approval, grant, redaction and
 model-writes settings, for anything about unattended runs and for settings that name a program;
 the client also refuses every setting it marks sensitive, a structured setting, an unknown key and

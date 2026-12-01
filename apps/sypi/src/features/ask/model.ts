@@ -89,7 +89,7 @@ export function createAsks(deps: {
   readonly client: ClientStore;
   readonly control: RuntimeControl;
   readonly config: Store<SypiConfig>;
-  /** Takes the agent's proposed settings changes; absent, every one is declined. */
+  /** Takes the agent's proposed settings changes; absent, this window cannot apply them and leaves the card to another window. */
   readonly changes?: SettingChanges | undefined;
 }): Asks {
   const { client, control, config, changes } = deps;
@@ -101,12 +101,10 @@ export function createAsks(deps: {
     const ask = current();
     if (ask?.id === ui.get().askId) return;
     ui.set(ask === undefined ? BLANK : initialUi(ask));
-    // A change this client cannot take is declined for the person, with the reason, so the agent is not left waiting.
-    if (ask?.change !== undefined) {
-      const seen = changes?.inspect(ask.change) ?? {
-        ok: false as const,
-        reason: config.get().ask.settingNoClient,
-      };
+    // A change this client's registry refuses is declined for the person, with the reason, so the agent is not left waiting.
+    // A client with no way to apply changes stays silent: another window may show the card and answer it.
+    if (ask?.change !== undefined && changes !== undefined) {
+      const seen = changes.inspect(ask.change);
       if (!seen.ok)
         void answer(ask, { selected: [SETTING_CHANGE_CHOICES.decline], text: seen.reason });
     }

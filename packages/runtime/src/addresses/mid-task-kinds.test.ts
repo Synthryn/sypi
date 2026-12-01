@@ -153,7 +153,7 @@ describe("@settings write", () => {
   it("puts the exact key and value to the person and reports what they chose", async () => {
     verdict = { outcome: "session" };
     expect(await router.write(writing, "@settings/ask.timeoutSeconds", " 30 ", "create")).toContain(
-      "this session only",
+      "until SyPi restarts",
     );
     verdict = { outcome: "saved" };
     expect(await router.write(writing, "@settings/ask.timeoutSeconds", "45", "create")).toContain(

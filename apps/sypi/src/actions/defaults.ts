@@ -5,7 +5,7 @@ import { buildCatalog, type ActionCatalog, type ActionOverrides } from "./catalo
 import { bundledActions } from "../client-extensions/modules.ts";
 import { tabActionMeta, TAB_PARITY } from "../features/session-tabs/actions.ts";
 import { presetMeta } from "./preset-meta.ts";
-import type { ActionMeta, ActionRegistry, ActionResult } from "./registry.ts";
+import type { ActionMeta, ActionRegistry, ActionResult, ActionSpec } from "./registry.ts";
 
 export interface ActionDeps {
   readonly store: AppStore;
@@ -19,9 +19,7 @@ export interface ActionDeps {
   readonly ready?: () => Promise<void> | undefined;
 }
 
-export type ActionHandler = (
-  argument?: string,
-) => ActionResult | void | Promise<ActionResult | void>;
+export type ActionHandler = ActionSpec["run"];
 
 /** The ids of the shipped actions that have a default key, keyed by their `keys` setting. */
 const KEYED_ACTIONS = { themeNext: "theme.next", quit: "app.quit" } as const;
@@ -239,12 +237,12 @@ export function registerDefaultActions(registry: ActionRegistry, deps: ActionDep
       continue;
     }
     // A command typed before the late features install waits for them, then runs: it never falls through to the model.
-    const waiting: ActionHandler = async (argument) => {
+    const waiting: ActionHandler = async (argument, context) => {
       await deps.ready?.()?.catch(() => undefined);
       const now = registry.get(meta.id);
       return now === undefined || now.run === waiting
         ? unavailable(meta.title)
-        : now.run(argument, undefined);
+        : now.run(argument, context);
     };
     registry.register({
       ...meta,
