@@ -25,9 +25,9 @@ import { fileURLToPath } from "node:url";
 // manifest that lists every archive hash.
 export const PINS = [
   {
-    // sytui-0.0.0.tgz sha256 dcd904b5b3dd979515f78bf58c342ec4d72249b85beadc3890dae2ea33b86740 (darwin-arm64 + linux-x64-gnu addons)
-    revision: "4741c67c06f8ec1f759ca8a9cc6362710fb3ff9a",
-    manifestSha256: "bd817afc33d4af673315227d2d1f7f448e37921c4c60552ef047e65771510444",
+    // sytui-0.0.0.tgz sha256 1b038c30e4391472ca9c72d990cb8e84f21b48a533b765cd76389354d8cf5604 (darwin-arm64 + linux-x64-gnu addons)
+    revision: "6cdcc1a7c77561cdfb1f120587e5564d4bd22064",
+    manifestSha256: "758c3b7188592ec2016b1530d6af19c25c912de1379342c83dde5eae4d869b79",
     packages: new Set(["sytui"]),
   },
 ];
