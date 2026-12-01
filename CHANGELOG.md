@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Plugin SDK: drawing entry and frame ids
+
+- `sypi/sdk/draw` exports the raster `Canvas`, built-in font and PNG encoder; the git graph and usage charts import it instead of reaching into `packages/plugin-sdk` by path.
+- `hostFrameId` in `sypi/sdk/host` reads an incoming frame's id; the plugin host loops use it in place of 62 copies of the same probe. Host reply values in several packages are checked with guards rather than asserted.
+- Lint now rejects redundant type assertions and import cycles; the cycles in the runtime (application types, file turns, journal queries) and the code-mode plugin are broken.
+
 ### Visual leftovers: toasts, notification center, docks, command output
 
 - Stacked toasts keep a row between them (each reads as its own card, also on a cells route where they have no shadow), and the notification center leaves a row between entries.
