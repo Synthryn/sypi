@@ -74,7 +74,9 @@ export class Advisor {
       };
       this.cache.set(scope.sessionId, entry);
       return entry;
-    } catch {
+    } catch (error) {
+      // The panel gets fixed text; the cause goes to the plugin's stderr for diagnosis.
+      process.stderr.write(`advisor: settings unreadable: ${String(error).slice(0, 1024)}\n`);
       if (this.warned.get(scope.sessionId) !== scope.configRevision) {
         this.warned.set(scope.sessionId, scope.configRevision);
         await this.panel.show(occurrenceId, scope, {

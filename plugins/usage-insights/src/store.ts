@@ -1,4 +1,12 @@
-import { linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  constants,
+  copyFileSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 /** Model requests of one model in one day and project. */
@@ -257,11 +265,15 @@ export class Store {
   }
 }
 
-/** Moves a damaged file to `<file>.bad-<time>`; the name is taken with an exclusive link, so an earlier copy is never replaced. */
+/** Moves a damaged file to `<file>.bad-<time>`; the name is taken with an exclusive copy, so an earlier copy is never replaced. */
 function setAside(file: string): void {
   for (let n = 0; ; n++) {
     try {
-      linkSync(file, `${file}.bad-${Date.now()}${n === 0 ? "" : `-${n}`}`);
+      copyFileSync(
+        file,
+        `${file}.bad-${Date.now()}${n === 0 ? "" : `-${n}`}`,
+        constants.COPYFILE_EXCL,
+      );
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
       throw error;

@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import {
   existsSync,
-  linkSync,
+  constants,
+  copyFileSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -191,11 +192,15 @@ function put(stage: string, file: PackageFile): void {
   writeFileSync(path, file.bytes, { mode: 0o644, flag: "wx" });
 }
 
-/** Moves a damaged file to `<file>.bad-<time>`; the name is taken with an exclusive link, so an earlier copy is never replaced. */
+/** Moves a damaged file to `<file>.bad-<time>`; the name is taken with an exclusive copy, so an earlier copy is never replaced. */
 function setAside(file: string): void {
   for (let n = 0; ; n++) {
     try {
-      linkSync(file, `${file}.bad-${Date.now()}${n === 0 ? "" : `-${n}`}`);
+      copyFileSync(
+        file,
+        `${file}.bad-${Date.now()}${n === 0 ? "" : `-${n}`}`,
+        constants.COPYFILE_EXCL,
+      );
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
       throw error;
