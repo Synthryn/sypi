@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { DiscordError, MAX_TEXT, SNOWFLAKE, type Discord } from "./api.ts";
 import type { Configuration } from "./config.ts";
 import type { Channel } from "./models.ts";
@@ -47,3 +48,9 @@ export async function describePost(
     target: `${where} (${channel.id}) · ${replyTo ? `reply to message ${replyTo}` : "new message"} · no mention in it notifies anyone · POST ${config.endpoint}/channels/${channel.id}/messages`,
   };
 }
+
+/** What a refused login is remembered by: never the token itself. */
+export const refusal = (gateway: string, token: string | undefined): string =>
+  createHash("sha256")
+    .update(`${gateway}\n${token ?? ""}`)
+    .digest("hex");

@@ -12,7 +12,7 @@ import {
   type ToHost,
   type Wake,
 } from "./text.ts";
-import { fenced } from "./writes.ts";
+import { fenced, refusal } from "./writes.ts";
 
 /** The channel id this package declares in its manifest. */
 export const CHANNEL = "discord";
@@ -72,7 +72,7 @@ export class DiscordChannel {
   private channels: readonly string[] = [];
   private replyMode: Configuration["mentionReply"] = "reply";
   private approvers: readonly string[] = [];
-  /** The Gateway and token a close code refused for good; no new link until either changes. */
+  /** A digest of the Gateway and token a close code refused for good; no new link until either changes. */
   private refused: string | undefined;
   private beat: NodeJS.Timeout | undefined;
   private acked = true;
@@ -118,7 +118,7 @@ export class DiscordChannel {
     this.settings(config);
     const token = await this.host.token(wake.occurrenceId);
     // The same token at the same Gateway was refused (bad token, intents, sharding): asking again only repeats it.
-    if (this.refused === `${this.gateway} ${token}`) return;
+    if (this.refused === refusal(this.gateway, token)) return;
     this.refused = undefined;
     this.token = token;
     this.connect();
@@ -134,7 +134,7 @@ export class DiscordChannel {
   /** The link ended (`code` is the Gateway's close code): no heartbeat, no token kept. The session survives for the host's next wake, unless the Gateway refused this login for good. */
   closed(code?: number): void {
     if (code !== undefined && REFUSED.includes(code) && this.token !== undefined)
-      this.refused = `${this.gateway} ${this.token}`;
+      this.refused = refusal(this.gateway, this.token);
     this.stop();
     this.token = undefined;
   }
