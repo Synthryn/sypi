@@ -4,6 +4,7 @@ import { storedChildSnapshot } from "./child-work.ts";
 import { applyGrantCommand, createGrantSchema } from "../permissions/grants.ts";
 import { parseJournalMessage, storedEnqueue } from "./journal/validators.ts";
 import { DatabaseSync } from "node:sqlite";
+import { readForkLinks } from "./conversation-fork.ts";
 
 test("a damaged child snapshot column is refused with a diagnosable error", () => {
   expect(() => storedChildSnapshot("{not json")).toThrow(/snapshot_json is not valid JSON/u);
@@ -51,4 +52,17 @@ test("a malformed follow reply from the runtime is rejected, a valid one accepte
   expect(() => followResult({ status: "invalid", reason: "bogus", error: "x" })).toThrow(
     /invalid profile follow result/u,
   );
+});
+
+test("one damaged fork link is skipped and the others are still read", () => {
+  const database = new DatabaseSync(":memory:");
+  database.exec("CREATE TABLE journal_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  const put = database.prepare("INSERT INTO journal_meta (key, value) VALUES (?, ?)");
+  const good = { parentSessionId: "p", messageId: "m", excerpt: "e" };
+  put.run("fork:good", JSON.stringify(good));
+  put.run("fork:no-excerpt", JSON.stringify({ parentSessionId: "p", messageId: "m" }));
+  put.run("fork:not-json", "{");
+  put.run("fork:null", "null");
+  expect(readForkLinks(database)).toEqual([{ sessionId: "good", ...good }]);
+  database.close();
 });

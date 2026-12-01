@@ -95,6 +95,14 @@ test("reopen retains child links without resuming queued or running children", a
         })
       )?.state,
     ).toBe("suspended");
+    // The queue row written through the real enqueue path reads back through the stored-row guards.
+    const queued = await journal.readQueue({
+      identity: snapshot.child.identity,
+      clientId: "host-child",
+      submissionId: "queued",
+    });
+    expect(queued?.enqueue.child?.snapshot.role).toEqual(snapshot.role);
+    expect(queued?.enqueue.references).toEqual({});
   } finally {
     await journal.close();
     rmSync(directory, { recursive: true, force: true });

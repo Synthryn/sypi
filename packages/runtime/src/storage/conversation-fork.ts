@@ -273,25 +273,32 @@ export function linkHandoff(
     .run(`${LINK_PREFIX}${input.targetSessionId}`, JSON.stringify(link));
 }
 
-/** Every fork the journal knows, in no particular order. */
+/** Every fork the journal knows, in no particular order. A damaged link is skipped, never the others. */
 export function readForkLinks(database: DatabaseSync): ForkLink[] {
   const rows = database
     .prepare("SELECT key, value FROM journal_meta WHERE key LIKE ?")
     .all(`${LINK_PREFIX}%`) as unknown as { readonly key: string; readonly value: string }[];
-  return rows.map(({ key, value }) => {
-    const parsed: unknown = JSON.parse(value);
+  return rows.flatMap(({ key, value }) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      return [];
+    }
     if (
       !isRecord(parsed) ||
       typeof parsed["parentSessionId"] !== "string" ||
       typeof parsed["messageId"] !== "string" ||
       typeof parsed["excerpt"] !== "string"
     )
-      throw new Error(`stored fork link ${key} is corrupt`);
-    return {
-      sessionId: key.slice(LINK_PREFIX.length),
-      parentSessionId: parsed["parentSessionId"],
-      messageId: parsed["messageId"],
-      excerpt: parsed["excerpt"],
-    };
+      return [];
+    return [
+      {
+        sessionId: key.slice(LINK_PREFIX.length),
+        parentSessionId: parsed["parentSessionId"],
+        messageId: parsed["messageId"],
+        excerpt: parsed["excerpt"],
+      },
+    ];
   });
 }

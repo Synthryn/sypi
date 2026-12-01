@@ -315,3 +315,20 @@ test("the user's Stop for one child ends only that child", async () => {
     await f.close();
   }
 });
+
+test("a role as the profile configures it round-trips through the stored child snapshot guard", async () => {
+  // resolveChildWork admits exactly the 12 binding fields, so the role the runtime stores is what
+  // the stored-row guard must accept: read back through child list and by child identity.
+  const f = await fixture({ roles: [{ ...role, effort: "high", instructions: "multi\nline" }] });
+  try {
+    await f.children.start(f.start("round trip"), caller, () => {});
+    await f.children.join(f.parent.execution.runId);
+    const [listed] = await f.journal.children.read(f.parent.execution.runId);
+    const [found] = await f.journal.children.readSession(f.parent.admission.scope.identity);
+    expect(listed?.role).toEqual({ ...role, effort: "high", instructions: "multi\nline" });
+    expect(found?.role).toEqual(listed?.role);
+    expect(found?.role).toBeDefined();
+  } finally {
+    await f.close();
+  }
+});
