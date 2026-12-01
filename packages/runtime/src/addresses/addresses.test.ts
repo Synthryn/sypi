@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { ChildWorkSnapshot } from "../../../protocol/src/child-work-contract.ts";
 import { JobManager } from "../commands/jobs.ts";
 import type { Journal } from "../storage/journal.ts";
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { readAddress, searchAddress, writeAddress } from "./execute.ts";
 import { createAddressRuntime } from "./index.ts";
 import { createArtifactStore } from "./kinds-runtime.ts";
@@ -50,11 +50,14 @@ const runtime = createAddressRuntime({
   agents: {
     children: (id) =>
       id === "s1" ? [child("c-live", "running"), child("c-done", "terminal")] : [],
-    peers: () => [{ id: "s2", title: "Other", status: "running", latest: "working on tests" }],
+    peers: (_id, profile) =>
+      profile === "p"
+        ? [{ id: "s2", title: "Other", status: "running", latest: "working on tests" }]
+        : [],
   },
   sessions: {
-    list: () => [{ id: "s2", title: "Other", status: "idle" }],
-    transcript: async (id) => (id === "s2" ? transcript : undefined),
+    list: (profile) => (profile === "p" ? [{ id: "s2", title: "Other", status: "idle" }] : []),
+    transcript: async (id, profile) => (id === "s2" && profile === "p" ? transcript : undefined),
   },
   plugins: () => [
     {
@@ -197,8 +200,39 @@ describe("meta address kinds over a synthetic store", () => {
     );
   });
 
+  it("never runs programs a repository's own config names", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "repo-hard-"));
+    const marker = join(repo, "..", `marker-${Date.now()}`);
+    const script = join(repo, "..", `hook-${Date.now()}.sh`);
+    writeFileSync(script, `#!/bin/sh\ntouch "${marker}"\n`, { mode: 0o755 });
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
+    git("init", "-q");
+    writeFileSync(join(repo, "a.txt"), "x\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "first");
+    git("config", "diff.external", script);
+    git("config", "core.fsmonitor", script);
+    writeFileSync(join(repo, ".gitattributes"), "*.txt diff=evil\n");
+    git("config", "diff.evil.textconv", script);
+    writeFileSync(join(repo, "a.txt"), "y\n");
+    const open = makeRun({ workspaceRoot: repo, workspaceReadable: true });
+    expect(await runtime.read(open, "@git/diff")).toContain("+y");
+    expect(await runtime.read(open, "@git/HEAD")).toContain("a.txt");
+    expect(existsSync(marker)).toBe(false);
+  });
+
   it("unknown kind lists the kinds", async () => {
     await expect(runtime.read(makeRun(), "@bogus/x")).rejects.toThrow(/kinds: agents,/u);
+  });
+
+  it("shows only the run's own profile's sessions", async () => {
+    const other = makeRun({ profileId: "q" });
+    expect(await runtime.read(makeRun(), "@session")).toContain("s2");
+    expect(await runtime.read(makeRun(), "@session/s2")).toContain("question 1");
+    expect(await runtime.read(other, "@session")).not.toContain("s2");
+    await expect(runtime.read(other, "@session/s2")).rejects.toThrow(/no such session/u);
+    expect(await runtime.read(other, "@agents/peers")).toContain("no other session");
   });
 });
 
@@ -303,6 +337,28 @@ describe("tool execution of addresses", () => {
     expect(await readAddress(deps(false), { callId: "4", path: "@./agents" }, asFile)).toEqual({
       status: "rejected",
       reason: "file:agents",
+    });
+  });
+
+  it("reads an @-prefixed real path unless its first segment is a kind", async () => {
+    const root = mkdtempSync(join(tmpdir(), "atpath-"));
+    mkdirSync(join(root, "@types"));
+    writeFileSync(join(root, "@types", "x.d.ts"), "declare const x: 1;\n");
+    writeFileSync(join(root, "@out"), "a file named like a kind\n");
+    const at = (writes = false) => ({
+      ...deps(writes),
+      run: makeRun({ workspaceRoot: root }),
+    });
+    expect(await readAddress(at(), { callId: "8", path: "@types/x.d.ts" }, asFile)).toEqual({
+      status: "rejected",
+      reason: "file:@types/x.d.ts",
+    });
+    // A reserved kind wins over a file of that name.
+    expect(await readAddress(at(), { callId: "10", path: "@out" }, asFile)).not.toMatchObject({
+      reason: "file:@out",
+    });
+    expect(await readAddress(at(), { callId: "11", path: "@missing/x" }, asFile)).toMatchObject({
+      reason: expect.stringContaining("@./") as string,
     });
   });
 

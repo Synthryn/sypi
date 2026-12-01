@@ -23,8 +23,8 @@ export interface PeerInfo {
 export interface AgentsPort {
   /** The subagents the session started (live and finished). */
   children(sessionId: string): readonly ChildWorkSnapshot[];
-  /** The other sessions this runtime holds open. */
-  peers(exceptSessionId: string): readonly PeerInfo[];
+  /** The other sessions of this profile this runtime holds open. */
+  peers(exceptSessionId: string, profileId: string): readonly PeerInfo[];
 }
 
 /** Messages a parent left for its subagents, read by the subagent itself at `@agents/inbox`. */
@@ -63,7 +63,7 @@ export function agentsKind(port: AgentsPort, inbox: AgentInbox): KindResolver {
       const [name] = address.path;
       if (name === undefined) return listing("agents", await this.list(run));
       if (name === "peers") {
-        const peers = port.peers(run.sessionId);
+        const peers = port.peers(run.sessionId, run.profileId);
         if (peers.length === 0) return "@agents/peers: no other session is open";
         return peers
           .map((peer) =>
@@ -117,21 +117,28 @@ export interface TranscriptTurn {
 }
 
 export interface SessionsPort {
-  list(): readonly { readonly id: string; readonly title: string; readonly status: string }[];
-  /** The saved messages in order, oldest first; undefined when no such session. */
-  transcript(id: string): Promise<readonly TranscriptTurn[] | undefined>;
+  /** Sessions of one profile only: another profile's sessions are never visible to a run. */
+  list(profileId: string): readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly status: string;
+  }[];
+  /** The saved messages in order, oldest first; undefined when no such session in that profile. */
+  transcript(id: string, profileId: string): Promise<readonly TranscriptTurn[] | undefined>;
 }
 
 export function sessionKind(port: SessionsPort): KindResolver {
   return {
     kind: "session",
-    async list() {
-      return port.list().map((s) => ({ path: s.id, detail: `${s.status}  ${s.title}` }));
+    async list(run) {
+      return port
+        .list(run.profileId)
+        .map((s) => ({ path: s.id, detail: `${s.status}  ${s.title}` }));
     },
     async read(run, address) {
       const [id] = address.path;
       if (id === undefined) return listing("session", await this.list(run));
-      const messages = await port.transcript(id);
+      const messages = await port.transcript(id, run.profileId);
       if (messages === undefined) throw new AddressError(`@session/${id}: no such session`);
       const turns: TranscriptTurn[][] = [];
       for (const message of messages) {

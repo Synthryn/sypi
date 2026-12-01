@@ -41,12 +41,16 @@ export async function createManagedFileTools(
       readonly path: string;
       readonly range?: FileReadRange;
     }): Promise<ManagedFileToolResult> {
-      if (addressDeps && isAddressPath(readInput.path))
-        return readAddress(addressDeps, readInput, (path) => plainRead({ ...readInput, path }));
-      const result = await read(readInput);
-      return result.status === "completed" && result.operation === "read"
-        ? { ...result, text: modelFileView(runEditFormat(execution.runId), result.text) }
-        : result;
+      // The file callback must not re-enter the address check: `@./@types/x` names the file `@types/x`.
+      const readFile = async (fileInput: typeof readInput): Promise<ManagedFileToolResult> => {
+        const result = await read(fileInput);
+        return result.status === "completed" && result.operation === "read"
+          ? { ...result, text: modelFileView(runEditFormat(execution.runId), result.text) }
+          : result;
+      };
+      return addressDeps && isAddressPath(readInput.path)
+        ? readAddress(addressDeps, readInput, (path) => readFile({ ...readInput, path }))
+        : readFile(readInput);
     },
     search: (searchInput: Parameters<typeof search>[0]) =>
       addressDeps && isAddressPath(searchInput.path)

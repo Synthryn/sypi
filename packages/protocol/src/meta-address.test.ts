@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  formatMetaAddress,
-  META_KIND_NAMES,
-  parseMetaAddress,
-  scanMetaAddresses,
-} from "./meta-address.ts";
+import { formatMetaAddress, META_KIND_NAMES, parseMetaAddress } from "./meta-address.ts";
 
 const ok = (token: string, kinds?: readonly string[]) => {
   const parsed = parseMetaAddress(token, kinds);
@@ -64,10 +59,5 @@ describe("meta address grammar", () => {
     expect(parseMetaAddress("@out/a:0-3").ok).toBe(false);
     expect(parseMetaAddress("@out/a:9-3").ok).toBe(false);
     expect(parseMetaAddress("@docs/../x").ok).toBe(false);
-  });
-
-  it("finds addresses in a prompt and leaves other @words alone", () => {
-    const found = scanMetaAddresses("see @agents/peers and @alice, plus @out/a.md:1-2.");
-    expect(found.map((a) => a.kind)).toEqual(["agents", "out"]);
   });
 });

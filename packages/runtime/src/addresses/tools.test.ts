@@ -27,6 +27,8 @@ async function open(writes: boolean) {
   mkdirSync(workspace);
   // A file called like a kind: only @./agents reaches it.
   writeFileSync(join(workspace, "agents"), "a plain file\n");
+  mkdirSync(join(workspace, "@scope"));
+  writeFileSync(join(workspace, "@scope", "pkg.txt"), "scoped\n");
   const store = join(temporary, "artifacts");
   mkdirSync(store, { mode: 0o700 });
   chmodSync(store, 0o700);
@@ -52,6 +54,7 @@ async function open(writes: boolean) {
     runId: "run",
     profileId: "p",
     writes,
+    workspaceRoot: workspace,
     settings: [{ key: "ask.enabled", value: "true", source: "client settings" }],
     outputs: { list: async () => [], read: async () => undefined },
   } as unknown as AddressRun;
@@ -88,6 +91,12 @@ it("read and search take addresses, and @./name still reaches the file of that n
       operation: "read",
       text: "a plain file\n",
     });
+    for (const path of ["@scope/pkg.txt", "@./@scope/pkg.txt"])
+      expect(await tools.read({ callId: `r-${path}`, path })).toMatchObject({
+        status: "completed",
+        operation: "read",
+        text: "scoped\n",
+      });
     expect(
       await tools.search({
         callId: "s1",

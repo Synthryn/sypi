@@ -129,8 +129,10 @@ export function installAddresses(ctx: RuntimeContext): void {
     });
   const running = (): Set<string> =>
     new Set([...ctx.activeTurns.values()].map((turn) => turn.session.identity.sessionId));
-  const session = (id: string) =>
-    [...ctx.sessions.values()].find((current) => current.identity.sessionId === id);
+  const session = (id: string, profileId: string) =>
+    [...ctx.sessions.values()].find(
+      (current) => current.identity.sessionId === id && current.profile.id === profileId,
+    );
   const runtime: AddressRuntime = createAddressRuntime({
     jobs: ctx.runTools.jobs,
     artifacts: createArtifactStore(() =>
@@ -143,9 +145,9 @@ export function installAddresses(ctx: RuntimeContext): void {
         [...ctx.childSnapshots.values()].filter(
           (snapshot) => snapshot.parent.identity.sessionId === sessionId,
         ),
-      peers: (except) =>
+      peers: (except, profileId) =>
         [...ctx.sessions.values()]
-          .filter((other) => other.identity.sessionId !== except)
+          .filter((other) => other.identity.sessionId !== except && other.profile.id === profileId)
           .map((other) => ({
             id: other.identity.sessionId,
             title: other.profile.displayName,
@@ -158,14 +160,16 @@ export function installAddresses(ctx: RuntimeContext): void {
           })),
     },
     sessions: {
-      list: () =>
-        [...ctx.sessions.values()].map((current) => ({
-          id: current.identity.sessionId,
-          title: current.profile.displayName,
-          status: running().has(current.identity.sessionId) ? "running" : "idle",
-        })),
-      transcript: async (id) => {
-        const current = session(id);
+      list: (profileId) =>
+        [...ctx.sessions.values()]
+          .filter((current) => current.profile.id === profileId)
+          .map((current) => ({
+            id: current.identity.sessionId,
+            title: current.profile.displayName,
+            status: running().has(current.identity.sessionId) ? "running" : "idle",
+          })),
+      transcript: async (id, profileId) => {
+        const current = session(id, profileId);
         return current === undefined
           ? undefined
           : readTranscript(ctx, current.identity, current.profile.id);

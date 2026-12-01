@@ -162,19 +162,44 @@ export function rulesKind(): KindResolver {
 
 const REV = /^[A-Za-z0-9][A-Za-z0-9._/~^@-]{0,200}$/u;
 
+/** Inherited GIT_* variables would redirect the command; the repository's own config must not run programs. */
+function gitEnvironment(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env))
+    if (!key.startsWith("GIT_")) env[key] = value;
+  return {
+    ...env,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_PAGER: "cat",
+  };
+}
+
 async function runGit(root: string, args: readonly string[]): Promise<string> {
   try {
-    const { stdout } = await git("git", ["--no-pager", "-c", "core.quotepath=off", ...args], {
-      cwd: root,
-      timeout: 10_000,
-      maxBuffer: 1024 * 1024,
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_PAGER: "cat" },
-    });
+    const { stdout } = await git(
+      "git",
+      [
+        "--no-pager",
+        "--no-optional-locks",
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "core.quotepath=off",
+        ...args,
+      ],
+      { cwd: root, timeout: 10_000, maxBuffer: 1024 * 1024, env: gitEnvironment() },
+    );
     return stdout;
   } catch {
     throw new AddressError("git could not answer; is the workspace a repository?");
   }
 }
+
+/** Flags that keep a repository's diff drivers and signature programs from running. */
+const NO_PROGRAMS = ["--no-ext-diff", "--no-textconv", "--no-show-signature"];
 
 export function gitKind(): KindResolver {
   return {
@@ -196,7 +221,7 @@ export function gitKind(): KindResolver {
       let out: string;
       if (first === "log") {
         const n = intQuery(address, "n", 20, 1, 200);
-        out = await runGit(root, ["log", "--oneline", "--decorate", `-n${n}`]);
+        out = await runGit(root, ["log", "--oneline", "--decorate", `-n${n}`, ...NO_PROGRAMS]);
       } else if (first === "branches") {
         out = await runGit(root, ["branch", "-a", "--format=%(HEAD) %(refname:short)  %(subject)"]);
       } else if (first === "diff") {
@@ -204,13 +229,22 @@ export function gitKind(): KindResolver {
         if (rev !== undefined && !REV.test(rev)) throw new AddressError("not a revision name");
         out = await runGit(root, [
           "diff",
+          ...NO_PROGRAMS.slice(0, 2),
           ...(address.query["staged"] === undefined ? [] : ["--staged"]),
           ...(rev === undefined ? [] : [rev]),
           "--",
         ]);
       } else {
         if (!REV.test(first)) throw new AddressError("not a revision name");
-        out = await runGit(root, ["show", "--stat", "--patch", "--no-color", first, "--"]);
+        out = await runGit(root, [
+          "show",
+          "--stat",
+          "--patch",
+          "--no-color",
+          ...NO_PROGRAMS,
+          first,
+          "--",
+        ]);
       }
       return clipText(lineRange(out === "" ? "(empty)" : out, address.range), MAX_TEXT_BYTES);
     },

@@ -143,16 +143,3 @@ export function formatMetaAddress(address: MetaAddress): string {
   const text = `${path}${query === "" ? "" : `?${query}`}`;
   return /\s/u.test(text) ? `@"${text}"${range}` : `@${text}${range}`;
 }
-
-/** Every address in a prompt: words that start with `@` and name one of `kinds`; other `@words` are not addresses. */
-export function scanMetaAddresses(
-  text: string,
-  kinds: readonly string[] = META_KIND_NAMES,
-): MetaAddress[] {
-  const found: MetaAddress[] = [];
-  for (const match of text.matchAll(/(?<=^|\s)@(?:"[^"]+"(?::\d+(?:-\d*)?)?|\S+)/gu)) {
-    const parsed = parseMetaAddress(match[0], kinds);
-    if (parsed.ok && parsed.address.kind !== "file") found.push(parsed.address);
-  }
-  return found;
-}

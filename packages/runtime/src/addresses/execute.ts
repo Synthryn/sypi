@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { resolve, sep } from "node:path";
 import { parseMetaAddress } from "../../../protocol/src/meta-address.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import type { OriginalStore } from "../artifacts/originals.ts";
@@ -82,10 +84,21 @@ function windowed(
   };
 }
 
-/** The plain file of an `@./name` escape; an `AddressError` when it carries selectors a file cannot take. */
-function fileEscape(path: string): string | AddressError | undefined {
-  const parsed = parseMetaAddress(path);
-  if (!parsed.ok || parsed.address.kind !== "file") return undefined;
+/**
+ * The plain file a path names instead of an address: the `@./name` escape, or an `@`-prefixed path
+ * whose first segment is no registered kind and that exists in the workspace (`@types/x.d.ts`).
+ * An `AddressError` when the escape carries selectors a file cannot take.
+ */
+function fileEscape(deps: AddressToolDeps, path: string): string | AddressError | undefined {
+  const parsed = parseMetaAddress(path, deps.runtime.kinds(deps.run));
+  if (!parsed.ok) {
+    if (parsed.unknownKind !== true) return undefined;
+    const full = resolve(deps.run.workspaceRoot, path);
+    return full.startsWith(`${resolve(deps.run.workspaceRoot)}${sep}`) && existsSync(full)
+      ? path
+      : undefined;
+  }
+  if (parsed.address.kind !== "file") return undefined;
   const { path: parts, range, query } = parsed.address;
   return range !== undefined || Object.keys(query).length > 0
     ? new AddressError("@./ names a plain file; select bytes with the range argument")
@@ -101,7 +114,7 @@ export async function readAddress(
   },
   readFile: (path: string) => Promise<ManagedFileToolResult>,
 ): Promise<ManagedFileToolResult> {
-  const file = fileEscape(input.path);
+  const file = fileEscape(deps, input.path);
   if (typeof file === "string") return readFile(file);
   const operation: ControlObject = {
     kind: "address-read",
@@ -129,7 +142,7 @@ export async function searchAddress(
   },
   searchFile: (path: string) => Promise<ManagedFileToolResult>,
 ): Promise<ManagedFileToolResult> {
-  const file = fileEscape(input.path);
+  const file = fileEscape(deps, input.path);
   if (typeof file === "string") return searchFile(file);
   const operation: ControlObject = {
     kind: "address-search",
