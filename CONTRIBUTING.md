@@ -256,6 +256,13 @@ or the exact GitHub release API URL
 put credentials in the URL or repository. GitHub release asset redirects are
 checked and fetched without forwarding the API token.
 
+The root `package.json` is the only place that declares the client's dependencies
+(`react`, `smol-toml`, `sytui`, `@types/react`); `apps/sypi` resolves them from the
+workspace root. `react-reconciler` has no importer in this repository: it is a runtime
+dependency of the pinned `sytui` archive, kept as a direct bundled dependency so the
+packed artifact carries it at the top of `node_modules` (`tests/consumer/build-package.test.mjs`
+asserts this).
+
 ## Native and platform evidence
 
 `*.native-test.mjs` files (for example `tests/consumer/stopped-context.native-test.mjs`)

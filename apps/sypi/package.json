@@ -9,14 +9,6 @@
     "test": "vitest run",
     "test:perf": "vitest run --config vitest.perf.config.ts"
   },
-  "dependencies": {
-    "react": "19.3.0",
-    "smol-toml": "1.9.1",
-    "sytui": "file:../../.cache/sytui/4741c67c06f8ec1f759ca8a9cc6362710fb3ff9a/packages/sytui-0.0.0.tgz"
-  },
-  "devDependencies": {
-    "@types/react": "19.3.0"
-  },
   "engines": {
     "node": ">=22.23.2 <23"
   }

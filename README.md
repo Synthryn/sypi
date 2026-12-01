@@ -19,7 +19,7 @@ what is still open. Managed permissions are not an OS sandbox.
 ## Install and start
 
 Requirements: Node.js 22.23.2 or newer in the Node 22 line, pnpm, and a prepared SyTUI bundle
-(the client depends on the single `sytui` package, pinned in `apps/sypi/package.json`).
+(the client depends on the single `sytui` package, pinned in the root `package.json`).
 
 ```sh
 node scripts/setup.mjs --sytui-bundle /path/to/qualified-sytui-bundle
