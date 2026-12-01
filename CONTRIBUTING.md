@@ -71,8 +71,11 @@ The unfiltered `pnpm run test:unit` runs `plugin-update.test.ts` and
 `plugin-permissions.test.ts` afterward in a separate one-worker lane. Their real
 plugin processes hold expiring effect leases while replacements drain; sharing
 the parallel pool can consume those leases before assertions observe the held
-run. The remaining files use `SYPI_UNIT_WORKERS` (default six). Explicit Vitest
-arguments retain the single-invocation selection behavior.
+run. The remaining files use `SYPI_UNIT_WORKERS` (default six). Client tests
+(`apps/sypi`) always run under the client's own config, which keeps them off your
+terminal multiplexer. Explicit arguments run once: client paths alone go to the
+client config, anything else runs with `apps/**` excluded, and mixing the two is
+refused.
 
 The canonical local full run is two commands, the same two the CI `unit` job runs:
 

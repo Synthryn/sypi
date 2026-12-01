@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -28,15 +36,19 @@ process.exit(${JSON.stringify(exits)}[prior] ?? 0);
 `,
     );
     const result = spawnSync(process.execPath, [join(root, "scripts/test-unit.mjs"), ...args], {
+      cwd: root,
       encoding: "utf8",
       timeout: 10000,
       env: { ...process.env, SYPI_UNIT_WORKERS: "3" },
     });
     assert.ifError(result.error);
-    const calls = readFileSync(join(root, "calls.jsonl"), "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line));
+    const log = join(root, "calls.jsonl");
+    const calls = existsSync(log)
+      ? readFileSync(log, "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line))
+      : [];
     return { status: result.status, calls, output: result.stdout + result.stderr };
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -76,22 +88,36 @@ void test("any lane failure remains a failure while every lane executes", () => 
   }
 });
 
-void test("explicit Vitest selectors retain one invocation without adding unrelated suites", () => {
+void test("explicit Vitest selectors retain one invocation that never reaches client tests", () => {
   const args = [serialFiles[0], "--testNamePattern", "managed replacement"];
   const result = run(args);
   assert.equal(result.status, 0, result.output);
   assert.equal(result.calls.length, 1);
-  assert.deepEqual(result.calls[0].slice(-args.length), args);
-  assert.equal(result.calls[0].includes(serialFiles[1]), false);
+  const [call] = result.calls;
+  assert.deepEqual(call.slice(-args.length), args);
+  assert.equal(call[call.indexOf("apps/**") - 1], "--exclude");
+  assert.equal(call.includes(serialFiles[1]), false);
 });
 
-void test("an explicit client path runs only under the client config", () => {
-  const result = run(["apps/sypi/src/features/panes/panes.test.tsx"]);
-  assert.equal(result.status, 0, result.output);
-  assert.equal(result.calls.length, 1);
-  const [call] = result.calls;
-  assert.match(call[call.indexOf("--config") + 1], /apps\/sypi\/vitest\.config\.ts$/u);
-  assert.equal(call.at(-1), "src/features/panes/panes.test.tsx");
+void test("an explicit client path, however spelled, runs only under the client config", () => {
+  for (const path of [
+    "apps/sypi/src/features/panes/panes.test.tsx",
+    "./apps/sypi/src/features/panes/panes.test.tsx",
+  ]) {
+    const result = run([path]);
+    assert.equal(result.status, 0, result.output);
+    assert.equal(result.calls.length, 1);
+    const [call] = result.calls;
+    assert.match(call[call.indexOf("--config") + 1], /apps\/sypi\/vitest\.config\.ts$/u);
+    assert.equal(call.at(-1), "src/features/panes/panes.test.tsx");
+  }
+});
+
+void test("a client path mixed with other arguments is refused before any run", () => {
+  const result = run(["apps/sypi/src/features/panes/panes.test.tsx", "-t", "exit"]);
+  assert.equal(result.status, 2);
+  assert.match(result.output, /client paths/u);
+  assert.deepEqual(result.calls, []);
 });
 
 void test("node lane selects every tracked node:test file except those needing prepared inputs", () => {

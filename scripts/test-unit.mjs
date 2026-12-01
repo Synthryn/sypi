@@ -15,7 +15,7 @@
 // tests; a missing one stops the run with the command that builds it.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -116,17 +116,30 @@ const client = (selection) => ({
   cwd: join(root, "apps/sypi"),
   selection,
 });
-const clientArgs = args.filter((arg) => arg.startsWith("apps/sypi/"));
-const otherArgs = args.filter((arg) => !arg.startsWith("apps/sypi/"));
+const clientRoot = join(root, "apps/sypi");
+// A path inside the client (any spelling) becomes relative to it; flags and other paths stay as is.
+const clientPath = (arg) => {
+  if (arg.startsWith("-")) return undefined;
+  const inside = relative(clientRoot, resolve(arg));
+  return inside.startsWith("..") || isAbsolute(inside) ? undefined : inside || ".";
+};
+const clientArgs = args.map(clientPath);
+if (clientArgs.some((arg) => arg !== undefined) && clientArgs.some((arg) => arg === undefined)) {
+  console.error(
+    "test-unit: pass client paths (apps/sypi) on their own; other arguments would run them, or the rest of the repository, outside the client config",
+  );
+  process.exit(2);
+}
 const lanes = args.length
-  ? [
-      ...(otherArgs.length
-        ? [{ workers: process.env["SYPI_UNIT_WORKERS"] ?? "6", selection: otherArgs }]
-        : []),
-      ...(clientArgs.length
-        ? [client(clientArgs.map((arg) => arg.slice("apps/sypi/".length)))]
-        : []),
-    ]
+  ? clientArgs.every((arg) => arg !== undefined)
+    ? [client(clientArgs)]
+    : [
+        {
+          workers: process.env["SYPI_UNIT_WORKERS"] ?? "6",
+          // Positional selectors are substrings: keep a filter like "panes" from reaching client tests.
+          selection: ["--exclude", "apps/**", ...args],
+        },
+      ]
   : [
       {
         workers: process.env["SYPI_UNIT_WORKERS"] ?? "6",
