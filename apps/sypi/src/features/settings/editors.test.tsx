@@ -60,9 +60,9 @@ describe("status line editor", () => {
       .frame()
       .split("\n")
       .filter((line) => line.includes("/work/proj"));
-    // the preview line follows the staged layout, the live bar still the saved one
+    // the preview line follows the staged layout, the live bar still the saved one; the phone
+    // preview has no room for the workspace at 45 columns, so it is not among these lines
     expect(preview.map((line) => line.indexOf("Default") > line.indexOf("/work/proj"))).toEqual([
-      true,
       true,
       false,
     ]);
