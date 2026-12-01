@@ -1,3 +1,4 @@
+import { isRecord, parseJsonObject } from "../../../../protocol/src/value-guards.ts";
 import { randomBytes, randomUUID } from "node:crypto";
 import { parseOAuthToken, type CodeLogin, type LoginEnv } from "./browser-login.ts";
 import {
@@ -38,10 +39,7 @@ const MAX_BODY = 262_144;
 const PROJECT = /^[a-z][a-z0-9-]{4,60}[a-z0-9]$/u;
 
 type Json = Record<string, unknown>;
-const object = (value: unknown): Json | undefined =>
-  value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Json)
-    : undefined;
+const object = (value: unknown): Json | undefined => (isRecord(value) ? value : undefined);
 
 class DiscoveryError extends Error {
   constructor(reason: string) {
@@ -153,7 +151,7 @@ function wrapRequest(
   model: string,
   inner: string,
 ): string {
-  const request = JSON.parse(inner) as Json;
+  const request = parseJsonObject(inner, "provider request body");
   if (profile.session === true)
     request["sessionId"] =
       `-${BigInt(`0x${randomBytes(8).toString("hex")}`) % 9_000_000_000_000_000_000n}`;

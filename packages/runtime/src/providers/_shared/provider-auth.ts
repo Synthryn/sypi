@@ -1,3 +1,4 @@
+import { isRecord, parseJsonObject } from "../../../../protocol/src/value-guards.ts";
 import { openaiSubscription } from "../openai/subscription.ts";
 import {
   BROWSER_LOGINS,
@@ -425,7 +426,7 @@ export class ProviderAuth {
       if (!response.ok) throw new Error("status");
       const raw = await response.text();
       if (raw.length > 65_536) throw new Error("size");
-      const token = JSON.parse(raw) as Record<string, unknown>;
+      const token = parseJsonObject(raw, "token response");
       const accessToken = token["access_token"];
       const refreshToken = token["refresh_token"] ?? previousRefresh;
       const expiresIn = token["expires_in"];
@@ -459,11 +460,12 @@ function codexAccountId(idToken: string | undefined): string {
     if (!idToken || idToken.length > 32_768) throw new Error("token");
     const payload = idToken.split(".")[1];
     if (!payload) throw new Error("token");
-    const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as Record<
-      string,
-      unknown
-    >;
-    const auth = claims[openaiSubscription.accountNamespace] as Record<string, unknown>;
+    const claims = parseJsonObject(
+      Buffer.from(payload, "base64url").toString("utf8"),
+      "identity token claims",
+    );
+    const auth = claims[openaiSubscription.accountNamespace];
+    if (!isRecord(auth)) throw new Error("claim");
     const id = auth[openaiSubscription.accountClaim];
     // This claim routes a token-authenticated request; it never grants local authority.
     if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,256}$/u.test(id)) throw new Error("claim");

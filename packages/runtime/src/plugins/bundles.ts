@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { PackageCatalog } from "./catalog.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 /** A named set of official packages a person can install together. */
 export interface CatalogBundle {
@@ -20,16 +21,18 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 
 /** Validate a bundle file against the packages catalog: every member must be an official package. */
 export function parseBundleCatalog(value: unknown, packages: PackageCatalog): BundleCatalog {
-  const file = value as Partial<BundleCatalog> | null;
-  if (!file || typeof file !== "object" || file.schemaVersion !== 1 || !Array.isArray(file.bundles))
+  if (!isRecord(value) || value["schemaVersion"] !== 1 || !Array.isArray(value["bundles"]))
     throw new Error("Invalid bundle catalog");
-  if (file.bundles.length > 32) throw new Error("Too many bundles");
+  if (value["bundles"].length > 32) throw new Error("Too many bundles");
+  const listed: readonly unknown[] = value["bundles"];
   const official = new Set(
     packages.packages.filter(({ provenance }) => provenance === "official").map(({ id }) => id),
   );
   const seen = new Set<string>();
-  for (const bundle of file.bundles as readonly Partial<CatalogBundle>[]) {
-    const { id, title, icon, description, plugins } = bundle ?? {};
+  const bundles: CatalogBundle[] = [];
+  for (const bundle of listed) {
+    const entry: Record<string, unknown> = isRecord(bundle) ? bundle : {};
+    const { id, title, icon, description, plugins } = entry;
     if (
       typeof id !== "string" ||
       !SLUG.test(id) ||
@@ -48,15 +51,17 @@ export function parseBundleCatalog(value: unknown, packages: PackageCatalog): Bu
       throw new Error(`Invalid bundle: ${String(id)}`);
     if (seen.has(id)) throw new Error(`Duplicate bundle: ${id}`);
     seen.add(id);
-    const members = new Set<unknown>();
-    for (const plugin of plugins) {
+    const members = new Set<string>();
+    const memberList: readonly unknown[] = plugins;
+    for (const plugin of memberList) {
       if (typeof plugin !== "string" || !official.has(plugin))
         throw new Error(`Bundle ${id} names a package that is not an official catalog package`);
       if (members.has(plugin)) throw new Error(`Bundle ${id} lists ${plugin} twice`);
       members.add(plugin);
     }
+    bundles.push({ id, title, icon, description, plugins: [...members] });
   }
-  return file as BundleCatalog;
+  return { schemaVersion: 1, bundles };
 }
 
 /** The bundles shipped next to the packages catalog at `directory` (its `catalog/` folder). */

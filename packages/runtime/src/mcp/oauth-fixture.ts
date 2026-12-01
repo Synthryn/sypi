@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type IncomingMessage, type Server } from "node:http";
+import { parseJsonObject } from "../../../protocol/src/value-guards.ts";
 
 export interface FakeOAuthOptions {
   /** Lifetime in seconds of issued access tokens. */
@@ -100,7 +101,7 @@ export async function startFakeOAuth(options: FakeOAuthOptions = {}): Promise<Fa
           code_challenge_methods_supported: options.pkce ?? ["S256"],
         });
       if (url.pathname === "/as/register") {
-        registrations.push(JSON.parse(await body(request)) as Record<string, unknown>);
+        registrations.push(parseJsonObject(await body(request), "registration request"));
         return send(201, { client_id: `client-${registrations.length}` });
       }
       if (url.pathname === "/as/authorize") {

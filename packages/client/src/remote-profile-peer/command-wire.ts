@@ -4,7 +4,7 @@ import type {
   RuntimeCommandSettingsSummary,
 } from "../../../runtime/src/sessions/command-execution.ts";
 import { oneOf } from "../../../protocol/src/value-guards.ts";
-import { checkedAs, record, text } from "./wire.ts";
+import { record, text } from "./wire.ts";
 import { privateRuntimeCommandApproval } from "./approval-wire.ts";
 import { privateRuntimeActiveStop, stopIdentifier } from "./queue-wire.ts";
 
@@ -122,7 +122,8 @@ function commandResultOutput(value: unknown): RuntimeCommandResultProjection["st
   });
 }
 
-function commandResultCleanup(value: unknown): RuntimeCommandResultProjection["cleanup"] {
+type CommandCleanup = NonNullable<RuntimeCommandResultProjection["cleanup"]>;
+function assertCommandCleanup(value: unknown): asserts value is CommandCleanup {
   if (!record(value)) throw new Error("private runtime returned invalid command cleanup");
   const signalSent = value["signalSent"];
   if (
@@ -134,8 +135,7 @@ function commandResultCleanup(value: unknown): RuntimeCommandResultProjection["c
     throw new Error("private runtime returned invalid command cleanup signal");
   }
   if (value["status"] === "not_started" && value["scope"] === "none") {
-    if (Object.keys(value).length === 2)
-      return Object.freeze({ status: "not_started", scope: "none" });
+    if (Object.keys(value).length === 2) return;
     if (
       Object.keys(value).length === 6 &&
       value["groupEmpty"] === null &&
@@ -143,7 +143,7 @@ function commandResultCleanup(value: unknown): RuntimeCommandResultProjection["c
       value["detachedDescendants"] === "not_certified" &&
       signalSent === null
     ) {
-      return checkedAs<NonNullable<RuntimeCommandResultProjection["cleanup"]>>(value);
+      return;
     }
   }
   if (
@@ -158,9 +158,53 @@ function commandResultCleanup(value: unknown): RuntimeCommandResultProjection["c
       (value["status"] === "incomplete" && typeof value["groupEmpty"] === "boolean") ||
       (value["status"] === "unknown" && value["groupEmpty"] === null))
   ) {
-    return checkedAs<NonNullable<RuntimeCommandResultProjection["cleanup"]>>(value);
+    return;
   }
   throw new Error("private runtime returned invalid command cleanup");
+}
+
+function commandResultCleanup(value: unknown): CommandCleanup {
+  assertCommandCleanup(value);
+  // The two-field form (nothing started) is the only one that arrives without its detail fields.
+  return Object.keys(value).length === 2 ? Object.freeze({ ...value }) : value;
+}
+type CommandDecision = NonNullable<RuntimeCommandResultProjection["decision"]>;
+function assertCommandDecision(decision: unknown): asserts decision is CommandDecision {
+  if (
+    !record(decision) ||
+    (decision["mode"] !== "always-ask" &&
+      decision["mode"] !== "auto-approve" &&
+      decision["mode"] !== "approve-all") ||
+    (decision["source"] !== "mode" &&
+      decision["source"] !== "user" &&
+      decision["source"] !== "review")
+  ) {
+    throw new Error("private runtime returned an invalid command decision");
+  }
+  const bindingKeys = ["binding", "actionBinding", "contextBinding", "policyBinding"];
+  if (
+    Object.keys(decision).some(
+      (key) => !["mode", "source", ...bindingKeys, "reviewer"].includes(key),
+    ) ||
+    (Object.keys(decision).length !== 2 &&
+      Object.keys(decision).length !== 6 &&
+      Object.keys(decision).length !== 7) ||
+    (Object.keys(decision).length >= 6 &&
+      !bindingKeys.every((key) => stopIdentifier(decision[key])))
+  ) {
+    throw new Error("private runtime returned invalid command decision bindings");
+  }
+  const reviewer = decision["reviewer"];
+  if (
+    reviewer !== undefined &&
+    (!record(reviewer) ||
+      Object.keys(reviewer).length !== 3 ||
+      !text(reviewer["provider"]) ||
+      !text(reviewer["model"]) ||
+      (reviewer["decision"] !== "allow" && reviewer["decision"] !== "deny"))
+  ) {
+    throw new Error("private runtime returned an invalid command reviewer receipt");
+  }
 }
 
 export function privateRuntimeCommandResult(value: unknown): RuntimeCommandResultProjection {
@@ -247,45 +291,7 @@ export function privateRuntimeCommandResult(value: unknown): RuntimeCommandResul
     throw new Error("private runtime returned an invalid command result reason");
   }
   const decision = value["decision"];
-  let normalizedDecision: RuntimeCommandResultProjection["decision"];
-  if (decision !== undefined) {
-    if (
-      !record(decision) ||
-      (decision["mode"] !== "always-ask" &&
-        decision["mode"] !== "auto-approve" &&
-        decision["mode"] !== "approve-all") ||
-      (decision["source"] !== "mode" &&
-        decision["source"] !== "user" &&
-        decision["source"] !== "review")
-    ) {
-      throw new Error("private runtime returned an invalid command decision");
-    }
-    const bindingKeys = ["binding", "actionBinding", "contextBinding", "policyBinding"];
-    if (
-      Object.keys(decision).some(
-        (key) => !["mode", "source", ...bindingKeys, "reviewer"].includes(key),
-      ) ||
-      (Object.keys(decision).length !== 2 &&
-        Object.keys(decision).length !== 6 &&
-        Object.keys(decision).length !== 7) ||
-      (Object.keys(decision).length >= 6 &&
-        !bindingKeys.every((key) => stopIdentifier(decision[key])))
-    ) {
-      throw new Error("private runtime returned invalid command decision bindings");
-    }
-    const reviewer = decision["reviewer"];
-    if (
-      reviewer !== undefined &&
-      (!record(reviewer) ||
-        Object.keys(reviewer).length !== 3 ||
-        !text(reviewer["provider"]) ||
-        !text(reviewer["model"]) ||
-        (reviewer["decision"] !== "allow" && reviewer["decision"] !== "deny"))
-    ) {
-      throw new Error("private runtime returned an invalid command reviewer receipt");
-    }
-    normalizedDecision = checkedAs<RuntimeCommandResultProjection["decision"]>(decision);
-  }
+  if (decision !== undefined) assertCommandDecision(decision);
   if (
     (value["status"] === "completed" &&
       (stdout === undefined ||
@@ -322,6 +328,6 @@ export function privateRuntimeCommandResult(value: unknown): RuntimeCommandResul
     ...(exitCode === undefined ? {} : { exitCode }),
     ...(signal === undefined ? {} : { signal }),
     ...(cleanup === undefined ? {} : { cleanup }),
-    ...(normalizedDecision === undefined ? {} : { decision: normalizedDecision }),
+    ...(decision === undefined ? {} : { decision }),
   });
 }

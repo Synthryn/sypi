@@ -207,6 +207,7 @@ export function resolvedProfile(value: unknown): ResolvedProfile {
   ) {
     throw new Error("private runtime returned invalid profile diagnostics");
   }
+  // Funnel kept: section contents are checked by per-section parsers that narrow only their own part, not ResolvedProfile.
   return checkedAs<ResolvedProfile>(value);
 }
 
@@ -276,5 +277,6 @@ export function definition(value: unknown): ProfileDefinition {
   ) {
     throw new Error("private runtime returned an invalid profile definition");
   }
+  // Funnel kept: only the envelope fields are checked here; section contents are the profile layer's.
   return checkedAs<ProfileDefinition>(value);
 }

@@ -35,8 +35,12 @@ export interface WakeViews {
 const keyOf = (profileId: string, packageId: string, viewId: string, origin: string): string =>
   JSON.stringify([profileId, packageId, viewId, origin]);
 const partsOf = (key: string) => {
-  const [profileId = "", packageId = "", viewId = "", origin = ""] = JSON.parse(key) as string[];
-  return { profileId, packageId, viewId, origin };
+  const parts: readonly unknown[] = JSON.parse(key);
+  const part = (index: number): string => {
+    const value = parts[index];
+    return typeof value === "string" ? value : "";
+  };
+  return { profileId: part(0), packageId: part(1), viewId: part(2), origin: part(3) };
 };
 
 /** The wake a view asks for: its first text node `wake:<epoch ms>:<command>`, whose text is the command's argument. */

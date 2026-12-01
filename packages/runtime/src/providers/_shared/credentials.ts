@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { isRecord, oneOf } from "../../../../protocol/src/value-guards.ts";
 import { join } from "node:path";
 import {
   openPrivateSubdirectory,
@@ -95,63 +96,70 @@ export function bearerToken(secret: CredentialSecret): string | undefined {
       ? secret.accessToken
       : undefined;
 }
-function validateIdentity(record: CredentialIdentity): void {
+function validateIdentity(record: unknown): asserts record is CredentialIdentity {
+  const binding = isRecord(record) ? record["binding"] : undefined;
   if (
-    !/^credential-[a-f0-9-]{36}$/u.test(record.id) ||
-    ![
-      record.binding.provider,
-      record.binding.accountId,
-      record.binding.model,
-      record.binding.kind,
-    ].every((value) => text(value, 256)) ||
-    (record.binding.optionsJson !== undefined && !text(record.binding.optionsJson))
+    !isRecord(record) ||
+    !isRecord(binding) ||
+    typeof record["id"] !== "string" ||
+    !/^credential-[a-f0-9-]{36}$/u.test(record["id"]) ||
+    ![binding["provider"], binding["accountId"], binding["model"], binding["kind"]].every((value) =>
+      text(value, 256),
+    ) ||
+    (binding["optionsJson"] !== undefined && !text(binding["optionsJson"]))
   )
     throw new Error("Invalid credential metadata");
 }
 const INVALID_TOKEN_SET = () => new Error("Invalid credential token set");
-export function assertCredentialSecret(
-  secret: CredentialSecret | undefined,
-): asserts secret is CredentialSecret {
-  if (secret === undefined || typeof secret !== "object") throw INVALID_TOKEN_SET();
+const matches = (pattern: RegExp, value: unknown): boolean =>
+  typeof value === "string" && pattern.test(value);
+export function assertCredentialSecret(secret: unknown): asserts secret is CredentialSecret {
+  if (!isRecord(secret)) throw INVALID_TOKEN_SET();
   const token = (value: unknown): boolean => text(value) && !value.includes(" ");
-  switch (secret.type) {
+  switch (secret["type"]) {
     case "api-key":
-      if (!token(secret.apiKey)) throw INVALID_TOKEN_SET();
+      if (!token(secret["apiKey"])) throw INVALID_TOKEN_SET();
       return;
-    case "oauth":
+    case "oauth": {
+      const expiresAt = secret["expiresAt"];
       if (
-        !token(secret.accessToken) ||
-        !token(secret.refreshToken) ||
-        !Number.isSafeInteger(secret.expiresAt) ||
-        secret.expiresAt <= 0
+        !token(secret["accessToken"]) ||
+        !token(secret["refreshToken"]) ||
+        typeof expiresAt !== "number" ||
+        !Number.isSafeInteger(expiresAt) ||
+        expiresAt <= 0
       )
         throw INVALID_TOKEN_SET();
       return;
+    }
     case "aws":
       if (
-        !/^[A-Z0-9]{16,128}$/u.test(secret.accessKeyId) ||
-        !token(secret.secretAccessKey) ||
-        (secret.sessionToken !== undefined && !token(secret.sessionToken))
+        !matches(/^[A-Z0-9]{16,128}$/u, secret["accessKeyId"]) ||
+        !token(secret["secretAccessKey"]) ||
+        (secret["sessionToken"] !== undefined && !token(secret["sessionToken"]))
       )
         throw INVALID_TOKEN_SET();
       return;
     case "vertex-service-account":
-      if (!text(secret.clientEmail, 256) || !/^[A-Za-z0-9+/=]{100,8192}$/u.test(secret.privateKey))
+      if (
+        !text(secret["clientEmail"], 256) ||
+        !matches(/^[A-Za-z0-9+/=]{100,8192}$/u, secret["privateKey"])
+      )
         throw INVALID_TOKEN_SET();
       return;
     case "entra-client":
       if (
-        !/^[A-Za-z0-9.-]{1,256}$/u.test(secret.tenantId) ||
-        !/^[A-Za-z0-9-]{1,64}$/u.test(secret.clientId) ||
-        !token(secret.clientSecret)
+        !matches(/^[A-Za-z0-9.-]{1,256}$/u, secret["tenantId"]) ||
+        !matches(/^[A-Za-z0-9-]{1,64}$/u, secret["clientId"]) ||
+        !token(secret["clientSecret"])
       )
         throw INVALID_TOKEN_SET();
       return;
     case "external":
       if (
-        !["aws", "vertex", "entra"].includes(secret.cloud) ||
-        !["environment", "shared-config"].includes(secret.source) ||
-        (secret.profile !== undefined && !/^[A-Za-z0-9_.-]{1,128}$/u.test(secret.profile))
+        !oneOf(["aws", "vertex", "entra"], secret["cloud"]) ||
+        !oneOf(["environment", "shared-config"], secret["source"]) ||
+        (secret["profile"] !== undefined && !matches(/^[A-Za-z0-9_.-]{1,128}$/u, secret["profile"]))
       )
         throw INVALID_TOKEN_SET();
       return;
@@ -168,19 +176,22 @@ function assertNoLeak(metadata: string, secret: CredentialSecret): void {
   )
     throw new Error("Credential metadata must not contain secret bytes");
 }
-function validate(record: CredentialRecord): void {
+function validate(record: unknown): asserts record is CredentialRecord {
+  if (!isRecord(record)) throw new Error("Invalid credential metadata");
   validateIdentity(record);
-  if (!text(record.revision, 64)) throw new Error("Invalid credential revision");
-  assertCredentialSecret(record.secret);
-  assertNoLeak(JSON.stringify(record.binding), record.secret);
+  if (!text(record["revision"], 64)) throw new Error("Invalid credential revision");
+  const secret = record["secret"];
+  assertCredentialSecret(secret);
+  assertNoLeak(JSON.stringify(record.binding), secret);
 }
-function validateStored(record: StoredCredential): void {
-  if (record.vault === "os") {
-    if (record.secret !== undefined) throw new Error("Invalid credential storage");
+function validateStored(record: unknown): asserts record is StoredCredential {
+  if (!isRecord(record)) throw new Error("Invalid credential metadata");
+  if (record["vault"] === "os") {
+    if (record["secret"] !== undefined) throw new Error("Invalid credential storage");
     validateIdentity(record);
-    if (!text(record.revision, 64)) throw new Error("Invalid credential revision");
-  } else if (record.vault === undefined) {
-    validate(record as CredentialRecord);
+    if (!text(record["revision"], 64)) throw new Error("Invalid credential revision");
+  } else if (record["vault"] === undefined) {
+    validate(record);
   } else throw new Error("Invalid credential storage");
 }
 
@@ -243,27 +254,36 @@ export class CredentialStore {
   }
   private read(): CredentialFile {
     try {
-      const value = readPrivateJson(this.path, MAX_BYTES) as CredentialFile | undefined;
+      const value: unknown = readPrivateJson(this.path, MAX_BYTES);
       if (value === undefined) return { version: 1, credentials: [], identities: [] };
       if (
-        value.version !== 1 ||
-        !Array.isArray(value.credentials) ||
-        value.credentials.length > 256 ||
-        !Array.isArray(value.identities) ||
-        value.identities.length > 4096
+        !isRecord(value) ||
+        value["version"] !== 1 ||
+        !Array.isArray(value["credentials"]) ||
+        value["credentials"].length > 256 ||
+        !Array.isArray(value["identities"]) ||
+        value["identities"].length > 4096
       )
         throw new Error("schema");
+      const listedCredentials: readonly unknown[] = value["credentials"];
+      const listedIdentities: readonly unknown[] = value["identities"];
+      const credentials: StoredCredential[] = [];
+      const identities: CredentialIdentity[] = [];
       const ids = new Set<string>();
       const accounts = new Set<string>();
-      for (const record of value.credentials) {
+      for (const record of listedCredentials) {
         validateStored(record);
         const account = JSON.stringify([record.binding.provider, record.binding.accountId]);
         if (ids.has(record.id) || accounts.has(account)) throw new Error("duplicate");
         ids.add(record.id);
         accounts.add(account);
+        credentials.push(record);
       }
-      for (const identity of value.identities) validateIdentity(identity);
-      return value;
+      for (const identity of listedIdentities) {
+        validateIdentity(identity);
+        identities.push(identity);
+      }
+      return { version: 1, credentials, identities };
     } catch {
       throw new Error(
         "Cannot read private credential file; check ownership, permissions and format",
@@ -284,8 +304,9 @@ export class CredentialStore {
       const encoded = backend.read(this.account(record.id, record.revision));
       if (encoded === undefined) throw new Error("Credential is missing from the OS secret store");
       try {
-        secret = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as CredentialSecret;
-        assertCredentialSecret(secret);
+        const decoded: unknown = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+        assertCredentialSecret(decoded);
+        secret = decoded;
       } catch {
         throw new Error("Credential in the OS secret store is unreadable");
       }

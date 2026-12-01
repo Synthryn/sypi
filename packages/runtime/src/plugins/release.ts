@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { t } from "tar";
 import { catalogManifestMatches, type CatalogEntry } from "./catalog.ts";
 import { parseCachedManifest } from "./manifest-cache.ts";
-import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
+import { isRecord, parseJsonObject } from "../../../protocol/src/value-guards.ts";
 
 /**
  * Dry-run release bundles for first-party optional packages. A bundle describes an already
@@ -57,6 +57,14 @@ interface ReleaseInput {
   readonly sdkVersion: string;
 }
 
+/** The names a package.json map field holds; a present field that is not an object is refused. */
+function packageFieldNames(metadata: Record<string, unknown>, field: string): string[] {
+  const value = metadata[field];
+  if (value === undefined) return [];
+  if (!isRecord(value)) throw new Error(`Archive package.json ${field} must be an object`);
+  return Object.keys(value);
+}
+
 /** Throws unless the archive is exactly the catalog-pinned, lifecycle-script-free package. */
 export function buildReleaseBundle(input: ReleaseInput): {
   directory: string;
@@ -72,20 +80,17 @@ export function buildReleaseBundle(input: ReleaseInput): {
   if (!manifestBytes || !packageBytes)
     throw new Error("Archive lacks package.json or plugin-manifest.json");
   const manifest = parseCachedManifest(manifestBytes);
-  const metadata = JSON.parse(packageBytes.toString("utf8")) as {
-    scripts?: Record<string, string>;
-    dependencies?: Record<string, string>;
-  };
+  const metadata = parseJsonObject(packageBytes.toString("utf8"), "package.json");
   // The catalog pins the digest of the manifest as written, which parsing may reorder.
-  const pinned: PluginManifest = JSON.parse(manifestBytes.toString("utf8"));
+  const pinned: unknown = JSON.parse(manifestBytes.toString("utf8"));
   if (!catalogManifestMatches(input.entry, pinned))
     throw new Error(`Archive manifest differs from the catalog pin: ${input.entry.id}`);
-  const lifecycle = Object.keys(metadata.scripts ?? {}).filter((name) =>
+  const lifecycle = packageFieldNames(metadata, "scripts").filter((name) =>
     LIFECYCLE_SCRIPTS.includes(name),
   );
   if (lifecycle.length > 0)
     throw new Error(`Package declares install lifecycle scripts: ${lifecycle.join(", ")}`);
-  const runtimeDependencies = Object.keys(metadata.dependencies ?? {}).toSorted();
+  const runtimeDependencies = packageFieldNames(metadata, "dependencies").toSorted();
   const directory = `${input.entry.id}-${input.entry.version}`;
   const archiveName = `sypi-${input.entry.id}-${input.entry.version}.tgz`;
   const release = {

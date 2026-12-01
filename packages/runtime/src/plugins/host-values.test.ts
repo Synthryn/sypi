@@ -51,3 +51,9 @@ it("reads settings by the package's own id and defaults to the workspace alone",
   const settings = hostValueEnvironment(["packageSettings"], context("other"));
   expect(JSON.parse(settings["SYPI_PLUGIN_SETTINGS"] ?? "null")).toEqual({ workspace: "ws" });
 });
+
+it("refuses a settings file that is not an object instead of spreading it into the settings", () => {
+  const given = context("broken");
+  writeFileSync(join(given.stateDirectory, "broken.json"), JSON.stringify(["a", "b"]));
+  expect(() => hostValueEnvironment(["packageSettings"], given)).toThrow(/must be a JSON object/u);
+});

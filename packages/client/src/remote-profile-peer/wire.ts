@@ -41,8 +41,9 @@ export function wireParams(value: unknown): ControlObject {
 }
 
 /**
- * The typed exit of a hand-written wire guard: the caller has already checked every field `T`
- * names, which TypeScript cannot follow from field-by-field checks into a nominal type.
+ * The typed exit of a wire guard whose checks TypeScript cannot follow (key-list loops, callbacks,
+ * helpers that return a status). A guard that can be an assertion function or type predicate must
+ * be one instead; every call site here states why it cannot.
  */
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- the caller names the type its own guard checked
 export function checkedAs<T>(value: unknown): T {

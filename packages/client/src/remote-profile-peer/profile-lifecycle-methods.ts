@@ -9,7 +9,7 @@ import type {
   ProfileDraftCopyResult,
   ProfileDraftCreateResult,
 } from "../../../runtime/src/profiles/drafts/types.ts";
-import { checkedAs, resultObject, record, text } from "./wire.ts";
+import { resultObject, record, text } from "./wire.ts";
 import { privateOmissions } from "./queue-wire.ts";
 import { importedDefinition, definition } from "./profile-wire.ts";
 import type {
@@ -18,6 +18,41 @@ import type {
 } from "../remote-profile-peer.ts";
 import { parseProfileGrants } from "./approval-wire.ts";
 import type { PeerContext } from "./peer-context.ts";
+
+function assertStarterOffer(value: unknown, profileId: string): asserts value is StarterOffer {
+  if (
+    !record(value) ||
+    Object.keys(value).length !== 8 ||
+    value["profileId"] !== profileId ||
+    !text(value["id"]) ||
+    !text(value["workspaceId"]) ||
+    !text(value["incarnation"]) ||
+    typeof value["epoch"] !== "number" ||
+    !Number.isSafeInteger(value["epoch"]) ||
+    value["epoch"] < 0 ||
+    !["General", "Review", "Planning"].includes(String(value["starter"])) ||
+    !text(value["risk"]) ||
+    !Array.isArray(value["selectors"])
+  )
+    throw new Error("invalid starter offer");
+  const expected =
+    value["starter"] === "Planning"
+      ? []
+      : [
+          { family: "file", operations: ["read"], resource: { kind: "glob", path: "**" } },
+          ...(value["starter"] === "General"
+            ? [
+                {
+                  family: "file",
+                  operations: ["write", "edit"],
+                  resource: { kind: "glob", path: "src/**" },
+                },
+              ]
+            : []),
+        ];
+  if (!isDeepStrictEqual(structuredClone(value["selectors"]), expected))
+    throw new Error("invalid starter selectors");
+}
 
 export function profileLifecycleMethods(
   ctx: PeerContext,
@@ -105,39 +140,8 @@ export function profileLifecycleMethods(
     },
     async getStarterOffer(profileId) {
       const value = await call("client.profile.starter.offer", { profileId });
-      if (
-        !record(value) ||
-        Object.keys(value).length !== 8 ||
-        value["profileId"] !== profileId ||
-        !text(value["id"]) ||
-        !text(value["workspaceId"]) ||
-        !text(value["incarnation"]) ||
-        typeof value["epoch"] !== "number" ||
-        !Number.isSafeInteger(value["epoch"]) ||
-        value["epoch"] < 0 ||
-        !["General", "Review", "Planning"].includes(String(value["starter"])) ||
-        !text(value["risk"]) ||
-        !Array.isArray(value["selectors"])
-      )
-        throw new Error("invalid starter offer");
-      const expected =
-        value["starter"] === "Planning"
-          ? []
-          : [
-              { family: "file", operations: ["read"], resource: { kind: "glob", path: "**" } },
-              ...(value["starter"] === "General"
-                ? [
-                    {
-                      family: "file",
-                      operations: ["write", "edit"],
-                      resource: { kind: "glob", path: "src/**" },
-                    },
-                  ]
-                : []),
-            ];
-      if (!isDeepStrictEqual(structuredClone(value["selectors"]), expected))
-        throw new Error("invalid starter selectors");
-      return checkedAs<StarterOffer>(value);
+      assertStarterOffer(value, profileId);
+      return value;
     },
     async confirmStarter(offer) {
       return parseProfileGrants(

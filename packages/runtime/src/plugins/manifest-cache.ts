@@ -59,3 +59,13 @@ export function immutable<T>(value: T): T {
   }
   return value;
 }
+
+/** True when `value` is a manifest the parser accepts, e.g. the archive's own parsed JSON. */
+export function isManifest(value: unknown): value is PluginManifest {
+  try {
+    parseCachedManifest(Buffer.from(JSON.stringify(value)));
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -15,11 +15,11 @@ import type {
   PrivateRuntimeApproval,
   PrivateRuntimeCommandApproval,
 } from "../../../runtime/src/service/application.ts";
-import { checkedAs, record, text } from "./wire.ts";
+import { record, text } from "./wire.ts";
 import type { PluginApproval, ProfileGrants } from "../remote-profile-peer.ts";
 
 export type McpApproval = McpConsentTarget["target"];
-export function parseMcpApprovalPending(value: unknown): McpApproval {
+function assertMcpApproval(value: unknown): asserts value is McpApproval {
   if (
     !record(value) ||
     Object.keys(value).length !== 6 ||
@@ -43,9 +43,12 @@ export function parseMcpApprovalPending(value: unknown): McpApproval {
   });
   if (value["selector"]["family"] !== "mcp" || value["selector"]["tool"] !== value["tool"])
     throw new Error("invalid MCP approval selector");
-  return checkedAs<McpApproval>(structuredClone(value));
 }
-export function parseMcpContextApprovalPending(value: unknown): McpContextApproval {
+export function parseMcpApprovalPending(value: unknown): McpApproval {
+  assertMcpApproval(value);
+  return structuredClone(value);
+}
+function assertMcpContextApproval(value: unknown): asserts value is McpContextApproval {
   if (
     !record(value) ||
     Object.keys(value).length !== 11 ||
@@ -77,9 +80,12 @@ export function parseMcpContextApprovalPending(value: unknown): McpContextApprov
     value["selector"]["target"] !== value["target"]
   )
     throw new Error("invalid MCP context approval selector");
-  return checkedAs<McpContextApproval>(structuredClone(value));
 }
-export function parsePluginApproval(value: unknown): PluginApproval {
+export function parseMcpContextApprovalPending(value: unknown): McpContextApproval {
+  assertMcpContextApproval(value);
+  return structuredClone(value);
+}
+function assertPluginApproval(value: unknown): asserts value is PluginApproval {
   if (
     !record(value) ||
     Object.keys(value).length !== 8 ||
@@ -99,7 +105,10 @@ export function parsePluginApproval(value: unknown): PluginApproval {
   )
     throw new Error("invalid plugin execution");
   validateGrantSelector(value["selector"], { kind: "all-workspaces" });
-  return checkedAs<PluginApproval>(structuredClone(value));
+}
+export function parsePluginApproval(value: unknown): PluginApproval {
+  assertPluginApproval(value);
+  return structuredClone(value);
 }
 export interface DisplayedGrantChoice {
   displayed: ApprovalOffers;
@@ -107,12 +116,12 @@ export interface DisplayedGrantChoice {
   highRiskConfirmed: boolean;
 }
 
-export function parseApprovalOffers(
+function assertApprovalOffers(
   value: unknown,
   approvalId: string,
   profileId: string,
   family: GrantSelector["family"],
-): ApprovalOffers {
+): asserts value is ApprovalOffers {
   if (
     !record(value) ||
     Object.keys(value).length !== 9 ||
@@ -166,10 +175,18 @@ export function parseApprovalOffers(
     defaultOffer["scope"]["kind"] !== "workspace"
   )
     throw new Error("invalid default offer");
-  return checkedAs<ApprovalOffers>(value);
+}
+export function parseApprovalOffers(
+  value: unknown,
+  approvalId: string,
+  profileId: string,
+  family: GrantSelector["family"],
+): ApprovalOffers {
+  assertApprovalOffers(value, approvalId, profileId, family);
+  return value;
 }
 
-export function parseProfileGrants(value: unknown, profileId: string): ProfileGrants {
+function assertProfileGrants(value: unknown, profileId: string): asserts value is ProfileGrants {
   if (
     !record(value) ||
     Object.keys(value).length !== (Object.hasOwn(value, "commandApprovalMode") ? 6 : 5) ||
@@ -223,14 +240,17 @@ export function parseProfileGrants(value: unknown, profileId: string): ProfileGr
     )
       throw new Error("invalid legacy authority");
   }
-  return checkedAs<ProfileGrants>(value);
+}
+export function parseProfileGrants(value: unknown, profileId: string): ProfileGrants {
+  assertProfileGrants(value, profileId);
+  return value;
 }
 
-export function parseGrantDecision(
+function assertGrantDecision(
   value: unknown,
   decision: GrantDecision,
   choice: DisplayedGrantChoice,
-): GrantDecisionReceipt {
+): asserts value is GrantDecisionReceipt {
   const displayed = choice.displayed;
   const offer = displayed.offers.find((item) => item.id === choice.offerId);
   const expectedChoice = {
@@ -305,7 +325,14 @@ export function parseGrantDecision(
     )
       throw new Error("consent grant identity changed");
   }
-  return checkedAs<GrantDecisionReceipt>(value);
+}
+export function parseGrantDecision(
+  value: unknown,
+  decision: GrantDecision,
+  choice: DisplayedGrantChoice,
+): GrantDecisionReceipt {
+  assertGrantDecision(value, decision, choice);
+  return value;
 }
 
 /** Indices of the hunks a redaction changed: at most one per hunk, each in range. */
@@ -331,8 +358,7 @@ function approvalPreviewShape(value: unknown): boolean {
   );
 }
 
-export function privateRuntimeApproval(value: unknown): PrivateRuntimeApproval | undefined {
-  if (value === undefined) return undefined;
+function assertPrivateRuntimeApproval(value: unknown): asserts value is PrivateRuntimeApproval {
   const legacyKeys = [
     "approvalId",
     "approvalBinding",
@@ -400,13 +426,16 @@ export function privateRuntimeApproval(value: unknown): PrivateRuntimeApproval |
   if (extra === 1 && !approvalPreviewShape(value["preview"])) {
     throw new Error("private runtime returned an invalid approval preview");
   }
-  return checkedAs<PrivateRuntimeApproval>(value);
+}
+export function privateRuntimeApproval(value: unknown): PrivateRuntimeApproval | undefined {
+  if (value === undefined) return undefined;
+  assertPrivateRuntimeApproval(value);
+  return value;
 }
 
-export function privateRuntimeCommandApproval(
+function assertPrivateRuntimeCommandApproval(
   value: unknown,
-): PrivateRuntimeCommandApproval | undefined {
-  if (value === undefined) return undefined;
+): asserts value is PrivateRuntimeCommandApproval {
   if (
     !record(value) ||
     Object.keys(value).length !== 9 ||
@@ -457,5 +486,11 @@ export function privateRuntimeCommandApproval(
   ) {
     throw new Error("private runtime returned an invalid pending command approval");
   }
-  return checkedAs<PrivateRuntimeCommandApproval>(value);
+}
+export function privateRuntimeCommandApproval(
+  value: unknown,
+): PrivateRuntimeCommandApproval | undefined {
+  if (value === undefined) return undefined;
+  assertPrivateRuntimeCommandApproval(value);
+  return value;
 }

@@ -1,3 +1,4 @@
+import { isRecord, parseJsonObject } from "../../../protocol/src/value-guards.ts";
 import { readSubscriptionUsage } from "../providers/_shared/subscription-usage.ts";
 import type { SubscriptionUsage } from "../../../protocol/src/subscription-usage.ts";
 import type { ProviderLimits, ProviderLimitsEvent } from "../../../protocol/src/provider-limits.ts";
@@ -103,10 +104,11 @@ function isKeyless(binding: CredentialBinding): boolean {
   if (descriptor === undefined || descriptor.auth.key === "required") return false;
   if (descriptor.auth.key === "none") return true;
   try {
-    const parsed = JSON.parse(binding.optionsJson ?? "{}") as {
-      "chat-completions"?: { local?: { keyed?: unknown } };
-    };
-    return parsed["chat-completions"]?.local?.keyed !== true;
+    const parsed: unknown = JSON.parse(binding.optionsJson ?? "{}");
+    if (!isRecord(parsed)) return false;
+    const dialect = parsed["chat-completions"];
+    const local = isRecord(dialect) ? dialect["local"] : undefined;
+    return !(isRecord(local) && local["keyed"] === true);
   } catch {
     // Unreadable options never relax the credential requirement.
     return false;
@@ -274,7 +276,7 @@ export class ProviderAccounts {
       Object.keys(hostTransport(input.provider)?.routeSettings ?? {}).length > 0
     ) {
       // A host with account settings takes them under `route`; the dialect's own options are the descriptor's.
-      const given = JSON.parse(optionsJson) as Record<string, unknown>;
+      const given = parseJsonObject(optionsJson, "account options");
       if (!Object.hasOwn(given, "chat-completions")) {
         given["chat-completions"] = descriptor.options;
         optionsJson = JSON.stringify(given);
@@ -627,7 +629,7 @@ export class ProviderAccounts {
               for (const [key, value] of Object.entries(openaiSubscription.headers))
                 headers.set(key, value);
               if (typeof body === "string") {
-                const parsed = JSON.parse(body) as Record<string, unknown>;
+                const parsed = parseJsonObject(body, "subscription request body");
                 parsed["store"] = false;
                 parsed["instructions"] ??= "";
                 body = JSON.stringify(parsed);

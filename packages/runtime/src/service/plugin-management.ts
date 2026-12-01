@@ -10,7 +10,7 @@ import {
   type ApprovalBinding,
   type ReviewedArtifact,
 } from "../plugins/install-receipts.ts";
-import { parseCachedManifest } from "../plugins/manifest-cache.ts";
+import { isManifest, parseCachedManifest } from "../plugins/manifest-cache.ts";
 import {
   inspectPluginInstallation,
   inspectPluginCommandCollisions,
@@ -470,7 +470,9 @@ export class PrivatePluginManagement {
           // Validate before any field is read, but review the archive's own JSON: extraction
           // compares it deep-equal against the unpacked file, not against the normalized form.
           parseCachedManifest(content);
-          manifest = JSON.parse(content.toString("utf8")) as PluginManifest;
+          const own: unknown = JSON.parse(content.toString("utf8"));
+          if (!isManifest(own)) throw new Error("invalid archive manifest");
+          manifest = own;
         });
       },
     }).end(bytes);

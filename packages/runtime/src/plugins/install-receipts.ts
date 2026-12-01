@@ -10,6 +10,8 @@ import {
 } from "../storage/private-files.ts";
 import { validatePluginManifestGraph } from "./manifest.ts";
 import type { ProcessPluginHost } from "./process-host.ts";
+import { isRecord, oneOf } from "../../../protocol/src/value-guards.ts";
+import { isManifest } from "./manifest-cache.ts";
 
 async function retireReadinessHost(host: ProcessPluginHost): Promise<void> {
   const result = await host.shutdown("failed");
@@ -105,53 +107,8 @@ export class InstallReceiptStore {
     const text = readPrivateUtf8(this.path, LIMIT);
     if (text === undefined) return { version: 1, active: INITIAL, approvals: {}, transactions: [] };
     if (this.validated?.text === text) return this.validated.state;
-    const state = JSON.parse(text) as State;
-    const validGraph = (graph: GraphRevision): boolean =>
-      typeof graph?.revision === "string" &&
-      Array.isArray(graph.packages) &&
-      graph.packages.every(
-        (item) =>
-          /^sha256:[a-f0-9]{64}$/u.test(item.review?.sha256) &&
-          item.directory === join(this.stagingDirectory, stagedPackageKey(item.review), "package"),
-      ) &&
-      validatePluginManifestGraph(
-        graph.packages.map((item) => item.review.manifest),
-        graph.packages.map((item) => item.review.manifest.identity),
-      ).status === "disclosed";
-    if (
-      !state ||
-      state.version !== 1 ||
-      !validGraph(state.active) ||
-      !state.approvals ||
-      typeof state.approvals !== "object" ||
-      Array.isArray(state.approvals) ||
-      !Array.isArray(state.transactions) ||
-      state.transactions.some(
-        (item) =>
-          typeof item.id !== "string" ||
-          typeof item.base !== "string" ||
-          !["prepared", "committed", "acknowledged", "interrupted"].includes(item.status) ||
-          !validGraph(item.graph),
-      ) ||
-      Object.values(state.approvals).some(
-        (item) =>
-          typeof item?.user !== "string" ||
-          !item.user ||
-          !isDeepStrictEqual(
-            item.binding,
-            approvalBinding({ sha256: item.binding.sha256, manifest: item.binding.manifest }),
-          ),
-      ) ||
-      !(
-        isDeepStrictEqual(state.active, INITIAL) ||
-        state.transactions.some(
-          (item) =>
-            (item.status === "committed" || item.status === "acknowledged") &&
-            isDeepStrictEqual(item.graph, state.active),
-        )
-      )
-    )
-      throw new Error("invalid installation receipts");
+    const state: unknown = JSON.parse(text);
+    if (!isState(state, this.stagingDirectory)) throw new Error("invalid installation receipts");
     this.validated = { text, state };
     return state;
   }
@@ -388,4 +345,80 @@ export function stagedPackageKey(review: ReviewedArtifact): string {
       JSON.stringify([review.manifest.identity.origin, review.manifest.identity.id, review.sha256]),
     )
     .digest("hex");
+}
+
+function isReview(value: unknown): value is ReviewedArtifact {
+  return (
+    isRecord(value) &&
+    typeof value["sha256"] === "string" &&
+    /^sha256:[a-f0-9]{64}$/u.test(value["sha256"]) &&
+    isManifest(value["manifest"])
+  );
+}
+function isGraph(value: unknown, stagingDirectory: string): value is GraphRevision {
+  if (!isRecord(value) || typeof value["revision"] !== "string") return false;
+  const packages: unknown = value["packages"];
+  if (!Array.isArray(packages)) return false;
+  const reviews: ReviewedArtifact[] = [];
+  const list: readonly unknown[] = packages;
+  for (const item of list) {
+    if (!isRecord(item) || !isReview(item["review"])) return false;
+    if (item["directory"] !== join(stagingDirectory, stagedPackageKey(item["review"]), "package"))
+      return false;
+    reviews.push(item["review"]);
+  }
+  return (
+    validatePluginManifestGraph(
+      reviews.map((review) => review.manifest),
+      reviews.map((review) => review.manifest.identity),
+    ).status === "disclosed"
+  );
+}
+function isBinding(value: unknown): value is ApprovalBinding {
+  return (
+    isReview(value) &&
+    isDeepStrictEqual(value, approvalBinding({ sha256: value.sha256, manifest: value.manifest }))
+  );
+}
+function isTransaction(value: unknown, stagingDirectory: string): value is Transaction {
+  return (
+    isRecord(value) &&
+    typeof value["id"] === "string" &&
+    typeof value["base"] === "string" &&
+    oneOf(["prepared", "committed", "acknowledged", "interrupted"], value["status"]) &&
+    isGraph(value["graph"], stagingDirectory)
+  );
+}
+function isState(value: unknown, stagingDirectory: string): value is State {
+  if (
+    !isRecord(value) ||
+    value["version"] !== 1 ||
+    !isGraph(value["active"], stagingDirectory) ||
+    !isRecord(value["approvals"]) ||
+    !Object.values(value["approvals"]).every(
+      (item) =>
+        isRecord(item) &&
+        typeof item["user"] === "string" &&
+        item["user"] !== "" &&
+        isBinding(item["binding"]),
+    )
+  )
+    return false;
+  const list: unknown = value["transactions"];
+  if (!Array.isArray(list)) return false;
+  const transactions: Transaction[] = [];
+  const entries: readonly unknown[] = list;
+  for (const item of entries) {
+    if (!isTransaction(item, stagingDirectory)) return false;
+    transactions.push(item);
+  }
+  const active = value["active"];
+  return (
+    isDeepStrictEqual(active, INITIAL) ||
+    transactions.some(
+      (item) =>
+        (item.status === "committed" || item.status === "acknowledged") &&
+        isDeepStrictEqual(item.graph, active),
+    )
+  );
 }

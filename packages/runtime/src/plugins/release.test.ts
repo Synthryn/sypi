@@ -16,7 +16,7 @@ const sha = (bytes: Buffer | string) =>
   `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 
 function fixture(
-  scripts: Record<string, string> = { build: "tsc" },
+  scripts: unknown = { build: "tsc" },
   mutate?: (m: Record<string, unknown>) => void,
 ) {
   const root = mkdtempSync(join(tmpdir(), "sypi-release-"));
@@ -129,6 +129,13 @@ describe("release bundle (dry run)", () => {
         sdkVersion: "0.5.0",
       }),
     ).toThrow("manifest differs");
+  });
+
+  it("refuses a package.json whose scripts field is not an object, since its names cannot be checked", () => {
+    const { archive, entry } = fixture("postinstall");
+    expect(() =>
+      buildReleaseBundle({ archivePath: archive, entry, readme: "", sdkVersion: "0.5.0" }),
+    ).toThrow("scripts must be an object");
   });
 
   it("every bundled catalog package is lifecycle-script free in its source package.json", () => {

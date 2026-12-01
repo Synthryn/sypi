@@ -135,3 +135,30 @@ it("repeated refreshes keep one receipt per binding and one acknowledged transac
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+const stateFile = (approvals: unknown) =>
+  JSON.stringify({
+    version: 1,
+    active: { revision: "initial", packages: [] },
+    approvals,
+    transactions: [],
+  });
+
+it("names a receipt file with a bindingless approval invalid rather than crashing on it", () => {
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-receipt-damage-")));
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  try {
+    const store = new InstallReceiptStore({
+      stateDirectory: join(root, "state"),
+      workspaceDirectory,
+    });
+    const file = join(root, "state", "plugin-install-receipts", "state.json");
+    writeFileSync(file, stateFile({}), { mode: 0o600 });
+    expect(store.recover().graph.packages).toEqual([]);
+    writeFileSync(file, stateFile({ held: { user: "user", binding: null } }), { mode: 0o600 });
+    expect(() => store.recover()).toThrow("invalid installation receipts");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

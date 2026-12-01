@@ -1,5 +1,6 @@
 import { oneOf } from "../../protocol/src/value-guards.ts";
 import { checkedAs } from "./remote-profile-peer/wire.ts";
+import { isManifest } from "../../runtime/src/plugins/manifest-cache.ts";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -154,19 +155,18 @@ function requireIds(...values: unknown[]): void {
   if (!values.every(isPluginHostId)) throw new TypeError("invalid plugin identifier");
 }
 function isApprovalBinding(value: unknown): value is ApprovalBinding {
-  if (!object(value) || !object(value["manifest"]) || typeof value["sha256"] !== "string")
+  if (!object(value) || !isManifest(value["manifest"]) || typeof value["sha256"] !== "string")
     return false;
   try {
-    const input = checkedAs<ApprovalBinding>(value);
     return isDeepStrictEqual(
-      structuredClone(input),
-      approvalBinding({ manifest: input.manifest, sha256: input.sha256 }),
+      structuredClone(value),
+      approvalBinding({ manifest: value["manifest"], sha256: value["sha256"] }),
     );
   } catch {
     return false;
   }
 }
-function installed(value: unknown): InstalledPlugins {
+function assertInstalledPlugins(value: unknown): asserts value is InstalledPlugins {
   if (
     !object(value) ||
     !exact(value, ["generation", "packages"]) ||
@@ -232,8 +232,10 @@ function installed(value: unknown): InstalledPlugins {
     )
   )
     throw new Error("invalid installed plugin response");
-  const result = checkedAs<InstalledPlugins>(value);
-  const manifests = result.packages.map(({ binding }) => binding.manifest);
+}
+function installed(value: unknown): InstalledPlugins {
+  assertInstalledPlugins(value);
+  const manifests = value.packages.map(({ binding }) => binding.manifest);
   if (
     validatePluginManifestGraph(
       manifests,
@@ -241,25 +243,32 @@ function installed(value: unknown): InstalledPlugins {
     ).status !== "disclosed"
   )
     throw new Error("invalid installed plugin graph");
-  return result;
+  return value;
+}
+function isDestination(item: unknown): item is NetworkDestination {
+  return (
+    object(item) &&
+    isPluginHostId(item["id"]) &&
+    isPluginHostId(item["revision"]) &&
+    typeof item["url"] === "string" &&
+    oneOf(["POST", "GET", "PATCH", "PUT", "DELETE"], item["method"]) &&
+    typeof item["allowPrivateAddresses"] === "boolean" &&
+    typeof item["loopbackDevelopment"] === "boolean" &&
+    (item["credentialReference"] === null || isPluginHostId(item["credentialReference"])) &&
+    (item["urlPrefix"] === undefined || typeof item["urlPrefix"] === "boolean") &&
+    (item["returnCredentialedResponseBody"] === undefined ||
+      typeof item["returnCredentialedResponseBody"] === "boolean") &&
+    (item["maxResponseBytes"] === undefined || typeof item["maxResponseBytes"] === "number") &&
+    (item["maxFileBytes"] === undefined || typeof item["maxFileBytes"] === "number") &&
+    (item["ca"] === undefined || typeof item["ca"] === "string")
+  );
 }
 function destinations(value: unknown): readonly NetworkDestination[] {
   if (!object(value) || !exact(value, ["destinations"]) || !Array.isArray(value["destinations"]))
     throw new Error("invalid destination response");
-  for (const item of value["destinations"]) {
-    if (
-      !object(item) ||
-      !isPluginHostId(item["id"]) ||
-      !isPluginHostId(item["revision"]) ||
-      typeof item["url"] !== "string" ||
-      !oneOf(["POST", "GET", "PATCH", "PUT", "DELETE"], item["method"]) ||
-      typeof item["allowPrivateAddresses"] !== "boolean" ||
-      typeof item["loopbackDevelopment"] !== "boolean" ||
-      (item["credentialReference"] !== null && !isPluginHostId(item["credentialReference"]))
-    )
-      throw new Error("invalid destination response");
-  }
-  return checkedAs<readonly NetworkDestination[]>(value["destinations"]);
+  const items: readonly unknown[] = value["destinations"];
+  if (!items.every(isDestination)) throw new Error("invalid destination response");
+  return items;
 }
 
 function storedFlag(value: unknown): boolean {
@@ -345,10 +354,10 @@ export function pluginManagementMethods(
       if (
         !object(declared) ||
         !Array.isArray(declared["manifests"]) ||
-        !declared["manifests"].every((manifest) => object(manifest) && object(manifest["identity"]))
+        !declared["manifests"].every(isManifest)
       )
         throw new Error("invalid plugin impact response");
-      const manifests = checkedAs<ApprovalBinding["manifest"][]>(declared["manifests"]);
+      const manifests = declared["manifests"];
       const graph = validatePluginManifestGraph(
         manifests,
         manifests.map(({ identity }) => identity),
@@ -406,6 +415,7 @@ export function pluginManagementMethods(
         !manifests.some((manifest) => isDeepStrictEqual(manifest, reviewedManifest))
       )
         throw new Error("invalid plugin impact graph");
+      // Funnel kept: impact and registry are checked by helpers that return boolean, not a type predicate for each nested interface.
       return checkedAs<PluginInstallReview>(value);
     },
     async approvePlugin(reviewId) {
@@ -463,7 +473,13 @@ export function pluginManagementMethods(
         (value["status"] === "removed") !== (value["remaining"].length === 0)
       )
         throw new Error("invalid plugin removal response");
-      return checkedAs<PluginRemovalResult>(value);
+      const remaining = value["remaining"].filter(
+        (item): item is string => typeof item === "string",
+      );
+      return {
+        status: value["status"] === "removed" ? "removed" : "removal-incomplete",
+        remaining,
+      };
     },
   };
 }

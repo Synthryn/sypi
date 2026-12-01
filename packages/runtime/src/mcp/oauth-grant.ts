@@ -1,3 +1,5 @@
+import { isRecord } from "../../../protocol/src/value-guards.ts";
+
 /** Everything kept after an MCP OAuth sign-in: the client, the endpoints that refresh it, the tokens. */
 export interface McpOAuthGrant {
   readonly clientId: string;
@@ -34,12 +36,54 @@ export const encodeGrant = (grant: McpOAuthGrant): string =>
 
 export function decodeGrant(secret: string): McpOAuthGrant | undefined {
   if (!secret.startsWith(PREFIX)) return undefined;
-  const grant = JSON.parse(
+  const grant: unknown = JSON.parse(
     Buffer.from(secret.slice(PREFIX.length), "base64url").toString("utf8"),
-  ) as McpOAuthGrant;
-  if (typeof grant.accessToken !== "string" || typeof grant.clientId !== "string")
+  );
+  if (!isRecord(grant)) throw new Error("Invalid MCP OAuth credential");
+  const text = (key: string): string | undefined => {
+    const value = grant[key];
+    return typeof value === "string" ? value : undefined;
+  };
+  // A present optional field of the wrong type is damage, not absence.
+  const optional = (key: string): string | undefined => {
+    if (grant[key] !== undefined && typeof grant[key] !== "string")
+      throw new Error("Invalid MCP OAuth credential");
+    return text(key);
+  };
+  const clientId = text("clientId");
+  const issuer = text("issuer");
+  const tokenEndpoint = text("tokenEndpoint");
+  const resource = text("resource");
+  const accessToken = text("accessToken");
+  const account = text("account");
+  const clientSecret = optional("clientSecret");
+  const revocationEndpoint = optional("revocationEndpoint");
+  const scope = optional("scope");
+  const refreshToken = optional("refreshToken");
+  const expiresAt = grant["expiresAt"];
+  if (
+    clientId === undefined ||
+    issuer === undefined ||
+    tokenEndpoint === undefined ||
+    resource === undefined ||
+    accessToken === undefined ||
+    account === undefined ||
+    (expiresAt !== undefined && typeof expiresAt !== "number")
+  )
     throw new Error("Invalid MCP OAuth credential");
-  return grant;
+  return {
+    clientId,
+    issuer,
+    tokenEndpoint,
+    resource,
+    accessToken,
+    account,
+    ...(clientSecret === undefined ? {} : { clientSecret }),
+    ...(revocationEndpoint === undefined ? {} : { revocationEndpoint }),
+    ...(scope === undefined ? {} : { scope }),
+    ...(refreshToken === undefined ? {} : { refreshToken }),
+    ...(expiresAt === undefined ? {} : { expiresAt }),
+  };
 }
 
 /** Expired means the access token has lapsed and nothing can renew it without signing in again. */

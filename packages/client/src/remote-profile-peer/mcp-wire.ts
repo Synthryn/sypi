@@ -8,7 +8,7 @@ import {
   type McpSettingsMutation,
   type McpSettingsScope,
 } from "../../../runtime/src/mcp/settings.ts";
-import { checkedAs, resultObject } from "./wire.ts";
+import { resultObject } from "./wire.ts";
 
 function mcpObject(value: unknown, keys: readonly string[]): Record<string, unknown> {
   const input = resultObject(value);
@@ -51,14 +51,15 @@ function mcpServer(value: unknown): McpServerSetting {
   let promptCommands: Readonly<Record<string, string>> | undefined;
   if (Object.hasOwn(input, "promptCommands")) {
     const commands = resultObject(input["promptCommands"]);
-    if (
-      Object.keys(commands).length > 32 ||
-      Object.entries(commands).some(
-        ([command, prompt]) => !/^[a-z][a-z0-9_-]{0,63}$/u.test(command) || !mcpString(prompt),
-      )
-    )
+    const checked: Record<string, string> = {};
+    if (Object.keys(commands).length > 32)
       throw new Error("private runtime returned invalid MCP prompt commands");
-    promptCommands = checkedAs<Readonly<Record<string, string>>>(Object.freeze({ ...commands }));
+    for (const [command, prompt] of Object.entries(commands)) {
+      if (!/^[a-z][a-z0-9_-]{0,63}$/u.test(command) || !mcpString(prompt))
+        throw new Error("private runtime returned invalid MCP prompt commands");
+      checked[command] = prompt;
+    }
+    promptCommands = Object.freeze(checked);
   }
   const id = input["id"];
   const name = input["name"];

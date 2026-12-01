@@ -52,6 +52,7 @@ export function privateRuntimeQueue(value: unknown): NonNullable<RuntimeClientSn
     })
   )
     throw new Error("private runtime returned an invalid queue");
+  // Funnel kept: rows are checked in `.some` callbacks, which cannot narrow; approvals and waitingApprovals are checked only as arrays.
   return checkedAs<NonNullable<RuntimeClientSnapshot["queue"]>>(value);
 }
 

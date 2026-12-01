@@ -5,6 +5,7 @@ import {
   type ContextCapacity,
 } from "../../runtime/src/context/capacity.ts";
 import type { ContextDecisionTarget } from "../../runtime/src/service/context-control.ts";
+import { oneOf } from "../../protocol/src/value-guards.ts";
 import { checkedAs } from "./remote-profile-peer/wire.ts";
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -26,6 +27,7 @@ function capacity(value: unknown): ContextCapacity {
     typeof value["outputReserve"] !== "number"
   )
     throw new Error("invalid Context capacity");
+  // The cast fields are range-checked by assessContextCapacity, which throws on a bad count.
   const parsed = assessContextCapacity({
     observation: checkedAs<ContextCapacity["input"]>(observation),
     limits: modelContextLimits(value["limits"]),
@@ -38,21 +40,24 @@ function capacity(value: unknown): ContextCapacity {
   if (
     value["inputAllowance"] !== parsed.inputAllowance ||
     value["ratio"] !== parsed.ratio ||
-    ![
-      "none",
-      "warning",
-      "estimated-overflow",
-      "known-overflow",
-      "conversation-record-limit",
-      "conversation-byte-limit",
-    ].includes(String(value["trigger"])) ||
+    !oneOf(
+      [
+        "none",
+        "warning",
+        "estimated-overflow",
+        "known-overflow",
+        "conversation-record-limit",
+        "conversation-byte-limit",
+      ],
+      value["trigger"],
+    ) ||
     (parsed.trigger.endsWith("overflow") && parsed.trigger !== value["trigger"]) ||
-    (!parsed.trigger.endsWith("overflow") && String(value["trigger"]).endsWith("overflow")) ||
+    (!parsed.trigger.endsWith("overflow") && value["trigger"].endsWith("overflow")) ||
     (parsed.trigger.startsWith("conversation-") && parsed.trigger !== value["trigger"]) ||
-    (String(value["trigger"]).startsWith("conversation-") && parsed.trigger !== value["trigger"])
+    (value["trigger"].startsWith("conversation-") && parsed.trigger !== value["trigger"])
   )
     throw new Error("invalid Context capacity");
-  return { ...parsed, trigger: checkedAs<ContextCapacity["trigger"]>(value["trigger"]) };
+  return { ...parsed, trigger: value["trigger"] };
 }
 function offer(value: unknown): CompactionOffer | null {
   if (value === null) return null;
@@ -109,6 +114,7 @@ function offer(value: unknown): CompactionOffer | null {
     )
   )
     throw new Error("invalid Context plan");
+  // Funnel kept: the fields are checked by key-list loops (`keys.every(key => text(value[key]))`).
   return { ...checkedAs<CompactionOffer>(value), capacity: capacity(value["capacity"]) };
 }
 export function parseContextReadback(value: unknown): ContextReadback | null {
@@ -138,6 +144,7 @@ export function parseContextReadback(value: unknown): ContextReadback | null {
   )
     throw new Error("invalid Context offer identity");
   return {
+    // Funnel kept: the fields are checked by key-list loops, which TypeScript cannot narrow.
     ...checkedAs<ContextReadback>(value),
     capacity: capacity(value["capacity"]),
     offer: parsedOffer,
@@ -159,5 +166,6 @@ export function parseContextConsent(value: unknown): {
     target["requestId"] !== parsedOffer.plan.requestId
   )
     throw new Error("invalid Context consent target");
+  // Funnel kept: the four target ids are checked by a key-list loop, which TypeScript cannot narrow.
   return { target: checkedAs<ContextDecisionTarget>(target), offer: parsedOffer };
 }

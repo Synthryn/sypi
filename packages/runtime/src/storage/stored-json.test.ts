@@ -6,13 +6,28 @@ import { parseJournalMessage, storedEnqueue } from "./journal/validators.ts";
 import { DatabaseSync } from "node:sqlite";
 
 test("a damaged child snapshot column is refused with a diagnosable error", () => {
-  expect(() => storedChildSnapshot("{not json")).toThrow(/child record is corrupt/u);
-  expect(() => storedChildSnapshot('{"lifecycle":"terminal"}')).toThrow(/child record is corrupt/u);
+  expect(() => storedChildSnapshot("{not json")).toThrow(/snapshot_json is not valid JSON/u);
+  expect(() => storedChildSnapshot('{"lifecycle":"terminal"}')).toThrow(
+    /snapshot_json is not a child work snapshot/u,
+  );
 });
 
-test("a damaged queue enqueue column is refused", () => {
+test("a damaged queue enqueue column is refused, a well-formed one is read", () => {
+  const row = { profileId: "p", message: null, selectionRevision: "r", references: {} };
+  expect(storedEnqueue(JSON.stringify(row))).toMatchObject({
+    profileId: "p",
+    selectionRevision: "r",
+  });
+  expect(() => storedEnqueue("{not json")).toThrow(/enqueue_json is not valid JSON/u);
   expect(() => storedEnqueue("null")).toThrow(/journal queue row is corrupt/u);
-  expect(() => storedEnqueue('{"profileId":7,"message":null}')).toThrow(/corrupt/u);
+  for (const damaged of [
+    { ...row, profileId: 7 },
+    { ...row, selectionRevision: 3 },
+    { ...row, references: { a: 1 } },
+    { ...row, child: { key: "k" } },
+    { ...row, frozenSelection: { profile: "not an object" } },
+  ])
+    expect(() => storedEnqueue(JSON.stringify(damaged))).toThrow(/is not a journal enqueue/u);
 });
 
 test("a malformed worker frame is a protocol fault, a well-formed one passes", () => {

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { PluginHostValue } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { offeredSshAgent } from "./ssh-agent.ts";
 import { userThemesDirectory } from "./user-themes.ts";
+import { parseJsonObject } from "../../../protocol/src/value-guards.ts";
 
 interface HostValueContext {
   readonly stateDirectory: string;
@@ -12,12 +13,13 @@ interface HostValueContext {
 }
 
 function packageSettings({ stateDirectory, packageId, workspaceId }: HostValueContext) {
-  let settings: Record<string, unknown> = {};
+  let text: string | undefined;
   try {
-    settings = JSON.parse(readFileSync(join(stateDirectory, `${packageId}.json`), "utf8"));
+    text = readFileSync(join(stateDirectory, `${packageId}.json`), "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
   }
+  const settings = text === undefined ? {} : parseJsonObject(text, `${packageId} settings`);
   return { SYPI_PLUGIN_SETTINGS: JSON.stringify({ ...settings, workspace: workspaceId }) };
 }
 

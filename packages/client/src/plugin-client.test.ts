@@ -368,3 +368,22 @@ it("plugin client acts on a repair that arrives before the subscribe reply is re
   );
   expect(errors).toEqual([new Error("contribution subscription requires repair")]);
 });
+
+it("plugin management refuses a destination whose optional field has the wrong type beside a valid control", async () => {
+  const destination = {
+    id: "d1",
+    revision: "r1",
+    url: "https://example.test/hook",
+    method: "POST",
+    allowPrivateAddresses: false,
+    loopbackDevelopment: false,
+    credentialReference: null,
+  };
+  let result: unknown = { destinations: [{ ...destination, maxFileBytes: 1024, ca: "pem" }] };
+  const client = pluginManagementMethods(async () => result);
+  expect(await client.listNetworkDestinations?.()).toEqual([
+    { ...destination, maxFileBytes: 1024, ca: "pem" },
+  ]);
+  result = { destinations: [{ ...destination, maxFileBytes: "big" }] };
+  await expect(client.listNetworkDestinations?.()).rejects.toThrow("invalid destination response");
+});

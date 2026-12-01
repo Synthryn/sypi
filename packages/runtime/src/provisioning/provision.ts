@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { assertContained, extractTgz, fetchVerified } from "./artifacts.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import {
   PROVISION_LIMITS,
   parseProvisionPlan,
@@ -141,16 +142,18 @@ export class RuntimeProvisioner {
   #read(kind: string, version: string): InstalledRuntime | undefined {
     const directory = this.directory(kind, version);
     try {
-      const receipt = JSON.parse(readFileSync(join(directory, RECEIPT), "utf8")) as Receipt;
-      const entry = join(directory, receipt.entry);
+      const receipt: unknown = JSON.parse(readFileSync(join(directory, RECEIPT), "utf8"));
       if (
-        receipt.kind !== kind ||
-        receipt.version !== version ||
-        !lstatSync(entry).isFile() ||
-        typeof receipt.planDigest !== "string"
+        !isRecord(receipt) ||
+        receipt["kind"] !== kind ||
+        receipt["version"] !== version ||
+        typeof receipt["entry"] !== "string" ||
+        typeof receipt["planDigest"] !== "string"
       )
         return undefined;
-      return { kind, version, directory, entry, planDigest: receipt.planDigest };
+      const entry = join(directory, receipt["entry"]);
+      if (!lstatSync(entry).isFile()) return undefined;
+      return { kind, version, directory, entry, planDigest: receipt["planDigest"] };
     } catch {
       return undefined;
     }

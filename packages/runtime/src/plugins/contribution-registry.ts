@@ -198,7 +198,10 @@ export class ContributionRegistry {
     if (owner === undefined) return false;
     let instance = this.#ownerInstances.get(owner);
     if (instance === undefined) {
-      instance = (JSON.parse(owner) as string[])[0] as string;
+      const parts: unknown = JSON.parse(owner);
+      if (!Array.isArray(parts) || typeof parts[0] !== "string")
+        throw new TypeError("invalid registry owner key");
+      instance = parts[0];
       this.#ownerInstances.set(owner, instance);
     }
     return instance === instanceId;

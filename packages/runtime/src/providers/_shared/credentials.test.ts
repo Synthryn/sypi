@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CredentialStore } from "./credentials.ts";
+import { CredentialStore, assertCredentialSecret } from "./credentials.ts";
 import { HEADLESS_WARNING, resolveSecretStorage } from "./secret-backends.ts";
 
 // Fake `security` / `secret-tool` executables that keep their vault in $FAKE_VAULT and log
@@ -227,5 +227,21 @@ describe("headless fallback", () => {
     const resolved = resolveSecretStorage({ platform: "win32", env: {} });
     expect(resolved.backend).toBeUndefined();
     expect(resolved.protection.warning).toBe(HEADLESS_WARNING);
+  });
+});
+
+describe("assertCredentialSecret", () => {
+  const aws = {
+    type: "aws",
+    accessKeyId: "AKIAABCDEFGHIJKLMNOP",
+    secretAccessKey: "secret-value",
+  };
+  it("accepts a well-formed secret and refuses a missing or mistyped one", () => {
+    expect(() => assertCredentialSecret(aws)).not.toThrow();
+    // A number would pass the key-id pattern by coercion; the secret must hold a string.
+    expect(() => assertCredentialSecret({ ...aws, accessKeyId: 1_234_567_890_123_456 })).toThrow(
+      /token set/u,
+    );
+    expect(() => assertCredentialSecret(null)).toThrow(/token set/u);
   });
 });
