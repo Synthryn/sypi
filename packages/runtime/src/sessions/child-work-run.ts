@@ -107,13 +107,16 @@ export async function executeChild(
           ...(host.input.validateRole === undefined ? {} : { validate: host.input.validateRole }),
           onFallback: (model, fellBackFrom) =>
             record(host, entry, { served: { model, fellBackFrom } }),
-          take: (base) => {
+          take: (base, tried) => {
             const { pending } = entry;
             if (pending === undefined || pending.used) return undefined;
+            const picked = { ...base, ...pending.binding, effort: pending.effort };
+            if (tried(picked)) return undefined;
             pending.used = true;
-            return { ...base, ...pending.binding, effort: pending.effort };
+            return picked;
           },
           attempt: async (use) => {
+            entry.current = use;
             if (use === entry.snapshot.role)
               return host.input.execute(entry.admitted, use, entry.controller.signal);
             const retry = await readmit(host, family, entry, use);
@@ -171,9 +174,12 @@ export async function executeChild(
     }
   }
 }
-/** `candidate` with a chosen model and effort laid over it; `candidate` itself when none was chosen. */
-export function effectiveRole(entry: ChildEntry, candidate: ChildRoleBinding): ChildRoleBinding {
-  return entry.pending === undefined
-    ? candidate
+/** The model and effort chosen for the next attempt, laid over `candidate`; `undefined` once taken or when none was chosen. */
+export function pendingRole(
+  entry: ChildEntry,
+  candidate: ChildRoleBinding,
+): ChildRoleBinding | undefined {
+  return entry.pending === undefined || entry.pending.used
+    ? undefined
     : { ...candidate, ...entry.pending.binding, effort: entry.pending.effort };
 }

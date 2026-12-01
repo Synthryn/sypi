@@ -96,7 +96,10 @@ describe("@mcp", () => {
   const reads: McpReadResult[] = [];
   const port: McpPort = {
     servers: () => ["files"],
-    resources: async () => [{ uri, detail: "readme  text/plain" }],
+    resources: async () => ({
+      resources: [{ uri, detail: "readme  text/plain" }],
+      truncated: false,
+    }),
     read: async () => reads.shift() ?? { status: "denied", reason: "no consent" },
   };
   const router = new AddressRuntime([mcpKind(port)]);

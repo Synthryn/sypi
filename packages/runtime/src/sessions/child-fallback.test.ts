@@ -93,3 +93,49 @@ test("a stopped run and an unclassified failure never fall back", async () => {
   const plain = await run({ main: { outcome: "failed" } });
   expect(plain.tried).toEqual(["main-account/main"]);
 });
+
+test("the same model on another credential is a new attempt, not a repeat", async () => {
+  const tried: string[] = [];
+  const result = await runChain({
+    role: { ...role, credentialReference: "a", modelReference: "m" },
+    fallbacks: [{ credentialReference: "b", modelReference: "m" }],
+    signal: new AbortController().signal,
+    attempt: async (candidate) => {
+      tried.push(`${candidate.credentialReference}/${candidate.modelReference}`);
+      return candidate.credentialReference === "a" ? limited : done;
+    },
+  });
+  expect(tried).toEqual(["a/m", "b/m"]);
+  expect(result.served).toEqual({
+    model: "m",
+    fellBackFrom: [{ model: "m", reason: "rate-limit" }],
+  });
+});
+
+test("a pick that already ran is not consumed, so the next fallback still runs", async () => {
+  const tried: string[] = [];
+  let taken = false;
+  const pick = {
+    ...role,
+    credentialReference: "main-account",
+    modelReference: "main",
+    effort: "high",
+  };
+  await runChain({
+    role,
+    fallbacks: chain,
+    signal: new AbortController().signal,
+    // An effort-only retarget of the role's own model, made after that model failed.
+    take: (_base, ran) => {
+      if (tried.length === 0 || ran(pick)) return undefined;
+      taken = true;
+      return pick;
+    },
+    attempt: async (candidate) => {
+      tried.push(`${candidate.credentialReference}/${candidate.modelReference}`);
+      return candidate.modelReference === "main" ? limited : done;
+    },
+  });
+  expect(taken).toBe(false);
+  expect(tried).toEqual(["main-account/main", "b-account/second"]);
+});

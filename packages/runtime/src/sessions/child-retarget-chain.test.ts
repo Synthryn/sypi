@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { caller, fixture, gate } from "./child-work.fixture.ts";
 
 const chosen = { credentialReference: "chosen-account", modelReference: "chosen-model" };
@@ -49,4 +49,37 @@ test("a retargeted child with no fallbacks reports the model it ran on", async (
   const { tried, second } = await retargeted({ review: [chosen] }, false);
   expect(tried).toEqual(["role-model", "chosen-model"]);
   expect(second?.served).toEqual({ model: "chosen-model", fellBackFrom: [] });
+});
+
+test("an effort-only retarget made while the role runs does not skip the next fallback", async () => {
+  const tried: string[] = [];
+  const hold = gate<void>();
+  const f = await fixture({
+    active: 1,
+    fallbacks: { review: [alternate] },
+    execute: async (_admitted, binding) => {
+      tried.push(binding.modelReference);
+      if (tried.length === 1) await hold.promise;
+      return binding.modelReference === "role-model"
+        ? { outcome: "failed", text: null, retirement: "quiescent", failure: "rate-limit" }
+        : { outcome: "completed", text: "done", retirement: "quiescent" };
+    },
+  });
+  try {
+    const first = await f.children.start(f.start("one"), caller, () => {});
+    const run = first.child.execution.runId;
+    await vi.waitFor(() => expect(tried).toEqual(["role-model"]));
+    expect(f.children.retargetable(run)?.current.modelReference).toBe("role-model");
+    f.children.retarget(
+      run,
+      { credentialReference: "role-account", modelReference: "role-model" },
+      "high",
+    );
+    hold.resolve();
+    await f.children.join(f.parent.execution.runId);
+    expect(tried).toEqual(["role-model", "alt-model"]);
+  } finally {
+    hold.resolve();
+    await f.close();
+  }
 });

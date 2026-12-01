@@ -13,6 +13,7 @@ import type { RuntimeContext } from "./context.ts";
 /** An unanswered prompt counts as a refusal after this long. */
 const PROMPT_SECONDS = 600;
 const MAX_PAGES = 64;
+const MAX_LISTINGS = 8;
 
 /** Puts one question to the person of an attended run, as the host's own words; undefined when nobody can be asked. */
 function askPerson(
@@ -115,16 +116,52 @@ function resourceDetail(entry: McpContextEntry): string {
 
 /** MCP resources of the run's profile; each read asks for consent the way an MCP tool call does. */
 export function mcpAddressPort(ctx: RuntimeContext): McpPort {
-  const resourceEntries = async (
-    profileId: string,
-    serverId: string,
-  ): Promise<readonly McpContextEntry[]> => {
+  type Listing = { readonly entries: readonly McpContextEntry[]; readonly truncated: boolean };
+  // One run's reads reuse a server's listing instead of paging the whole list again; a run holds
+  // at most MAX_LISTINGS servers' listings, and any stale or missing entry is listed afresh.
+  const listings = new WeakMap<AddressRun, Map<string, Listing>>();
+  const resourceEntries = async (run: AddressRun, serverId: string): Promise<Listing> => {
     const found: McpContextEntry[] = [];
-    let page = await ctx.mcpConnections.pageContexts(profileId, serverId);
+    let page = await ctx.mcpConnections.pageContexts(run.profileId, serverId);
     for (let pages = 1; ; pages++) {
       found.push(...page.entries.filter((entry) => entry.family === "resources"));
-      if (page.nextCursor === undefined || pages >= MAX_PAGES) return found;
-      page = await ctx.mcpConnections.pageContexts(profileId, serverId, page.nextCursor);
+      if (page.nextCursor === undefined) break;
+      if (pages >= MAX_PAGES) return remember(run, serverId, { entries: found, truncated: true });
+      page = await ctx.mcpConnections.pageContexts(run.profileId, serverId, page.nextCursor);
+    }
+    return remember(run, serverId, { entries: found, truncated: false });
+  };
+  const remember = (run: AddressRun, serverId: string, listed: Listing): Listing => {
+    const held = listings.get(run) ?? new Map<string, Listing>();
+    held.delete(serverId);
+    if (held.size >= MAX_LISTINGS) held.delete(held.keys().next().value as string);
+    held.set(serverId, listed);
+    listings.set(run, held);
+    return listed;
+  };
+  /** The advertised resource `uri`, from this run's held listing when it has one that still selects. */
+  const select = async (
+    run: AddressRun,
+    serverId: string,
+    uri: string,
+  ): Promise<SelectedMcpContext | McpReadResult> => {
+    for (let held = listings.get(run)?.get(serverId); ; held = undefined) {
+      try {
+        const listed = held ?? (await resourceEntries(run, serverId));
+        const entry = listed.entries.find((candidate) => candidate.target === uri);
+        if (entry !== undefined)
+          return ctx.mcpConnections.selectContext(run.profileId, serverId, entry.reference);
+        if (held === undefined)
+          return {
+            status: "unavailable",
+            reason: listed.truncated
+              ? "listing truncated: the server has more resources than SyPi lists, so this one was not found"
+              : "the server does not advertise that resource",
+          };
+      } catch {
+        if (held === undefined)
+          return { status: "unavailable", reason: "the server is busy or changed; try again" };
+      }
     }
   };
   const consent =
@@ -158,10 +195,14 @@ export function mcpAddressPort(ctx: RuntimeContext): McpPort {
         .map((name) => name.slice(4)),
     async resources(run, serverId) {
       try {
-        return (await resourceEntries(run.profileId, serverId)).map((entry) => ({
-          uri: entry.target,
-          detail: resourceDetail(entry),
-        }));
+        const { entries, truncated } = await resourceEntries(run, serverId);
+        return {
+          resources: entries.map((entry) => ({
+            uri: entry.target,
+            detail: resourceDetail(entry),
+          })),
+          truncated,
+        };
       } catch {
         throw new AddressError(`@mcp/${serverId}: the server is busy or changed; try again`);
       }
@@ -170,17 +211,9 @@ export function mcpAddressPort(ctx: RuntimeContext): McpPort {
       const granted = run.consent;
       if (granted === undefined)
         return { status: "denied", reason: "this run cannot ask for the server's consent" };
-      let selected: SelectedMcpContext;
-      try {
-        const entry = (await resourceEntries(run.profileId, serverId)).find(
-          (candidate) => candidate.target === uri,
-        );
-        if (entry === undefined)
-          return { status: "unavailable", reason: "the server does not advertise that resource" };
-        selected = ctx.mcpConnections.selectContext(run.profileId, serverId, entry.reference);
-      } catch {
-        return { status: "unavailable", reason: "the server is busy or changed; try again" };
-      }
+      const chosen = await select(run, serverId, uri);
+      if ("status" in chosen) return chosen;
+      const selected = chosen;
       const signal = ctx.activeTurns.get(run.scope.submissionId)?.controller.signal;
       const authorization = await authorizeMcpContext({
         operationId: randomUUID(),

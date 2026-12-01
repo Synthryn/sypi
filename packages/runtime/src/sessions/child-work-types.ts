@@ -39,6 +39,8 @@ export interface ChildEntry {
   worktree?: { readonly tree: ChildWorktree; state: "active" | "applied" | "discarded" };
   /** A model or effort chosen after admission; the next attempt runs on it (`used` once one has). */
   pending?: { readonly binding: ChildModelRef; readonly effort: string | null; used: boolean };
+  /** The binding the child's latest attempt runs or ran on; absent before its first attempt. */
+  current?: ChildRoleBinding;
 }
 export interface ChildCaller {
   readonly origin: string;

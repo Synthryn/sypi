@@ -10,11 +10,13 @@ export type SettingInspection =
 
 export interface SettingChanges {
   inspect(change: SettingChange): SettingInspection;
-  /** `session` sets the live layer; `saved` writes the user's global file. */
+  /** `session` sets the live layer; `saved` writes the user's global file. `undo` restores that layer's earlier value. */
   apply(
     change: SettingChange,
     scope: "session" | "saved",
-  ): { readonly ok: true } | { readonly ok: false; readonly reason: string };
+  ):
+    | { readonly ok: true; readonly undo: () => void }
+    | { readonly ok: false; readonly reason: string };
 }
 
 const show = (value: unknown): string =>
@@ -71,12 +73,17 @@ export function settingChanges(settings: Settings, registry: SettingsRegistry): 
     apply(change, scope) {
       const found = resolve(change);
       if ("reason" in found) return { ok: false, reason: found.reason };
-      const wrote = settings.set(
-        found.definition,
-        found.value,
-        scope === "saved" ? "global" : "live",
-      );
-      return wrote.ok ? { ok: true } : { ok: false, reason: wrote.message };
+      const layer = scope === "saved" ? "global" : "live";
+      const earlier = settings.get(found.definition, layer);
+      const wrote = settings.set(found.definition, found.value, layer);
+      if (!wrote.ok) return { ok: false, reason: wrote.message };
+      return {
+        ok: true,
+        undo: () => {
+          if (earlier === undefined) settings.reset(found.definition, layer);
+          else settings.set(found.definition, earlier, layer);
+        },
+      };
     },
   };
 }

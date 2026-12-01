@@ -112,6 +112,11 @@ const ASK_TEXT = textTable(
       "No settings access",
       "The reason the agent is told when a proposed change is declined because this client cannot apply it.",
     ],
+    settingExpired: [
+      "This question already timed out, so the change was not applied.",
+      "Expired change",
+      "Shown when you approve a settings change after its question ran out of time.",
+    ],
     queue: [
       "{count} more waiting",
       "Queue label",

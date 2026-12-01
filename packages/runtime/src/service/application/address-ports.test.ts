@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { ActivityEvent } from "../../../../protocol/src/event-contract.ts";
+import {
+  SETTING_CHANGE_CHOICES,
+  type ActivityEvent,
+} from "../../../../protocol/src/event-contract.ts";
 import type { McpContextEntry } from "../../../../protocol/src/mcp-context.ts";
 import type { ControlObject } from "../../../../protocol/src/session-contract.ts";
 import type { AddressRun } from "../../addresses/types.ts";
@@ -42,6 +45,9 @@ function fakeContext(input: {
   readonly asks: AskBroker;
   readonly sink: ((event: ActivityEvent) => void) | undefined;
   readonly invoked?: string[];
+  /** Pages the server's listing spans (the resource sits on the first); each fetch is recorded. */
+  readonly pages?: number;
+  readonly fetched?: string[];
 }): RuntimeContext {
   const selected = {
     serverId: "files",
@@ -60,12 +66,17 @@ function fakeContext(input: {
     activeTurns: new Map(),
     mcpConnections: {
       references: () => ({ "mcp:files": "binding" }),
-      pageContexts: async () => ({
-        profileId: "p",
-        serverId: "files",
-        binding: "b",
-        entries: [entry],
-      }),
+      pageContexts: async (_profile: string, _server: string, cursor?: string) => {
+        input.fetched?.push(cursor ?? "first");
+        const at = cursor === undefined ? 1 : Number(cursor);
+        return {
+          profileId: "p",
+          serverId: "files",
+          binding: "b",
+          entries: at === 1 ? [entry] : [],
+          ...(at < (input.pages ?? 1) ? { nextCursor: String(at + 1) } : {}),
+        };
+      },
       selectContext: () => selected,
     },
   } as unknown as RuntimeContext;
@@ -152,9 +163,30 @@ describe("MCP resources behind the server's consent", () => {
     const { asks, sink } = person(() => "Deny");
     const port = mcpAddressPort(fakeContext({ asks, sink }));
     expect(port.servers(makeRun())).toEqual(["files"]);
-    expect(await port.resources(makeRun(), "files")).toEqual([
-      { uri, detail: "readme  text/plain" },
-    ]);
+    expect(await port.resources(makeRun(), "files")).toEqual({
+      resources: [{ uri, detail: "readme  text/plain" }],
+      truncated: false,
+    });
+  });
+
+  it("reuses one run's listing across reads, and says so when a listing was cut short", async () => {
+    const { asks, sink } = person(() => "Allow");
+    const fetched: string[] = [];
+    const port = mcpAddressPort(fakeContext({ asks, sink, fetched }));
+    const run = makeRun({}, true);
+    await port.read(run, "files", uri);
+    await port.read(run, "files", uri);
+    expect(fetched).toEqual(["first"]);
+    expect(await port.read(makeRun({}, true), "files", "file:///missing")).toMatchObject({
+      reason: "the server does not advertise that resource",
+    });
+
+    const long = mcpAddressPort(fakeContext({ asks, sink, pages: 100 }));
+    expect((await long.resources(makeRun(), "files")).truncated).toBe(true);
+    expect(await long.read(makeRun({}, true), "files", "file:///missing")).toMatchObject({
+      status: "unavailable",
+      reason: expect.stringContaining("listing truncated") as string,
+    });
   });
 });
 
@@ -162,22 +194,22 @@ describe("a setting change put to the person", () => {
   const change = { key: "ask.timeoutSeconds", value: "30" };
 
   it("shows the exact change and maps the three choices", async () => {
-    let choice = "Until SyPi restarts";
+    let choice: string = SETTING_CHANGE_CHOICES.session;
     const { asks, sink, events } = person(() => choice);
     const port = settingsChangePort(fakeContext({ asks, sink }));
     expect(await port.request(makeRun(), change)).toEqual({ outcome: "session" });
     expect(events.find((event) => event.kind === "ask.requested")).toMatchObject({
       change,
-      recommended: ["Decline"],
+      recommended: [SETTING_CHANGE_CHOICES.decline],
     });
-    choice = "Save to my settings";
+    choice = SETTING_CHANGE_CHOICES.save;
     expect(await port.request(makeRun(), change)).toEqual({ outcome: "saved" });
-    choice = "Decline";
+    choice = SETTING_CHANGE_CHOICES.decline;
     expect(await port.request(makeRun(), change)).toMatchObject({ outcome: "declined" });
   });
 
   it("is refused when nobody can be asked", async () => {
-    const { asks, sink } = person(() => "Save to my settings");
+    const { asks, sink } = person(() => SETTING_CHANGE_CHOICES.save);
     await expect(
       settingsChangePort(fakeContext({ asks, sink })).request(makeRun({ attended: false }), change),
     ).rejects.toThrow(/no interactive client/u);

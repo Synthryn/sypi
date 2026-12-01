@@ -340,7 +340,8 @@ test("a queued child moved to another model runs its attempt there; a finished c
       "alt-model",
     ]);
     f.children.retarget(secondRun, alternate, null);
-    expect(f.children.retargetable(secondRun)?.current.modelReference).toBe("alt-model");
+    expect(f.children.retargetable(secondRun)?.next?.modelReference).toBe("alt-model");
+    expect(f.children.retargetable(secondRun)?.current.modelReference).toBe("role-model");
     hold.resolve();
     await f.children.join(f.parent.execution.runId);
     expect(tried).toEqual([

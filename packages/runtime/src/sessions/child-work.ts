@@ -10,7 +10,7 @@ import type { ToolTarget } from "../../../protocol/src/plugin-customization-cont
 import { resolveChildWork } from "../profiles/child-work.ts";
 import { EffectRefusal } from "../plugins/effects.ts";
 import { dropWorktree, startChild, worktreeAction } from "./child-work-start.ts";
-import { effectiveRole, executeChild } from "./child-work-run.ts";
+import { executeChild, pendingRole } from "./child-work-run.ts";
 import type {
   Admitted,
   ChildCaller,
@@ -285,15 +285,22 @@ export class RuntimeChildWork {
    * What an unfinished child may be moved between: the role it runs now and the models its profile
    * and its role's fallbacks reach. `undefined` for an unknown or finished child.
    */
-  retargetable(
-    childRunId: string,
-  ): { current: ChildRoleBinding; allowed: readonly ChildModelRef[] } | undefined {
+  retargetable(childRunId: string):
+    | {
+        current: ChildRoleBinding;
+        /** The chosen model and effort the next attempt runs on, while one waits. */
+        next?: ChildRoleBinding;
+        allowed: readonly ChildModelRef[];
+      }
+    | undefined {
     const found = this.find(childRunId);
     if (!found || found.entry.snapshot.lifecycle === "terminal") return undefined;
     const { family, entry } = found;
     const { roleId } = entry.snapshot.role;
+    const next = pendingRole(entry, entry.snapshot.role);
     return {
-      current: effectiveRole(entry, entry.snapshot.role),
+      current: entry.current ?? entry.snapshot.role,
+      ...(next === undefined ? {} : { next }),
       allowed: [
         entry.snapshot.role,
         ...(this.input.profileModels?.(family.parent) ?? []),

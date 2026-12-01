@@ -179,6 +179,9 @@ export function createAsks(deps: {
       const ask = current();
       if (ask === undefined) return { ok: false, reason: "no question is waiting" };
       if (ask.change !== undefined && label !== SETTING_CHANGE_CHOICES.decline) {
+        // An ask whose time ran out is already answered for the agent: applying now would change what it was told did not change.
+        if (ask.deadline !== null && Date.now() >= ask.deadline)
+          return { ok: false, reason: config.get().ask.settingExpired };
         // The answer reaches the agent only once the change took hold here; a refusal keeps the card.
         const applied = changes?.apply(
           ask.change,
@@ -188,6 +191,10 @@ export function createAsks(deps: {
           ui.set((state) => ({ ...state, failure: applied.reason }));
           return applied;
         }
+        const sent = await answer(ask, { selected: [label], text: "" });
+        // The runtime no longer waits (expired, stopped): the change must not stay applied.
+        if (!sent.ok) applied.undo();
+        return sent;
       }
       return answer(ask, { selected: [label], text: "" });
     },

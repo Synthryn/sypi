@@ -23,11 +23,14 @@ export type McpReadResult =
 export interface McpPort {
   /** Servers of this run's profile that are connected now. */
   servers(run: AddressRun): readonly string[];
-  /** The resources one connected server advertises. */
+  /** The resources one connected server advertises; `truncated` when it has more than could be listed. */
   resources(
     run: AddressRun,
     serverId: string,
-  ): Promise<readonly { readonly uri: string; readonly detail: string }[]>;
+  ): Promise<{
+    readonly resources: readonly { readonly uri: string; readonly detail: string }[];
+    readonly truncated: boolean;
+  }>;
   /** Reads one advertised resource, asking for consent exactly as an MCP tool call would. */
   read(run: AddressRun, serverId: string, uri: string): Promise<McpReadResult>;
 }
@@ -70,14 +73,17 @@ export function mcpKind(port: McpPort | undefined): AddressKindSpec {
       if (Object.keys(address.query).length > 0)
         throw new AddressError("@mcp takes no ?query selectors; only a :from-to line range");
       if (rest.length === 0) {
-        const resources = await server.resources(run, serverId);
-        return listing(
+        const { resources, truncated } = await server.resources(run, serverId);
+        const shown = listing(
           `mcp/${serverId}`,
           resources.map((resource) => ({
             path: encodeURIComponent(resource.uri),
             detail: resource.detail,
           })),
         );
+        return truncated
+          ? `${shown}\n(listing truncated: the server has more resources than this shows)`
+          : shown;
       }
       if (rest.length > 1)
         throw new AddressError(

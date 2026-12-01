@@ -19,7 +19,7 @@ const timeout = () => {
   return definition;
 };
 
-async function open(withChanges = true) {
+async function open(withChanges = true, runtimeAccepts = true) {
   root = mkdtempSync(join(tmpdir(), "sypi-setting-change-"));
   const home = join(root, "home");
   mkdirSync(join(home, "config"), { recursive: true });
@@ -31,7 +31,7 @@ async function open(withChanges = true) {
       answer: { selected: readonly string[]; text: string } | null,
     ) => {
       answers.push([askId, answer]);
-      return { ok: true as const };
+      return runtimeAccepts ? { ok: true as const } : { ok: false as const, reason: "unknown ask" };
     },
   } as unknown as RuntimeControl;
   const m = await mountFeature(
@@ -103,6 +103,18 @@ describe("approving a setting change the agent proposed", () => {
       expect(t.settings.get(timeout())).toBe(30);
       expect(t.settings.get(timeout(), "global")).toBeUndefined();
       expect(t.answers).toEqual([["q1", { selected: [SETTING_CHANGE_CHOICES.session], text: "" }]]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("takes the change back when the runtime no longer waits for the answer", async () => {
+    const t = await open(true, false);
+    try {
+      await t.propose("ask.timeoutSeconds", "30");
+      await t.press(/Until SyPi restarts/u);
+      expect(t.settings.get(timeout())).toBe(0);
+      expect(t.settings.get(timeout(), "live")).toBeUndefined();
     } finally {
       await t.view.unmount();
     }

@@ -172,7 +172,7 @@ export function installAddresses(ctx: RuntimeContext): void {
   const childAgent = (snapshot: ChildWorkSnapshot): ChildAgent => {
     const live = ctx.childWork.retargetable(snapshot.child.execution.runId);
     const model = modelName(snapshot.role);
-    const next = live !== undefined && live.current !== snapshot.role ? live.current : undefined;
+    const next = live?.next;
     const nextModel = next === undefined ? undefined : modelName(next);
     return {
       ...snapshot,
