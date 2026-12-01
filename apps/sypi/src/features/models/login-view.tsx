@@ -158,7 +158,19 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
   return (
     <ModalSheet label={title} title={title} onClose={() => login.close()} width={70}>
       <div className="flex flex-col">
-        {state.stage === "form" && provider !== undefined && (
+        {state.stage === "form" && provider !== undefined && state.confirm !== undefined && (
+          <div className={`flex flex-col ${gap}`}>
+            <span className={`${theme.typography.strong} text-ink`}>
+              {fill(text.confirmTitle, { origin: state.confirm })}
+            </span>
+            <span className="text-warning">{text.confirmBody}</span>
+            <div className={`flex flex-row ${gap}`}>
+              {button(text.confirmAllow, () => void login.allow(), true)}
+              {button(text.cancelButton, () => login.decline())}
+            </div>
+          </div>
+        )}
+        {state.stage === "form" && provider !== undefined && state.confirm === undefined && (
           <div className={`flex flex-col ${gap}`}>
             <Field
               inSheet={inSheet}
@@ -176,16 +188,18 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
               onSubmit={() => void login.submit()}
             />
             {named !== null
-              ? named.map((name) => (
-                  <Field
-                    key={name}
-                    inSheet={inSheet}
-                    label={fill(text.settingLabel, { name })}
-                    value={state.settings[name] ?? ""}
-                    onChange={(value) => login.setSetting(name, value)}
-                    onSubmit={() => void login.submit()}
-                  />
-                ))
+              ? named
+                  .filter((name) => name !== "confirm")
+                  .map((name) => (
+                    <Field
+                      key={name}
+                      inSheet={inSheet}
+                      label={fill(text.settingLabel, { name })}
+                      value={state.settings[name] ?? ""}
+                      onChange={(value) => login.setSetting(name, value)}
+                      onSubmit={() => void login.submit()}
+                    />
+                  ))
               : provider.requires.length > 0 && (
                   <Field
                     inSheet={inSheet}

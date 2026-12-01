@@ -54,23 +54,39 @@ Custom endpoint (any OpenAI-compatible server, see below),
 
 ### Custom endpoint
 
-`custom-endpoint` signs in to an OpenAI-compatible server you name. Everything is set in your own
-sign-in sheet; no model or plugin can set or change it.
+`custom-endpoint` signs in to an OpenAI-compatible server you name. It is set in your own sign-in
+sheet, or started from your settings file; no model or plugin can set or change it.
 
-| Setting         | What it is                                                                              |
-| --------------- | --------------------------------------------------------------------------------------- |
-| `route.url`     | The full chat route, e.g. `http://127.0.0.1:8080/v1/chat/completions`                   |
-| `route.confirm` | For an `https` host: that host's origin, typed to confirm it (empty for loopback)       |
-| Account         | The display name of the account                                                         |
-| Model           | The default model id (`signInModels` in the settings sets the one offered per provider) |
-| Key             | Optional; a bearer token                                                                |
+| Setting         | What it is                                                                                     |
+| --------------- | ---------------------------------------------------------------------------------------------- |
+| `route.url`     | The full chat route, e.g. `http://127.0.0.1:8080/v1/chat/completions`                          |
+| `route.confirm` | Set by the sheet when you allow a remote `https` host: that host's origin (empty for loopback) |
+| Account         | The display name of the account                                                                |
+| Model           | The default model id (`signInModels` in the settings sets the one offered per provider)        |
+| Key             | Optional; a bearer token                                                                       |
 
 A loopback address (`127.x.x.x`, `[::1]`) may use plain `http`. Any other host must be `https`;
-plain `http` to it is refused. A remote host receives your prompts and the code in them, so the
-sheet warns and the account is only created after you type the host's origin in `route.confirm`.
+plain `http` to it is refused. A remote host receives your prompts and the code in them, so after
+you press Sign in the sheet shows a card naming the exact origin and the warning, with Allow and
+Cancel. Allow records that origin for the account; Cancel stores nothing. Signing in again to an
+origin the account already allowed asks nothing. The runtime refuses any remote origin that was not
+confirmed this way.
 The key belongs to that one address: a request for any other URL is refused, a redirect is an error
 and is never followed, so the key never reaches another origin. The model list is read from
 `/models` beside the chat route.
+
+To start the sheet from your settings file (hot reloaded; the key is never read from a file):
+
+```toml
+[models]
+signInUrls = "custom-endpoint=https://llm.example.com/v1/chat/completions"
+signInAccounts = "custom-endpoint=work"
+signInModels = "custom-endpoint=my-model"
+```
+
+The sheet opens with that address, account name and model filled in. A remote origin set this way
+is not trusted: the file cannot confirm it, so Allow in the sheet is still required before the
+account exists or the host is used.
 
 ### Providers with per-account settings
 

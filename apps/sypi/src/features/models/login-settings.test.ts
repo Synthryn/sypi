@@ -36,6 +36,8 @@ describe("account settings in the sign-in form", () => {
         ({
           defaultAccount: "default",
           signInModels: {},
+          signInUrls: {},
+          signInAccounts: {},
           keyMask: "*",
           keySavedDone: "saved {provider}",
           signedInDone: "in {provider}",
@@ -74,6 +76,8 @@ describe("account settings in the sign-in form", () => {
         ({
           defaultAccount: "default",
           signInModels: {},
+          signInUrls: {},
+          signInAccounts: {},
           keyMask: "*",
           keySavedDone: "saved {provider}",
           signedInDone: "in {provider}",
@@ -87,5 +91,112 @@ describe("account settings in the sign-in form", () => {
     login.editSecret("**z");
     await login.submit();
     expect(saved).toEqual(["ayz"]);
+  });
+});
+
+const endpoint = (accounts: ProviderEntry["accounts"] = []): ProviderEntry => ({
+  ...entry(["route.url", "route.confirm"]),
+  secretOptional: true,
+  accounts,
+});
+const REMOTE = "https://llm.example.com";
+
+/** A login over a source that records each account it is asked to store. */
+function endpointLogin(provider: ProviderEntry, config: Record<string, unknown> = {}) {
+  const saved: SignInAccount[] = [];
+  const source = {
+    providers: async () => ({ ok: true, providers: [provider] }),
+    apiKey: async (_: ProviderEntry, account: SignInAccount) => {
+      saved.push(account);
+      return { ok: true };
+    },
+  } as unknown as ModelsSource;
+  let current = {
+    defaultAccount: "default",
+    signInModels: {},
+    signInUrls: {},
+    signInAccounts: {},
+    keyMask: "*",
+    keySavedDone: "saved {provider}",
+    signedInDone: "in {provider}",
+    ...config,
+  };
+  const login = createLogin({ source, config: () => current as never });
+  return {
+    login,
+    saved,
+    reconfigure: (next: Record<string, unknown>) => {
+      current = { ...current, ...next };
+    },
+  };
+}
+
+describe("confirming a remote host", () => {
+  it("asks before storing a remote https address; Allow records its origin, Cancel stores nothing", async () => {
+    const { login, saved } = endpointLogin(endpoint());
+    await login.open({ provider: "scoped" });
+    login.setField("model", "m");
+    login.setSetting("url", `${REMOTE}/v1/chat/completions`);
+    await login.submit();
+    expect(login.state.get().confirm).toBe(REMOTE);
+    expect(saved).toEqual([]);
+    login.decline();
+    expect(login.state.get().confirm).toBeUndefined();
+    expect(saved).toEqual([]);
+    await login.submit();
+    await login.allow();
+    expect(saved).toHaveLength(1);
+    expect(JSON.parse(saved[0]?.optionsJson ?? "")).toEqual({
+      route: { url: `${REMOTE}/v1/chat/completions`, confirm: REMOTE },
+    });
+  });
+
+  it("asks for nothing on loopback http, or when the account already confirmed that origin", async () => {
+    const loopback = endpointLogin(endpoint());
+    await loopback.login.open({ provider: "scoped" });
+    loopback.login.setField("model", "m");
+    loopback.login.setSetting("url", "http://127.0.0.1:8080/v1/chat/completions");
+    await loopback.login.submit();
+    expect(loopback.login.state.get().confirm).toBeUndefined();
+    expect(loopback.saved).toHaveLength(1);
+
+    const known = endpointLogin(
+      endpoint([
+        {
+          credentialId: "c",
+          accountId: "default",
+          model: "m",
+          billing: "API billing",
+          confirmed: REMOTE,
+        },
+      ]),
+    );
+    await known.login.open({ provider: "scoped" });
+    known.login.setField("model", "m");
+    known.login.setSetting("url", `${REMOTE}/v1/chat/completions`);
+    await known.login.submit();
+    expect(known.login.state.get().confirm).toBeUndefined();
+    expect(JSON.parse(known.saved[0]?.optionsJson ?? "").route.confirm).toBe(REMOTE);
+  });
+
+  it("starts from the address and account named in the settings, and they never confirm", async () => {
+    const { login, saved, reconfigure } = endpointLogin(endpoint(), {
+      signInUrls: { scoped: `${REMOTE}/v1/chat/completions` },
+      signInAccounts: { scoped: "work" },
+      signInModels: { scoped: "big" },
+    });
+    await login.open({ provider: "scoped" });
+    expect(login.state.get()).toMatchObject({
+      accountId: "work",
+      model: "big",
+      settings: { url: `${REMOTE}/v1/chat/completions` },
+    });
+    await login.submit();
+    expect(login.state.get().confirm).toBe(REMOTE);
+    expect(saved).toEqual([]);
+    // A reloaded file changes what the next sign-in starts with.
+    reconfigure({ signInUrls: { scoped: "http://127.0.0.1:9/v1/chat/completions" } });
+    await login.open({ provider: "scoped" });
+    expect(login.state.get().settings["url"]).toBe("http://127.0.0.1:9/v1/chat/completions");
   });
 });

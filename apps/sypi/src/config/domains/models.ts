@@ -4,7 +4,14 @@ import {
   modelsExtraConfig,
   type ModelsExtraConfig,
 } from "./models-extra.ts";
-import { modelsDefaultAccount, modelsKeyMask, modelsSignInModels } from "./models-signin.ts";
+import {
+  modelsDefaultAccount,
+  modelsKeyMask,
+  modelsSignInAccounts,
+  modelsSignInConfig,
+  modelsSignInModels,
+  modelsSignInUrls,
+} from "./models-signin.ts";
 import {
   boolSetting,
   intSetting,
@@ -329,6 +336,8 @@ export const MODELS_SETTINGS = [
   modelsPickerWidth,
   modelsDetailsWidth,
   modelsSignInModels,
+  modelsSignInUrls,
+  modelsSignInAccounts,
   modelsDefaultAccount,
   modelsKeyMask,
   ...MODEL_ROLE_SETTINGS,
@@ -353,6 +362,10 @@ export type ModelsConfig = TextValues<typeof MODELS_TEXT> &
     readonly detailsWidth: number;
     /** Starting model per provider id. */
     readonly signInModels: Readonly<Record<string, string>>;
+    /** Starting address per provider id that asks for one. */
+    readonly signInUrls: Readonly<Record<string, string>>;
+    /** Starting account name per provider id. */
+    readonly signInAccounts: Readonly<Record<string, string>>;
     readonly defaultAccount: string;
     readonly keyMask: string;
   };
@@ -380,12 +393,7 @@ export function modelsConfig(get: <T>(definition: SettingDefinition<T>) => T): M
     maxResults: get(modelsMaxResults),
     pickerWidth: get(modelsPickerWidth),
     detailsWidth: get(modelsDetailsWidth),
-    signInModels: Object.fromEntries(
-      list(get(modelsSignInModels)).map((pair) => {
-        const at = pair.indexOf("=");
-        return at < 0 ? [pair, ""] : [pair.slice(0, at).trim(), pair.slice(at + 1).trim()];
-      }),
-    ),
+    ...modelsSignInConfig(get),
     defaultAccount: get(modelsDefaultAccount),
     keyMask: get(modelsKeyMask),
   };

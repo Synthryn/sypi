@@ -27,6 +27,17 @@ const EXTRA_TEXT = textTable(
       "Cycle refusal",
       "Said when cycling finds no other model.",
     ],
+    confirmTitle: [
+      "Send your prompts to {origin}?",
+      "Host confirmation title",
+      "Heading of the card that asks before a remote host is used; {origin}.",
+    ],
+    confirmBody: [
+      "Your prompts and the code in them will be sent to this host. Allow it only if you trust it.",
+      "Host confirmation warning",
+      "Warning on the card that asks before a remote host is used.",
+    ],
+    confirmAllow: ["Allow", "Allow button", "Confirms the remote host."],
   },
 );
 

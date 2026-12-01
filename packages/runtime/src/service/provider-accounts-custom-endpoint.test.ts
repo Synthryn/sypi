@@ -68,6 +68,25 @@ describe("custom endpoint", () => {
     expect(box.seen[0]?.headers.get("authorization")).toBe(`Bearer ${KEY}`);
   });
 
+  it("lists the confirmed origin of an account so a sign-in to it asks again for nothing", () => {
+    const box = setup(() => body());
+    box.accounts.saveCredential(
+      account({ url: `${REMOTE}/v1/chat/completions`, confirm: REMOTE }),
+      KEY,
+    );
+    box.accounts.saveCredential(
+      {
+        ...account({ url: "http://127.0.0.1:9000/v1/chat/completions", confirm: "" }),
+        accountId: "local",
+      },
+      "",
+    );
+    expect(box.accounts.auth.accounts().map((entry) => entry.confirmed)).toEqual([
+      REMOTE,
+      undefined,
+    ]);
+  });
+
   it("lists models beside the chat route, on the same origin", async () => {
     const box = setup(() => Response.json({ data: [{ id: "m1" }] }));
     const saved = box.accounts.saveCredential(
@@ -159,10 +178,7 @@ describe("custom endpoint", () => {
 
   it("is offered with a warning that prompts and code go to the host", () => {
     const entry = providerCatalogue().find((candidate) => candidate.id === "custom-endpoint");
-    expect(entry).toMatchObject({
-      auth: "optional-key",
-      requires: ["route.url", "route.confirm"],
-    });
+    expect(entry).toMatchObject({ auth: "optional-key", requires: ["route.url", "route.confirm"] });
     expect(entry?.quirks[0]).toMatch(/^WARNING: .*receives your prompts and the code in them/u);
   });
 });

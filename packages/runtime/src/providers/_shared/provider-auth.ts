@@ -9,6 +9,7 @@ import {
   type DeviceLoginProvider,
 } from "../registry.ts";
 import { BrowserLogins } from "./browser-login.ts";
+import { splitRouteOptions } from "./native-provider.ts";
 import {
   DeviceFlowError,
   pollDeviceToken,
@@ -64,6 +65,8 @@ interface AuthAccount {
   accountId: string;
   model: string;
   billing: "subscription" | "API billing";
+  /** The remote origin the person confirmed for this account, when it has one. */
+  confirmed?: string;
 }
 export class ProviderAuth {
   private readonly logins = new Map<string, Login>();
@@ -94,13 +97,18 @@ export class ProviderAuth {
     return strategy;
   }
   accounts(): AuthAccount[] {
-    return this.store.records().map(({ id, binding, secret }) => ({
-      id,
-      provider: binding.provider,
-      accountId: binding.accountId,
-      model: binding.model,
-      billing: secret.type === "oauth" ? "subscription" : "API billing",
-    }));
+    return this.store.records().map(({ id, binding, secret }) => {
+      const route = splitRouteOptions(binding.optionsJson).route;
+      const confirmed = isRecord(route) ? route["confirm"] : undefined;
+      return {
+        id,
+        provider: binding.provider,
+        accountId: binding.accountId,
+        model: binding.model,
+        billing: secret.type === "oauth" ? "subscription" : "API billing",
+        ...(typeof confirmed === "string" && confirmed !== "" ? { confirmed } : {}),
+      };
+    });
   }
   async begin(
     owner: string,

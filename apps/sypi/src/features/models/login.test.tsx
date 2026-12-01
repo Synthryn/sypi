@@ -70,6 +70,28 @@ describe("provider sign-in", () => {
     expect(m.frame()).toContain("Signed in to Beta. The key is saved.");
   });
 
+  it("asks before a remote address from the settings is used; Cancel stores nothing, Allow signs in", async () => {
+    const source = seededSource();
+    const m = await open(source, {
+      models: {
+        signInModels: "custom=m1",
+        signInUrls: "custom=https://llm.example.com/v1/chat/completions",
+      },
+    });
+    await m.keys("Custom endpoint{Enter}");
+    expect(m.frame()).not.toContain("confirm");
+    await m.press(/Save key/u);
+    expect(m.frame()).toContain("Send your prompts to https://llm.example.com?");
+    expect(source.keys).toHaveLength(0);
+    await m.press(/Cancel/u);
+    expect(m.frame()).toContain("Save key");
+    expect(source.keys).toHaveLength(0);
+    await m.press(/Save key/u);
+    await m.press(/Allow/u);
+    expect(source.keys).toMatchObject([{ provider: "custom", model: "m1" }]);
+    expect(m.frame()).toContain("Signed in to Custom endpoint");
+  });
+
   it("submits the key when Enter is pressed in the key field", async () => {
     const source = seededSource();
     const m = await open(source, { models: { signInModels: "beta=beta-1" } });

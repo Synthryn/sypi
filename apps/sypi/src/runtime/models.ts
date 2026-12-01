@@ -43,6 +43,8 @@ export interface SignedInAccount {
   readonly accountId: string;
   readonly model: string;
   readonly billing: "subscription" | "API billing";
+  /** The remote origin already confirmed for this account, when it has one. */
+  readonly confirmed?: string;
 }
 
 /** One way to sign in to one provider (a provider with a device code and a key is two entries). */

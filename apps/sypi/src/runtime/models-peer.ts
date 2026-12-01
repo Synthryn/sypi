@@ -223,6 +223,7 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
                 accountId: account.accountId,
                 model: account.model,
                 billing: account.billing,
+                ...(account.confirmed === undefined ? {} : { confirmed: account.confirmed }),
               }),
             );
         const providers: ProviderEntry[] = SUBSCRIPTIONS.map((entry) => ({

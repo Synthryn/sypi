@@ -22,6 +22,8 @@ export interface ProviderAccountStatus {
   accountId: string;
   model: string;
   billing: "subscription" | "API billing";
+  /** The remote origin the person confirmed for this account, when it has one. */
+  confirmed?: string;
 }
 /** One host a login picker can offer; additive to `providers`, never carries a secret. */
 export interface ProviderCatalogueEntry {

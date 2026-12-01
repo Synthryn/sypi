@@ -19,6 +19,10 @@ export interface LoginState {
   readonly options: string;
   /** Values of the `route.*` settings the provider asks for, by setting name. */
   readonly settings: Readonly<Record<string, string>>;
+  /** The remote origin the person is being asked to allow; the form waits behind the card. */
+  readonly confirm: string | undefined;
+  /** The remote origin the person allowed for this form. */
+  readonly confirmed: string;
   /** How many characters the key has so far; the key itself never enters this state. */
   readonly secretLength: number;
   /** What was pasted back from a browser sign-in. */
@@ -38,6 +42,8 @@ const CLOSED: LoginState = {
   model: "",
   options: "",
   settings: {},
+  confirm: undefined,
+  confirmed: "",
   secretLength: 0,
   code: "",
   challenge: undefined,
@@ -55,6 +61,23 @@ export function routeSettingsOf(provider: ProviderEntry | undefined): string[] |
   return requires.length > 0 && requires.every((name) => name.startsWith(ROUTE))
     ? requires.map((name) => name.slice(ROUTE.length))
     : null;
+}
+
+/**
+ * The https origin a provider that asks for `route.url` and `route.confirm` would send prompts to;
+ * undefined for anything else, a loopback http address included (it needs no confirmation).
+ */
+function remoteOrigin(
+  provider: ProviderEntry | undefined,
+  url: string | undefined,
+): string | undefined {
+  if (!routeSettingsOf(provider)?.includes("confirm")) return undefined;
+  try {
+    const parsed = new URL((url ?? "").trim());
+    return parsed.protocol === "https:" ? parsed.origin : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface Login {
@@ -79,6 +102,10 @@ export interface Login {
   editSecret(shown: string): void;
   /** Begin the sign-in, or store the key, for the form as filled in. */
   submit(): Promise<void>;
+  /** Allow the remote origin the card names, then sign in. */
+  allow(): Promise<void>;
+  /** Dismiss the card: nothing is stored. */
+  decline(): void;
   /** Complete a browser sign-in with the pasted code. */
   finish(): Promise<void>;
   signOut(credentialId: string, provider: ProviderEntry): Promise<void>;
@@ -106,7 +133,7 @@ export function createLogin(deps: {
     base = "";
   };
   const account = (): SignInAccount => {
-    const { accountId, model, options, settings, provider } = state.get();
+    const { accountId, model, options, settings, provider, confirmed } = state.get();
     const named = routeSettingsOf(provider);
     return {
       accountId,
@@ -115,7 +142,12 @@ export function createLogin(deps: {
         named === null
           ? options
           : JSON.stringify({
-              route: Object.fromEntries(named.map((name) => [name, (settings[name] ?? "").trim()])),
+              route: Object.fromEntries(
+                named.map((name) => [
+                  name,
+                  name === "confirm" ? confirmed : (settings[name] ?? "").trim(),
+                ]),
+              ),
             }),
     };
   };
@@ -187,10 +219,15 @@ export function createLogin(deps: {
       patch({
         stage: "form",
         provider,
-        accountId: config.defaultAccount,
+        accountId: config.signInAccounts[provider.id] ?? config.defaultAccount,
         model: config.signInModels[provider.id] ?? "",
         options: "",
-        settings: {},
+        settings:
+          config.signInUrls[provider.id] === undefined
+            ? {}
+            : { url: config.signInUrls[provider.id] ?? "" },
+        confirm: undefined,
+        confirmed: "",
         secretLength: 0,
         code: "",
         challenge: undefined,
@@ -220,7 +257,7 @@ export function createLogin(deps: {
       patch({ secretLength: secret.length, error: undefined });
     },
     async submit() {
-      const { provider, model, busy } = state.get();
+      const { provider, model, busy, settings, accountId, confirmed } = state.get();
       const config = deps.config();
       if (provider === undefined || busy) return;
       if (model === "") {
@@ -231,6 +268,17 @@ export function createLogin(deps: {
       if (takesKey && secret === "" && !provider.secretOptional) {
         patch({ error: config.keyRequired });
         return;
+      }
+      const origin = remoteOrigin(provider, settings["url"]);
+      if (origin !== undefined && confirmed !== origin) {
+        const known = provider.accounts.some(
+          (entry) => entry.accountId === accountId && entry.confirmed === origin,
+        );
+        if (!known) {
+          patch({ confirm: origin, error: undefined });
+          return;
+        }
+        patch({ confirmed: origin });
       }
       patch({ busy: true, error: undefined });
       if (takesKey || provider.flow === "keyless") {
@@ -251,6 +299,15 @@ export function createLogin(deps: {
       const { challenge } = begun;
       patch({ stage: "challenge", challenge, busy: provider.flow === "device-code" });
       if (provider.flow === "device-code") await waitForDevice(provider, challenge);
+    },
+    async allow() {
+      const { confirm } = state.get();
+      if (confirm === undefined) return;
+      patch({ confirmed: confirm, confirm: undefined });
+      await login.submit();
+    },
+    decline() {
+      patch({ confirm: undefined });
     },
     async finish() {
       const { challenge, provider, code, busy } = state.get();

@@ -71,6 +71,10 @@ export function seededSource(refuse: Parameters<typeof inMemoryModels>[0]["refus
       provider("groq", "Groq", "api-key", [account("groq", "groq-large")]),
       provider("alpha", "Alpha", "api-key", [account("alpha", "alpha-one")]),
       provider("beta", "Beta", "api-key"),
+      provider("custom", "Custom endpoint", "api-key", [], {
+        requires: ["route.url", "route.confirm"],
+        secretOptional: true,
+      }),
       provider("copilot", "Copilot subscription", "device-code"),
       provider("claude", "Claude subscription", "oauth"),
       provider("nokey", "Local server", "keyless", [], { secretOptional: true }),

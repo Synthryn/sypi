@@ -1,4 +1,28 @@
-import { textSetting } from "../registry.ts";
+import { textSetting, type SettingDefinition } from "../registry.ts";
+
+/** `provider=value` pairs separated by commas, as the sign-in settings write them. */
+const pairs = (value: string): Record<string, string> =>
+  Object.fromEntries(
+    value
+      .split(",")
+      .map((part) => part.trim())
+      .filter((part) => part !== "")
+      .map((pair) => {
+        const at = pair.indexOf("=");
+        return at < 0 ? [pair, ""] : [pair.slice(0, at).trim(), pair.slice(at + 1).trim()];
+      }),
+  );
+
+export const modelsSignInConfig = (get: <T>(definition: SettingDefinition<T>) => T) => ({
+  signInModels: pairs(get(modelsSignInModels)),
+  signInUrls: Object.fromEntries(
+    Object.entries(pairs(get(modelsSignInUrls))).map(([id, url]) => [
+      id,
+      url.replaceAll("%2C", ","),
+    ]),
+  ),
+  signInAccounts: pairs(get(modelsSignInAccounts)),
+});
 
 export const modelsSignInModels = textSetting({
   id: "models.signInModels",
@@ -7,6 +31,22 @@ export const modelsSignInModels = textSetting({
   description:
     "Model the sign-in form starts with per provider, as provider=model pairs separated by commas.",
   ui: { tab: "Behaviour", group: "Models", label: "Sign-in starting models" },
+});
+export const modelsSignInUrls = textSetting({
+  id: "models.signInUrls",
+  default: "",
+  empty: true,
+  description:
+    "Address the sign-in form starts with per provider that asks for one, as provider=address pairs separated by commas (a comma inside an address is written %2C). A remote address still needs your confirmation in the sign-in sheet; the key is never read from here.",
+  ui: { tab: "Behaviour", group: "Models", label: "Sign-in starting addresses" },
+});
+export const modelsSignInAccounts = textSetting({
+  id: "models.signInAccounts",
+  default: "",
+  empty: true,
+  description:
+    "Account name the sign-in form starts with per provider, as provider=name pairs separated by commas; others use the starting account name.",
+  ui: { tab: "Behaviour", group: "Models", label: "Sign-in starting account names" },
 });
 export const modelsDefaultAccount = textSetting({
   id: "models.defaultAccount",

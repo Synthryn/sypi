@@ -15,7 +15,7 @@ function resolve(settings: unknown): { endpoint: string; route: Record<string, s
   const { origin, protocol } = new URL(endpoint);
   if (protocol === "https:" && confirm !== origin)
     throw new Error(
-      `${origin} is a remote host: prompts and code are sent to it. Type ${origin} in the confirm setting to allow it`,
+      `${origin} is a remote host: prompts and code are sent to it. Confirm it in the sign-in sheet to allow it`,
     );
   return { endpoint, route: { url: endpoint, confirm: protocol === "https:" ? origin : "" } };
 }
@@ -69,7 +69,7 @@ const options = (endpoint: string, keyed: boolean): ChatCompletionsOptions => ({
  */
 export const customEndpointProvider = defineChatProvider({
   id: "custom-endpoint",
-  label: "Custom endpoint (OpenAI-compatible)",
+  label: "Custom endpoint",
   endpoint: DEFAULT_ENDPOINT,
   options: options(DEFAULT_ENDPOINT, true),
   requires: ["route.url", "route.confirm"],
@@ -80,10 +80,10 @@ export const customEndpointProvider = defineChatProvider({
     return { options: options(endpoint, keyed), route: normalised };
   },
   quirks: [
-    "WARNING: an https address on another machine receives your prompts and the code in them; type its origin (https://llm.example.com) in confirm to allow it",
+    "WARNING: an https address on another machine receives your prompts and the code in them; the sign-in asks you to allow that exact origin before it is used",
     "HINT: url is the full chat route, e.g. http://127.0.0.1:8080/v1/chat/completions; plain http works for loopback only",
     "the key is optional and goes only to that exact address; a redirect is never followed, so it never reaches another origin",
-    "address, display name (account), model and key are set only in your own sign-in sheet; no model or plugin can set them",
+    "address, display name (account), model and key are set only in your own sign-in sheet or settings; no model or plugin can set them, and a settings file can never confirm a remote host",
     "the model list is read from /models beside the chat route",
   ],
 });
