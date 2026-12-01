@@ -14,17 +14,15 @@ import { expect, it, vi } from "vitest";
 import { t } from "tar";
 import { declarations, handlers } from "../host/declarations.ts";
 import { ProcessPluginHost } from "../../../packages/runtime/src/plugins/process-host.ts";
-import { PluginHostReservationModel } from "../../../packages/runtime/src/plugins/host-state.ts";
+import { PluginHostReservationModel } from "../../../packages/runtime/src/plugins/host-reservations.ts";
 import {
   PluginEffectLedger,
   PrivateEffectState,
   type EffectOccurrenceInput,
 } from "../../../packages/runtime/src/plugins/effects.ts";
 import { createDesktopBackend } from "../../../packages/runtime/src/plugins/backends/desktop.ts";
-import {
-  PluginCommandDispatcher,
-  PluginPresentationBackend,
-} from "../../../packages/runtime/src/plugins/dispatch.ts";
+import { PluginCommandDispatcher } from "../../../packages/runtime/src/plugins/dispatch.ts";
+import { PluginPresentationBackend } from "../../../packages/runtime/src/plugins/dispatch-presentation.ts";
 import { ContributionRegistry } from "../../../packages/runtime/src/plugins/contribution-registry.ts";
 import { PluginGenerationRegistry } from "../../../packages/runtime/src/plugins/generations.ts";
 import {

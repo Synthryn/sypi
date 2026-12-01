@@ -10,10 +10,8 @@ import { RuntimeCommandExecutionOwner } from "../sessions/command-execution.ts";
 import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
 import { encodeRpcRequest } from "../../../protocol/src/rpc-envelope.ts";
 import { openJournal } from "../storage/journal.ts";
-import {
-  captureProviderRequestContext,
-  appendAdmittedUserMessage,
-} from "../context/request-context.ts";
+import { captureProviderRequestContext } from "../context/request-context.ts";
+import { appendAdmittedUserMessage } from "../context/request-conversation.ts";
 import { runPluginTurn } from "./plugin-turn.ts";
 import { bindCompactionHost, type ContextReadback } from "../context/compaction.ts";
 import { bindRequestTransforms } from "../plugins/request-transforms.ts";

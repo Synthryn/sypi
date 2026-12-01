@@ -14,8 +14,9 @@ import {
 import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
 import { ContributionRegistry } from "./contribution-registry.ts";
 import { PluginGenerationRegistry } from "./generations.ts";
-import { PluginCommandDispatcher, PluginPresentationBackend } from "./dispatch.ts";
-import { PluginHostReservationModel } from "./host-state.ts";
+import { PluginCommandDispatcher } from "./dispatch.ts";
+import { PluginPresentationBackend } from "./dispatch-presentation.ts";
+import { PluginHostReservationModel } from "./host-reservations.ts";
 import { PluginEffectLedger } from "./effects.ts";
 import { ProcessPluginHost } from "./process-host.ts";
 import { PluginEventPublisher } from "./hooks.ts";

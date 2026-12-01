@@ -20,7 +20,7 @@ import { PluginCommandDispatcher } from "../../packages/runtime/src/plugins/disp
 import { PluginEffectLedger } from "../../packages/runtime/src/plugins/effects.ts";
 import { PluginGenerationRegistry } from "../../packages/runtime/src/plugins/generations.ts";
 import { PluginEventPublisher } from "../../packages/runtime/src/plugins/hooks.ts";
-import { PluginHostReservationModel } from "../../packages/runtime/src/plugins/host-state.ts";
+import { PluginHostReservationModel } from "../../packages/runtime/src/plugins/host-reservations.ts";
 import { inspectPluginInstallation } from "../../packages/runtime/src/plugins/install-plan.ts";
 import { ProcessPluginHost } from "../../packages/runtime/src/plugins/process-host.ts";
 import { activatePluginFixture, makePluginFixtureWritable } from "../helpers/plugin-activation.ts";

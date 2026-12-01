@@ -5,11 +5,11 @@ import { afterEach, expect, it, vi } from "vitest";
 import { portableContributionMode as mode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import type { ContributionRecord } from "../../../protocol/src/plugin-contribution-snapshot.ts";
 import { ContributionRegistry } from "../plugins/contribution-registry.ts";
-import {
-  PluginCommandDispatcher,
-  type PluginPresentationBackend,
-  type PresentationDelivery,
-} from "../plugins/dispatch.ts";
+import { PluginCommandDispatcher } from "../plugins/dispatch.ts";
+import type {
+  PluginPresentationBackend,
+  PresentationDelivery,
+} from "../plugins/dispatch-presentation.ts";
 import { PluginGenerationRegistry } from "../plugins/generations.ts";
 import { PluginEventPublisher } from "../plugins/hooks.ts";
 import {

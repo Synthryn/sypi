@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { createGrantService } from "../service/grants.ts";
 import { openJournal } from "../storage/journal.ts";
-import { pluginConsentPreparation, type PluginConsentTarget } from "./dispatch.ts";
+import { pluginConsentPreparation, type PluginConsentTarget } from "./dispatch-effects.ts";
 import type { EffectBackendContext } from "./effects.ts";
 
 const occurrence = {

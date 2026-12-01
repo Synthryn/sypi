@@ -10,7 +10,7 @@ import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileEntry } from "../profiles/resolve.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { RuntimeCommandExecutionOwner } from "../sessions/command-execution.ts";
-import { appendAdmittedUserMessage } from "../context/request-context.ts";
+import { appendAdmittedUserMessage } from "../context/request-conversation.ts";
 import { createCommandApprovalBoundary } from "./command-approval.ts";
 import {
   COMMAND_REVIEW_OUTPUT_SCHEMA,

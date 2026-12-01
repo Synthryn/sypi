@@ -10,7 +10,7 @@ import {
   type ApprovalBinding,
   type ReviewedArtifact,
 } from "../plugins/install-receipts.ts";
-import { parseCachedManifest } from "../plugins/manifest.ts";
+import { parseCachedManifest } from "../plugins/manifest-cache.ts";
 import {
   inspectPluginInstallation,
   inspectPluginCommandCollisions,

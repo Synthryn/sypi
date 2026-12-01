@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ProcessPluginHost } from "../../packages/runtime/src/plugins/process-host.ts";
-import { PluginHostReservationModel } from "../../packages/runtime/src/plugins/host-state.ts";
+import { PluginHostReservationModel } from "../../packages/runtime/src/plugins/host-reservations.ts";
 import {
   negotiatePublicHandshake,
   parsePublicRequest,

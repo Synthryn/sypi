@@ -12,7 +12,7 @@ import type { PluginHostScope } from "../../../protocol/src/plugin-host-contract
 import { ContributionRegistry } from "./contribution-registry.ts";
 import { PluginEventPublisher, type CommittedPluginEvent } from "./hooks.ts";
 import { ProcessPluginHost, type PluginInvocationResult } from "./process-host.ts";
-import { PluginHostReservationModel } from "./host-state.ts";
+import { PluginHostReservationModel } from "./host-reservations.ts";
 import { PluginEffectLedger, PrivateEffectState, type EffectOccurrenceInput } from "./effects.ts";
 import {
   activatePluginFixture,

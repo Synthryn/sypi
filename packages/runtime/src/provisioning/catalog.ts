@@ -1,4 +1,4 @@
-import { versionSatisfies } from "../plugins/manifest.ts";
+import { versionSatisfies } from "../plugins/manifest-values.ts";
 import { parseProvisionPlan, planDigest, type ProvisionPlan } from "./plan.ts";
 import type { InstalledRuntime } from "./provision.ts";
 

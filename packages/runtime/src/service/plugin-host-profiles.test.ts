@@ -9,7 +9,7 @@ import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-en
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import { applyGrantCommand, type AuthoritySnapshot } from "../permissions/grants.ts";
 import { ProcessPluginHost } from "../plugins/process-host.ts";
-import { PLUGIN_HOST_MODEL_CAPACITY } from "../plugins/host-state.ts";
+import { PLUGIN_HOST_MODEL_CAPACITY } from "../plugins/host-reservations.ts";
 import { startPrivateRuntimeApplication } from "./application.ts";
 
 const commands = (

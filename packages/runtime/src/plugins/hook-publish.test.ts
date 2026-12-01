@@ -4,7 +4,7 @@ import type {
   ContributionMode,
 } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { ContributionRegistry } from "./contribution-registry.ts";
-import { PluginPresentationBackend } from "./dispatch.ts";
+import { PluginPresentationBackend } from "./dispatch-presentation.ts";
 import { PluginEffectLedger } from "./effects.ts";
 
 const mode: ContributionMode = {

@@ -48,11 +48,9 @@ import { openJournal } from "../storage/journal.ts";
 import { openSessionViewStore } from "../storage/session-views.ts";
 import type { ManagedFileOwnerPort, ManagedFileUserPolicy } from "../tools/managed-files.ts";
 import type { FileToolDescriptions } from "../context/tool-descriptions.ts";
-import {
-  appendAdmittedUserMessage,
-  captureProviderRequestContext,
-  ProviderRequestContextError,
-} from "../context/request-context.ts";
+import { captureProviderRequestContext } from "../context/request-context.ts";
+import { appendAdmittedUserMessage } from "../context/request-conversation.ts";
+import { ProviderRequestContextError } from "../context/request-records.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { createGrantService } from "./grants.ts";
 import * as localService from "./local-service.ts";

@@ -10,7 +10,8 @@ import {
   type ContributionDescriptor,
 } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { ContributionRegistry } from "../plugins/contribution-registry.ts";
-import { PluginCommandDispatcher, PluginPresentationBackend } from "../plugins/dispatch.ts";
+import { PluginCommandDispatcher } from "../plugins/dispatch.ts";
+import { PluginPresentationBackend } from "../plugins/dispatch-presentation.ts";
 import { PluginGenerationRegistry } from "../plugins/generations.ts";
 import { PluginEventPublisher } from "../plugins/hooks.ts";
 import { openSessionViewStore } from "../storage/session-views.ts";

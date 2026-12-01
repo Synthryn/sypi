@@ -15,7 +15,7 @@ import {
 import { PluginGenerationRegistry } from "./generations.ts";
 import { ContributionRegistry } from "./contribution-registry.ts";
 import { ProcessPluginHost } from "./process-host.ts";
-import { PluginHostReservationModel } from "./host-state.ts";
+import { PluginHostReservationModel } from "./host-reservations.ts";
 import { PluginEffectLedger } from "./effects.ts";
 import { PluginEventPublisher } from "./hooks.ts";
 

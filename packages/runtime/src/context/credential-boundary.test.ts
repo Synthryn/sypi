@@ -5,14 +5,14 @@ import { expect, it } from "vitest";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import { openJournal, type JournalScope, type OpenJournal } from "../storage/journal.ts";
+import { captureProviderRequestContext } from "./request-context.ts";
 import {
   appendAdmittedUserMessage,
   appendAssistantMessage,
   appendToolResults,
-  captureProviderRequestContext,
   completeConversationSubmission,
   preflightAssistantMessage,
-} from "./request-context.ts";
+} from "./request-conversation.ts";
 
 type AdmittedSubmission = Parameters<typeof captureProviderRequestContext>[0]["admitted"];
 

@@ -14,7 +14,8 @@ import {
 } from "../../../client/src/remote-profile-peer.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
-import { PluginCommandDispatcher, pluginConsentPreparation } from "../plugins/dispatch.ts";
+import { PluginCommandDispatcher } from "../plugins/dispatch.ts";
+import { pluginConsentPreparation } from "../plugins/dispatch-effects.ts";
 import { ContributionRegistry } from "../plugins/contribution-registry.ts";
 import { PluginGenerationRegistry } from "../plugins/generations.ts";
 import { PluginEventPublisher } from "../plugins/hooks.ts";

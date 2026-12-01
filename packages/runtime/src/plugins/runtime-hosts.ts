@@ -1,0 +1,482 @@
+import { type PluginRuntimeContext, packageKey, channelOf } from "./runtime-context.ts";
+import type { createRetirement } from "./runtime-retirement.ts";
+import type { ProcessPluginHost } from "./process-host.ts";
+import type { PluginHostInstance } from "../../../protocol/src/plugin-host-contract.ts";
+import type { GraphRevision, ActivationResources } from "./install-receipts.ts";
+import { MigratedPluginDataError } from "./state-migration.ts";
+import type { GenerationBinding } from "./generations.ts";
+import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { resolve, relative } from "node:path";
+import { type EffectOccurrenceInput, EffectRefusal } from "./effects.ts";
+import { effectCapabilities, effectLedger } from "./runtime-authority.ts";
+import { managedRuntimeEnvironment } from "../provisioning/catalog.ts";
+import { hostValueEnvironment } from "./host-values.ts";
+import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
+
+// A process that died on its own is started again; one that keeps dying stops being restarted
+// and says so until a refresh (a profile change, enabling it again) retries it.
+const CRASH_BUDGET = 3;
+const CRASH_WINDOW_MS = 60_000;
+// A package gets this long to register after it is spawned; a loaded machine boots slowly.
+const REGISTRATION_DEADLINE_MS = 30_000;
+
+/**
+ * Starts package hosts for a graph, restarts the ones that die, and decides which existing hosts
+ * a new graph may keep. `refresh` re-activates the installed graph after a crash.
+ */
+export function createHostSupervisor(
+  ctx: PluginRuntimeContext,
+  retirement: ReturnType<typeof createRetirement>,
+  refresh: (options: { retainUnchangedHosts: boolean; automatic: boolean }) => Promise<void>,
+) {
+  const { input, store, generations, registry, dispatcher, events, hosts, endedHosts, disabled } =
+    ctx;
+  const { crashes, crashHalts, crashed, restarting, approvingProfiles, retainedWriterPackages } =
+    ctx;
+  const { retirementFailures, removing, presentation, scrubber, channels, jobs, removal } = ctx;
+  const { workspaceId, granted, enabled, admitting, channelHost, migrationRefusal } = ctx;
+  const { settleDrainedRetirements, discard } = retirement;
+  const reusableBinding = (digest: string, profileId: string, retainAll: boolean) => {
+    if (!hosts.size) return undefined;
+    let selected;
+    try {
+      selected = generations.current();
+    } catch {
+      return undefined;
+    }
+    const pkg = selected.graph.packages.find(({ review }) => review.sha256 === digest);
+    if (!retainAll && pkg?.review.manifest.state?.concurrentGenerationWrites !== false)
+      return undefined;
+    return selected.bindings.find(({ instance }) => {
+      const target = hosts.get(instance.instanceId);
+      return (
+        instance.package.digest === digest &&
+        instance.profileId === profileId &&
+        generations.selects(instance, selected) &&
+        target !== undefined &&
+        !endedHosts.has(target.host) &&
+        !target.host.removalStatus().failure
+      );
+    });
+  };
+  const noteExit = (host: ProcessPluginHost, instance: PluginHostInstance) => {
+    const reason = host.removalStatus().failure;
+    const key = packageKey(instance.package.origin, instance.package.id);
+    // A host we shut down ourselves has no failure; the rest died.
+    if (ctx.state.closed || reason === undefined || crashHalts.has(key)) return;
+    const now = Date.now();
+    const recent = [...(crashes.get(key) ?? []).filter((at) => now - at < CRASH_WINDOW_MS), now];
+    crashes.set(key, recent);
+    if (recent.length > CRASH_BUDGET) {
+      crashHalts.set(
+        key,
+        `stopped ${recent.length - 1} times within a minute (${reason}); restart it to retry`,
+      );
+      return;
+    }
+    crashed.add(key);
+    ctx.state.recovering ??= recover().finally(() => {
+      ctx.state.recovering = undefined;
+    });
+  };
+  const recover = async () => {
+    for (let attempt = 1; attempt <= 6 && crashed.size; attempt++) {
+      // Let a shutdown we started finish removing its host before judging which ones died; a
+      // loaded machine can fail several starts in a row, so back off to ~3 s in total.
+      await new Promise((wake) => setTimeout(wake, 50 * 2 ** (attempt - 1)));
+      if (ctx.state.closed) return;
+      const keys = [...crashed].filter((key) => !disabled.has(key) && !removing.has(key));
+      crashed.clear();
+      if (!keys.length) return;
+      try {
+        await refresh({ retainUnchangedHosts: true, automatic: true });
+      } catch (error) {
+        // A busy activation or a failed start: try again, then say why it stayed down.
+        for (const key of keys) crashed.add(key);
+        if (attempt === 6)
+          for (const key of keys)
+            crashHalts.set(key, `could not be restarted: ${String(error)}; restart it to retry`);
+      }
+    }
+  };
+  const replacesWriters = (
+    graph: GraphRevision,
+    identity: { origin: string; id: string },
+    retainAll = true,
+  ) => {
+    const pkg = graph.packages.find(
+      ({ review }) =>
+        review.manifest.identity.origin === identity.origin &&
+        review.manifest.identity.id === identity.id,
+    );
+    const replacing =
+      pkg !== undefined &&
+      !disabled.has(packageKey(identity.origin, identity.id)) &&
+      input
+        .profiles()
+        .some(
+          (profile) =>
+            !migrationRefusal(
+              identity.origin,
+              identity.id,
+              pkg.review.manifest.state.schema,
+              profile.profileId,
+            ) &&
+            (approvingProfiles.get(packageKey(identity.origin, identity.id))?.profileId ===
+              profile.profileId ||
+              profile.packages.some(
+                (item) =>
+                  item.origin === identity.origin && item.packageId === identity.id && item.enabled,
+              )) &&
+            !reusableBinding(pkg.review.sha256, profile.profileId, retainAll),
+        );
+    const previous = store
+      .currentGraphRevisionForAdmission()
+      .packages.find(
+        ({ review }) =>
+          review.manifest.identity.origin === identity.origin &&
+          review.manifest.identity.id === identity.id,
+      )?.review.manifest.state;
+    const state = pkg?.review.manifest.state;
+    if (
+      !replacing &&
+      previous &&
+      state &&
+      !(previous.concurrentGenerationWrites && state.concurrentGenerationWrites) &&
+      [...hosts.values()].some(
+        ({ instance }) =>
+          instance.package.origin === identity.origin && instance.package.id === identity.id,
+      )
+    ) {
+      const retained = retainedWriterPackages.get(graph.revision) ?? new Set<string>();
+      retained.add(packageKey(identity.origin, identity.id));
+      retainedWriterPackages.set(graph.revision, retained);
+    }
+    return replacing;
+  };
+  const ready = async (
+    graph: GraphRevision,
+    resources: ActivationResources,
+    retainAll = true,
+    restoring = false,
+    skipHalted = false,
+  ) => {
+    if (ctx.state.migrationCleanupFailure) throw ctx.state.migrationCleanupFailure;
+    const selectedGraph = store.currentGraphRevisionForAdmission();
+    for (const { review } of graph.packages) {
+      const refusal = migrationRefusal(
+        review.manifest.identity.origin,
+        review.manifest.identity.id,
+        review.manifest.state.schema,
+      );
+      if (
+        refusal &&
+        !selectedGraph.packages.some(({ review: selected }) => selected.sha256 === review.sha256)
+      )
+        throw new MigratedPluginDataError(new Error(refusal));
+    }
+    if (retirementFailures.size) {
+      const error = new Error(
+        [...retirementFailures.values()].map(({ failure }) => failure).join("; "),
+      );
+      if (
+        graph.packages.some(({ review }) =>
+          migrationRefusal(
+            review.manifest.identity.origin,
+            review.manifest.identity.id,
+            review.manifest.state.schema,
+          ),
+        )
+      )
+        throw new MigratedPluginDataError(error);
+      throw error;
+    }
+    // Process supervision is unused until an installed graph needs readiness.
+    const [
+      { ProcessPluginHost },
+      { PluginHostReservationModel, PluginLimitError, PLUGIN_HOST_MODEL_CAPACITY },
+    ] = await Promise.all([import("./process-host.ts"), import("./host-reservations.ts")]);
+    // Candidate readiness overlaps the selected graph; cleanup retains its real reservations.
+    ctx.state.ledger ??= new PluginHostReservationModel({
+      ...PLUGIN_HOST_MODEL_CAPACITY,
+      instancesPerProfile: PLUGIN_HOST_MODEL_CAPACITY.instancesPerProfile * 2,
+    });
+    await settleDrainedRetirements();
+    resources.signal.throwIfAborted();
+    const bindings: GenerationBinding[] = restoring
+      ? generations.current().bindings.map((binding) =>
+          hosts.has(binding.instance.instanceId)
+            ? binding
+            : {
+                ...binding,
+                instance: {
+                  ...binding.instance,
+                  instanceId: randomUUID(),
+                  generation: graph.revision,
+                },
+              },
+        )
+      : graph.packages
+          .filter(
+            ({ review }) =>
+              review.manifest.entry.kind === "process" &&
+              !disabled.has(
+                packageKey(review.manifest.identity.origin, review.manifest.identity.id),
+              ) &&
+              // A crash restart keeps every other halted package down until someone restarts it.
+              !(
+                skipHalted &&
+                !restarting.has(
+                  packageKey(review.manifest.identity.origin, review.manifest.identity.id),
+                ) &&
+                crashHalts.has(
+                  packageKey(review.manifest.identity.origin, review.manifest.identity.id),
+                )
+              ),
+          )
+          .flatMap(({ review }) =>
+            input
+              .profiles()
+              .filter(
+                (profile) =>
+                  (input.hosted?.(profile.profileId) ?? true) &&
+                  !migrationRefusal(
+                    review.manifest.identity.origin,
+                    review.manifest.identity.id,
+                    review.manifest.state.schema,
+                    profile.profileId,
+                  ) &&
+                  (profile.profileId ===
+                    approvingProfiles.get(
+                      packageKey(review.manifest.identity.origin, review.manifest.identity.id),
+                    )?.profileId ||
+                    profile.packages.some(
+                      (item) =>
+                        item.origin === review.manifest.identity.origin &&
+                        item.packageId === review.manifest.identity.id &&
+                        item.enabled,
+                    )),
+              )
+              .map((profile) => ({
+                instance: {
+                  runtimeId: input.runtimeId,
+                  instanceId: randomUUID(),
+                  profileId: profile.profileId,
+                  configRevision: profile.configRevision,
+                  generation: graph.revision,
+                  stateNamespace: review.manifest.identity.id,
+                  package: {
+                    origin: review.manifest.identity.origin,
+                    id: review.manifest.identity.id,
+                    digest: review.sha256,
+                    version: (() => {
+                      const parts = review.manifest.identity.version.split(".").map(Number);
+                      const major = parts[0],
+                        minor = parts[1],
+                        patch = parts[2];
+                      if (major === undefined || minor === undefined || patch === undefined)
+                        throw new Error("invalid package version");
+                      return { major, minor, patch };
+                    })(),
+                  },
+                },
+                handlers: [],
+                config: profile.config,
+              }))
+              .map(
+                (binding) =>
+                  reusableBinding(
+                    binding.instance.package.digest,
+                    binding.instance.profileId,
+                    retainAll,
+                  ) ?? binding,
+              ),
+          );
+    const profileCounts = new Map<string, number>();
+    for (const { instance } of bindings) {
+      const count = (profileCounts.get(instance.profileId) ?? 0) + 1;
+      if (count > PLUGIN_HOST_MODEL_CAPACITY.instancesPerProfile)
+        throw new PluginLimitError(count, PLUGIN_HOST_MODEL_CAPACITY.instancesPerProfile);
+      profileCounts.set(instance.profileId, count);
+    }
+    generations.prepare(graph, bindings, restoring);
+    if (!restoring) registry.prepare(graph.revision);
+    const created = new Set<string>();
+    try {
+      for (const binding of bindings) {
+        if (hosts.has(binding.instance.instanceId)) continue;
+        created.add(binding.instance.instanceId);
+        resources.signal.throwIfAborted();
+        if (
+          retainedWriterPackages
+            .get(graph.revision)
+            ?.has(packageKey(binding.instance.package.origin, binding.instance.package.id))
+        )
+          throw new Error("retained writer became unavailable before readiness");
+        const selected = graph.packages.find(
+          ({ review }) => review.sha256 === binding.instance.package.digest,
+        );
+        if (!selected) throw new Error("prepared package missing");
+        const manifest = selected.review.manifest;
+        if (manifest.entry.kind !== "process") throw new Error("executable package entry required");
+        const directory = realpathSync(selected.directory);
+        const args = [...manifest.entry.args];
+        let executable: string;
+        if (manifest.entry.command === "node") {
+          executable = realpathSync(process.execPath);
+          if (!args[0] || args[0].startsWith("-")) throw new Error("staged entry required");
+          const entry = realpathSync(resolve(directory, args[0]));
+          if (relative(directory, entry).startsWith(".."))
+            throw new Error("entry escapes staged package");
+          args[0] = entry;
+        } else {
+          executable = realpathSync(resolve(directory, manifest.entry.command));
+          if (relative(directory, executable).startsWith(".."))
+            throw new Error("executable escapes staged package");
+        }
+        const permissions = {
+          permissionMode: manifest.permissionMode ?? ("declared" as const),
+          requestedCapabilities: manifest.requestedCapabilities,
+        };
+        const capture = (deadline: number): EffectOccurrenceInput => ({
+          instance: binding.instance,
+          operationId: null,
+          runId: null,
+          purpose: "observation",
+          deadline,
+          ...permissions,
+          admittedConfig: binding.config,
+          registryLease: binding.instance.instanceId,
+          permissionCeiling: effectCapabilities.filter(
+            (capability) =>
+              (manifest.permissionMode === "inherit-profile" ||
+                (manifest.requestedCapabilities.includes(capability) &&
+                  granted(binding.instance, capability))) &&
+              (input
+                .profiles()
+                .find((profile) => profile.profileId === binding.instance.profileId)
+                ?.permissions?.includes(capability) ??
+                true),
+          ),
+        });
+        const host = await resources.retainHost(
+          ProcessPluginHost.start({
+            executable,
+            argv: args,
+            cwd: directory,
+            env: {
+              ...managedRuntimeEnvironment(
+                manifest.runtimes,
+                input.managedRuntimes?.installed() ?? [],
+              ),
+              SYPI_PLUGIN_PACKAGE: JSON.stringify(binding.instance.package),
+              SYPI_PLUGIN_REGISTRY_REVISION: registry.revision,
+              SYPI_PLUGIN_WORKSPACE: workspaceId,
+              ...hostValueEnvironment(manifest.hostValues, {
+                stateDirectory: input.stateDirectory,
+                workspaceId,
+                packageId: binding.instance.package.id,
+                processEnv: process.env,
+              }),
+            },
+            stateRoot: input.stateDirectory,
+            instance: binding.instance,
+            ledger: ctx.state.ledger,
+            grants: { revision: randomUUID(), actions: ["handler.invoke", "operation.cancel-own"] },
+            readiness: {
+              packageCompatible: true,
+              currentAuthority: true,
+              registrationValidators: true,
+            },
+            handlers: [],
+            effects: await effectLedger(ctx),
+            ...(jobs ? { jobs } : {}),
+            ...(channels && manifest.channels
+              ? {
+                  channels: (frame) => {
+                    if (channelHost(channelOf(binding.instance)))
+                      channels.handle(channelOf(binding.instance), frame);
+                  },
+                  captureChannel: capture,
+                }
+              : {}),
+            scrub: (value) =>
+              scrubber.scrub(binding.instance.package.origin, binding.instance.package.id, value),
+            childWork: true,
+            events,
+            generations,
+            contributionMode: portableContributionMode,
+            viewProblemChanged: () => presentation.touch(),
+            contributions: {
+              registry,
+              eligible: () =>
+                enabled(binding.instance) ||
+                (generations.isPrepared(binding.instance.generation) &&
+                  approvingProfiles.get(
+                    packageKey(binding.instance.package.origin, binding.instance.package.id),
+                  )?.profileId === binding.instance.profileId),
+              associated: () => true,
+            },
+            captureOccurrence: (scope, deadline) =>
+              dispatcher.captureOccurrence(binding.instance, scope, deadline, permissions),
+            captureObservation: (params, deadline, admittedConfig) => {
+              if (admittedConfig === undefined) throw new EffectRefusal("stale-scope");
+              const result = {
+                ...capture(deadline),
+                admittedConfig,
+                configRevision: params.origin.configRevision,
+              };
+              if (params.event.context.kind !== "operation") return result;
+              const scope = params.event.context.scope;
+              return {
+                ...result,
+                identity: {
+                  runtimeId: scope.runtimeId,
+                  historyId: scope.historyId,
+                  sessionId: scope.sessionId,
+                },
+                operationId: scope.operationId,
+                runId: scope.runId,
+              };
+            },
+          }),
+        );
+        resources.signal.throwIfAborted();
+        hosts.set(binding.instance.instanceId, { host, instance: binding.instance });
+        void host.completed.then(() => {
+          endedHosts.add(host);
+          jobs?.closeInstance(binding.instance.instanceId);
+          channels?.closeInstance(binding.instance.instanceId);
+          noteExit(host, binding.instance);
+          return undefined;
+        });
+        removal.bind({ host, instance: binding.instance });
+        dispatcher.bind({
+          host,
+          instance: binding.instance,
+          eligible: () => admitting(binding.instance),
+        });
+        let timer: NodeJS.Timeout | undefined;
+        try {
+          await Promise.race([
+            host.ready.then(() => host.registered),
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(
+                () => reject(new Error("package registration deadline")),
+                REGISTRATION_DEADLINE_MS,
+              );
+            }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+        if (channels && manifest.channels) channels.attach(channelOf(binding.instance));
+      }
+    } catch (error) {
+      await discard(graph, created);
+      throw error;
+    }
+  };
+  return { ready, replacesWriters };
+}

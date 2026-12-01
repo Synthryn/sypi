@@ -18,7 +18,7 @@ import { bindCompactionHost, type ContextReadback } from "../context/compaction.
 import type { ClientTurnUsageCall } from "../usage/reported.ts";
 import type { ContributorObservation } from "../usage/contributors.ts";
 import { ProcessPluginHost } from "../plugins/process-host.ts";
-import { appendAdmittedUserMessage } from "../context/request-context.ts";
+import { appendAdmittedUserMessage } from "../context/request-conversation.ts";
 
 const selector = (contributionId: string) => ({
   origin: "fixture",

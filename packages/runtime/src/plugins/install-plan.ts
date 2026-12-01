@@ -4,9 +4,9 @@ import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.t
 import {
   readPluginManifestImpact,
   type PluginManifestDisclosure,
-  type PluginManifestRejectionReason,
   type ReadPluginManifestImpactInput,
 } from "./manifest.ts";
+import type { PluginManifestRejectionReason } from "./manifest-values.ts";
 
 type DeclaredInspection = Extract<PluginManifestDisclosure, { status: "disclosed" }>;
 

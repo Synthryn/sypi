@@ -11,11 +11,9 @@ import {
 } from "../../packages/protocol/src/plugin-contribution-contract.ts";
 import { createPluginRuntime } from "../../packages/runtime/src/plugins/runtime.ts";
 import { PrivatePluginManagement } from "../../packages/runtime/src/service/plugin-management.ts";
-import type {
-  PluginCommandDispatcher,
-  PluginConsentTarget,
-  PluginPresentationBackend,
-} from "../../packages/runtime/src/plugins/dispatch.ts";
+import type { PluginCommandDispatcher } from "../../packages/runtime/src/plugins/dispatch.ts";
+import type { PluginConsentTarget } from "../../packages/runtime/src/plugins/dispatch-effects.ts";
+import type { PluginPresentationBackend } from "../../packages/runtime/src/plugins/dispatch-presentation.ts";
 import type { PluginEventPublisher } from "../../packages/runtime/src/plugins/hooks.ts";
 import type { PluginGenerationRegistry } from "../../packages/runtime/src/plugins/generations.ts";
 import type { EffectCapability } from "../../packages/runtime/src/plugins/effects.ts";

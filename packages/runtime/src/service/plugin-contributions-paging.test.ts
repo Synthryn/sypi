@@ -7,11 +7,11 @@ import {
   parsePublicRequest,
 } from "../../../protocol/src/public-session-contract.ts";
 import { createPluginClient } from "../../../client/src/plugin-client.ts";
+import type { PluginCommandDispatcher } from "../plugins/dispatch.ts";
 import type {
-  PluginCommandDispatcher,
   PluginPresentationBackend,
   PresentationDelivery,
-} from "../plugins/dispatch.ts";
+} from "../plugins/dispatch-presentation.ts";
 import { AttachmentContributions } from "./plugin-contributions.ts";
 
 const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };

@@ -20,7 +20,7 @@ import { connectPrivateLocalService } from "../../../client/src/local-connection
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import { replayEventProjection } from "../../../protocol/src/event-projection.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
-import { PLUGIN_HOST_MODEL_CAPACITY } from "../plugins/host-state.ts";
+import { PLUGIN_HOST_MODEL_CAPACITY } from "../plugins/host-reservations.ts";
 
 it("three sequential installs and repeated enable save refreshes retire drained hosts within capacity", async () => {
   await managedFixture(

@@ -19,7 +19,7 @@ import {
 import { activateLocalGraph } from "./activation.ts";
 import { ContributionRegistry } from "./contribution-registry.ts";
 import { PluginEffectLedger, type EffectOccurrenceInput } from "./effects.ts";
-import { PluginHostReservationModel } from "./host-state.ts";
+import { PluginHostReservationModel } from "./host-reservations.ts";
 import { InstallReceiptStore, type ActivationResources } from "./install-receipts.ts";
 import { PluginCommandDispatcher } from "./dispatch.ts";
 import { ProcessPluginHost } from "./process-host.ts";

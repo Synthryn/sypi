@@ -14,11 +14,11 @@ import {
   type PublicView,
   type PublicViewBinding,
 } from "../../../protocol/src/public-session-methods.ts";
+import type { PluginCommandDispatcher } from "../plugins/dispatch.ts";
 import type {
-  PluginCommandDispatcher,
   PluginPresentationBackend,
   PresentationDelivery,
-} from "../plugins/dispatch.ts";
+} from "../plugins/dispatch-presentation.ts";
 
 import type { SessionViewStore } from "../storage/session-views.ts";
 

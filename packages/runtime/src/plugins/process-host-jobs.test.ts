@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import type { PluginHostScope } from "../../../protocol/src/plugin-host-contract.ts";
-import { PluginHostReservationModel } from "./host-state.ts";
+import { PluginHostReservationModel } from "./host-reservations.ts";
 import { ProcessPluginHost } from "./process-host.ts";
 
 const fixture = fileURLToPath(

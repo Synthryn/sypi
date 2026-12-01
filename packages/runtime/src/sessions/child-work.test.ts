@@ -1,9 +1,7 @@
 import { expect, test } from "vitest";
 import { ProviderPermits } from "./provider-permits.ts";
-import {
-  appendAdmittedUserMessage,
-  captureProviderRequestContext,
-} from "../context/request-context.ts";
+import { captureProviderRequestContext } from "../context/request-context.ts";
+import { appendAdmittedUserMessage } from "../context/request-conversation.ts";
 import { caller, fixture, gate, response, role } from "./child-work.fixture.ts";
 
 test("workspace-search-only children retain read grants without exposing single-file reads", async () => {

@@ -8,7 +8,7 @@ import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal } from "../storage/journal.ts";
 import { PluginGenerationRegistry } from "../plugins/generations.ts";
 import { ProcessPluginHost } from "../plugins/process-host.ts";
-import { PluginHostReservationModel } from "../plugins/host-state.ts";
+import { PluginHostReservationModel } from "../plugins/host-reservations.ts";
 import { ContributionRegistry } from "../plugins/contribution-registry.ts";
 import {
   PluginEffectLedger,
@@ -18,11 +18,9 @@ import {
 } from "../plugins/effects.ts";
 import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { PluginEventPublisher, type CommittedPluginEvent } from "../plugins/hooks.ts";
-import {
-  PluginCommandDispatcher,
-  PluginPresentationBackend,
-  pluginConsentPreparation,
-} from "../plugins/dispatch.ts";
+import { PluginCommandDispatcher } from "../plugins/dispatch.ts";
+import { PluginPresentationBackend } from "../plugins/dispatch-presentation.ts";
+import { pluginConsentPreparation } from "../plugins/dispatch-effects.ts";
 import { startPrivateRuntimeApplication, type PrivateRuntimeApplication } from "./application.ts";
 import {
   connectPrivateLocalService,

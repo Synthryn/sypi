@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { t } from "tar";
 import { catalogManifestMatches, type CatalogEntry } from "./catalog.ts";
-import { parseCachedManifest } from "./manifest.ts";
+import { parseCachedManifest } from "./manifest-cache.ts";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 
 /**

@@ -20,7 +20,7 @@ import { DatabaseSync } from "node:sqlite";
 import { openJournal } from "../storage/journal.ts";
 import { applyGrantCommand, type AuthoritySnapshot } from "../permissions/grants.ts";
 import { createGrantService, type GrantDecision } from "../service/grants.ts";
-import { pluginConsentPreparation, type PluginConsentTarget } from "./dispatch.ts";
+import { pluginConsentPreparation, type PluginConsentTarget } from "./dispatch-effects.ts";
 import { PluginTurnBackend } from "./turn-service.ts";
 import { PluginGenerationRegistry } from "./generations.ts";
 

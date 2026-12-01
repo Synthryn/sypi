@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
 import { ProcessPluginHost, type PluginInvocationResult } from "./process-host.ts";
-import { PluginHostReservationModel } from "./host-state.ts";
+import { PluginHostReservationModel } from "./host-reservations.ts";
 import type { PluginHostScope } from "../../../protocol/src/plugin-host-contract.ts";
 import { PluginEffectLedger } from "./effects.ts";
 

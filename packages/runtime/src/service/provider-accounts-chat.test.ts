@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { chatProviderIdFor } from "../context/request-context.ts";
+import { chatProviderIdFor } from "../context/request-provider-ids.ts";
 import { requestChatCompletions } from "../providers/_dialects/chat-completions.ts";
 import { captureChatCompletionsOptions } from "../providers/_dialects/chat-completions-request.ts";
 import { chatProvider } from "../providers/registry.ts";

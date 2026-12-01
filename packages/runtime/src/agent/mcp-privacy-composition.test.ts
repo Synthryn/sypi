@@ -22,7 +22,7 @@ import type { CurrentMcpTransport } from "../mcp/current-lifecycle.ts";
 import {
   appendAdmittedUserMessage,
   completeConversationSubmission,
-} from "../context/request-context.ts";
+} from "../context/request-conversation.ts";
 
 const identity = { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" };
 const execution: ExecutionIdentity = {

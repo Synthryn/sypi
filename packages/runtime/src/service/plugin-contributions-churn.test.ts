@@ -5,7 +5,8 @@ import {
 } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { parsePublicNotification } from "../../../protocol/src/public-session-contract.ts";
 import { ContributionRegistry } from "../plugins/contribution-registry.ts";
-import { PluginPresentationBackend, type PluginCommandDispatcher } from "../plugins/dispatch.ts";
+import type { PluginCommandDispatcher } from "../plugins/dispatch.ts";
+import { PluginPresentationBackend } from "../plugins/dispatch-presentation.ts";
 import { AttachmentContributions } from "./plugin-contributions.ts";
 
 const mode = portableContributionMode;

@@ -28,7 +28,7 @@ import { migratePluginState } from "./state-migration.ts";
 import { readPrivateJson, writePrivateJsonAtomic } from "../storage/private-files.ts";
 import { PluginEventPublisher, type CommittedPluginEvent } from "./hooks.ts";
 import { ProcessPluginHost } from "./process-host.ts";
-import { PluginHostReservationModel } from "./host-state.ts";
+import { PluginHostReservationModel } from "./host-reservations.ts";
 
 vi.mock("node:fs", async (original) => {
   const fs = await original<typeof NodeFs>();

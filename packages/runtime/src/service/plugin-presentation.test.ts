@@ -23,8 +23,9 @@ import {
 } from "../../../protocol/src/public-session-methods.ts";
 import { ContributionRegistry } from "../plugins/contribution-registry.ts";
 import { PluginGenerationRegistry } from "../plugins/generations.ts";
-import { PluginCommandDispatcher, PluginPresentationBackend } from "../plugins/dispatch.ts";
-import { PluginHostReservationModel } from "../plugins/host-state.ts";
+import { PluginCommandDispatcher } from "../plugins/dispatch.ts";
+import { PluginPresentationBackend } from "../plugins/dispatch-presentation.ts";
+import { PluginHostReservationModel } from "../plugins/host-reservations.ts";
 import { PluginEffectLedger } from "../plugins/effects.ts";
 import { ProcessPluginHost } from "../plugins/process-host.ts";
 import { PluginEventPublisher, type CommittedPluginEvent } from "../plugins/hooks.ts";

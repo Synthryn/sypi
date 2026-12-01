@@ -16,10 +16,10 @@ import type { ProfileEntry } from "../profiles/resolve.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import {
-  appendAdmittedUserMessage,
   captureProviderRequestContext,
   registerPrivateConversationOrigin,
 } from "../context/request-context.ts";
+import { appendAdmittedUserMessage } from "../context/request-conversation.ts";
 import { openJournal, type OpenJournal } from "./journal.ts";
 import { openContributorReceiptStore, readSubmissionContributors } from "./contributor-receipts.ts";
 import {

@@ -12,7 +12,7 @@ import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profile
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal, type OpenJournal } from "../storage/journal.ts";
 import type { ManagedFileOwnerPort } from "../tools/managed-files.ts";
-import { appendAdmittedUserMessage } from "./request-context.ts";
+import { appendAdmittedUserMessage } from "./request-conversation.ts";
 
 type ProviderFamily = "responses" | "messages" | "generate-content" | "chat-completions";
 type ExistingProviderFamily = Exclude<ProviderFamily, "chat-completions">;

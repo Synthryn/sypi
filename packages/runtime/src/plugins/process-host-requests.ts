@@ -1,0 +1,188 @@
+import type { ProcessPluginHost } from "./process-host.ts";
+import {
+  type PluginHostRequest,
+  type PluginHostHandler,
+  isPluginHostJson,
+} from "../../../protocol/src/plugin-host-contract.ts";
+import { EffectRefusal } from "./effects.ts";
+import {
+  negotiateContributions,
+  fitsContributionEnvelope,
+} from "../../../protocol/src/plugin-contribution-contract.ts";
+
+/** Answers one request the package made of the host: effects, configuration, contributions and event subscriptions. */
+export async function answerHostRequest(
+  host: ProcessPluginHost,
+  request: PluginHostRequest,
+): Promise<void> {
+  const control =
+    request.method === "host.effect.cancel" || request.method === "host.events.unsubscribe";
+  const admitted = host.model.admitPeerRequest(request.id, control);
+  try {
+    if (!admitted) throw new EffectRefusal("limit-exceeded");
+    if (host.fenced && !control) throw new EffectRefusal("stale-instance");
+    if (
+      !("instanceId" in request.params) ||
+      request.params.instanceId !== host.input.instance.instanceId
+    )
+      throw new EffectRefusal("stale-instance");
+    const ledger = host.input.effects;
+    let result;
+    if (request.method === "host.configuration.read") {
+      if (!ledger) throw new EffectRefusal("unavailable");
+      result = ledger.readConfiguration(request.params);
+    } else if (request.method === "host.effect.admit") {
+      if (!ledger) throw new EffectRefusal("unavailable");
+      result = ledger.admit(request.params);
+    } else if (request.method === "host.effect.execute") {
+      if (!ledger) throw new EffectRefusal("unavailable");
+      result = await ledger.execute(request.params);
+    } else if (request.method === "host.effect.cancel") {
+      if (!ledger) throw new EffectRefusal("unavailable");
+      result = ledger.cancel(request.params);
+    } else if (request.method === "host.contributions.negotiate") {
+      if (!host.input.contributionMode || !host.input.contributions || host.contributionMode)
+        throw new EffectRefusal("unavailable");
+      const negotiation = negotiateContributions(
+        request.params.handshake,
+        host.input.contributionMode,
+        "plugin",
+      );
+      if (negotiation.status === "selected") {
+        host.model.setContributionMode(negotiation.mode);
+        host.contributionMode = negotiation.mode;
+      }
+      result = { instanceId: host.input.instance.instanceId, negotiation };
+    } else if (request.method === "host.contributions.describe") {
+      if (!host.contributionMode || !host.input.contributions)
+        throw new EffectRefusal("unavailable");
+      if (!fitsContributionEnvelope(request, host.contributionMode))
+        throw new EffectRefusal("limit-exceeded");
+      const { instanceId, generation, package: pkg } = host.input.instance;
+      if (!host.input.generations) throw new EffectRefusal("undeclared-contribution");
+      if (!host.input.contributions.reviewed && host.reviewed.length === 0) {
+        const descriptors = request.params.mutations.map((mutation) => {
+          if (mutation.kind !== "add") throw new EffectRefusal("undeclared-contribution");
+          return mutation.descriptor;
+        });
+        host.input.generations.freeze(host.input.instance, descriptors);
+        const handlers = new Map<string, PluginHostHandler>();
+        for (const descriptor of descriptors) {
+          const discovered =
+            descriptor.kind === "provider"
+              ? [descriptor.prepare, descriptor.complete]
+              : "handler" in descriptor
+                ? [descriptor.handler]
+                : "actionHandler" in descriptor && descriptor.actionHandler
+                  ? [descriptor.actionHandler]
+                  : [];
+          for (const handler of discovered) {
+            const previous = handlers.get(handler.id);
+            if (
+              previous &&
+              (previous.inputContract !== handler.inputContract ||
+                previous.outputContract !== handler.outputContract)
+            )
+              throw new EffectRefusal("undeclared-contribution");
+            handlers.set(handler.id, handler);
+          }
+        }
+        for (const handler of handlers.values()) {
+          const validators = { input: isPluginHostJson, output: isPluginHostJson };
+          host.model.registerHandlerModel(handler, validators);
+          host.handlerValidators.set(handler.id, validators);
+        }
+        host.reviewed = structuredClone(descriptors);
+      }
+      if (
+        !host.reviewed.every((descriptor) =>
+          host.input.generations?.declares(host.input.instance, descriptor),
+        )
+      )
+        throw new EffectRefusal("undeclared-contribution");
+      result = host.input.contributions.registry.describe(
+        { instanceId, generation, package: pkg },
+        host.reviewed,
+        request.params,
+      );
+      if (result.status !== "described") throw new EffectRefusal("undeclared-contribution");
+      host.registrationGate.resolve();
+    } else if (request.method === "host.events.subscribe") {
+      const contributions = host.input.contributions;
+      if (!contributions || !host.input.events || !host.contributionMode)
+        throw new EffectRefusal("unavailable");
+      const { instanceId, generation, package: pkg } = host.input.instance;
+      const owner = { instanceId, generation, package: pkg };
+      const reference = {
+        registrationId: request.params.registrationId,
+        expectedRevision: request.params.expectedRevision,
+      };
+      const retained = contributions.registry.retainMetadata(owner, reference);
+      if (!retained) throw new EffectRefusal("undeclared-contribution");
+      const subscriptionRecord = contributions.registry.readRetainedMetadata(owner, retained);
+      contributions.registry.releaseMetadata(owner, retained);
+      if (!subscriptionRecord) throw new EffectRefusal("undeclared-contribution");
+      if (!host.input.generations?.declares(host.input.instance, subscriptionRecord.descriptor))
+        throw new EffectRefusal("undeclared-contribution");
+      result = host.input.events.subscribe(
+        {
+          instance: host.input.instance,
+          queueEvents: host.contributionMode.limits.queueEvents,
+          eligible: (record) => contributions.eligible(record),
+          belongsTo: (graphRevision) =>
+            host.input.generations?.belongsTo(host.input.instance, graphRevision) ?? false,
+          prepared: () => host.input.generations?.isPrepared(generation) ?? false,
+          associated: (history, session) => contributions.associated(history, session),
+          retain: () => {
+            const lease = host.input.generations?.acquire(
+              host.input.instance.generation,
+              "callback",
+              subscriptionRecord.registrationId,
+            );
+            return () => lease?.release();
+          },
+          observe: (params, admittedConfig) => host.observe(params, admittedConfig),
+          cancel: (id, reason) => host.cancelObservation(id, reason),
+          fence: (id) => {
+            for (const [key, occurrence] of host.occurrences)
+              if (occurrence.subscriptionId === id) host.closeOccurrence(key);
+          },
+          closed: (params) => host.write({ jsonrpc: "2.0", method: "host.events.closed", params }),
+          reserve: (id, bytes) =>
+            host.input.ledger.allocate(
+              host.input.instance.instanceId,
+              `observer:${id}`,
+              "observer",
+              bytes,
+            ),
+          release: (id) =>
+            host.input.ledger.releaseAllocation(host.input.instance.instanceId, `observer:${id}`),
+        },
+        subscriptionRecord,
+      );
+    } else if (request.method === "host.events.unsubscribe") {
+      if (!host.input.events) throw new EffectRefusal("unavailable");
+      result = host.input.events.unsubscribe(
+        host.input.instance.instanceId,
+        request.params.subscriptionId,
+      );
+    } else throw new EffectRefusal("unavailable");
+    if (!host.failed) host.write({ jsonrpc: "2.0", id: request.id, result }, request.method);
+  } catch (error) {
+    if (!host.failed)
+      host.write(
+        {
+          jsonrpc: "2.0",
+          id: request.id,
+          error: {
+            code: -32000,
+            message: error instanceof EffectRefusal ? error.message : "unavailable",
+            data: { kind: error instanceof EffectRefusal ? error.kind : "unavailable" },
+          },
+        },
+        request.method,
+      );
+  } finally {
+    if (admitted) host.model.settlePeerRequest(control);
+  }
+}

@@ -5,11 +5,8 @@ import {
   type PluginHostInstance,
   type PluginHostScope,
 } from "../../../protocol/src/plugin-host-contract.ts";
-import {
-  PLUGIN_HOST_MODEL_CAPACITY,
-  PluginHostReservationModel,
-  PluginHostStateModel,
-} from "./host-state.ts";
+import { PluginHostStateModel } from "./host-state.ts";
+import { PLUGIN_HOST_MODEL_CAPACITY, PluginHostReservationModel } from "./host-reservations.ts";
 
 const version = { major: 1, minor: 0, patch: 0 };
 const instance: PluginHostInstance = {

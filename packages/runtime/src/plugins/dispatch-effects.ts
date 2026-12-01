@@ -1,0 +1,280 @@
+import type { ApprovalConsentTarget, GrantEnforcement } from "../service/grants.ts";
+import type { GrantSelector } from "../permissions/grants.ts";
+import type {
+  PluginHostJson,
+  PluginHostEffectSpec,
+} from "../../../protocol/src/plugin-host-contract.ts";
+import {
+  type EffectAuthority,
+  type EffectBackendContext,
+  EffectRefusal,
+  consentEffect,
+  PluginEffectLedger,
+  type EffectBackend,
+  PrivateEffectState,
+} from "./effects.ts";
+import {
+  openableUrl,
+  type PluginHostServices,
+  type PluginJobRegistry,
+  type SecretLookup,
+  createUrlOpenBackend,
+  createJobBackend,
+  createSecretBackend,
+} from "./host-services.ts";
+import { randomUUID, createHash } from "node:crypto";
+import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
+import type { PluginPresentationBackend } from "./dispatch-presentation.ts";
+import type { PrivateNetworkDestinations } from "./backends/destinations.ts";
+import type { NetworkCredentialResolver } from "./backends/network.ts";
+import type { PluginTurnBackend } from "./turn-service.ts";
+import type { NestedToolBackend } from "./nested-tools.ts";
+import type { PluginChildBackend } from "./child-service.ts";
+import type { PluginGenerationRegistry } from "./generations.ts";
+import { createDesktopBackend } from "./backends/desktop.ts";
+import { createOpenBackend, createWriteBackend } from "./backends/workspace-files.ts";
+import { performance } from "node:perf_hooks";
+
+export interface PluginConsentTarget extends ApprovalConsentTarget {
+  target: {
+    approvalId: string;
+    binding: string;
+    execution: ApprovalConsentTarget["execution"];
+    occurrenceId: string;
+    actionId: string;
+    actionRevision: string;
+    operation: string;
+    selector: Extract<GrantSelector, { family: "plugin" }>;
+  };
+}
+
+interface ToolConsentEffect {
+  readonly kind: "tool.invoke";
+  readonly toolId: string;
+  readonly revision: string;
+  readonly description: string;
+  readonly arguments: PluginHostJson;
+  /** Every call needs its own approval: a saved grant is never matched and none can be made. */
+  readonly everyCall?: true;
+}
+/** Selectors describe future authority; the binding also fixes the exact single-use effect. */
+export function pluginConsentPreparation(
+  grants: GrantEnforcement,
+  request: (
+    target: PluginConsentTarget,
+    context: Parameters<NonNullable<EffectAuthority["prepare"]>>[1],
+  ) => Promise<boolean>,
+  networkDestination?: (id: string, revision: string) => string,
+  /** The text the approval dock shows for an effect, when it is more than the effect itself. */
+  describe?: (effect: PluginHostEffectSpec | ToolConsentEffect) => string | undefined,
+): (
+  effect: PluginHostEffectSpec | ToolConsentEffect,
+  context: EffectBackendContext,
+  epoch: number,
+) => Promise<{ epoch: number; current(): boolean; revalidate(): Promise<boolean> }> {
+  return async (effect, context, epoch) => {
+    const { occurrence } = context;
+    const profileId = occurrence.instance.profileId;
+    const snapshot = await grants.capture(profileId);
+    if (snapshot.epoch !== epoch || context.signal.aborted)
+      throw new EffectRefusal("not-authorized");
+    const execution = {
+      profileId,
+      runId: occurrence.runId,
+      generation: occurrence.instance.generation,
+      configRevision: occurrence.configRevision ?? occurrence.instance.configRevision,
+    };
+    const selector: PluginConsentTarget["target"]["selector"] = {
+      family: "plugin",
+      origin: occurrence.instance.package.origin,
+      packageId: occurrence.instance.package.id,
+      digest: occurrence.instance.package.digest,
+      capability: effect.kind === "state.compare-exchange" ? "state.write" : effect.kind,
+      namespace: occurrence.instance.stateNamespace,
+      targetId:
+        effect.kind === "tool.invoke"
+          ? effect.toolId
+          : "key" in effect
+            ? effect.key
+            : effect.kind === "presentation.publish"
+              ? effect.registrationId
+              : effect.kind === "workspace.write"
+                ? effect.path
+                : effect.kind === "url.open"
+                  ? openableUrl(effect.url).origin
+                  : effect.kind,
+      destinationId: effect.kind === "network.request" ? effect.destinationId : "none",
+      revision:
+        effect.kind === "tool.invoke"
+          ? effect.revision
+          : effect.kind === "network.request"
+            ? `${effect.destinationRevision}:${effect.method}`
+            : effect.kind === "presentation.publish"
+              ? effect.expectedRevision
+              : occurrence.instance.package.digest,
+    };
+    let claim =
+      occurrence.permissionMode === "declared" &&
+      effect.kind !== "tool.invoke" &&
+      !consentEffect(effect)
+        ? grants.snapshotClaim(profileId, snapshot)
+        : effect.kind === "tool.invoke" && effect.everyCall
+          ? undefined
+          : grants.match(profileId, snapshot, selector);
+    if (!claim) {
+      const approvalId = randomUUID();
+      const binding = createHash("sha256")
+        .update(
+          JSON.stringify([
+            execution,
+            context.occurrenceId,
+            context.actionId,
+            context.actionRevision,
+            effect,
+          ]),
+        )
+        .digest("hex");
+      const target: PluginConsentTarget = {
+        approvalId,
+        ...(occurrence.operationId ? { operationId: occurrence.operationId } : {}),
+        execution,
+        selectors: [selector],
+        ...(effect.kind === "tool.invoke" && effect.everyCall
+          ? {
+              persistentUnavailableReason:
+                "This tool asks for approval on every call; no session or saved grant can cover it.",
+            }
+          : {}),
+        ...(effect.kind === "network.request" && networkDestination
+          ? {
+              networkDestination: networkDestination(
+                effect.destinationId,
+                effect.destinationRevision,
+              ),
+            }
+          : {}),
+        target: {
+          approvalId,
+          binding,
+          execution,
+          occurrenceId: context.occurrenceId,
+          actionId: context.actionId,
+          actionRevision: context.actionRevision,
+          operation: describe?.(effect) ?? JSON.stringify(effect),
+          selector,
+        },
+      };
+      if (!(await request(target, context))) throw new EffectRefusal("not-authorized");
+      claim = await grants.approved(profileId, snapshot, approvalId, execution, binding);
+    }
+    let fresh = await grants.capture(profileId);
+    if (!claim?.current() || context.signal.aborted) throw new EffectRefusal("not-authorized");
+    return {
+      get epoch() {
+        return fresh.epoch;
+      },
+      current: claim.current,
+      revalidate: async () => {
+        if (
+          occurrence.operationId === null ||
+          !(await claim.revalidate(execution, occurrence.operationId))
+        )
+          return false;
+        fresh = await grants.capture(profileId);
+        return claim.current() && !context.signal.aborted;
+      },
+    };
+  };
+}
+
+export async function createPluginEffectLedger(input: {
+  readonly stateDirectory: string;
+  readonly workspaceDirectory: string;
+  readonly authority: EffectAuthority;
+  readonly mode: ContributionMode;
+  readonly presentation: PluginPresentationBackend;
+  readonly destinations: PrivateNetworkDestinations;
+  readonly credentials: NetworkCredentialResolver;
+  readonly turns?: PluginTurnBackend;
+  readonly nested?: NestedToolBackend;
+  readonly children?: PluginChildBackend;
+  readonly generations?: PluginGenerationRegistry;
+  readonly installedTools?: (profileId: string) => readonly string[];
+  /** What the application offers packages beyond their own state: jobs, the editor, secrets. */
+  readonly host?: {
+    readonly services: PluginHostServices;
+    readonly jobs: PluginJobRegistry | undefined;
+    readonly secrets: SecretLookup;
+    /** A package's manifest `maxResponseBytes`, when it declares one. */
+    readonly responseBytes?: (origin: string, packageId: string) => number | undefined;
+  };
+}): Promise<PluginEffectLedger> {
+  const scrubbed = (backend: EffectBackend): EffectBackend => {
+    const scrubber = input.host?.secrets.scrubber;
+    return scrubber
+      ? {
+          capMs: backend.capMs,
+          prepare: (effect, context) => {
+            const { package: pkg } = context.occurrence.instance;
+            return backend.prepare(scrubber.scrub(pkg.origin, pkg.id, effect), context);
+          },
+        }
+      : backend;
+  };
+  // Node's HTTP module initializes its web stack; no network backend is needed in core startup.
+  const { NetworkRequestBackend } = await import("./backends/network.ts");
+  const state = new PrivateEffectState(
+    input.stateDirectory,
+    input.workspaceDirectory,
+    undefined,
+    input.generations,
+  );
+  const ledger = new PluginEffectLedger(
+    input.authority,
+    {
+      "state.read": state,
+      "state.compare-exchange": state,
+      "desktop.submit": scrubbed(createDesktopBackend()),
+      "workspace.open": createOpenBackend(input.workspaceDirectory, input.host?.services ?? {}),
+      "url.open": createUrlOpenBackend(input.host?.services ?? {}),
+      "workspace.write": createWriteBackend(input.workspaceDirectory),
+      ...(input.host?.jobs ? { "job.register": createJobBackend(input.host.jobs) } : {}),
+      ...(input.host?.services.secrets
+        ? { "secret.read": createSecretBackend(input.host.services.secrets, input.host.secrets) }
+        : {}),
+      "network.request": new NetworkRequestBackend(
+        input.destinations,
+        input.credentials,
+        undefined,
+        input.workspaceDirectory,
+        input.host?.responseBytes,
+      ),
+      "presentation.publish": scrubbed(input.presentation),
+      ...(input.turns
+        ? {
+            "model.request": input.turns,
+            "tool.call": input.turns,
+            "model.submit": input.turns,
+            "original.read": input.turns,
+          }
+        : {}),
+      ...(input.nested ? { "tool.catalog": input.nested, "tool.nested": input.nested } : {}),
+      ...(input.children
+        ? {
+            "child.delegate": input.children,
+            "child.roles": input.children,
+            "child.start": input.children,
+            "child.status": input.children,
+            "child.await": input.children,
+            "child.cancel": input.children,
+            "child.worktree": input.children,
+            "child.handoff": input.children,
+          }
+        : {}),
+    },
+    () => performance.now(),
+    input.mode,
+  );
+  ledger.installedTools = input.installedTools;
+  return ledger;
+}
