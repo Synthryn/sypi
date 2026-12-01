@@ -184,12 +184,13 @@ export async function searchAddress(
         }
         return { found, bytes: window.length, more: at !== -1 };
       };
-      // A container (`@out`) or glob (`@out/*.md`) searches each of its entries.
-      const entries = await deps.runtime.entries(deps.run, input.path);
-      if (entries !== undefined) {
+      // A glob (`@out/*.md`) or a file-backed container (`@out`) searches each of its entries.
+      const found = await deps.runtime.entries(deps.run, input.path);
+      if (found !== undefined) {
+        const { entries } = found;
         const matches: { path: string; offset: number }[] = [];
         let bytesRead = 0;
-        let truncated = false;
+        let truncated = found.more;
         for (const entry of entries) {
           const hit = scan(entry.text);
           bytesRead += hit.bytes;

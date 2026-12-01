@@ -1,7 +1,15 @@
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { META_KINDS } from "../../../protocol/src/meta-address.ts";
+import { readPrivateJson } from "../storage/private-files.ts";
 import type { AddressKindSpec } from "./spec.ts";
 import { AddressError, clipText, lineRange, listing, type AddressEntry } from "./types.ts";
 
@@ -34,10 +42,57 @@ function regular(path: string) {
   }
 }
 
+/**
+ * Artifacts were once one `<session>.<name>.json` file each beside the session folders. Moves a
+ * session's into its folder as plain files; a legacy file is removed only once its text is in the
+ * folder, and one whose name is taken by different text stays where it is.
+ */
+function migrateLegacyArtifacts(base: string, sessionKey: string): void {
+  const prefix = `${digest(sessionKey)}.`;
+  let legacy: string[];
+  try {
+    legacy = readdirSync(base).filter((name) => name.startsWith(prefix) && name.endsWith(".json"));
+  } catch {
+    return;
+  }
+  for (const file of legacy) {
+    const old = join(base, file);
+    try {
+      const value = readPrivateJson(old, MAX_ARTIFACT_BYTES * 2) as
+        | { name?: unknown; text?: unknown }
+        | undefined;
+      if (
+        typeof value?.name !== "string" ||
+        typeof value.text !== "string" ||
+        !ARTIFACT_NAME.test(value.name) ||
+        Buffer.byteLength(value.text) > MAX_ARTIFACT_BYTES
+      )
+        continue;
+      const directory = join(base, digest(sessionKey));
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
+      const target = join(directory, value.name);
+      if (regular(target) === undefined)
+        writeFileSync(target, value.text, { mode: 0o600, flag: "wx" });
+      else if (readFileSync(target, "utf8") !== value.text) continue;
+      unlinkSync(old);
+    } catch {
+      // Left in place; the next start tries again.
+    }
+  }
+}
+
 /** `open` runs on first use, so a runtime that never saves an artifact creates no directory. */
 export function createArtifactStore(open: () => string): ArtifactStore {
   let opened: string | undefined;
-  const folder = (sessionKey: string): string => join((opened ??= open()), digest(sessionKey));
+  const migrated = new Set<string>();
+  const folder = (sessionKey: string): string => {
+    const base = (opened ??= open());
+    if (!migrated.has(sessionKey)) {
+      migrated.add(sessionKey);
+      migrateLegacyArtifacts(base, sessionKey);
+    }
+    return join(base, digest(sessionKey));
+  };
   const names = (sessionKey: string): string[] => {
     try {
       return readdirSync(folder(sessionKey)).filter(

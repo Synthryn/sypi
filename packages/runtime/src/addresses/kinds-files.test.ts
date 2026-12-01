@@ -84,7 +84,7 @@ describe("@skills files", () => {
       /no such file/u,
     );
     const entries = await runtime.entries(run, "@skills");
-    expect(entries?.some((entry) => entry.text.includes("three"))).toBe(true);
+    expect(entries?.entries.some((entry) => entry.text.includes("three"))).toBe(true);
   });
 
   it("stops serving files once the skill's grant is revoked", async () => {

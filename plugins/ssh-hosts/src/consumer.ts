@@ -227,7 +227,7 @@ export class SshConsumer {
   ): Promise<PluginHostJson> {
     const [host = "", ...rest] = addressRequest(input).path.split("/");
     const path = rest.join("/");
-    const args = { host, path: /^(~|\.)\//u.test(path) ? path : `/${path}` };
+    const args = { host, path: path.startsWith("~/") ? path : `/${path}` };
     const found = (await this.invoke(
       occurrenceId,
       scope,

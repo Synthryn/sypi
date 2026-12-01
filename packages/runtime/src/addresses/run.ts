@@ -68,6 +68,8 @@ export function addressRunFor(input: {
   readonly skillFiles?: SkillFiles | undefined;
   readonly ruleFiles: Promise<RuleFiles | undefined>;
   readonly attended?: boolean | undefined;
+  /** Read when the run's instructions are described, after its tools exist. */
+  readonly writeTool?: (() => boolean) | undefined;
   readonly consent?: AddressConsent | undefined;
 }): AddressRun {
   const { journal, scope, originals } = input;
@@ -95,6 +97,13 @@ export function addressRunFor(input: {
     settings: Object.freeze([...profileSettings(input.profile), ...input.services.policySettings]),
     skills: Object.freeze(input.skills.map((s) => ({ id: s.skillId, text: s.instructions }))),
     ...(input.skillFiles ? { skillFiles: input.skillFiles } : {}),
+    ...(input.writeTool === undefined
+      ? {}
+      : {
+          get writeTool() {
+            return input.writeTool?.() === true;
+          },
+        }),
     rules: () => input.ruleFiles,
     ...(input.attended === true ? { attended: true } : {}),
     ...(input.consent === undefined ? {} : { consent: input.consent }),

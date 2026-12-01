@@ -181,6 +181,7 @@ export function executeAdmission(
             }))
           : [];
       const addressServices = runToolsFor(ctx.journal)?.addresses;
+      let hasWriteTool = false;
       const addressRun = addressServices?.runtime
         ? addressRunFor({
             services: addressServices,
@@ -198,6 +199,7 @@ export function executeAdmission(
               ctx.owner.isRevokedNow(grantId),
             ),
             ruleFiles: Promise.resolve(ruleFiles),
+            writeTool: () => hasWriteTool,
             attended: admission.receipt.queue?.enqueue.child === undefined && listed === undefined,
             ...(ctx.grants && frozen?.grantAuthority
               ? {
@@ -239,6 +241,7 @@ export function executeAdmission(
           ? { addresses: { runtime: addressServices.runtime, run: addressRun } }
           : {}),
       });
+      hasWriteTool = tools.write !== undefined;
       return Object.freeze({
         status: "admitted" as const,
         admission,

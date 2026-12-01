@@ -18,6 +18,8 @@ export function replyKind(perMinute: () => number): AddressKindSpec {
     summary: META_KINDS.reply,
     backing: "live",
     selector: "none",
+    // Only a run the person reads live may post; a subagent or unattended run would be refused at the call.
+    available: (run) => run.parentRunId === undefined && run.attended === true,
     async list() {
       return [];
     },

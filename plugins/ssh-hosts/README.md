@@ -35,8 +35,8 @@ host, rejected key, unknown host key). Output is capped while it is read, stdout
 
 ## Address kind
 
-`@ssh-hosts/<host>/<path>` reads a remote file as text (a path with no `~/` or `./` start is absolute,
-so `@ssh-hosts/web/etc/hosts` is `/etc/hosts`). It is `ssh.read` behind a read-only `address` tool: the
+`@ssh-hosts/<host>/<path>` reads a remote file as text (a path is absolute unless it starts with `~/`,
+so `@ssh-hosts/web/etc/hosts` is `/etc/hosts` and `@ssh-hosts/web/~/notes.txt` is in the home folder). It is `ssh.read` behind a read-only `address` tool: the
 host must be known and approved, the file is cut at the `maxOutput` setting (at most 20000 bytes, one
 host frame), and a refusal comes back as the text. No new host, destination or consent is involved.
 

@@ -4,11 +4,17 @@ import type { CommandToolCall } from "../agent/file-tool-prepare.ts";
 import { ADDRESS_READ_ONLY, type AddressRuntime } from "./runtime.ts";
 import { AddressError, type AddressRun } from "./types.ts";
 
+/** Output redirections: `>`, `>>`, `2>`, `&>`, `>|`, `>&` and `<>`, which also opens its file for writing. */
+const OUTPUT_REDIRECT = String.raw`(?:\d*|&)(?:>>?\|?|>&|<>)`;
 /**
  * `@kind/path` words inside a command: not preceded by a word character or path/scope punctuation,
  * so `user@host`, `./@types/x` and `npm i @types/node` (no such kind) are left alone.
  */
-const TOKEN = /(?<![\w@./~$-])(>>?\s*)?(@[a-z][a-z0-9-]*(?:\/[^\s"'`|;&<>()$\\*?[\]{}]*)?)/gu;
+const TOKEN = new RegExp(
+  String.raw`(${OUTPUT_REDIRECT}\s*["']?)?(?<![\w@./~$-])(@[a-z][a-z0-9-]*(?:/[^\s"'\x60|;&<>()$\\*?[\]{}]*)?)`,
+  "gu",
+);
+const REDIRECT_WORD = new RegExp(`${OUTPUT_REDIRECT}$`, "u");
 const WHY_BYTES = 4096;
 
 export interface PreparedCommand {
@@ -24,7 +30,7 @@ const rank: Record<AddressTier, number> = { read: 0, write: 1, exec: 2 };
 
 /**
  * Lets a command refer to addresses. A file-backed address becomes its real local file;
- * `> @out/name` (or `>>`) makes the file an artifact the command writes, which needs the run's
+ * `> @out/name` (or any other output redirection) makes the file an artifact the command writes, which needs the run's
  * model-writes setting and the kind's write policy; any other kind is left as the text it is.
  * The command then goes through the shell's normal review and approval.
  * Throws `AddressError` when a reference cannot be honoured.
@@ -68,7 +74,7 @@ export function prepareCommandAddresses(
     });
   const argv = call.argv.map((word, index) =>
     // `echo hi > @out/x` as separate words: the word after `>` is a redirect target.
-    />>?$/u.test(call.argv[index - 1] ?? "") && /^@[a-z]/u.test(word)
+    REDIRECT_WORD.test(call.argv[index - 1] ?? "") && /^@[a-z]/u.test(word)
       ? (expand(word, true) ?? word)
       : rewrite(word),
   );

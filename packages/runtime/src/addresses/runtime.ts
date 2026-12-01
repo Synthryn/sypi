@@ -33,6 +33,8 @@ export const ADDRESS_READ_ONLY =
 const PACKAGE_SUMMARY = "a package's own kind";
 /** The most text a reader may take from an address to make an edit against. */
 const MAX_EDIT_BYTES = 4 * 1024 * 1024;
+/** The most entries one container or glob search reads. */
+const MAX_SEARCH_ENTRIES = 200;
 
 const revisionOf = (text: string): string =>
   `sha256:${createHash("sha256").update(text).digest("hex")}`;
@@ -47,7 +49,8 @@ function packageSpec(
     kind,
     summary: port.summary?.(run, kind) ?? PACKAGE_SUMMARY,
     backing: "remote",
-    selector: "lines",
+    // A package decides its own `?query` selectors; only `:from-to` is the router's (read applies it).
+    selector: "opaque",
     list: async (listRun) => (await port.list?.(listRun, kind)) ?? [],
     read: (readRun, address) => port.read(readRun, kind, address),
   };
@@ -106,7 +109,10 @@ export class AddressRuntime {
       .map((spec) => ({
         kind: spec.kind,
         summary: spec.summary,
-        writable: (run.writes || spec.write?.scope === "reply") && spec.write !== undefined,
+        writable:
+          spec.write !== undefined &&
+          run.writeTool !== false &&
+          (run.writes || spec.write.scope === "reply"),
       }));
     const port = this.#plugins();
     if (port !== undefined)
@@ -179,31 +185,50 @@ export class AddressRuntime {
   }
 
   /**
-   * Entries to search under a container or glob address (`@out`, `@out/*.md`), each with the text
-   * to search. A kind that reads whole entries serves them from `read`.
+   * Entries to search under a glob address (`@out/*.md`, `@skills/review/*.md`) or a container of
+   * a file-backed kind (`@out`, `@skills`), each with the text to search; at most `MAX_SEARCH_ENTRIES`.
+   * Any other container is undefined: its listing text is what gets searched, not every entry.
    */
   async entries(
     run: AddressRun,
     token: string,
-  ): Promise<readonly { readonly address: string; readonly text: string }[] | undefined> {
+  ): Promise<
+    | {
+        readonly entries: readonly { readonly address: string; readonly text: string }[];
+        readonly more: boolean;
+      }
+    | undefined
+  > {
     const { address, spec } = this.resolve(run, token);
-    const last = address.path.at(-1);
-    const glob = last?.includes("*") === true;
-    if (address.path.length > 0 && !glob) return undefined;
+    const glob = address.path.at(-1)?.includes("*") === true;
+    if (address.path.length > 0 ? !glob : spec.backing !== "file") return undefined;
+    // A glob is matched against the whole path below the kind, so `review/*.md` stays in `review/`.
     const pattern = glob
-      ? new RegExp(`^${last.replace(/[.+?^${}()|[\]\\]/gu, "\\$&").replace(/\*/gu, "[^/]*")}$`, "u")
+      ? new RegExp(
+          `^${address.path
+            .join("/")
+            .replace(/[.+?^${}()|[\]\\]/gu, "\\$&")
+            .replace(/\*/gu, "[^/]*")}$`,
+          "u",
+        )
       : undefined;
     const out: { address: string; text: string }[] = [];
+    let more = false;
     for (const entry of await spec.list(run)) {
       if (pattern !== undefined && !pattern.test(entry.path)) continue;
-      const name = formatMetaAddress({ kind: spec.kind, path: [entry.path], query: {} });
+      if (out.length >= MAX_SEARCH_ENTRIES) {
+        more = true;
+        break;
+      }
+      const path = entry.path.split("/");
+      const name = formatMetaAddress({ kind: spec.kind, path, query: {} });
       try {
-        out.push({ address: name, text: await spec.read(run, { ...address, path: [entry.path] }) });
+        out.push({ address: name, text: await spec.read(run, { ...address, path }) });
       } catch {
         // An entry that cannot be read is simply not searched.
       }
     }
-    return out;
+    return { entries: out, more };
   }
 
   /**

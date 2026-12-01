@@ -313,7 +313,7 @@ describe("the shell and addresses", () => {
 
 describe("model instructions", () => {
   it("list only the kinds available to the run, and mark writable ones", async () => {
-    const { runtime, run, close } = await open(false);
+    const { runtime, run, close } = await open(false, { attended: true });
     try {
       const text = runtime.instructions(run);
       expect(text).toContain("@out");

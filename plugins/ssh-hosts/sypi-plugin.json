@@ -406,7 +406,7 @@
     {
       "kind": "tool",
       "contributionId": "address",
-      "description": "Read a remote file: @ssh-hosts/<host>/<path> (approved hosts only, 1 MiB cap)",
+      "description": "Read a remote file: @ssh-hosts/<host>/<path> (approved hosts only, cut at maxOutput)",
       "handler": {
         "id": "address",
         "inputContract": "json-v1",

@@ -226,6 +226,8 @@ export class RuntimeFileExecutionOwner {
       profileId: profile.profile.profileId,
       writes: services.writes,
       workspaceReadable: readsWorkspace(this.#ctx.policy, this.#ctx.workspaceRoot),
+      attended: true,
+      writeTool: this.#ctx.policy.grants.some((grant) => grant.operations.includes("write")),
       skills: skills.map((skill) => ({ id: skill.skillId, text: "" })),
     });
   }

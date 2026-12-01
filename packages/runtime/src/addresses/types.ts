@@ -26,7 +26,7 @@ export interface SettingEntry {
 /** The part of a run that decides which kinds it can use; the instruction preview builds it without admitting work. */
 export type AddressAvailability = Pick<
   AddressRun,
-  "profileId" | "writes" | "workspaceReadable" | "skills"
+  "profileId" | "writes" | "workspaceReadable" | "skills" | "parentRunId" | "attended" | "writeTool"
 >;
 
 /** What a run needs to ask for the person's consent to read an MCP resource; fixed when the run is admitted. */
@@ -54,6 +54,8 @@ export interface AddressRun {
   /** The user's `meta addresses: model writes` setting as admitted. */
   readonly writes: boolean;
   readonly workspaceRoot: string;
+  /** The run's tools include `write`; absent where that is not known yet (the instruction preview). */
+  readonly writeTool?: boolean;
   /** A read grant covers the whole workspace, so the repository may be shown. */
   readonly workspaceReadable: boolean;
   readonly settings: readonly SettingEntry[];
