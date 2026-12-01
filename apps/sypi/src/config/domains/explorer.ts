@@ -46,6 +46,11 @@ const TEXT = textTable(
     refresh: ["Refresh", "Refresh button", "Reads the folders and git again."],
     collapse: ["Collapse all", "Collapse button", "Closes every opened folder."],
     attached: ["Attached {path}", "Attached text", "Said after Attach; {path}."],
+    noEditor: [
+      "There is no editor to open it in; turn on the panes package.",
+      "No editor text",
+      "Said when Edit finds no editor pane because the panes package is off.",
+    ],
     gone: ["{path} is not inside the workspace.", "Refused text", "Said when a path is refused."],
   },
 );

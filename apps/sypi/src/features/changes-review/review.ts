@@ -181,7 +181,11 @@ export function createReview(deps: {
       const at = guarded(ui().allowOpen, ui().openLabel);
       if (at === undefined) return;
       const line = ui().openAtLine && at.hunk.line !== undefined ? `:${String(at.hunk.line)}` : "";
-      const result = await actions.run(PANES_NVIM, `${at.file.path}${line}`);
+      // The editor pane belongs to the panes package, which may be off.
+      const result =
+        actions.get(PANES_NVIM) === undefined
+          ? ({ ok: false, reason: ui().noEditor } as const)
+          : await actions.run(PANES_NVIM, `${at.file.path}${line}`);
       patch({ notice: result.ok ? fill(ui().opened, { path: at.file.path }) : result.reason });
     },
     rework() {

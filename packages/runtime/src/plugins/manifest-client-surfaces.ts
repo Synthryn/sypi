@@ -5,6 +5,7 @@ import {
   type PluginManifestClientSurfaces,
 } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { COMMAND_ICON } from "../../../protocol/src/plugin-contribution-guards.ts";
+import { isPluginHostId } from "../../../protocol/src/plugin-host-guards.ts";
 import { exactKeys, object, text } from "./manifest-values.ts";
 
 const ID = /^[a-z][a-z0-9-]{0,63}$/u;
@@ -17,10 +18,11 @@ function pages(value: unknown): readonly PluginClientPage[] | undefined {
   for (const item of value) {
     const fields = object(item);
     if (!fields) return undefined;
-    const { icon, ...required } = fields;
+    const { icon, view, ...required } = fields;
     if (!exactKeys(required, ["id", "title", "slash"])) return undefined;
     if (Object.hasOwn(fields, "icon") && !(typeof icon === "string" && COMMAND_ICON.test(icon)))
       return undefined;
+    if (Object.hasOwn(fields, "view") && !isPluginHostId(view)) return undefined;
     const { id, title, slash } = required;
     if (
       typeof id !== "string" ||
@@ -38,6 +40,7 @@ function pages(value: unknown): readonly PluginClientPage[] | undefined {
       title: title as string,
       slash: slash as string[],
       ...(typeof icon === "string" ? { icon } : {}),
+      ...(typeof view === "string" ? { view } : {}),
     });
   }
   return parsed;
@@ -63,24 +66,33 @@ function terminals(value: unknown): readonly PluginClientTerminal[] | undefined 
 }
 
 /**
- * `clientSurfaces`: the version, the client module that draws them, and at least one page or
- * terminal. Absent is none (`undefined`); anything malformed is also `undefined`, which the caller
- * tells apart by whether the key was there.
+ * `clientSurfaces`: the version, the client module that draws them (optional when every page
+ * names a view the host draws), and at least one page or terminal. Absent is none (`undefined`);
+ * anything malformed is also `undefined`, which the caller tells apart by whether the key was there.
  */
 export function parseClientSurfaces(value: unknown): PluginManifestClientSurfaces | undefined {
   const fields = object(value);
-  if (!fields || !exactKeys(fields, ["version", "module", "pages", "terminals"])) return undefined;
-  const { version, module } = fields;
+  if (!fields) return undefined;
+  const { module, ...required } = fields;
+  if (!exactKeys(required, ["version", "pages", "terminals"])) return undefined;
+  const { version } = required;
+  if (Object.hasOwn(fields, "module") && !(typeof module === "string" && ID.test(module)))
+    return undefined;
   const declaredPages = pages(fields["pages"]);
   const declaredTerminals = terminals(fields["terminals"]);
   if (
     version !== CLIENT_SURFACES_VERSION ||
-    typeof module !== "string" ||
-    !ID.test(module) ||
     declaredPages === undefined ||
     declaredTerminals === undefined ||
-    declaredPages.length + declaredTerminals.length === 0
+    declaredPages.length + declaredTerminals.length === 0 ||
+    // Without a client module nothing else could draw a page.
+    (module === undefined && declaredPages.some((page) => page.view === undefined))
   )
     return undefined;
-  return { version, module, pages: declaredPages, terminals: declaredTerminals };
+  return {
+    version,
+    ...(typeof module === "string" ? { module } : {}),
+    pages: declaredPages,
+    terminals: declaredTerminals,
+  };
 }

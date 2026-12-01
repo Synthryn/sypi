@@ -8,6 +8,21 @@ const labels = labelSettings("pluginViews", "Plugins", group, {
     "Sure?",
     "What a destructive package button says after its first tap; a second tap sends it. Leaving the button disarms it.",
   ],
+  pageClose: [
+    "Package page close button",
+    "Close",
+    "Label of the button that closes a full-screen page a package added.",
+  ],
+  pageHints: [
+    "Package page key hints",
+    "Esc close",
+    "Key hints at the bottom of a full-screen page a package added.",
+  ],
+  pageEmpty: [
+    "Package page waiting text",
+    "{package} has not published this page yet.",
+    "Shown on a package's page until the package publishes its view; {package} is the package's name.",
+  ],
 });
 
 const pluginViewsMaxRows = intSetting({
@@ -87,6 +102,9 @@ export const PLUGIN_PANEL_SETTINGS = [
 
 export interface PluginPanelConfig {
   readonly confirmText: string;
+  readonly pageClose: string;
+  readonly pageHints: string;
+  readonly pageEmpty: string;
   readonly maxRows: number;
   readonly maxShare: number;
   readonly maxSharePhone: number;

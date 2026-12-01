@@ -15,7 +15,7 @@ interface Manifest {
   readonly commands: readonly { readonly name: string; readonly aliases?: readonly string[] }[];
   readonly tools: readonly { readonly contributionId: string }[];
   readonly clientSurfaces?: {
-    readonly module: string;
+    readonly module?: string;
     readonly pages: readonly { readonly slash: readonly string[] }[];
   };
 }
@@ -66,10 +66,11 @@ export function checkManifest(manifest: Manifest, declarations?: readonly Declar
       expect(taken.has(slash), `/${slash} is already a command or alias`).toBe(false);
   if (manifest.clientSurfaces !== undefined) {
     // The client half must ship with the client, and a page's slash names are as taken as a command's.
-    expect(
-      Object.hasOwn(clientModules, manifest.clientSurfaces.module),
-      `no client module "${manifest.clientSurfaces.module}" ships with the client`,
-    ).toBe(true);
+    if (manifest.clientSurfaces.module !== undefined)
+      expect(
+        Object.hasOwn(clientModules, manifest.clientSurfaces.module),
+        `no client module "${manifest.clientSurfaces.module}" ships with the client`,
+      ).toBe(true);
     for (const slash of manifest.clientSurfaces.pages.flatMap((page) => page.slash))
       expect(taken.has(slash), `/${slash} is already a command, alias or page`).toBe(false);
   }

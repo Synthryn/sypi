@@ -61,6 +61,11 @@ const REVIEW_TEXT = textTable("changesReview", UI, {
   close: ["Close", "Close button", "Closes the page."],
   copied: ["Copied the change.", "Copied notice", "Shown after a change was copied."],
   opened: ["Opened {path}.", "Opened notice", "Shown after a file was sent to the editor; {path}."],
+  noEditor: [
+    "There is no editor to open it in; turn on the panes package.",
+    "No editor notice",
+    "Shown when Open finds no editor pane because the panes package is off.",
+  ],
   reworkInserted: [
     "The change is in the prompt; say what should be different and send it.",
     "Rework notice",

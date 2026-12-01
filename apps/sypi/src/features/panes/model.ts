@@ -9,6 +9,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { filePathOf, kindOf, parseCall } from "../tool-cards/model.ts";
 import { fill } from "../../text/template.ts";
+import { builtinProgram, kindConfig, type PaneProgram } from "./programs.ts";
 
 export interface PaneExit {
   readonly code: number | null;
@@ -19,7 +20,8 @@ export interface PaneExit {
 export interface PaneInstance {
   /** `lazygit`, `nvim` or `nvim:<path>`: opening the same one again focuses it. */
   readonly id: string;
-  readonly kind: PaneKind;
+  /** A built-in kind (`lazygit`, `nvim`) or one a package declared. */
+  readonly kind: string;
   /** The file an nvim pane opened. */
   readonly path: string | undefined;
   readonly title: string;
@@ -67,15 +69,10 @@ export function findExecutable(command: string, cwd: string, path = process.env[
   });
 }
 
-/** Settings text holding arguments: split on spaces, `"` or `'` keeping words together. */
-export function splitArguments(text: string): string[] {
-  return [...text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/gu)].map((m) => m[1] ?? m[2] ?? m[3] ?? "");
-}
-
 export interface PaneHost {
   readonly store: Store<PaneState>;
   /** `line` puts Neovim's cursor there when it starts on `path`. A multiplexer pane resolves asynchronously. */
-  open(kind: PaneKind, path?: string, line?: number): ActionResult | Promise<ActionResult>;
+  open(kind: string, path?: string, line?: number): ActionResult | Promise<ActionResult>;
   close(id: string): void;
   /** Runs an exited pane's program again in the same tab. */
   restart(id: string): void;
@@ -115,20 +112,27 @@ export interface Launch {
   readonly title: string;
 }
 
-/** What a pane of `kind` runs: the settings' command, arguments, folder and tab title. */
-export function launchOf(
+/** What a built-in pane runs: its settings' command, arguments, folder and tab title. */
+export const launchOf = (
   panes: PanesConfig,
   workspace: string,
   kind: PaneKind,
   path?: string,
   line?: number,
+): Launch => launchFrom(builtinProgram(panes, kind), workspace, kind, path, line);
+
+function launchFrom(
+  cfg: PaneProgram,
+  workspace: string,
+  kind: string,
+  path?: string,
+  line?: number,
 ): Launch {
-  const cfg = panes.kinds[kind];
   const title = fill(cfg.title, { path: path === undefined ? "" : basename(path) }).trim();
   return {
     command: cfg.command,
     args: [
-      ...splitArguments(cfg.args),
+      ...cfg.args,
       ...(path === undefined ? [] : [...(line === undefined ? [] : [`+${line}`]), path]),
     ],
     cwd: cfg.cwd === "" ? workspace : resolve(workspace, cfg.cwd),
@@ -152,7 +156,7 @@ export function createPaneHost(deps: {
   const focusComposer = (): void => void actions.get(COMPOSER_FOCUS)?.run();
 
   const embed = (
-    kind: PaneKind,
+    kind: string,
     path: string | undefined,
     id: string,
     launch: Launch,
@@ -179,9 +183,12 @@ export function createPaneHost(deps: {
     store,
     open(kind, path, line) {
       const { panes, environment } = config.get();
-      const cfg = panes.kinds[kind];
+      const cfg = kindConfig(panes, kind);
+      // The program is the person's setting; a kind they never set up runs nothing.
+      if (cfg === undefined)
+        return { ok: false, reason: `No program is set for "${kind}"; add it to panes.programs.` };
       const workspace = app.get().runtime?.workspace ?? process.cwd();
-      const launch = launchOf(panes, workspace, kind, path, line);
+      const launch = launchFrom(cfg, workspace, kind, path, line);
       const { cwd } = launch;
       const id = path === undefined ? kind : `${kind}:${path}`;
       const route = mux?.route(environment.multiplexers.panes);

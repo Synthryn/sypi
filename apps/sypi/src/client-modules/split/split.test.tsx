@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { LibrarySession, RuntimeControl } from "../../runtime/control.ts";
 import type { UiEvent } from "../../state/events.ts";
 import { defaultMeta } from "../../actions/defaults.ts";
+import { panesActions } from "../panes/actions.ts";
 import { columnOf, mountShell } from "../../shell/testing.tsx";
 import { zenFeature } from "../../shell/zen.ts";
 import { testConfig } from "../../testing/settings.ts";
@@ -292,7 +293,11 @@ describe("split view", () => {
   it("is bound to the keys the settings name", () => {
     const { keys } = testConfig();
     const chords = (change: Partial<typeof keys>) =>
-      Object.fromEntries(defaultMeta({ ...keys, ...change }).map((a) => [a.id, a.keys]));
+      Object.fromEntries(
+        [...defaultMeta({ ...keys, ...change }), ...panesActions({ ...keys, ...change })].map(
+          (a) => [a.id, a.keys],
+        ),
+      );
     expect(chords({})["split.toggle"]).toEqual(["alt+s"]);
     const custom = chords({ split: "alt+9", splitWider: "alt+0", zen: "alt+8" });
     expect(custom["split.toggle"]).toEqual(["alt+9"]);

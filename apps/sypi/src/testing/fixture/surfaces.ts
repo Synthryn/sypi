@@ -2,7 +2,7 @@ import type { ExtensionDetails } from "../../runtime/extensions.ts";
 import type { FixtureScript } from "./runtime.ts";
 
 /** An installed package with no program that adds the surfaces `clientSurfaces` declares. */
-const details = (
+export const details = (
   id: string,
   title: string,
   clientSurfaces: NonNullable<ExtensionDetails["clientSurfaces"]>,

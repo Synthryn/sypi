@@ -415,35 +415,50 @@ hosts that do not expand tokens. Only these tokens are expanded; other `{...}` t
 
 A manifest may add `clientSurfaces` to put screens on the client itself, beyond panels and status
 segments. It is versioned (`"version": 1`; any other value refuses the manifest) and lists
-`pages` and `terminals` (at least one, at most 8 of each):
+`pages` and `terminals` (at least one, at most 8 of each). Any package can add a page; the content
+comes from one of two places:
 
 ```json
 "clientSurfaces": {
   "version": 1,
-  "module": "usage-stats",
-  "pages": [{ "id": "stats", "title": "Stats", "slash": ["stats"], "icon": "chart" }],
-  "terminals": [{ "id": "lazygit", "title": "lazygit" }]
+  "pages": [{ "id": "board", "title": "Board", "slash": ["sprint"], "icon": "note", "view": "board" }],
+  "terminals": [{ "id": "tasks", "title": "Tasks" }]
 }
 ```
 
-- **`module`** names the client half that ships with the client (`apps/sypi/src/client-extensions/modules.ts`).
-  A package never ships code into the client: a module name the client does not have adds nothing, and
-  `plugins/manifest-contract.ts` refuses a manifest that names one.
-- **A page** (`id`, `title`, at most 4 `slash` names, optional `icon`) is a full-screen route that replaces the
-  conversation while open. The host adds its palette entry and slash names, so keyboard, palette and pointer all
-  reach it; the page draws at 40 to 200 columns and Esc (or its close button) returns to the conversation. Slash
-  names may not shadow a command, an alias or another package's page.
+- **A page with a `view`** (`id`, `title`, at most 4 `slash` names, optional `icon`, and `view`: the id of a
+  portable view the package publishes) is drawn by the client from that view's nodes, the same panel node
+  contract as below, with the same controls, limits and look as its panel. The package never imports client
+  code and ships none; it publishes the view as it does for a panel and the page shows the newest one (a short
+  line says the package has not published it yet). The panel itself is not drawn while the page is open.
+- **A page with a client `module`** (`"module": "usage-stats"`) is drawn by the client half that ships with the
+  client (`apps/sypi/src/client-extensions/modules.ts`), for the richer first-party screens. A package never ships
+  code into the client: a module name the client does not have adds nothing, and `plugins/manifest-contract.ts`
+  refuses a manifest that names one. Without a `module`, every page must name a `view`.
+- A page is a full-screen route that replaces the conversation while open. The host adds its palette entry and
+  slash names, so keyboard, palette and pointer all reach it; the page draws at 40 to 200 columns and Esc (or its
+  close button) returns to the conversation. Slash names may not shadow a command, an alias or another package's
+  page.
 - **A terminal** (`id`, `title`) is a program kind the package may open on the host's terminal surface. Its
-  command line comes from the person's settings (`panes.kinds.<id>`), never from the package, and it starts only
-  when the person asks; the package cannot widen or bypass that.
+  command line is never the package's: for `lazygit` and `nvim` it is the person's `panes.<kind>*` settings; for
+  any other kind it is the person's `panes.programs` setting (`tasks=command arguments ; other=command`), and a
+  kind the person did not list runs nothing. A terminal starts only when the person asks (a bundled module opens
+  it from its own actions; a package without a module gets a palette entry "Open <title>"), and the package
+  cannot widen or bypass that.
 - Everything is tied to the package being **enabled**. Disabling, removing or updating it removes its pages and
   entries, closes an open page, ends the process group of every terminal it had open, and returns focus to the
   message box, all without a restart; enabling it brings them back. The protected controls (Search, Approvals,
   Stop, restore default layout) are never part of a page and stay reachable.
 - The install review lists each page and terminal under **Adds to SyPi's screen**.
+- A client module is loaded the first time one of its pages or actions runs, not when the package is enabled;
+  the host registers the palette entries, slash names and key defaults up front. A module's actions declare their
+  title, default keys and slash names in the client's `clientModules` entry, so they are in the palette, the keymap
+  editor and the slash line only while the package is enabled; the person's `keymap.<id>` overrides apply to them
+  like any action. The keymap SyTUI reads is compiled once per run, so a chord of a package that is off is
+  compiled but does nothing.
 
-The client half receives a `ClientExtensionApi` and registers the content for what the manifest declared;
-declaring nothing for an id throws:
+A client half receives a `ClientExtensionApi` and registers the content for the module pages the manifest
+declared; declaring nothing for an id throws:
 
 ```tsx
 export const statsModule: ClientModule = {
@@ -457,7 +472,8 @@ export const statsModule: ClientModule = {
 };
 ```
 
-A package with no program uses `"entry": {"kind": "declarative"}` (see `plugins/stats`).
+A package with no program of its own uses `"entry": {"kind": "declarative"}` (see `plugins/stats`); a package that
+publishes the view its page shows runs its program as for any panel.
 
 ### Panel node kinds
 

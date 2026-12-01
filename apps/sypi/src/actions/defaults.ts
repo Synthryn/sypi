@@ -2,6 +2,7 @@ import { defaultConfig, type SypiConfig } from "../config/schema.ts";
 import type { AppStore } from "../state/app-state.ts";
 import type { ThemeCatalog } from "../theme/registry.ts";
 import { buildCatalog, type ActionCatalog, type ActionOverrides } from "./catalog.ts";
+import { bundledActions } from "../client-extensions/modules.ts";
 import { tabActionMeta, TAB_PARITY } from "../features/session-tabs/actions.ts";
 import { presetMeta } from "./preset-meta.ts";
 import type { ActionMeta, ActionRegistry, ActionResult } from "./registry.ts";
@@ -33,7 +34,6 @@ export const PARITY_EXCEPTIONS: Readonly<Record<string, string>> = {
   "approval.pageUp": "pointer route is the mouse wheel over the approval panel",
   "approval.pageDown": "pointer route is the mouse wheel over the approval panel",
   ...TAB_PARITY,
-  "pane.escape": "only meaningful while a pane has focus; pointer focus moves by click",
 };
 
 /** Every shipped action without its behaviour: titles, default chords, slash names. */
@@ -146,24 +146,12 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     },
     { id: "transcript.previousTurn", title: "Previous turn", keys: ["ctrl+pageup"] },
     { id: "transcript.nextTurn", title: "Next turn", keys: ["ctrl+pagedown"] },
-    { id: "pane.escape", title: "Leave pane focus", keys: ["ctrl+\\"], keyScope: "pane" },
-    { id: "panes.lazygit.open", title: "Open lazygit", keys: [keys.lazygit] },
-    { id: "panes.nvim.open", title: "Open Neovim", keys: [keys.nvim] },
-    { id: "panes.fullscreen", title: "Pane: toggle full screen", keys: [keys.paneFullscreen] },
-    { id: "panes.next", title: "Pane: next tab", palette: false },
-    { id: "panes.close", title: "Pane: close", palette: false },
-    { id: "panes.restart", title: "Pane: restart", palette: false },
     { id: "agents.open", title: "Open a subagent", keys: [keys.agents], slash: ["agents"] },
     { id: "agents.close", title: "Close the subagent view", palette: false },
     { id: "agents.stop", title: "Stop a subagent", keys: [keys.agentsStop] },
     { id: "jobs.open", title: "Open a background job", slash: ["jobs"] },
     { id: "jobs.close", title: "Close the job view", palette: false },
     { id: "zen.toggle", title: "Zen mode", keys: [keys.zen], slash: ["zen"] },
-    { id: "split.toggle", title: "Split view", keys: [keys.split], slash: ["split"] },
-    { id: "split.pick", title: "Split view: choose a session", slash: ["split-with"] },
-    { id: "split.wider", title: "Split view: wider", keys: [keys.splitWider] },
-    { id: "split.narrower", title: "Split view: narrower", keys: [keys.splitNarrower] },
-    { id: "split.swap", title: "Split view: continue the other session", slash: ["split-swap"] },
     { id: "toast.show", title: "Show a toast", palette: false },
     { id: "jobs.cancel", title: "Cancel a background job", slash: ["canceljob"] },
     { id: "model.pick", title: "Choose model", slash: ["model"] },
@@ -270,7 +258,10 @@ export function keyBindings(
 ): readonly KeyBinding[] {
   const kept = overrides === config.actions ? bindingsOf.get(config) : undefined;
   if (kept !== undefined) return kept;
-  const bindings = defaultCatalog(config, overrides)
+  const bindings = buildCatalog(
+    [...defaultMeta(config.keys), ...bundledActions(config.keys)],
+    overrides,
+  )
     .actions.filter(
       (a) => a.keys.length > 0 && (a.keyScope === undefined || a.keyScope === "session"),
     )

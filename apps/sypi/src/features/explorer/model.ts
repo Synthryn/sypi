@@ -328,7 +328,10 @@ export function createExplorer(deps: {
       if ((resolveInside(here(), path) ?? insideRoots(roots, path)) === undefined)
         return refuse(path);
       void (async () => {
-        const result = await actions.run(EDIT_ACTION, path);
+        const result =
+          actions.get(EDIT_ACTION) === undefined
+            ? ({ ok: false, reason: words().noEditor } as const)
+            : await actions.run(EDIT_ACTION, path);
         if (result.ok) sheet.set(false);
         else postNotice(client, result.reason);
       })();

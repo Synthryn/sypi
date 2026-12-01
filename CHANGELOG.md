@@ -9,6 +9,8 @@
 ### Client surfaces: pages and terminals from packages
 
 - A package manifest may declare `clientSurfaces` (versioned): full-screen pages (palette entry, slash names, Esc returns) and terminals on the client's terminal surface. They exist only while the package is enabled; turning it off removes the page, ends the programs it opened and returns focus to the message box, without a restart. The install review lists them under "Adds to SyPi's screen". See the plugin SDK docs.
+- Any package can add a page, not only the bundled ones: a page that names a `view` is drawn by the client from the portable nodes the package publishes (same controls, limits and look as its panel; same palette entry, slash names, Esc and live disable), so the package ships no client code. A package may declare terminal kinds too; the program of a kind a package declares is your setting `panes.programs` (`kind=command arguments`, separated by `;`), and a kind you did not list runs nothing.
+- The panes package's actions (`panes.*`, `pane.escape`, `split.*`) are now part of the package: they appear in the palette, slash line and keymap editor only while it is enabled, and your own keymap overrides still apply. The key chords stay compiled into the keymap for the session, so a chord of a package that is off does nothing. Enabled packages no longer import their client code at startup; it loads the first time a page or action of theirs runs.
 - `/stats` is now the official `stats` package, and lazygit, Neovim panes and split view are the official `panes` package (both in the Coding bundle); settings, keys and behaviour are unchanged. Install the packages to keep them: the client no longer carries these screens itself.
 
 ### Plugin SDK: drawing entry and frame ids

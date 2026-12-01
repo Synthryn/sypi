@@ -132,7 +132,16 @@ export function lateFeatures(deps: {
     extensionsFeature({
       source: session.extensions,
       clients: (context) =>
-        createClientExtensions({ context, control, home, loaders: clientModules }),
+        createClientExtensions({
+          context,
+          control,
+          home,
+          loaders: clientModules,
+          ...(session.pluginViews === undefined ? {} : { views: session.pluginViews }),
+          ...(deps.stateDirectory === undefined
+            ? {}
+            : { dataRoot: join(deps.stateDirectory, "data") }),
+        }),
       ...(session.pluginProfile === undefined || session.pluginViews === undefined
         ? {}
         : { profile: { source: session.pluginProfile, views: session.pluginViews } }),

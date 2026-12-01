@@ -30,7 +30,8 @@ export interface AppProps {
 }
 
 function KeyBinding({ id, actions }: { id: string; actions: ActionRegistry }): null {
-  useAction(id, () => void actions.run(id));
+  // A chord of a package that is off finds no action.
+  useAction(id, () => void (actions.get(id) !== undefined && actions.run(id)));
   return null;
 }
 

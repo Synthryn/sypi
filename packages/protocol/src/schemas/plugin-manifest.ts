@@ -197,6 +197,11 @@ export interface PluginClientPage {
   readonly slash: readonly string[];
   /** A semantic icon id of the client's icon pack, drawn beside the palette entry. */
   readonly icon?: string;
+  /**
+   * The id of a view the package publishes: the host draws the page from that view's portable
+   * nodes. Absent means the page is drawn by the package's client `module`.
+   */
+  readonly view?: string;
 }
 
 /** A program kind the package may open on the host's terminal surface; its command line is the person's setting, never the package's. */
@@ -207,12 +212,13 @@ export interface PluginClientTerminal {
 
 /**
  * Screens a package adds to the client itself: full-screen pages and terminal surfaces. `module`
- * names the client-side half that ships with the client; a package naming a module the client does
- * not have adds nothing. The surfaces exist only while the package is enabled.
+ * names a client-side half that ships with the client; a package naming a module the client does
+ * not have adds nothing. Without a `module`, every page names a `view` and the host draws it.
+ * The surfaces exist only while the package is enabled.
  */
 export interface PluginManifestClientSurfaces {
   readonly version: typeof CLIENT_SURFACES_VERSION;
-  readonly module: string;
+  readonly module?: string;
   readonly pages: readonly PluginClientPage[];
   readonly terminals: readonly PluginClientTerminal[];
 }

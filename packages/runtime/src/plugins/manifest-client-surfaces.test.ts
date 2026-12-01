@@ -81,8 +81,24 @@ it("refuses an invalid page or terminal declaration", async () => {
         { id: "nvim", title: "m" },
       ],
     },
+    { ...surfaces, pages: [{ ...surfaces.pages[0], view: "" }] },
+    // Without a client module every page must name the view the host draws.
+    { version: 1, pages: [surfaces.pages[0]], terminals: [] },
     Array.from({ length: 9 }, (_, at) => at),
   ]) {
     expect((await disclose(bad)).status).not.toBe("disclosed");
   }
+});
+
+it("accepts a package with no client module whose pages name a view", async () => {
+  const pagesOnly = {
+    version: 1,
+    pages: [{ id: "board", title: "Board", slash: ["board"], view: "board-view" }],
+    terminals: [{ id: "shell", title: "Shell" }],
+  };
+  const result = await disclose(pagesOnly);
+  expect(result.status).toBe("disclosed");
+  expect(result.status === "disclosed" ? result.manifests[0]?.clientSurfaces : undefined).toEqual(
+    pagesOnly,
+  );
 });

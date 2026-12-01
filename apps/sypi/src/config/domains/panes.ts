@@ -177,6 +177,16 @@ const panesOpenInEditor = text(
   "Tool card button",
 );
 
+const panesPrograms = sensitive(
+  text(
+    "programs",
+    "",
+    "Programs for terminals that installed packages declare, as `kind=command arguments`, entries separated by a lone `;` (quote an argument that holds spaces). A package can open only a kind listed here.",
+    "Panes",
+    "Programs for package terminals",
+  ),
+);
+
 const lazygit = kindSettings("lazygit");
 const nvim = kindSettings("nvim");
 
@@ -195,6 +205,7 @@ export const PANES_SETTINGS = [
   panesOnExit,
   panesRestartLabel,
   panesOpenInEditor,
+  panesPrograms,
   ...Object.values(lazygit),
   ...Object.values(nvim),
 ] as const;
@@ -226,6 +237,8 @@ export interface PanesConfig {
   readonly restartLabel: string;
   readonly openInEditorLabel: string;
   readonly kinds: Readonly<Record<PaneKind, PaneKindConfig>>;
+  /** Programs of the terminals packages declare, as the person wrote them. */
+  readonly programs: string;
 }
 
 export function panesConfig(get: <T>(definition: SettingDefinition<T>) => T): PanesConfig {
@@ -252,5 +265,6 @@ export function panesConfig(get: <T>(definition: SettingDefinition<T>) => T): Pa
     restartLabel: get(panesRestartLabel),
     openInEditorLabel: get(panesOpenInEditor),
     kinds: { lazygit: kind("lazygit"), nvim: kind("nvim") },
+    programs: get(panesPrograms),
   };
 }

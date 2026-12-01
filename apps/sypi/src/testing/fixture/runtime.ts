@@ -1,3 +1,4 @@
+import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import type { GoalView } from "../../runtime/control.ts";
 import type {
   ExtensionBundle,
@@ -53,6 +54,8 @@ export interface FixtureScript {
   /** The goal an in-memory goal package starts with; absent, the session has no goal package. */
   readonly goal?: GoalView;
   /** Packages the in-memory extension source can review and install, its catalog offers and bundles. */
+  /** What the installed packages publish, as views the client draws (panels and pages). */
+  readonly views?: readonly ViewDelivery[];
   readonly catalog?: {
     readonly packages: Readonly<Record<string, ExtensionDetails>>;
     readonly offers: readonly ExtensionOffer[];

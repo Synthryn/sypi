@@ -22,9 +22,9 @@ describe("panes package", () => {
       await t.settle();
       await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 5000 });
       expect(t.view.frame()).not.toContain("MARK-fakegit");
-      // The catalog still names the action (its keys stay bindable) but nothing answers it.
-      expect(await t.actions.run("panes.lazygit.open")).toMatchObject({ ok: false });
-      expect(t.actions.get("split.pick")?.run()).toMatchObject({ ok: false });
+      // The package's entries leave with it: no palette line, slash name or handler.
+      expect(t.actions.get("panes.lazygit.open")).toBeUndefined();
+      expect(t.actions.get("split.pick")).toBeUndefined();
 
       t.panes.setEnabled(true);
       await t.panes.ready();

@@ -18,6 +18,13 @@ import { inMemoryExtensions } from "./extensions.ts";
 import { inMemorySkills } from "./skill-settings.ts";
 import { fixtureModels } from "./models-memory.ts";
 import { fixtureProfileAdmin } from "./profile-admin.ts";
+import { noPluginViews, type PluginViews, type ViewDelivery } from "./plugin-views.ts";
+
+/** A fixture's packages publish these views and nothing else. */
+const staticViews = (deliveries: readonly ViewDelivery[]): PluginViews => ({
+  ...noPluginViews,
+  deliveries: () => deliveries,
+});
 
 /** No provider and no runtime process: a script plays its turn and feeds the same adapter the real runtime does. */
 export function fixtureSession(
@@ -30,7 +37,7 @@ export function fixtureSession(
     readonly onError?: (error: unknown) => void;
   } = {},
 ): RuntimeSession {
-  const { goal, catalog } = FIXTURE_SCRIPTS[name];
+  const { goal, catalog, views } = FIXTURE_SCRIPTS[name];
   const runtime = createFixtureRuntime({
     script: FIXTURE_SCRIPTS[name],
     ...(options.autoApproveMs === false
@@ -58,6 +65,7 @@ export function fixtureSession(
       catalog === undefined
         ? inMemoryExtensions({})
         : inMemoryExtensions(catalog.packages, catalog.offers, catalog.bundles, catalog.installed),
+    ...(views === undefined ? {} : { pluginViews: staticViews(views) }),
     skills: () => inMemorySkills(),
     models: fixtureModels(),
     admin: fixtureProfileAdmin(`Fixture ${name}`),

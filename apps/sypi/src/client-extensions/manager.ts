@@ -1,90 +1,172 @@
+import type { ActionMeta, ActionSpec } from "../actions/registry.ts";
+import type { SypiConfig } from "../config/schema.ts";
+import type { FeatureContext } from "../features/feature.ts";
 import type { InstalledExtension } from "../runtime/extensions.ts";
 import type { RuntimeControl } from "../runtime/control.ts";
-import type { FeatureContext } from "../features/feature.ts";
+import type { PluginViews } from "../runtime/plugin-views.ts";
 import type { ClientModule } from "./api.ts";
-import { createPages } from "./pages.ts";
-import { createSharedTerminals } from "./terminals.ts";
+import { createPages, pageActionId } from "./pages.ts";
+import { createSharedTerminals, type SharedTerminals } from "./terminals.ts";
+import { viewPage } from "./view-page.tsx";
 
-export type ClientModuleLoaders = Readonly<Record<string, () => Promise<ClientModule>>>;
+/** A client half that ships with the client: the module, and the actions its package adds. */
+export interface ClientModuleLoader {
+  /** Imports the module; called on first use, never at startup. */
+  readonly load: () => Promise<ClientModule>;
+  /** The palette, keymap and slash entries the package adds, given the person's key settings. */
+  readonly actions?: (keys: SypiConfig["keys"]) => readonly ActionMeta[];
+}
+export type ClientModuleLoaders = Readonly<Record<string, ClientModuleLoader>>;
 
 export interface ClientExtensions {
-  /** Makes the screen match `installed`: modules of enabled packages run, the rest are undone. */
+  /** Makes the screen match `installed`: enabled packages add their entries, the rest are undone. */
   sync(installed: readonly InstalledExtension[]): void;
   dispose(): void;
-  /** Resolves when every module started so far has finished loading (for tests and shutdown). */
-  idle(): Promise<void>;
+  /** Loads the module of every enabled package now, as a first use would (for tests). */
+  warm(): Promise<void>;
 }
+
+type Held = Awaited<ReturnType<SharedTerminals["acquire"]>>;
 
 interface Running {
   readonly version: string;
-  readonly module: string;
-  /** Stops it and drops everything it added. Absent until the module has loaded. */
-  undo: (() => void) | undefined;
+  readonly module: string | undefined;
+  /** Loads and runs the module once; resolves when it has or it failed (which undoes the package). */
+  readonly activate: () => Promise<void>;
+  /** Undone newest first: the module, then the terminals, pages and entries the host added. */
+  readonly undo: (() => void)[];
 }
 
 /**
- * Runs the client half of every enabled package that declares `clientSurfaces`, and only while it
- * is enabled: turning a package off, removing it or changing its version undoes what it added
- * (pages closed, terminals ended, actions gone) without a restart. A module the client does not
- * ship adds nothing.
+ * Adds what an enabled package declares in `clientSurfaces`, and only while it is enabled: turning
+ * it off, removing it or changing its version undoes it (pages closed, terminals ended, actions
+ * gone) without a restart. The host draws a page that names a `view` itself, from the portable
+ * nodes the package publishes. Everything a bundled client module adds is registered up front as a
+ * stub that loads the module the first time it runs, so nothing is imported until a person opens
+ * it. A module the client does not ship adds nothing.
  */
 export function createClientExtensions(deps: {
   readonly context: FeatureContext;
   readonly control: RuntimeControl;
   readonly home: string;
   readonly loaders: ClientModuleLoaders;
+  /** What packages publish; without it a package's view pages are not drawn. */
+  readonly views?: PluginViews;
+  readonly dataRoot?: string;
 }): ClientExtensions {
+  const { context } = deps;
+  const { actions } = context;
   const running = new Map<string, Running>();
-  const starting = new Set<Promise<unknown>>();
   const shared = createSharedTerminals();
   let closed = false;
   const stop = (id: string): void => {
     const entry = running.get(id);
     running.delete(id);
-    entry?.undo?.();
+    for (const undo of entry?.undo.toReversed() ?? []) undo();
   };
   const start = (extension: InstalledExtension): void => {
-    const declared = extension.clientSurfaces;
-    const load = declared === undefined ? undefined : deps.loaders[declared.module];
-    if (declared === undefined || load === undefined) return;
-    const entry: Running = { version: extension.version, module: declared.module, undo: undefined };
-    running.set(extension.id, entry);
-    const run = async (): Promise<void> => {
-      const module = await load();
-      const held =
-        declared.terminals.length > 0 ? await shared.acquire(declared, deps.context) : undefined;
-      // Turned off or replaced while the module was loading.
-      if (closed || running.get(extension.id) !== entry) {
-        held?.dispose();
-        return;
-      }
-      const surfaces = createPages(deps.context, extension.id, declared);
-      try {
-        const undo = module.activate({
-          package: { id: extension.id, version: extension.version },
-          context: deps.context,
-          control: deps.control,
-          home: deps.home,
-          pages: surfaces.pages,
-          terminals: held?.terminals,
-        });
-        entry.undo = () => {
-          undo();
-          surfaces.dispose();
-          held?.dispose();
-        };
-      } catch {
-        // A module that breaks adds nothing; what it had registered is dropped.
-        surfaces.dispose();
-        held?.dispose();
-        running.delete(extension.id);
-      }
+    const found = extension.clientSurfaces;
+    if (found === undefined) return;
+    const declared = found;
+    const loader = declared.module === undefined ? undefined : deps.loaders[declared.module];
+    if (declared.module !== undefined && loader === undefined) return;
+    const { id } = extension;
+    const owner = `plugin:${id}` as const;
+    const undo: (() => void)[] = [];
+    let activation: Promise<void> | undefined;
+    const entry: Running = {
+      version: extension.version,
+      module: declared.module,
+      undo,
+      activate: () => (activation ??= activateModule()),
     };
-    const pending = run().catch(
-      () => running.get(extension.id) === entry && running.delete(extension.id),
-    );
-    starting.add(pending);
-    void pending.finally(() => starting.delete(pending));
+    running.set(id, entry);
+
+    /** The action as a stub: its look and keys now, its behaviour from the module once that loads. */
+    const stub = (meta: ActionMeta): void => {
+      const run: ActionSpec["run"] = async (argument) => {
+        await entry.activate();
+        const now = actions.get(meta.id);
+        if (now === undefined || now.run === run)
+          return { ok: false, reason: `${meta.title} is not available` };
+        return now.run(argument);
+      };
+      undo.push(actions.provide({ ...meta, owner, run }));
+    };
+
+    let terminals: Promise<Held> | undefined;
+    let held: Held | undefined;
+    let gone = false;
+    const terminalsOf = (): Promise<Held> =>
+      (terminals ??= shared.acquire(declared, context).then((next) => {
+        if (gone) next.dispose();
+        else held = next;
+        return next;
+      }));
+    undo.push(() => {
+      gone = true;
+      held?.dispose();
+    });
+
+    const surfaces = createPages(context, id, declared);
+    undo.push(surfaces.dispose);
+    for (const page of declared.pages) {
+      if (page.view !== undefined) {
+        if (deps.views !== undefined)
+          surfaces.pages.register(
+            page.id,
+            viewPage({
+              context,
+              views: deps.views,
+              dataRoot: deps.dataRoot,
+              pkg: id,
+              view: page.view,
+              title: page.title,
+            }),
+          );
+      } else
+        stub({
+          id: pageActionId(id, page.id),
+          title: page.title,
+          slash: page.slash,
+          ...(page.icon === undefined ? {} : { icon: page.icon }),
+        });
+    }
+    if (loader === undefined)
+      for (const terminal of declared.terminals)
+        undo.push(
+          actions.provide({
+            id: `terminal.${id}.${terminal.id}`,
+            title: `Open ${terminal.title}`,
+            icon: "terminal",
+            owner,
+            run: async () => (await terminalsOf()).terminals.open(terminal.id),
+          }),
+        );
+    else for (const meta of loader.actions?.(context.config.get().keys) ?? []) stub(meta);
+
+    async function activateModule(): Promise<void> {
+      if (loader === undefined) return;
+      try {
+        const module = await loader.load();
+        const handle = declared.terminals.length > 0 ? await terminalsOf() : undefined;
+        // Turned off or replaced while the module was loading.
+        if (closed || running.get(id) !== entry) return;
+        undo.push(
+          module.activate({
+            package: { id, version: extension.version },
+            context,
+            control: deps.control,
+            home: deps.home,
+            pages: surfaces.pages,
+            terminals: handle?.terminals,
+          }),
+        );
+      } catch {
+        // A module that breaks adds nothing: what it had registered, and the stubs, are dropped.
+        if (running.get(id) === entry) stop(id);
+      }
+    }
   };
   return {
     sync(installed) {
@@ -104,7 +186,7 @@ export function createClientExtensions(deps: {
       }
       for (const [id, extension] of wanted) if (!running.has(id)) start(extension);
     },
-    idle: async () => void (await Promise.all(starting)),
+    warm: async () => void (await Promise.all([...running.values()].map((e) => e.activate()))),
     dispose() {
       closed = true;
       for (const id of running.keys()) stop(id);
