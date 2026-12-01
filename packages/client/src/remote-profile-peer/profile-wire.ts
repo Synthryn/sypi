@@ -1,0 +1,274 @@
+import { parseSubscriptionUsage } from "../../../protocol/src/subscription-usage.ts";
+import { modelContextLimits } from "../../../runtime/src/context/capacity.ts";
+import { contextSettings } from "../../../runtime/src/profiles/context-settings.ts";
+import {
+  parsePortableCoreProfile,
+  importedCoreProfileSections,
+} from "../../../runtime/src/profiles/import-export.ts";
+import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import type {
+  PrivateRuntimeProfileSummary,
+  PrivateRuntimeProviderBindingSummary,
+} from "../../../runtime/src/service/application.ts";
+import type { ProfileDefinition, ResolvedProfile } from "../../../runtime/src/profiles/resolve.ts";
+import type { RuntimeClientSnapshot } from "../snapshot.ts";
+import { record, text, resultObject } from "./wire.ts";
+import { skillIds } from "./skills-wire.ts";
+import { stopIdentifier } from "./queue-wire.ts";
+
+function profileSummary(value: unknown): PrivateRuntimeProfileSummary {
+  if (!record(value) || !text(value["id"]) || !text(value["label"]) || !text(value["revision"])) {
+    throw new Error("private runtime returned an invalid profile summary");
+  }
+  return { id: value["id"], label: value["label"], revision: value["revision"] };
+}
+
+export function profileSummaries(value: unknown): readonly PrivateRuntimeProfileSummary[] {
+  if (!Array.isArray(value)) throw new Error("private runtime returned an invalid profile list");
+  return Object.freeze(value.map(profileSummary));
+}
+
+export function providerBindingSummaries(
+  value: unknown,
+): readonly PrivateRuntimeProviderBindingSummary[] {
+  if (!Array.isArray(value) || value.length > 128)
+    throw new Error("private runtime returned an invalid provider binding list");
+  return Object.freeze(
+    value.map((candidate) => {
+      if (
+        !record(candidate) ||
+        Object.keys(candidate).some(
+          (key) =>
+            ![
+              "label",
+              "credentialReference",
+              "modelReference",
+              "contextLimits",
+              "family",
+              "model",
+              "subscriptionUsage",
+            ].includes(key),
+        ) ||
+        (candidate["family"] !== undefined && !text(candidate["family"])) ||
+        (candidate["model"] !== undefined && !text(candidate["model"])) ||
+        (candidate["subscriptionUsage"] !== undefined &&
+          !parseSubscriptionUsage(candidate["subscriptionUsage"])) ||
+        !text(candidate["label"]) ||
+        !text(candidate["credentialReference"]) ||
+        !text(candidate["modelReference"])
+      ) {
+        throw new Error("private runtime returned an invalid provider binding");
+      }
+      const subscriptionUsage = parseSubscriptionUsage(candidate["subscriptionUsage"]);
+      return Object.freeze({
+        label: candidate["label"],
+        credentialReference: candidate["credentialReference"],
+        modelReference: candidate["modelReference"],
+        contextLimits: modelContextLimits(candidate["contextLimits"]),
+        ...(typeof candidate["family"] === "string" ? { family: candidate["family"] } : {}),
+        ...(typeof candidate["model"] === "string" ? { model: candidate["model"] } : {}),
+        ...(subscriptionUsage ? { subscriptionUsage } : {}),
+      });
+    }),
+  );
+}
+
+export function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] {
+  // The runtime sends up to 32 saved plugin publications plus a 32-entry conversation window.
+  if (!Array.isArray(value) || value.length > 64)
+    throw new Error("private runtime returned an invalid transcript");
+  return Object.freeze(
+    value.map((entry) => {
+      if (
+        !record(entry) ||
+        !text(entry["id"]) ||
+        (entry["kind"] !== "assistant" &&
+          entry["kind"] !== "user" &&
+          entry["kind"] !== "tool" &&
+          entry["kind"] !== "system") ||
+        !text(entry["title"]) ||
+        typeof entry["content"] !== "string"
+      ) {
+        throw new Error("private runtime returned an invalid transcript entry");
+      }
+      const status = entry["status"];
+      if (
+        status !== "completed" &&
+        status !== "failed" &&
+        status !== "cancelled" &&
+        status !== "unknown" &&
+        status !== "running"
+      )
+        throw new Error("private runtime returned an invalid transcript status");
+      const tool = entry["tool"];
+      const input = entry["input"];
+      const exitCode = entry["exitCode"];
+      const durationMs = entry["durationMs"];
+      if (
+        (status === "running" && entry["kind"] !== "tool") ||
+        (tool !== undefined && (!text(tool) || entry["kind"] !== "tool")) ||
+        (input !== undefined && (typeof input !== "string" || entry["kind"] !== "tool")) ||
+        (exitCode !== undefined && (!Number.isSafeInteger(exitCode) || entry["kind"] !== "tool")) ||
+        (durationMs !== undefined &&
+          (!Number.isSafeInteger(durationMs) ||
+            (durationMs as number) < 0 ||
+            entry["kind"] !== "tool"))
+      )
+        throw new Error("private runtime returned invalid transcript tool details");
+      const replaced = entry["replaced"];
+      if (
+        replaced !== undefined &&
+        (entry["kind"] !== "system" || !Number.isSafeInteger(replaced) || (replaced as number) < 0)
+      )
+        throw new Error("private runtime returned an invalid compaction marker");
+      const original = entry["original"];
+      if (
+        original !== undefined &&
+        (!record(original) || !text(original["submissionId"]) || !text(original["effectId"]))
+      )
+        throw new Error("private runtime returned an invalid original reference");
+      const canonicalMessage = entry["canonicalMessage"];
+      if (canonicalMessage !== undefined && canonicalMessage !== true)
+        throw new Error("private runtime returned invalid canonical message metadata");
+      if (entry["kind"] === "user") {
+        if (status !== "completed")
+          throw new Error("private runtime returned an invalid transcript status");
+        return {
+          id: entry["id"],
+          kind: "user" as const,
+          status: "completed" as const,
+          title: entry["title"],
+          content: entry["content"],
+          ...(canonicalMessage === true ? { canonicalMessage: true as const } : {}),
+        };
+      }
+      return {
+        id: entry["id"],
+        kind: entry["kind"] as "assistant" | "tool" | "system",
+        status: status as "completed" | "failed" | "cancelled" | "unknown" | "running",
+        title: entry["title"],
+        content: entry["content"],
+        ...(replaced === undefined ? {} : { replaced: replaced as number }),
+        ...(canonicalMessage === true ? { canonicalMessage: true as const } : {}),
+        ...(tool === undefined ? {} : { tool: tool as string }),
+        ...(input === undefined ? {} : { input: input as string }),
+        ...(exitCode === undefined ? {} : { exitCode: exitCode as number }),
+        ...(durationMs === undefined ? {} : { durationMs: durationMs as number }),
+        ...(record(original)
+          ? {
+              original: {
+                submissionId: original["submissionId"] as string,
+                effectId: original["effectId"] as string,
+              },
+            }
+          : {}),
+      };
+    }),
+  );
+}
+
+export function resolvedProfile(value: unknown): ResolvedProfile {
+  if (!record(value) || !text(value["profileId"]) || !record(value["sections"]))
+    throw new Error("private runtime returned an invalid profile projection");
+  const sections = value["sections"];
+  for (const section of [
+    "authReferences",
+    "appearance",
+    "permissionRequests",
+    "pluginConfiguration",
+    "instructions",
+  ] as const) {
+    const candidate = sections[section];
+    if (!record(candidate) || !record(candidate["values"]) || !record(candidate["provenance"]))
+      throw new Error("private runtime returned an invalid profile section");
+  }
+  if (Object.hasOwn(sections, "skills")) {
+    const skills = sections["skills"];
+    if (!record(skills) || !record(skills["values"]) || !record(skills["provenance"]))
+      throw new Error("private runtime returned an invalid Skills profile section");
+    if (Object.hasOwn(skills["values"], "selectedSkillIds"))
+      skillIds(skills["values"]["selectedSkillIds"]);
+  }
+  if (Object.hasOwn(sections, "context")) {
+    const context = sections["context"];
+    if (!record(context) || !record(context["values"]) || !record(context["provenance"]))
+      throw new Error("private runtime returned an invalid Context profile section");
+    contextSettings(context["values"] as ControlObject);
+  }
+  if (
+    !Array.isArray(value["warnings"]) ||
+    (value["draftError"] !== undefined && typeof value["draftError"] !== "string")
+  ) {
+    throw new Error("private runtime returned invalid profile diagnostics");
+  }
+  return value as unknown as ResolvedProfile;
+}
+
+export function importedDefinition(value: unknown): ProfileDefinition {
+  const profile = resultObject(value);
+  if (
+    Object.keys(profile).length !== 4 ||
+    !stopIdentifier(profile["id"]) ||
+    !stopIdentifier(profile["displayName"]) ||
+    !stopIdentifier(profile["revision"])
+  )
+    throw new Error("invalid imported profile identity");
+  const sections = resultObject(profile["sections"]);
+  const names = [
+    "appearance",
+    "instructions",
+    "skills",
+    "context",
+    "authReferences",
+    "permissionRequests",
+    "pluginConfiguration",
+  ];
+  if (Object.keys(sections).length !== names.length)
+    throw new Error("invalid imported profile sections");
+  const values: Record<string, unknown> = {};
+  for (const name of names) {
+    const section = resultObject(sections[name]);
+    const source = resultObject(section["source"]);
+    const snapshot = resultObject(source["section"]);
+    const portable = ["appearance", "instructions", "skills", "context"].includes(name);
+    if (
+      Object.keys(section).length !== (portable ? 2 : 1) ||
+      Object.keys(source).length !== 2 ||
+      source["kind"] !== "snapshot" ||
+      Object.keys(snapshot).length !== 2 ||
+      Object.keys(resultObject(snapshot["provenance"])).length !== 0 ||
+      Object.keys(resultObject(snapshot["values"])).length !== 0
+    )
+      throw new Error("invalid imported profile snapshot");
+    values[name] = portable ? resultObject(section["local"]) : {};
+  }
+  const document = parsePortableCoreProfile({
+    format: "sypi-core-profile",
+    version: 1,
+    appearance: values["appearance"],
+    instructions: values["instructions"],
+    skills: values["skills"],
+    context: values["context"],
+  });
+  if (document.skills.selectedSkillIds?.length !== 0)
+    throw new Error("invalid imported Skill bindings");
+  return {
+    id: profile["id"],
+    displayName: profile["displayName"],
+    revision: profile["revision"],
+    sections: importedCoreProfileSections(document),
+  };
+}
+
+export function definition(value: unknown): ProfileDefinition {
+  if (
+    !record(value) ||
+    !text(value["id"]) ||
+    !text(value["displayName"]) ||
+    !text(value["revision"]) ||
+    !record(value["sections"])
+  ) {
+    throw new Error("private runtime returned an invalid profile definition");
+  }
+  return value as unknown as ProfileDefinition;
+}

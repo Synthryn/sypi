@@ -1,0 +1,495 @@
+import { configureRunTools, inFlightKey, RunTools, runToolsFor } from "../../agent/run-tools.ts";
+import { TodoStore, todoSessionKey } from "../../tools/todo.ts";
+import { createOriginalStore, isExpiredOriginal } from "../../artifacts/originals.ts";
+import { interleaveRounds } from "../round-entries.ts";
+import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { join } from "node:path";
+import type { EventHistoryIdentity } from "../../../../protocol/src/event-contract.ts";
+import type { ControlValue } from "../../../../protocol/src/session-contract.ts";
+import type { openPrivateProfileCatalog } from "../../profiles/private-store.ts";
+import type { ConversationScope, JournalDiscoveryBatch } from "../../storage/journal.ts";
+import type { SessionViewStore } from "../../storage/session-views.ts";
+import { issueClientSelectionToken } from "../../sessions/client-submit.ts";
+import { displayText } from "../../sessions/user-context.ts";
+import { placeUserCommands, UserShellLog } from "../../sessions/user-shell.ts";
+import { pluginToolLabel, retainedCall, type RetainedCall } from "../../sessions/retained-call.ts";
+import { retainedFileEditOriginal } from "../../tools/managed-files.ts";
+import type {
+  PrivateRuntimeSnapshot,
+  PrivateRuntimeProvider,
+  PrivateRuntimeApproval,
+} from "../application.ts";
+import { classifyUsageRequest, sessionIdentity, makeSnapshotFor } from "./session-state.ts";
+import { isRecord } from "./rpc-frames.ts";
+import { MAX_HISTORY_TEXT, MAX_HISTORY_ENTRIES, type SessionContext } from "./runtime-state.ts";
+import {
+  assistantDisplayKey,
+  visibleTranscriptEntries,
+  withCompactionMarkers,
+} from "./transcript.ts";
+import type { RuntimeContext } from "./context.ts";
+
+export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void> {
+  ctx.childEntries = childEntries;
+  ctx.refreshAssistantWindow = refreshAssistantWindow;
+  ctx.refreshRunningWindow = refreshRunningWindow;
+  ctx.snapshotFor = snapshotFor;
+
+  const runTools = new RunTools({
+    todos: new TodoStore(join(ctx.stateDirectory, "todos")),
+    redactor: ctx.redactor,
+    ...(ctx.options.toolHeartbeatMs === undefined
+      ? {}
+      : { heartbeatMs: ctx.options.toolHeartbeatMs }),
+  });
+  ctx.runTools = runTools;
+  configureRunTools(ctx.journal, runTools);
+  runTools.onContinued = ({ scope, profileId, ordinal, source, reason }) => {
+    try {
+      ctx.views.saveMarker(scope.identity, {
+        id: `continued-${scope.submissionId}-${ordinal}`,
+        profileId,
+        submissionId: scope.submissionId,
+        replaced: 0,
+        summary: `continued by ${source}: ${reason}`,
+        title: "continuation",
+      });
+    } catch {
+      // The marker is a transcript convenience; failing to save it never changes the turn.
+    }
+  };
+  runTools.onSettleSkipped = ({ scope, profileId, source, why }) => {
+    try {
+      ctx.views.saveMarker(scope.identity, {
+        id: `settle-skipped-${scope.submissionId}`,
+        profileId,
+        submissionId: scope.submissionId,
+        replaced: 0,
+        summary: `could not ask ${source} whether to continue: ${why}; the turn ended`,
+        title: "continuation",
+      });
+    } catch {
+      // The marker is a transcript convenience; failing to save it never changes the turn.
+    }
+  };
+  /** A visible line in the transcript about a continuation allowance; the allowance itself never depends on it. */
+  const noteAllowance = (identity: EventHistoryIdentity, profileId: string, summary: string) => {
+    try {
+      ctx.views.saveMarker(identity, {
+        id: `allowance-${randomUUID()}`,
+        profileId,
+        submissionId: null,
+        replaced: 0,
+        summary,
+        title: "continuation",
+      });
+    } catch {
+      // The marker is a transcript convenience; failing to save it never changes the allowance.
+    }
+  };
+  ctx.noteAllowance = noteAllowance;
+  /** Prompts asking the person to allow a package to keep working; closing the runtime withdraws them. */
+  const consentPrompts = new Map<AbortController, EventHistoryIdentity>();
+  ctx.consentPrompts = consentPrompts;
+  runTools.asks.attached = () => ctx.controllingUsers.size > 0;
+  const assistantText = new Map<string, string>();
+  const userText = new Map<string, string>();
+  const toolResults = new Map<string, PrivateRuntimeSnapshot["transcript"]>();
+  const userShell = new UserShellLog();
+  ctx.userShell = userShell;
+  let assistantWindowGeneration = 0;
+  /** The name and arguments of a call that has not settled, so its card is named from the start. */
+  function inFlightCall(
+    submissionId: string,
+    effect: { readonly effectId: string; readonly outcome: unknown },
+  ): { readonly tool?: string; readonly input?: string } {
+    const flying =
+      effect.outcome === null
+        ? runToolsFor(ctx.journal)?.inFlight.get(inFlightKey(submissionId, effect.effectId))
+        : undefined;
+    if (flying === undefined) return {};
+    return flying.plugin === undefined
+      ? { tool: flying.kind, input: "{}" }
+      : {
+          tool: pluginToolLabel(flying.plugin.packageId, flying.plugin.contributionId),
+          input: JSON.stringify(flying.arguments ?? {}),
+        };
+  }
+  /** The tool calls recorded for one submission, as transcript entries. */
+  async function toolEntries(
+    scope: ConversationScope,
+  ): Promise<PrivateRuntimeSnapshot["transcript"]> {
+    const submission = await ctx.journal.readSubmission(scope);
+    const results: PrivateRuntimeSnapshot["transcript"][number][] = [];
+    // The journal lists effects by ID; the transcript shows them in the order the agent ran them.
+    const ran = (submission?.effects ?? []).toSorted((left, right) => {
+      const difference = BigInt(left.intentSequence) - BigInt(right.intentSequence);
+      return difference < 0n ? -1 : difference > 0n ? 1 : 0;
+    });
+    for (const effect of ran) {
+      if (classifyUsageRequest(effect.effectId)) continue;
+      let content = `Tool result · ${effect.outcome ?? "outcome unknown"}`;
+      let call: RetainedCall | undefined;
+      // A failed or unknown call keeps an original only when a plugin tool recorded why.
+      if (
+        effect.outcome === "completed" ||
+        effect.outcome === "failed" ||
+        effect.outcome === null
+      ) {
+        const value = await createOriginalStore({
+          directory: join(ctx.stateDirectory, "originals"),
+          scope,
+          journal: ctx.journal,
+        }).read(effect);
+        if (isRecord(value)) {
+          const shared = {
+            value,
+            effect,
+            scope,
+            profileId: scope.profileId,
+            root: realpathSync(ctx.workspaceDirectory),
+            policy: ctx.filePolicy,
+          };
+          const edit =
+            effect.outcome === "completed" ? retainedFileEditOriginal(shared) : undefined;
+          const result = isRecord(value["result"]) ? value["result"] : undefined;
+          if (
+            edit &&
+            !isExpiredOriginal(value) &&
+            result &&
+            typeof edit.operation["path"] === "string" &&
+            typeof result["added"] === "number" &&
+            typeof result["removed"] === "number"
+          )
+            content = `${edit.operation["path"]} · +${result["added"]} / -${result["removed"]} · collapsed diff`;
+          call = retainedCall(ctx.commandExecution, shared);
+          if (effect.outcome !== "completed" && call?.reason === undefined) call = undefined;
+          if (call?.output !== undefined) content = call.output;
+        }
+      }
+      results.push({
+        id: `tool-${scope.submissionId}-${effect.effectId}`,
+        kind: "tool",
+        status:
+          effect.outcome === "completed"
+            ? "completed"
+            : effect.outcome === "cancelled"
+              ? "cancelled"
+              : effect.outcome === null
+                ? "unknown"
+                : "failed",
+        title: effect.effectId,
+        content,
+        original: { submissionId: scope.submissionId, effectId: effect.effectId },
+        ...(call === undefined
+          ? inFlightCall(scope.submissionId, effect)
+          : {
+              tool: call.tool,
+              input: JSON.stringify(call.input),
+              ...(call.exitCode === undefined ? {} : { exitCode: call.exitCode }),
+            }),
+      });
+    }
+    // A call a hook refused ran nothing, so it has no journal record: the card says who stopped it.
+    for (const refused of runToolsFor(ctx.journal)?.refusedCalls(scope.submissionId) ?? [])
+      results.push({
+        id: `tool-${scope.submissionId}-refused-${refused.callId}`,
+        kind: "tool",
+        status: "failed",
+        tool: "plugin",
+        title: `${refused.packageId} · Refused: ${refused.what}`,
+        content: refused.message,
+      });
+    return results;
+  }
+  /** A submission's rows between its prompt and closing reply: round text and tool calls in the order they happened. */
+  async function roundEntries(
+    scope: ConversationScope,
+    dropClosing: boolean,
+  ): Promise<PrivateRuntimeSnapshot["transcript"]> {
+    const [tools, segments] = await Promise.all([
+      toolEntries(scope),
+      ctx.journal.conversation.readSegments({
+        identity: scope.identity,
+        clientId: scope.clientId,
+        submissionId: scope.submissionId,
+        profileId: scope.profileId,
+      }),
+    ]);
+    return interleaveRounds(scope.submissionId, tools, segments, MAX_HISTORY_TEXT, dropClosing);
+  }
+  async function refreshUserText(scope: ConversationScope, generation: number): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const page = await Promise.race([
+        ctx.journal.pageConversationText({
+          identity: scope.identity,
+          clientId: scope.clientId,
+          submissionId: scope.submissionId,
+          profileId: scope.profileId,
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("user display read timed out")), 500);
+        }),
+      ]);
+      if (generation !== assistantWindowGeneration) return;
+      const first = page?.messages.find((part) => part.kind === "user-message");
+      let text = "";
+      for (const part of page?.messages ?? []) {
+        if (part.kind !== "user-message" || part.sequence !== first?.sequence) break;
+        text += part.text;
+      }
+      const shown = displayText(text);
+      if (shown.length === 0) userText.delete(assistantDisplayKey(scope));
+      else userText.set(assistantDisplayKey(scope), shown.slice(0, MAX_HISTORY_TEXT));
+      // A saved turn shows its closing reply as its own row; a running one has none yet.
+      const saved = ctx.views
+        .loadSessionView(scope.identity)
+        .some((view) => view.submissionId === scope.submissionId);
+      const results = await roundEntries(scope, saved);
+      if (generation === assistantWindowGeneration)
+        toolResults.set(assistantDisplayKey(scope), results);
+    } catch {
+      // Display readback must never block the turn; the user turn is simply omitted.
+      if (generation === assistantWindowGeneration) userText.delete(assistantDisplayKey(scope));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async function refreshAssistantText(scope: ConversationScope, generation: number): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const text = await Promise.race([
+        ctx.journal.conversation.readLatestAssistantText({
+          identity: scope.identity,
+          clientId: scope.clientId,
+          submissionId: scope.submissionId,
+          profileId: scope.profileId,
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("assistant display read timed out")), 500);
+        }),
+      ]);
+      if (generation !== assistantWindowGeneration) return;
+      const key = assistantDisplayKey(scope);
+      if (text === undefined || text.length === 0) assistantText.delete(key);
+      else assistantText.set(key, text.slice(0, MAX_HISTORY_TEXT));
+    } catch {
+      // Display readback must never prevent the actual turn from becoming terminal.
+      if (generation === assistantWindowGeneration)
+        assistantText.delete(assistantDisplayKey(scope));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  /**
+   * One child's own transcript, read from its session while it runs and after: each attempt's tool
+   * calls (one still open reads as running) and the assistant text recorded so far.
+   */
+  async function childEntries(
+    childRunId: string,
+  ): Promise<PrivateRuntimeSnapshot["transcript"] | undefined> {
+    const snapshot = ctx.childSnapshots.get(childRunId);
+    if (!snapshot) return undefined;
+    const open = snapshot.lifecycle !== "terminal";
+    const entries: PrivateRuntimeSnapshot["transcript"][number][] = [];
+    const found = await ctx.journal.discoverSubmissions(snapshot.child.identity, null);
+    for (const { scope } of found.submissions) {
+      const conversation = { ...scope, profileId: snapshot.child.execution.profileId };
+      for (const entry of await roundEntries(conversation, true))
+        entries.push(open && entry.status === "unknown" ? { ...entry, status: "running" } : entry);
+      const text = await ctx.journal.conversation.readLatestAssistantText(conversation);
+      if (text !== undefined && text.length > 0)
+        entries.push({
+          id: `assistant-${scope.submissionId}`,
+          kind: "assistant",
+          status: "completed",
+          title: "assistant",
+          content: text.slice(0, MAX_HISTORY_TEXT),
+        });
+    }
+    return entries
+      .slice(-MAX_HISTORY_ENTRIES)
+      .map((entry) => ({ ...entry, content: ctx.redactor.text("transcript", entry.content) }));
+  }
+  const startupRecovery = new Map<string, JournalDiscoveryBatch>();
+  try {
+    for (const profile of ctx.profileCatalog.listProfiles()) {
+      const identity = sessionIdentity(ctx.stateDirectory, profile.id);
+      const discovery = await ctx.journal.discoverSubmissions(identity, null);
+      startupRecovery.set(profile.id, {
+        submissions: discovery.submissions,
+        truncated: discovery.truncated,
+      });
+    }
+  } catch (error) {
+    await ctx.journal.close().catch(() => undefined);
+    throw new Error("could not discover private runtime journal submissions", { cause: error });
+  }
+  async function refreshAssistantWindow(current: SessionContext): Promise<void> {
+    if (current !== ctx.session) return;
+    const generation = ++assistantWindowGeneration;
+    const visible = visibleTranscriptEntries(
+      current.profile.id,
+      ctx.views.loadSessionView(current.identity),
+      new Set(current.projection.submissions.map((submission) => submission.submissionId)),
+      startupRecovery.get(current.profile.id),
+    );
+    const needed = visible.flatMap(({ view }) =>
+      view !== undefined && view.text === undefined ? [view] : [],
+    );
+    const keys = new Set(needed.map(assistantDisplayKey));
+    for (const key of assistantText.keys()) if (!keys.has(key)) assistantText.delete(key);
+    const userKeys = new Set(visible.map(({ scope }) => assistantDisplayKey(scope)));
+    for (const key of userText.keys()) if (!userKeys.has(key)) userText.delete(key);
+    for (const key of toolResults.keys()) if (!userKeys.has(key)) toolResults.delete(key);
+    for (const view of needed) {
+      if (generation !== assistantWindowGeneration) return;
+      if (!assistantText.has(assistantDisplayKey(view)))
+        await refreshAssistantText(view, generation);
+    }
+    for (const { scope } of visible) {
+      if (generation !== assistantWindowGeneration) return;
+      await refreshUserText(scope, generation);
+    }
+  }
+  /** The submissions a session is running now: their saved views do not exist until the turn ends. */
+  function runningScopes(current: SessionContext): ConversationScope[] {
+    const saved = new Set(
+      ctx.views.loadSessionView(current.identity).map((view) => view.submissionId),
+    );
+    return current.projection.submissions
+      .filter(
+        (submission) =>
+          submission.disposition === "started" &&
+          submission.terminal === null &&
+          !submission.submissionId.startsWith("ready-") &&
+          !saved.has(submission.submissionId),
+      )
+      .map((submission) => ({
+        identity: current.identity,
+        clientId: submission.clientId,
+        submissionId: submission.submissionId,
+        profileId: current.profile.id,
+      }));
+  }
+  /** Reads what a run in flight has shown so far, so a client that attaches mid-run sees it. */
+  async function refreshRunningWindow(current: SessionContext): Promise<void> {
+    if (current !== ctx.session) return;
+    const generation = assistantWindowGeneration;
+    for (const scope of runningScopes(current)) {
+      await refreshUserText(scope, generation);
+    }
+  }
+  /** The transcript rows of the runs in flight: the prompt and the tool calls so far (the reply streams as progress). */
+  function runningEntries(current: SessionContext): PrivateRuntimeSnapshot["transcript"] {
+    return runningScopes(current).flatMap((scope) => {
+      const key = assistantDisplayKey(scope);
+      const user = userText.get(key);
+      return [
+        ...(user === undefined
+          ? []
+          : [
+              {
+                id: `user-${scope.submissionId}`,
+                canonicalMessage: true as const,
+                kind: "user" as const,
+                status: "completed" as const,
+                title: "you",
+                content: user,
+              },
+            ]),
+        // A call with no outcome yet is the one in flight, not an unknown result.
+        ...(toolResults.get(key) ?? []).map((entry) =>
+          entry.status === "unknown" ? { ...entry, status: "running" as const } : entry,
+        ),
+      ];
+    });
+  }
+  function snapshotFor(
+    session: SessionContext,
+    catalog: ReturnType<typeof openPrivateProfileCatalog>,
+    viewStore: SessionViewStore,
+    configuredProviders: readonly PrivateRuntimeProvider[],
+    profileDraftClientId: string,
+    pendingApproval?: PrivateRuntimeApproval,
+    activeStop?: PrivateRuntimeSnapshot["activeStop"],
+  ): PrivateRuntimeSnapshot {
+    const snapshot = makeSnapshotFor(
+      session,
+      catalog,
+      viewStore,
+      configuredProviders,
+      profileDraftClientId,
+      { epoch: ctx.savedEpoch, sequence: ctx.savedSequence },
+      pendingApproval,
+      activeStop,
+      startupRecovery.get(session.profile.id),
+      assistantText,
+      userText,
+    );
+    const todos = runToolsFor(ctx.journal)?.todos.read(todoSessionKey(session.identity));
+    const asks = runToolsFor(ctx.journal)?.asks.pendingFor(session.identity) ?? [];
+    return {
+      ...snapshot,
+      ...(todos === undefined || todos.length === 0 ? {} : { todos }),
+      ...(asks.length === 0 ? {} : { asks: asks as unknown as readonly ControlValue[] }),
+      // Saved publications have their own bound and cannot evict the conversation window.
+      transcript: [
+        ...viewStore
+          .loadContributions(session.identity)
+          .filter((item) => item.profileId === session.profile.id)
+          .map((item) => ({
+            id: `plugin-${item.deliveryId}`,
+            kind: "tool" as const,
+            status: "completed" as const,
+            tool: "plugin",
+            // The card header names the package and what it said first; the body is the content.
+            title: ctx.redactor.text(
+              "transcript",
+              `${item.pluginId} · ${(item.content.split("\n", 1)[0] ?? "").slice(0, 200)}`,
+            ),
+            content: item.content,
+          })),
+        ...(() => {
+          const conversation = [...snapshot.transcript, ...runningEntries(session)].flatMap(
+            (entry) => {
+              if (entry.kind !== "assistant" || !entry.id.startsWith("assistant-")) return [entry];
+              const submissionId = entry.id.slice("assistant-".length);
+              const scope = visibleTranscriptEntries(
+                session.profile.id,
+                viewStore.loadSessionView(session.identity),
+                new Set(session.projection.submissions.map((item) => item.submissionId)),
+                startupRecovery.get(session.profile.id),
+              ).find((item) => item.scope.submissionId === submissionId)?.scope;
+              return [...(scope ? (toolResults.get(assistantDisplayKey(scope)) ?? []) : []), entry];
+            },
+          );
+          const marked = withCompactionMarkers(
+            conversation,
+            viewStore
+              .loadMarkers(session.identity)
+              .filter((marker) => marker.profileId === session.profile.id),
+          );
+          const rows = userShell.entries(session.identity.sessionId, marked.at(-1)?.id);
+          return placeUserCommands(marked, rows).slice(-MAX_HISTORY_ENTRIES);
+        })(),
+      ].map((entry) =>
+        entry.kind === "user"
+          ? entry
+          : { ...entry, content: ctx.redactor.text("transcript", entry.content) },
+      ),
+      ...(ctx.onboarding ? { onboarding: ctx.onboarding } : {}),
+      ...(snapshot.savedSidebar.state.status !== "unavailable" &&
+      catalog.loadProfile(session.profile.id)?.status === "available"
+        ? {
+            selectionRevision: issueClientSelectionToken(
+              ctx.trustedSelection(session, profileDraftClientId),
+            ),
+          }
+        : {}),
+      queue: ctx.queueSnapshot(),
+    };
+  }
+}

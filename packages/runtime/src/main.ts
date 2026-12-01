@@ -4,8 +4,8 @@ import { silenceSqliteExperimentalWarning } from "./sqlite-warning.ts";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { MAX_LAST_USER_DETACH_GRACE_MS } from "./service/application/bootstrap.ts";
 import {
-  MAX_LAST_USER_DETACH_GRACE_MS,
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplicationOptions,
   type PrivateRuntimeProvider,

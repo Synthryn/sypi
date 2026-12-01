@@ -1,0 +1,320 @@
+import { resolvePluginCustomization } from "../../../profiles/customization.ts";
+import { captureSelectedMcpTools } from "../../../agent/file-turn-core.ts";
+import { runToolsFor } from "../../../agent/run-tools.ts";
+import { MAX_PROJECTION_ENTRIES } from "../../../../../protocol/src/event-contract.ts";
+import { parseRpcEnvelope } from "../../../../../protocol/src/rpc-envelope.ts";
+import { createClientSubmitHandler } from "../../../sessions/client-submit.ts";
+import { resolveAttachments } from "../../../sessions/attachments.ts";
+import type { GenerationLease } from "../../../plugins/generations.ts";
+import {
+  objectParams,
+  rpcError,
+  response,
+  stopTarget,
+  notify,
+  isRecord,
+  identifier,
+} from "../rpc-frames.ts";
+import {
+  sameHistoryIdentity,
+  sameExecution,
+  pauseKey,
+  appendEvent,
+  executionOf,
+} from "../session-state.ts";
+import { CLIENT_ID } from "../runtime-state.ts";
+import { providerBindingFor } from "../provider-binding.ts";
+import type { RuntimeContext } from "../context.ts";
+import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
+
+export async function handleSessionRunRequest(
+  ctx: RuntimeContext,
+  rpcRequest: DispatchRequest,
+): Promise<DispatchResult> {
+  const { call, connectionId, frame, sendFrame } = rpcRequest;
+  const {
+    startUserShell,
+    activeTurns,
+    serializeQueue,
+    continueAfterStop,
+    stopActiveTurn,
+    snapshotFor,
+    profileCatalog,
+    views,
+    providers,
+    pendingApprovalSnapshot,
+    activeStopSnapshot,
+    packageDelegations,
+    clientInstances,
+    trustedSelection,
+    commandApprovalOptionsFor,
+    submittingProfiles,
+    options,
+    runtime,
+    workspaceDirectory,
+    addedRoots,
+    stateDirectory,
+    userShell,
+    queue,
+    prepareQueuedPlugins,
+    indexQueue,
+    selectMcpTools,
+    mcpConnections,
+    queuePauses,
+    executeQueued,
+    fanout,
+    packageSubmissions,
+    channelSubmissions,
+    pluginOwners,
+    pluginEvent,
+    publishQueue,
+    promoteQueue,
+  } = ctx;
+  switch (call.method) {
+    case "client.session.shell": {
+      const params = objectParams(call.params, ["command", "addToContext"]);
+      if (
+        !params ||
+        typeof params["command"] !== "string" ||
+        typeof params["addToContext"] !== "boolean"
+      )
+        return rpcError(call, -32602, "invalid shell command");
+      return response(call, await startUserShell(params["command"], params["addToContext"]));
+    }
+    case "client.session.shell.stop": {
+      const running = ctx.userShellRun !== undefined;
+      ctx.userShellRun?.controller.abort();
+      return response(call, { status: running ? "stopping" : "idle" });
+    }
+    case "client.session.stop":
+    case "client.session.stopAndContinue": {
+      const target = stopTarget(call.params);
+      if (!target) return rpcError(call, -32602, "invalid stop target");
+      const active = activeTurns.get(target.submissionId);
+      if (
+        !active ||
+        !sameHistoryIdentity(active.identity, target.identity) ||
+        !sameExecution(active.execution, target.execution)
+      ) {
+        return rpcError(call, -32008, "stale runtime execution");
+      }
+      const startedStopping = await serializeQueue(async () => {
+        if (call.method === "client.session.stopAndContinue")
+          continueAfterStop.add(JSON.stringify(active.identity) + active.submissionId);
+        return stopActiveTurn(active);
+      });
+      if (startedStopping) {
+        const activeSnapshot = snapshotFor(
+          active.session,
+          profileCatalog,
+          views,
+          providers,
+          active.connectionId,
+          pendingApprovalSnapshot(),
+          activeStopSnapshot(),
+        );
+        notify(active.sendFrame, "runtime.session.stop.state", { snapshot: activeSnapshot });
+        notify(active.sendFrame, "runtime.command.stop.state", {
+          activeStop: activeStopSnapshot() ?? null,
+        });
+        if (active.connectionId !== connectionId) {
+          const callerSnapshot = snapshotFor(
+            active.session,
+            profileCatalog,
+            views,
+            providers,
+            connectionId,
+            pendingApprovalSnapshot(),
+            activeStopSnapshot(),
+          );
+          notify(sendFrame, "runtime.session.stop.state", { snapshot: callerSnapshot });
+          notify(sendFrame, "runtime.command.stop.state", {
+            activeStop: activeStopSnapshot() ?? null,
+          });
+        }
+      }
+      return response(call, { status: "pending", ...target });
+    }
+    case "client.session.submit": {
+      if (providers.length === 0)
+        return rpcError(call, -32012, "no model provider is configured; request was not admitted");
+      const delegation = packageDelegations.get(
+        isRecord(call.params) && typeof call.params["sequenceId"] === "string"
+          ? call.params["sequenceId"]
+          : "",
+      );
+      const current = delegation?.session ?? ctx.session;
+      return serializeQueue(async () => {
+        const params = objectParams(call.params, ["sequenceId", "payload", "selectionRevision"]);
+        const prior =
+          params && identifier(params["sequenceId"])
+            ? await ctx.journal.readSubmission({
+                identity: current.identity,
+                clientId: clientInstances.get(connectionId) ?? CLIENT_ID,
+                submissionId: params["sequenceId"],
+              })
+            : undefined;
+        const trusted = delegation?.selection ?? trustedSelection(current, connectionId);
+        const approvalSettingsForRequest =
+          delegation?.approvalSettings ?? commandApprovalOptionsFor(current.profile.id);
+        if (!prior) {
+          if (ctx.queueMode === "single-controller" && ctx.queueController !== trusted.clientId)
+            return rpcError(call, -32006, "only the selected queue controller may enqueue");
+          if (
+            current.projection.submissions.filter((entry) => entry.terminal === null).length >=
+            MAX_PROJECTION_ENTRIES
+          )
+            return rpcError(call, -32006, "session lifecycle capacity is full");
+        }
+        let untransferredLease: GenerationLease | undefined;
+        let untransferredCustomization: (() => void) | undefined;
+        submittingProfiles.push(current.profile.id);
+        try {
+          if (!prior) {
+            try {
+              const profile =
+                delegation?.captured.profile.profile ??
+                profileCatalog.resolve(connectionId, current.profile.id);
+              const customization = resolvePluginCustomization(
+                profile,
+                options.pluginRoute?.dispatcher.discover(current.profile.id) ?? [],
+              );
+              if (customization.provider && !providerBindingFor(profile, providers))
+                throw new TypeError("selected provider binding is unavailable");
+            } catch {
+              return rpcError(
+                call,
+                -32012,
+                "selected customization is unavailable; review profile selections before submitting",
+              );
+            }
+          }
+          const submit = createClientSubmitHandler({
+            runtime,
+            trusted,
+            ...(delegation
+              ? { captured: delegation.captured }
+              : {
+                  resolveContext: async (attachments) => {
+                    const files = await resolveAttachments(
+                      workspaceDirectory,
+                      attachments,
+                      (path, text) =>
+                        runToolsFor(ctx.journal)?.hars.attach(
+                          current.identity.sessionId,
+                          path,
+                          text,
+                        ) ?? "HAR queries are unavailable",
+                      await addedRoots(),
+                      stateDirectory,
+                    );
+                    if (!files.ok) return files;
+                    const shell = userShell.pendingContext(current.identity.sessionId);
+                    return {
+                      ok: true,
+                      blocks: [...files.blocks, ...shell.blocks],
+                      markSent: shell.markSent,
+                    };
+                  },
+                }),
+          });
+          const admittedResult = await submit(frame);
+          if (!admittedResult.response) return rpcError(call, -32602, "invalid session submission");
+          const parsed = parseRpcEnvelope(admittedResult.response);
+          if (parsed.kind !== "response" || "error" in parsed || !admittedResult.admitted)
+            return admittedResult.response;
+          const admitted = admittedResult.admitted;
+          untransferredLease = admitted.admission.generationLease;
+          const key = JSON.stringify(admitted.admission.scope);
+          if (!queue.has(key)) {
+            const preparedPlugins = prepareQueuedPlugins(admitted, current);
+            const releaseCustomization = preparedPlugins.release;
+            untransferredCustomization = releaseCustomization;
+            const receipt = await ctx.journal.readQueue(admitted.admission.scope);
+            if (!receipt) throw new Error("queue admission receipt unavailable");
+            indexQueue(receipt);
+            const capturedMcpTools =
+              selectMcpTools === undefined
+                ? mcpConnections.select(admitted.execution, receipt.enqueue.references)
+                : captureSelectedMcpTools(
+                    selectMcpTools(
+                      Object.freeze({
+                        execution: Object.freeze({ ...admitted.execution }),
+                        scope: Object.freeze({
+                          ...admitted.admission.scope,
+                          identity: Object.freeze({ ...admitted.admission.scope.identity }),
+                        }),
+                      }),
+                    ),
+                    [],
+                    [],
+                  );
+            const capturedTools = [...(capturedMcpTools ?? []), ...preparedPlugins.tools];
+            queue.set(key, {
+              profileId: current.profile.id,
+              releaseCustomization,
+              receipt,
+              resumeAfterStop:
+                queuePauses.get(pauseKey(admitted.admission.scope.identity))?.reason ===
+                  "stopped" && !delegation,
+              ...(admitted.admission.generationLease
+                ? { lease: admitted.admission.generationLease }
+                : {}),
+              run: () =>
+                executeQueued(
+                  current,
+                  admitted,
+                  connectionId,
+                  fanout,
+                  approvalSettingsForRequest,
+                  capturedTools,
+                  packageDelegations.get(admitted.admission.scope.submissionId)?.signal,
+                ).finally(() => {
+                  releaseCustomization?.();
+                  packageSubmissions.get(admitted.admission.scope.submissionId)?.settle();
+                  packageDelegations.get(admitted.admission.scope.submissionId)?.settle();
+                  channelSubmissions.get(admitted.admission.scope.submissionId)?.();
+                }),
+            });
+            untransferredLease = undefined;
+            untransferredCustomization = undefined;
+            if (ctx.pluginLifecycleActive) pluginOwners.set(key, admitted);
+            pluginEvent(admitted, "run.admitted", "pending");
+            pluginEvent(
+              admitted,
+              "message.admitted",
+              "pending",
+              admitted.admission.scope.submissionId,
+            );
+            appendEvent(
+              current,
+              {
+                kind: "submission.accepted",
+                submissionId: admitted.admission.scope.submissionId,
+                clientId: admitted.admission.scope.clientId,
+                disposition: "queued",
+                execution: executionOf(admitted),
+              },
+              fanout,
+            );
+            publishQueue();
+          }
+          promoteQueue();
+          return admittedResult.response;
+        } catch {
+          untransferredLease?.release();
+          untransferredCustomization?.();
+          return rpcError(
+            call,
+            -32009,
+            "runtime could not complete the admitted request; inspect saved status before retrying",
+          );
+        } finally {
+          submittingProfiles.splice(submittingProfiles.indexOf(current.profile.id), 1);
+        }
+      });
+    }
+    default:
+      return UNHANDLED;
+  }
+}

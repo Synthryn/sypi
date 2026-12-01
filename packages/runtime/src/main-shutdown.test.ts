@@ -9,10 +9,8 @@ import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
 } from "../../client/src/local-connection.ts";
-import {
-  createRemoteProfilePeer,
-  privateRuntimeCommandApproval,
-} from "../../client/src/remote-profile-peer.ts";
+import { createRemoteProfilePeer } from "../../client/src/remote-profile-peer.ts";
+import { privateRuntimeCommandApproval } from "../../client/src/remote-profile-peer/approval-wire.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../protocol/src/rpc-envelope.ts";
 
 const mainPath = fileURLToPath(new URL("./main.ts", import.meta.url));

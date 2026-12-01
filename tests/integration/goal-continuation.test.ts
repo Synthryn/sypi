@@ -13,11 +13,9 @@ import { join, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createPluginClient } from "../../packages/client/src/plugin-client.ts";
-import {
-  createRemoteProfilePeer,
-  parsePluginApproval,
-} from "../../packages/client/src/remote-profile-peer.ts";
 import { replayEventProjection } from "../../packages/protocol/src/event-projection.ts";
+import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
+import { parsePluginApproval } from "../../packages/client/src/remote-profile-peer/approval-wire.ts";
 import { portableContributionMode } from "../../packages/protocol/src/plugin-contribution-contract.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";

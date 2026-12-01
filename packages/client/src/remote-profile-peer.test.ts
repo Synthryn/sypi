@@ -5,7 +5,8 @@ import {
   parseRpcEnvelope,
 } from "../../protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../protocol/src/session-contract.ts";
-import { createRemoteProfilePeer, privateRuntimeQueue } from "./remote-profile-peer.ts";
+import { createRemoteProfilePeer } from "./remote-profile-peer.ts";
+import { privateRuntimeQueue } from "./remote-profile-peer/queue-wire.ts";
 import type { PrivateLocalConnection } from "./local-connection.ts";
 
 const view = (profileId: string, name: string, revision: string): ControlObject => ({

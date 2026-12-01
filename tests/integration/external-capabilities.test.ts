@@ -11,10 +11,8 @@ import {
   type PrivateLocalConnection,
 } from "../../packages/client/src/local-connection.ts";
 import { parseContextConsent } from "../../packages/client/src/context.ts";
-import {
-  createRemoteProfilePeer,
-  parseMcpApprovalPending,
-} from "../../packages/client/src/remote-profile-peer.ts";
+import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
+import { parseMcpApprovalPending } from "../../packages/client/src/remote-profile-peer/approval-wire.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
 import type { McpContextApproval } from "../../packages/runtime/src/mcp/context-consent.ts";

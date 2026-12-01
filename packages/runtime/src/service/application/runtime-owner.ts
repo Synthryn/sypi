@@ -1,0 +1,359 @@
+import { SessionHistoryPages } from "../../sessions/history-pages.ts";
+import { bindRequestTransforms } from "../../plugins/request-transforms.ts";
+import type { ModelRole } from "../../../../protocol/src/model-controls.ts";
+import { RuntimeChildWork } from "../../sessions/child-work.ts";
+import { ChildWorktrees, type ChildWorktreeLeftover } from "../../sessions/child-worktree.ts";
+import { ProviderPermits } from "../../sessions/provider-permits.ts";
+import { resolveChildWork } from "../../profiles/child-work.ts";
+import { routeForRole } from "../../profiles/model-roles.ts";
+import { selectPluginTools, type SelectedModelTool } from "../../plugins/tools.ts";
+import { resolvePluginCustomization } from "../../profiles/customization.ts";
+import type { SelectedMcpTool } from "../../agent/file-turn-core.ts";
+import { createOriginalStore } from "../../artifacts/originals.ts";
+import { join } from "node:path";
+import type { ResolvedProfile } from "../../profiles/resolve.ts";
+import {
+  RuntimeFileExecutionOwner,
+  type CapturedSubmissionConfiguration,
+} from "../../sessions/file-execution.ts";
+import { canonicalSkillProjectIdentity } from "../../skills/settings.ts";
+import type { RuntimeCommandApprovalOptions } from "../../sessions/command-execution.ts";
+import type { TrustedClientSubmitContext } from "../../sessions/client-submit.ts";
+import type { ManagedFileOwnerPort } from "../../tools/managed-files.ts";
+import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contract.ts";
+import { initialSession, appendEvent } from "./session-state.ts";
+import { assertChildProviderBinding, providerBindingFor, rolesOf } from "./provider-binding.ts";
+import { controlValue } from "./rpc-frames.ts";
+import type { SessionContext } from "./runtime-state.ts";
+import type { RuntimeContext } from "./context.ts";
+
+export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
+  const selectedEntry = ctx.profileCatalog.loadProfile(ctx.selectedId);
+  if (selectedEntry?.status !== "available")
+    throw new Error("selected private profile is unavailable");
+  if (ctx.rememberedProfileId !== ctx.selectedId) ctx.profileSelection.remember(ctx.selectedId);
+  ctx.session = initialSession(
+    ctx.stateDirectory,
+    selectedEntry.definition,
+    ctx.providers.length > 0,
+  );
+  const historyPages = new SessionHistoryPages();
+  ctx.historyPages = historyPages;
+  ctx.historySelectionGeneration = 0;
+  ctx.rememberSession(ctx.session.profile.id, ctx.session);
+  await ctx.refreshAssistantWindow(ctx.session);
+  ctx.skillSettingsGeneration = 0;
+  const workspaceIdentityIsCurrent = (): boolean => {
+    try {
+      return canonicalSkillProjectIdentity(ctx.workspaceDirectory) === ctx.workspaceIdentity;
+    } catch {
+      return false;
+    }
+  };
+  ctx.workspaceIdentityIsCurrent = workspaceIdentityIsCurrent;
+  const runtime = new RuntimeFileExecutionOwner({
+    workspaceRoot: ctx.workspaceDirectory,
+    originalsDirectory: join(ctx.stateDirectory, "originals"),
+    policy: ctx.filePolicy,
+    profiles: ctx.profileCatalog,
+    journal: ctx.journal,
+    skillSettings: ctx.skillSettingsStore,
+    workspaceIdentity: ctx.workspaceIdentity,
+    grants: ctx.grantService.enforcement,
+    addedRoots: ctx.addedRoots,
+    commandPolicyConfigured: ctx.options.commandPolicy !== undefined,
+    generations: () => ctx.options.pluginRoute?.dispatcher.generations,
+    captureCustomization: (snapshot) => {
+      for (const role of resolveChildWork(
+        snapshot.profile.sections.pluginConfiguration.values["hostChildWork"],
+      ).roles)
+        assertChildProviderBinding(role, ctx.providers);
+      const resolved = resolvePluginCustomization(
+        snapshot.profile,
+        ctx.options.pluginRoute?.dispatcher.discover(snapshot.profile.profileId) ?? [],
+      );
+      if (resolved.provider && !providerBindingFor(snapshot.profile, ctx.providers))
+        throw new TypeError("selected provider binding is unavailable; request was not admitted");
+      return resolved;
+    },
+    checkResumeBindings: async (snapshot) =>
+      providerBindingFor(snapshot.profile, ctx.providers) !== undefined,
+    ...(ctx.cliSkillSelection === undefined ? {} : { selectedSkillIds: ctx.cliSkillSelection }),
+    owner: {
+      requestRead: async (request, signal) => {
+        const approval = await ctx.requestApproval(request, "read", signal);
+        return approval ? { approvalId: approval.approvalId } : undefined;
+      },
+      requestEdit: async (request) => {
+        const approval = await ctx.requestApproval(request, "edit");
+        return approval
+          ? {
+              approvalId: approval.approvalId,
+              ...(approval.selected === undefined ? {} : { selected: approval.selected }),
+            }
+          : undefined;
+      },
+      requestWrite: (request) => ctx.requestApproval(request, request.operation),
+      isRevoked: (grantId) => ctx.revokedFileGrantIds.has(grantId),
+      isRevokedNow: (...grantIds) =>
+        grantIds.some((grantId) => ctx.revokedFileGrantIds.has(grantId)),
+    } satisfies ManagedFileOwnerPort,
+  });
+  ctx.runtime = runtime;
+  const providerPermits = new ProviderPermits(2);
+  ctx.providerPermits = providerPermits;
+
+  /** The role's provider, else the profile's own; both come from the admitted profile alone. */
+  const providerForRole = (profile: ResolvedProfile, role: ModelRole | undefined) =>
+    routeForRole(providerBindingFor(profile, ctx.providers), rolesOf(profile), ctx.providers, role);
+  ctx.providerForRole = providerForRole;
+  const childWorktrees = new ChildWorktrees(
+    ctx.workspaceDirectory,
+    join(ctx.stateDirectory, "worktrees"),
+  );
+  ctx.childWorktrees = childWorktrees;
+  // Worktrees a crashed predecessor left behind: settled ones are gone, the rest await the user.
+  const worktreeLeftovers = new Map<string, ChildWorktreeLeftover>();
+  ctx.worktreeLeftovers = worktreeLeftovers;
+  const leftoversSwept = (async () => {
+    try {
+      for (const leftover of await childWorktrees.sweep())
+        worktreeLeftovers.set(leftover.id, leftover);
+    } catch (error) {
+      ctx.reportFailure("the leftover worktree sweep failed; none are offered", error);
+    }
+  })();
+  ctx.leftoversSwept = leftoversSwept;
+  const childWork = new RuntimeChildWork({
+    fallbacks: () => ctx.childFallbacks,
+    taskModel: (parent) => rolesOf(parent.admission.profile.profile).task,
+    parallel: () => ctx.childParallel,
+    worktrees: childWorktrees,
+    runtime,
+    validateRole: (role) => assertChildProviderBinding(role, ctx.providers),
+    journal: ctx.journal,
+    publish: (snapshot) => {
+      const previous = ctx.childSnapshots.get(snapshot.child.execution.runId);
+      ctx.childSnapshots.set(snapshot.child.execution.runId, snapshot);
+      if (snapshot.lifecycle === "terminal")
+        ctx.childIntents.delete(snapshot.child.identity.sessionId);
+      ctx.publishQueue();
+      if (
+        snapshot.lifecycle === "terminal" &&
+        previous?.lifecycle !== "terminal" &&
+        (snapshot.outcome === "completed" ||
+          snapshot.outcome === "failed" ||
+          snapshot.outcome === "denied")
+      ) {
+        for (const parent of ctx.pluginOwners.values()) {
+          if (parent.execution.runId !== snapshot.parent.execution.runId) continue;
+          ctx.pluginEvent(
+            parent,
+            snapshot.outcome === "completed" ? "child.finished" : "child.failed",
+            snapshot.outcome === "completed" ? "completed" : "failed",
+            snapshot.child.execution.runId,
+            snapshot.version,
+          );
+          break;
+        }
+      }
+    },
+    execute: async (admitted, role, signal) => {
+      const childSession = initialSession(
+        ctx.stateDirectory,
+        {
+          id: admitted.execution.profileId,
+          displayName: role.label,
+          revision: admitted.execution.configRevision,
+          sections: {},
+        },
+        false,
+        admitted.admission.scope.identity,
+      );
+      appendEvent(childSession, {
+        kind: "submission.accepted",
+        clientId: admitted.admission.scope.clientId,
+        submissionId: admitted.admission.scope.submissionId,
+        disposition: "queued",
+        execution: admitted.execution,
+      });
+      const parentRunId =
+        admitted.admission.receipt.queue?.enqueue.child?.snapshot.parent.execution.runId;
+      const parent = [...ctx.activeTurns.values()].find(
+        (turn) => turn.execution.runId === parentRunId,
+      );
+      if (!parent) throw new Error("admitted child parent is unavailable");
+      const family = childFamilies.get(parent.execution.runId);
+      if (!family) throw new Error("admitted child configuration is unavailable");
+      const narrowed = family.tools.filter((tool) =>
+        role.tools.some((target) =>
+          "plugin" in tool
+            ? target.kind === "extension" &&
+              target.reference.registrationId === tool.plugin.registrationId &&
+              target.reference.expectedRevision === tool.plugin.registrationRevision
+            : target.kind === "mcp" &&
+              target.selectionId === tool.alias &&
+              target.toolId === tool.entry.descriptor["name"],
+        ),
+      );
+      const route = ctx.options.pluginRoute;
+      const releaseChildTools = route?.dispatcher.retainCustomizationRun(
+        admitted.execution.runId,
+        admitted.execution.profileId,
+        [
+          ...narrowed.flatMap((tool) =>
+            "plugin" in tool
+              ? [
+                  {
+                    registrationId: tool.plugin.registrationId,
+                    revision: tool.plugin.registrationRevision,
+                  },
+                ]
+              : [],
+          ),
+          // The child's captured request/tool transforms run as they would for its parent.
+          ...(admitted.customization?.bindings ?? []).flatMap((binding) => {
+            const reference = {
+              registrationId: binding.registrationId,
+              revision: binding.revision,
+            };
+            if (!route || parentRunId === undefined) return [];
+            const descriptor = route.dispatcher.customizationDescriptor(parentRunId, {
+              registrationId: binding.registrationId,
+              expectedRevision: binding.revision,
+            });
+            // Layout selections are presentation only and are not retained for execution.
+            const layout = admitted.customization?.layout.some((slot) =>
+              slot.contents.some(
+                (selector) =>
+                  selector.origin === binding.key.origin &&
+                  selector.packageId === binding.key.packageId &&
+                  selector.contributionId === binding.key.contributionId,
+              ),
+            );
+            if (!descriptor && !layout)
+              throw new Error("captured child customization is unavailable");
+            return descriptor?.kind === "transforming-hook" &&
+              descriptor.phase !== "tool.after_result"
+              ? [reference]
+              : [];
+          }),
+        ],
+        undefined,
+        parentRunId,
+      );
+      if (route) bindRequestTransforms(admitted, route.dispatcher);
+      try {
+        const childTools: SelectedModelTool[] = [
+          ...narrowed
+            .filter((tool): tool is SelectedMcpTool => !("plugin" in tool))
+            .map((tool) => ({ ...tool, execution: admitted.execution })),
+          ...(route
+            ? selectPluginTools({
+                dispatcher: route.dispatcher,
+                selectors: narrowed.flatMap((tool) => ("plugin" in tool ? [tool.plugin.key] : [])),
+                bindings: narrowed.flatMap((tool) =>
+                  "plugin" in tool
+                    ? [
+                        {
+                          registrationId: tool.plugin.registrationId,
+                          revision: tool.plugin.registrationRevision,
+                        },
+                      ]
+                    : [],
+                ),
+                originals: createOriginalStore({
+                  directory: join(ctx.stateDirectory, "originals"),
+                  scope: admitted.admission.scope,
+                  journal: ctx.journal,
+                }),
+                scope: {
+                  ...admitted.admission.scope.identity,
+                  ...admitted.execution,
+                  operationId: admitted.admission.scope.submissionId,
+                },
+                owner: {
+                  identity: admitted.admission.scope.identity,
+                  profileId: admitted.execution.profileId,
+                  configRevision: admitted.execution.configRevision,
+                  submissionId: admitted.admission.scope.submissionId,
+                  clientId: admitted.admission.scope.clientId,
+                  admittedConfig: controlValue(admitted.admission.profile) as PluginHostJson,
+                  permissionCeiling: route.permissions(admitted.admission.profile.profile),
+                },
+              })
+            : []),
+        ];
+        await ctx.executeQueued(
+          childSession,
+          admitted,
+          parent.connectionId,
+          ctx.fanout,
+          family.approval,
+          childTools,
+          signal,
+        );
+      } finally {
+        releaseChildTools?.();
+      }
+      const view = ctx.views
+        .loadSessionView(admitted.admission.scope.identity)
+        .find((entry) => entry.submissionId === admitted.admission.scope.submissionId);
+      return {
+        outcome:
+          view?.status === "completed"
+            ? "completed"
+            : view?.status === "stopped"
+              ? "interrupted"
+              : !view || view.status === "reconciliation-required"
+                ? "unknown"
+                : "failed",
+        text: view?.status === "completed" ? (view.text ?? null) : null,
+        retirement: !view || view.status === "reconciliation-required" ? "unknown" : "quiescent",
+        // Only the provider's own refusal lets the role's fallback chain move to another model.
+        ...(view?.status !== "provider-failed" || view.failure === "no-model-bound"
+          ? {}
+          : {
+              failure:
+                view.failure === "provider-rate-limited"
+                  ? ("rate-limit" as const)
+                  : ("provider-error" as const),
+            }),
+      };
+    },
+  });
+  ctx.childWork = childWork;
+  const childFamilies = new Map<
+    string,
+    {
+      tools: readonly SelectedModelTool[];
+      approval: RuntimeCommandApprovalOptions;
+    }
+  >();
+  ctx.childFamilies = childFamilies;
+  const releaseChildOwner = ctx.options.pluginRoute?.dispatcher.children.bind(
+    childWork,
+    ctx.options.pluginRoute.dispatcher.generations,
+  );
+  ctx.releaseChildOwner = releaseChildOwner;
+
+  const packageDelegations = new Map<
+    string,
+    {
+      roleId: string;
+      roleRevision: string;
+      session: SessionContext;
+      selection: TrustedClientSubmitContext;
+      captured: CapturedSubmissionConfiguration;
+      approvalSettings: RuntimeCommandApprovalOptions;
+      signal: AbortSignal;
+      task: string;
+      /** The package's own tool the model-free run invokes instead of starting a child. */
+      handoff?: { tool: string; input: PluginHostJson };
+      caller: { origin: string; packageId: string; contributionId: string };
+      retirement: "quiescent" | "unknown";
+      settle(): void;
+    }
+  >();
+  ctx.packageDelegations = packageDelegations;
+}

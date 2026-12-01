@@ -1,0 +1,360 @@
+import { encodeRpcNotification, parseRpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
+import {
+  parseControlFrame,
+  type ControlObject,
+  type ControlValue,
+} from "../../../../protocol/src/session-contract.ts";
+import type {
+  JournalQueueReceipt,
+  JournalScope,
+  JournalApprovalReceipt,
+} from "../../storage/journal.ts";
+import { issueClientSelectionToken } from "../../sessions/client-submit.ts";
+import { ChangeNotifyingMap, type SessionContext, CLIENT_ID } from "./runtime-state.ts";
+import type { PrivateRuntimeSnapshot } from "../application.ts";
+import {
+  optionalModel,
+  providerBindingForReferences,
+  providerBindingIdentity,
+  providerBindingFor,
+} from "./provider-binding.ts";
+import { isRecord, controlValue, digest, asJsonFrame, notify } from "./rpc-frames.ts";
+import { initialSession, pauseKey, appendEvent } from "./session-state.ts";
+import type { RuntimeContext } from "./context.ts";
+
+// Provider capacity is global even though foreground ordering is per session.
+const MAX_ACTIVE_SESSIONS = 1;
+export function queueRow(receipt: JournalQueueReceipt) {
+  return {
+    scope: receipt.scope,
+    admissionSequence: receipt.admissionSequence,
+    state: receipt.state,
+    version: receipt.version,
+    profileId: receipt.enqueue.profileId,
+    text:
+      isRecord(receipt.enqueue.message) && typeof receipt.enqueue.message["text"] === "string"
+        ? receipt.enqueue.message["text"].slice(0, 200)
+        : "",
+  };
+}
+
+export function installQueue(ctx: RuntimeContext): void {
+  ctx.serializeQueue = serializeQueue;
+  ctx.queueSnapshot = queueSnapshot;
+  ctx.fanout = fanout;
+  ctx.publishQueue = publishQueue;
+  ctx.trustedSelection = trustedSelection;
+  ctx.selectionToken = selectionToken;
+  ctx.promoteQueue = promoteQueue;
+  ctx.commitApproval = commitApproval;
+
+  const queueFollowers = new Set<string>();
+  ctx.queueFollowers = queueFollowers;
+  const committedApprovals = new Map<string, JournalApprovalReceipt>();
+  ctx.committedApprovals = committedApprovals;
+  const approvalRecords = new ChangeNotifyingMap<
+    string,
+    {
+      readonly scope: JournalScope;
+      readonly session: SessionContext;
+      readonly execution: SessionContext["execution"];
+      readonly target: ControlValue;
+      readonly settle: (decision: JournalApprovalReceipt["decision"]) => void;
+      receipt?: JournalApprovalReceipt;
+    }
+  >(() => ctx.updateIdle());
+  ctx.approvalRecords = approvalRecords;
+  const queueReplay: { cursor: string; frame: Uint8Array }[] = [];
+  ctx.queueReplay = queueReplay;
+  function serializeQueue<T>(operation: () => Promise<T>): Promise<T> {
+    const result = ctx.arbitration.then(async () => {
+      ctx.queueLocked = true;
+      try {
+        return await operation();
+      } finally {
+        ctx.queueLocked = false;
+        ctx.publishPluginEvents();
+      }
+    });
+    ctx.arbitration = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+  function queueSnapshot(): NonNullable<PrivateRuntimeSnapshot["queue"]> {
+    const receipts = [...ctx.visibleQueue.values(), ...ctx.recentTerminal.values()].toSorted(
+      (a, b) => (BigInt(a.admissionSequence) < BigInt(b.admissionSequence) ? -1 : 1),
+    );
+    return {
+      epoch: ctx.queueEpoch,
+      cursor: ctx.queueCursor.toString(),
+      providerCapacity: 1,
+      pausedSessions: [...ctx.queuePauses.values()].map((pause) => pause.identity),
+      mode: ctx.queueMode,
+      approvals: [...committedApprovals.values()],
+      waitingApprovals: [...approvalRecords].flatMap(([approvalId, entry]) =>
+        entry.receipt ? [] : [{ approvalId, target: entry.target }],
+      ),
+      controller: ctx.queueController,
+      children: [...ctx.childSnapshots.values()].map(
+        ({ child, parent, role, lifecycle, outcome, retirement, result, handoffs, served }) => ({
+          child,
+          parent,
+          roleLabel: role.label,
+          // The binding reference is opaque (`credential-<id>:<digest>`); a client names the model.
+          ...optionalModel(
+            providerBindingForReferences(
+              role.credentialReference,
+              role.modelReference,
+              ctx.providers,
+            ),
+          ),
+          lifecycle,
+          outcome,
+          retirement,
+          handoff: handoffs?.length ? "accepted" : result ? "available" : null,
+          ...(ctx.childWork.isolated(child.execution.runId) ? { isolated: true } : {}),
+          ...(served === undefined ? {} : { served }),
+          ...(lifecycle === "terminal" || !ctx.childIntents.has(child.identity.sessionId)
+            ? {}
+            : { intent: ctx.childIntents.get(child.identity.sessionId) ?? "" }),
+          ...(result === null ? {} : { resultText: result.text.slice(0, 16384) }),
+          ...ctx.childUsage.field(child.identity.sessionId),
+        }),
+      ),
+      rows: receipts.map(queueRow),
+    };
+  }
+  function fanout(frame: Uint8Array): boolean {
+    let sent = false;
+    const notice = parseRpcEnvelope(frame);
+    for (const [connectionId, send] of ctx.savedNoticeChannels) {
+      try {
+        let outgoing = frame;
+        if (
+          notice.kind === "notification" &&
+          isRecord(notice.params) &&
+          isRecord(notice.params["snapshot"])
+        ) {
+          const snapshot = notice.params["snapshot"];
+          const profile = snapshot["profile"];
+          if (isRecord(profile) && typeof profile["id"] === "string") {
+            const { selectionRevision: _originSelection, ...retained } = snapshot;
+            outgoing = encodeRpcNotification(
+              notice.method,
+              controlValue({
+                ...notice.params,
+                snapshot: {
+                  ...retained,
+                  ...(ctx.profileCatalog.loadProfile(profile["id"])?.status === "available"
+                    ? { selectionRevision: selectionToken(profile["id"], connectionId) }
+                    : {}),
+                },
+              }) as ControlObject,
+            );
+          }
+        }
+        sent = send(outgoing) || sent;
+      } catch {
+        /* Other recipients still receive the commit. */
+      }
+    }
+    return sent;
+  }
+  function publishQueue(): void {
+    ctx.queueCursor++;
+    const frame = encodeRpcNotification(
+      "runtime.queue.changed",
+      controlValue(queueSnapshot()) as ControlObject,
+    );
+    queueReplay.push({ cursor: ctx.queueCursor.toString(), frame });
+    if (queueReplay.length > 64) queueReplay.shift();
+    for (const id of queueFollowers) {
+      try {
+        if (ctx.savedNoticeChannels.get(id)?.(frame)) continue;
+      } catch {
+        /* A dead client cannot roll back a queue commit. */
+      }
+      queueFollowers.delete(id);
+    }
+  }
+  function trustedSelection(current: SessionContext, connectionId: string) {
+    const admission = ctx.profileCatalog.admit(connectionId, current.profile.id);
+    return {
+      identity: current.identity,
+      clientId: ctx.clientInstances.get(connectionId) ?? CLIENT_ID,
+      profileDraftClientId: connectionId,
+      execution: current.selectionExecution,
+      selectionRevision: digest(JSON.stringify(admission)),
+      selectionReferences: {
+        workspace: ctx.workspaceIdentity,
+        ...(ctx.selectMcpTools ? {} : ctx.mcpConnections.references(current.profile.id)),
+        skills: String(ctx.skillSettingsGeneration),
+        commandApproval: digest(JSON.stringify(ctx.commandApprovalOptionsFor(current.profile.id))),
+        // A saved binding whose account was removed must not make the runtime unopenable;
+        // admission reports it as unavailable instead of throwing.
+        providerBinding: providerBindingIdentity(
+          admission.status === "admitted"
+            ? providerBindingFor(admission.snapshot.profile, ctx.providers)
+            : undefined,
+        ),
+      },
+    };
+  }
+  function selectionToken(profileId: string, connectionId: string): string {
+    let current = ctx.sessions.get(profileId);
+    if (!current) {
+      const profile = ctx.profileCatalog.loadProfile(profileId);
+      if (profile?.status !== "available") throw new Error("selection profile unavailable");
+      current = initialSession(ctx.stateDirectory, profile.definition, ctx.providers.length > 0);
+      ctx.rememberSession(profileId, current);
+    }
+    return issueClientSelectionToken(trustedSelection(current, connectionId));
+  }
+  function promoteQueue(): void {
+    let attempted: { readonly receipt: JournalQueueReceipt } | undefined;
+    void serializeQueue(async () => {
+      if (ctx.closing || ctx.queueBusy || ctx.activeTurns.size >= MAX_ACTIVE_SESSIONS) return;
+      const head = [...ctx.queue.values()]
+        .filter((entry) => {
+          if (entry.receipt.state !== "queued") return false;
+          const pause = ctx.queuePauses.get(pauseKey(entry.receipt.scope.identity));
+          return !pause || (pause.reason === "stopped" && entry.resumeAfterStop);
+        })
+        .toSorted((a, b) =>
+          BigInt(a.receipt.admissionSequence) < BigInt(b.receipt.admissionSequence) ? -1 : 1,
+        )[0];
+      if (!head?.run) return;
+      attempted = head;
+      head.receipt = await ctx.journal.transitionQueue({
+        scope: head.receipt.scope,
+        expectedVersion: head.receipt.version,
+        state: "running",
+      });
+      ctx.indexQueue(head.receipt);
+      ctx.queueBusy = true;
+      publishQueue();
+      let work: Promise<void>;
+      work = head
+        .run()
+        .then(
+          () => undefined,
+          () => {
+            ctx.pauseSession(head.receipt.scope.identity, "blocked");
+          },
+        )
+        .then(async () => {
+          await serializeQueue(async () => {
+            const view = ctx.views
+              .loadSessionView(head.receipt.scope.identity)
+              .find(
+                (candidate) =>
+                  candidate.clientId === head.receipt.scope.clientId &&
+                  candidate.submissionId === head.receipt.scope.submissionId,
+              );
+            const state =
+              view?.status === "completed"
+                ? "completed"
+                : view?.status === "stopped"
+                  ? "cancelled"
+                  : "failed";
+            if (!view || view.status === "reconciliation-required")
+              ctx.pauseSession(head.receipt.scope.identity, "blocked");
+            head.receipt = await ctx.journal.transitionQueue({
+              scope: head.receipt.scope,
+              expectedVersion: head.receipt.version,
+              state,
+            });
+            ctx.indexQueue(head.receipt);
+            const stopKey =
+              JSON.stringify(head.receipt.scope.identity) + head.receipt.scope.submissionId;
+            if (
+              ctx.continueAfterStop.delete(stopKey) &&
+              view?.status === "stopped" &&
+              ctx.controllingUsers.size > 0
+            )
+              ctx.queuePauses.delete(pauseKey(head.receipt.scope.identity));
+            ctx.queueBusy = false;
+            publishQueue();
+          });
+          return undefined;
+        })
+        .catch((error: unknown) => {
+          ctx.reportFailure("a queued turn could not be completed; its session is paused", error);
+          ctx.pauseSession(head.receipt.scope.identity, "blocked");
+          ctx.queueBusy = false;
+          publishQueue();
+        })
+        .finally(() => {
+          head.lease?.release();
+          head.releaseCustomization?.();
+          delete head.releaseCustomization;
+          delete head.lease;
+          ctx.pluginOwners.delete(JSON.stringify(head.receipt.scope));
+          ctx.activeDispatches.delete(work);
+          ctx.turnDispatches.delete(work);
+          promoteQueue();
+          ctx.updateIdle();
+        });
+      ctx.activeDispatches.add(work);
+      ctx.turnDispatches.add(work);
+    }).catch((error: unknown) => {
+      ctx.reportFailure("a queued turn could not be promoted; its session is paused", error);
+      if (attempted) ctx.pauseSession(attempted.receipt.scope.identity, "blocked");
+      else ctx.pauseAllSessions();
+      publishQueue();
+    });
+  }
+  async function commitApproval(
+    approvalId: string,
+    target: ControlValue,
+    decision: JournalApprovalReceipt["decision"],
+  ): Promise<JournalApprovalReceipt> {
+    const committed = committedApprovals.get(approvalId);
+    if (committed) {
+      const targetDigest = digest(parseControlFrame(asJsonFrame(target)).logicalIdentity);
+      if (committed.targetDigest !== targetDigest || committed.decision !== decision)
+        throw new Error("approval decision conflict");
+      return committed;
+    }
+    const entry = approvalRecords.get(approvalId);
+    if (!entry || JSON.stringify(entry.target) !== JSON.stringify(target))
+      throw new Error("approval target changed or unavailable");
+    const receipt = await ctx.journal.resolveApproval({
+      scope: entry.scope,
+      approvalId,
+      target,
+      decision,
+    });
+    if (!entry.receipt) {
+      entry.receipt = receipt;
+      committedApprovals.set(approvalId, receipt);
+      appendEvent(
+        entry.session,
+        {
+          kind: "approval.resolved",
+          approvalId,
+          submissionId: entry.scope.submissionId,
+          clientId: entry.scope.clientId,
+          execution: entry.execution,
+          decision: receipt.decision,
+        },
+        fanout,
+      );
+      const owner = ctx.pluginOwners.get(JSON.stringify(entry.scope));
+      if (owner)
+        ctx.pluginEvent(
+          owner,
+          "approval.resolved",
+          receipt.decision === "approved" ? "completed" : "cancelled",
+          approvalId,
+        );
+      entry.settle(receipt.decision);
+      ctx.managedPlugins?.channels?.approvalSettled(approvalId);
+      notify(fanout, "runtime.approval.resolved", receipt);
+      publishQueue();
+    }
+    return receipt;
+  }
+}

@@ -1,0 +1,150 @@
+import { McpOAuth } from "../../mcp/oauth.ts";
+import { McpCredentials } from "../../mcp/credentials.ts";
+import { resolveEffectiveMcpSettings } from "../../mcp/settings.ts";
+import { McpConnectionRuntime } from "../../mcp/connection-runtime.ts";
+import { RuntimeSubmissionAdmission } from "../../sessions/admission.ts";
+import type { OwnedSession } from "../../commands/process-runner.ts";
+import { randomUUID } from "node:crypto";
+import { initialSession, appendEvent } from "./session-state.ts";
+import type { RuntimeContext } from "./context.ts";
+
+export function installMcpConnections(ctx: RuntimeContext): void {
+  const mcpAdmission = new RuntimeSubmissionAdmission({
+    profiles: ctx.profileCatalog,
+    journal: ctx.journal,
+  });
+  ctx.mcpAdmission = mcpAdmission;
+  const mcpCredentials = new McpCredentials(ctx.stateDirectory, ctx.workspaceDirectory);
+  ctx.mcpCredentials = mcpCredentials;
+  const mcpOAuth = new McpOAuth({ credentials: mcpCredentials });
+  ctx.mcpOAuth = mcpOAuth;
+  const mcpConnections = new McpConnectionRuntime({
+    workspaceIdentity: ctx.workspaceIdentity,
+    credential: (profileId, server) => mcpCredentials.read(profileId, server),
+    settings: (profileId) => {
+      if (!ctx.workspaceIdentityIsCurrent()) throw new Error("runtime workspace identity changed");
+      return resolveEffectiveMcpSettings(
+        ctx.mcpSettingsStore.read(),
+        ctx.workspaceIdentity,
+        profileId,
+      );
+    },
+    launch: async ({ profileId, server, signal, isCurrent, onStdout }) => {
+      const loaded = ctx.profileCatalog.loadProfile(profileId);
+      if (loaded?.status !== "available") throw new Error("profile is unavailable");
+      const identity = {
+        runtimeId: ctx.session.identity.runtimeId,
+        historyId: `mcp-control:${randomUUID()}`,
+        sessionId: randomUUID(),
+      };
+      const scope = { identity, clientId: "mcp-control", submissionId: randomUUID() };
+      const message = {
+        text: `Connect configured MCP server ${server.id}. This launches the configured command, not a model conversation.`,
+      };
+      const result = await mcpAdmission.admit({ scope, profileId, message });
+      if (result.status !== "admitted") throw new Error("MCP control admission failed");
+      const control = initialSession(ctx.stateDirectory, loaded.definition, false, identity);
+      const execution = control.execution;
+      const admitted = {
+        admission: result.admission,
+        execution,
+        grantAuthority: await ctx.grantService.enforcement.capture(profileId),
+      };
+      const conversation = { ...scope, profileId };
+      await ctx.journal.conversation.appendRecord({
+        ...conversation,
+        recordId: "connect",
+        kind: "user-message",
+        content: message,
+      });
+      await ctx.journal.conversation.captureRequestCut({
+        ...conversation,
+        requestId: "connect",
+        providerId: "mcp-control",
+        accountBindingId: "private-user-control",
+      });
+      appendEvent(control, {
+        kind: "submission.accepted",
+        submissionId: scope.submissionId,
+        clientId: scope.clientId,
+        disposition: "started",
+        execution,
+      });
+      ctx.mcpCommandOperations.set(execution.runId, {
+        session: control,
+        execution,
+        submissionId: scope.submissionId,
+      });
+      ctx.commandApprovalChannels.set(execution.runId, { scope, sendFrame: ctx.fanout, signal });
+      const cancel = () => {
+        for (const [id, record] of ctx.approvalRecords) {
+          if (record.execution.runId !== execution.runId || record.receipt !== undefined) continue;
+          record.settle("denied");
+          ctx.approvalRecords.delete(id);
+        }
+      };
+      signal.addEventListener("abort", cancel, { once: true });
+      let acquired = false;
+      let resolveSession!: (session: OwnedSession) => void;
+      let rejectSession!: (reason: unknown) => void;
+      const ready = new Promise<OwnedSession>((resolveReady, rejectReady) => {
+        resolveSession = resolveReady;
+        rejectSession = rejectReady;
+      });
+      const executor = ctx.commandExecution.createTurnExecutor({
+        admitted,
+        journal: ctx.journal,
+        approval: ctx.commandApprovalOptionsFor(profileId),
+        grants: ctx.grantService.enforcement,
+        ...(ctx.usageReceipts === undefined ? {} : { usageReceipts: ctx.usageReceipts }),
+        requestUserApproval: ctx.requestCommandApproval,
+        isCurrentOperation: () => !signal.aborted && isCurrent(),
+        session: {
+          maxPendingStdinBytes: 1024 * 1024,
+          onStdout,
+          onSession: (owned) => {
+            acquired = true;
+            resolveSession(owned);
+          },
+        },
+      });
+      let commandOutcome: "completed" | "unknown" = "unknown";
+      const settled = (async () => {
+        try {
+          const outcome = await executor.execute({
+            requestId: "connect",
+            signal,
+            call: {
+              kind: "command",
+              callId: scope.submissionId,
+              executable: server.transport.command,
+              argv: server.transport.argv,
+              secretEnvironment: mcpCredentials.readEnv(profileId, server),
+              cwd: ".",
+              why: message.text,
+            },
+          });
+          if (!acquired) rejectSession(new Error(`MCP command launch ${outcome.status}`));
+          commandOutcome = outcome.status === "reconcile" ? "unknown" : "completed";
+          return commandOutcome;
+        } finally {
+          cancel();
+          signal.removeEventListener("abort", cancel);
+          ctx.mcpCommandOperations.delete(execution.runId);
+          ctx.commandApprovalChannels.delete(execution.runId);
+          // An interrupted server can be cleaned up while its command effects remain unknown.
+          if (commandOutcome === "completed")
+            await ctx.journal.conversation.completeSubmission(conversation);
+        }
+      })();
+      void settled.catch(rejectSession);
+      try {
+        return { session: await ready, settled };
+      } catch (error) {
+        await settled;
+        throw error;
+      }
+    },
+  });
+  ctx.mcpConnections = mcpConnections;
+}

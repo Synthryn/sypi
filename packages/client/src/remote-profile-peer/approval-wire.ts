@@ -1,0 +1,457 @@
+import { isDeepStrictEqual } from "node:util";
+import {
+  validateGrantSelector,
+  type GrantSelector,
+} from "../../../runtime/src/permissions/grants.ts";
+import type {
+  ApprovalOffers,
+  GrantDecision,
+  GrantDecisionReceipt,
+} from "../../../runtime/src/service/grants.ts";
+import type { McpConsentTarget } from "../../../runtime/src/mcp/tool-consent.ts";
+import type { McpContextApproval } from "../../../runtime/src/mcp/context-consent.ts";
+import { parseControlValue } from "../../../protocol/src/session-contract.ts";
+import type {
+  PrivateRuntimeApproval,
+  PrivateRuntimeCommandApproval,
+} from "../../../runtime/src/service/application.ts";
+import { record, text } from "./wire.ts";
+import type { PluginApproval, ProfileGrants } from "../remote-profile-peer.ts";
+
+export type McpApproval = McpConsentTarget["target"];
+export function parseMcpApprovalPending(value: unknown): McpApproval {
+  if (
+    !record(value) ||
+    Object.keys(value).length !== 6 ||
+    !text(value["approvalId"]) ||
+    !text(value["binding"]) ||
+    !text(value["tool"]) ||
+    !record(value["execution"]) ||
+    Object.keys(value["execution"]).length !== 4 ||
+    !["profileId", "runId", "generation", "configRevision"].every((key) =>
+      text((value["execution"] as Record<string, unknown>)[key]),
+    ) ||
+    !record(value["arguments"]) ||
+    !record(value["selector"])
+  )
+    throw new Error("invalid MCP approval");
+  parseControlValue(new TextEncoder().encode(`${JSON.stringify(value["arguments"])}\n`));
+  validateGrantSelector(value["selector"], {
+    kind: "workspace",
+    workspaceId: "validation",
+  });
+  if (value["selector"]["family"] !== "mcp" || value["selector"]["tool"] !== value["tool"])
+    throw new Error("invalid MCP approval selector");
+  return structuredClone(value) as unknown as McpApproval;
+}
+export function parseMcpContextApprovalPending(value: unknown): McpContextApproval {
+  if (
+    !record(value) ||
+    Object.keys(value).length !== 11 ||
+    !text(value["approvalId"]) ||
+    !text(value["operationId"]) ||
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u.test(value["operationId"]) ||
+    !text(value["reference"]) ||
+    !/^[a-f0-9]{64}$/u.test(value["reference"]) ||
+    !text(value["grantId"]) ||
+    !text(value["binding"]) ||
+    !text(value["serverId"]) ||
+    !text(value["target"]) ||
+    (value["operation"] !== "resource.read" && value["operation"] !== "prompt.get") ||
+    !record(value["execution"]) ||
+    Object.keys(value["execution"]).length !== 4 ||
+    !text(value["execution"]["profileId"]) ||
+    !text(value["execution"]["runId"]) ||
+    !text(value["execution"]["generation"]) ||
+    !text(value["execution"]["configRevision"]) ||
+    !record(value["arguments"]) ||
+    Object.values(value["arguments"]).some((argument) => typeof argument !== "string") ||
+    !record(value["selector"])
+  )
+    throw new Error("invalid MCP context approval");
+  validateGrantSelector(value["selector"], { kind: "all-workspaces" });
+  if (
+    value["selector"]["family"] !== "mcp-context" ||
+    value["selector"]["operation"] !== value["operation"] ||
+    value["selector"]["target"] !== value["target"]
+  )
+    throw new Error("invalid MCP context approval selector");
+  return structuredClone(value) as unknown as McpContextApproval;
+}
+export function parsePluginApproval(value: unknown): PluginApproval {
+  if (
+    !record(value) ||
+    Object.keys(value).length !== 8 ||
+    !["approvalId", "binding", "occurrenceId", "actionId", "actionRevision", "operation"].every(
+      (key) => text(value[key]),
+    ) ||
+    !record(value["execution"]) ||
+    Object.keys(value["execution"]).length !== 4 ||
+    !record(value["selector"]) ||
+    value["selector"]["family"] !== "plugin"
+  )
+    throw new Error("invalid plugin approval");
+  const execution = value["execution"];
+  if (
+    !["profileId", "generation", "configRevision"].every((key) => text(execution[key])) ||
+    !(execution["runId"] === null || text(execution["runId"]))
+  )
+    throw new Error("invalid plugin execution");
+  validateGrantSelector(value["selector"], { kind: "all-workspaces" });
+  return structuredClone(value) as unknown as PluginApproval;
+}
+export interface DisplayedGrantChoice {
+  displayed: ApprovalOffers;
+  offerId: string;
+  highRiskConfirmed: boolean;
+}
+
+export function parseApprovalOffers(
+  value: unknown,
+  approvalId: string,
+  profileId: string,
+  family: GrantSelector["family"],
+): ApprovalOffers {
+  if (
+    !record(value) ||
+    Object.keys(value).length !== 9 ||
+    value["approvalId"] !== approvalId ||
+    value["profileId"] !== profileId ||
+    !text(value["workspaceId"]) ||
+    !text(value["incarnation"]) ||
+    !Number.isSafeInteger(value["epoch"]) ||
+    (value["epoch"] as number) < 0 ||
+    !text(value["revision"]) ||
+    !text(value["defaultOfferId"]) ||
+    !Array.isArray(value["offers"]) ||
+    value["offers"].length === 0 ||
+    value["offers"].length > 520
+  )
+    throw new Error("invalid approval offers");
+  const ids = new Set<string>();
+  if (value["persistentUnavailableReason"] !== null && !text(value["persistentUnavailableReason"]))
+    throw new Error("invalid persistence disclosure");
+  for (const offer of value["offers"]) {
+    if (
+      !record(offer) ||
+      Object.keys(offer).length !== 5 ||
+      !text(offer["id"]) ||
+      ids.has(offer["id"]) ||
+      !text(offer["risk"]) ||
+      typeof offer["highRisk"] !== "boolean" ||
+      !record(offer["selector"]) ||
+      !record(offer["scope"])
+    )
+      throw new Error("invalid selector offer");
+    validateGrantSelector(offer["selector"], offer["scope"]);
+    if (
+      (offer["scope"]["kind"] === "workspace" &&
+        offer["scope"]["workspaceId"] !== value["workspaceId"]) ||
+      ((offer["scope"]["kind"] === "all-workspaces" ||
+        (offer["selector"]["family"] === "command" && offer["selector"]["mode"] !== "exact")) &&
+        !offer["highRisk"])
+    )
+      throw new Error("invalid offer scope or risk");
+    if (offer["selector"]["family"] !== family) throw new Error("invalid offer family");
+    ids.add(offer["id"]);
+  }
+  const defaultOffer = value["offers"].find(
+    (offer: unknown) => record(offer) && offer["id"] === value["defaultOfferId"],
+  );
+  if (
+    !record(defaultOffer) ||
+    !record(defaultOffer["scope"]) ||
+    defaultOffer["scope"]["kind"] !== "workspace"
+  )
+    throw new Error("invalid default offer");
+  return value as unknown as ApprovalOffers;
+}
+
+export function parseProfileGrants(value: unknown, profileId: string): ProfileGrants {
+  if (
+    !record(value) ||
+    Object.keys(value).length !== (Object.hasOwn(value, "commandApprovalMode") ? 6 : 5) ||
+    (Object.hasOwn(value, "commandApprovalMode") &&
+      !["always-ask", "auto-approve", "approve-all"].includes(
+        String(value["commandApprovalMode"]),
+      )) ||
+    value["profileId"] !== profileId ||
+    !text(value["incarnation"]) ||
+    !Number.isSafeInteger(value["epoch"]) ||
+    (value["epoch"] as number) < 0 ||
+    !Array.isArray(value["grants"]) ||
+    !Array.isArray(value["legacySources"])
+  )
+    throw new Error("invalid profile grants");
+  const ids = new Set<string>();
+  for (const grant of value["grants"]) {
+    if (
+      !record(grant) ||
+      Object.keys(grant).length !== (grant["status"] === "revoked" ? 12 : 11) ||
+      grant["profileId"] !== profileId ||
+      !text(grant["id"]) ||
+      ids.has(grant["id"]) ||
+      grant["schemaVersion"] !== 1 ||
+      !Number.isSafeInteger(grant["revision"]) ||
+      (grant["revision"] as number) < 1 ||
+      !text(grant["createdByConsentId"]) ||
+      !text(grant["createdAt"]) ||
+      !["manual", "starter", "legacy-migrated"].includes(String(grant["source"])) ||
+      (grant["status"] !== "active" && grant["status"] !== "revoked") ||
+      (grant["status"] === "revoked" && !text(grant["revokedAt"])) ||
+      !record(grant["selector"]) ||
+      grant["family"] !== grant["selector"]["family"] ||
+      !record(grant["scope"])
+    )
+      throw new Error("invalid profile grant");
+    validateGrantSelector(grant["selector"], grant["scope"]);
+    ids.add(grant["id"]);
+  }
+  for (const source of value["legacySources"]) {
+    if (
+      !record(source) ||
+      Object.keys(source).length !== 5 ||
+      !text(source["sourceId"]) ||
+      !text(source["executable"]) ||
+      !text(source["directory"]) ||
+      typeof source["requireUserApproval"] !== "boolean" ||
+      !["configured", "revoked", "migrated"].includes(String(source["status"]))
+    )
+      throw new Error("invalid legacy authority");
+  }
+  return value as unknown as ProfileGrants;
+}
+
+export function parseGrantDecision(
+  value: unknown,
+  decision: GrantDecision,
+  choice: DisplayedGrantChoice,
+): GrantDecisionReceipt {
+  const displayed = choice.displayed;
+  const offer = displayed.offers.find((item) => item.id === choice.offerId);
+  const expectedChoice = {
+    deny: "deny",
+    "allow-once": "once",
+    "always-workspace": "workspace",
+    "always-all": "all-workspaces",
+  }[decision];
+  if (
+    !offer ||
+    !record(value) ||
+    Object.keys(value).length !== 5 ||
+    value["approvalId"] !== displayed.approvalId ||
+    value["decision"] !== decision ||
+    value["offerId"] !== offer.id ||
+    value["revision"] !== displayed.revision ||
+    !record(value["receipt"])
+  )
+    throw new Error("invalid consent receipt");
+  const receipt = value["receipt"];
+  const persistent = decision === "always-workspace" || decision === "always-all";
+  if (
+    Object.keys(receipt).length !== (persistent ? 5 : 4) ||
+    receipt["choice"] !== expectedChoice ||
+    receipt["epoch"] !== displayed.epoch + (persistent ? 1 : 0) ||
+    !text(receipt["createdAt"]) ||
+    !record(receipt["offer"])
+  )
+    throw new Error("invalid consent epoch");
+  const accepted = receipt["offer"];
+  if (
+    Object.keys(accepted).length !== 15 ||
+    accepted["approvalId"] !== displayed.approvalId ||
+    accepted["profileId"] !== displayed.profileId ||
+    accepted["workspaceId"] !== displayed.workspaceId ||
+    accepted["incarnation"] !== displayed.incarnation ||
+    accepted["expectedEpoch"] !== displayed.epoch ||
+    accepted["riskRevision"] !== displayed.revision ||
+    accepted["highRiskConfirmed"] !== offer.highRisk ||
+    ![
+      "consentId",
+      "userOrigin",
+      "executionId",
+      "configRevision",
+      "operationDigest",
+      "grantId",
+    ].every((key) => text(accepted[key])) ||
+    !isDeepStrictEqual(accepted["selector"], offer.selector) ||
+    !isDeepStrictEqual(accepted["scope"], offer.scope)
+  )
+    throw new Error("consent offer identity changed");
+  if (persistent) {
+    const snapshot = parseProfileGrants(
+      {
+        profileId: displayed.profileId,
+        incarnation: displayed.incarnation,
+        epoch: receipt["epoch"],
+        grants: [receipt["grant"]],
+        legacySources: [],
+      },
+      displayed.profileId,
+    );
+    const grant = snapshot.grants[0];
+    if (
+      !grant ||
+      grant.id !== accepted["grantId"] ||
+      grant.createdByConsentId !== accepted["consentId"] ||
+      grant.revision !== 1 ||
+      grant.status !== "active" ||
+      !isDeepStrictEqual(grant.selector, offer.selector) ||
+      !isDeepStrictEqual(grant.scope, offer.scope)
+    )
+      throw new Error("consent grant identity changed");
+  }
+  return value as unknown as GrantDecisionReceipt;
+}
+
+/** Indices of the hunks a redaction changed: at most one per hunk, each in range. */
+function maskedShape(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length <= 4096 &&
+    value.every((index) => Number.isSafeInteger(index) && index >= 0 && index < 4096)
+  );
+}
+
+function approvalPreviewShape(value: unknown): boolean {
+  if (!record(value)) return false;
+  const masked = Object.hasOwn(value, "masked");
+  return (
+    Object.keys(value).length === (masked ? 5 : 4) &&
+    (!masked || maskedShape(value["masked"])) &&
+    typeof value["patch"] === "string" &&
+    value["patch"].length <= 1_048_576 &&
+    Number.isSafeInteger(value["added"]) &&
+    Number.isSafeInteger(value["removed"]) &&
+    typeof value["truncated"] === "boolean"
+  );
+}
+
+export function privateRuntimeApproval(value: unknown): PrivateRuntimeApproval | undefined {
+  if (value === undefined) return undefined;
+  const legacyKeys = [
+    "approvalId",
+    "approvalBinding",
+    "grantId",
+    "execution",
+    "path",
+    "resourcePath",
+    "expectedRevision",
+    "replacementDigest",
+    "replacement",
+  ];
+  const currentKeys = [...legacyKeys.slice(0, 2), "operation", "principal", ...legacyKeys.slice(2)];
+  const extra = record(value) && Object.hasOwn(value, "preview") ? 1 : 0;
+  if (
+    !record(value) ||
+    !(
+      (Object.keys(value).length === legacyKeys.length + extra &&
+        legacyKeys.every((key) => Object.hasOwn(value, key))) ||
+      (Object.keys(value).length === currentKeys.length + extra &&
+        currentKeys.every((key) => Object.hasOwn(value, key)))
+    ) ||
+    !record(value["execution"]) ||
+    Object.keys(value["execution"]).length !== 4
+  ) {
+    throw new Error("private runtime returned an invalid pending approval");
+  }
+  const execution = value["execution"];
+  if (
+    !text(value["approvalId"]) ||
+    !text(value["approvalBinding"]) ||
+    !text(value["grantId"]) ||
+    !text(value["path"]) ||
+    !text(value["resourcePath"]) ||
+    !text(value["expectedRevision"]) ||
+    !text(value["replacementDigest"]) ||
+    typeof value["replacement"] !== "string" ||
+    value["replacement"].length > 1_048_576 ||
+    !text(execution["profileId"]) ||
+    !text(execution["runId"]) ||
+    !text(execution["generation"]) ||
+    !text(execution["configRevision"])
+  ) {
+    throw new Error("private runtime returned an invalid pending approval");
+  }
+  if (Object.hasOwn(value, "operation")) {
+    const principal = value["principal"];
+    if (
+      (value["operation"] !== "read" &&
+        value["operation"] !== "edit" &&
+        value["operation"] !== "create" &&
+        value["operation"] !== "replace") ||
+      !record(principal) ||
+      Object.keys(principal).length !== 3 ||
+      principal["kind"] !== "model" ||
+      (principal["provider"] !== "responses" &&
+        principal["provider"] !== "messages" &&
+        principal["provider"] !== "generate-content" &&
+        principal["provider"] !== "chat-completions" &&
+        principal["provider"] !== "bedrock-converse") ||
+      !text(principal["model"])
+    ) {
+      throw new Error("private runtime returned an invalid approval operation or principal");
+    }
+  }
+  if (extra === 1 && !approvalPreviewShape(value["preview"])) {
+    throw new Error("private runtime returned an invalid approval preview");
+  }
+  return value as unknown as PrivateRuntimeApproval;
+}
+
+export function privateRuntimeCommandApproval(
+  value: unknown,
+): PrivateRuntimeCommandApproval | undefined {
+  if (value === undefined) return undefined;
+  if (
+    !record(value) ||
+    Object.keys(value).length !== 9 ||
+    ![
+      "approvalId",
+      "callId",
+      "execution",
+      "mode",
+      "reason",
+      "action",
+      "bindings",
+      "rationale",
+      "grantId",
+    ].every((key) => Object.hasOwn(value, key))
+  ) {
+    throw new Error("private runtime returned an invalid pending command approval");
+  }
+  const execution = value["execution"];
+  const bindings = value["bindings"];
+  const action = value["action"];
+  let actionBytes = 0;
+  try {
+    actionBytes = Buffer.byteLength(JSON.stringify(action) ?? "", "utf8");
+  } catch {
+    throw new Error("private runtime returned an invalid command action projection");
+  }
+  if (
+    !text(value["approvalId"]) ||
+    !text(value["callId"]) ||
+    !text(value["grantId"]) ||
+    (value["mode"] !== "always-ask" &&
+      value["mode"] !== "auto-approve" &&
+      value["mode"] !== "approve-all") ||
+    !text(value["reason"]) ||
+    !record(action) ||
+    actionBytes > 48 * 1024 ||
+    typeof value["rationale"] !== "string" ||
+    Buffer.byteLength(value["rationale"], "utf8") > 16 * 1024 ||
+    !record(bindings) ||
+    Object.keys(bindings).length !== 4 ||
+    !["action", "context", "policy", "decision"].every((key) => text(bindings[key])) ||
+    !record(execution) ||
+    Object.keys(execution).length !== 4 ||
+    !text(execution["profileId"]) ||
+    !text(execution["runId"]) ||
+    !text(execution["generation"]) ||
+    !text(execution["configRevision"])
+  ) {
+    throw new Error("private runtime returned an invalid pending command approval");
+  }
+  return value as unknown as PrivateRuntimeCommandApproval;
+}

@@ -3,10 +3,8 @@ import {
   managedFixture,
   commandBarrier,
 } from "../../../../tests/helpers/plugin-management-fixture.ts";
-import {
-  parsePluginApproval,
-  createRemoteProfilePeer,
-} from "../../../client/src/remote-profile-peer.ts";
+import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer.ts";
+import { parsePluginApproval } from "../../../client/src/remote-profile-peer/approval-wire.ts";
 import { createHash } from "node:crypto";
 import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { PrivatePluginManagement } from "./plugin-management.ts";

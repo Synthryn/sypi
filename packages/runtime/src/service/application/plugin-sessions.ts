@@ -1,0 +1,364 @@
+import { withModelControls, providerFamily } from "../../providers/_shared/model-controls.ts";
+import {
+  validateModelControls,
+  type ModelControls,
+} from "../../../../protocol/src/model-controls.ts";
+import { randomUUID } from "node:crypto";
+import type { RpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
+import { REMOVE } from "../../profiles/resolve.ts";
+import type { CommittedPluginEvent } from "../../plugins/hooks.ts";
+import { committedMessage } from "../../plugins/committed-text.ts";
+import type {
+  PluginObserverPhase,
+  PluginObserverInput,
+  PluginModelUsage,
+  PluginCommittedMessage,
+  PluginToolFinish,
+} from "../../../../protocol/src/plugin-hooks-contract.ts";
+import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contract.ts";
+import type { PrivateRuntimeProvider } from "../application.ts";
+import { providerBindingIdentity, providerBindingForReferences } from "./provider-binding.ts";
+import type { SessionContext } from "./runtime-state.ts";
+import { controlValue } from "./rpc-frames.ts";
+import type { Admitted } from "./queued-execution.ts";
+import { classifyUsageRequest } from "./session-state.ts";
+import type { RuntimeContext } from "./context.ts";
+
+export class SavedPluginReconciliationError extends Error {
+  constructor(cause: unknown) {
+    super(
+      "Profile changes were saved, but plugin reconciliation failed; live plugin state may not match saved bindings. Inspect plugin status before retrying.",
+      { cause },
+    );
+  }
+}
+
+export function installPluginSessions(ctx: RuntimeContext): void {
+  ctx.sessionPluginEvent = sessionPluginEvent;
+  ctx.trackSessionAttachment = trackSessionAttachment;
+  ctx.rememberSession = rememberSession;
+  ctx.publishPluginEvents = publishPluginEvents;
+  ctx.pluginEvent = pluginEvent;
+  ctx.setPluginLifecycle = setPluginLifecycle;
+
+  if (!ctx.managedPlugins) setPluginLifecycle(ctx.options.pluginRoute !== undefined);
+  const reconcilePluginHosts = async () => {
+    try {
+      await ctx.managedPlugins?.refresh({ retainUnchangedHosts: true });
+    } catch (error) {
+      throw new SavedPluginReconciliationError(error);
+    }
+  };
+  ctx.reconcilePluginHosts = reconcilePluginHosts;
+  const persistedProfileChanged = async () => {
+    try {
+      await reconcilePluginHosts();
+    } finally {
+      ctx.publishSavedChange();
+    }
+  };
+  ctx.persistedProfileChanged = persistedProfileChanged;
+  /**
+   * A copy of a profile (a new session) keeps the packages enabled in it, so it also keeps the
+   * capabilities their installs were approved for; without them every plugin effect is refused.
+   */
+  const copyPluginGrants = async (sourceId: string, copyId: string) => {
+    const grants = (await ctx.journal.grants.read(sourceId)).grants.filter(
+      (grant) => grant.family === "plugin" && grant.status === "active",
+    );
+    if (grants.length === 0) return;
+    const target = await ctx.journal.grants.read(copyId);
+    const consentId = randomUUID();
+    await ctx.journal.grants.approve(
+      grants.map((grant) => ({
+        approvalId: randomUUID(),
+        consentId,
+        profileId: copyId,
+        workspaceId:
+          grant.scope.kind === "workspace" ? grant.scope.workspaceId : ctx.workspaceIdentity,
+        incarnation: target.incarnation,
+        expectedEpoch: target.epoch,
+        userOrigin: "profile-copy",
+        executionId: consentId,
+        configRevision: `copied-from:${sourceId}`,
+        operationDigest: grant.id,
+        riskRevision: grant.id,
+        scope: grant.scope,
+        selector: grant.selector,
+        grantId: randomUUID(),
+        highRiskConfirmed: true,
+      })),
+      new Date().toISOString(),
+    );
+  };
+  ctx.copyPluginGrants = copyPluginGrants;
+  /** Applies a provider binding (and its controls) to the connection's draft of the profile. */
+  const applyBinding = (
+    connectionId: string,
+    profileId: string,
+    credentialReference: string,
+    modelReference: string,
+    binding: PrivateRuntimeProvider,
+    controls: ModelControls,
+  ): boolean => {
+    const draft = ctx.profileCatalog.getDraft(connectionId, profileId);
+    if (!draft) return false;
+    const authReferences = draft.sections.authReferences ?? {};
+    ctx.profileCatalog.updateDraft(connectionId, profileId, {
+      ...draft.sections,
+      authReferences: {
+        ...authReferences,
+        local: {
+          ...authReferences.local,
+          credentialReference,
+          modelReference,
+          providerChoice: { kind: "core", bindingId: providerBindingIdentity(binding) },
+          modelControls: Object.keys(controls).length ? JSON.stringify(controls) : REMOVE,
+        },
+      },
+    });
+    return true;
+  };
+  ctx.applyBinding = applyBinding;
+  /** A model chosen for the session before a restart is the draft's choice again once reopened. */
+  const restoreSessionModel = (connectionId: string, profileId: string): void => {
+    const remembered = ctx.modelSelection.read(profileId);
+    const local = ctx.profileCatalog.getDraft(connectionId, profileId)?.sections.authReferences
+      ?.local;
+    if (
+      !remembered ||
+      (local?.["credentialReference"] === remembered.credentialReference &&
+        local["modelReference"] === remembered.modelReference)
+    )
+      return;
+    const binding = providerBindingForReferences(
+      remembered.credentialReference,
+      remembered.modelReference,
+      ctx.providers,
+    );
+    if (!binding) return;
+    try {
+      const controls = validateModelControls(
+        providerFamily(binding),
+        binding.selection.model,
+        remembered.modelControls === undefined ? {} : JSON.parse(remembered.modelControls),
+      );
+      withModelControls(binding, controls);
+      applyBinding(
+        connectionId,
+        profileId,
+        remembered.credentialReference,
+        remembered.modelReference,
+        binding,
+        controls,
+      );
+    } catch {
+      // A choice that no longer validates is dropped; the picker asks again.
+      ctx.modelSelection.forget(profileId);
+    }
+  };
+  ctx.restoreSessionModel = restoreSessionModel;
+  function sessionPluginEvent(
+    sessionId: string,
+    phase: "session.opened" | "session.attached" | "session.detached" | "session.closed",
+  ): void {
+    if (!ctx.pluginLifecycleActive || !ctx.options.pluginRoute?.events.hasConsumers) return;
+    const captured = ctx.pluginSessions.get(sessionId);
+    if (!captured) return;
+    ctx.committedPluginEvents.push({
+      origin: captured.origin,
+      admittedConfig: captured.admittedConfig,
+      event: {
+        phase,
+        eventId: randomUUID(),
+        revision: randomUUID(),
+        outcome: "completed",
+        relatedId: null,
+        subject: { kind: "none" },
+        context: captured.context,
+      },
+    });
+    publishPluginEvents();
+  }
+  function trackSessionAttachment(
+    connectionId: string,
+    sessionId: string,
+    encoded: RpcEnvelope,
+  ): void {
+    if (!ctx.pluginLifecycleActive || encoded.kind !== "response" || !("result" in encoded)) return;
+    let attached = ctx.pluginAttachments.get(connectionId);
+    if (!attached) ctx.pluginAttachments.set(connectionId, (attached = new Set()));
+    // A returned session replaces this connection's view, not another connection's attachment.
+    for (const previous of attached) {
+      if (previous === sessionId) continue;
+      attached.delete(previous);
+      sessionPluginEvent(previous, "session.detached");
+    }
+    if (!attached.has(sessionId)) {
+      attached.add(sessionId);
+      sessionPluginEvent(sessionId, "session.attached");
+    }
+  }
+  function rememberSession(profileId: string, current: SessionContext): void {
+    ctx.sessions.set(profileId, current);
+    if (!ctx.pluginLifecycleActive) return;
+    if (!ctx.pluginSessions.has(current.identity.sessionId)) {
+      ctx.pluginSessions.set(current.identity.sessionId, {
+        admittedConfig: controlValue(current.profile) as PluginHostJson,
+        origin: {
+          profileId: current.execution.profileId,
+          configRevision: current.execution.configRevision,
+          submissionId: null,
+        },
+        context: { kind: "session", ...current.identity },
+      });
+      sessionPluginEvent(current.identity.sessionId, "session.opened");
+    }
+  }
+  function publishPluginEvents(): void {
+    if (!ctx.options.pluginRoute || ctx.queueLocked) return;
+    for (const event of ctx.committedPluginEvents.splice(0))
+      ctx.options.pluginRoute.events.publish(event);
+  }
+  function pluginEvent(
+    admitted: Admitted,
+    phase: PluginObserverPhase,
+    outcome: PluginObserverInput["outcome"],
+    relatedId: string | null = null,
+    revision = admitted.admission.sequence,
+    usage?: PluginModelUsage,
+    message?: PluginCommittedMessage,
+    tool?: PluginToolFinish,
+  ): void {
+    if (!ctx.pluginLifecycleActive || !ctx.options.pluginRoute?.events.hasConsumers) return;
+    const { scope } = admitted.admission;
+    const value: CommittedPluginEvent = {
+      admittedConfig: controlValue(admitted.admission.profile) as PluginHostJson,
+      origin: {
+        profileId: admitted.admission.profileId,
+        configRevision: admitted.execution.configRevision,
+        submissionId: scope.submissionId,
+      },
+      event: {
+        phase,
+        eventId: randomUUID(),
+        revision,
+        outcome,
+        relatedId,
+        subject: { kind: "none" },
+        context: {
+          kind: "operation",
+          scope: {
+            ...scope.identity,
+            ...admitted.execution,
+            operationId: scope.submissionId,
+          },
+        },
+        ...(usage ? { usage } : {}),
+        ...(message ? { message } : {}),
+        ...(tool ? { tool } : {}),
+      },
+    };
+    ctx.options.pluginRoute.events.commit(value);
+    if (phase === "approval.resolved") {
+      for (let index = ctx.committedPluginEvents.length - 1; index >= 0; index--) {
+        const pending = ctx.committedPluginEvents[index];
+        if (!pending) continue;
+        if (
+          (pending.event.phase === "approval.waiting" || pending.event.phase === "run.blocked") &&
+          pending.event.relatedId === relatedId &&
+          JSON.stringify(pending.event.context) === JSON.stringify(value.event.context)
+        )
+          ctx.committedPluginEvents.splice(index, 1);
+      }
+    }
+    ctx.committedPluginEvents.push(value);
+    publishPluginEvents();
+  }
+  function setPluginLifecycle(active: boolean): void {
+    if (active === ctx.pluginLifecycleActive) return;
+    ctx.pluginLifecycleActive = active;
+    if (!active) {
+      Object.assign(ctx.journal, ctx.durableJournal);
+      ctx.pluginSessions.clear();
+      ctx.pluginAttachments.clear();
+      ctx.pluginOwners.clear();
+      ctx.committedPluginEvents.length = 0;
+      return;
+    }
+    const durable = ctx.durableJournal;
+    const messages = new WeakMap<Admitted, Set<string>>();
+    const wrapped: typeof ctx.journal = {
+      ...durable,
+      async recordIntent(scope, effectId, operation) {
+        const receipt = await durable.recordIntent(scope, effectId, operation);
+        const owner = ctx.pluginOwners.get(JSON.stringify(scope));
+        if (receipt.created && owner && classifyUsageRequest(effectId))
+          pluginEvent(owner, "model.requested", "pending", effectId, receipt.sequence);
+        return receipt;
+      },
+      async recordResult(scope, effectId, outcome) {
+        const receipt = await durable.recordResult(scope, effectId, outcome);
+        const owner = ctx.pluginOwners.get(JSON.stringify(scope));
+        if (receipt.created && owner)
+          pluginEvent(
+            owner,
+            classifyUsageRequest(effectId)
+              ? "model.completed"
+              : outcome === "completed"
+                ? "tool.completed"
+                : "tool.failed",
+            outcome === "completed"
+              ? "completed"
+              : outcome === "cancelled"
+                ? "cancelled"
+                : "failed",
+            effectId,
+            receipt.sequence,
+          );
+        return receipt;
+      },
+      conversation: {
+        ...durable.conversation,
+        async appendRecord(input) {
+          const record = await durable.conversation.appendRecord(input);
+          const owner = ctx.pluginOwners.get(
+            JSON.stringify({
+              identity: input.identity,
+              clientId: input.clientId,
+              submissionId: input.submissionId,
+            }),
+          );
+          if (owner && record.kind !== "tool-result") {
+            let seen = messages.get(owner);
+            if (!seen) {
+              seen = new Set();
+              messages.set(owner, seen);
+            }
+            if (!seen.has(record.sequence)) {
+              seen.add(record.sequence);
+              pluginEvent(
+                owner,
+                "message.committed",
+                "completed",
+                record.recordId,
+                record.sequence,
+                undefined,
+                (record.kind === "user-message" || record.kind === "assistant-message") &&
+                  ctx.options.pluginRoute?.events.wantsCommittedText()
+                  ? committedMessage(
+                      record.kind === "user-message" ? "user" : "assistant",
+                      record.content,
+                      (text) => ctx.redactor.text("transcript", text),
+                    )
+                  : undefined,
+              );
+            }
+          }
+          return record;
+        },
+      },
+    };
+    Object.assign(ctx.journal, wrapped);
+  }
+}

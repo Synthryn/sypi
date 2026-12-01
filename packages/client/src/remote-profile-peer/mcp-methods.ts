@@ -1,0 +1,108 @@
+import { parseMcpOAuthChallenge, parseMcpOAuthView } from "../mcp-oauth.ts";
+import { mcpConnections, mcpSettings, mcpMutation } from "./mcp-wire.ts";
+import { record } from "./wire.ts";
+import type { PeerContext } from "./peer-context.ts";
+import type { RemoteProfilePeerWithTransfer } from "../remote-profile-peer.ts";
+
+export function mcpMethods(
+  ctx: PeerContext,
+): Pick<
+  RemoteProfilePeerWithTransfer,
+  | "listMcpConnections"
+  | "connectMcpServer"
+  | "disconnectMcpServer"
+  | "refreshMcpTools"
+  | "getMcpSettings"
+  | "setMcpSettings"
+  | "clearMcpSettings"
+  | "setMcpBearerToken"
+  | "clearMcpCredential"
+  | "getMcpCredentialStatus"
+  | "beginMcpOAuth"
+  | "completeMcpOAuth"
+  | "getMcpOAuthStatus"
+  | "cancelMcpOAuth"
+  | "signOutMcpOAuth"
+  | "setMcpEnvValue"
+  | "clearMcpEnvValue"
+  | "getMcpEnvStatus"
+> {
+  const { call } = ctx;
+  return {
+    async listMcpConnections(profileId) {
+      return mcpConnections(await call("client.mcp.connection.list", { profileId }), profileId);
+    },
+    async connectMcpServer(profileId, serverId) {
+      return mcpConnections(
+        await call("client.mcp.connection.connect", { profileId, serverId }),
+        profileId,
+      );
+    },
+    async disconnectMcpServer(profileId, serverId) {
+      return mcpConnections(
+        await call("client.mcp.connection.disconnect", { profileId, serverId }),
+        profileId,
+      );
+    },
+    async refreshMcpTools(profileId, serverId) {
+      return mcpConnections(
+        await call("client.mcp.connection.refresh", { profileId, serverId }),
+        profileId,
+      );
+    },
+    async getMcpSettings(profileId) {
+      return mcpSettings(await call("client.mcp.settings.get", { profileId }));
+    },
+    async setMcpSettings(profileId, scope, expectedRevision, server) {
+      return mcpMutation(
+        await call("client.mcp.settings.set", { profileId, scope, expectedRevision, server }),
+      );
+    },
+    async clearMcpSettings(profileId, scope, expectedRevision, serverId) {
+      return mcpMutation(
+        await call("client.mcp.settings.clear", { profileId, scope, expectedRevision, serverId }),
+      );
+    },
+    async setMcpBearerToken(profileId, serverId, token, expectedOrigin) {
+      await call("client.mcp.credential.set", { profileId, serverId, token, expectedOrigin });
+    },
+    async clearMcpCredential(profileId, serverId) {
+      await call("client.mcp.credential.clear", { profileId, serverId });
+    },
+    async getMcpCredentialStatus(profileId, serverId) {
+      const result = await call("client.mcp.credential.status", { profileId, serverId });
+      if (!record(result) || typeof result["stored"] !== "boolean")
+        throw new Error("private runtime returned an invalid MCP credential status");
+      return result["stored"];
+    },
+    async beginMcpOAuth(profileId, serverId) {
+      return parseMcpOAuthChallenge(await call("client.mcp.oauth.begin", { profileId, serverId }));
+    },
+    async completeMcpOAuth(profileId, serverId, pasted) {
+      return parseMcpOAuthView(
+        await call("client.mcp.oauth.complete", { profileId, serverId, pasted }),
+      );
+    },
+    async getMcpOAuthStatus(profileId, serverId) {
+      return parseMcpOAuthView(await call("client.mcp.oauth.status", { profileId, serverId }));
+    },
+    async cancelMcpOAuth(profileId, serverId) {
+      return parseMcpOAuthView(await call("client.mcp.oauth.cancel", { profileId, serverId }));
+    },
+    async signOutMcpOAuth(profileId, serverId) {
+      return parseMcpOAuthView(await call("client.mcp.oauth.signout", { profileId, serverId }));
+    },
+    async setMcpEnvValue(profileId, serverId, name, value) {
+      await call("client.mcp.env.set", { profileId, serverId, name, value });
+    },
+    async clearMcpEnvValue(profileId, serverId, name) {
+      await call("client.mcp.env.clear", { profileId, serverId, name });
+    },
+    async getMcpEnvStatus(profileId, serverId, name) {
+      const result = await call("client.mcp.env.status", { profileId, serverId, name });
+      if (!record(result) || typeof result["stored"] !== "boolean")
+        throw new Error("private runtime returned an invalid MCP env status");
+      return result["stored"];
+    },
+  };
+}

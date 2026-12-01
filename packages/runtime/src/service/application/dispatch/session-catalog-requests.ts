@@ -1,0 +1,239 @@
+import {
+  catalogIdentifier,
+  catalogSequence,
+  prepareSessionCatalogQuery,
+  prepareSessionMetadataValues,
+  type SessionCatalogQuery,
+  type SessionMetadataValues,
+} from "../../../../../protocol/src/session-catalog.ts";
+import { addWorkspaceDirectory, broadRoots } from "../../../context/workspace-directories.ts";
+import { MAX_FORK_EXCERPT } from "../../../../../protocol/src/session-fork.ts";
+import { forkSession, linkHandoff } from "../../session-fork.ts";
+import {
+  objectParamsWithOptional,
+  identifier,
+  rpcError,
+  response,
+  objectParams,
+} from "../rpc-frames.ts";
+import { sessionIdentity } from "../session-state.ts";
+import { HISTORY_ID } from "../runtime-state.ts";
+import type { RuntimeContext } from "../context.ts";
+import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
+
+export async function handleSessionCatalogRequest(
+  ctx: RuntimeContext,
+  rpcRequest: DispatchRequest,
+): Promise<DispatchResult> {
+  const { call } = rpcRequest;
+  const {
+    activeTurns,
+    profileCatalog,
+    views,
+    workspaceDirectories,
+    workspaceDirectory,
+    stateDirectory,
+  } = ctx;
+  switch (call.method) {
+    case "client.session.fork": {
+      const params = objectParamsWithOptional(
+        call.params,
+        ["targetProfileId", "excerptChars"],
+        ["messageId", "title"],
+      );
+      const messageId = params?.["messageId"];
+      const excerptChars = params?.["excerptChars"];
+      const title = params?.["title"];
+      if (
+        !params ||
+        !identifier(params["targetProfileId"]) ||
+        (messageId !== undefined && !identifier(messageId)) ||
+        (title !== undefined && (typeof title !== "string" || title.length > 128)) ||
+        !Number.isSafeInteger(excerptChars) ||
+        (excerptChars as number) < 1 ||
+        (excerptChars as number) > MAX_FORK_EXCERPT
+      )
+        return rpcError(call, -32602, "invalid fork request");
+      if (activeTurns.size > 0 || ctx.userShellRun !== undefined)
+        return rpcError(call, -32009, "a run is active; stop it before forking a session");
+      if (
+        params["targetProfileId"] === ctx.session.profile.id ||
+        profileCatalog.loadProfile(params["targetProfileId"])?.status !== "available"
+      )
+        return rpcError(call, -32004, "the fork's profile is unavailable");
+      try {
+        const fork = await forkSession(
+          { journal: ctx.journal, views },
+          { identity: ctx.session.identity, profileId: ctx.session.profile.id },
+          {
+            targetProfileId: params["targetProfileId"],
+            messageId: typeof messageId === "string" ? messageId : null,
+            excerptChars: excerptChars as number,
+            ...(typeof title === "string" ? { title } : {}),
+          },
+        );
+        return response(call, {
+          messageId: fork.messageId,
+          excerpt: fork.excerpt,
+          copied: fork.submissions.length,
+        });
+      } catch (error) {
+        return rpcError(
+          call,
+          -32009,
+          error instanceof Error ? error.message : "the session could not be forked",
+        );
+      }
+    }
+    case "client.session.forks.list": {
+      if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+      return response(call, { forks: await ctx.journal.readForkLinks() });
+    }
+    case "client.workspace.directories": {
+      const params = objectParamsWithOptional(call.params, ["action"], ["path"]);
+      const action = params?.["action"];
+      const path = params?.["path"];
+      if (
+        !params ||
+        (action !== "list" && action !== "add" && action !== "remove") ||
+        (action === "list") !== (path === undefined) ||
+        (path !== undefined && (typeof path !== "string" || path.length > 4096))
+      )
+        return rpcError(call, -32602, "invalid directories request");
+      const current = workspaceDirectories.read();
+      let wanted: readonly string[] | string = current;
+      if (action === "add")
+        wanted = await addWorkspaceDirectory(current, path as string, {
+          workspace: workspaceDirectory,
+          stateDirectory,
+        });
+      else if (action === "remove")
+        wanted = current.includes(path as string)
+          ? current.filter((kept) => kept !== path)
+          : `${path as string} was not added`;
+      if (typeof wanted === "string") return response(call, { ok: false, reason: wanted });
+      if (wanted !== current) workspaceDirectories.write(wanted);
+      return response(call, {
+        ok: true,
+        directories: [...wanted],
+        warnings: broadRoots(wanted, { workspace: workspaceDirectory, stateDirectory }).map(
+          (broad) => ({ ...broad }),
+        ),
+      });
+    }
+    case "client.session.handoff.link": {
+      const params = objectParams(call.params, ["targetProfileId", "excerpt"]);
+      const excerpt = params?.["excerpt"];
+      if (
+        !params ||
+        !identifier(params["targetProfileId"]) ||
+        typeof excerpt !== "string" ||
+        Array.from(excerpt).length > MAX_FORK_EXCERPT
+      )
+        return rpcError(call, -32602, "invalid handoff link request");
+      if (
+        params["targetProfileId"] === ctx.session.profile.id ||
+        profileCatalog.loadProfile(params["targetProfileId"])?.status !== "available"
+      )
+        return rpcError(call, -32004, "the handoff's profile is unavailable");
+      try {
+        await linkHandoff(
+          { journal: ctx.journal },
+          { identity: ctx.session.identity },
+          { targetProfileId: params["targetProfileId"], excerpt },
+        );
+        return response(call, { linked: true });
+      } catch (error) {
+        return rpcError(
+          call,
+          -32009,
+          error instanceof Error ? error.message : "the handoff could not be linked",
+        );
+      }
+    }
+    case "client.session.catalog.page": {
+      const params = objectParamsWithOptional(call.params, ["query"], ["cursor"]);
+      const cursor = params?.["cursor"];
+      if (
+        !params ||
+        (Object.hasOwn(params, "cursor") &&
+          (typeof cursor !== "string" || cursor.length === 0 || cursor.length > 16384))
+      )
+        return rpcError(call, -32602, "invalid parameters");
+      let query: SessionCatalogQuery;
+      try {
+        query = prepareSessionCatalogQuery(params["query"]);
+      } catch {
+        return rpcError(call, -32602, "invalid session catalogue query");
+      }
+      const { runtimeId } = sessionIdentity(stateDirectory, ctx.session.profile.id);
+      return response(
+        call,
+        await ctx.journal.pageSessionCatalog(
+          { runtimeId, historyId: HISTORY_ID, clientId: null },
+          query,
+          typeof cursor === "string" ? cursor : undefined,
+        ),
+      );
+    }
+    case "client.session.metadata.get": {
+      const params = objectParams(call.params, ["sessionId"]);
+      if (!params || !catalogIdentifier(params["sessionId"]))
+        return rpcError(call, -32602, "invalid session metadata target");
+      const { runtimeId } = sessionIdentity(stateDirectory, ctx.session.profile.id);
+      return response(call, {
+        metadata: await ctx.journal.getSessionMetadata(
+          { runtimeId, historyId: HISTORY_ID, clientId: null },
+          { runtimeId, historyId: HISTORY_ID, sessionId: params["sessionId"] },
+        ),
+      });
+    }
+    case "client.session.metadata.update": {
+      const params = objectParams(call.params, ["sessionId", "expectedRevision", "values"]);
+      if (
+        !params ||
+        !catalogIdentifier(params["sessionId"]) ||
+        !catalogSequence(params["expectedRevision"])
+      )
+        return rpcError(call, -32602, "invalid session metadata target");
+      let values: SessionMetadataValues;
+      try {
+        values = prepareSessionMetadataValues(params["values"]);
+      } catch {
+        return rpcError(call, -32602, "invalid session metadata");
+      }
+      const { runtimeId } = sessionIdentity(stateDirectory, ctx.session.profile.id);
+      return response(
+        call,
+        await ctx.journal.updateSessionMetadata(
+          { runtimeId, historyId: HISTORY_ID, clientId: null },
+          { runtimeId, historyId: HISTORY_ID, sessionId: params["sessionId"] },
+          params["expectedRevision"],
+          values,
+        ),
+      );
+    }
+    case "client.session.recorded.page": {
+      const params = objectParamsWithOptional(call.params, [], ["cursor"]);
+      const cursor = params?.["cursor"];
+      if (
+        !params ||
+        (Object.hasOwn(params, "cursor") &&
+          (typeof cursor !== "string" || cursor.length === 0 || cursor.length > 16_384))
+      )
+        return rpcError(call, -32602, "invalid parameters");
+      const { runtimeId } = sessionIdentity(stateDirectory, ctx.session.profile.id);
+      const page = await ctx.journal.pageSessions(
+        { runtimeId, historyId: HISTORY_ID, clientId: null },
+        typeof cursor === "string" ? cursor : undefined,
+      );
+      return response(call, {
+        sessions: page.sessions,
+        nextCursor: page.nextCursor ?? null,
+        truncated: page.truncated,
+      });
+    }
+    default:
+      return UNHANDLED;
+  }
+}

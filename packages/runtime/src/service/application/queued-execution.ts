@@ -1,0 +1,750 @@
+import { debitContinuationAllowance } from "../../plugins/continuation-allowance.ts";
+import { takeRequestRefusal } from "../../plugins/request-transforms.ts";
+import type { ModelRole } from "../../../../protocol/src/model-controls.ts";
+import { resolveChildWork } from "../../profiles/child-work.ts";
+import { bindingForRole } from "../../profiles/model-roles.ts";
+import { userImages } from "../../sessions/image-parts.ts";
+import { describeRejection, describeTransportFailure } from "../provider-failure.ts";
+import { contextSettings, requestBudget } from "../../profiles/context-settings.ts";
+import { handoffTool } from "../../plugins/handoff.ts";
+import type { SelectedModelTool } from "../../plugins/tools.ts";
+import type { SelectedMcpTool } from "../../agent/file-turn-core.ts";
+import { runToolsFor } from "../../agent/run-tools.ts";
+import { consentMcpTools } from "../../mcp/tool-consent.ts";
+import type { ContributorObservation } from "../../usage/contributors.ts";
+import { neutralUsage, type UsageObservation } from "../../usage/reported.ts";
+import { toolDefinitionsWithDescriptions } from "../../agent/file-turn.ts";
+import type { ControlObject } from "../../../../protocol/src/session-contract.ts";
+import type { SessionViewFailure } from "../../storage/session-views.ts";
+import {
+  projectRuntimeCommandResult,
+  type RuntimeCommandApprovalOptions,
+} from "../../sessions/command-execution.ts";
+import type { ClientSubmitResult } from "../../sessions/client-submit.ts";
+import {
+  clearRunEditFormat,
+  editToolDescription,
+  resolveEditFormat,
+  setRunEditFormat,
+} from "../../tools/edit-formats/index.ts";
+import { captureFileToolDescriptions } from "../../context/tool-descriptions.ts";
+import {
+  appendAdmittedUserMessage,
+  completeRefusedConversationIfSafe,
+  registerPrivateConversationOrigin,
+} from "../../context/request-context.ts";
+import {
+  createRuntimeClientPeer,
+  type ClientTurnDisplayResult,
+  type ClientTurnProgress,
+  type ClientTurnUsage,
+} from "../../sessions/client-turn-peer.ts";
+import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contract.ts";
+import { type SessionContext, CLIENT_ID, type ActiveTurn } from "./runtime-state.ts";
+import {
+  executionOf,
+  sameExecution,
+  appendEvent,
+  selectionFor,
+  storeView,
+} from "./session-state.ts";
+import { notify, isRecord, controlValue } from "./rpc-frames.ts";
+import { rolesOf, providerBindingForReferences } from "./provider-binding.ts";
+import { connectionNeverMade } from "./transcript.ts";
+import type { RuntimeContext } from "./context.ts";
+
+export type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
+
+export function installQueuedExecution(ctx: RuntimeContext): void {
+  ctx.executeQueued = executeQueued;
+
+  async function executeQueued(
+    current: SessionContext,
+    admitted: Admitted,
+    connectionId: string,
+    sendFrame: (frame: Uint8Array) => boolean,
+    approvalSettingsForRequest: RuntimeCommandApprovalOptions,
+    mcpTools?: readonly SelectedModelTool[],
+    childSignal?: AbortSignal,
+  ): Promise<void> {
+    if (ctx.generatedConversationProfiles.has(current.execution.profileId))
+      registerPrivateConversationOrigin(admitted, {
+        profileId: current.execution.profileId,
+        runtimeId: current.identity.runtimeId,
+      });
+    const actualExecution = executionOf(admitted);
+    const priorSubmission = current.projection.submissions.find(
+      (submission) =>
+        submission.clientId === admitted.admission.scope.clientId &&
+        submission.submissionId === admitted.admission.scope.submissionId,
+    );
+    if (
+      priorSubmission &&
+      priorSubmission.terminal !== null &&
+      priorSubmission.execution !== null &&
+      sameExecution(actualExecution, priorSubmission.execution)
+    ) {
+      return;
+    }
+    const commandExecutor = (() => {
+      if (!admitted.commandAuthorityAvailable) return undefined;
+      const owned = ctx.commandExecution.createTurnExecutor({
+        admitted,
+        journal: ctx.journal,
+        jobs: {
+          manager: ctx.runTools.jobs,
+          sink: () => runToolsFor(ctx.journal)?.sinkFor(admitted.admission.scope),
+        },
+        approval: approvalSettingsForRequest,
+        ...(ctx.usageReceipts === undefined ? {} : { usageReceipts: ctx.usageReceipts }),
+        requestUserApproval: ctx.requestCommandApproval,
+        grants: ctx.grantService.enforcement,
+      });
+      return Object.freeze({
+        timeoutMs: ctx.commandExecution.commandTimeoutMs,
+        execute: async (input: Parameters<typeof owned.execute>[0]) => {
+          const result = await owned.execute(input);
+          // A started job has no result to show yet; its `job.updated` events carry it.
+          if (result.status === "started") return result;
+          try {
+            notify(
+              sendFrame,
+              "runtime.command.result",
+              projectRuntimeCommandResult({
+                identity: current.identity,
+                submissionId: admitted.admission.scope.submissionId,
+                call: input.call,
+                execution: actualExecution,
+                result,
+                workspaceRoot: ctx.workspaceDirectory,
+              }),
+            );
+          } catch {
+            // A result presentation failure cannot change the recorded command outcome.
+          }
+          return result;
+        },
+      });
+    })();
+    if (
+      current.projection.submissions.some(
+        (entry) => entry.submissionId === current.readyId && entry.terminal === null,
+      )
+    ) {
+      appendEvent(
+        current,
+        {
+          kind: "submission.terminal",
+          clientId: CLIENT_ID,
+          submissionId: current.readyId,
+          outcome: "completed",
+        },
+        sendFrame,
+      );
+      appendEvent(current, { kind: "stream.completed", execution: current.execution }, sendFrame);
+    }
+    appendEvent(
+      current,
+      {
+        kind: "submission.started",
+        submissionId: admitted.admission.scope.submissionId,
+        clientId: admitted.admission.scope.clientId,
+        execution: actualExecution,
+      },
+      sendFrame,
+    );
+    ctx.pluginEvent(admitted, "run.started", "pending");
+    const admittedProfile = admitted.admission.profile.profile;
+    const submitted = packageSubmissions.get(admitted.admission.scope.submissionId);
+    const prompt = admitted.admission.message;
+    const turnRole: ModelRole | undefined =
+      submitted?.role ??
+      (isRecord(prompt) && typeof prompt["text"] === "string" && userImages(prompt["text"])
+        ? "vision"
+        : undefined);
+    const selectedProvider = ctx.providerForRole(admittedProfile, turnRole);
+    // A bound vision model that is gone must not hand the images to a model that cannot read them.
+    const roleGone =
+      turnRole === "vision" &&
+      rolesOf(admittedProfile).vision !== undefined &&
+      bindingForRole(rolesOf(admittedProfile), ctx.providers, "vision") === undefined;
+    const selection = selectionFor(roleGone ? undefined : selectedProvider);
+    if (!selection || !selectedProvider) {
+      let status: "context-unavailable" | "reconciliation-required" = "context-unavailable";
+      try {
+        await appendAdmittedUserMessage(ctx.journal, admitted);
+        if (!(await completeRefusedConversationIfSafe(ctx.journal, admitted))) {
+          status = "reconciliation-required";
+        }
+      } catch {
+        status = "reconciliation-required";
+      }
+      await storeView(
+        current,
+        admitted,
+        status,
+        undefined,
+        ctx.journal,
+        ctx.views,
+        roleGone ? "role-unavailable" : "no-model-bound",
+      );
+      ctx.finishTurn(
+        current,
+        admitted,
+        actualExecution,
+        "failed",
+        undefined,
+        sendFrame,
+        connectionId,
+      );
+      return;
+    }
+    const activeTurn: ActiveTurn = {
+      identity: current.identity,
+      submissionId: admitted.admission.scope.submissionId,
+      execution: actualExecution,
+      controller: new AbortController(),
+      connectionId,
+      sendFrame,
+      session: current,
+      provider: selectedProvider,
+    };
+    ctx.activeTurns.set(activeTurn.submissionId, activeTurn);
+    let childStop: Promise<boolean> | undefined;
+    const stopChild = () => {
+      childStop = ctx.stopActiveTurn(activeTurn);
+    };
+    childSignal?.addEventListener("abort", stopChild, { once: true });
+    if (childSignal?.aborted) stopChild();
+    ctx.approvalChannels.set(actualExecution.runId, {
+      sendFrame,
+      signal: activeTurn.controller.signal,
+    });
+    ctx.commandApprovalChannels.set(actualExecution.runId, {
+      scope: admitted.admission.scope,
+      sendFrame,
+      signal: activeTurn.controller.signal,
+    });
+    notify(sendFrame, "runtime.session.stop.state", {
+      snapshot: ctx.snapshotFor(
+        current,
+        ctx.profileCatalog,
+        ctx.views,
+        ctx.providers,
+        connectionId,
+        ctx.pendingApprovalSnapshot(),
+        ctx.activeStopSnapshot(),
+      ),
+    });
+    notify(sendFrame, "runtime.command.stop.state", {
+      activeStop: ctx.activeStopSnapshot() ?? null,
+    });
+    let outcome: ClientTurnDisplayResult | undefined;
+    let capturedText: string | undefined;
+    const warningPrefix = (admitted.customization?.warnings ?? [])
+      .map((warning) => `[SyPi warning] ${warning}\n`)
+      .join("");
+    if (warningPrefix)
+      notify(sendFrame, "runtime.session.progress", {
+        identity: admitted.admission.scope.identity,
+        submissionId: admitted.admission.scope.submissionId,
+        profileId: admitted.execution.profileId,
+        execution: actualExecution,
+        text: warningPrefix,
+      });
+    const observed: { rejection?: SessionViewFailure; detail?: string } = {};
+    const turnSettings = contextSettings(
+      admitted.admission.profile.profile.sections.context?.values ?? {},
+    );
+    const credentials = ctx.providers.map((item) => item.selection.apiKey);
+    const peerOptions = {
+      ...(ctx.options.pluginRoute ? { pluginDispatcher: ctx.options.pluginRoute.dispatcher } : {}),
+      ...(mcpTools === undefined
+        ? {}
+        : {
+            selectMcpTools: () => [
+              ...mcpTools.filter((tool) => "plugin" in tool),
+              ...consentMcpTools(
+                mcpTools.filter((tool): tool is SelectedMcpTool => !("plugin" in tool)),
+                {
+                  execution: actualExecution,
+                  scope: admitted.admission.scope,
+                },
+                ctx.grantService.enforcement,
+                (target) =>
+                  ctx.runTools.awaitingApproval(
+                    actualExecution.runId,
+                    (async () => {
+                      const { signal } = activeTurn.controller;
+                      if (signal.aborted) return false;
+                      let resolveConsent!: (value: boolean) => void;
+                      const promise = new Promise<boolean>((settle) => {
+                        resolveConsent = settle;
+                      });
+                      ctx.pendingMcpApprovals.set(target.approvalId, target);
+                      const abort = () => {
+                        ctx.pendingMcpApprovals.delete(target.approvalId);
+                        resolveConsent(false);
+                      };
+                      signal.addEventListener("abort", abort, { once: true });
+                      ctx.approvalRecords.set(target.approvalId, {
+                        scope: admitted.admission.scope,
+                        session: current,
+                        execution: actualExecution,
+                        target: controlValue(target.target),
+                        settle: (decision) => {
+                          signal.removeEventListener("abort", abort);
+                          ctx.pendingMcpApprovals.delete(target.approvalId);
+                          resolveConsent(decision === "approved");
+                        },
+                      });
+                      appendEvent(
+                        current,
+                        {
+                          kind: "approval.waiting",
+                          approvalId: target.approvalId,
+                          submissionId: admitted.admission.scope.submissionId,
+                          clientId: admitted.admission.scope.clientId,
+                          execution: actualExecution,
+                        },
+                        ctx.fanout,
+                      );
+                      notify(ctx.fanout, "runtime.mcp.approval.pending", target.target);
+                      ctx.publishQueue();
+                      return await promise;
+                    })(),
+                  ),
+                admitted.grantAuthority,
+              ),
+            ],
+          }),
+      recordContributors: (observation: ContributorObservation) => {
+        ctx.contributorReceipts?.record(observation);
+      },
+      recordUsage: (observation: UsageObservation) => {
+        ctx.usageReceipts?.record(observation);
+        if (admitted.admission.receipt.queue?.enqueue.child) {
+          ctx.childUsage.record(
+            current.identity.sessionId,
+            `${observation.effectId}:${observation.resultSequence}`,
+            neutralUsage(observation.call),
+          );
+          ctx.publishQueue();
+        }
+        const owner = ctx.pluginOwners.get(JSON.stringify(observation.scope));
+        if (owner) {
+          const usage = neutralUsage(observation.call);
+          const spent = debitContinuationAllowance(admitted.admission.scope.identity, usage);
+          if (spent === "unreported")
+            ctx.noteAllowance(
+              admitted.admission.scope.identity,
+              admitted.admission.profileId,
+              "a model call reported no usage, so the continuation allowance ended; the turn stops at the profile limit",
+            );
+          ctx.pluginEvent(
+            owner,
+            "model.usage",
+            "completed",
+            observation.effectId,
+            observation.resultSequence,
+            { modelId: selection.selection.model, ...usage },
+          );
+        }
+      },
+      journal: ctx.journal,
+      maxModelRequests: requestBudget(
+        childSignal === undefined
+          ? turnSettings.maxModelRequestsPerTurn
+          : turnSettings.maxModelRequestsPerChild,
+      ),
+      publish: (result: ClientTurnDisplayResult) => {
+        outcome = result;
+        return true;
+      },
+      publishProgress: (progress: ClientTurnProgress) => {
+        capturedText = warningPrefix + progress.text;
+        return notify(sendFrame, "runtime.session.progress", {
+          identity: progress.identity,
+          submissionId: progress.submissionId,
+          profileId: progress.profileId,
+          execution: progress.actualExecution,
+          text: warningPrefix + progress.text,
+        });
+      },
+      publishUsage: (usage: ClientTurnUsage) =>
+        notify(sendFrame, "runtime.session.usage", {
+          identity: usage.identity,
+          submissionId: usage.submissionId,
+          execution: usage.execution,
+          calls: usage.calls,
+        }),
+      fetcher: (
+        (permitted: typeof fetch): typeof fetch =>
+        async (input, init) => {
+          let reply: Response;
+          try {
+            reply = await permitted(input, init);
+          } catch (error) {
+            if (!activeTurn.controller.signal.aborted) {
+              observed.detail = describeTransportFailure(error, credentials);
+              if (connectionNeverMade(error)) observed.rejection = "provider-unreachable";
+            }
+            throw error;
+          }
+          if (reply.status === 401 || reply.status === 403)
+            observed.rejection = "provider-unauthorized";
+          else if (reply.status === 429) observed.rejection = "provider-rate-limited";
+          if (reply.ok) delete observed.detail;
+          else observed.detail = await describeRejection(reply, credentials);
+          return reply;
+        }
+      )(
+        ctx.providerPermits.wrap(
+          selectedProvider.fetcher,
+          Math.max(
+            resolveChildWork(admittedProfile.sections.pluginConfiguration.values["hostChildWork"])
+              .limits.providerRequests,
+            ctx.childParallel ?? 0,
+          ),
+        ),
+      ),
+      ...(selectedProvider.toolDescriptions === undefined
+        ? {}
+        : { toolDescriptions: selectedProvider.toolDescriptions }),
+      ...(commandExecutor === undefined ? {} : { commandExecutor }),
+      signal: activeTurn.controller.signal,
+    };
+    const releaseActivity = runToolsFor(ctx.journal)?.bind(
+      admitted.admission.scope,
+      (event) => {
+        // A child's stated intent is what the client's agent tray shows for it while it runs.
+        if (event.kind === "run.intent" && admitted.admission.receipt.queue?.enqueue.child) {
+          ctx.childIntents.set(current.identity.sessionId, event.text);
+          ctx.publishQueue();
+        }
+        return appendEvent(current, event, sendFrame);
+      },
+      (call) => {
+        const { callId, outcome: done } = call;
+        // Reads and searches are not journaled; plugins still hear that they completed.
+        if (!call.journaled && (done === "completed" || done === "failed"))
+          ctx.pluginEvent(
+            admitted,
+            done === "completed" ? "tool.completed" : "tool.failed",
+            done,
+            callId,
+          );
+        ctx.pluginEvent(
+          admitted,
+          "tool.finished",
+          done === "completed" ? "completed" : done === "failed" ? "failed" : "cancelled",
+          callId,
+          undefined,
+          undefined,
+          undefined,
+          {
+            name: call.kind || "tool",
+            outcome: done,
+            durationMs: Math.max(0, Math.round(call.elapsedMs)),
+            files: call.files,
+            lines: call.lines,
+          },
+        );
+      },
+    );
+    const editFormat = resolveEditFormat({
+      model: selection.selection.model,
+      profileId: admitted.execution.profileId,
+      policy: ctx.editFormats,
+    });
+    setRunEditFormat(admitted.execution.runId, editFormat);
+    const editDescription = editToolDescription(editFormat);
+    const turnPeer = createRuntimeClientPeer({
+      ...peerOptions,
+      ...selection,
+      toolDescriptions: Object.freeze({
+        ...selectedProvider.toolDescriptions,
+        ...(editDescription === undefined ? {} : { edit: editDescription }),
+      }),
+    });
+    const root = admitted.admission.receipt.queue?.enqueue.child === undefined;
+    try {
+      if (root) {
+        ctx.childFamilies.set(actualExecution.runId, {
+          tools: mcpTools ?? [],
+          approval: approvalSettingsForRequest,
+        });
+        ctx.childWork.bind(admitted, [
+          ...toolDefinitionsWithDescriptions(
+            captureFileToolDescriptions(undefined, selection.selection.apiKey || "\0"),
+            admitted.tools.write !== undefined,
+            commandExecutor !== undefined,
+            admitted.skillResources !== undefined,
+            "openai",
+          ).map((definition) => {
+            const name = (definition as ControlObject)["name"];
+            if (typeof name !== "string") throw new Error("builtin tool has no name");
+            return { kind: "core" as const, id: name };
+          }),
+          ...(mcpTools ?? []).map((tool) => {
+            if ("plugin" in tool)
+              return {
+                kind: "extension" as const,
+                reference: {
+                  registrationId: tool.plugin.registrationId,
+                  expectedRevision: tool.plugin.registrationRevision,
+                },
+              };
+            const name = tool.entry.descriptor["name"];
+            if (typeof name !== "string") throw new Error("selected tool has no name");
+            return { kind: "mcp" as const, selectionId: tool.alias, toolId: name };
+          }),
+        ]);
+      }
+      const delegation = ctx.packageDelegations.get(admitted.admission.scope.submissionId);
+      const route = ctx.options.pluginRoute;
+      if (delegation?.handoff && route) {
+        await appendAdmittedUserMessage(ctx.journal, admitted);
+        const result = await handoffTool({
+          dispatcher: route.dispatcher,
+          caller: delegation.caller,
+          tool: delegation.handoff.tool,
+          input: delegation.handoff.input,
+          owner: {
+            identity: admitted.admission.scope.identity,
+            profileId: admitted.execution.profileId,
+            configRevision: admitted.execution.configRevision,
+            submissionId: admitted.admission.scope.submissionId,
+            clientId: admitted.admission.scope.clientId,
+            admittedConfig: controlValue(admitted.admission.profile) as PluginHostJson,
+            permissionCeiling: route.permissions(admitted.admission.profile.profile),
+          },
+          runId: actualExecution.runId,
+          signal: activeTurn.controller.signal,
+        });
+        const text = `[Tool ${delegation.handoff.tool}; untrusted result]\n${result}`;
+        const conversationScope = {
+          ...admitted.admission.scope,
+          profileId: admitted.execution.profileId,
+        };
+        await ctx.journal.conversation.appendRecord({
+          ...conversationScope,
+          recordId: "delegated-handoff",
+          kind: "assistant-message",
+          content: { text },
+          provider: {
+            providerId: selectedProvider.kind ?? "responses",
+            accountBindingId: selectedProvider.selection.accountId,
+          },
+        });
+        if (!(await ctx.journal.conversation.completeSubmission(conversationScope)))
+          throw new Error("Tool handoff could not complete");
+        outcome = {
+          identity: current.identity,
+          clientId: admitted.admission.scope.clientId,
+          submissionId: admitted.admission.scope.submissionId,
+          profileId: admitted.execution.profileId,
+          sequence: admitted.admission.sequence,
+          status: "completed",
+          text,
+        };
+      } else if (delegation) {
+        await appendAdmittedUserMessage(ctx.journal, admitted);
+        const offered = ctx.childWork.roles(actualExecution.runId, delegation.caller);
+        const role = offered.roles.find(
+          (entry) =>
+            entry.roleId === delegation.roleId && entry.revision === delegation.roleRevision,
+        );
+        if (!role) throw new Error("Child role was not offered to this command");
+        delegation.retirement = "unknown";
+        const started = await ctx.childWork.start(
+          {
+            kind: "child.start",
+            parentRunId: actualExecution.runId,
+            expectedContextRevision: offered.contextRevision,
+            delegationKey: admitted.admission.scope.submissionId,
+            roleId: role.roleId,
+            expectedRoleBindingRevision: role.revision,
+            task: delegation.task,
+            context: [],
+          },
+          delegation.caller,
+          () => activeTurn.controller.signal.throwIfAborted(),
+        );
+        const child = await ctx.childWork.awaitChild(
+          actualExecution.runId,
+          started.child.execution.runId,
+          delegation.caller,
+          activeTurn.controller.signal,
+        );
+        if (child.outcome !== "completed" || !child.result)
+          throw new Error("Delegated child did not complete");
+        const disclosure = `Effective limits: ${JSON.stringify(offered.effectiveLimits)}. One level; parent joins; Stop cascades; no automatic resume.`;
+        const text =
+          `[Child ${role.label}; untrusted handoff]\n${disclosure}\n${child.result.text}`.slice(
+            0,
+            16384,
+          );
+        await ctx.childWork.handoff(
+          {
+            kind: "child.handoff",
+            parentRunId: actualExecution.runId,
+            childRunId: child.child.execution.runId,
+            expectedContextRevision: offered.contextRevision,
+            expectedResultRevision: child.result.revision,
+            handoffKey: admitted.admission.scope.submissionId,
+            summary: text,
+          },
+          delegation.caller,
+          () => activeTurn.controller.signal.throwIfAborted(),
+        );
+        const conversationScope = {
+          ...admitted.admission.scope,
+          profileId: admitted.execution.profileId,
+        };
+        const childProvider = providerBindingForReferences(
+          role.credentialReference,
+          role.modelReference,
+          ctx.providers,
+        );
+        if (!childProvider) throw new Error("Child provider binding is unavailable");
+        await ctx.journal.conversation.appendRecord({
+          ...conversationScope,
+          recordId: "delegated-handoff",
+          kind: "assistant-message",
+          content: { text },
+          provider: {
+            providerId: childProvider.kind ?? "responses",
+            accountBindingId: childProvider.selection.accountId,
+          },
+        });
+        if (!(await ctx.journal.conversation.completeSubmission(conversationScope)))
+          throw new Error("Delegated handoff could not complete");
+        outcome = {
+          identity: current.identity,
+          clientId: admitted.admission.scope.clientId,
+          submissionId: admitted.admission.scope.submissionId,
+          profileId: admitted.execution.profileId,
+          sequence: admitted.admission.sequence,
+          status: "completed",
+          text,
+        };
+      } else {
+        await turnPeer.runAdmitted(admitted);
+      }
+      if (root) await ctx.childWork.join(actualExecution.runId);
+    } catch {
+      outcome = {
+        identity: current.identity,
+        clientId: admitted.admission.scope.clientId,
+        submissionId: admitted.admission.scope.submissionId,
+        profileId: admitted.admission.profileId,
+        sequence: admitted.admission.sequence,
+        status:
+          ctx.packageDelegations.has(admitted.admission.scope.submissionId) &&
+          activeTurn.controller.signal.aborted
+            ? "stopped"
+            : "reconciliation-required",
+      };
+    } finally {
+      releaseActivity?.();
+      turnPeer.dispose();
+      clearRunEditFormat(admitted.execution.runId);
+      if (root) {
+        ctx.childWork.stop(actualExecution.runId);
+        try {
+          await ctx.childWork.join(actualExecution.runId);
+          const delegation = ctx.packageDelegations.get(admitted.admission.scope.submissionId);
+          if (delegation) delegation.retirement = "quiescent";
+        } catch {
+          outcome = undefined;
+        }
+        ctx.childFamilies.delete(actualExecution.runId);
+      }
+      childSignal?.removeEventListener("abort", stopChild);
+      await childStop;
+      ctx.approvalChannels.delete(actualExecution.runId);
+      ctx.commandApprovalChannels.delete(actualExecution.runId);
+      if (ctx.activeTurns.get(activeTurn.submissionId) === activeTurn)
+        ctx.activeTurns.delete(activeTurn.submissionId);
+      notify(sendFrame, "runtime.command.stop.state", {
+        activeStop: ctx.activeStopSnapshot() ?? null,
+      });
+    }
+    const result = outcome;
+    const refusal = takeRequestRefusal(admitted);
+    if (
+      refusal !== undefined &&
+      (result?.status === "context-unavailable" || result?.status === "provider-failed")
+    ) {
+      // A hook kept the request back: say who and why (redacted, within the saved-detail bound).
+      observed.rejection = "request-refused";
+      observed.detail = ctx.redactor.text("transcript", refusal).slice(0, 400);
+    }
+    const stopped = result?.status === "stopped";
+    const interrupted = stopped || activeTurn.controller.signal.aborted;
+    const status = stopped
+      ? "stopped"
+      : interrupted
+        ? "reconciliation-required"
+        : observed.rejection === "provider-unreachable" && result?.status !== "completed"
+          ? "provider-failed"
+          : (result?.status ?? "reconciliation-required");
+    const text =
+      result?.status === "completed"
+        ? warningPrefix + result.text
+        : stopped
+          ? (capturedText ?? "")
+          : interrupted
+            ? capturedText
+            : undefined;
+    const saved = await storeView(
+      current,
+      admitted,
+      status,
+      status === "completed" || status === "stopped" ? text : undefined,
+      ctx.journal,
+      ctx.views,
+      observed.rejection,
+      observed.detail,
+    );
+    await ctx.refreshAssistantWindow(current);
+    if (!saved) {
+      ctx.finishTurn(
+        current,
+        admitted,
+        actualExecution,
+        interrupted ? "cancelled" : "failed",
+        text,
+        sendFrame,
+        connectionId,
+        interrupted && !stopped,
+      );
+      return;
+    }
+    ctx.finishTurn(
+      current,
+      admitted,
+      actualExecution,
+      interrupted ? "cancelled" : status === "completed" ? "completed" : "failed",
+      text,
+      sendFrame,
+      connectionId,
+      interrupted && !stopped,
+    );
+    return;
+  }
+
+  const packageSubmissions = new Map<
+    string,
+    {
+      settle(): void;
+      role?: ModelRole;
+      owner: {
+        execution: { profileId: string; runId: string; generation: string; configRevision: string };
+        operationId: string;
+      };
+    }
+  >();
+  ctx.packageSubmissions = packageSubmissions;
+}

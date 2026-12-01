@@ -9,10 +9,8 @@ import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
 } from "../../packages/client/src/local-connection.ts";
-import {
-  createRemoteProfilePeer,
-  privateRuntimeCommandApproval,
-} from "../../packages/client/src/remote-profile-peer.ts";
+import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
+import { privateRuntimeCommandApproval } from "../../packages/client/src/remote-profile-peer/approval-wire.ts";
 import { createPluginClient } from "../../packages/client/src/plugin-client.ts";
 import { portableContributionMode } from "../../packages/protocol/src/plugin-contribution-contract.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";

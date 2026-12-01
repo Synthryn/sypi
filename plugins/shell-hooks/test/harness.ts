@@ -13,10 +13,8 @@ import {
   type PrivateLocalConnection,
 } from "../../../packages/client/src/local-connection.ts";
 import { createPluginClient } from "../../../packages/client/src/plugin-client.ts";
-import {
-  createRemoteProfilePeer,
-  privateRuntimeCommandApproval,
-} from "../../../packages/client/src/remote-profile-peer.ts";
+import { createRemoteProfilePeer } from "../../../packages/client/src/remote-profile-peer.ts";
+import { privateRuntimeCommandApproval } from "../../../packages/client/src/remote-profile-peer/approval-wire.ts";
 import { portableContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { ProcessPluginHost } from "../../../packages/runtime/src/plugins/process-host.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/src/rpc-envelope.ts";

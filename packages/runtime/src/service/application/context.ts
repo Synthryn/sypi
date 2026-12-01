@@ -1,0 +1,582 @@
+import type { PluginManifest } from "../../../../protocol/src/schemas/plugin-manifest.ts";
+import type { SessionHistoryPages } from "../../sessions/history-pages.ts";
+import type { McpOAuth } from "../../mcp/oauth.ts";
+import type { McpCredentials } from "../../mcp/credentials.ts";
+import type { NetworkSecrets } from "../../plugins/backends/network-secrets.ts";
+import type { PluginSecrets } from "../../plugins/backends/plugin-secrets.ts";
+import type { ModelControls, ModelRole } from "../../../../protocol/src/model-controls.ts";
+import type {
+  HostChildWork,
+  ChildWorkSnapshot,
+} from "../../../../protocol/src/child-work-contract.ts";
+import type { RuntimeChildWork } from "../../sessions/child-work.ts";
+import type { ChildWorktrees, ChildWorktreeLeftover } from "../../sessions/child-worktree.ts";
+import type { ProviderPermits } from "../../sessions/provider-permits.ts";
+import type { QuitChoice } from "../quit-settings.ts";
+import type { ProviderAccounts } from "../provider-accounts.ts";
+import type { PluginSlotSelection } from "../../../../protocol/src/plugin-customization-contract.ts";
+import type { workspaceModelSelection } from "../../profiles/workspace-selection.ts";
+import type { SelectedModelTool, SelectedPluginTool } from "../../plugins/tools.ts";
+import type { GrantService } from "../grants.ts";
+import type { CommandAction } from "../../commands/command-review.ts";
+import type { SelectedMcpTool } from "../../agent/file-turn-core.ts";
+import type { RunTools } from "../../agent/run-tools.ts";
+import type { Redactor } from "../../redaction/redactor.ts";
+import type { ApprovalReviews } from "../approval-review.ts";
+import type { createPluginRuntime } from "../../plugins/runtime.ts";
+import type { PrivateNetworkDestinations } from "../../plugins/backends/destinations.ts";
+import type { McpConsentTarget } from "../../mcp/tool-consent.ts";
+import type { McpContextConsentTarget } from "../../mcp/context-consent.ts";
+import type { ContributorReceiptStore } from "../../storage/contributor-receipts.ts";
+import type { UsageReceiptStore } from "../../storage/usage-receipts.ts";
+import type { createChildUsage } from "../../usage/child-usage.ts";
+import type { McpSettingsStore } from "../../mcp/settings.ts";
+import type { McpConnectionRuntime } from "../../mcp/connection-runtime.ts";
+import type { RuntimeSubmissionAdmission } from "../../sessions/admission.ts";
+import type { EventHistoryIdentity } from "../../../../protocol/src/event-contract.ts";
+import type { RpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
+import type { ControlObject, ControlValue } from "../../../../protocol/src/session-contract.ts";
+import type { ProfileAdmissionSnapshot } from "../../profiles/drafts.ts";
+import type {
+  openPrivateProfileCatalog,
+  PrivateProfileCatalog,
+} from "../../profiles/private-store.ts";
+import type { ResolvedProfile } from "../../profiles/resolve.ts";
+import type { PrivateLocalPrincipal, PrivateLocalService } from "../local-service.ts";
+import type {
+  PrivateJournal,
+  JournalQueueReceipt,
+  JournalScope,
+  JournalApprovalReceipt,
+} from "../../storage/journal.ts";
+import type { SessionViewStore } from "../../storage/session-views.ts";
+import type {
+  RuntimeFileExecutionOwner,
+  CapturedSubmissionConfiguration,
+} from "../../sessions/file-execution.ts";
+import type { SkillSettingsStore } from "../../skills/settings.ts";
+import type {
+  RuntimeCommandExecutionOwner,
+  RuntimeCommandApprovalPrompt,
+  RuntimeCommandSettingsSummary,
+  RuntimeCommandApprovalOptions,
+} from "../../sessions/command-execution.ts";
+import type {
+  createClientSubmitHandler,
+  TrustedClientSubmitContext,
+} from "../../sessions/client-submit.ts";
+import type { EditFormatPolicy } from "../../tools/edit-formats/index.ts";
+import type { UserShellLog } from "../../sessions/user-shell.ts";
+import type { createRuntimeClientPeer } from "../../sessions/client-turn-peer.ts";
+import type {
+  ManagedFileApprovalRequest,
+  ManagedFileWriteApprovalRequest,
+} from "../../tools/managed-files.ts";
+import type { PluginConsentTarget } from "../../plugins/dispatch.ts";
+import type { CommittedPluginEvent } from "../../plugins/hooks.ts";
+import type { GenerationLease } from "../../plugins/generations.ts";
+import type { EffectBackendContext } from "../../plugins/effects.ts";
+import type {
+  PluginObserverPhase,
+  PluginObserverInput,
+  PluginModelUsage,
+  PluginCommittedMessage,
+  PluginToolFinish,
+} from "../../../../protocol/src/plugin-hooks-contract.ts";
+import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contract.ts";
+import type { AttachmentContributions } from "../plugin-contributions.ts";
+import type { InstalledPlugins } from "../plugin-management.ts";
+import type { ContextReadback, CompactionChoice } from "../../context/compaction.ts";
+import type { CommandApprovalMode } from "../../commands/command-approval.ts";
+import type {
+  PrivateRuntimeApplicationOptions,
+  PrivateRuntimeProvider,
+  PrivateRuntimeSnapshot,
+  PrivateRuntimeApproval,
+  PrivateRuntimeCommandApproval,
+} from "../application.ts";
+import type {
+  SessionContext,
+  ActiveTurn,
+  McpContextOperationOwner,
+  ChangeNotifyingMap,
+  PendingApproval,
+  PendingCommandApproval,
+  PrivateRuntimeApprovalOperation,
+  ManagedFileApprovalDecision,
+} from "./runtime-state.ts";
+import type { Admitted } from "./queued-execution.ts";
+
+/**
+ * Everything the runtime application's stages and request handlers share. `startPrivateRuntimeApplication`
+ * creates the object and runs each install stage in order; every member is assigned by the stage named
+ * in the comment above it.
+ */
+export interface RuntimeContext {
+  // bootstrap.ts
+  options: PrivateRuntimeApplicationOptions;
+  idleTimeoutMs: number;
+  selectMcpTools:
+    | ((
+        context: Parameters<
+          NonNullable<Parameters<typeof createRuntimeClientPeer>[0]["selectMcpTools"]>
+        >[0],
+      ) => readonly SelectedMcpTool[])
+    | undefined;
+  filePolicy: Readonly<{
+    grants: readonly Readonly<{
+      id: string;
+      directory: string;
+      operations: readonly ("edit" | "read" | "write")[];
+    }>[];
+  }>;
+  fileGrantIds: Set<string>;
+  revokedFileGrantIds: Set<string>;
+  detachSettings: { behavior: "continue" | "stop"; graceMs: number };
+  providers: PrivateRuntimeProvider[];
+  stateDirectory: string;
+  workspaceDirectory: string;
+  quitSettings: { read: () => QuitChoice; write(choice: QuitChoice): void };
+  accounts: ProviderAccounts;
+  redactor: Redactor;
+  workspaceIdentity: string;
+  cliSkillSelection: readonly string[] | undefined;
+  skillSettingsStore: SkillSettingsStore;
+  mcpSettingsStore: McpSettingsStore;
+  profileCatalog: PrivateProfileCatalog;
+  updateAccountBindings: () => void;
+  generatedConversationProfiles: Set<string>;
+  savedEpoch: `${string}-${string}-${string}-${string}-${string}`;
+  reportFailure: (what: string, error: unknown) => void;
+  savedSequence: number;
+  savedNoticeChannels: Map<string, (frame: Uint8Array) => boolean>;
+  savedSubscribers: Set<string>;
+  portable: AttachmentContributions | undefined;
+  publishSavedChange: () => void;
+  profileSelection: { read(): string | undefined; remember(profileId: string): void };
+  modelSelection: ReturnType<typeof workspaceModelSelection>;
+  workspaceDirectories: { read(): readonly string[]; write(directories: readonly string[]): void };
+  rememberedProfileId: string | undefined;
+  onboarding: PrivateRuntimeSnapshot["onboarding"];
+  selectedId: string;
+  views: SessionViewStore;
+  contributorReceipts: ContributorReceiptStore | undefined;
+  usageReceipts: UsageReceiptStore | undefined;
+  journal: PrivateJournal;
+
+  // transcript-window.ts
+  runTools: RunTools;
+  noteAllowance: (identity: EventHistoryIdentity, profileId: string, summary: string) => void;
+  consentPrompts: Map<AbortController, EventHistoryIdentity>;
+  userShell: UserShellLog;
+  childEntries: (childRunId: string) => Promise<PrivateRuntimeSnapshot["transcript"] | undefined>;
+  refreshAssistantWindow: (current: SessionContext) => Promise<void>;
+  refreshRunningWindow: (current: SessionContext) => Promise<void>;
+  snapshotFor: (
+    session: SessionContext,
+    catalog: ReturnType<typeof openPrivateProfileCatalog>,
+    viewStore: SessionViewStore,
+    configuredProviders: readonly PrivateRuntimeProvider[],
+    profileDraftClientId: string,
+    pendingApproval?: PrivateRuntimeApproval,
+    activeStop?: PrivateRuntimeSnapshot["activeStop"],
+  ) => PrivateRuntimeSnapshot;
+
+  // shared-state.ts
+  activeDispatches: Set<Promise<void>>;
+  turnDispatches: Set<Promise<void>>;
+  activeTurns: Map<string, ActiveTurn>;
+  sideAsks: Map<string, AbortController>;
+  sessions: Map<string, SessionContext>;
+  clientInstances: Map<string, string>;
+  queue: Map<
+    string,
+    {
+      profileId?: string;
+      receipt: JournalQueueReceipt;
+      resumeAfterStop?: boolean;
+      run?: () => Promise<void>;
+      lease?: GenerationLease;
+      releaseCustomization?: () => void;
+    }
+  >;
+  submittingProfiles: string[];
+  visibleQueue: Map<string, JournalQueueReceipt>;
+  recentTerminal: Map<string, JournalQueueReceipt>;
+  childSnapshots: Map<string, ChildWorkSnapshot>;
+  childIntents: Map<string, string>;
+  childUsage: ReturnType<typeof createChildUsage>;
+  indexQueue: (receipt: JournalQueueReceipt) => void;
+  restoreQueue: () => Promise<void>;
+  mcpContextOperations: Map<string, McpContextOperationOwner>;
+  retentionSettingsPath: string;
+  originalCollector: { collect(): Promise<number>; close: () => Promise<void> };
+  queueEpoch: `${string}-${string}-${string}-${string}-${string}`;
+  queueCursor: bigint;
+  queuePauses: Map<
+    string,
+    { readonly identity: EventHistoryIdentity; readonly reason: "stopped" | "blocked" }
+  >;
+  pauseSession: (identity: EventHistoryIdentity, reason: "stopped" | "blocked") => void;
+  pauseAllSessions: () => void;
+  queueMode: "fifo" | "single-controller";
+  queueController: string | null;
+  queueBusy: boolean;
+  continueAfterStop: Set<string>;
+  arbitration: Promise<void>;
+  queueLocked: boolean;
+  committedPluginEvents: CommittedPluginEvent[];
+  pluginOwners: Map<string, Admitted>;
+  pluginSessions: Map<
+    string,
+    {
+      origin: CommittedPluginEvent["origin"];
+      admittedConfig: PluginHostJson;
+      context: Extract<PluginObserverInput["context"], { kind: "session" }>;
+    }
+  >;
+  pluginAttachments: Map<string, Set<string>>;
+  admitPluginConfig: (
+    connectionId: string,
+    profileId: string,
+  ) =>
+    | { readonly status: "admitted"; readonly snapshot: ProfileAdmissionSnapshot }
+    | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
+    | { readonly status: "invalid"; readonly error: string };
+  pluginConfigRevision: (connectionId: string, profileId: string) => string;
+  pluginLayout: (
+    connectionId: string,
+    profileId: string,
+  ) => ControlValue & readonly PluginSlotSelection[];
+
+  // plugin-hosting.ts
+  durableJournal: PrivateJournal;
+  pluginLifecycleActive: boolean;
+  networkDestinations: PrivateNetworkDestinations;
+  setProfilePackage: (
+    profileId: string,
+    origin: string,
+    packageId: string,
+    enabled: boolean | null,
+    captureRestore?: (restore: () => void) => void,
+    manifest?: PluginManifest,
+  ) => void;
+  installedForProfile: () => InstalledPlugins;
+  networkSecrets: NetworkSecrets;
+  pluginSecrets: PluginSecrets;
+  channelSubmissions: Map<string, () => void>;
+  pluginReadyListeners: Set<() => void>;
+  managedPlugins: ReturnType<typeof createPluginRuntime> | undefined;
+
+  // plugin-sessions.ts
+  reconcilePluginHosts: () => Promise<void>;
+  persistedProfileChanged: () => Promise<void>;
+  copyPluginGrants: (sourceId: string, copyId: string) => Promise<void>;
+  applyBinding: (
+    connectionId: string,
+    profileId: string,
+    credentialReference: string,
+    modelReference: string,
+    binding: PrivateRuntimeProvider,
+    controls: ModelControls,
+  ) => boolean;
+  restoreSessionModel: (connectionId: string, profileId: string) => void;
+  sessionPluginEvent: (
+    sessionId: string,
+    phase: "session.opened" | "session.attached" | "session.detached" | "session.closed",
+  ) => void;
+  trackSessionAttachment: (connectionId: string, sessionId: string, encoded: RpcEnvelope) => void;
+  rememberSession: (profileId: string, current: SessionContext) => void;
+  publishPluginEvents: () => void;
+  pluginEvent: (
+    admitted: Admitted,
+    phase: PluginObserverPhase,
+    outcome: PluginObserverInput["outcome"],
+    relatedId?: string | null,
+    revision?: string,
+    usage?: PluginModelUsage,
+    message?: PluginCommittedMessage,
+    tool?: PluginToolFinish,
+  ) => void;
+  setPluginLifecycle: (active: boolean) => void;
+
+  // queue.ts
+  queueFollowers: Set<string>;
+  committedApprovals: Map<string, JournalApprovalReceipt>;
+  approvalRecords: ChangeNotifyingMap<
+    string,
+    {
+      readonly scope: JournalScope;
+      readonly session: SessionContext;
+      readonly execution: SessionContext["execution"];
+      readonly target: ControlValue;
+      readonly settle: (decision: JournalApprovalReceipt["decision"]) => void;
+      receipt?: JournalApprovalReceipt;
+    }
+  >;
+  queueReplay: { cursor: string; frame: Uint8Array }[];
+  serializeQueue: <T>(operation: () => Promise<T>) => Promise<T>;
+  queueSnapshot: () => NonNullable<PrivateRuntimeSnapshot["queue"]>;
+  fanout: (frame: Uint8Array) => boolean;
+  publishQueue: () => void;
+  trustedSelection: (
+    current: SessionContext,
+    connectionId: string,
+  ) => {
+    identity: EventHistoryIdentity;
+    clientId: string;
+    profileDraftClientId: string;
+    execution: {
+      readonly profileId: string;
+      readonly runId: string;
+      readonly generation: string;
+      readonly configRevision: string;
+    };
+    selectionRevision: string;
+    selectionReferences: {
+      workspace: string;
+      skills: string;
+      commandApproval: string;
+      providerBinding: string;
+    };
+  };
+  selectionToken: (profileId: string, connectionId: string) => string;
+  promoteQueue: () => void;
+  commitApproval: (
+    approvalId: string,
+    target: ControlValue,
+    decision: JournalApprovalReceipt["decision"],
+  ) => Promise<JournalApprovalReceipt>;
+
+  // consent.ts
+  pendingApprovals: Map<string, PendingApproval>;
+  approvalReviews: ApprovalReviews;
+  pendingCommandApprovals: Map<string, PendingCommandApproval>;
+  commandConsentActions: Map<string, CommandAction>;
+  sessionCommandGrants: Set<string>;
+  pendingMcpApprovals: Map<string, McpConsentTarget | McpContextConsentTarget>;
+  pendingPluginApprovals: Map<
+    string,
+    { target: PluginConsentTarget; settle(approved: boolean): void }
+  >;
+  requestPluginConsent: (
+    target: PluginConsentTarget,
+    context: EffectBackendContext,
+  ) => Promise<boolean>;
+  legacyProfileId: string;
+  grantService: GrantService;
+  starterProfiles: Map<string, "General" | "Planning" | "Review">;
+  grantRoutes: (method: string, params: unknown) => Promise<unknown>;
+  contextControl: {
+    state: (profileId: string) => ContextReadback | null;
+    stageManual(profileId: string, instructions: string): void;
+    unstageManual: (profileId: string) => boolean;
+    decide(target: unknown, choice: unknown): CompactionChoice;
+  };
+  approvalChannels: Map<
+    string,
+    { readonly sendFrame: (frame: Uint8Array) => boolean; readonly signal: AbortSignal }
+  >;
+  commandApprovalChannels: Map<
+    string,
+    {
+      readonly sendFrame: (frame: Uint8Array) => boolean;
+      readonly signal: AbortSignal;
+      readonly scope: JournalScope;
+    }
+  >;
+  commandExecution: RuntimeCommandExecutionOwner;
+  commandModes: Map<string, CommandApprovalMode | undefined>;
+  commandApprovalOptionsFor: (profileId: string) => RuntimeCommandApprovalOptions;
+  commandApprovalSettingsSnapshot: () => RuntimeCommandSettingsSummary;
+  pendingApprovalSnapshot: () => PrivateRuntimeApproval | undefined;
+  pendingCommandApprovalSnapshot: () => PrivateRuntimeCommandApproval | undefined;
+  fileApprovalCeiling: (
+    target: Pick<
+      ManagedFileApprovalRequest,
+      "grantId" | "resourcePath" | "ceilingGrantId" | "workspaceRoot" | "addedRoot"
+    >,
+    operation: PrivateRuntimeApprovalOperation,
+  ) => string | undefined;
+  addedRoots: () => Promise<readonly string[]>;
+  requestApproval: (
+    target: ManagedFileApprovalRequest | ManagedFileWriteApprovalRequest,
+    operation: PrivateRuntimeApprovalOperation,
+    signal?: AbortSignal,
+  ) => Promise<ManagedFileApprovalDecision | undefined>;
+  mcpConnectionRequests: Map<string, Set<AbortController>>;
+  cancelMcpConnectionRequests: (connectionId?: string) => void;
+  mcpCommandOperations: Map<string, Pick<ActiveTurn, "execution" | "session" | "submissionId">>;
+  requestCommandApproval: (
+    prompt: RuntimeCommandApprovalPrompt,
+    consentAction: CommandAction,
+  ) => Promise<{
+    readonly status: "approved" | "denied";
+    readonly binding: string;
+    readonly approvalId?: string;
+  }>;
+
+  // mcp-connections.ts
+  mcpAdmission: RuntimeSubmissionAdmission;
+  mcpCredentials: McpCredentials;
+  mcpOAuth: McpOAuth;
+  mcpConnections: McpConnectionRuntime;
+
+  // user-shell.ts
+  userShellRun: { readonly id: string; readonly controller: AbortController } | undefined;
+  startUserShell: (
+    command: string,
+    addToContext: boolean,
+  ) => Promise<
+    | { readonly status: "started"; readonly id: string }
+    | { readonly status: "refused"; readonly reason: string }
+  >;
+  activeStopSnapshot: () => PrivateRuntimeSnapshot["activeStop"];
+
+  // idle-lifecycle.ts
+  modelCatalogueControllers: Set<AbortController>;
+  closing: boolean;
+  controllingUsers: Set<string>;
+  idleWait: { timeoutMs: number; resolve(): void } | undefined;
+  approvalWindowMs: number;
+  retiring: boolean;
+  pendingApprovalIds: (turn: ActiveTurn) => string[];
+  updateIdle: () => void;
+  clearDetachTimer: () => void;
+  stopActiveTurn: (active: ActiveTurn) => Promise<boolean>;
+  stopAllWork: () => Promise<void>;
+  connectionAuthenticated: (
+    connectionId: string,
+    principal: PrivateLocalPrincipal,
+    clientInstanceId: string,
+  ) => void;
+  connectionClosed: (connectionId: string, principal: PrivateLocalPrincipal | undefined) => void;
+
+  // runtime-owner.ts
+  session: SessionContext;
+  historyPages: SessionHistoryPages;
+  historySelectionGeneration: number;
+  skillSettingsGeneration: number;
+  workspaceIdentityIsCurrent: () => boolean;
+  runtime: RuntimeFileExecutionOwner;
+  providerPermits: ProviderPermits;
+  childFallbacks: HostChildWork["fallbacks"];
+  childParallel: number | undefined;
+  editFormats: EditFormatPolicy | undefined;
+  providerForRole: (
+    profile: ResolvedProfile,
+    role: ModelRole | undefined,
+  ) => PrivateRuntimeProvider | undefined;
+  childWorktrees: ChildWorktrees;
+  worktreeLeftovers: Map<string, ChildWorktreeLeftover>;
+  leftoversSwept: Promise<void>;
+  childWork: RuntimeChildWork;
+  childFamilies: Map<
+    string,
+    { tools: readonly SelectedModelTool[]; approval: RuntimeCommandApprovalOptions }
+  >;
+  releaseChildOwner: (() => void) | undefined;
+  service: PrivateLocalService | undefined;
+  packageDelegations: Map<
+    string,
+    {
+      roleId: string;
+      roleRevision: string;
+      session: SessionContext;
+      selection: TrustedClientSubmitContext;
+      captured: CapturedSubmissionConfiguration;
+      approvalSettings: RuntimeCommandApprovalOptions;
+      signal: AbortSignal;
+      task: string;
+      handoff?: { tool: string; input: PluginHostJson };
+      caller: { origin: string; packageId: string; contributionId: string };
+      retirement: "quiescent" | "unknown";
+      settle(): void;
+    }
+  >;
+
+  // queued-execution.ts
+  executeQueued: (
+    current: SessionContext,
+    admitted: Admitted,
+    connectionId: string,
+    sendFrame: (frame: Uint8Array) => boolean,
+    approvalSettingsForRequest: RuntimeCommandApprovalOptions,
+    mcpTools?: readonly SelectedModelTool[],
+    childSignal?: AbortSignal,
+  ) => Promise<void>;
+  packageSubmissions: Map<
+    string,
+    {
+      settle(): void;
+      role?: ModelRole;
+      owner: {
+        execution: { profileId: string; runId: string; generation: string; configRevision: string };
+        operationId: string;
+      };
+    }
+  >;
+
+  // retained-originals.ts
+  readRetainedOriginal: (
+    submissionId: string,
+    effectId: string,
+    captured?: { readonly identity: SessionContext["identity"]; readonly profileId: string },
+  ) => Promise<
+    | {
+        bytes: Buffer<ArrayBuffer>;
+        origin: ControlObject;
+        reference: { submissionId: string; effectId: string };
+        selected: SessionContext;
+        isCurrent: () => boolean;
+        expired: boolean;
+        captureStatus?: string;
+        storageLimitBytes?: number | null;
+      }
+    | undefined
+  >;
+
+  // queued-plugins.ts
+  prepareQueuedPlugins: (
+    admitted: Parameters<
+      (
+        current: SessionContext,
+        admitted: Admitted,
+        connectionId: string,
+        sendFrame: (frame: Uint8Array) => boolean,
+        approvalSettingsForRequest: RuntimeCommandApprovalOptions,
+        mcpTools?: readonly SelectedModelTool[],
+        childSignal?: AbortSignal,
+      ) => Promise<void>
+    >[1],
+    retained: SessionContext,
+  ) => { release: () => void; tools: readonly SelectedPluginTool[] };
+
+  // request-dispatch.ts
+  dispatch: (
+    frame: Uint8Array,
+    principal: PrivateLocalPrincipal,
+    sendFrame: (frame: Uint8Array) => boolean,
+    connectionId: string,
+  ) => Promise<Uint8Array | undefined>;
+  finishTurn: (
+    current: SessionContext,
+    admitted: NonNullable<
+      Awaited<ReturnType<ReturnType<typeof createClientSubmitHandler>>>["admitted"]
+    >,
+    execution: SessionContext["execution"],
+    outcome: "completed" | "failed" | "cancelled",
+    text: string | undefined,
+    sendFrame: (frame: Uint8Array) => boolean,
+    connectionId: string,
+    outcomeUnknown?: boolean,
+  ) => void;
+
+  // dispatch/router.ts
+  dispatchCore: (
+    frame: Uint8Array,
+    principal: PrivateLocalPrincipal,
+    sendFrame: (frame: Uint8Array) => boolean,
+    connectionId: string,
+  ) => Promise<Uint8Array | undefined>;
+}

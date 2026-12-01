@@ -1,0 +1,238 @@
+import type { HostChildWork } from "../../../../../protocol/src/child-work-contract.ts";
+import { WorktreeError } from "../../../sessions/child-worktree.ts";
+import { resolveFallbacks } from "../../../profiles/child-work.ts";
+import { parseToolDeadlinePolicy } from "../../../plugins/tool-deadlines.ts";
+import { type EditFormatPolicy, parseEditFormatPolicy } from "../../../tools/edit-formats/index.ts";
+import {
+  objectParams,
+  rpcError,
+  response,
+  objectParamsWithOptional,
+  isRecord,
+  exactKeys,
+} from "../rpc-frames.ts";
+import type { RuntimeContext } from "../context.ts";
+import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
+
+export async function handleRuntimeRequest(
+  ctx: RuntimeContext,
+  rpcRequest: DispatchRequest,
+): Promise<DispatchResult> {
+  const { call } = rpcRequest;
+  const {
+    activeTurns,
+    queue,
+    quitSettings,
+    pendingApprovalIds,
+    leftoversSwept,
+    worktreeLeftovers,
+    childWorktrees,
+    controllingUsers,
+    clearDetachTimer,
+    detachSettings,
+    stopAllWork,
+    accounts,
+    managedPlugins,
+    options,
+    updateIdle,
+    runTools,
+    redactor,
+  } = ctx;
+  switch (call.method) {
+    case "client.runtime.quitState": {
+      if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+      return response(call, {
+        active:
+          activeTurns.size > 0 ||
+          [...queue.values()].some((entry) => entry.receipt.state === "queued"),
+        choice: quitSettings.read(),
+        // Minutes a run waiting on an approval outlives the client (0: for ever); null when none waits.
+        approvalWaitMinutes: [...activeTurns.values()].some(
+          (turn) => pendingApprovalIds(turn).length > 0,
+        )
+          ? Math.ceil(ctx.approvalWindowMs / 60_000)
+          : null,
+      });
+    }
+    case "client.runtime.quitChoice.set": {
+      const params = objectParams(call.params, ["choice"]);
+      const choice = params?.["choice"];
+      if (choice !== null && choice !== "continue" && choice !== "stop")
+        return rpcError(call, -32602, "invalid quit choice");
+      quitSettings.write(choice);
+      return response(call, { choice });
+    }
+    case "client.worktrees.leftovers": {
+      if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+      await leftoversSwept;
+      return response(call, {
+        leftovers: [...worktreeLeftovers.values()].map(({ id, branch, files, stat }) => ({
+          id,
+          branch,
+          files,
+          stat,
+        })),
+      });
+    }
+    case "client.worktrees.settle": {
+      const params = objectParams(call.params, ["id", "action"]);
+      const leftover =
+        typeof params?.["id"] === "string" ? worktreeLeftovers.get(params["id"]) : undefined;
+      const action = params?.["action"];
+      if (!leftover || (action !== "apply" && action !== "discard"))
+        return rpcError(call, -32602, "unknown leftover worktree or action");
+      const tree = { ...leftover, root: leftover.path };
+      try {
+        if (action === "apply") await childWorktrees.apply(tree, leftover.base);
+        await childWorktrees.remove(tree);
+      } catch (error) {
+        if (error instanceof WorktreeError) return rpcError(call, -32009, error.message);
+        throw error;
+      }
+      worktreeLeftovers.delete(leftover.id);
+      return response(call, { status: action === "apply" ? "applied" : "discarded" });
+    }
+    case "client.runtime.retire": {
+      if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+      const busy =
+        activeTurns.size > 0 ||
+        [...queue.values()].some((entry) => entry.receipt.state === "queued")
+          ? "a run is active or queued"
+          : controllingUsers.size > 1
+            ? "another client is attached to this runtime"
+            : undefined;
+      if (busy !== undefined) return response(call, { status: "busy", reason: busy });
+      ctx.retiring = true;
+      return response(call, { status: "retiring" });
+    }
+    case "client.runtime.quit": {
+      const params = objectParams(call.params, ["behavior"]);
+      const behavior = params?.["behavior"];
+      if (behavior !== "continue" && behavior !== "stop")
+        return rpcError(call, -32602, "invalid quit behavior");
+      clearDetachTimer();
+      detachSettings.behavior = behavior;
+      if (behavior === "stop") await stopAllWork();
+      return response(call, { status: behavior === "stop" ? "stopped" : "continuing" });
+    }
+    case "client.runtime.policy.set": {
+      const params = objectParamsWithOptional(
+        call.params,
+        ["resumeJitterSeconds", "redaction"],
+        [
+          "childFallbacks",
+          "unstatedBackoffSeconds",
+          "editFormats",
+          "ask",
+          "approvals",
+          "pluginToolDeadlines",
+          "childParallel",
+        ],
+      );
+      const backoff = params?.["unstatedBackoffSeconds"];
+      const rules = params?.["redaction"];
+      const seconds = params?.["resumeJitterSeconds"];
+      let fallbacks: HostChildWork["fallbacks"];
+      try {
+        fallbacks = resolveFallbacks(params?.["childFallbacks"]);
+      } catch {
+        return rpcError(call, -32602, "invalid child fallbacks");
+      }
+      let formats: EditFormatPolicy | undefined;
+      try {
+        formats = parseEditFormatPolicy(params?.["editFormats"]);
+      } catch {
+        return rpcError(call, -32602, "invalid edit formats");
+      }
+      const ask = params?.["ask"];
+      if (
+        ask !== undefined &&
+        (!isRecord(ask) ||
+          !exactKeys(ask, ["enabled", "timeoutSeconds", "unattendedMinutes"]) ||
+          typeof ask["enabled"] !== "boolean" ||
+          typeof ask["timeoutSeconds"] !== "number" ||
+          !Number.isInteger(ask["timeoutSeconds"]) ||
+          ask["timeoutSeconds"] < 0 ||
+          ask["timeoutSeconds"] > 3600 ||
+          typeof ask["unattendedMinutes"] !== "number" ||
+          !Number.isInteger(ask["unattendedMinutes"]) ||
+          ask["unattendedMinutes"] < 0 ||
+          ask["unattendedMinutes"] > 1440)
+      )
+        return rpcError(call, -32602, "invalid ask settings");
+      const approvals = params?.["approvals"];
+      if (
+        approvals !== undefined &&
+        (!isRecord(approvals) ||
+          !exactKeys(approvals, ["unattendedMinutes"]) ||
+          typeof approvals["unattendedMinutes"] !== "number" ||
+          !Number.isInteger(approvals["unattendedMinutes"]) ||
+          approvals["unattendedMinutes"] < 0 ||
+          approvals["unattendedMinutes"] > 1440)
+      )
+        return rpcError(call, -32602, "invalid approval settings");
+      const parallel = params?.["childParallel"];
+      if (
+        parallel !== undefined &&
+        (typeof parallel !== "number" ||
+          !Number.isInteger(parallel) ||
+          parallel < 1 ||
+          parallel > 16)
+      )
+        return rpcError(call, -32602, "invalid child parallelism");
+      const rawDeadlines = params?.["pluginToolDeadlines"];
+      const deadlines =
+        rawDeadlines === undefined ? undefined : parseToolDeadlinePolicy(rawDeadlines);
+      if (rawDeadlines !== undefined && deadlines === undefined)
+        return rpcError(call, -32602, "invalid plugin tool deadlines");
+      if (
+        !isRecord(rules) ||
+        !exactKeys(rules, ["transcript", "log", "patterns", "secretFiles"]) ||
+        typeof rules["transcript"] !== "boolean" ||
+        typeof rules["log"] !== "boolean" ||
+        !Array.isArray(rules["patterns"]) ||
+        rules["patterns"].length > 32 ||
+        !rules["patterns"].every((pattern) => typeof pattern === "string") ||
+        !Array.isArray(rules["secretFiles"]) ||
+        rules["secretFiles"].length > 32 ||
+        !rules["secretFiles"].every((glob) => typeof glob === "string") ||
+        typeof seconds !== "number" ||
+        !Number.isInteger(seconds) ||
+        seconds < 0 ||
+        seconds > 600
+      )
+        return rpcError(call, -32602, "invalid parameters");
+      try {
+        if (backoff !== undefined) accounts.pause.setUnstatedBackoff(backoff as number[]);
+      } catch {
+        return rpcError(call, -32602, "invalid backoff schedule");
+      }
+      accounts.pause.setJitter(seconds * 1000);
+      ctx.childFallbacks = fallbacks;
+      ctx.childParallel = parallel;
+      ctx.editFormats = formats;
+      if (deadlines)
+        (managedPlugins?.dispatcher ?? options.pluginRoute?.dispatcher)?.setToolDeadlines(
+          deadlines,
+        );
+      if (isRecord(approvals)) {
+        ctx.approvalWindowMs = (approvals["unattendedMinutes"] as number) * 60_000;
+        updateIdle();
+      }
+      if (isRecord(ask))
+        runTools.asks.configure({
+          enabled: ask["enabled"] as boolean,
+          timeoutSeconds: ask["timeoutSeconds"] as number,
+          unattendedMinutes: ask["unattendedMinutes"] as number,
+        });
+      redactor.configure({
+        surfaces: { transcript: rules["transcript"], log: rules["log"] },
+        patterns: rules["patterns"] as string[],
+        secretFiles: rules["secretFiles"] as string[],
+      });
+      return response(call, { invalidPatterns: redactor.invalidPatterns });
+    }
+    default:
+      return UNHANDLED;
+  }
+}

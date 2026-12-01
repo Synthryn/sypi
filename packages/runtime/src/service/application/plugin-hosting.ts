@@ -1,0 +1,650 @@
+import type { PluginManifest } from "../../../../protocol/src/schemas/plugin-manifest.ts";
+import { withDefaultChildRoles } from "../../profiles/default-child-roles.ts";
+import { withPackageTools } from "../../profiles/plugin-tool-selection.ts";
+import { RuntimeProvisioner } from "../../provisioning/provision.ts";
+import { NetworkSecrets } from "../../plugins/backends/network-secrets.ts";
+import { PluginSecrets } from "../../plugins/backends/plugin-secrets.ts";
+import { profilePluginPackages } from "../../profiles/plugin-packages.ts";
+import { isDeepStrictEqual } from "node:util";
+import { todoSessionKey } from "../../tools/todo.ts";
+import { createPluginRuntime } from "../../plugins/runtime.ts";
+import type { PluginHostServices, PluginSessionIdentity } from "../../plugins/host-services.ts";
+import type { ChannelDelivery, ChannelRecord } from "../../plugins/channels.ts";
+import { PrivateNetworkDestinations } from "../../plugins/backends/destinations.ts";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
+import type { ProfileDraftCatalog, ProfileAdmissionSnapshot } from "../../profiles/drafts.ts";
+import type { ResolvedProfile } from "../../profiles/resolve.ts";
+import { resolveEffectiveSkillSettings } from "../../skills/settings.ts";
+import { issueClientSelectionToken } from "../../sessions/client-submit.ts";
+import { composeInstructions } from "../../context/request-context.ts";
+import { reflectsSelectedCredential } from "../../providers/_shared/safe-progress.ts";
+import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contract.ts";
+import { AttachmentContributions, retainContribution } from "../plugin-contributions.ts";
+import {
+  PrivatePluginManagement,
+  type CapturePluginRequestImpact,
+  type PluginRequestImpactCapture,
+} from "../plugin-management.ts";
+import { comparePluginRequests } from "../../plugins/request-impact.ts";
+import { controlValue, notify, digest } from "./rpc-frames.ts";
+import { appendEvent, sessionIdentity } from "./session-state.ts";
+import { CLIENT_ID } from "./runtime-state.ts";
+import { providerBindingFor } from "./provider-binding.ts";
+import type { PrivateRuntimeProvider } from "../application.ts";
+import type { RuntimeContext } from "./context.ts";
+
+function unavailableInstallImpact(
+  reason: string,
+  isCurrent: () => Promise<boolean>,
+): PluginRequestImpactCapture {
+  return {
+    value: { status: "unobservable", scope: "first-turn-normal-core-envelope", reason },
+    isCurrent,
+  };
+}
+
+function installProviderIdentity(binding: PrivateRuntimeProvider | undefined) {
+  if (!binding) return null;
+  const { fetcher: _fetcher, subscriptionUsage: _usage, selection, ...metadata } = binding;
+  const { apiKey: _secret, ...selected } = selection;
+  return { ...metadata, selection: selected };
+}
+function installProfileIdentity(value: ReturnType<ProfileDraftCatalog["admit"]>) {
+  return value.status === "admitted"
+    ? { profile: value.snapshot.profile, revisions: value.snapshot.revisions }
+    : value;
+}
+
+export function installPluginHosting(ctx: RuntimeContext): void {
+  ctx.setProfilePackage = setProfilePackage;
+  ctx.installedForProfile = installedForProfile;
+
+  const durableJournal = { ...ctx.journal, conversation: { ...ctx.journal.conversation } };
+  ctx.durableJournal = durableJournal;
+  ctx.pluginLifecycleActive = false;
+  const networkDestinations = new PrivateNetworkDestinations(
+    ctx.stateDirectory,
+    ctx.workspaceDirectory,
+  );
+  ctx.networkDestinations = networkDestinations;
+  /** The reviewed manifest of an installed package. */
+  function installedManifest(origin: string, packageId: string): PluginManifest | undefined {
+    return ctx.options.pluginManagement
+      ?.list()
+      .packages.find(
+        ({ binding }) =>
+          binding.manifest.identity.origin === origin && binding.manifest.identity.id === packageId,
+      )?.binding.manifest;
+  }
+  function setProfilePackage(
+    profileId: string,
+    origin: string,
+    packageId: string,
+    enabled: boolean | null,
+    captureRestore?: (restore: () => void) => void,
+    manifest: PluginManifest | undefined = installedManifest(origin, packageId),
+  ): void {
+    const editor = `plugin-enablement-${randomUUID()}`;
+    const draft = ctx.profileCatalog.openDraft(editor, profileId);
+    try {
+      const current = profilePluginPackages(ctx.profileCatalog.resolve(editor, profileId));
+      const wasEnabled = current.some(
+        (item) => item.origin === origin && item.packageId === packageId && item.enabled,
+      );
+      const packages = current.filter(
+        (item) => item.origin !== origin || item.packageId !== packageId,
+      );
+      if (enabled !== null) packages.push({ origin, packageId, enabled });
+      const section = draft.sections.pluginConfiguration;
+      const local = { ...section?.local };
+      if (enabled === null) Reflect.deleteProperty(local, "hostPackages");
+      else local["hostPackages"] = controlValue(packages);
+      // Turning a package on offers its tools to the model once (a tool the person later turns
+      // off stays off); turning it off withdraws them.
+      if (enabled === true ? !wasEnabled : local["hostSelections"] !== undefined)
+        local["hostSelections"] = controlValue(
+          withPackageTools(
+            local["hostSelections"],
+            origin,
+            packageId,
+            enabled === true
+              ? (manifest?.tools.map((tool) => tool.contributionId) ?? [])
+              : undefined,
+          ),
+        );
+      if (enabled === true && !wasEnabled && manifest) {
+        const roles = withDefaultChildRoles(
+          local["hostChildWork"],
+          manifest,
+          draft.sections.authReferences?.local,
+          ctx.filePolicy.grants
+            .filter((grant) => grant.operations.includes("read"))
+            .map(({ id }) => id),
+        );
+        if (roles !== local["hostChildWork"]) local["hostChildWork"] = controlValue(roles);
+      }
+      ctx.profileCatalog.updateDraft(editor, profileId, {
+        ...draft.sections,
+        pluginConfiguration: {
+          ...section,
+          local,
+        },
+      });
+      // Saving can publish before lock cleanup throws; retain compensation before entering it.
+      captureRestore?.(() => {
+        ctx.profileCatalog.discardDraft(editor, profileId);
+        const restoring = ctx.profileCatalog.openDraft(editor, profileId);
+        try {
+          const sections = { ...restoring.sections };
+          const previous = draft.sections.pluginConfiguration;
+          if (previous) sections.pluginConfiguration = previous;
+          else Reflect.deleteProperty(sections, "pluginConfiguration");
+          ctx.profileCatalog.updateDraft(editor, profileId, sections);
+          if (ctx.profileCatalog.saveDraft(editor, profileId).status !== "saved")
+            throw new Error("profile enablement restore failed");
+          const saved = ctx.profileCatalog.loadProfile(profileId);
+          if (
+            saved?.status !== "available" ||
+            !isDeepStrictEqual(saved.definition.sections.pluginConfiguration, previous)
+          )
+            throw new Error("profile enablement restoration unconfirmed");
+          ctx.profileCatalog.rebaseUnchangedDrafts(profileId);
+          ctx.publishSavedChange();
+        } finally {
+          ctx.profileCatalog.discardDraft(editor, profileId);
+        }
+      });
+      if (ctx.profileCatalog.saveDraft(editor, profileId).status !== "saved")
+        throw new Error("profile enablement changed; try again");
+      ctx.profileCatalog.discardDraft(editor, profileId);
+      ctx.profileCatalog.rebaseUnchangedDrafts(profileId);
+      ctx.publishSavedChange();
+    } finally {
+      ctx.profileCatalog.discardDraft(editor, profileId);
+    }
+  }
+  function installedForProfile() {
+    const installed = ctx.options.pluginManagement?.list() ?? {
+      generation: "initial",
+      packages: [],
+    };
+    const packages = profilePluginPackages(
+      ctx.profileCatalog.resolve("plugin-list", ctx.session.profile.id),
+    );
+    return {
+      ...installed,
+      packages: installed.packages.map((item) => {
+        const identity = item.binding.manifest.identity;
+        const enabled =
+          item.enabled &&
+          packages.some(
+            (entry) =>
+              entry.origin === identity.origin && entry.packageId === identity.id && entry.enabled,
+          );
+        return {
+          ...item,
+          enabled,
+          // Only a running package reads as disabled for a profile that does not enable it;
+          // failed or unfinished cleanup must stay visible.
+          state: enabled || item.state !== "active" ? item.state : ("disabled" as const),
+          label: `${item.label}. Current profile: ${enabled ? "enabled" : "inactive"}.`,
+        };
+      }),
+    };
+  }
+  const runtimeProvisioner = new RuntimeProvisioner({ root: join(ctx.stateDirectory, "runtimes") });
+  const networkSecrets = new NetworkSecrets(ctx.stateDirectory, ctx.workspaceDirectory);
+  ctx.networkSecrets = networkSecrets;
+  const pluginSecrets = new PluginSecrets(ctx.stateDirectory, ctx.workspaceDirectory);
+  ctx.pluginSecrets = pluginSecrets;
+  /** What packages get beyond their own state that belongs to a session: its job table and the clients' editor. */
+  function pluginSessionServices(): Pick<PluginHostServices, "jobs" | "openFile" | "openUrl"> {
+    const sessionOf = (identity: PluginSessionIdentity) =>
+      [...ctx.sessions.values()].find(
+        (candidate) =>
+          candidate.identity.runtimeId === identity.runtimeId &&
+          candidate.identity.historyId === identity.historyId &&
+          candidate.identity.sessionId === identity.sessionId,
+      );
+    return {
+      jobs: ({ identity, packageId, title, stop }) => {
+        const submissionId = randomUUID();
+        const snapshot = ctx.runTools.jobs.startExternal({
+          sessionKey: todoSessionKey(identity),
+          scope: { clientId: `plugin:${packageId}`, submissionId },
+          callId: `plugin-${submissionId}`,
+          label: ctx.redactor.text("transcript", title),
+          // Looked up at each event: the session's context is replaced when it is reopened.
+          sink: (event) => {
+            const target = sessionOf(identity);
+            if (target) appendEvent(target, event, ctx.fanout);
+          },
+          stop,
+        });
+        return (
+          snapshot && { report: (update) => void ctx.runTools.jobs.report(snapshot.jobId, update) }
+        );
+      },
+      openFile: ({ identity, path, line }) => {
+        if (!sessionOf(identity)) return false;
+        return notify(ctx.fanout, "runtime.plugin.workspace.open", {
+          sessionId: identity.sessionId,
+          path,
+          ...(line === undefined ? {} : { line }),
+        });
+      },
+      openUrl: ({ identity, url }) => {
+        if (!sessionOf(identity)) return false;
+        return notify(ctx.fanout, "runtime.plugin.url.open", {
+          sessionId: identity.sessionId,
+          url,
+        });
+      },
+    };
+  }
+  /** The connection id a channel message is submitted under: no screen needs to be attached. */
+  const CHANNEL_CONNECTION = "channel-runtime";
+  /** Longest a routed message may wait for its turn before the channel is told it could not be completed. */
+  const CHANNEL_TURN_LIMIT_MS = 30 * 60_000;
+  const channelSubmissions = new Map<string, () => void>();
+  ctx.channelSubmissions = channelSubmissions;
+  /** What the application does for channel packages: run a routed message, answer an approval once, show what happened. */
+  function pluginChannelServices(): NonNullable<PluginHostServices["channels"]> {
+    return {
+      // A message becomes a turn of the open session, and only when that session is the routed profile's.
+      redact: (text: string) => ctx.redactor.text("transcript", text),
+      loopbackDevelopment: ctx.options.channelLoopbackDevelopment ?? false,
+      deliver: async (input: ChannelDelivery, started) => {
+        const current = ctx.session;
+        if (current.profile.id !== input.instance.profileId) return undefined;
+        const clientId = ctx.clientInstances.get(CHANNEL_CONNECTION) ?? CLIENT_ID;
+        const submissionId = randomUUID();
+        started(submissionId);
+        let settle!: () => void;
+        const completed = new Promise<void>((finish) => {
+          settle = finish;
+        });
+        channelSubmissions.set(submissionId, settle);
+        const limit = setTimeout(settle, CHANNEL_TURN_LIMIT_MS);
+        try {
+          const submitted = await ctx.dispatchCore(
+            encodeRpcRequest("client.session.submit", submissionId, {
+              sequenceId: submissionId,
+              selectionRevision: issueClientSelectionToken(
+                ctx.trustedSelection(current, CHANNEL_CONNECTION),
+              ),
+              payload: { text: input.text },
+            }),
+            "user",
+            () => false,
+            CHANNEL_CONNECTION,
+          );
+          const result = submitted && parseRpcEnvelope(submitted);
+          if (!result || result.kind !== "response" || "error" in result) return undefined;
+          await completed;
+          if (
+            ctx.views.readSessionView(current.identity, clientId, submissionId)?.status !==
+            "completed"
+          )
+            return undefined;
+          return await ctx.journal.conversation.readLatestAssistantText({
+            identity: current.identity,
+            clientId,
+            submissionId,
+            profileId: input.instance.profileId,
+          });
+        } finally {
+          clearTimeout(limit);
+          channelSubmissions.delete(submissionId);
+        }
+      },
+      // Only once or deny, through the same consent path as the screen; never a saved grant.
+      decide: (approvalId, decision) =>
+        ctx
+          .serializeQueue(async () => {
+            const entry = ctx.approvalRecords.get(approvalId);
+            const command = ctx.pendingCommandApprovals.has(approvalId);
+            if (!entry || entry.receipt || (!command && !ctx.pendingApprovals.has(approvalId)))
+              return false;
+            const choice = decision === "approve" ? "allow-once" : "deny";
+            if (!command) ctx.approvalReviews.admit(approvalId, choice, undefined);
+            await ctx.grantRoutes(
+              command ? "client.command.approval.decide" : "client.approval.decide",
+              {
+                [command ? "target" : "approval"]: entry.target,
+                decision: choice,
+              },
+            );
+            return true;
+          })
+          .catch((error: unknown) => {
+            // The channel tells a settled approval from a failed decision by the rejection.
+            ctx.reportFailure("a remote approval decision failed", error);
+            throw error;
+          }),
+      record: (entry: ChannelRecord, listed: boolean) => {
+        notify(ctx.fanout, "runtime.plugin.channel.record", { ...entry });
+        if (!listed || !entry.event.startsWith("approval-")) return;
+        // The Jobs tray is where the person sees it: one finished line per remote answer.
+        const target = ctx.sessions.get(entry.profileId) ?? ctx.session;
+        const submissionId = randomUUID();
+        const snapshot = ctx.runTools.jobs.startExternal({
+          sessionKey: todoSessionKey(target.identity),
+          scope: { clientId: `channel:${entry.channel}`, submissionId },
+          callId: `channel-${submissionId}`,
+          label: ctx.redactor.text(
+            "transcript",
+            `${entry.channel}: ${entry.detail}${entry.sender === undefined ? "" : ` (${entry.sender})`}`,
+          ),
+          sink: (event) => appendEvent(target, event, ctx.fanout),
+          stop: undefined,
+        });
+        if (snapshot)
+          void ctx.runTools.jobs.report(snapshot.jobId, {
+            status: entry.event === "approval-refused" ? "failed" : "exited",
+            exitCode: entry.event === "approval-refused" ? 1 : 0,
+          });
+      },
+    };
+  }
+  /** Wake sessions waiting for the packages to be ready to serve (see `openWakeSession`). */
+  const pluginReadyListeners = new Set<() => void>();
+  ctx.pluginReadyListeners = pluginReadyListeners;
+  const managedPlugins =
+    ctx.options.pluginManagement || ctx.options.pluginRoute
+      ? undefined
+      : createPluginRuntime({
+          stateDirectory: ctx.stateDirectory,
+          workspaceDirectory: ctx.workspaceDirectory,
+          managedRuntimes: runtimeProvisioner,
+          runtimeId: sessionIdentity(ctx.stateDirectory, "").runtimeId,
+          enableProfile: (profileId, origin, packageId, captureRestore, manifest) =>
+            setProfilePackage(profileId, origin, packageId, true, captureRestore, manifest),
+          services: {
+            secrets: pluginSecrets,
+            ...pluginSessionServices(),
+            channels: pluginChannelServices(),
+          },
+          grants: ctx.journal.grants,
+          credentials: async (reference, _destination, context) => {
+            // A secret the user stored for this destination wins; it never leaves the host.
+            const stored = networkSecrets.header(reference);
+            if (stored) return stored;
+            const captured = context.occurrence
+              .admittedConfig as unknown as ProfileAdmissionSnapshot;
+            const credentialBinding = providerBindingFor(captured.profile, ctx.providers);
+            if (!credentialBinding || credentialBinding.credentialReference !== reference)
+              throw new Error("credential reference unavailable for this profile");
+            return { Authorization: `Bearer ${credentialBinding.selection.apiKey}` };
+          },
+          consent: {
+            get enforcement() {
+              return ctx.grantService.enforcement;
+            },
+            request: (target, context) => ctx.requestPluginConsent(target, context),
+          },
+          purgeProfiles: () => ctx.profileCatalog.listProfiles().map(({ id }) => id),
+          hosted: (profileId) =>
+            profileId === ctx.selectedId ||
+            ctx.submittingProfiles.includes(profileId) ||
+            [...ctx.queue.values()].some((entry) => entry.profileId === profileId) ||
+            [...ctx.activeTurns.values()].some((turn) => turn.session.profile.id === profileId),
+          profiles: () =>
+            ctx.profileCatalog.listProfiles().flatMap(({ id }) => {
+              const captured = ctx.profileCatalog.admit("plugin-runtime", id);
+              if (captured.status !== "admitted") return [];
+              return [
+                {
+                  profileId: id,
+                  packages: profilePluginPackages(captured.snapshot.profile),
+                  configRevision: `sha256:${digest(
+                    JSON.stringify([
+                      id,
+                      captured.snapshot.revisions,
+                      captured.snapshot.profile.sections,
+                      ctx.skillSettingsStore.read().revision,
+                      ctx.workspaceIdentity,
+                    ]),
+                  )}`,
+                  config: controlValue(captured.snapshot) as PluginHostJson,
+                },
+              ];
+            }),
+          activate: (active) => {
+            if (!managedPlugins) return;
+            ctx.options = {
+              ...ctx.options,
+              pluginRoute: {
+                dispatcher: managedPlugins.dispatcher,
+                events: managedPlugins.events,
+                contributions: managedPlugins.contributions,
+                authenticateAttachment: (connectionId, _attachmentId, identity) =>
+                  ctx.savedSubscribers.has(connectionId) &&
+                  [...ctx.sessions.values()].some(
+                    (current) => current.identity.sessionId === identity.sessionId,
+                  ),
+                permissions: (profile) => managedPlugins.permissions(profile.profileId),
+                holds: (profileId, pkg, capability) =>
+                  managedPlugins.holds(profileId, pkg, capability),
+              },
+            };
+            managedPlugins.dispatcher.bindToolConsent(
+              ctx.grantService.enforcement,
+              ctx.requestPluginConsent,
+            );
+            ctx.portable ??= new AttachmentContributions(
+              managedPlugins.dispatcher,
+              managedPlugins.contributions.presentation,
+              managedPlugins.contributions.mode,
+              ctx.pluginConfigRevision,
+              ctx.pluginLayout,
+              (delivery) => retainContribution(ctx.views, delivery),
+            );
+            ctx.setPluginLifecycle(active);
+            for (const listener of pluginReadyListeners) listener();
+            if (active)
+              for (const current of ctx.sessions.values())
+                ctx.rememberSession(current.profile.id, current);
+          },
+        });
+  ctx.managedPlugins = managedPlugins;
+  let installBaselineClient: string | undefined;
+  const captureInstallRequestImpact: CapturePluginRequestImpact = async (input) => {
+    if (input.profileId === undefined)
+      return unavailableInstallImpact("profile request snapshot unavailable", async () => true);
+    const profileId = input.profileId;
+    const user = input.user;
+    const baselineClient = (installBaselineClient ??= randomUUID());
+    const read = () =>
+      ctx.skillSettingsStore.withSnapshot((settings) => {
+        const before = ctx.profileCatalog.admit(baselineClient, profileId);
+        const after = ctx.profileCatalog.admit(user, profileId);
+        const beforeProvider =
+          before.status === "admitted"
+            ? providerBindingFor(before.snapshot.profile, ctx.providers)
+            : undefined;
+        const selectedProvider =
+          after.status === "admitted"
+            ? providerBindingFor(after.snapshot.profile, ctx.providers)
+            : undefined;
+        return {
+          settings,
+          before,
+          after,
+          beforeProvider,
+          selectedProvider,
+          key: digest(
+            JSON.stringify({
+              before: installProfileIdentity(before),
+              after: installProfileIdentity(after),
+              settingsRevision: settings.revision,
+              beforeProvider: installProviderIdentity(beforeProvider),
+              selectedProvider: installProviderIdentity(selectedProvider),
+            }),
+          ),
+        };
+      });
+    try {
+      const captured = read();
+      const capturedMcp = ctx.mcpConnections.references(profileId);
+      const capturedMcpKey = JSON.stringify(capturedMcp);
+      const capturedKey = captured.key;
+      const current = async () => {
+        try {
+          return (
+            ctx.workspaceIdentityIsCurrent() &&
+            read().key === capturedKey &&
+            JSON.stringify(ctx.mcpConnections.references(profileId)) === capturedMcpKey
+          );
+        } catch {
+          return false;
+        }
+      };
+      if (captured.before.status !== "admitted" || captured.after.status !== "admitted")
+        return unavailableInstallImpact("resolved profile request snapshot unavailable", current);
+      const before = captured.before.snapshot,
+        after = captured.after.snapshot;
+      const effective = (snapshot: ProfileAdmissionSnapshot) => {
+        const revision = snapshot.revisions.find(
+          (item) => item.profileId === profileId && item.status === "available",
+        );
+        if (!revision || revision.status !== "available")
+          throw new Error("profile revision unavailable");
+        const selected = resolveEffectiveSkillSettings({
+          snapshot: captured.settings,
+          workspaceIdentity: ctx.workspaceIdentity,
+          profileId,
+          profileRevision: revision.revision,
+          profileSkills: snapshot.profile.sections.skills,
+          ...(ctx.cliSkillSelection === undefined ? {} : { cliSelection: ctx.cliSkillSelection }),
+        });
+        if (selected.disabledSkillIds.length) throw new Error("selected Skills unavailable");
+        return selected.enabledSkillIds;
+      };
+      const beforeIds = effective(before),
+        afterIds = effective(after);
+      const authority = await ctx.grantService.enforcement.capture(profileId);
+      const first = await ctx.runtime.capturePreviewSkills(beforeIds, profileId);
+      const second =
+        JSON.stringify(beforeIds) === JSON.stringify(afterIds)
+          ? first
+          : await ctx.runtime.capturePreviewSkills(afterIds, profileId);
+      const firstSkillIdentity = digest(JSON.stringify(first.skills));
+      const secondSkillIdentity =
+        second === first ? firstSkillIdentity : digest(JSON.stringify(second.skills));
+      const isCurrent = async () => {
+        if (!first.hasCurrentAuthority() || !second.hasCurrentAuthority() || !(await current()))
+          return false;
+        // Installation evidence describes current files, unlike an admitted run's frozen guidance.
+        const latestFirst = first.skills.length
+          ? await ctx.runtime.capturePreviewSkills(beforeIds, profileId)
+          : first;
+        const latestSecond =
+          second === first
+            ? latestFirst
+            : second.skills.length
+              ? await ctx.runtime.capturePreviewSkills(afterIds, profileId)
+              : second;
+        return (
+          latestFirst.status === "ready" &&
+          latestSecond.status === "ready" &&
+          digest(JSON.stringify(latestFirst.skills)) === firstSkillIdentity &&
+          (latestSecond === latestFirst ||
+            digest(JSON.stringify(latestSecond.skills)) === secondSkillIdentity) &&
+          latestFirst.hasCurrentAuthority() &&
+          (latestSecond === latestFirst || latestSecond.hasCurrentAuthority()) &&
+          (await latestFirst.isCurrent()) &&
+          (latestSecond === latestFirst || (await latestSecond.isCurrent())) &&
+          ctx.grantService.enforcement.current(profileId, authority) &&
+          (await current())
+        );
+      };
+      if (first.status !== "ready" || second.status !== "ready" || !(await isCurrent()))
+        return unavailableInstallImpact("selected Skill request snapshot unavailable", current);
+      const instructions = (snapshot: ProfileAdmissionSnapshot, skills: typeof first) => {
+        const text = snapshot.profile.sections.instructions.values["text"];
+        if (typeof text !== "string") throw new Error("profile instructions unavailable");
+        const result = composeInstructions(text, skills.skills, skills.skills.length > 0);
+        if (
+          ctx.providers.some(
+            (binding) =>
+              binding.selection.apiKey.length > 0 &&
+              reflectsSelectedCredential(result, binding.selection.apiKey),
+          )
+        )
+          throw new Error("request instructions unavailable");
+        return result;
+      };
+      const configuration = after.profile.sections.pluginConfiguration;
+      const prospective: ResolvedProfile = {
+        ...after.profile,
+        sections: {
+          ...after.profile.sections,
+          pluginConfiguration: {
+            ...configuration,
+            values: {
+              ...configuration.values,
+              hostPackages: [
+                ...profilePluginPackages(after.profile)
+                  .filter(
+                    (pkg) =>
+                      pkg.origin !== input.proposed.origin || pkg.packageId !== input.proposed.id,
+                  )
+                  .map((pkg) => ({ ...pkg })),
+                { origin: input.proposed.origin, packageId: input.proposed.id, enabled: true },
+              ],
+            },
+          },
+        },
+      };
+      return {
+        value: comparePluginRequests({
+          provider: captured.selectedProvider,
+          beforeProvider: captured.beforeProvider,
+          before: {
+            profile: before.profile,
+            instructions: instructions(before, first),
+            skillResources: first.skills.length > 0,
+            manifests: input.before,
+            enabled: input.enabled,
+          },
+          after: {
+            profile: prospective,
+            instructions: instructions(after, second),
+            skillResources: second.skills.length > 0,
+            manifests: input.after,
+            enabled: input.enabled,
+          },
+          allowWrite: ctx.filePolicy.grants.some((grant) => grant.operations.includes("write")),
+          allowCommand:
+            ctx.options.commandPolicy !== undefined ||
+            authority.grants.some(
+              (grant) =>
+                grant.profileId === profileId &&
+                grant.status === "active" &&
+                grant.selector.family === "command" &&
+                (grant.scope.kind === "all-workspaces" ||
+                  grant.scope.workspaceId === ctx.workspaceIdentity),
+            ),
+          externalTools: ctx.selectMcpTools !== undefined || Object.keys(capturedMcp).length > 0,
+        }),
+        isCurrent,
+      };
+    } catch {
+      return unavailableInstallImpact("profile request composition unavailable", async () => false);
+    }
+  };
+  if (managedPlugins)
+    ctx.options = {
+      ...ctx.options,
+      pluginManagement: new PrivatePluginManagement({
+        stateDirectory: ctx.stateDirectory,
+        workspaceDirectory: ctx.workspaceDirectory,
+        host: managedPlugins.host,
+        captureRequestImpact: captureInstallRequestImpact,
+        provisioner: runtimeProvisioner,
+      }),
+    };
+}

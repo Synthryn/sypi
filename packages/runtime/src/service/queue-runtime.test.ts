@@ -8,10 +8,8 @@ import {
   type PrivateLocalConnection,
 } from "../../../client/src/local-connection.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
-import {
-  createRemoteProfilePeer,
-  privateRuntimeQueue,
-} from "../../../client/src/remote-profile-peer.ts";
+import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer.ts";
+import { privateRuntimeQueue } from "../../../client/src/remote-profile-peer/queue-wire.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import {
   startPrivateRuntimeApplication,

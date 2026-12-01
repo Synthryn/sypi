@@ -9,9 +9,9 @@ import { portableContributionMode } from "../../../packages/protocol/src/plugin-
 import { connectPrivateLocalService } from "../../../packages/client/src/local-connection.ts";
 import {
   createRemoteProfilePeer,
-  privateRuntimeCommandApproval,
   type PluginApproval,
 } from "../../../packages/client/src/remote-profile-peer.ts";
+import { privateRuntimeCommandApproval } from "../../../packages/client/src/remote-profile-peer/approval-wire.ts";
 import { createPluginClient } from "../../../packages/client/src/plugin-client.ts";
 import { parseContextConsent } from "../../../packages/client/src/context.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/src/rpc-envelope.ts";

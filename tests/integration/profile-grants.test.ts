@@ -17,10 +17,8 @@ import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
 } from "../../packages/client/src/local-connection.ts";
-import {
-  createRemoteProfilePeer,
-  privateRuntimeCommandApproval,
-} from "../../packages/client/src/remote-profile-peer.ts";
+import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
+import { privateRuntimeCommandApproval } from "../../packages/client/src/remote-profile-peer/approval-wire.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
 import {

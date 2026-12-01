@@ -1,0 +1,102 @@
+import {
+  replayEventProjection,
+  parseTodoPhases,
+  parseAskRequest,
+} from "../../../protocol/src/event-contract.ts";
+import { parsePrivateNextDestination } from "../../../protocol/src/provider-destination.ts";
+import type { ControlValue } from "../../../protocol/src/session-contract.ts";
+import type { RuntimeClientSnapshot } from "../snapshot.ts";
+import type { RemoteWorkspaceSnapshot } from "../remote-profile-peer.ts";
+import { resultObject, text } from "./wire.ts";
+import { transcriptEntries } from "./profile-wire.ts";
+import { privateRuntimeQueue, privateRuntimeActiveStop } from "./queue-wire.ts";
+import { privateRuntimeApproval } from "./approval-wire.ts";
+import type { CachedProfileView } from "./peer-state.ts";
+import type { PeerContext } from "./peer-context.ts";
+
+export function installWorkspaceView(ctx: PeerContext): void {
+  ctx.workspace = workspace;
+  ctx.current = current;
+
+  function workspace(value: unknown): RemoteWorkspaceSnapshot {
+    ctx.assertReplyFence(value);
+    const snapshot = resultObject(value);
+    const profile = resultObject(snapshot["profile"]);
+    if (
+      !text(snapshot["frame"]) ||
+      !text(profile["id"]) ||
+      !text(profile["label"]) ||
+      !text(snapshot["providerLabel"])
+    )
+      throw new Error("private runtime returned an invalid session snapshot");
+    const snapshotFrame = new TextEncoder().encode(snapshot["frame"]);
+    const replay = replayEventProjection(snapshotFrame, []);
+    if (replay.status !== "applied" || replay.projection.identity.sessionId !== profile["id"])
+      throw new Error("private runtime returned an invalid session projection");
+    const todos =
+      snapshot["todos"] === undefined
+        ? undefined
+        : parseTodoPhases(snapshot["todos"] as ControlValue);
+    if (snapshot["todos"] !== undefined && todos === undefined)
+      throw new Error("private runtime returned an invalid todo list");
+    const askValues = snapshot["asks"];
+    const asks = (Array.isArray(askValues) ? askValues : []).map((entry) => {
+      const request = parseAskRequest(entry as ControlValue);
+      if (!request) throw new Error("private runtime returned an invalid question");
+      const { askId, callId, mode, question, options, recommended, deadline } = request;
+      return { askId, callId, mode, question, options, recommended, deadline };
+    });
+    const runtime: RuntimeClientSnapshot = {
+      connection: "connected",
+      profile: { id: profile["id"], label: profile["label"] },
+      projection: replay.projection,
+      transcript: transcriptEntries(snapshot["transcript"]),
+      ...(snapshot["queue"] === undefined ? {} : { queue: privateRuntimeQueue(snapshot["queue"]) }),
+      ...(todos === undefined ? {} : { todos }),
+      ...(asks.length === 0 ? {} : { asks }),
+      ...(text(snapshot["selectionRevision"])
+        ? { selectionRevision: snapshot["selectionRevision"] }
+        : {}),
+    };
+    const pendingApproval = privateRuntimeApproval(snapshot["pendingApproval"]);
+    const activeStop = privateRuntimeActiveStop(snapshot["activeStop"]);
+    const nextDestination = parsePrivateNextDestination(snapshot["nextDestination"], profile["id"]);
+    const saved = ctx.acceptSaved(snapshot, profile["id"], ctx.savedCuts.get(snapshot));
+    if (text(snapshot["selectionRevision"]))
+      ctx.selectionTokens.set(profile["id"], snapshot["selectionRevision"]);
+    else ctx.selectionTokens.delete(profile["id"]);
+    const cached = ctx.views.get(profile["id"]);
+    if (cached) {
+      ctx.views.set(
+        profile["id"],
+        Object.freeze({ ...cached, nextDestination: nextDestination ?? null }),
+      );
+    }
+    ctx.selectedProfileId = profile["id"];
+    ctx.selectionGeneration++;
+    ctx.updateProfiles(snapshot["profiles"]);
+    ctx.recordedSessionFilterScope = {
+      runtimeId: replay.projection.identity.runtimeId,
+      historyId: replay.projection.identity.historyId,
+    };
+    return {
+      ...(snapshot["onboarding"] === "first-run" || snapshot["onboarding"] === "profile-deleted"
+        ? { onboarding: snapshot["onboarding"] }
+        : {}),
+      snapshotFrame,
+      savedSidebar: saved,
+      runtime,
+      profiles: ctx.profiles,
+      providerLabel: snapshot["providerLabel"],
+      ...(nextDestination === undefined ? {} : { nextDestination }),
+      ...(activeStop === undefined ? {} : { activeStop }),
+      ...(pendingApproval === undefined ? {} : { pendingApproval }),
+    };
+  }
+
+  function current(profileId: string): CachedProfileView {
+    const view = ctx.views.get(profileId);
+    if (!view) throw new Error("profile projection is not loaded");
+    return view;
+  }
+}
