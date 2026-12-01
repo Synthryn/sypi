@@ -60,6 +60,8 @@ import { applyOverrides, buildCatalog } from "./theme/registry.ts";
 import { followThemeFolder, publishThemesDirectory } from "./theme/live.ts";
 import { loadUserThemes } from "./theme/spec.ts";
 import { builtinThemes } from "./theme/themes/builtin.ts";
+import { diagnostics } from "./diagnostics.ts";
+import { installSubagentsLater } from "./runtime/fixture-scenario.ts";
 import { connectRuntimeFor, fixtureName, stateDirectoryFor } from "./runtime/open.ts";
 
 /** What SyTUI reads once at start: the keymap and the copy-on-select policy; a change remounts. */
@@ -78,6 +80,7 @@ async function main(): Promise<void> {
     throw new Error(`cannot read config ${args.config}: no such file`);
   const settings = new Settings({
     registry: SETTINGS,
+    onError: (error) => diagnostics.report(String(error)),
     home,
     workspace,
     ...(args.config === undefined ? {} : { globalFile: resolve(args.config) }),
@@ -114,7 +117,7 @@ async function main(): Promise<void> {
     );
   }
   for (const problem of [...settings.problems.map(formatProblem), ...initial.problems]) {
-    process.stderr.write(`sypi: ${problem}\n`);
+    diagnostics.report(problem);
   }
   // A bad key setting stops the launch with its reason; the first mount reuses this compile.
   let keymap = { key: bindingsKey(config), compiled: buildKeymap(config) };
@@ -159,14 +162,7 @@ async function main(): Promise<void> {
   let session: RuntimeSession;
   if (fixture === undefined) {
     ready = drawn.then(() => open(workspace));
-    if (args.fixtureScenario === "subagents") {
-      // The scenario's delegate tool comes from the subagents package.
-      void ready
-        .then(async (opened) =>
-          (await import("./runtime/fixture-scenario.ts")).installSubagentPackage(opened.extensions),
-        )
-        .catch((error: unknown) => process.stderr.write(`sypi: ${String(error)}\n`));
-    }
+    if (args.fixtureScenario === "subagents") void ready.then(installSubagentsLater);
     early = pendingSession(workspace, ready);
     session = withWorkspaceSwitch({
       initial: early.session,
@@ -179,7 +175,7 @@ async function main(): Promise<void> {
     const { fixtureSession } = await import("./runtime/fixture.ts");
     session = fixtureSession(fixture, workspace, client, {
       autoApproveMs: args.fixtureApproval === "manual" ? false : 1500,
-      onError: (error) => process.stderr.write(`sypi: fixture failed: ${String(error)}\n`),
+      onError: (error) => diagnostics.report(`fixture failed: ${String(error)}`),
     });
   }
   try {
@@ -340,6 +336,7 @@ async function main(): Promise<void> {
       handle.exit();
     });
 
+    diagnostics.hold();
     tooltipsReady.set(false);
     handle = mount();
     void drawn.then(() => lateInstall).finally(enableTooltips);
@@ -348,7 +345,7 @@ async function main(): Promise<void> {
       lateInstall = lateGate
         .then(() => (closing ? undefined : installLate()))
         .catch((error: unknown) => {
-          process.stderr.write(`sypi: ${error instanceof Error ? error.message : String(error)}\n`);
+          diagnostics.report(error instanceof Error ? error.message : String(error));
         });
     }
     // The stand-in session is replaced once the runtime attached; its failure ends the run as before.
@@ -373,6 +370,7 @@ async function main(): Promise<void> {
       rebinding = false;
       handle = mount();
     }
+    diagnostics.release();
     stopRebinding();
     stopPolicy();
     themes.stop();
@@ -385,6 +383,7 @@ async function main(): Promise<void> {
     unbind();
     if (attachFailure !== undefined) throw attachFailure.error;
   } finally {
+    diagnostics.release();
     settings.close();
     await session.close();
   }

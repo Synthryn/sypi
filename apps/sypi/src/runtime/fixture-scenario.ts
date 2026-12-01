@@ -1,3 +1,4 @@
+import { diagnostics } from "../diagnostics.ts";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,4 +30,13 @@ export async function installSubagentPackage(extensions: ExtensionsSource): Prom
   if (!review.ok) throw new Error(`subagents package review failed: ${review.reason}`);
   const installed = await extensions.install(review.review.token);
   if (!installed.ok) throw new Error(`subagents package install failed: ${installed.reason}`);
+}
+
+/** Client launch hook: the scenario's delegate tool comes from the package; a failure is a held notice, not terminal text. */
+export function installSubagentsLater(opened: { readonly extensions: ExtensionsSource }): void {
+  installSubagentPackage(opened.extensions).catch((error: unknown) =>
+    diagnostics.report(
+      `could not install the subagents package for this scenario: ${error instanceof Error ? error.message : String(error)}`,
+    ),
+  );
 }
