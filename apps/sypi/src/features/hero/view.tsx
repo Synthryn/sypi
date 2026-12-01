@@ -6,7 +6,9 @@ import { fitBox } from "../images/view.tsx";
 import { toRuns } from "./art/ansi.ts";
 import { toBraille, type Run } from "./art/braille.ts";
 import { loadMountain, loadUserArt, type Mountain, type UserArt } from "./art/load.ts";
+import { crescent } from "./art/moon.ts";
 import { encodeIndexed } from "./art/png.ts";
+import { celestialAt } from "./art/sky.ts";
 import { recolour } from "./art/tint.ts";
 
 /** Pixel size of the built-in drawing, and of its braille twin in dots. */
@@ -48,7 +50,11 @@ function Lines({
               className="whitespace-pre text-ink"
               {...(color === undefined
                 ? {}
-                : { style: { color: opacity >= 1 ? color : mix(color, canvas, opacity) } })}
+                : {
+                    style: {
+                      color: opacity >= 1 ? color : mix(color, canvas, opacity),
+                    },
+                  })}
             >
               {text.replaceAll(" ", NO_BREAK)}
             </span>
@@ -90,15 +96,22 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
   const rows = Math.min(hero.maxRows, (room?.rows ?? 0) - 1);
   // The picture fades by its palette: a handful of steps, each encoded once.
   const step = Math.round(opacity * FADE_STEPS);
+  // Sun or moon is decided as the landing draws and when a setting changes; nothing ticks.
+  const { celestial, timeZone, nightStartHour, nightEndHour } = hero;
+  const sky = useMemo(
+    () => celestialAt({ celestial, timeZone, nightStartHour, nightEndHour }),
+    [celestial, timeZone, nightStartHour, nightEndHour],
+  );
   const png = useMemo(() => {
     if (!pixels || mountain === undefined) return undefined;
     return encodeIndexed(
-      recolour(mountain.drawing, hero.tint, theme, {
+      recolour(sky === "moon" ? crescent(mountain.drawing) : mountain.drawing, hero.tint, theme, {
         fill: hero.fill,
         opacity: step / FADE_STEPS,
+        sky,
       }),
     );
-  }, [pixels, mountain, hero.tint, hero.fill, theme, step]);
+  }, [pixels, mountain, hero.tint, hero.fill, theme, step, sky]);
   const braille = useMemo(() => {
     // ASCII mode draws no braille at all.
     if (
@@ -120,12 +133,13 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
       1,
       Math.round((wide * 2 * mountain.dots.height) / mountain.dots.width / 4),
     );
-    return toBraille(mountain.dots, {
+    return toBraille(sky === "moon" ? crescent(mountain.dots) : mountain.dots, {
       columns: wide,
       rows: high,
       tint: hero.tint,
       theme,
       threshold: hero.detail / 100,
+      sky,
     });
   }, [
     pixels,
@@ -138,6 +152,7 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
     hero.tint,
     hero.detail,
     theme,
+    sky,
   ]);
   // While the landing rests the room is followed both ways; while it moves the artwork only gives way.
   const measure = (event: DirectLayoutEvent): void => {
@@ -145,7 +160,10 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
     setRoom((now) => {
       const next =
         opacity < 1 && now !== undefined
-          ? { columns: Math.min(now.columns, width), rows: Math.min(now.rows, height) }
+          ? {
+              columns: Math.min(now.columns, width),
+              rows: Math.min(now.rows, height),
+            }
           : { columns: width, rows: height };
       return now?.columns === next.columns && now.rows === next.rows ? now : next;
     });
@@ -183,7 +201,11 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
   if (png !== undefined) {
     // Faded out: nothing to draw (a picture with no visible pixel reads as a failed one).
     if (step === 0) return frame(null);
-    const box = fitBox(DRAWING, { columns, rows, ratio: config.images.cellRatio });
+    const box = fitBox(DRAWING, {
+      columns,
+      rows,
+      ratio: config.images.cellRatio,
+    });
     return frame(
       <Image
         key={step}
@@ -216,13 +238,21 @@ function UserArtView({
   if (art.kind === "image") {
     // A picture of the user's own cannot be dimmed: it stays until half way, then goes.
     if (!pixels || opacity < 0.5) return null;
-    const box = fitBox(pngSize(art.data) ?? {}, { columns, rows, ratio: config.images.cellRatio });
+    const box = fitBox(pngSize(art.data) ?? {}, {
+      columns,
+      rows,
+      ratio: config.images.cellRatio,
+    });
     return (
       <Image
         alt={config.hero.alt}
         bounds={box}
         cellFallback={<></>}
-        source={{ mimeType: art.mimeType, data: art.data, ...pngSize(art.data) }}
+        source={{
+          mimeType: art.mimeType,
+          data: art.data,
+          ...pngSize(art.data),
+        }}
       />
     );
   }

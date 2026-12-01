@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Landing moon
+
+- The landing's mountains show a pale crescent moon instead of the sun at night, by your local time (`hero.celestial` auto, sun or moon; `hero.nightStartHour` 19 and `hero.nightEndHour` 6; `hero.timeZone` an IANA name, else this machine's zone, else America/New_York). It is decided as the landing draws and when a setting changes; nothing ticks.
+
 ### Responsive audit 2: narrow settings, empty states and fields
 
 - Empty states (Extensions, MCP, permissions, destinations, package secrets and tokens) put their action under the words

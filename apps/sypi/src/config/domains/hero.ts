@@ -44,7 +44,7 @@ const tint = choiceSetting({
   default: "theme",
   options: ["theme", "original", "mono"] as const,
   description:
-    "Colours of the built-in artwork: recoloured from the theme (sun in the accent, lines in the text colours), as drawn, or in the text colour alone.",
+    "Colours of the built-in artwork: recoloured from the theme (sun in the accent, moon pale, lines in the text colours), as drawn, or in the text colour alone.",
   ui: ui("Artwork colours"),
 });
 const fill = boolSetting({
@@ -53,6 +53,38 @@ const fill = boolSetting({
   description:
     "Fill the mountains with the raised surface colour in the picture; off draws lines only.",
   ui: ui("Fill the peaks"),
+});
+const celestial = choiceSetting({
+  id: "hero.celestial",
+  default: "auto",
+  options: ["auto", "sun", "moon"] as const,
+  description:
+    "What hangs over the built-in mountains: auto shows the moon at night by your local time and the sun by day; sun or moon force one.",
+  ui: ui("Sun or moon"),
+});
+const timeZone = textSetting({
+  id: "hero.timeZone",
+  default: "",
+  empty: true,
+  description:
+    "IANA time zone that decides day or night for the artwork, such as Europe/Paris. Empty uses this machine's zone, and America/New_York when that is unknown.",
+  ui: ui("Time zone"),
+});
+const nightStartHour = intSetting({
+  id: "hero.nightStartHour",
+  default: 19,
+  min: 0,
+  max: 23,
+  description: "Hour of the day (0-23, local) when night begins and the moon replaces the sun.",
+  ui: ui("Night starts at"),
+});
+const nightEndHour = intSetting({
+  id: "hero.nightEndHour",
+  default: 6,
+  min: 0,
+  max: 23,
+  description: "Hour of the day (0-23, local) when night ends and the sun returns.",
+  ui: ui("Night ends at"),
 });
 const maxColumns = intSetting({
   id: "hero.maxColumns",
@@ -154,6 +186,10 @@ export const HERO_SETTINGS: readonly SettingDefinition[] = [
   render,
   tint,
   fill,
+  celestial,
+  timeZone,
+  nightStartHour,
+  nightEndHour,
   maxColumns,
   maxRows,
   minRows,
@@ -177,6 +213,10 @@ export interface HeroConfig {
   readonly render: "auto" | "image" | "cells";
   readonly tint: "theme" | "original" | "mono";
   readonly fill: boolean;
+  readonly celestial: "auto" | "sun" | "moon";
+  readonly timeZone: string;
+  readonly nightStartHour: number;
+  readonly nightEndHour: number;
   readonly maxColumns: number;
   readonly maxRows: number;
   readonly minRows: number;
@@ -199,6 +239,10 @@ export function heroConfig(get: <T>(definition: SettingDefinition<T>) => T): Her
     render: get(render),
     tint: get(tint),
     fill: get(fill),
+    celestial: get(celestial),
+    timeZone: get(timeZone),
+    nightStartHour: get(nightStartHour),
+    nightEndHour: get(nightEndHour),
     maxColumns: get(maxColumns),
     maxRows: get(maxRows),
     minRows: get(minRows),

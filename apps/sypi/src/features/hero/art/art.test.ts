@@ -68,7 +68,9 @@ describe("recolouring the drawing", () => {
 
   it("scales opacity and leaves the body out without fill", async () => {
     const { drawing } = await loadMountain();
-    const half = recolour(drawing, "theme", theme("synthryn"), { opacity: 0.5 });
+    const half = recolour(drawing, "theme", theme("synthryn"), {
+      opacity: 0.5,
+    });
     const loudest = Math.max(
       ...Array.from({ length: half.palette.length / 4 }, (_, at) => half.palette[at * 4 + 3] ?? 0),
     );
@@ -114,7 +116,13 @@ describe("braille art", () => {
   it("raises fewer dots as the threshold rises", async () => {
     const { dots } = await loadMountain();
     const count = (threshold: number) =>
-      toBraille(dots, { columns: 60, rows: 10, tint: "theme", theme: theme("synthryn"), threshold })
+      toBraille(dots, {
+        columns: 60,
+        rows: 10,
+        tint: "theme",
+        theme: theme("synthryn"),
+        threshold,
+      })
         .flat()
         .map((run) => run.text.replaceAll("\u2800", "").length)
         .reduce((a, b) => a + b, 0);
@@ -125,7 +133,13 @@ describe("braille art", () => {
     const { dots } = await loadMountain();
     const colours = (id: string) =>
       new Set(
-        toBraille(dots, { columns: 60, rows: 10, tint: "theme", theme: theme(id), threshold: 0.3 })
+        toBraille(dots, {
+          columns: 60,
+          rows: 10,
+          tint: "theme",
+          theme: theme(id),
+          threshold: 0.3,
+        })
           .flat()
           .map((run) => run.color),
       );

@@ -13,8 +13,15 @@ import { heroFeature } from "./index.ts";
 const dashboard = (): Feature[] => [
   transcriptFeature,
   homeFeature({
-    control: { library: { list: () => Promise.resolve([]) } } as unknown as RuntimeControl,
-    workspace: () => Promise.resolve({ branch: undefined, changed: undefined, project: undefined }),
+    control: {
+      library: { list: () => Promise.resolve([]) },
+    } as unknown as RuntimeControl,
+    workspace: () =>
+      Promise.resolve({
+        branch: undefined,
+        changed: undefined,
+        project: undefined,
+      }),
     activityStorage: { read: () => undefined, write: () => undefined },
     ledger: () => undefined,
   }),
@@ -124,7 +131,9 @@ describe("the landing in the shell", () => {
   });
 
   it("glides the composer to the bottom as the first message arrives, then rests", async () => {
-    const { shell, time } = await landing({ hero: { durationMs: 400, easing: "even" } });
+    const { shell, time } = await landing({
+      hero: { durationMs: 400, easing: "even" },
+    });
     const start = rowOf(shell.view.frame(), "COMPOSER");
     shell.client.push({
       sessionId: "s1",
@@ -239,6 +248,17 @@ describe("the landing's settings", () => {
   it("leaves the artwork out when there is less room than it needs", async () => {
     const { shell } = await landing({ hero: { minRows: 30 } });
     expect(art(shell.view.frame())).toBe(0);
+  });
+
+  it("swaps the sun for the moon when hero.celestial changes", async () => {
+    const { shell } = await landing({ hero: { celestial: "sun" } });
+    const sun = shell.view.frame();
+    expect(art(sun)).toBeGreaterThan(0);
+    shell.config.set(testConfig({ hero: { celestial: "moon" } }));
+    await shell.settle();
+    const moon = shell.view.frame();
+    expect(art(moon)).toBeGreaterThan(0);
+    expect(moon).not.toBe(sun);
   });
 
   it("gives its artwork and the space under the composer to a plugin panel that is open", async () => {
