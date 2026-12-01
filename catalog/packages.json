@@ -138,9 +138,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Second opinion from a separately configured advisor model: /advisor and advisor.consult",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/bc934d80be292fe1ffb52dc87d05470fa81485f3/plugins/advisor",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/37bc650798d2a81aa103d256c6b2619cf0411b95/plugins/advisor",
       "manifestSha256": "sha256:33c901733a4f3a8487a71bcfa958101f4b933b3ebc12a5c38a78912caa8bf0c9",
-      "artifactSha256": "sha256:32c118e488a0aa961b942e60dc02b77efec9cfac31c0f84df38c10b9fb8b93c8"
+      "artifactSha256": "sha256:a2ea90fb10b25f7e75ed513f8843c66ac9ec834d860f7ed968dcdf08ba4292da"
     },
     {
       "id": "skills-registry",
@@ -148,9 +148,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Find, install, update and remove skills from git repos or folders, with review sheets",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/bc934d80be292fe1ffb52dc87d05470fa81485f3/plugins/skills-registry",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/37bc650798d2a81aa103d256c6b2619cf0411b95/plugins/skills-registry",
       "manifestSha256": "sha256:11ca7ea7b4ce6d23df1a9a026510611fcd154dc969c2829e8e41286377b1aa03",
-      "artifactSha256": "sha256:9b47db7de0f3a5ed6a2b00998de24f0b5b03ac52555d8408212c4e35172a22e2"
+      "artifactSha256": "sha256:0a30a0a218ef37ef3c84d3f6f2bd92a29a310e23892f09c13fac5d853ffcbc53"
     },
     {
       "id": "eval-kernel",
@@ -318,9 +318,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Per-session, daily and monthly spend and token budgets with warnings, a hard stop and a /budget panel",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/bc934d80be292fe1ffb52dc87d05470fa81485f3/plugins/cost-guard",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/37bc650798d2a81aa103d256c6b2619cf0411b95/plugins/cost-guard",
       "manifestSha256": "sha256:158f2a43770ba207d9df70e0fabf49348c4168e74787ff0659637b3b910ab46b",
-      "artifactSha256": "sha256:6fcfd72c27ab53d22f5611c6cb2b5d7659f563d5d2f21817525bc73adaf0b8a1"
+      "artifactSha256": "sha256:2f06a2bd476bbb8f26ba3f624299010e20e6ba3ad9975d0e153a1f0e58424379"
     },
     {
       "id": "containers",
@@ -538,9 +538,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Scheduled and recurring prompts and reminders: natural times and cron, run in the Jobs tray with one shared client wake.",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/bc934d80be292fe1ffb52dc87d05470fa81485f3/plugins/scheduler",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/37bc650798d2a81aa103d256c6b2619cf0411b95/plugins/scheduler",
       "manifestSha256": "sha256:7cc0f9891124b14b54785a16393c6eb1129213b28c969431addd0af7f3f0b2bf",
-      "artifactSha256": "sha256:63cae4f5a47b43fd54b477d4a2be9b4f5099395c3095c1dc536ad50a0899e9c1"
+      "artifactSha256": "sha256:290471c9ee0bfc8c9e826c221dc677b1567eb1d9b529325d8a6fb6b4d04604f9"
     },
     {
       "id": "slack",
@@ -598,9 +598,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Usage insights: detailed local stats on requests, tools, approvals, cost",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/bc934d80be292fe1ffb52dc87d05470fa81485f3/plugins/usage-insights",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/37bc650798d2a81aa103d256c6b2619cf0411b95/plugins/usage-insights",
       "manifestSha256": "sha256:10df4e8c919f00a19478958f68ebddfb73097ffc16e3931f3b1148cbbaa15504",
-      "artifactSha256": "sha256:e25daf342be7c006a0e738428203bed9ead4c9a5a6be5936919f11afb000d7c8"
+      "artifactSha256": "sha256:66d81a83ff4f94abe53bbbb3df68ac70945393a193c9f7cf27199f113131292c"
     },
     {
       "id": "merge-conflicts",
@@ -618,9 +618,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Periodic background check-ins against your checklist; quiet when all is well, alerts when not",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/bc934d80be292fe1ffb52dc87d05470fa81485f3/plugins/heartbeat",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/37bc650798d2a81aa103d256c6b2619cf0411b95/plugins/heartbeat",
       "manifestSha256": "sha256:ccb2892e20986d9affe9e094a7c75c2fc8ace29f4ff069ae5f0710241141aa90",
-      "artifactSha256": "sha256:657572c7d1be5c763c668d10cc19fd216417597f97bd491432869d6cb9cfdc34"
+      "artifactSha256": "sha256:31a586506465249239b17a740995e31c744fc6dbb797ec1409a1611d19af3a43"
     },
     {
       "id": "otel",
