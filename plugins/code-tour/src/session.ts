@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { type PluginHostMethodMap, type PluginHostScope, plural } from "sypi/sdk/host";
+import { type PluginHostMethodMap, type PluginHostScope, isRecord, plural } from "sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { IDLE } from "./declarations.ts";
 import { panelDelivery } from "./delivery.ts";
@@ -219,7 +219,7 @@ export class Panel {
     });
     if (result.status !== "completed")
       throw new TourError(`presentation.publish: ${result.status}`);
-    const revision = (result.value as { revision?: unknown } | null)?.revision;
+    const revision = isRecord(result.value) ? result.value["revision"] : undefined;
     if (typeof revision !== "string") throw new Error("Invalid presentation response");
     this.revisions.set(key, revision);
   }
@@ -323,7 +323,7 @@ export class Panel {
       path: step.file,
       line: step.line,
     });
-    return (result.value as { status?: unknown } | null)?.status === "requested"
+    return isRecord(result.value) && result.value["status"] === "requested"
       ? `Opened ${step.file}:${step.line} in the editor.`
       : `No editor is available in your client: ${step.file}:${step.line}`;
   }

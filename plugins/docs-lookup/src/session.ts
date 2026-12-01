@@ -1,4 +1,4 @@
-import { type PluginHostMethodMap, type PluginHostScope, clip } from "sypi/sdk/host";
+import { type PluginHostMethodMap, type PluginHostScope, clip, isRecord } from "sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { IDLE } from "./declarations.ts";
 import { panelDelivery } from "./delivery.ts";
@@ -152,7 +152,7 @@ export class Panel {
     );
     if (result.status !== "completed")
       throw new DocsError(`presentation.publish: ${result.status}`);
-    const revision = (result.value as { revision?: unknown } | null)?.revision;
+    const revision = isRecord(result.value) ? result.value["revision"] : undefined;
     if (typeof revision !== "string") throw new Error("Invalid presentation response");
     this.revisions.set(key, revision);
   }

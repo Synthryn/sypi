@@ -4,6 +4,7 @@ import {
   type PluginHostJson,
   type PluginHostMethodMap,
   type PluginHostScope,
+  isRecord,
   plural,
 } from "sypi/sdk/host";
 import { COMMAND, VIEW, root } from "./declarations.ts";
@@ -131,7 +132,7 @@ export class Consumer {
       5000,
     );
     if (result.status !== "completed") throw new Error(`presentation.publish: ${result.status}`);
-    const revision = (result.value as { revision?: unknown } | null)?.revision;
+    const revision = isRecord(result.value) ? result.value["revision"] : undefined;
     if (typeof revision !== "string") throw new Error("Invalid presentation response");
     this.revisions.set(key, revision);
   }

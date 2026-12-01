@@ -1,4 +1,9 @@
-import type { PluginHostEffectSpec, PluginHostJson, PluginHostMethodMap } from "sypi/sdk/host";
+import {
+  isRecord,
+  type PluginHostEffectSpec,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+} from "sypi/sdk/host";
 import { configuration, SETUP_HINT, type Configuration, type Destination } from "./config.ts";
 import { ENGINES, type EngineId, type Hit } from "./engines.ts";
 import { htmlToMarkdown } from "./markdown.ts";
@@ -92,28 +97,23 @@ export class WebConsumer {
       remainingMs: admitted.remainingMs,
     });
     if (result.status !== "completed") throw new NetworkEffectError(result.status, result.effects);
-    const value = result.value as Record<string, PluginHostJson>;
-    if (
-      !value ||
-      typeof value !== "object" ||
-      Array.isArray(value) ||
-      typeof value["body"] !== "string" ||
-      typeof value["statusCode"] !== "number"
-    )
+    const value = result.value;
+    if (!isRecord(value)) throw new Error("Invalid network response");
+    const { body, statusCode, bodyWithheld } = value;
+    if (typeof body !== "string" || typeof statusCode !== "number")
       throw new Error("Invalid network response");
-    if (typeof value["bodyWithheld"] === "string") {
+    if (typeof bodyWithheld === "string") {
       throw new Error(
-        value["bodyWithheld"] === "credential-bearing response withheld"
+        bodyWithheld === "credential-bearing response withheld"
           ? "The host withheld the response of a destination with a stored token; enable returnCredentialedResponseBody on that destination"
-          : value["bodyWithheld"],
+          : bodyWithheld,
       );
     }
-    if (value["statusCode"] < 200 || value["statusCode"] >= 300)
-      throw new Error(`HTTP ${value["statusCode"]}`);
+    if (statusCode < 200 || statusCode >= 300) throw new Error(`HTTP ${statusCode}`);
     return {
-      status: value["statusCode"],
+      status: statusCode,
       sourceUrl: request.url,
-      body: value["body"],
+      body,
       contentType: typeof value["contentType"] === "string" ? value["contentType"] : "",
       truncated: value["truncated"] === true,
     };

@@ -4,6 +4,7 @@ import {
   type PluginHostInstance,
   type PluginHostMethodMap,
   type PluginHostScope,
+  isRecord,
   toHostJson,
 } from "sypi/sdk/host";
 import { captureGoal, panelText, type Goal } from "./goal.ts";
@@ -78,19 +79,20 @@ export class HostIo implements Io {
   }
 
   async load(occurrenceId: string, scope: PluginHostScope): Promise<Goal | null> {
-    const state = (await this.effect(occurrenceId, {
+    const state = await this.effect(occurrenceId, {
       kind: "state.read",
       key: this.key(scope),
-    })) as {
-      revision: string | null;
-      value: unknown;
-    } | null;
-    if (!state || !("revision" in state)) throw new Error("Invalid goal state response");
-    this.revisions.set(scope.sessionId, state.revision);
-    if (state.revision === null) return null;
-    const value = state.value as { v?: unknown; goal?: unknown } | null;
-    if (value?.v !== 1 || value.goal === undefined) throw new Error("Unknown goal record");
-    return captureGoal(value.goal);
+    });
+    if (!isRecord(state) || !("revision" in state)) throw new Error("Invalid goal state response");
+    const revision = state["revision"];
+    if (revision !== null && typeof revision !== "string")
+      throw new Error("Invalid goal state response");
+    this.revisions.set(scope.sessionId, revision);
+    if (revision === null) return null;
+    const value = state["value"];
+    if (!isRecord(value) || value["v"] !== 1 || value["goal"] === undefined)
+      throw new Error("Unknown goal record");
+    return captureGoal(value["goal"]);
   }
 
   async save(occurrenceId: string, scope: PluginHostScope, goal: Goal | null): Promise<void> {

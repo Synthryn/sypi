@@ -1,4 +1,4 @@
-import { type PluginHostScope, clip } from "sypi/sdk/host";
+import { type PluginHostScope, clip, isRecord } from "sypi/sdk/host";
 import { noticeDelivery } from "./delivery.ts";
 import type { Host } from "./host.ts";
 import type { Publisher, Registration } from "./publisher.ts";
@@ -24,10 +24,11 @@ async function post(
     },
     30_000,
   );
-  const value = sent.value as { statusCode?: unknown } | null;
   if (sent.status !== "completed") return `post ${sent.status}`;
-  const code = value?.statusCode;
-  return typeof code === "number" && code >= 200 && code < 300 ? "" : `post HTTP ${String(code)}`;
+  const code = isRecord(sent.value) ? sent.value["statusCode"] : undefined;
+  return typeof code === "number" && code >= 200 && code < 300
+    ? ""
+    : `post HTTP ${JSON.stringify(code) ?? "unknown"}`;
 }
 
 /**

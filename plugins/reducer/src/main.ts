@@ -7,6 +7,7 @@ import {
   type PluginHostJson,
   toHostJson,
   hostFrameId,
+  isRecord,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
 import { isResultProjectionInput } from "sypi/sdk/hooks";
@@ -84,9 +85,10 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
         remainingMs: 10000,
       });
       if (executed.status !== "completed") throw new Error("original read refused or interrupted");
-      const value = executed.value as { status: string };
+      const status = isRecord(executed.value) ? executed.value["status"] : undefined;
+      if (typeof status !== "string") throw new Error("original read returned no status");
       output = {
-        status: value.status,
+        status,
         storedJsonRangeChunks: JSON.stringify(executed.value).match(/[\s\S]{1,2048}/gu) ?? [],
       };
     } else throw new Error("unknown reducer handler");

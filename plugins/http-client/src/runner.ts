@@ -1,4 +1,4 @@
-import { type PluginHostJson, clip } from "sypi/sdk/host";
+import { type PluginHostJson, clip, isRecord } from "sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { size, span, statusLine } from "./format.ts";
 import { HttpError, type Host, type Reply, type Sent } from "./host.ts";
@@ -51,12 +51,12 @@ export class Runner {
         },
         5000,
       );
-      const value = done.value as { secret?: string | null } | null;
-      if (done.status !== "completed" || typeof value?.secret !== "string")
+      const secret = isRecord(done.value) ? done.value["secret"] : undefined;
+      if (done.status !== "completed" || typeof secret !== "string")
         throw new HttpError(
           `No secret ${name} is stored for ${env === "" ? "no environment" : `environment ${env}`}. Enter it under Plugins → Package secrets as “${env}.${name.slice("secret.".length)}”.`,
         );
-      found[name] = value.secret;
+      found[name] = secret;
     }
     return found;
   }
