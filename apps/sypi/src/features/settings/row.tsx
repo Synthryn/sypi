@@ -1,4 +1,4 @@
-import type { ReactElement, RefObject } from "react";
+import { memo, type ReactElement, type RefObject } from "react";
 import { useRenderContext, type DirectHandle } from "sytui";
 import type { SettingDefinition } from "../../config/registry.ts";
 import { useStore } from "../../state/store.ts";
@@ -29,26 +29,22 @@ function ValueChip({
   );
 }
 
-/** One setting: label, value and badges, its description, and on the selected row where it is set. */
-export function SettingRow({
+/**
+ * Where the selected setting is set, its default and range. It sits outside the list: a line that
+ * opened under the selected row would push every row below it down on each arrow key, and moving
+ * that many rows costs the engine most of a second.
+ */
+export function SettingDetail({
   page,
   definition,
-  selected,
-  rowRef,
 }: {
   readonly page: SettingsPage;
   readonly definition: SettingDefinition;
-  readonly selected: boolean;
-  /** Set on the selected row, for the page to scroll it into view. */
-  readonly rowRef: RefObject<DirectHandle | null>;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const ui = config.settingsUi;
-  // A phone has no width for a label, a value and its badges side by side: they stack.
-  const narrow = useRenderContext().viewport.columns < config.responsive.narrowColumns;
   const pending = useStore(page.state, (s) => s.pending[definition.id]);
   const effective = page.settings.effective(definition);
-  const value = shownValue(effective, pending);
   const where = pending === undefined ? describeSource(effective.source) : pending.scope;
   const detail = [
     definition.id,
@@ -60,11 +56,37 @@ export function SettingRow({
       : []),
     ...(definition.type === "integer" ? [`${definition.min}..${definition.max}`] : []),
   ].join("  |  ");
+  return <span className={`break-words ${theme.typography.footnote}`}>{detail}</span>;
+}
+
+/** One setting: label, value and badges, and its description. */
+export const SettingRow = memo(function SettingRow({
+  page,
+  definition,
+  selected,
+  rowRef,
+  onPlaced,
+}: {
+  readonly page: SettingsPage;
+  readonly definition: SettingDefinition;
+  readonly selected: boolean;
+  /** Set on the selected row, for the page to scroll it into view. */
+  readonly rowRef: RefObject<DirectHandle | null>;
+  /** The selected row was laid out, which is when it can be scrolled into view. */
+  readonly onPlaced: () => void;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const ui = config.settingsUi;
+  // A phone has no width for a label, a value and its badges side by side: they stack.
+  const narrow = useRenderContext().viewport.columns < config.responsive.narrowColumns;
+  const pending = useStore(page.state, (s) => s.pending[definition.id]);
+  const effective = page.settings.effective(definition);
+  const value = shownValue(effective, pending);
   const ignored = page.settings.problems.filter((problem) => problem.key === definition.id);
   return (
     <div
       className={`flex flex-col ${narrow ? "px-2" : "px-4"} ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
-      {...(selected ? { ref: rowRef } : {})}
+      {...(selected ? { ref: rowRef, onLayoutChange: onPlaced } : {})}
       onClick={() => page.select(definition.id)}
     >
       <div className="flex flex-row items-center gap-x-2">
@@ -93,9 +115,6 @@ export function SettingRow({
           />
         </div>
       ))}
-      {selected && (
-        <span className={`pl-3 break-words ${theme.typography.footnote}`}>{detail}</span>
-      )}
     </div>
   );
-}
+});

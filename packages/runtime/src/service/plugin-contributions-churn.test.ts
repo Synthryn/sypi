@@ -172,4 +172,5 @@ it("50 publications of a panel and a notification never force a repair and stay 
   // The newest delivery's control is still bound and pressable.
   const read = joiner.snapshot("connection", "attachment");
   expect(read.viewBindings.some(({ target }) => target.operationId === "view-49")).toBe(true);
-});
+  // 100 publications, each validated and re-encoded as whole frames: ~1.3 s alone, a fixed count.
+}, 20_000);

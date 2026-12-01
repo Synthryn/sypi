@@ -87,12 +87,20 @@ export function parseControlValue(input: Uint8Array): ControlValue {
 
   let offset = 0;
   const skipWhitespace = () => {
-    while (source[offset] === " " || source[offset] === "\t") offset++;
+    for (let code = source.charCodeAt(offset); code === 0x20 || code === 0x09;)
+      code = source.charCodeAt(++offset);
   };
+  // A run of ordinary characters is skipped natively; only quotes, escapes and controls stop it.
+  // oxlint-disable-next-line no-control-regex -- the controls are what ends a run
+  const plainRun = /[^"\\\u0000-\u001f]*/y;
   const readString = (): string => {
     const start = offset++;
     let escaped = false;
     while (offset < source.length) {
+      plainRun.lastIndex = offset;
+      plainRun.exec(source);
+      offset = plainRun.lastIndex;
+      if (offset >= source.length) break;
       const code = source.charCodeAt(offset++);
       if (code === 0x22) {
         let value: unknown;

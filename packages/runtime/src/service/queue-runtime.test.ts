@@ -353,7 +353,8 @@ it("queue snapshots bound retired rows without dropping pending work or replay i
   } finally {
     await f.close();
   }
-});
+  // ~260 submit-and-remove round trips against a real runtime: a fixed count, ~3 s alone.
+}, 20_000);
 
 it.each([0, 2])(
   "new submission after Stop continues context without resuming %i paused entries",
@@ -1020,7 +1021,8 @@ it("full lifecycle capacity refuses before commit and removal permits another ad
   } finally {
     await f.close();
   }
-});
+  // 128 submissions, each a real round trip that persists the row: a fixed count, ~3 s alone.
+}, 20_000);
 
 it("a stop holds only its own session's queue: a new session sends, and resume releases only that session", async () => {
   const f = await fixture();

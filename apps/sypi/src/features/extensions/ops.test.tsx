@@ -44,6 +44,7 @@ function source(extras: Extras = {}) {
   const base = inMemoryExtensions({ "/ext/clock": CLOCK });
   const settled: string[] = [];
   const removed: (RemoveOptions | undefined)[] = [];
+  const watchers = new Set<() => void>();
   const wrapped: ExtensionsSource = {
     ...base,
     async list() {
@@ -74,12 +75,23 @@ function source(extras: Extras = {}) {
       removed.push(options);
       return base.remove(id, options);
     },
+    onChanged(listener) {
+      watchers.add(listener);
+      return () => watchers.delete(listener);
+    },
     settleUpdate(_id, mode) {
       settled.push(mode);
       return Promise.resolve({ ok: true });
     },
   };
-  return { source: wrapped, extras, settled, removed };
+  return {
+    source: wrapped,
+    extras,
+    settled,
+    removed,
+    /** The source reports a change, as a runtime does: the manager reads the list again. */
+    changed: () => watchers.forEach((listener) => listener()),
+  };
 }
 
 async function mount(
@@ -116,7 +128,9 @@ const install = async (m: Mounted) => {
 describe("update progress", () => {
   it("offers draining by pointer and cancelling by keyboard, and reads progress until it is done", async () => {
     const held = source({ update: { state: "draining", runs: 2, writers: 1 } });
-    const m = await mount(held, { extensionOps: { pollMs: 250 } });
+    // No polling while the keys are pressed: a list that is read again every 20 ms keeps the page
+    // redrawing under them. It is switched on below, once, to watch it end.
+    const m = await mount(held, { extensionOps: { pollMs: 60_000 } });
     await install(m);
     expect(m.view.frame()).toContain("Installed Clock 1.0.0");
     expect(m.view.frame()).toContain("Clock 1.0.0 is on; the old version is still finishing");
@@ -140,6 +154,17 @@ describe("update progress", () => {
       await m.settle();
       expect(m.view.frame()).toContain("Committed cleanup: cleanup failed");
     });
+    m.config.set((c) => ({ ...c, extensionOps: { ...c.extensionOps, pollMs: 20 } }));
+    held.changed();
+    await m.settle();
+    held.extras.update = { state: "done", runs: 0, writers: 0, reason: "cleanup failed" };
+    await vi.waitFor(
+      async () => {
+        await m.settle();
+        expect(m.view.frame()).toContain("Committed cleanup: cleanup failed");
+      },
+      { timeout: 10_000 },
+    );
     const frame = m.view.frame();
     expect(frame).not.toContain("Refused: cleanup failed");
     expect(frame).not.toContain("Drain old work");

@@ -11,14 +11,20 @@ const lastText = last?.ui.label ?? "";
 
 describe("settings page scrolling", () => {
   it("scrolls every tab with PageDown and PageUp", async () => {
-    const m = await mountSettings();
+    // A tall window: a page is its height, so the first tab takes a third of the presses.
+    const m = await mountSettings({}, [], { rows: 60 });
     await m.open();
     expect(lastText).not.toBe("");
     expect(m.frame()).not.toContain(lastText);
-    for (let at = 0; at < 80 && !m.frame().includes(lastText); at += 1) await m.keys("{PageDown}");
+    // A page scroll moves no selection, so one render shows it; the first tab takes a page per window of rows.
+    const page = async (key: string): Promise<void> => {
+      await m.view.user.keyboard(key);
+      await m.settle();
+    };
+    for (let at = 0; at < 80 && !m.frame().includes(lastText); at += 1) await page("{PageDown}");
     expect(m.frame()).toContain(lastText);
     expect(m.frame()).not.toContain("Theme");
-    for (let at = 0; at < 80 && m.frame().includes(lastText); at += 1) await m.keys("{PageUp}");
+    for (let at = 0; at < 80 && m.frame().includes(lastText); at += 1) await page("{PageUp}");
     expect(m.frame()).not.toContain(lastText);
   });
 

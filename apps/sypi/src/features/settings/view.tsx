@@ -1,5 +1,11 @@
-import { useEffect, useRef, type ReactElement } from "react";
-import { useFocusManagerRef, useRenderContext, type DirectHandle } from "sytui";
+import { useCallback, useEffect, useRef, type ReactElement } from "react";
+import {
+  useFocusManagerRef,
+  useRenderContext,
+  VirtualFeed,
+  type DirectHandle,
+  type VirtualFeedHandle,
+} from "sytui";
 import type { SettingDefinition } from "../../config/registry.ts";
 import { Slot } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
@@ -10,11 +16,12 @@ import { PageField } from "../page-field.tsx";
 import { Refocus } from "../ui.tsx";
 import { Button, IconButton } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { useRevealOnSelect } from "../../ui/reveal-on-select.ts";
 import { gap as gapOf, gapY, px } from "../../ui/space.ts";
-import { Card, SectionHeader } from "../../ui/surfaces.tsx";
+import { OnCardProvider } from "../../ui/ground.ts";
+import { SectionHeader } from "../../ui/surfaces.tsx";
 import { slug } from "./model.ts";
-import { SettingRow } from "./row.tsx";
+import { SettingDetail, SettingRow } from "./row.tsx";
+import { Sidebar, TabStepper } from "./tabs.tsx";
 import { pressed } from "./panels/chords.ts";
 import type { Panels } from "./panels/index.tsx";
 import type { SettingsPage } from "./state.ts";
@@ -26,56 +33,24 @@ interface KeyEvent {
   stopPropagation(): void;
 }
 
+/**
+ * What the list holds: the tab's panel slot, then each group of settings in slices that stack into
+ * one card. A group runs to ninety settings, and the list can only scroll and mount whole items.
+ */
+type Item =
+  | { readonly section: true }
+  | {
+      readonly section?: false;
+      readonly rows: readonly SettingDefinition[];
+      /** The slice that opens its group's card with the group's name. */
+      readonly first: boolean;
+      readonly last: boolean;
+    };
+
+const SLICE = 3;
+
 /** Columns the Reset, Revert and Save buttons need at regular size, with their gaps. */
 const ACTIONS_WIDE = 44;
-
-/** Fourteen tabs would take five rows on a phone: one row steps through them instead. */
-function TabStepper({ page }: { readonly page: SettingsPage }): ReactElement {
-  const { theme } = useEnvironment();
-  const { page: padding } = useMetrics();
-  const tab = useStore(page.state, (s) => s.tab);
-  const at = page.tabs.indexOf(tab);
-  return (
-    <div className={`flex flex-row items-center ${gapOf(1)} ${px(padding)}`}>
-      <Button variant="quiet" tabStop={false} label={"\u2039"} onPress={() => page.nextTab(-1)} />
-      <span
-        className={`flex-1 text-center ${theme.typography.body} ${theme.typography.strong} text-ink`}
-      >
-        {`${tab}  ${at + 1}/${page.tabs.length}`}
-      </span>
-      <Button variant="quiet" tabStop={false} label={"\u203a"} onPress={() => page.nextTab(1)} />
-    </div>
-  );
-}
-
-/** The tabs as a list down the left of a wide window; the open tab is filled. */
-function Sidebar({ page }: { readonly page: SettingsPage }): ReactElement {
-  const { theme } = useEnvironment();
-  const tab = useStore(page.state, (s) => s.tab);
-  // A short window lists fewer tabs than there are: the open one (a row each) must stay on screen.
-  const list = useRef<DirectHandle>(null);
-  const at = page.tabs.indexOf(tab);
-  useEffect(() => {
-    const room = list.current?.getRect()?.height;
-    const top = list.current?.getScroll()?.offset.row;
-    if (room === undefined || top === undefined) return;
-    if (at < top) list.current?.scrollTo(at);
-    else if (at >= top + room) list.current?.scrollTo(at - room + 1);
-  }, [at]);
-  return (
-    <div ref={list} className="flex flex-col shrink-0 overflow-y-auto" style={{ width: "22ch" }}>
-      {page.tabs.map((name) => (
-        <div
-          key={name}
-          className={`flex flex-row items-center px-4 truncate ${theme.radius.control} ${name === tab ? "bg-selected text-ink font-semibold" : "text-subtle"}`}
-          onClick={() => page.nextTab(page.tabs.indexOf(name) - page.tabs.indexOf(tab))}
-        >
-          {name}
-        </div>
-      ))}
-    </div>
-  );
-}
 
 /** The full-screen Settings page: tabs, search, one row per setting, explicit Save. */
 export function SettingsView({
@@ -97,15 +72,43 @@ export function SettingsView({
   const field = useRef<DirectHandle>(null);
   // The page took the composer's place: the field takes its focus, again after each mode switch.
   useEffect(() => field.current?.focus(), [editing]);
+  /** The list's box, for the room the selected row must fit in. */
   const body = useRef<DirectHandle>(null);
+  const feed = useRef<VirtualFeedHandle>(null);
   const section = useRef<DirectHandle>(null);
   const sectionFocus = useFocusManagerRef(section);
-  const scrollBy = (rows: number): void => {
-    const at = body.current?.getScroll();
-    if (at !== null && at !== undefined) body.current?.scrollTo(Math.max(0, at.offset.row + rows));
-  };
+  const scrollBy = (rows: number): void => feed.current?.scrollBy(rows, "row");
   const selectedRow = useRef<DirectHandle>(null);
-  useRevealOnSelect(body, selectedRow, `${state.tab}:${state.selected}`);
+  // Scroll the selected row into view once per move, when it has a place: it has none while its
+  // group is not mounted, so the list is asked to mount it and the row's own layout comes back here.
+  const pending = useRef(true);
+  const asked = useRef("");
+  const revealKey = `${state.tab}:${state.selected}`;
+  useEffect(() => {
+    pending.current = true;
+  }, [revealKey]);
+  const reveal = (): void => {
+    const box = body.current?.getRect();
+    if (!pending.current || !box) return;
+    const row = selectedRow.current?.getRect();
+    if (!row) {
+      const at = items.findIndex((item) => !item.section && item.rows.some((d) => d === selected));
+      if (at >= 0 && asked.current !== revealKey) {
+        asked.current = revealKey;
+        feed.current?.scrollToIndex(at, "start");
+      }
+      return;
+    }
+    pending.current = false;
+    const top = row.row - box.row;
+    const overflow = row.row + row.height - (box.row + box.height);
+    const delta = top < 0 || row.height > box.height ? top : Math.max(0, overflow);
+    if (delta !== 0) feed.current?.scrollBy(delta, "row");
+  };
+  const revealNow = useRef(reveal);
+  revealNow.current = reveal;
+  const onPlaced = useCallback(() => revealNow.current(), []);
+  useEffect(reveal);
 
   const onKeyDown = (event: KeyEvent): void => {
     const consume = (): void => {
@@ -187,6 +190,20 @@ export function SettingsView({
   // On a phone the three buttons share the footer's width.
   const fill = narrow ? "flex-1" : "";
 
+  const items: Item[] = [
+    ...(state.query === "" ? [{ section: true } as const] : []),
+    ...groups.flatMap((group) =>
+      Array.from(
+        { length: Math.ceil(group.length / SLICE) },
+        (_, at): Item => ({
+          rows: group.slice(at * SLICE, (at + 1) * SLICE),
+          first: at === 0,
+          last: (at + 1) * SLICE >= group.length,
+        }),
+      ),
+    ),
+  ];
+  const card = theme.radius.card;
   const content =
     Active !== undefined ? (
       <Active />
@@ -194,51 +211,70 @@ export function SettingsView({
       <div
         key={state.tab}
         ref={body}
-        className={`flex flex-col flex-1 min-w-0 min-h-0 ${narrow ? pad : "pr-2"} overflow-y-auto`}
+        className={`flex flex-col flex-1 min-w-0 min-h-0 ${narrow ? pad : "pr-2"}`}
       >
-        <div className={`flex flex-col shrink-0 ${gapY(1)}`}>
-          {state.query === "" && (
-            <div
-              ref={section}
-              className={`flex flex-col ${gapY(1)}`}
-              onKeyDown={(event) => {
-                if (event.key !== "Escape" || event.modifiers.length > 0) return;
-                event.preventDefault();
-                event.stopPropagation();
-                field.current?.focus();
-              }}
-            >
-              <Slot id={`settings.section.${slug(state.tab)}`} props={{ tab: state.tab }} />
-            </div>
-          )}
-          {list.length === 0 && <span className="text-subtle">{ui.noMatches}</span>}
-          {groups.map((group) => {
-            const definition = group[0];
-            if (definition === undefined) return null;
-            return (
-              <Card key={definition.id} className={gapY(tall ? 1 : 0)}>
-                <SectionHeader
-                  title={
-                    state.query === ""
-                      ? definition.ui.group
-                      : `${definition.ui.tab} / ${definition.ui.group}`
-                  }
-                />
-                <div className={`flex flex-col ${gapY(tall ? 1 : 0)}`}>
-                  {group.map((item) => (
-                    <SettingRow
-                      key={item.id}
-                      page={page}
-                      definition={item}
-                      selected={item === selected}
-                      rowRef={selectedRow}
-                    />
-                  ))}
+        {list.length === 0 && <span className="text-subtle">{ui.noMatches}</span>}
+        {/* Only the cards near the window are mounted: a tab can hold over a thousand settings. */}
+        <VirtualFeed
+          key={state.tab}
+          ref={feed}
+          items={items}
+          getKey={(item) => (item.section ? "section" : (item.rows[0]?.id ?? ""))}
+          initialPosition="head"
+          followTail={false}
+          className="flex flex-col flex-1 min-w-0 min-h-0"
+          renderItem={(item) => {
+            if (item.section)
+              return (
+                <div
+                  ref={section}
+                  className={`flex flex-col ${gapY(1)}`}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Escape" || event.modifiers.length > 0) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    field.current?.focus();
+                  }}
+                >
+                  <Slot id={`settings.section.${slug(state.tab)}`} props={{ tab: state.tab }} />
                 </div>
-              </Card>
+              );
+            const definition = item.rows[0];
+            if (definition === undefined) return null;
+            const space = gapY(tall ? 1 : 0);
+            return (
+              <div
+                className={`flex flex-col bg-raised ${px(2)} ${space} ${
+                  item.first ? `${card.replace("rounded-", "rounded-t-")} pt-[16px]` : ""
+                } ${item.last ? `${card.replace("rounded-", "rounded-b-")} pb-[16px] mb-[16px]` : tall ? "pb-[16px]" : ""}`}
+              >
+                <OnCardProvider value>
+                  {item.first && (
+                    <SectionHeader
+                      title={
+                        state.query === ""
+                          ? definition.ui.group
+                          : `${definition.ui.tab} / ${definition.ui.group}`
+                      }
+                    />
+                  )}
+                  <div className={`flex flex-col ${space}`}>
+                    {item.rows.map((row) => (
+                      <SettingRow
+                        key={row.id}
+                        page={page}
+                        definition={row}
+                        selected={row === selected}
+                        rowRef={selectedRow}
+                        onPlaced={onPlaced}
+                      />
+                    ))}
+                  </div>
+                </OnCardProvider>
+              </div>
             );
-          })}
-        </div>
+          }}
+        />
       </div>
     );
 
@@ -305,6 +341,11 @@ export function SettingsView({
           </div>
         ) : (
           content
+        )}
+        {shownPanel === undefined && selected !== undefined && (
+          <div className={`flex flex-col ${pad}`}>
+            <SettingDetail page={page} definition={selected} />
+          </div>
         )}
         <div className={`flex ${narrow ? "flex-col" : `flex-row items-center ${gapOf(2)}`} ${pad}`}>
           <div className="flex flex-col flex-1 min-w-0">
