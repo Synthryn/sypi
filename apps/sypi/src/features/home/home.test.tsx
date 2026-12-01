@@ -7,6 +7,8 @@ afterEach(async () => {
   await mounted?.view.unmount();
   mounted = undefined;
 });
+const FOUR =
+  "Explain this codebase | Find and fix a bug | Write tests for a module | Review my recent changes";
 const open = async (options: Options = {}) => {
   mounted = await openHome(options);
   return mounted;
@@ -261,7 +263,7 @@ describe("home dashboard settings", () => {
   });
 
   it("keeps the welcome heading, model button and starting points", async () => {
-    const t = await open({});
+    const t = await open({ settings: { emptyState: { suggestions: FOUR } } });
     const frame = t.view.frame();
     expect(frame).toContain("Welcome to SyPi");
     expect(frame).toContain("Choose a model");
@@ -269,7 +271,7 @@ describe("home dashboard settings", () => {
   });
 
   it("a starting point fills the draft", async () => {
-    const t = await open({});
+    const t = await open({ settings: { emptyState: { suggestions: FOUR } } });
     t.client.switchSession("s9");
     t.client.flush();
     await t.settle();

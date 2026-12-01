@@ -3,10 +3,19 @@ import { selectDraft } from "../../state/selectors.ts";
 import { mountFeature } from "../testing.tsx";
 import { transcriptFeature } from "./index.ts";
 
-const open = (settings: Record<string, Record<string, unknown>> = {}) =>
-  mountFeature(transcriptFeature, ["transcript"], { settings });
+const FOUR =
+  "Explain this codebase | Find and fix a bug | Write tests for a module | Review my recent changes";
+const open = (
+  settings: Record<string, Record<string, unknown>> = { emptyState: { suggestions: FOUR } },
+) => mountFeature(transcriptFeature, ["transcript"], { settings });
 
 describe("empty transcript", () => {
+  it("offers no suggestions until the settings name some", async () => {
+    const t = await open({});
+    expect(t.view.frame()).toContain("Welcome to SyPi");
+    expect(t.view.frame()).not.toContain("Explain this codebase");
+  });
+
   it("welcomes with the heading, the empty label, suggestions and key hints", async () => {
     const t = await open();
     const frame = t.view.frame();
@@ -31,6 +40,7 @@ describe("empty transcript", () => {
   it("the model button opens the model picker action", async () => {
     const picked: string[] = [];
     const t = await mountFeature(transcriptFeature, ["transcript"], {
+      settings: { emptyState: { suggestions: FOUR } },
       before: ({ actions }) =>
         actions.register({
           id: "model.pick",
@@ -45,6 +55,7 @@ describe("empty transcript", () => {
   it("choosing a suggestion fills the composer draft instead of sending it", async () => {
     const focused: string[] = [];
     const t = await mountFeature(transcriptFeature, ["transcript"], {
+      settings: { emptyState: { suggestions: FOUR } },
       before: ({ actions }) =>
         actions.register({
           id: "composer.focus",

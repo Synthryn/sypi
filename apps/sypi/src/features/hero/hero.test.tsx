@@ -50,6 +50,9 @@ afterEach(async () => {
   for (const shell of open.splice(0)) await shell.stop();
 });
 
+const FOUR =
+  "Explain this codebase | Find and fix a bug | Write tests for a module | Review my recent changes";
+
 async function landing(
   settings: Record<string, Record<string, unknown>> = {},
   size = { columns: 120, rows: 40 },
@@ -286,7 +289,11 @@ describe("the suggestions under the composer", () => {
     { columns: 45, rows: 24 },
   ];
   it.each(SIZES)("keep a sign for what does not fit at $columns x $rows", async (size) => {
-    const { shell } = await landing({ ui: { buttonSize: "regular" } }, size, dashboard());
+    const { shell } = await landing(
+      { ui: { buttonSize: "regular" }, emptyState: { suggestions: FOUR } },
+      size,
+      dashboard(),
+    );
     const frame = shell.view.frame();
     const shown = ["Explain", "Find and fix", "Write tests", "Review my"].filter((word) =>
       frame.includes(word),
@@ -296,7 +303,11 @@ describe("the suggestions under the composer", () => {
   });
 
   it("shows them all, with no More chip, when there is room", async () => {
-    const { shell } = await landing({}, { columns: 150, rows: 60 }, dashboard());
+    const { shell } = await landing(
+      { emptyState: { suggestions: FOUR } },
+      { columns: 150, rows: 60 },
+      dashboard(),
+    );
     const frame = shell.view.frame();
     expect(frame).toContain("Review my recent changes");
     expect(frame).not.toContain("More");
@@ -304,7 +315,11 @@ describe("the suggestions under the composer", () => {
 
   it("opens the rest on More and folds them back on Less", async () => {
     const { shell } = await landing(
-      { progress: { reduceMotion: true }, ui: { buttonSize: "regular" } },
+      {
+        progress: { reduceMotion: true },
+        ui: { buttonSize: "regular" },
+        emptyState: { suggestions: FOUR },
+      },
       { columns: 80, rows: 24 },
       dashboard(),
     );

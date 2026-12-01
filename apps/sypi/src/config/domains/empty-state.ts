@@ -14,11 +14,10 @@ const emptyStateTitle = textSetting({
 
 const emptyStateSuggestions = textSetting({
   id: "emptyState.suggestions",
-  default:
-    "Explain this codebase | Find and fix a bug | Write tests for a module | Review my recent changes",
+  default: "",
   empty: true,
   description:
-    "Suggestion chips on the welcome card, separated by |; choosing one fills the composer. Empty shows none.",
+    "Suggestion chips on the welcome card, separated by |; choosing one fills the composer. Empty (the default) shows none.",
   ui: ui("Suggestions"),
 });
 
