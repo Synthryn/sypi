@@ -344,7 +344,8 @@ export class MemoryConsumer implements Port {
     input: { id: string; text: string; source: string },
     fits: Fits,
   ) {
-    return this.invoke("memory.write", occurrenceId, scope, input, fits);
+    // Only the address handler answers with an AddressReply; a write never does.
+    return this.invoke("memory.write", occurrenceId, scope, input, fits) as Promise<Output>;
   }
 
   /** The handlers that rank, pin and reflect; undefined for the original ones. */
@@ -355,7 +356,7 @@ export class MemoryConsumer implements Port {
     input: unknown,
     fits: Fits,
     remainingMs: number,
-  ): Promise<Output | AddressReply | undefined> {
+  ): Promise<Output | Pick<AddressReply, "text"> | undefined> {
     const args = input as {
       id?: string;
       query?: string;

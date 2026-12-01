@@ -7,7 +7,11 @@ import type { MemorySnapshot } from "./state-model.ts";
 const LIST_ROWS = 200;
 
 /** `@memory` lists the profile's memories; `@memory/<id>` reads one with its source. */
-export function memoryAddress(input: unknown, snapshot: MemorySnapshot, fits: Fits): AddressReply {
+export function memoryAddress(
+  input: unknown,
+  snapshot: MemorySnapshot,
+  fits: Fits,
+): Pick<AddressReply, "text"> {
   const { path } = addressRequest(input);
   const id = path.replace(/^\/+|\/+$/gu, "");
   let text: string;
