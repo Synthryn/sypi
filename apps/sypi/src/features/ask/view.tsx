@@ -5,12 +5,21 @@ import type { AskEntity } from "../../state/entities.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { Button } from "../../ui/button.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
+import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { revealIn } from "../extensions/reveal.ts";
 import { KeyHints } from "../key-hints.tsx";
 import { PermissionCard } from "./permission.tsx";
 import { fill } from "../../text/template.ts";
-import { cardLimit, sameQueue, selectAskQueue, timeLeft, type Asks } from "./model.ts";
+import {
+  cardLimit,
+  COMPACT_BELOW_ROWS,
+  sameQueue,
+  selectAskQueue,
+  timeLeft,
+  type Asks,
+} from "./model.ts";
 
 interface KeyEvent {
   readonly key: string;
@@ -98,6 +107,10 @@ function AskCard({
   const { rows: screenRows } = useRenderContext().viewport;
   const limit = cardLimit(settings, screenRows);
   const list = useRef<DirectHandle>(null);
+  const metrics = useMetrics();
+  const more = useMoreBelow();
+  // A short window keeps the answers one row tall so the question keeps its room.
+  const size = screenRows < COMPACT_BELOW_ROWS ? "compact" : undefined;
   const options = useRef<(DirectHandle | null)[]>([]);
   // The option under the cursor stays on screen while the list scrolls.
   useEffect(() => {
@@ -195,7 +208,11 @@ function AskCard({
       </span>
       {!text && (
         <div className="flex flex-col min-h-[3rem] shrink">
-          <div ref={list} className="flex flex-col min-h-[3rem] shrink overflow-y-auto">
+          <div
+            ref={list}
+            className="flex flex-col min-h-[3rem] shrink overflow-y-auto"
+            {...more.track}
+          >
             {ask.options.map((option, index) => {
               const chosen = ui.chosen.includes(index);
               const marker = multiple
@@ -212,7 +229,9 @@ function AskCard({
                   ref={(node) => {
                     options.current[index] = node;
                   }}
-                  className={`flex flex-row items-start shrink-0 ${gap} px-2 ${ring} ${theme.radius.control}`}
+                  className={`flex flex-row items-start shrink-0 ${gap} px-2 ${ring} ${theme.radius.control} ${
+                    metrics.touch ? "py-[16px]" : ""
+                  }`}
                   onClick={press(() => asks.pick(index))}
                 >
                   <span className={chosen ? "text-accent" : "text-subtle"}>{marker}</span>
@@ -236,6 +255,7 @@ function AskCard({
               );
             })}
           </div>
+          {more.below && <MoreBelow />}
         </div>
       )}
       <div
@@ -267,9 +287,15 @@ function AskCard({
           </div>
         )}
         <div className="flex-1" />
-        <Button label={settings.skip} iconOnly={false} onPress={press(() => void asks.skip())} />
+        <Button
+          label={settings.skip}
+          size={size}
+          iconOnly={false}
+          onPress={press(() => void asks.skip())}
+        />
         <Button
           label={settings.submit}
+          size={size}
           variant="primary"
           iconOnly={false}
           onPress={press(() => void asks.submit())}

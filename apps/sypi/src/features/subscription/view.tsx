@@ -3,6 +3,7 @@ import type { SubscriptionPauseView } from "../../../../../packages/protocol/src
 import type { AppStore } from "../../state/app-state.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Button } from "../../ui/button.tsx";
 import { useNow } from "./clock.ts";
 import { bannerText, nextPause, type SubscriptionControl } from "./model.ts";
 
@@ -30,18 +31,18 @@ export function PauseBanner({
     >
       <span className="text-warning">{bannerText(summary, settings)}</span>
       <div className={`flex flex-row items-center ${gap}`}>
-        <button
-          className={`px-2 bg-accent text-on-accent ${theme.radius.control}`}
-          onClick={() => void control.resume()}
-        >
-          {settings.resumeLabel}
-        </button>
-        <button
-          className={`px-2 bg-danger-soft text-ink ${theme.radius.control}`}
-          onClick={() => void control.cancel()}
-        >
-          {settings.cancelLabel}
-        </button>
+        <Button
+          label={settings.resumeLabel}
+          variant="primary"
+          iconOnly={false}
+          onPress={() => void control.resume()}
+        />
+        <Button
+          label={settings.cancelLabel}
+          variant="secondary"
+          iconOnly={false}
+          onPress={() => void control.cancel()}
+        />
       </div>
       {ui.failure !== undefined && (
         <span className="text-danger">{`${settings.failed}: ${ui.failure}`}</span>

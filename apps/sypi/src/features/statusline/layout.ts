@@ -1,6 +1,11 @@
 import { graphemes } from "../../text/graphemes.ts";
 const width = (text: string): number => graphemes(text).length;
 
+/** Cells a pressable segment's button adds around its text (`px-1` at each side). */
+export const PRESS_PAD = 2;
+const span = (item: Placed): number =>
+  width(item.text) + (item.action === undefined ? 0 : PRESS_PAD);
+
 /** How a package marks a segment; `neutral` leaves the bar's own colour. */
 export type SegmentTone = "neutral" | "accent" | "info" | "success" | "warning" | "danger";
 
@@ -15,7 +20,7 @@ export interface Placed {
 /** Cells of one group: its texts and the separators between them. */
 function cells(group: readonly Placed[], separator: string): number {
   return (
-    group.reduce((sum, item) => sum + width(item.text), 0) +
+    group.reduce((sum, item) => sum + span(item), 0) +
     Math.max(0, group.length - 1) * width(separator)
   );
 }

@@ -14,10 +14,14 @@ import {
 import { useNarrow } from "../../shell/responsive.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { IconId } from "../../theme/tokens.ts";
+import { clip } from "../../text/graphemes.ts";
 import { Icon } from "../../ui/icon.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { ModalSheet } from "../modal-sheet.tsx";
+import { ModalSheet, useFullscreen } from "../modal-sheet.tsx";
 import { rank } from "./scopes.ts";
+
+/** Columns of the search box a placeholder cannot use: the sheet padding, borders and the search icon. */
+const SEARCH_CHROME = 9;
 
 /** An entry of the palette; `icon` is the glyph in the column before its label. */
 export interface PaletteItem extends CommandPaletteItem {
@@ -94,7 +98,10 @@ export function PaletteSheet({
   const { theme } = useEnvironment();
   const metrics = useMetrics();
   const narrow = useNarrow();
-  const { rows } = useRenderContext().viewport;
+  const { rows, columns } = useRenderContext().viewport;
+  const fullscreen = useFullscreen();
+  // The field shows no ellipsis of its own: a placeholder wider than the box is cut here.
+  const room = (fullscreen ? columns : Math.min(width, columns - 2)) - SEARCH_CHROME;
   const aside = detailsWidth > 0 && !narrow;
   const [query, setQuery] = useState("");
   const groups = grouped(sources, query, maxResults);
@@ -135,7 +142,7 @@ export function PaletteSheet({
       {item.owner === undefined || metrics.touch ? null : (
         <span className={`shrink-0 ${theme.typography.footnote}`}>{item.owner}</span>
       )}
-      {item.shortcut === undefined ? null : (
+      {item.shortcut === undefined || narrow ? null : (
         <span className={`shrink-0 ${theme.typography.footnote}`}>{item.shortcut}</span>
       )}
     </ListBoxItem>
@@ -162,7 +169,7 @@ export function PaletteSheet({
           >
             <Group>
               <Icon name="search" className="text-subtle" />
-              <Input placeholder={placeholder} />
+              <Input placeholder={clip(placeholder, room)} />
             </Group>
           </SearchField>
           <ListBox

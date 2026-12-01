@@ -4,6 +4,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { type ImageAttachment, type ImageIntake } from "./intake.ts";
 import { ImageView, undrawable } from "./view.tsx";
+import { Button } from "../../ui/button.tsx";
 import { fill } from "../../text/template.ts";
 
 const NONE: readonly ImageAttachment[] = [];
@@ -33,9 +34,14 @@ function Chip({
           height: image.height ?? t.unknownSize,
         })}
       </span>
-      <button className="text-accent" onClick={onRemove}>
-        {t.chipRemove}
-      </button>
+      <Button
+        label={t.chipRemove}
+        variant="quiet"
+        size="compact"
+        iconOnly={false}
+        className="text-accent"
+        onPress={onRemove}
+      />
     </div>
   );
 }

@@ -1,9 +1,10 @@
 import type { ReactElement } from "react";
-import { CommandPalette } from "sytui";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import { postNotice } from "../../state/notice.ts";
 import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { PaletteSheet } from "../palette/sheet.tsx";
 import { createStore, type Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { resumeSession } from "../library/index.tsx";
@@ -29,15 +30,16 @@ interface Sheet {
 
 function Chooser({ sheet }: { readonly sheet: Store<Sheet | undefined> }): ReactElement | null {
   const current = useStore(sheet, (value) => value);
+  const { config } = useEnvironment();
   if (current === undefined) return null;
   return (
-    <CommandPalette
-      isOpen
-      onOpenChange={(open) => {
-        if (!open) sheet.set(undefined);
-      }}
+    <PaletteSheet
+      onClose={() => sheet.set(undefined)}
       title={current.title}
       placeholder={current.placeholder}
+      emptyLabel={config.palette.emptyLabel}
+      width={config.palette.width}
+      detailsWidth={40}
       sources={[{ id: "fork", title: current.title, items: [...current.items] }]}
       onAction={(item) => {
         sheet.set(undefined);

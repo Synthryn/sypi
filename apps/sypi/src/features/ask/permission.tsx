@@ -4,7 +4,8 @@ import { useStore } from "../../state/store.ts";
 import { useRenderContext } from "sytui";
 import { Button } from "../../ui/button.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { cardLimit, type Asks } from "./model.ts";
+import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
+import { cardLimit, COMPACT_BELOW_ROWS, type Asks } from "./model.ts";
 
 /** Presses are ignored this long after the card appears, so keys typed for the composer answer nothing. */
 const SETTLE_MS = 1000;
@@ -27,7 +28,9 @@ export function PermissionCard({
   const { gap, padCard } = theme.spacing[config.density];
   const ui = useStore(asks.ui, (state) => state);
   // Like a question card, it never takes more than its share of the screen: the words scroll inside it.
-  const limit = cardLimit(config.ask, useRenderContext().viewport.rows);
+  const { rows } = useRenderContext().viewport;
+  const limit = cardLimit(config.ask, rows);
+  const more = useMoreBelow();
   const [ready, setReady] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setReady(true), SETTLE_MS);
@@ -44,13 +47,14 @@ export function PermissionCard({
           {config.ask.permissionTitle}
         </span>
       </div>
-      <div className={`flex flex-col min-h-[3rem] shrink overflow-y-auto ${gap}`}>
+      <div className={`flex flex-col min-h-[3rem] shrink overflow-y-auto ${gap}`} {...more.track}>
         <div className="flex flex-col shrink-0">
           <span className={`${theme.typography.strong} text-ink break-words`}>{origin.id}</span>
           <span className="text-subtle break-words">{origin.origin}</span>
         </div>
         <span className="text-ink break-words shrink-0">{ask.question}</span>
       </div>
+      {more.below && <MoreBelow />}
       {ui.failure !== undefined && (
         <span className="text-danger shrink-0">{`${config.ask.failed}: ${ui.failure}`}</span>
       )}
@@ -60,6 +64,7 @@ export function PermissionCard({
             key={option.label}
             label={option.label}
             variant={index === ask.options.length - 1 ? "primary" : "secondary"}
+            size={rows < COMPACT_BELOW_ROWS ? "compact" : undefined}
             iconOnly={false}
             onPress={() => {
               if (ready) void asks.choose(option.label);

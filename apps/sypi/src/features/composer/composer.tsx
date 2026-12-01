@@ -31,7 +31,7 @@ import {
   type ShellLine,
 } from "./providers.ts";
 import { composerKey } from "./preset-keys.ts";
-import { CompletionList } from "./completion-list.tsx";
+import { CompletionList, useCompletionRows } from "./completion-list.tsx";
 import { ComposerFrame } from "./frame.tsx";
 import { PasteMenu } from "./paste-menu-view.tsx";
 import { usePasteMenu } from "./use-paste-menu.ts";
@@ -144,7 +144,8 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
           : [];
   const open = matches.length > 0 && dismissedFor !== draft;
   const selected = Math.min(picked, Math.max(0, matches.length - 1));
-  const first = Math.max(0, selected - (config.completionRows - 1));
+  const completionRows = useCompletionRows();
+  const first = Math.max(0, selected - (completionRows - 1));
 
   const setDraft = (value: string): void => {
     setPicked(0);
@@ -152,8 +153,8 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
     client.setDraft(sessionId, value);
   };
 
-  const accept = (): void => {
-    const choice = matches[selected];
+  const accept = (index = selected): void => {
+    const choice = matches[index];
     if (choice === undefined || trigger === undefined) return;
     const next = draft.slice(0, trigger.start) + choice.replacement;
     cursor.current = next.length;
@@ -351,7 +352,13 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
         pasteMenu.open ? (
           <PasteMenu selected={pasteMenu.picked} onPick={(choice) => void pasteMenu.pick(choice)} />
         ) : open ? (
-          <CompletionList matches={matches} first={first} selected={selected} />
+          <CompletionList
+            matches={matches}
+            first={first}
+            selected={selected}
+            rows={completionRows}
+            onPick={accept}
+          />
         ) : null
       }
       pastes={pasteMenu.chips}

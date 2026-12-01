@@ -1,10 +1,10 @@
 import type { ReactElement } from "react";
-import { CommandPalette } from "sytui";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { type Store } from "../../state/create-store.ts";
 import { Prose } from "../../text/prose.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
+import { PaletteSheet } from "../palette/sheet.tsx";
 import { Card } from "../ui.tsx";
 import { sameTurns, selectTurns, toolsText, type Turn } from "./model.ts";
 import { fill } from "../../text/template.ts";
@@ -26,11 +26,12 @@ function Picker({ client, open, reveal }: PickerProps): ReactElement {
     keywords: turn.title,
   }));
   return (
-    <CommandPalette
-      isOpen
-      onOpenChange={(next) => open.set(next)}
+    <PaletteSheet
+      onClose={() => open.set(false)}
       title={ui.title}
       placeholder={turns.length === 0 ? ui.empty : ui.placeholder}
+      emptyLabel={ui.empty}
+      width={config.palette.width}
       sources={[{ id: "outline", title: ui.title, items }]}
       onAction={(item) => {
         const turn = turns.find((entry) => entry.id === item.id);

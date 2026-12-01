@@ -85,6 +85,24 @@ describe("question card height", () => {
     }
   });
 
+  it("says more options wait below the scrolled list, and keeps its buttons one row tall on a short window", async () => {
+    const m = await mount();
+    try {
+      const frame = m.view.frame();
+      expect(frame).toContain(configWith({}).pluginViews.moreBelow);
+      const rows = frame.split("\n");
+      const submit = rows.findIndex((line) => line.includes("Submit"));
+      // A compact button has no blank row between its label and the card's border below the buttons.
+      expect(
+        rows
+          .slice(submit + 1)
+          .filter((line) => line.trim() === "│" || /^│\s*│$/u.test(line.trim())),
+      ).toHaveLength(0);
+    } finally {
+      await m.view.unmount();
+    }
+  });
+
   it("follows the cursor: the last option is on screen after moving down to it", async () => {
     const m = await mount();
     try {

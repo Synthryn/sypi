@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import { ListRow } from "../../ui/list.tsx";
+import { useNarrow } from "../../shell/responsive.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { PASTE_OPTIONS, type PasteChoice } from "./paste-menu.ts";
 
@@ -12,6 +13,8 @@ export function PasteMenu({
   readonly onPick: (choice: PasteChoice) => void;
 }): ReactElement {
   const { theme } = useEnvironment();
+  // A phone keyboard has no Alt: the chords are for a desktop.
+  const narrow = useNarrow();
   return (
     <div
       className={`flex flex-col mb-1 bg-overlay ${theme.radius.card} ${theme.elevation.popover}`}
@@ -24,7 +27,7 @@ export function PasteMenu({
           tabStop={false}
           title={option.title}
           accessory={<span className={theme.typography.footnote}>{option.detail}</span>}
-          shortcut={`Alt+${option.key.toUpperCase()}`}
+          {...(narrow ? {} : { shortcut: `Alt+${option.key.toUpperCase()}` })}
           selected={index === selected}
           onPress={() => onPick(option.id)}
         />

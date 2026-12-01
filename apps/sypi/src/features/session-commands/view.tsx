@@ -3,6 +3,7 @@ import { Markdown } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Button as KitButton } from "../../ui/button.tsx";
 import { SESSION_HANDOFF } from "../handoff/model.ts";
 import {
   SESSION_ACTIONS,
@@ -25,11 +26,13 @@ function Button({
   tone: string;
   onClick: () => void;
 }): ReactElement {
-  const { theme } = useEnvironment();
   return (
-    <button className={`px-2 ${tone} ${theme.radius.control}`} onClick={onClick}>
-      {label}
-    </button>
+    <KitButton
+      label={label}
+      variant={tone === PRIMARY ? "primary" : "secondary"}
+      iconOnly={false}
+      onPress={onClick}
+    />
   );
 }
 

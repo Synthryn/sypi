@@ -1,11 +1,10 @@
 import type { ReactElement } from "react";
-import { CommandPalette } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { LIST_CLASSES } from "../palette/classes.ts";
+import { PaletteSheet } from "../palette/sheet.tsx";
 import { REVEAL_ACTION } from "../transcript/index.ts";
 import type { Pins } from "./pins.ts";
 import { fill } from "../../text/template.ts";
@@ -42,14 +41,12 @@ export function PinsList({
     label: fill(ui.pinsUnpinLabel, { text: pin.text }),
   }));
   return (
-    <CommandPalette
-      isOpen
-      onOpenChange={(next) => {
-        if (!next) open.set(false);
-      }}
+    <PaletteSheet
+      onClose={() => open.set(false)}
       title={ui.pinsTitle}
       placeholder={list.length === 0 ? ui.pinsEmpty : ui.pinsPlaceholder}
-      classes={LIST_CLASSES}
+      emptyLabel={ui.pinsEmpty}
+      width={config.palette.width}
       sources={[
         { id: "pins", title: ui.pinsTitle, items: jump },
         { id: "unpin", title: ui.pinsUnpinTitle, items: unpin },

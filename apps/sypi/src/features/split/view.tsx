@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { CommandPalette, useRenderContext, VirtualFeed, type DirectPointerEvent } from "sytui";
+import { useRenderContext, VirtualFeed, type DirectPointerEvent } from "sytui";
 import type { LibrarySession } from "../../runtime/control.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessageIds } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { LIST_CLASSES } from "../palette/classes.ts";
-import { rank } from "../palette/scopes.ts";
+import { PaletteSheet } from "../palette/sheet.tsx";
 import { createGrouper } from "../transcript/groups.ts";
 import { MessageItem } from "../transcript/message.tsx";
 import { IconButton } from "../../ui/button.tsx";
@@ -167,22 +166,13 @@ function Chooser({
   }, [split]);
   const items = chooserItems(client, saved, settings);
   return (
-    <CommandPalette
-      isOpen
-      onOpenChange={(open) => {
-        if (!open) split.stopChoosing();
-      }}
+    <PaletteSheet
+      onClose={() => split.stopChoosing()}
       title={settings.chooserTitle}
       placeholder={settings.chooserPlaceholder}
       emptyLabel={settings.chooserEmpty}
-      classes={LIST_CLASSES}
-      sources={[
-        {
-          id: "sessions",
-          title: settings.chooserTitle,
-          items: (query) => rank(items, query),
-        },
-      ]}
+      width={config.palette.width}
+      sources={[{ id: "sessions", title: settings.chooserTitle, items }]}
       onAction={(item) => void split.show(item.id, item.label)}
     />
   );

@@ -164,7 +164,7 @@ export function StatusLine({
             {at > 0 && <Prose text={separator} />}
             {press(
               item,
-              TEXT[item.tone ?? "neutral"],
+              `${TEXT[item.tone ?? "neutral"]} px-1`,
               <div className={TEXT[item.tone ?? "neutral"]}>
                 <Prose text={item.text} />
               </div>,

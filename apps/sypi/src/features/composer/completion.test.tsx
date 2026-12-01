@@ -23,6 +23,23 @@ describe("composer prefix completion", () => {
     }
   });
 
+  it("a tap on a completion row inserts it, and the row is a three-row target on a phone", async () => {
+    const workspace = workspaceWithGit();
+    const mounted = await mount({}, { workspace, columns: 45 });
+    try {
+      await mounted.view.user.keyboard("@src/");
+      await until(mounted, "@src/model.ts");
+      const lines = mounted.view.frame().split("\n");
+      const at = (text: string): number => lines.findIndex((line) => line.includes(text));
+      expect(Math.abs(at("@src/model.ts") - at("@src/main.ts"))).toBeGreaterThanOrEqual(3);
+      await mounted.view.user.press(mounted.view.getByRole("button", { name: "@src/main.ts" }));
+      expect(mounted.view.frame()).toContain("@src/main.ts");
+    } finally {
+      await mounted.view.unmount();
+      rmSync(workspace, { recursive: true });
+    }
+  });
+
   it("a folder can be entered and its files chosen", async () => {
     const workspace = workspaceWithGit();
     const mounted = await mount({}, { workspace });

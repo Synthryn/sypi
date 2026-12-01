@@ -1,18 +1,39 @@
 import type { ReactElement } from "react";
+import { Button as Pressable, useRenderContext } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
 import type { Candidate } from "./providers.ts";
+
+/** Rows kept for everything but the popover (header, composer, status line) on a touch screen. */
+const CHROME_ROWS = 16;
+
+/** Candidates the popover shows at once: the setting, fewer on a touch screen where each is a 3-row target. */
+export function useCompletionRows(): number {
+  const { config } = useEnvironment();
+  const metrics = useMetrics();
+  const { rows } = useRenderContext().viewport;
+  if (!metrics.touch) return config.composer.completionRows;
+  const room = Math.floor((rows - CHROME_ROWS) / metrics.buttonRows);
+  return Math.max(2, Math.min(config.composer.completionRows, room));
+}
 
 /** The popover of `/`, `@` and `$` completions: `rows` of them from `first`, the `selected` one highlighted. */
 export function CompletionList({
   matches,
   first,
   selected,
+  rows,
+  onPick,
 }: {
   readonly matches: readonly Candidate[];
   readonly first: number;
   readonly selected: number;
+  readonly rows: number;
+  /** A tap on a row: the candidate at this index in `matches`. */
+  readonly onPick: (index: number) => void;
 }): ReactElement {
   const { theme, config } = useEnvironment();
+  const metrics = useMetrics();
   // Command icons are theme icons; file and skill glyphs only have the settings table.
   const glyphOf = (key: string): string =>
     (theme.icons as Readonly<Record<string, string>>)[key] ?? config.icons[key] ?? "";
@@ -20,12 +41,19 @@ export function CompletionList({
     <div
       className={`flex flex-col border border-border bg-raised ${theme.radius.card} ${theme.elevation.popover}`}
     >
-      {matches.slice(first, first + config.composer.completionRows).map((item, offset) => (
-        <div
+      {matches.slice(first, first + rows).map((item, offset) => (
+        <Pressable
           key={item.key}
-          className={`flex flex-row items-center gap-2 px-2 rounded-md text-ink ${
-            first + offset === selected ? "bg-selected" : ""
-          }`}
+          aria-label={item.label}
+          variant="quiet"
+          size={metrics.button}
+          excludeFromTabOrder
+          onPress={() => onPick(first + offset)}
+          className={({ defaultClassName }) =>
+            `${defaultClassName} flex flex-row items-center gap-2 px-2 w-full text-ink ${
+              first + offset === selected ? "bg-selected" : ""
+            }`
+          }
         >
           <span className="w-[2ch] shrink-0 text-center text-accent">{glyphOf(item.icon)}</span>
           <span className="font-bold">{item.label}</span>
@@ -35,7 +63,7 @@ export function CompletionList({
           <span className="flex-1 text-subtle overflow-hidden whitespace-nowrap text-ellipsis">
             {item.detail}
           </span>
-        </div>
+        </Pressable>
       ))}
     </div>
   );

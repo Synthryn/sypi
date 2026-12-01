@@ -181,6 +181,9 @@ export function timeLeft(deadline: number, now: number): string {
 }
 
 /** The tallest a card may grow, in rows: its share of the window between the configured floor and ceiling. */
+/** Below this many rows the answer buttons are one row tall, so the words keep their room. */
+export const COMPACT_BELOW_ROWS = 30;
+
 export const cardLimit = (settings: SypiConfig["ask"], screenRows: number): number =>
   Math.min(
     settings.maxRows,

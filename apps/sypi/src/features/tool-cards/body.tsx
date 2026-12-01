@@ -62,7 +62,7 @@ function Rows({
   tail = false,
   render,
 }: RowsProps): ReactElement {
-  const { config, theme } = useEnvironment();
+  const { config } = useEnvironment();
   const t = config.tools;
   const all = useStore(client, (s) => stateKey in selectSessionUi(s, sessionId).expanded);
   if (lines.length === 0) return <></>;
@@ -71,12 +71,14 @@ function Rows({
     all || hidden === 0 ? lines : tail ? lines.slice(hidden) : lines.slice(0, t.bodyRows);
   const toggle =
     hidden === 0 ? null : (
-      <button
-        className={`${theme.typography.chrome} text-accent`}
-        onClick={() => client.toggleExpanded(sessionId, stateKey)}
-      >
-        {all ? t.lessLabel : t.moreLabel.replace("{n}", String(hidden))}
-      </button>
+      <Button
+        label={all ? t.lessLabel : t.moreLabel.replace("{n}", String(hidden))}
+        variant="quiet"
+        size="compact"
+        iconOnly={false}
+        className="self-start text-accent"
+        onPress={() => client.toggleExpanded(sessionId, stateKey)}
+      />
     );
   return (
     <div className="flex flex-col">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { graphemes } from "./graphemes.ts";
+import { clip, graphemes } from "./graphemes.ts";
 
 describe("graphemes", () => {
   it("splits plain text and box drawing one character at a time", () => {
@@ -11,5 +11,12 @@ describe("graphemes", () => {
     expect(graphemes("\u{1F468}\u200D\u{1F469}!")).toEqual(["\u{1F468}\u200D\u{1F469}", "!"]);
     expect(graphemes("\u2764\uFE0F")).toEqual(["\u2764\uFE0F"]);
     expect(graphemes("a\r\nb")).toEqual(["a", "\r\n", "b"]);
+  });
+});
+
+describe("clip", () => {
+  it("keeps text that fits and cuts the rest with an ellipsis within the cells", () => {
+    expect(clip("hello", 5)).toBe("hello");
+    expect(clip("hello world", 6)).toBe("hello\u2026");
   });
 });

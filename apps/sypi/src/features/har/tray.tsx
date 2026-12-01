@@ -3,6 +3,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { HarAttachment, HarIntake } from "./intake.ts";
+import { Button } from "../../ui/button.tsx";
 import { fill } from "../../text/template.ts";
 
 const NONE: readonly HarAttachment[] = [];
@@ -30,9 +31,14 @@ export function HarTray({
           <span className="text-subtle">
             {fill(config.har.chip, { name: har.name, path: har.path })}
           </span>
-          <button className="text-accent" onClick={() => intake.remove(sessionId, har.id)}>
-            {config.har.chipRemove}
-          </button>
+          <Button
+            label={config.har.chipRemove}
+            variant="quiet"
+            size="compact"
+            iconOnly={false}
+            className="text-accent"
+            onPress={() => intake.remove(sessionId, har.id)}
+          />
         </div>
       ))}
     </div>
