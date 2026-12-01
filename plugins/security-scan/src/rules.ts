@@ -1,4 +1,4 @@
-import { BUILTIN_PATTERNS } from "../../../packages/runtime/src/redaction/patterns.ts";
+import { BUILTIN_PATTERNS } from "sypi/sdk/redaction";
 import { SEVERITIES, type Severity } from "./config.ts";
 
 export interface Rule {

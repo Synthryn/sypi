@@ -35,6 +35,14 @@
     "./sdk/client": {
       "types": "./dist/packages/plugin-sdk/src/client.d.ts",
       "import": "./dist/packages/plugin-sdk/src/client.js"
+    },
+    "./sdk/redaction": {
+      "types": "./dist/packages/plugin-sdk/src/redaction.d.ts",
+      "import": "./dist/packages/plugin-sdk/src/redaction.js"
+    },
+    "./sdk/process": {
+      "types": "./dist/packages/plugin-sdk/src/process.d.ts",
+      "import": "./dist/packages/plugin-sdk/src/process.js"
     }
   },
   "scripts": {

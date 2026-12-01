@@ -18,7 +18,9 @@
     "packages/plugin-sdk/src/hooks.ts",
     "packages/plugin-sdk/src/contributions.ts",
     "packages/plugin-sdk/src/client.ts",
-    "packages/plugin-sdk/src/draw.ts"
+    "packages/plugin-sdk/src/draw.ts",
+    "packages/plugin-sdk/src/redaction.ts",
+    "packages/plugin-sdk/src/process.ts"
   ],
   "include": [],
   "exclude": ["**/*.test.ts", "bench/**", "test/**", "tests/**"]

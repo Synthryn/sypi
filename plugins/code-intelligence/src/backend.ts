@@ -2,10 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import {
-  startOwnedSession,
-  type OwnedSession,
-} from "../../../packages/runtime/src/commands/process-runner.ts";
+import { startOwnedSession, type OwnedSession } from "sypi/sdk/process";
 import assert from "node:assert/strict";
 import { astSearch } from "./ast-search.ts";
 import { isRecord } from "sypi/sdk/host";

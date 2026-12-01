@@ -2,14 +2,16 @@
 
 The private Node ESM package has six supported entrypoints:
 
-| Import                   | Contents                                                                                               |
-| ------------------------ | ------------------------------------------------------------------------------------------------------ |
-| `sypi/sdk/protocol`      | Public session codecs, types and negotiation                                                           |
-| `sypi/sdk/host`          | Host framing, method types, turn-service ABI types, `trackEffects`, text helpers and child-work guards |
-| `sypi/sdk/hooks`         | Hook inputs, outputs, guards and handler input narrowing                                               |
-| `sypi/sdk/contributions` | Reviewed contribution descriptors, schemas, selections and snapshots                                   |
-| `sypi/sdk/client`        | Transport-free `PublicExchange`                                                                        |
-| `sypi/sdk/draw`          | Raster `Canvas`, built-in font and PNG encoder for packages that render a picture                      |
+| Import                   | Contents                                                                                                                    |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `sypi/sdk/protocol`      | Public session codecs, types and negotiation                                                                                |
+| `sypi/sdk/host`          | Host framing, method types, turn-service ABI types, `trackEffects`, text helpers and child-work guards                      |
+| `sypi/sdk/hooks`         | Hook inputs, outputs, guards and handler input narrowing                                                                    |
+| `sypi/sdk/contributions` | Reviewed contribution descriptors, schemas, selections and snapshots                                                        |
+| `sypi/sdk/client`        | Transport-free `PublicExchange`                                                                                             |
+| `sypi/sdk/draw`          | Raster `Canvas`, built-in font and PNG encoder for packages that render a picture                                           |
+| `sypi/sdk/redaction`     | `Redactor`, `BUILTIN_PATTERNS` and `SecretPattern`: the runtime's own secret redaction, for plugins that show or store text |
+| `sypi/sdk/process`       | `startOwnedSession` and `OwnedSession`: the runtime's owned process-group runner for plugins that spawn commands            |
 
 Package version `0.5.0`, product Alpha `0.1.0`, and negotiated wire versions are
 separate. These pre-release contribution shapes replace the earlier shapes
