@@ -59,8 +59,6 @@ export interface NativeProviderDescriptor extends ModelListing {
   readonly quirks: readonly string[];
   /** Set when the host also offers a subscription sign-in, so a picker can offer it. */
   readonly login?: LoginMethod;
-  /** Why the host is offered but not usable (its terms forbid this client); refused at sign-in and routing. */
-  readonly restricted?: string;
 }
 
 type NativeInput = Pick<NativeProviderDescriptor, "id" | "label" | "wire" | "endpoint" | "models"> &
@@ -78,7 +76,6 @@ type NativeInput = Pick<NativeProviderDescriptor, "id" | "label" | "wire" | "end
       | "parseModels"
       | "quirks"
       | "login"
-      | "restricted"
     >
   >;
 

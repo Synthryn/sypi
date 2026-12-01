@@ -168,6 +168,7 @@ export async function startPrivateRuntimeApplication(
       await ctx.runTools.jobs.cancelAll();
       for (const consent of ctx.consentPrompts.keys()) consent.abort();
       ctx.accounts.auth.close();
+      ctx.accounts.closeAgents();
       ctx.mcpOAuth.close();
       await ctx.mcpConnections.close();
       clearInterval(retentionTimer);

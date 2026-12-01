@@ -64,25 +64,58 @@ const provider = (
 ): ProviderEntry => ({ id, flow, label, requires: [], secretOptional: false, accounts, ...extra });
 
 /** Two signed-in providers with models, and one of each way to sign in to the others. */
+const AGENT_RELEASE = {
+  version: "1.5.2",
+  platform: "darwin-aarch64",
+  sourceUrl: "https://dl.example/agent-1.5.2.zip",
+  registryUrl: "https://registry.example/registry.json",
+  sizeBytes: 52_428_800,
+  sha256: "ab".repeat(32),
+  verification: "SHA-256 of the archive as published, checked before anything is unpacked",
+  location: "/state/agents/agent-host/1.5.2",
+  license: "proprietary",
+  runs: "./agent_server",
+  executes: "The agent edits files and runs commands itself in your working directory.",
+};
+
 export function seededSource(refuse: Parameters<typeof inMemoryModels>[0]["refuse"] = {}) {
-  return inMemoryModels({
-    models: [GROQ_LARGE, GROQ_SMALL, ALPHA_ONE],
-    providers: [
-      provider("groq", "Groq", "api-key", [account("groq", "groq-large")]),
-      provider("alpha", "Alpha", "api-key", [account("alpha", "alpha-one")]),
-      provider("beta", "Beta", "api-key"),
-      provider("custom", "Custom endpoint", "api-key", [], {
-        requires: ["route.url", "route.confirm"],
-        secretOptional: true,
-      }),
-      provider("copilot", "Copilot subscription", "device-code"),
-      provider("claude", "Claude subscription", "oauth"),
-      provider("nokey", "Local server", "keyless", [], { secretOptional: true }),
-      provider("closed", "Closed host", "api-key", [], { refusal: "not routable yet" }),
-    ],
-    current: GROQ_LARGE.key,
-    refuse,
-  });
+  const agentCalls: string[] = [];
+  let installed = false;
+  return Object.assign(
+    inMemoryModels({
+      agent: (_provider, operation, approved) => {
+        agentCalls.push(approved === undefined ? operation : `${operation}:${approved.version}`);
+        if (operation === "install" && approved?.sha256 === AGENT_RELEASE.sha256) installed = true;
+        return Promise.resolve(
+          installed
+            ? { ok: true, state: "installed", version: AGENT_RELEASE.version }
+            : {
+                ok: true,
+                state: "missing",
+                ...(operation === "disclose" ? { disclosure: AGENT_RELEASE } : {}),
+              },
+        );
+      },
+      models: [GROQ_LARGE, GROQ_SMALL, ALPHA_ONE],
+      providers: [
+        provider("groq", "Groq", "api-key", [account("groq", "groq-large")]),
+        provider("alpha", "Alpha", "api-key", [account("alpha", "alpha-one")]),
+        provider("beta", "Beta", "api-key"),
+        provider("custom", "Custom endpoint", "api-key", [], {
+          requires: ["route.url", "route.confirm"],
+          secretOptional: true,
+        }),
+        provider("copilot", "Copilot subscription", "device-code"),
+        provider("claude", "Claude subscription", "oauth"),
+        provider("nokey", "Local server", "keyless", [], { secretOptional: true }),
+        provider("closed", "Closed host", "api-key", [], { refusal: "not routable yet" }),
+        provider("agent-host", "Agent host", "agent"),
+      ],
+      current: GROQ_LARGE.key,
+      refuse,
+    }),
+    { agentCalls },
+  );
 }
 
 type Values = Record<string, Record<string, unknown>>;

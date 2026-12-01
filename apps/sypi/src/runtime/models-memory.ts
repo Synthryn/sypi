@@ -16,6 +16,8 @@ export interface MemoryModelsOptions {
   readonly current?: string;
   /** A reason to refuse each call with, by method name. */
   readonly refuse?: Partial<Record<"select" | "begin" | "finish" | "apiKey" | "signOut", string>>;
+  /** How the runtime answers a provider's agent program being asked about or installed. */
+  readonly agent?: ModelsSource["agent"];
 }
 
 /** What the in-memory runtime was asked, for tests to read back. */
@@ -89,6 +91,7 @@ export function inMemoryModels(options: MemoryModelsOptions): ModelsSource & Mem
     refs: (entry) =>
       Promise.resolve({ ok: true, credential: entry.credentialId, model: `ref-${entry.model}` }),
     controls: () => Promise.resolve(controls),
+    ...(options.agent === undefined ? {} : { agent: options.agent }),
     providers: () => Promise.resolve({ ok: true, providers, storageWarning: undefined }),
     begin(provider, account) {
       const refusal = refused("begin");
@@ -102,7 +105,9 @@ export function inMemoryModels(options: MemoryModelsOptions): ModelsSource & Mem
           url:
             provider.flow === "device-code"
               ? "https://device.example/activate"
-              : "https://auth.example/authorize?state=abc",
+              : provider.flow === "agent"
+                ? "https://agent.example/signin"
+                : "https://auth.example/authorize?state=abc",
           ...(provider.flow === "device-code" ? { userCode: "ABCD-1234" } : {}),
         },
       });
@@ -112,7 +117,7 @@ export function inMemoryModels(options: MemoryModelsOptions): ModelsSource & Mem
       const login = pending.get(loginId);
       if (refusal !== undefined) return refusal;
       if (login === undefined) return { ok: false, reason: "that sign-in expired" };
-      if (login.provider.flow === "device-code") {
+      if (login.provider.flow === "device-code" || login.provider.flow === "agent") {
         await new Promise<void>((resolve) => {
           approve = resolve;
         });

@@ -1,3 +1,4 @@
+import { toolsRanBy } from "./tools-agent.ts";
 import {
   boolSetting,
   choiceSetting,
@@ -314,6 +315,7 @@ export const TOOLS_SETTINGS = [
   toolsCommandTimedOut,
   toolsCommandSignal,
   toolsCommandRefused,
+  toolsRanBy,
 ] as const;
 
 export interface ToolsConfig {
@@ -350,6 +352,7 @@ export interface ToolsConfig {
   readonly commandTimedOut: string;
   readonly commandSignal: string;
   readonly commandRefused: string;
+  readonly ranBy: string;
 }
 
 export function toolsConfig(get: <T>(definition: SettingDefinition<T>) => T): ToolsConfig {
@@ -389,5 +392,6 @@ export function toolsConfig(get: <T>(definition: SettingDefinition<T>) => T): To
     commandTimedOut: get(toolsCommandTimedOut),
     commandSignal: get(toolsCommandSignal),
     commandRefused: get(toolsCommandRefused),
+    ranBy: get(toolsRanBy),
   };
 }

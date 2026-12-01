@@ -11,7 +11,8 @@ model; a session runs under its profile.
 | API key       | Paste a key, or have it read from the provider's environment variable                       |
 | Subscription  | Browser OAuth for a plan: Anthropic (`anthropic`), OpenAI Codex (`openai-codex`)            |
 | Device code   | A code and a URL to approve elsewhere: GitHub Copilot, GitHub Copilot Enterprise, Kimi Code |
-| Browser login | Gemini CLI, Antigravity, Z.AI, GitLab Duo, Devin, Cursor                                    |
+| Browser login | Gemini CLI, Z.AI, GitLab Duo, Devin, Cursor                                                 |
+| Own agent     | Google Antigravity: Google's own agent program signs you in itself (see below)              |
 | Cloud         | Cloud credentials of the machine: Google Vertex AI, Amazon Bedrock                          |
 | None          | Local servers that need no key: Ollama, LM Studio (vLLM and LiteLLM take one optionally)    |
 
@@ -30,9 +31,9 @@ OpenAI, `meta-responses` Meta Model API, `sakana` Sakana AI, `gitlab-duo-openai`
 GitLab Duo (Claude).
 
 **Google family:** `generate-content` Google Gemini API, `google-vertex` Vertex AI,
-`google-gemini-cli` Gemini CLI (Code Assist), `google-antigravity` Antigravity (Google's terms do
-not allow third-party sign-in to it and accounts have been suspended for it; the registry says to
-use a Gemini API key or Vertex AI instead).
+`google-gemini-cli` Gemini CLI (Code Assist).
+
+**Provider's own agent:** `antigravity` Google Antigravity, described [below](#google-antigravity).
 
 **Chat Completions family (66 providers):** `xai` xAI, `deepseek` DeepSeek, `groq` Groq,
 `cerebras` Cerebras, `fireworks` Fireworks, `together` Together AI, `mistral` Mistral, `nvidia`
@@ -92,6 +93,76 @@ signInModels = "custom-endpoint=my-model"
 The sheet opens with that address, account name and model filled in. A remote origin set this way
 is not trusted: the file cannot confirm it, so Allow in the sheet is still required before the
 account exists or the host is used.
+
+### Google Antigravity
+
+`antigravity` runs Google's own, unmodified Antigravity agent (`antigravity-acp`, from the ACP
+Registry) as a program on your machine and talks to it over the Agent Client Protocol. SyPi sends
+nothing to Google itself, holds no Google credential, presents itself honestly to the agent as
+`sypi`, and reads no usage or quota from Google. Google has stated in writing that running this
+binary, signed in through its own `oauth-personal` flow, is permitted for single-user interactive
+development; the terms still forbid token extraction, proxying and multi-account rotation, which
+SyPi does none of ([Google's clarification][google-acp]). The agent is Google's proprietary
+software under [its terms](https://antigravity.google/terms).
+
+[google-acp]: https://discuss.ai.google.dev/t/tos-clarification-is-t3-code-official-antigravity-acp-agent-permitted-under-the-antigravity-terms-of-service/192027
+
+**Installing.** Choose Google Antigravity in the sign-in sheet. If the agent is not installed, the
+sheet shows what would be installed and nothing is downloaded until you approve exactly that
+release:
+
+| Disclosed         | What it says                                                                       |
+| ----------------- | ---------------------------------------------------------------------------------- |
+| Version, platform | The release the ACP Registry lists for this machine (macOS on Apple silicon first) |
+| Downloaded from   | The archive address, always on `dl.google.com`                                     |
+| Size              | From the archive's `content-length`, when Google's host reports it                 |
+| SHA-256           | The checksum published in the registry, checked before anything is unpacked        |
+| Verification      | The checksum is the only check: SyPi cannot verify a signature on the archive      |
+| Installed to      | `agents/antigravity/<version>/` in the runtime's state directory                   |
+| Runs              | The program and arguments the registry names                                       |
+| What it does      | It edits files and runs commands itself in your working directory                  |
+
+If the registry lists a different release by the time you approve, nothing is downloaded and the
+new release is shown instead. Unpacking uses the operating system's `unzip` (`tar` on Windows). The
+runtime also answers `client.provider.auth` actions `agent` with `status`, `disclose`, `install`,
+`update` (the same approval, for a newer release) and `remove` (deletes the install; the SyPi
+account stays until you sign out). Nothing installs, updates or runs by itself, and a model or
+plugin cannot trigger an install. macOS on Apple silicon is the first platform; the registry lists
+Intel macOS, Linux and Windows builds too, which are untested here. Google's agent does not
+currently run on some ARM kernels with 39-bit address space, as Google's thread notes.
+
+**Signing in.** SyPi starts the agent and asks it to run its own `oauth-personal` sign-in; the
+agent opens your browser (the sheet shows the address when the agent prints one) and keeps the
+Google credential itself. SyPi stores only an unused placeholder, so the account holds no Google
+token. The agent's sign-in lives with the agent, not with a SyPi profile: signing out of SyPi
+removes the SyPi account and does not erase the agent's own sign-in. The account takes the first
+model of your plan, and the model picker lists the Gemini models the plan includes.
+
+**Working.** Replies and thinking stream. What the agent does by itself appears as ordinary tool
+cards, marked with who ran them (the `tools.ranBy` setting changes or hides the label): an edit
+card with its diff (a diff the agent only attached to its permission request is linked to the edit
+by kind and file), a command card with its output and exit code, and a card still open when the
+message ends is settled then. Everything the agent asks of SyPi goes through your settings:
+
+- A permission request is decided by the run's command approval mode: Always ask shows the
+  request to you, Auto-approve has the independent reviewer decide, Approve all skips the
+  question. It is never answered with the agent's own "always allow" choice.
+- The agent's file reads and writes go through the same grants and approvals as the model's, and
+  its terminal calls through the command grants.
+- A read-only or unattended run cannot use this provider, because the agent acts by itself.
+
+SyPi cannot make an agent ask before acting: the agent decides when to ask, and a request it never
+makes is never decided. Plugin loops and plugin providers cannot drive this provider, side
+questions and handoff summaries are unavailable on it, and SyPi reports no token usage for it.
+A restarted agent starts a fresh session; SyPi does not replay earlier history into it.
+
+**Moving from the earlier provider.** The earlier `google-antigravity` provider kept Google
+credentials inside SyPi. Its accounts are removed at start, those credentials with them, and the
+Antigravity sign-in says so until you sign in again; nothing is switched to the new provider for
+you, and profiles that used the old account have no model until you choose one.
+
+Not exercised: this provider was tested against a scripted agent speaking ACP, not against Google's
+live binary.
 
 ### Providers with per-account settings
 

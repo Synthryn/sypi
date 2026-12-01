@@ -108,6 +108,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       });
       return Object.freeze({
         timeoutMs: ctx.commandExecution.commandTimeoutMs,
+        ...(owned.decide === undefined ? {} : { decide: owned.decide }),
         execute: async (input: Parameters<typeof owned.execute>[0]) => {
           const result = await owned.execute(input);
           // A started job has no result to show yet; its `job.updated` events carry it.
@@ -358,6 +359,11 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         }
       },
       journal: ctx.journal,
+      workspaceDirectory: ctx.workspaceDirectory,
+      reportFailure: (failure: SessionViewFailure, detail: string) => {
+        observed.rejection = failure;
+        observed.detail = ctx.redactor.text("transcript", detail).slice(0, 400);
+      },
       maxModelRequests: requestBudget(
         childSignal === undefined
           ? turnSettings.maxModelRequestsPerTurn

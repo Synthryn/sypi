@@ -48,7 +48,7 @@ const FLOW_OF: Record<Exclude<ProviderCatalogueEntry["auth"], "login">, SignInFl
 
 /** The sheet's flow for a provider's sign-in: a code typed at a URL, or a browser round trip. */
 const loginFlow = (login: NonNullable<ProviderCatalogueEntry["login"]>): SignInFlow =>
-  login === "device-code" ? "device-code" : "oauth";
+  login === "device-code" ? "device-code" : login === "agent" ? "agent" : "oauth";
 
 const providerLabel = (
   catalogue: readonly ProviderCatalogueEntry[],
@@ -263,6 +263,28 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
           }
         }
         return { ok: true, providers, storageWarning: listed.storage?.warning };
+      } catch (error) {
+        return refused(error);
+      }
+    },
+    async agent(provider, operation, approved) {
+      try {
+        const { agent } = await auth({
+          action: "agent",
+          provider: provider.id,
+          operation,
+          version: approved?.version ?? "",
+          sha256: approved?.sha256 ?? "",
+        });
+        if (agent === undefined)
+          return { ok: false, reason: "the runtime reported no agent state" };
+        return {
+          ok: true,
+          state: agent.state,
+          ...(agent.version === undefined ? {} : { version: agent.version }),
+          ...(agent.disclosure === undefined ? {} : { disclosure: agent.disclosure }),
+          ...(agent.reason === undefined ? {} : { reason: agent.reason }),
+        };
       } catch (error) {
         return refused(error);
       }

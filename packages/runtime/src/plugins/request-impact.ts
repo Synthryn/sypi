@@ -113,7 +113,9 @@ function serializeEnvelope(
   provider: PrivateRuntimeProvider,
 ): string {
   const kind = provider.kind ?? "responses";
-  const native = kind === "meta-responses" ? "responses" : kind;
+  // An agent has no request of its own to size; the generic message shape stands in.
+  const native =
+    kind === "meta-responses" ? "responses" : kind === "acp" ? "chat-completions" : kind;
   const fields = composeNativeRequestFields({
     provider: native,
     instructions: input.instructions,

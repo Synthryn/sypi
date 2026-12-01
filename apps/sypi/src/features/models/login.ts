@@ -1,6 +1,7 @@
 import type { ModelsConfig } from "../../config/domains/models.ts";
 import type { ControlResult } from "../../runtime/control.ts";
 import type {
+  AgentDisclosure,
   LoginChallenge,
   ModelsSource,
   ProviderEntry,
@@ -8,6 +9,7 @@ import type {
 } from "../../runtime/models.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
+import { createAgentMaintenance } from "./login-agent.ts";
 
 export interface LoginState {
   readonly stage: "closed" | "providers" | "form" | "challenge" | "done";
@@ -28,6 +30,10 @@ export interface LoginState {
   /** What was pasted back from a browser sign-in. */
   readonly code: string;
   readonly challenge: LoginChallenge | undefined;
+  /** The release of a provider's agent program waiting for the person's approval to be installed. */
+  readonly install: AgentDisclosure | undefined;
+  /** Whether approving the shown release is an update of an agent already installed. */
+  readonly updating: boolean;
   readonly busy: boolean;
   readonly error: string | undefined;
   readonly message: string | undefined;
@@ -47,6 +53,8 @@ const CLOSED: LoginState = {
   secretLength: 0,
   code: "",
   challenge: undefined,
+  install: undefined,
+  updating: false,
   busy: false,
   error: undefined,
   message: undefined,
@@ -106,6 +114,14 @@ export interface Login {
   allow(): Promise<void>;
   /** Dismiss the card: nothing is stored. */
   decline(): void;
+  /** Install the agent release the card shows, then go on with the sign-in. */
+  approveInstall(): Promise<void>;
+  /** Dismiss the install card: nothing is downloaded. */
+  declineInstall(): void;
+  /** Look for a newer release of the provider's agent; one is shown for approval, never installed unasked. */
+  updateAgent(): Promise<void>;
+  /** Delete the provider's agent program; the account stays until signed out. */
+  removeAgent(): Promise<void>;
   /** Complete a browser sign-in with the pasted code. */
   finish(): Promise<void>;
   signOut(credentialId: string, provider: ProviderEntry): Promise<void>;
@@ -137,7 +153,8 @@ export function createLogin(deps: {
     const named = routeSettingsOf(provider);
     return {
       accountId,
-      model,
+      // An agent account takes the first model its plan offers once signed in.
+      model: provider?.flow === "agent" && model === "" ? "default" : model,
       optionsJson:
         named === null
           ? options
@@ -175,6 +192,7 @@ export function createLogin(deps: {
     else patch({ busy: false, error: result.reason });
   };
 
+  const agentMaintenance = createAgentMaintenance({ state, patch, finished, deps });
   const login: Login = {
     state,
     async open(options = {}) {
@@ -231,6 +249,8 @@ export function createLogin(deps: {
         secretLength: 0,
         code: "",
         challenge: undefined,
+        install: undefined,
+        updating: false,
         busy: false,
         error: undefined,
       });
@@ -260,7 +280,8 @@ export function createLogin(deps: {
       const { provider, model, busy, settings, accountId, confirmed } = state.get();
       const config = deps.config();
       if (provider === undefined || busy) return;
-      if (model === "") {
+      const agent = provider.flow === "agent";
+      if (model === "" && !agent) {
         patch({ error: config.modelRequired });
         return;
       }
@@ -281,6 +302,23 @@ export function createLogin(deps: {
         patch({ confirmed: origin });
       }
       patch({ busy: true, error: undefined });
+      if (agent && deps.source.agent !== undefined) {
+        // Nothing is downloaded unasked: a missing agent first shows what would be installed.
+        const found = await deps.source.agent(provider, "status");
+        if (found.ok && found.state === "missing") {
+          const shown = await deps.source.agent(provider, "disclose");
+          patch(
+            shown.ok && shown.disclosure !== undefined
+              ? { busy: false, install: shown.disclosure }
+              : { busy: false, error: shown.ok ? "the release could not be shown" : shown.reason },
+          );
+          return;
+        }
+        if (!found.ok) {
+          patch({ busy: false, error: found.reason });
+          return;
+        }
+      }
       if (takesKey || provider.flow === "keyless") {
         const key = secret;
         forget();
@@ -297,8 +335,40 @@ export function createLogin(deps: {
         return;
       }
       const { challenge } = begun;
-      patch({ stage: "challenge", challenge, busy: provider.flow === "device-code" });
-      if (provider.flow === "device-code") await waitForDevice(provider, challenge);
+      const waits = provider.flow === "device-code" || agent;
+      patch({ stage: "challenge", challenge, busy: waits });
+      if (waits) await waitForDevice(provider, challenge);
+    },
+    async approveInstall() {
+      const { provider, install, busy } = state.get();
+      if (provider === undefined || install === undefined || busy || !deps.source.agent) return;
+      patch({ busy: true, error: undefined });
+      const result = await deps.source.agent(provider, "install", {
+        version: install.version,
+        sha256: install.sha256,
+      });
+      if (!result.ok) {
+        patch({ busy: false, error: result.reason });
+        return;
+      }
+      if (result.state !== "installed") {
+        // The published release changed since it was shown: show the new one rather than install it.
+        patch({ busy: false, install: result.disclosure ?? install, error: result.reason });
+        return;
+      }
+      const { updating } = state.get();
+      patch({ install: undefined, updating: false, busy: false });
+      if (updating)
+        finished(
+          fill(deps.config().agentUpdated, {
+            provider: provider.label,
+            version: result.version ?? install.version,
+          }),
+        );
+      else await login.submit();
+    },
+    declineInstall() {
+      patch({ install: undefined, updating: false });
     },
     async allow() {
       const { confirm } = state.get();
@@ -318,6 +388,8 @@ export function createLogin(deps: {
       if (result.ok) finished(fill(deps.config().signedInDone, { provider: provider.label }), true);
       else patch({ busy: false, error: result.reason });
     },
+    updateAgent: () => agentMaintenance.update(),
+    removeAgent: () => agentMaintenance.remove(),
     async signOut(credentialId, provider) {
       const result = await deps.source.signOut(credentialId);
       if (result.ok) finished(fill(deps.config().signedOutDone, { provider: provider.label }));

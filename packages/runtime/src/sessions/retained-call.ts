@@ -187,6 +187,35 @@ export function retainedCall(
       ),
     };
   }
+  if (operation?.["kind"] === "provider-action" && matchesJournalOperation(effect, operation)) {
+    const target = typeof operation["target"] === "string" ? operation["target"] : "";
+    const tool = typeof operation["tool"] === "string" ? operation["tool"] : "other";
+    const done = live && result["operation"] === "provider-action" ? result : undefined;
+    const diff = typeof done?.["diff"] === "string" ? done["diff"] : undefined;
+    const output = typeof done?.["output"] === "string" ? done["output"] : undefined;
+    const exitCode = typeof done?.["exitCode"] === "number" ? done["exitCode"] : undefined;
+    const failed = done !== undefined && done["status"] !== "completed";
+    return {
+      tool,
+      input: {
+        // The command card names the command line; every other card names the file.
+        ...(tool === "command" ? { command: target } : { path: target }),
+        ...(diff === undefined ? {} : { diff }),
+        ...(typeof operation["executedBy"] === "string"
+          ? { executedBy: operation["executedBy"] }
+          : {}),
+      },
+      ...(exitCode === undefined ? {} : { exitCode }),
+      ...(diff !== undefined && typeof done?.["added"] === "number"
+        ? {
+            output: `${target} · +${done["added"]} / -${typeof done["removed"] === "number" ? done["removed"] : 0} · collapsed diff`,
+          }
+        : output === undefined
+          ? {}
+          : { output }),
+      ...(failed ? { reason: typeof done["status"] === "string" ? done["status"] : "failed" } : {}),
+    };
+  }
   if (operation !== undefined && matchesJournalOperation(effect, operation)) {
     const described = describeSearchOrWrite(operation, live ? result : undefined);
     if (described !== undefined) return described;

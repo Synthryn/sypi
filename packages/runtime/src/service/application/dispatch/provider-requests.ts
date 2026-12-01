@@ -1,4 +1,6 @@
-import { isBrowserLogin, isDeviceLogin } from "../../../providers/registry.ts";
+import { agentProvider, isBrowserLogin, isDeviceLogin } from "../../../providers/registry.ts";
+import { AgentUserError } from "../../../providers/antigravity/agent.ts";
+import { BinaryApprovalError, BinaryMissingError } from "../../../providers/antigravity/binary.ts";
 import { API_KEY_PROVIDERS, modelSummary, providerCatalogue } from "../../provider-accounts.ts";
 import { parseProviderAuthRequest } from "../../../../../protocol/src/provider-auth-contract.ts";
 import { readReportedModels } from "../../../providers/_shared/model-catalogue.ts";
@@ -20,16 +22,55 @@ export async function handleProviderRequest(
         let challenge;
         let models;
         let selected;
-        if (request.action === "begin") {
+        let agent;
+        if (request.action === "agent") {
+          const { runtime } = accounts.agent(request.provider);
+          if (request.operation === "remove") await runtime.remove();
+          else if (request.operation === "install" || request.operation === "update") {
+            try {
+              await runtime.install(
+                request.version === "" || request.sha256 === ""
+                  ? undefined
+                  : { version: request.version, sha256: request.sha256 },
+              );
+            } catch (error) {
+              if (!(error instanceof BinaryApprovalError))
+                throw new AgentUserError(String(error instanceof Error ? error.message : error));
+              agent = {
+                state: (await runtime.status()).state,
+                disclosure: error.disclosure,
+                reason: error.message,
+              };
+            }
+          }
+          if (agent === undefined) {
+            const found = await runtime.status();
+            agent = {
+              state: found.state,
+              ...(found.state === "installed" ? { version: found.version } : {}),
+              ...(request.operation === "disclose" ? { disclosure: await runtime.disclose() } : {}),
+            };
+          }
+        } else if (request.action === "begin") {
           const binding = accounts.binding(request.account);
-          if (
+          if (agentProvider(binding.provider) !== undefined) {
+            const { runtime, signIns } = accounts.agent(binding.provider);
+            if ((await runtime.status()).state !== "installed") throw new BinaryMissingError();
+            const begun = await signIns.begin(connectionId, {
+              provider: binding.provider,
+              accountId: binding.accountId,
+              model: binding.model,
+              optionsJson: request.account.optionsJson,
+            });
+            challenge = { ...begun, callbackListening: false };
+          } else if (
             binding.provider !== "anthropic" &&
             binding.provider !== "openai-codex" &&
             !isDeviceLogin(binding.provider) &&
             !isBrowserLogin(binding.provider)
           )
             return rpcError(call, -32602, "Select a subscription provider");
-          challenge = await accounts.auth.begin(connectionId, binding.provider, binding);
+          else challenge = await accounts.auth.begin(connectionId, binding.provider, binding);
         } else if (request.action === "api-key") {
           if (
             request.account.provider === "anthropic" ||
@@ -39,10 +80,24 @@ export async function handleProviderRequest(
           accounts.saveCredential(request.account, request.apiKey);
           updateAccountBindings();
         } else if (request.action === "finish") {
-          await accounts.auth.finish(connectionId, request.loginId, request.code);
+          const signIns = accounts.agentSignInsOf(request.loginId);
+          if (signIns === undefined)
+            await accounts.auth.finish(connectionId, request.loginId, request.code);
+          else
+            try {
+              await signIns.finish(connectionId, request.loginId, (account, model) =>
+                accounts.saveAgentAccount(account, model),
+              );
+            } catch (error) {
+              throw new AgentUserError(
+                `Antigravity sign-in did not finish: ${error instanceof Error ? error.message : "unknown error"}`,
+              );
+            }
           updateAccountBindings();
         } else if (request.action === "cancel") {
-          accounts.auth.cancel(connectionId, request.loginId);
+          const signIns = accounts.agentSignInsOf(request.loginId);
+          if (signIns === undefined) accounts.auth.cancel(connectionId, request.loginId);
+          else signIns.cancel(connectionId, request.loginId);
         } else if (request.action === "logout") {
           accounts.auth.logout(request.credentialId);
           updateAccountBindings();
@@ -55,7 +110,7 @@ export async function handleProviderRequest(
         return response(call, {
           accounts: accounts.auth.accounts(),
           providers: API_KEY_PROVIDERS,
-          catalogue: providerCatalogue(),
+          catalogue: providerCatalogue(accounts.legacyNotice()),
           storage: {
             kind: accounts.auth.store.protection.storage,
             ...(accounts.auth.store.protection.warning === undefined
@@ -65,8 +120,12 @@ export async function handleProviderRequest(
           ...(challenge ? { challenge } : {}),
           ...(models ? { models } : {}),
           ...(selected ? { selected } : {}),
+          ...(agent ? { agent } : {}),
         });
-      } catch {
+      } catch (error) {
+        // The agent's install and sign-in say what went wrong in our own words; the rest stays withheld.
+        if (error instanceof BinaryMissingError || error instanceof AgentUserError)
+          return rpcError(call, -32602, error.message);
         return rpcError(
           call,
           -32602,

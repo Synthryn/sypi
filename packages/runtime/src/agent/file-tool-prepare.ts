@@ -177,6 +177,15 @@ export interface CommandToolExecutor {
     readonly requestId: string;
     readonly signal?: AbortSignal;
   }): Promise<CommandToolResult>;
+  /**
+   * Asks whether something a provider's own agent is about to do itself may happen, under the same
+   * approval mode as a command of the model. Nothing is run or journaled here; only the decision.
+   */
+  readonly decide?: (input: {
+    readonly call: CommandToolCall;
+    readonly requestId: string;
+    readonly signal?: AbortSignal;
+  }) => Promise<boolean>;
 }
 
 export function capturedCommandCall(value: unknown): CommandToolCall | undefined {

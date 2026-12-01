@@ -123,6 +123,9 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
         : summarize(kind, parsed, t.summaryKeys),
     config,
   );
+  // The agent of a provider that acts by itself says so on the card of what it did.
+  const agent = parsed.args["executedBy"];
+  const ranBy = typeof agent === "string" && agent !== "" ? t.ranBy.replace("{agent}", agent) : "";
   const editorLabel = config.panes.openInEditorLabel;
   const editable =
     file !== "" && editorLabel !== "" && actions.get("panes.nvim.open") !== undefined;
@@ -154,6 +157,11 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
               className={`flex-1 min-w-0 truncate text-subtle ${CODE_KINDS.has(kind) ? theme.typography.mono : ""}`}
             >
               {summary}
+            </span>
+          )}
+          {ranBy !== "" && (
+            <span className={`shrink-0 px-2 bg-surface text-subtle ${theme.radius.pill}`}>
+              {ranBy}
             </span>
           )}
           {t.showElapsed && timing !== undefined && (

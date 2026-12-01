@@ -31,6 +31,7 @@ import type { GenerateContentSelection } from "../../providers/_dialects/generat
 import type { MessagesSelection } from "../../providers/_dialects/messages.ts";
 import type { BedrockConverseSelection } from "../../providers/amazon-bedrock/converse.ts";
 import type { ResponsesSelection } from "../../providers/_dialects/responses.ts";
+import type { AgentAccess, AgentSelection } from "../../providers/antigravity/agent.ts";
 import type {
   ChatCompletionsOptions,
   ChatCompletionsSelection,
@@ -57,7 +58,8 @@ export interface PrivateRuntimeApprovalPrincipal {
     | "messages"
     | "generate-content"
     | "chat-completions"
-    | "bedrock-converse";
+    | "bedrock-converse"
+    | "acp";
   readonly model: string;
 }
 
@@ -102,6 +104,11 @@ export type PrivateRuntimeProvider =
       readonly kind: "bedrock-converse";
       readonly selection: BedrockConverseSelection;
       readonly maxOutputTokens: number;
+    })
+  | (PrivateRuntimeProviderBase & {
+      readonly kind: "acp";
+      readonly selection: AgentSelection;
+      readonly agent: AgentAccess;
     })
   | (PrivateRuntimeProviderBase & {
       readonly kind: "chat-completions";

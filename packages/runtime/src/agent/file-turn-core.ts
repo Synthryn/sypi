@@ -170,7 +170,8 @@ interface ActiveTurn {
     | "messages"
     | "generate-content"
     | "chat-completions"
-    | "bedrock-converse";
+    | "bedrock-converse"
+    | "acp";
   readonly signature: readonly unknown[];
   readonly promise: Promise<unknown>;
 }
@@ -216,7 +217,8 @@ export function runSharedFileTurn<Result>(input: {
     | "messages"
     | "generate-content"
     | "chat-completions"
-    | "bedrock-converse";
+    | "bedrock-converse"
+    | "acp";
   readonly signature: readonly unknown[];
   readonly prepare: () => Promise<void>;
   readonly execute: (scope: JournalScope) => Promise<Result>;

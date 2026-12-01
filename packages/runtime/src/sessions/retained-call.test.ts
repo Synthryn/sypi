@@ -53,3 +53,50 @@ describe("a built-in search or write call a client lists", () => {
     ).toEqual({ tool: "write", input: { path: "n.md", mode: "create" } });
   });
 });
+
+const operation = (tool: string, target: string) => ({
+  kind: "provider-action",
+  tool,
+  target,
+  title: "title",
+  executedBy: "Google Antigravity",
+});
+
+describe("an action a provider's own agent ran by itself", () => {
+  it("draws an edit as an edit card with its diff and who ran it", () => {
+    const diff = "--- a.ts\n+++ a.ts\n@@ -1,1 +1,1 @@\n-one\n+two";
+    expect(
+      describeOriginal({
+        operation: operation("edit", "a.ts"),
+        result: { status: "completed", operation: "provider-action", diff, added: 1, removed: 1 },
+      }),
+    ).toEqual({
+      tool: "edit",
+      input: { path: "a.ts", diff, executedBy: "Google Antigravity" },
+      output: "a.ts · +1 / -1 · collapsed diff",
+    });
+  });
+
+  it("draws a command as a command card with its output and exit code", () => {
+    expect(
+      describeOriginal({
+        operation: operation("command", "npm test"),
+        result: { status: "completed", operation: "provider-action", output: "ok", exitCode: 0 },
+      }),
+    ).toEqual({
+      tool: "command",
+      input: { command: "npm test", executedBy: "Google Antigravity" },
+      output: "ok",
+      exitCode: 0,
+    });
+  });
+
+  it("says why a stopped or failed action did not complete", () => {
+    expect(
+      describeOriginal({
+        operation: operation("command", "sleep 9"),
+        result: { status: "failed", operation: "provider-action" },
+      }),
+    ).toMatchObject({ tool: "command", reason: "failed" });
+  });
+});

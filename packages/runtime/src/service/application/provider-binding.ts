@@ -16,6 +16,7 @@ import { reflectsSelectedCredential } from "../../providers/_shared/safe-progres
 import type { GenerateContentSelection } from "../../providers/_dialects/generate-content.ts";
 import type { MessagesSelection } from "../../providers/_dialects/messages.ts";
 import type { BedrockConverseSelection } from "../../providers/amazon-bedrock/converse.ts";
+import type { AgentAccess, AgentSelection } from "../../providers/antigravity/agent.ts";
 import type {
   ChatCompletionsOptions,
   ChatCompletionsSelection,
@@ -148,6 +149,10 @@ export function captureProvider(
       throw new TypeError("native provider requires a positive safe output token limit");
     }
     return Object.freeze({ ...base, kind, maxOutputTokens }) as PrivateRuntimeProvider;
+  }
+  if (kind === "acp") {
+    const agentProvider = provider as Extract<PrivateRuntimeProvider, { readonly kind: "acp" }>;
+    return Object.freeze({ ...base, kind, agent: agentProvider.agent });
   }
   if (kind === "chat-completions") {
     const chatProvider = provider as Extract<
@@ -361,6 +366,11 @@ export function builtIn(provider: PrivateRuntimeProvider | undefined) {
 type RuntimePeerSelection =
   | { readonly provider: "responses"; readonly selection: ResponsesSelection }
   | {
+      readonly provider: "acp";
+      readonly selection: AgentSelection;
+      readonly agent: AgentAccess;
+    }
+  | {
       readonly provider: "messages";
       readonly selection: MessagesSelection;
       readonly maxOutputTokens: number;
@@ -385,6 +395,8 @@ export function selectionFor(
 ): RuntimePeerSelection | undefined {
   if (!provider) return undefined;
   switch (provider.kind) {
+    case "acp":
+      return { provider: "acp", selection: provider.selection, agent: provider.agent };
     case "messages":
       return {
         provider: "messages",

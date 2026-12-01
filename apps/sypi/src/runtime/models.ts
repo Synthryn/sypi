@@ -2,7 +2,7 @@ import type { ModelControls } from "../../../../packages/protocol/src/model-cont
 import type { ControlResult } from "./control.ts";
 
 /** How a provider takes its credential: a browser round trip, a code typed elsewhere, or a pasted secret. */
-export type SignInFlow = "oauth" | "device-code" | "api-key" | "keyless" | "cloud";
+export type SignInFlow = "oauth" | "device-code" | "api-key" | "keyless" | "cloud" | "agent";
 
 /** One model of one signed-in account, with what the provider reported of it (`null`: not reported). */
 export interface ModelEntry {
@@ -88,6 +88,32 @@ export interface LoginChallenge {
   readonly userCode?: string;
 }
 
+/** What the person is told before a provider's own agent program is downloaded and run. */
+export interface AgentDisclosure {
+  readonly version: string;
+  readonly platform: string;
+  readonly sourceUrl: string;
+  readonly registryUrl: string;
+  readonly sizeBytes: number | null;
+  readonly sha256: string;
+  readonly verification: string;
+  readonly location: string;
+  readonly license: string;
+  readonly runs: string;
+  readonly executes: string;
+}
+
+export type AgentResult =
+  | {
+      readonly ok: true;
+      readonly state: "missing" | "installed";
+      readonly version?: string;
+      /** Present when the release was shown and still needs the person's approval. */
+      readonly disclosure?: AgentDisclosure;
+      readonly reason?: string;
+    }
+  | { readonly ok: false; readonly reason: string };
+
 export type BeginResult =
   | { readonly ok: true; readonly challenge: LoginChallenge }
   | { readonly ok: false; readonly reason: string };
@@ -116,6 +142,16 @@ export interface ModelsSource {
   /** The reasoning controls the session's model is set to now; `undefined` when none are. */
   controls(): Promise<ModelControls | undefined>;
   providers(): Promise<ProviderListing>;
+  /**
+   * The provider's own agent program: `status` and `disclose` change nothing; `install` carries the
+   * version and checksum of the release the person approved, and without them downloads nothing.
+   * Absent where the runtime manages no agent.
+   */
+  agent?(
+    provider: ProviderEntry,
+    operation: "status" | "disclose" | "install" | "update" | "remove",
+    approved?: { readonly version: string; readonly sha256: string },
+  ): Promise<AgentResult>;
   /** Start a browser or device sign-in. */
   begin(provider: ProviderEntry, account: SignInAccount): Promise<BeginResult>;
   /**

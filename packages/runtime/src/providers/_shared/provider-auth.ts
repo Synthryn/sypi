@@ -2,7 +2,6 @@ import { isRecord, parseJsonObject } from "../../../../protocol/src/value-guards
 import { openaiSubscription } from "../openai/subscription.ts";
 import {
   BROWSER_LOGINS,
-  NATIVE_PROVIDERS,
   SUBSCRIPTIONS,
   deviceFlowOf,
   isDeviceLogin,
@@ -105,7 +104,8 @@ export class ProviderAuth {
         provider: binding.provider,
         accountId: binding.accountId,
         model: binding.model,
-        billing: secret.type === "oauth" ? "subscription" : "API billing",
+        // An agent account holds no secret of SyPi's: its subscription is the agent's own sign-in.
+        billing: secret.type === "oauth" || binding.kind === "acp" ? "subscription" : "API billing",
         ...(typeof confirmed === "string" && confirmed !== "" ? { confirmed } : {}),
       };
     });
@@ -115,8 +115,6 @@ export class ProviderAuth {
     provider: string,
     binding: CredentialBinding,
   ): Promise<LoginChallenge> {
-    const restricted = NATIVE_PROVIDERS.find((entry) => entry.id === provider)?.restricted;
-    if (restricted !== undefined) throw new Error(restricted);
     if (this.browser.handles(provider)) return this.browser.begin(owner, provider, binding);
     if (isDeviceLogin(provider)) return this.beginDevice(owner, provider, binding);
     if (provider !== "anthropic" && provider !== "openai-codex")

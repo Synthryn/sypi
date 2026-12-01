@@ -55,6 +55,37 @@ describe("provider sign-in", () => {
     expect(listed.ok && listed.providers.find((p) => p.id === "copilot")?.accounts).toHaveLength(1);
   });
 
+  it("shows what an agent install would download, installs only on approval, then signs in", async () => {
+    const source = seededSource();
+    const m = await open(source);
+    await m.keys("Agent host{Enter}");
+    // The agent takes the first model of the plan once signed in: there is no model to type.
+    expect(m.frame()).not.toContain("Model");
+    await m.press(/Start sign-in/u);
+    const shown = m.frame();
+    expect(shown).toContain("Install Agent host's agent?");
+    expect(shown).toContain("https://dl.example/agent-1.5.2.zip");
+    expect(shown).toContain("50.0 MiB");
+    expect(shown).toContain("ab".repeat(32));
+    expect(shown).toContain("edits files and runs commands itself");
+    expect(source.agentCalls).toEqual(["status", "disclose"]);
+    // Declining downloads nothing.
+    await m.press(/Cancel/u);
+    expect(m.frame()).toContain("Start sign-in");
+    expect(source.agentCalls).toEqual(["status", "disclose"]);
+    await m.press(/Start sign-in/u);
+    await m.press(/Install this release/u);
+    expect(source.agentCalls.filter((call) => call.startsWith("install"))).toEqual([
+      "install:1.5.2",
+    ]);
+    expect(m.frame()).toContain("https://agent.example/signin");
+    expect(m.frame()).toContain("opened its own Google sign-in");
+    source.approveDevice();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await m.settle();
+    expect(m.frame()).toContain("Signed in to Agent host.");
+  });
+
   it("stores an API key through the runtime and never draws it", async () => {
     const source = seededSource();
     const m = await open(source, { models: { signInModels: "beta=beta-1" } });

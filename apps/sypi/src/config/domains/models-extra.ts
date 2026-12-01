@@ -38,6 +38,65 @@ const EXTRA_TEXT = textTable(
       "Warning on the card that asks before a remote host is used.",
     ],
     confirmAllow: ["Allow", "Allow button", "Confirms the remote host."],
+    flowAgent: [
+      "provider's own agent",
+      "Agent flow",
+      "Names a sign-in that runs the provider's own agent program and signs in inside it.",
+    ],
+    agentInstruction: [
+      "The agent opened its own Google sign-in in your browser. Finish it there; if no page opened, use this address:",
+      "Agent sign-in instruction",
+      "Tells how to finish a sign-in done inside a provider's own agent.",
+    ],
+    installTitle: [
+      "Install {provider}'s agent?",
+      "Agent install title",
+      "Heading of the card that asks before a provider's agent program is downloaded; {provider}.",
+    ],
+    installBody: [
+      "This downloads a program from the source below and runs it on this machine. Nothing is downloaded until you approve this exact release.",
+      "Agent install notice",
+      "Warning on the card that asks before a provider's agent program is downloaded.",
+    ],
+    installApprove: ["Install this release", "Agent install button", "Approves the shown release."],
+    agentUpdateButton: [
+      "Update agent",
+      "Agent update button",
+      "Looks for a newer release of the provider's agent and shows it for approval.",
+    ],
+    agentRemoveButton: [
+      "Remove agent",
+      "Agent remove button",
+      "Deletes the provider's agent program; the account stays until signed out.",
+    ],
+    agentUpdated: [
+      "Updated {provider}'s agent to {version}.",
+      "Agent updated text",
+      "Shown after an approved update; {provider} and {version}.",
+    ],
+    agentCurrent: [
+      "{provider}'s agent is up to date ({version}).",
+      "Agent current text",
+      "Shown when the published release is the one installed; {provider} and {version}.",
+    ],
+    agentRemoved: [
+      "Removed {provider}'s agent.",
+      "Agent removed text",
+      "Shown after the agent program was deleted; {provider}.",
+    ],
+    installVersion: ["Version", "Agent version label", "Label of the release version."],
+    installSource: ["Downloaded from", "Agent source label", "Label of the download address."],
+    installSize: ["Size", "Agent size label", "Label of the download size."],
+    installChecksum: ["SHA-256", "Agent checksum label", "Label of the published checksum."],
+    installVerification: [
+      "Verification",
+      "Agent verification label",
+      "Label of how the download is checked.",
+    ],
+    installLocation: ["Installed to", "Agent location label", "Label of the install folder."],
+    installRuns: ["Runs", "Agent program label", "Label of the program and its arguments."],
+    installLicense: ["License", "Agent license label", "Label of the program's license."],
+    installUnknownSize: ["not published", "Unknown size text", "Said when the size is unknown."],
   },
 );
 

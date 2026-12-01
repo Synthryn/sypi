@@ -417,7 +417,8 @@ function assertPrivateRuntimeApproval(value: unknown): asserts value is PrivateR
         principal["provider"] !== "messages" &&
         principal["provider"] !== "generate-content" &&
         principal["provider"] !== "chat-completions" &&
-        principal["provider"] !== "bedrock-converse") ||
+        principal["provider"] !== "bedrock-converse" &&
+        principal["provider"] !== "acp") ||
       !text(principal["model"])
     ) {
       throw new Error("private runtime returned an invalid approval operation or principal");

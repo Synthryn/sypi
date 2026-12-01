@@ -17,6 +17,10 @@ import { openrouterKeyRequest, parseOpenRouterKey } from "../providers/openroute
 import { openrouterModelsRequest, parseOpenRouterModels } from "../providers/openrouter/models.ts";
 import { openrouterOptionsJson } from "../providers/openrouter/routing.ts";
 import { createHash, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { AgentRuntime } from "../providers/antigravity/agent.ts";
+import { AgentSignIns, type SignInAccount } from "../providers/antigravity/login.ts";
 import type {
   ChatCompletionsOptions,
   ChatCompletionsService,
@@ -35,8 +39,10 @@ import {
 } from "../providers/_shared/native-provider.ts";
 import type { HostRequest, HostTransport } from "../providers/_shared/host-transport.ts";
 import {
+  AGENT_PROVIDERS,
   CHAT_PROVIDERS,
   NATIVE_PROVIDERS,
+  agentProvider,
   chatProvider,
   hostTransport,
   nativeProvider,
@@ -89,6 +95,7 @@ export const API_KEY_PROVIDERS: readonly string[] = [
     ...NATIVE_API_KEY_PROVIDERS,
     ...NATIVE_PROVIDERS.map((provider) => provider.id),
     ...CHAT_PROVIDERS.map((provider) => provider.id),
+    ...AGENT_PROVIDERS.map((provider) => provider.id),
   ]),
 ];
 const NATIVE_KINDS: readonly string[] = NATIVE_API_KEY_PROVIDERS.slice(0, 7);
@@ -137,8 +144,10 @@ const OPENROUTER_ENTRY: ProviderCatalogueEntry = {
   routable: true,
 };
 
+const LEGACY_NOTICE = "legacy-retired.json";
+
 /** What a client needs to draw a login picker; nothing here is a secret. */
-export function providerCatalogue(): ProviderCatalogueEntry[] {
+export function providerCatalogue(notices: readonly string[] = []): ProviderCatalogueEntry[] {
   const chat = CHAT_PROVIDERS.map(
     (provider): ProviderCatalogueEntry => ({
       id: provider.id,
@@ -170,13 +179,24 @@ export function providerCatalogue(): ProviderCatalogueEntry[] {
       envKeys: [...provider.auth.envKeys],
       status: provider.status,
       quirks: [...provider.quirks],
-      routable: provider.restricted === undefined,
-      ...(provider.restricted === undefined ? {} : { refusal: provider.restricted }),
+      routable: true,
       ...(provider.login === undefined ? {} : { login: provider.login }),
       ...(provider.requires.length === 0 ? {} : { requires: [...provider.requires] }),
     }),
   );
-  return [...chat, ...native, OPENROUTER_ENTRY];
+  const agents = AGENT_PROVIDERS.map(
+    (provider): ProviderCatalogueEntry => ({
+      id: provider.id,
+      label: provider.label,
+      auth: "login",
+      envKeys: [],
+      status: provider.status,
+      quirks: [...notices, ...provider.quirks],
+      routable: true,
+      login: "agent",
+    }),
+  );
+  return [...chat, ...native, ...agents, OPENROUTER_ENTRY];
 }
 
 /** What a client may show of one model: everything the provider reported, nothing else. */
@@ -207,6 +227,12 @@ export class ProviderAccounts {
   readonly cloud: CloudCredentials;
   private readonly fetcher: typeof fetch;
   private readonly env: NodeJS.ProcessEnv;
+  private readonly stateDirectory: string;
+  private readonly workspaceDirectory: string;
+  private readonly agentRuntimes = new Map<
+    string,
+    { runtime: AgentRuntime; signIns: AgentSignIns }
+  >();
   private readonly limitListeners = new Set<(event: ProviderLimitsEvent) => void>();
   /** Holds requests for an account whose provider-stated usage window is exhausted. */
   readonly pause = new SubscriptionPause();
@@ -219,9 +245,83 @@ export class ProviderAccounts {
     env: NodeJS.ProcessEnv = process.env,
   ) {
     this.env = env;
+    this.stateDirectory = stateDirectory;
+    this.workspaceDirectory = workspaceDirectory;
     this.fetcher = fetcher;
     this.cloud = cloud;
     this.auth = new ProviderAuth(new CredentialStore(stateDirectory, workspaceDirectory), fetcher);
+    this.retireLegacyAntigravity();
+  }
+  /**
+   * The earlier Antigravity provider kept Google credentials inside SyPi and spoke to a Google
+   * service with another program's identity. Its accounts are removed (the credentials with them) and
+   * the sign-in says so; nothing is switched to the new provider, which needs its own deliberate sign-in.
+   */
+  private retireLegacyAntigravity(): void {
+    const legacy = new Set(
+      this.auth.store
+        .identities()
+        .filter((identity) => identity.binding.provider === "google-antigravity")
+        .map((identity) => identity.id),
+    );
+    if (legacy.size === 0) return;
+    for (const id of legacy) this.auth.store.logout(id);
+    const directory = join(this.stateDirectory, "agents", "antigravity");
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    writeFileSync(join(directory, LEGACY_NOTICE), JSON.stringify({ retired: legacy.size }), {
+      mode: 0o600,
+    });
+  }
+  /** The notice about retired accounts, shown on the Antigravity sign-in until an account exists again. */
+  legacyNotice(): readonly string[] {
+    const signedIn = this.auth.store
+      .identities()
+      .some((item) => item.binding.provider === "antigravity");
+    return signedIn ||
+      !existsSync(join(this.stateDirectory, "agents", "antigravity", LEGACY_NOTICE))
+      ? []
+      : [
+          "WARNING: your earlier Antigravity sign-in kept Google credentials inside SyPi. It was removed, with those credentials, and nothing was switched for you. Sign in here to use Antigravity through Google's own agent.",
+        ];
+  }
+  /** The managed agent of an agent provider, started on first use; the person's own sign-in lives inside it. */
+  agent(provider: string): { runtime: AgentRuntime; signIns: AgentSignIns } {
+    const known = this.agentRuntimes.get(provider);
+    if (known !== undefined) return known;
+    const descriptor = agentProvider(provider);
+    if (descriptor === undefined) throw new Error("Unsupported provider");
+    const runtime = new AgentRuntime(
+      join(this.stateDirectory, "agents", provider),
+      descriptor.label,
+      { fetcher: this.fetcher },
+      this.env,
+    );
+    const made = { runtime, signIns: new AgentSignIns(runtime, this.workspaceDirectory) };
+    this.agentRuntimes.set(provider, made);
+    return made;
+  }
+  /** Ends the agent processes and the sign-ins waiting on them; called when the runtime closes. */
+  closeAgents(): void {
+    for (const { runtime, signIns } of this.agentRuntimes.values()) {
+      runtime.closeAll();
+      signIns.closeAll();
+    }
+  }
+  /** The agent sign-ins that hold `loginId`, if it is an agent's. */
+  agentSignInsOf(loginId: string): AgentSignIns | undefined {
+    for (const provider of AGENT_PROVIDERS) {
+      const { signIns } = this.agent(provider.id);
+      if (signIns.owns(loginId)) return signIns;
+    }
+    return undefined;
+  }
+  /**
+   * The account an agent sign-in created: a SyPi account with an unused placeholder secret, since the
+   * agent keeps the Google credential itself. `model` is the first model the person's plan offers.
+   */
+  saveAgentAccount(input: SignInAccount, model: string): CredentialRecord {
+    const binding = this.binding({ ...input, model, optionsJson: "" });
+    return this.auth.store.save(binding, { type: "api-key", apiKey: randomUUID() });
   }
   /** `keyed`: whether the account will hold a key (only an optional-key local server cares). */
   binding(input: AccountInput, keyed = true): CredentialBinding {
@@ -238,15 +338,19 @@ export class ProviderAccounts {
       input.optionsJson.length > 16_384
     )
       throw new Error("Invalid account/model metadata");
+    if (agentProvider(input.provider) !== undefined && input.optionsJson !== "")
+      throw new Error(`${agentProvider(input.provider)?.label} takes no account options`);
     const kind =
       native?.kind ??
-      (input.provider === "anthropic"
-        ? "messages"
-        : input.provider === "openai-codex"
-          ? "responses"
-          : NATIVE_KINDS.includes(input.provider)
-            ? input.provider
-            : "chat-completions");
+      (agentProvider(input.provider) !== undefined
+        ? "acp"
+        : input.provider === "anthropic"
+          ? "messages"
+          : input.provider === "openai-codex"
+            ? "responses"
+            : NATIVE_KINDS.includes(input.provider)
+              ? input.provider
+              : "chat-completions");
     let optionsJson = input.optionsJson || undefined;
     if (input.provider === "openrouter") {
       try {
@@ -321,6 +425,9 @@ export class ProviderAccounts {
    * text takes the provider's environment variable, or makes a keyless local account.
    */
   saveCredential(input: AccountInput, text: string): CredentialRecord {
+    const agentLabel = agentProvider(input.provider)?.label;
+    if (agentLabel !== undefined)
+      throw new Error(`${agentLabel} signs in inside its own agent; it takes no pasted key`);
     const descriptor = chatProvider(input.provider) ?? nativeProvider(input.provider);
     if (descriptor?.auth.key === "login")
       throw new Error(`${descriptor.label} signs in through the browser; it takes no pasted key`);
@@ -450,6 +557,22 @@ export class ProviderAccounts {
         (await this.probe(id, signal, (_, key) => openrouterModelsRequest(key))).json,
         parseOpenRouterModels,
       );
+    if (agentProvider(provider) !== undefined) {
+      const listed = await this.agent(provider).runtime.models(this.workspaceDirectory, signal);
+      return listed.models.map(
+        (model): ProviderModelInfo => ({
+          id: model.id,
+          name: model.name,
+          contextWindow: null,
+          maxOutputTokens: null,
+          tools: null,
+          vision: null,
+          reasoning: null,
+          pricing: null,
+          source: "provider-list",
+        }),
+      );
+    }
     const descriptor = chatProvider(provider) ?? nativeProvider(provider);
     if (descriptor !== undefined) {
       const record = await this.auth.credential(id);
@@ -528,6 +651,20 @@ export class ProviderAccounts {
   }
   provider(record: CredentialRecord): PrivateRuntimeProvider {
     const { binding, id } = record;
+    if (agentProvider(binding.provider) !== undefined)
+      return Object.freeze({
+        kind: "acp" as const,
+        label: `${binding.provider} · subscription`,
+        credentialReference: id,
+        modelReference: accountModelReference(record),
+        selection: Object.freeze({
+          accountId: binding.accountId,
+          apiKey: bearerToken(record.secret) ?? "",
+          model: binding.model,
+        }),
+        agent: this.agent(binding.provider).runtime,
+        fetcher: this.fetcher,
+      });
     // A nonsecret transport marker lets existing adapters retain their request validation.
     const marker = `sypi-transport-${id}-${randomUUID()}`;
     const secrets = new Set<string>();

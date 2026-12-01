@@ -23,6 +23,7 @@ import {
 } from "../commands/process-runner.ts";
 import type { JobManager } from "../commands/jobs.ts";
 import { todoSessionKey } from "../tools/todo.ts";
+import { AGENT_REQUEST_ID } from "../acp/frames.ts";
 import { createOriginalStore, commandOutputPrefix } from "../artifacts/originals.ts";
 import type {
   CommandToolCall,
@@ -200,6 +201,8 @@ export function createCommandTurnExecutor(
     call: CommandToolCall,
     requestId: string,
   ): Promise<CommandReviewContext | undefined> => {
+    // A provider's own agent has no model request cut: the reviewer reads the user's message alone.
+    if (requestId === AGENT_REQUEST_ID) return makeReviewContext(request, call.why, []);
     try {
       const cut = await input.journal.conversation.readRequestCut(conversationScope, requestId);
       if (!cut) return undefined;
@@ -731,173 +734,183 @@ export function createCommandTurnExecutor(
     };
   };
 
-  return Object.freeze({
-    execute: async ({
-      call,
-      requestId,
-      signal,
-    }: Parameters<CommandToolExecutor["execute"]>[0]): Promise<CommandToolResult> => {
-      const action = actionForCall(call, owner.workspaceRoot);
-      if (!action) return { status: "denied", reason: "policy" };
-      if (call.background === true) {
-        if (!input.jobs) return { status: "denied", reason: "policy" };
-        backgroundCalls.add(call.callId);
-      }
-      if (consent) {
-        if (!authority) return { status: "denied", reason: "policy" };
-        const selector = commandConsentSelectors(action, owner.workspaceRoot)[0];
-        if (!selector || selector.family !== "command" || selector.mode !== "exact")
-          return { status: "denied", reason: "policy" };
-        const claim = consent.match(execution.profileId, authority, {
-          family: "command",
-          executable: selector.executable,
-          cwd: selector.cwd.path,
-          environmentDigest: selector.environmentDigest,
-          argv: action.argv,
-        });
-        claims.set(call.callId, { ...(claim ? { claim } : {}), remembered: claim !== undefined });
-      }
-      const initialAuthorization = authorize({ callId: call.callId, execution, action });
-      if (initialAuthorization.status !== "allowed") {
-        return {
-          status: "denied",
-          reason: initialAuthorization.reason === "revoked" ? "revoked" : "policy",
-        };
-      }
-      const operation = operationFor(call.callId, execution, initialAuthorization.authorization);
-      const priorResult = await reusePrior(
-        call,
-        requestId,
-        initialAuthorization.authorization,
-        operation,
-      );
-      if (priorResult) return priorResult;
-
-      const rationale = safeRationale(call.why, owner.workspaceRoot);
-      const selectedBackends = input.reviewBackends ?? owner.reviewBackends;
-      const chat = selectedBackends?.chat;
-      const reviewBackends = chat
-        ? {
-            ...selectedBackends,
-            chat: (
-              selection: Parameters<typeof chat>[0],
-              reviewRequest: Parameters<typeof chat>[1],
-            ) =>
-              chat(selection, {
-                ...reviewRequest,
-                accounting: createReviewerAccounting({
-                  journal: input.journal,
-                  scope,
-                  callId: call.callId,
-                  execution,
-                  store: input.usageReceipts,
-                }),
-              }),
-          }
-        : selectedBackends;
-      const boundary = createCommandApprovalBoundary<ExecutionOutcome>({
-        hasPersistentConsent: (current) =>
-          claims.get(current.callId)?.remembered === true &&
-          claims.get(current.callId)?.claim?.current() === true,
-        resolveSettings: (identity) => (sameExecution(execution, identity) ? settings : undefined),
-        currentAuthorization: (current) => {
-          const resolved = authorize(current);
-          if (resolved.status === "denied") return resolved;
-          return Object.freeze({
-            status: "allowed" as const,
-            userApprovalRequired: resolved.authorization.userApprovalRequired,
-            authorizedScope: Object.freeze([
-              `Executable: ${resolved.authorization.grant.executable}`,
-              `Working directory: ${resolved.authorization.grant.directory}`,
-            ]),
-            evidence: Object.freeze([
-              Object.freeze({ label: "Command grant", value: resolved.authorization.grant.id }),
-              Object.freeze({
-                label: "Command directory",
-                value: resolved.authorization.grant.directory,
-              }),
-            ]),
-          });
-        },
-        readReviewContext: async () => {
-          const context = await buildContext(call, requestId);
-          if (!context) throw new Error("command review context is unavailable");
-          return context;
-        },
-        requestUserApproval: async (approval) => {
-          // Nobody is there to answer: a command outside the pre-approved grants is refused.
-          if (consent?.unattended) return { status: "denied", binding: approval.bindings.decision };
-          const response = await input.requestUserApproval(
-            {
-              ...approval,
-              rationale,
-              grantId: initialAuthorization.authorization.grant.id,
-            },
-            initialAuthorization.authorization.action,
-          );
-          if (!consent) return response;
-          if (
-            !isRecord(response) ||
-            response["status"] !== "approved" ||
-            typeof response["approvalId"] !== "string" ||
-            !authority
-          )
-            return {
-              status: "denied",
-              binding: approval.bindings.decision,
-            };
-          const claim = await consent.approved(
-            execution.profileId,
-            authority,
-            response["approvalId"],
-            execution,
-            approval.bindings.decision,
-          );
-          const state = claims.get(call.callId);
-          if (!claim || !state) return { status: "denied", binding: approval.bindings.decision };
-          state.claim = claim;
-          return { status: "approved", binding: response["binding"] };
-        },
-        ...(reviewBackends === undefined ? {} : { reviewBackends }),
-        executeAuthorized: executeEffect,
+  const run = async (
+    { call, requestId, signal }: Parameters<CommandToolExecutor["execute"]>[0],
+    decideOnly: boolean,
+  ): Promise<CommandToolResult> => {
+    const action = actionForCall(call, owner.workspaceRoot);
+    if (!action) return { status: "denied", reason: "policy" };
+    if (call.background === true) {
+      if (!input.jobs) return { status: "denied", reason: "policy" };
+      backgroundCalls.add(call.callId);
+    }
+    if (consent) {
+      if (!authority) return { status: "denied", reason: "policy" };
+      const selector = commandConsentSelectors(action, owner.workspaceRoot)[0];
+      if (!selector || selector.family !== "command" || selector.mode !== "exact")
+        return { status: "denied", reason: "policy" };
+      const claim = consent.match(execution.profileId, authority, {
+        family: "command",
+        executable: selector.executable,
+        cwd: selector.cwd.path,
+        environmentDigest: selector.environmentDigest,
+        argv: action.argv,
       });
-      if (call.secretEnvironment !== undefined) secrets.set(call.callId, call.secretEnvironment);
-      let result;
-      try {
-        result = await boundary.execute({
-          callId: call.callId,
-          execution,
-          action,
-          ...(signal === undefined ? {} : { signal }),
+      claims.set(call.callId, { ...(claim ? { claim } : {}), remembered: claim !== undefined });
+    }
+    const initialAuthorization = authorize({ callId: call.callId, execution, action });
+    if (initialAuthorization.status !== "allowed") {
+      return {
+        status: "denied",
+        reason: initialAuthorization.reason === "revoked" ? "revoked" : "policy",
+      };
+    }
+    const operation = operationFor(call.callId, execution, initialAuthorization.authorization);
+    const priorResult = decideOnly
+      ? undefined
+      : await reusePrior(call, requestId, initialAuthorization.authorization, operation);
+    if (priorResult) return priorResult;
+
+    const rationale = safeRationale(call.why, owner.workspaceRoot);
+    const selectedBackends = input.reviewBackends ?? owner.reviewBackends;
+    const chat = selectedBackends?.chat;
+    const reviewBackends = chat
+      ? {
+          ...selectedBackends,
+          chat: (
+            selection: Parameters<typeof chat>[0],
+            reviewRequest: Parameters<typeof chat>[1],
+          ) =>
+            chat(selection, {
+              ...reviewRequest,
+              accounting: createReviewerAccounting({
+                journal: input.journal,
+                scope,
+                callId: call.callId,
+                execution,
+                store: input.usageReceipts,
+              }),
+            }),
+        }
+      : selectedBackends;
+    const boundary = createCommandApprovalBoundary<ExecutionOutcome>({
+      hasPersistentConsent: (current) =>
+        claims.get(current.callId)?.remembered === true &&
+        claims.get(current.callId)?.claim?.current() === true,
+      resolveSettings: (identity) => (sameExecution(execution, identity) ? settings : undefined),
+      currentAuthorization: (current) => {
+        const resolved = authorize(current);
+        if (resolved.status === "denied") return resolved;
+        return Object.freeze({
+          status: "allowed" as const,
+          userApprovalRequired: resolved.authorization.userApprovalRequired,
+          authorizedScope: Object.freeze([
+            `Executable: ${resolved.authorization.grant.executable}`,
+            `Working directory: ${resolved.authorization.grant.directory}`,
+          ]),
+          evidence: Object.freeze([
+            Object.freeze({ label: "Command grant", value: resolved.authorization.grant.id }),
+            Object.freeze({
+              label: "Command directory",
+              value: resolved.authorization.grant.directory,
+            }),
+          ]),
         });
-      } finally {
-        secrets.delete(call.callId);
-      }
-      if (result.status === "executed") return result.result.value;
-      if (result.status === "cancelled") {
-        return { status: "reconcile", operation: "command", reason: "outcome-unknown" };
-      }
-      if (result.status === "execution-unknown") {
-        return { status: "reconcile", operation: "command", reason: "outcome-unknown" };
-      }
-      if (result.status !== "denied") {
-        return { status: "reconcile", operation: "command", reason: "outcome-unknown" };
-      }
-      switch (result.reason) {
-        case "hard-policy":
-          return { status: "denied", reason: "policy" };
-        case "authorization-unavailable":
-          return { status: "denied", reason: "policy" };
-        case "user-denied":
-        case "review-denied":
-        case "stale-decision":
-          return { status: "denied", reason: "policy" };
-        case "approval-unavailable":
-          return { status: "reconcile", operation: "command", reason: "prior-effect" };
-        default:
-          return { status: "denied", reason: "policy" };
-      }
-    },
+      },
+      readReviewContext: async () => {
+        const context = await buildContext(call, requestId);
+        if (!context) throw new Error("command review context is unavailable");
+        return context;
+      },
+      requestUserApproval: async (approval) => {
+        // Nobody is there to answer: a command outside the pre-approved grants is refused.
+        if (consent?.unattended) return { status: "denied", binding: approval.bindings.decision };
+        const response = await input.requestUserApproval(
+          {
+            ...approval,
+            rationale,
+            grantId: initialAuthorization.authorization.grant.id,
+          },
+          initialAuthorization.authorization.action,
+        );
+        if (!consent) return response;
+        if (
+          !isRecord(response) ||
+          response["status"] !== "approved" ||
+          typeof response["approvalId"] !== "string" ||
+          !authority
+        )
+          return {
+            status: "denied",
+            binding: approval.bindings.decision,
+          };
+        const claim = await consent.approved(
+          execution.profileId,
+          authority,
+          response["approvalId"],
+          execution,
+          approval.bindings.decision,
+        );
+        const state = claims.get(call.callId);
+        if (!claim || !state) return { status: "denied", binding: approval.bindings.decision };
+        state.claim = claim;
+        return { status: "approved", binding: response["binding"] };
+      },
+      ...(reviewBackends === undefined ? {} : { reviewBackends }),
+      executeAuthorized: decideOnly
+        ? async () => ({
+            kind: "command-result" as const,
+            value: {
+              status: "started" as const,
+              operation: "command" as const,
+              jobId: "permission",
+              startedAt: Date.now(),
+              decision: { mode: settings.mode, source: "mode" as const },
+            },
+          })
+        : executeEffect,
+    });
+    if (call.secretEnvironment !== undefined) secrets.set(call.callId, call.secretEnvironment);
+    let result;
+    try {
+      result = await boundary.execute({
+        callId: call.callId,
+        execution,
+        action,
+        ...(signal === undefined ? {} : { signal }),
+      });
+    } finally {
+      secrets.delete(call.callId);
+    }
+    if (result.status === "executed") return result.result.value;
+    if (result.status === "cancelled") {
+      return { status: "reconcile", operation: "command", reason: "outcome-unknown" };
+    }
+    if (result.status === "execution-unknown") {
+      return { status: "reconcile", operation: "command", reason: "outcome-unknown" };
+    }
+    if (result.status !== "denied") {
+      return { status: "reconcile", operation: "command", reason: "outcome-unknown" };
+    }
+    switch (result.reason) {
+      case "hard-policy":
+        return { status: "denied", reason: "policy" };
+      case "authorization-unavailable":
+        return { status: "denied", reason: "policy" };
+      case "user-denied":
+      case "review-denied":
+      case "stale-decision":
+        return { status: "denied", reason: "policy" };
+      case "approval-unavailable":
+        return { status: "reconcile", operation: "command", reason: "prior-effect" };
+      default:
+        return { status: "denied", reason: "policy" };
+    }
+  };
+  return Object.freeze({
+    execute: (call: Parameters<CommandToolExecutor["execute"]>[0]) => run(call, false),
+    decide: async (call: Parameters<CommandToolExecutor["execute"]>[0]) =>
+      (await run(call, true)).status === "started",
   });
 }
 

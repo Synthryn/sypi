@@ -93,7 +93,6 @@ describe("native provider registry", () => {
       "generate-content",
       "google-vertex",
       "google-gemini-cli",
-      "google-antigravity",
     ]);
     expect(new Set(NATIVE_PROVIDERS.map((p) => p.id)).size).toBe(NATIVE_PROVIDERS.length);
     expect(new Set(NATIVE_PROVIDERS.map((p) => p.label)).size).toBe(NATIVE_PROVIDERS.length);

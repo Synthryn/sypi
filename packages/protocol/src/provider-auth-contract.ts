@@ -15,7 +15,43 @@ export type ProviderAuthRequest =
   /** The models this account's provider offers, with what the provider reports of each. */
   | { action: "models"; credentialId: string }
   /** Bind this account's stored credential to `model` too; the result names the new binding. */
-  | { action: "use-model"; credentialId: string; model: string };
+  | { action: "use-model"; credentialId: string; model: string }
+  /**
+   * Managed install of a provider's own agent program. `install` and `update` carry the version and
+   * checksum of the release the person was shown (`disclose`); without them nothing is downloaded.
+   */
+  | {
+      action: "agent";
+      provider: string;
+      operation: AgentOperation;
+      version: string;
+      sha256: string;
+    };
+export const AGENT_OPERATIONS = ["status", "disclose", "install", "update", "remove"] as const;
+export type AgentOperation = (typeof AGENT_OPERATIONS)[number];
+/** What a person is told before a provider's agent program is downloaded and run. */
+export interface AgentDisclosure {
+  version: string;
+  platform: string;
+  sourceUrl: string;
+  registryUrl: string;
+  sizeBytes: number | null;
+  sha256: string;
+  verification: string;
+  location: string;
+  license: string;
+  runs: string;
+  executes: string;
+}
+export interface AgentState {
+  state: "missing" | "installed";
+  /** The installed release. */
+  version?: string;
+  /** What a person is told before approving a download; present for `disclose` and a refused install. */
+  disclosure?: AgentDisclosure;
+  /** Why the install did not happen. */
+  reason?: string;
+}
 export interface ProviderAccountStatus {
   id: string;
   provider: string;
@@ -46,7 +82,7 @@ export interface ProviderCatalogueEntry {
   /** Account settings the client has to collect before the account can be created. */
   requires?: string[];
   /** Present when the host also offers a subscription sign-in: a device code, a browser code, or browser polling. */
-  login?: "device-code" | "browser-code" | "browser-poll";
+  login?: "device-code" | "browser-code" | "browser-poll" | "agent";
 }
 /** One selectable model of an account; `null` means the provider did not say. */
 export interface ProviderModelSummary {
@@ -70,6 +106,8 @@ export interface ProviderAuthResult {
   selected?: { credentialReference: string; modelReference: string };
   /** `userCode` is set for a device login: the person types it at `url`, then finishes the login. */
   challenge?: { loginId: string; url: string; callbackListening: boolean; userCode?: string };
+  /** Answer to `agent`. */
+  agent?: AgentState;
   /** Where secrets live; `warning` is present exactly when no OS secret store protects them. */
   storage?: { kind: "macos-keychain" | "libsecret" | "file"; warning?: string };
 }
@@ -120,7 +158,9 @@ export function parseProviderAuthRequest(value: unknown): ProviderAuthRequest {
                 ? ["action", "credentialId"]
                 : action === "use-model"
                   ? ["action", "credentialId", "model"]
-                  : [];
+                  : action === "agent"
+                    ? ["action", "provider", "operation", "version", "sha256"]
+                    : [];
   if (
     !fields.length ||
     Object.keys(request).length !== fields.length ||
@@ -141,6 +181,11 @@ export function parseProviderAuthRequest(value: unknown): ProviderAuthRequest {
     )
       throw new Error("Invalid account metadata");
   }
+  if (
+    action === "agent" &&
+    !AGENT_OPERATIONS.some((operation) => operation === request["operation"])
+  )
+    throw new Error("Invalid login field");
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the action table above fixes every field's name and string type
   return request as unknown as ProviderAuthRequest;
 }
@@ -179,7 +224,7 @@ export function parseProviderAuthResult(value: unknown): ProviderAuthResult {
           !Array.isArray(entry.quirks) ||
           (entry.requires !== undefined && !Array.isArray(entry.requires)) ||
           (entry.login !== undefined &&
-            !["device-code", "browser-code", "browser-poll"].includes(entry.login)),
+            !["device-code", "browser-code", "browser-poll", "agent"].includes(entry.login)),
       ))
   )
     throw new Error("Invalid provider catalogue");
@@ -190,6 +235,12 @@ export function parseProviderAuthResult(value: unknown): ProviderAuthResult {
         (typeof result.storage.warning !== "string" || result.storage.warning.length > 1024)))
   )
     throw new Error("Invalid credential storage status");
+  if (
+    result.agent !== undefined &&
+    (!["missing", "installed"].includes(result.agent.state) ||
+      (result.agent.state === "installed" && typeof result.agent.version !== "string"))
+  )
+    throw new Error("Invalid agent state");
   if (result.models !== undefined) parseModels(result.models);
   if (
     result.selected !== undefined &&

@@ -100,7 +100,8 @@ export function encodeApprovalBinding(value: unknown): PrivateRuntimeApproval | 
       principal["provider"] !== "messages" &&
       principal["provider"] !== "generate-content" &&
       principal["provider"] !== "chat-completions" &&
-      principal["provider"] !== "bedrock-converse") ||
+      principal["provider"] !== "bedrock-converse" &&
+      principal["provider"] !== "acp") ||
     !identifier(principal["model"]) ||
     !isRecord(execution) ||
     !exactKeys(execution, ["profileId", "runId", "generation", "configRevision"]) ||

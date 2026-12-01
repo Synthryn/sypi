@@ -53,7 +53,8 @@ export async function handleSideRequest(
     if (
       selected.kind === "xai-responses" ||
       selected.kind === "meta-responses" ||
-      selected.kind === "azure-responses"
+      selected.kind === "azure-responses" ||
+      peer.provider === "acp"
     )
       return response(call, {
         status: "failed",

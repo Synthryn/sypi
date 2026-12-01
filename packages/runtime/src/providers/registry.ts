@@ -67,11 +67,7 @@ import {
   gitlabDuoProvider,
   gitlabDuoTransport,
 } from "./gitlab-duo/index.ts";
-import {
-  antigravityLogin,
-  antigravityTransport,
-  googleAntigravityProvider,
-} from "./google-antigravity/index.ts";
+import { antigravityProvider, type AgentProviderDescriptor } from "./antigravity/index.ts";
 import {
   geminiCliLogin,
   geminiCliTransport,
@@ -146,7 +142,6 @@ export function deviceFlowOf(
 /** Providers signed in through the browser, keyed by the stored credential provider id. */
 export const BROWSER_LOGINS: Readonly<Record<string, BrowserLogin>> = {
   "google-gemini-cli": geminiCliLogin,
-  "google-antigravity": antigravityLogin,
   "zai-anthropic": zaiLogin,
   "gitlab-duo": gitlabDuoLogin,
   "gitlab-duo-openai": gitlabDuoLogin,
@@ -160,7 +155,6 @@ export function isBrowserLogin(provider: string): boolean {
 /** Hosts whose wire differs from their dialect's: the account transport hands them the request. */
 const HOST_TRANSPORTS: Readonly<Record<string, HostTransport>> = {
   "google-gemini-cli": geminiCliTransport,
-  "google-antigravity": antigravityTransport,
   "gitlab-duo": gitlabDuoTransport,
   "gitlab-duo-openai": gitlabDuoOpenAiTransport,
   "github-copilot-enterprise": copilotEnterpriseTransport,
@@ -273,7 +267,6 @@ export const GOOGLE_PROVIDERS: readonly NativeProviderDescriptor[] = [
   googleGeminiProvider,
   googleVertexProvider,
   googleGeminiCliProvider,
-  googleAntigravityProvider,
 ];
 
 export const NATIVE_PROVIDERS: readonly NativeProviderDescriptor[] = [
@@ -281,6 +274,13 @@ export const NATIVE_PROVIDERS: readonly NativeProviderDescriptor[] = [
   ...MESSAGES_PROVIDERS,
   ...GOOGLE_PROVIDERS,
 ];
+
+/** Vendor agents run as local programs and spoken to over the Agent Client Protocol, in picker order. */
+export const AGENT_PROVIDERS: readonly AgentProviderDescriptor[] = [antigravityProvider];
+
+export function agentProvider(id: string): AgentProviderDescriptor | undefined {
+  return AGENT_PROVIDERS.find((provider) => provider.id === id);
+}
 
 export function nativeProvider(id: string): NativeProviderDescriptor | undefined {
   return NATIVE_PROVIDERS.find((provider) => provider.id === id);

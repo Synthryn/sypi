@@ -59,7 +59,7 @@ const form = (call: Call | undefined) => new URLSearchParams(call?.body);
 const json = (call: Call | undefined) => JSON.parse(call?.body ?? "{}") as Record<string, unknown>;
 const stateOf = (url: string) => new URL(url).searchParams.get("state") ?? "";
 
-describe("Google sign-in (Gemini CLI and Antigravity)", () => {
+describe("Google sign-in (Gemini CLI)", () => {
   const PROJECT = "demo-project-1a2b3";
   const tokens = Response.json({
     access_token: "ya29.synthetic-access-token-0123456789",
@@ -142,15 +142,6 @@ describe("Google sign-in (Gemini CLI and Antigravity)", () => {
     expect(sleeps).toEqual([1000, 1000]);
     expect(record.binding.accountId).toBe(PROJECT);
     expect(calls[2]?.url).toBe("https://cloudcode-pa.googleapis.com/v1internal:onboardUser");
-  });
-
-  it("refuses Antigravity sign-in, whose terms forbid third-party clients, before any request", async () => {
-    const { auth, calls } = setup(() => Response.json({}));
-    await expect(
-      auth.begin("ui", "google-antigravity", binding("google-antigravity", "generate-content")),
-    ).rejects.toThrow("terms do not allow");
-    expect(calls).toEqual([]);
-    expect(auth.accounts()).toEqual([]);
   });
 
   it("refuses an account the free tier excludes, and stores nothing", async () => {

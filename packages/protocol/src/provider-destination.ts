@@ -3,7 +3,8 @@ type PrivateProviderFamily =
   | "messages"
   | "generate-content"
   | "chat-completions"
-  | "bedrock-converse";
+  | "bedrock-converse"
+  | "acp";
 
 export type PrivateNextDestination =
   | {
@@ -47,7 +48,8 @@ export function parsePrivateNextDestination(
       family !== "messages" &&
       family !== "generate-content" &&
       family !== "chat-completions" &&
-      family !== "bedrock-converse") ||
+      family !== "bedrock-converse" &&
+      family !== "acp") ||
     typeof model !== "string" ||
     !safeModelIdentifier.test(model)
   ) {

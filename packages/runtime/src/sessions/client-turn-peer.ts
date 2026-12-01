@@ -29,6 +29,8 @@ import {
 import type { MessagesSelection } from "../providers/_dialects/messages.ts";
 import type { BedrockConverseSelection } from "../providers/amazon-bedrock/converse.ts";
 import type { GenerateContentSelection } from "../providers/_dialects/generate-content.ts";
+import type { AgentAccess, AgentSelection } from "../providers/antigravity/agent.ts";
+import type { AcpFailure } from "../agent/acp-turn.ts";
 import {
   type ChatCompletionsOptions,
   type ChatCompletionsSelection,
@@ -101,6 +103,11 @@ type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
 type ClientTurnProvider =
   | { readonly provider?: "responses"; readonly selection: ResponsesSelection }
   | {
+      readonly provider: "acp";
+      readonly selection: AgentSelection;
+      readonly agent: AgentAccess;
+    }
+  | {
       readonly provider: "messages";
       readonly selection: MessagesSelection;
       readonly maxOutputTokens: number;
@@ -165,6 +172,10 @@ export function createRuntimeClientPeer(
       readonly scope: JournalScope;
     }) => readonly SelectedModelTool[];
     readonly signal?: AbortSignal;
+    /** Where a provider's own agent works; required for the `acp` provider. */
+    readonly workspaceDirectory?: string;
+    /** Says why a turn of a provider's own agent could not run. */
+    readonly reportFailure?: (failure: AcpFailure, detail: string) => void;
   } & ClientTurnProvider,
 ): {
   readonly sendFrame: (frame: Uint8Array) => Promise<void | ClientAdmissionUncertainAcknowledgment>;
@@ -223,7 +234,8 @@ export function createRuntimeClientPeer(
     provider !== "messages" &&
     provider !== "generate-content" &&
     provider !== "bedrock-converse" &&
-    provider !== "chat-completions"
+    provider !== "chat-completions" &&
+    provider !== "acp"
   ) {
     throw new TypeError("runtime client peer provider is unsupported");
   }
@@ -348,7 +360,29 @@ export function createRuntimeClientPeer(
         throw new TypeError("Admitted MCP selection was refused");
       const mcpTools = mcpSelection.tools;
       await appendAdmittedUserMessage(journal, admitted);
-      if (
+      if (provider === "acp") {
+        if (input.provider !== "acp" || input.workspaceDirectory === undefined)
+          throw new TypeError("an agent turn needs its agent and workspace");
+        const customized =
+          admitted.customization?.loop.kind === "extension" ||
+          admitted.customization?.provider?.kind === "extension";
+        const { runAdmittedAcpTurn } = await import("../agent/acp-turn.ts");
+        const turn = await runAdmittedAcpTurn({
+          admitted,
+          journal,
+          selection: input.selection,
+          agent: input.agent,
+          workspaceDirectory: input.workspaceDirectory,
+          onProgress,
+          ...(customized
+            ? { refusal: "A plugin loop or plugin provider cannot drive a provider's own agent." }
+            : {}),
+          ...(commandExecutor === undefined ? {} : { commandExecutor }),
+          ...(input.reportFailure === undefined ? {} : { onFailure: input.reportFailure }),
+          ...(signal === undefined ? {} : { signal }),
+        });
+        outcome = turnOutcome(turn, signal);
+      } else if (
         admitted.customization?.loop.kind === "extension" ||
         admitted.customization?.provider?.kind === "extension"
       ) {

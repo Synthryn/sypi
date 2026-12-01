@@ -139,48 +139,16 @@ describe("Gemini CLI account", () => {
   });
 });
 
-describe("Antigravity account", () => {
-  it("names the agent surface in the envelope and falls back to the sandbox host on a 503", async () => {
-    const box = setup((_, index) =>
-      index === 0 ? new Response("{}", { status: 503 }) : sseOf(ANSWER),
-    );
-    const result = await send(box, "google-antigravity", "claude-sonnet-4-6");
-    expect(box.seen.map((entry) => entry.url)).toEqual([
-      "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse",
-      "https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal:streamGenerateContent?alt=sse",
-    ]);
-    const envelope = sent(box, 1);
-    expect(envelope).toMatchObject({
-      project: PROJECT,
-      model: "claude-sonnet-4-6",
-      userAgent: "antigravity",
-    });
-    expect(envelope["requestId"]).toMatch(/^agent\//u);
-    expect((envelope["request"] as Record<string, unknown>)["sessionId"]).toMatch(/^-\d+$/u);
-    expect(box.seen[1]?.headers.get("user-agent")).toMatch(/^antigravity\/hub\//u);
-    expect(result.status).toBe("completed");
-  });
-
-  it("does not try the sandbox host for a failure that is the account's, such as a 403", async () => {
-    const box = setup(() => new Response("{}", { status: 403 }));
-    const result = await send(box, "google-antigravity", "gemini-3.1-pro-low");
-    expect(box.seen).toHaveLength(1);
-    expect(result).toMatchObject({ status: "rejected", error: { kind: "unauthorized" } });
-  });
-});
-
 describe("sign-in catalogue and pause", () => {
   it("offers each browser sign-in with its method, and validates as protocol output", () => {
     const entries = providerCatalogue();
     const byId = (id: string) => entries.find((entry) => entry.id === id);
     expect(byId("google-gemini-cli")).toMatchObject({ auth: "login", login: "browser-code" });
-    expect(byId("google-antigravity")).toMatchObject({ auth: "login", login: "browser-code" });
+    expect(byId("antigravity")).toMatchObject({ auth: "login", login: "agent", routable: true });
     expect(byId("zai-anthropic")).toMatchObject({ auth: "api-key", login: "browser-code" });
     expect(byId("gitlab-duo")).toMatchObject({ auth: "api-key", login: "browser-code" });
     expect(byId("devin")).toMatchObject({ auth: "api-key", login: "browser-code" });
     expect(byId("cursor")).toMatchObject({ auth: "api-key", login: "browser-poll" });
-    expect(byId("google-antigravity")).toMatchObject({ routable: false });
-    expect(byId("google-antigravity")?.refusal).toContain("terms");
     expect(
       parseProviderAuthResult({ accounts: [], providers: [], catalogue: entries }).catalogue,
     ).toHaveLength(entries.length);

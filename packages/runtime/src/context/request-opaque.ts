@@ -1,3 +1,4 @@
+import { ACP_PROVIDER_ID } from "../acp/frames.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import {
   isObject,
@@ -127,7 +128,8 @@ function hasVerifiedPlaintextAssistant(record: ConversationRecord): boolean {
           ? messagesPlaintext(opaque)
           : binding.providerId === PROVIDER_IDS["generate-content"]
             ? generateContentPlaintext(opaque)
-            : isChatCompletionsProviderId(binding.providerId)
+            : isChatCompletionsProviderId(binding.providerId) ||
+                binding.providerId === ACP_PROVIDER_ID
               ? chatCompletionsPlaintext(opaque)
               : undefined;
   return text !== undefined && text === recordText(record);
