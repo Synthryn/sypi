@@ -23,6 +23,7 @@ import type { ContributionMode } from "../../../protocol/src/plugin-contribution
 import { admittedPackageConfiguration } from "../profiles/plugin-packages.ts";
 import type { PluginGenerationRegistry, GenerationLease } from "./generations.ts";
 import { pluginStateWriterIdentity } from "./state-migration.ts";
+import { noteEffectRefusal } from "../sessions/unattended-refusals.ts";
 
 type Admit = PluginHostMethodMap["host.effect.admit"];
 type Execute = PluginHostMethodMap["host.effect.execute"];
@@ -248,8 +249,10 @@ export class PluginEffectLedger {
         !record.input.requestedCapabilities.includes(cap)) ||
       !current.allowed ||
       (epoch !== undefined && epoch !== current.epoch)
-    )
+    ) {
+      if (check.phase === "admit") noteEffectRefusal(record.input.runId, effect);
       throw new EffectRefusal("not-authorized");
+    }
     return current.epoch;
   }
   admit(params: Admit["params"]): Admit["result"] {
@@ -468,6 +471,8 @@ export class PluginEffectLedger {
         );
         return completed;
       } catch (error) {
+        if (error instanceof EffectRefusal && !dispatched && error.kind === "not-authorized")
+          noteEffectRefusal(record.input.runId, action.effect);
         if (error instanceof EffectFailure)
           return result("failed", error.effects, null, error.message);
         if (error instanceof EffectCancellation)

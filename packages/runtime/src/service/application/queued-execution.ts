@@ -16,7 +16,12 @@ import type { SelectedMcpTool } from "../../agent/file-turn-core.ts";
 import { runToolsFor } from "../../agent/run-tools.ts";
 import { consentMcpTools } from "../../mcp/tool-consent.ts";
 import { restrictGrants, registerUnattendedRun } from "../../service/unattended-grants.ts";
-import { unattendedGrantIds } from "../../sessions/admission-ceiling.ts";
+import {
+  isReadOnlySubmission,
+  isUnattendedSubmission,
+  unattendedGrantIds,
+} from "../../sessions/admission-ceiling.ts";
+import { watchUnattendedRun } from "../../sessions/unattended-refusals.ts";
 import type { ContributorObservation } from "../../usage/contributors.ts";
 import { neutralUsage, type UsageObservation } from "../../usage/reported.ts";
 import { toolDefinitionsWithDescriptions } from "../../agent/file-turn.ts";
@@ -472,6 +477,13 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     const releaseUnattended = listed
       ? registerUnattendedRun(actualExecution.runId, listed)
       : undefined;
+    const releaseWatch = isUnattendedSubmission(admitted)
+      ? watchUnattendedRun(
+          actualExecution.runId,
+          admitted.admission.scope.submissionId,
+          isReadOnlySubmission(admitted) ? "read-only run" : "not pre-approved",
+        )
+      : undefined;
     try {
       if (root) {
         ctx.childFamilies.set(actualExecution.runId, {
@@ -653,6 +665,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     } finally {
       releaseActivity?.();
       releaseUnattended?.();
+      releaseWatch?.();
       turnPeer.dispose();
       clearRunEditFormat(admitted.execution.runId);
       if (root) {
