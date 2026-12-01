@@ -28,9 +28,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Planning checklists and advisory review",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/plan",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/0a575718212497acc5f875b196f10d3b395ad6ad/plugins/plan",
       "manifestSha256": "sha256:121d6292a9a6c56ae96f0ac2c950d37218553a4101569f57b0302f1f761468a9",
-      "artifactSha256": "sha256:4004397cd3f3938c80776581e200ae3a6f2d91612e6e4d9812ac9b8399283584"
+      "artifactSha256": "sha256:e748ba7baffcbd5a9f2c02e0bb0241eedef50afd4f3509f22ebbbe785b4c5deb"
     },
     {
       "id": "search-fetch",
@@ -48,9 +48,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Consented host notifications",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/notifications",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/0a575718212497acc5f875b196f10d3b395ad6ad/plugins/notifications",
       "manifestSha256": "sha256:303131fd35d596ca72f34ee036b79db70b78ff51b04513e5461990e30f7678c2",
-      "artifactSha256": "sha256:bfdedb80a18be29055c43e195367537636af29718c4247a17b704812b4c39e6c"
+      "artifactSha256": "sha256:4897f7efd5073c61c3535a6248ae38b6dc5b764015efa91205fa9994b101729d"
     },
     {
       "id": "code-intelligence",
@@ -538,9 +538,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Scheduled and recurring prompts and reminders: natural times and cron, run in the Jobs tray with one shared client wake.",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/scheduler",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/0a575718212497acc5f875b196f10d3b395ad6ad/plugins/scheduler",
       "manifestSha256": "sha256:7cc0f9891124b14b54785a16393c6eb1129213b28c969431addd0af7f3f0b2bf",
-      "artifactSha256": "sha256:fae5c336f8a6bc51465b055b531cc02c6c9964720cc2788b884381281359f029"
+      "artifactSha256": "sha256:b29e9255eb4c01e6858a8197000e48f9934f22e60667bbf0c94ea89def366990"
     },
     {
       "id": "slack",
@@ -618,9 +618,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Periodic background check-ins against your checklist; quiet when all is well, alerts when not",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/d22f9e43743cef40d003be6ca85e38616950b977/plugins/heartbeat",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/0a575718212497acc5f875b196f10d3b395ad6ad/plugins/heartbeat",
       "manifestSha256": "sha256:ccb2892e20986d9affe9e094a7c75c2fc8ace29f4ff069ae5f0710241141aa90",
-      "artifactSha256": "sha256:af291fc5708fbef7744ae4bd71abb0c11b7593ad341f0a3d601839758423e96f"
+      "artifactSha256": "sha256:ef12ca3a189abbc7ddc35a612d78e1df3c53c5765660010b4679e8e33acb4f79"
     },
     {
       "id": "otel",
@@ -648,7 +648,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "The /stats page: tokens, cost, models, cache use, sessions, messages and tools by day (a client page; runs no program)",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/cbfbe1e922cefc54c9155a0686d83ab895ba9493/plugins/stats",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/0a575718212497acc5f875b196f10d3b395ad6ad/plugins/stats",
       "manifestSha256": "sha256:4179a2c7a7b12d2bf0588b7ef5ff0ffce231a189fa318c34d834bc143bd1bf17",
       "artifactSha256": "sha256:527041f2b5bc190ac137ea17d784da6c1a33b91ad879437aef4df80f9a7f371c"
     },
@@ -658,9 +658,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "lazygit and Neovim panes on the client terminal surface, and split view; the programs are your settings",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/cbfbe1e922cefc54c9155a0686d83ab895ba9493/plugins/panes",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/0a575718212497acc5f875b196f10d3b395ad6ad/plugins/panes",
       "manifestSha256": "sha256:fef97b8e1117ca5b1eba4bc499455044f6bdb289b437462d13f5bb44b624774d",
-      "artifactSha256": "sha256:d39c2be93b46469ee8aa94d0cc3ef775268983d485c82b97122e5d36e1e1d3a1"
+      "artifactSha256": "sha256:1bc62fab9fd672f9e2b7729dfeb770a55b569d2a8e944612614af5aa233edc0b"
     }
   ]
 }
