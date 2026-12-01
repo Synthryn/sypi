@@ -15,8 +15,16 @@ export interface Node {
   readonly label?: string;
   readonly children?: readonly Node[];
 }
-const text = (nodeId: string, value: string): Node => ({ kind: "text", nodeId, text: value });
-const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
+const text = (nodeId: string, value: string): Node => ({
+  kind: "text",
+  nodeId,
+  text: value,
+});
+const button = (nodeId: string, label: string): Node => ({
+  kind: "button",
+  nodeId,
+  label,
+});
 const group = (nodeId: string, label: string, children: readonly Node[]): Node => ({
   kind: "group",
   nodeId,
@@ -33,7 +41,11 @@ export const viewDeclaration: ContributionDescriptor = {
   requiredInteractions: ["group", "text"],
   fallback: { kind: "text", text: IDLE },
   root: root([text("status", IDLE)]) as never,
-  actionHandler: { id: "voice-action", inputContract: "json-v1", outputContract: "json-v1" },
+  actionHandler: {
+    id: "voice-action",
+    inputContract: "json-v1",
+    outputContract: "json-v1",
+  },
 };
 
 /** What the panel shows. */
@@ -69,17 +81,19 @@ function dictationNodes(view: DictationView): Node[] {
     group("dictation", "Dictation", [
       text(
         "dictation-status",
-        view.phase === "recording"
-          ? "● Recording"
-          : view.phase === "transcribing"
-            ? "● Transcribing"
-            : view.ready
-              ? "○ Ready"
-              : "⚠ Not ready",
+        view.phase === "preparing"
+          ? "● Preparing"
+          : view.phase === "recording"
+            ? "● Recording"
+            : view.phase === "transcribing"
+              ? "● Transcribing"
+              : view.ready
+                ? "○ Ready"
+                : "⚠ Not ready",
       ),
       ...(view.ready && view.phase === "recording"
         ? [button("dictate-stop", "Stop and transcribe")]
-        : view.ready && view.phase !== "transcribing"
+        : view.ready && view.phase !== "transcribing" && view.phase !== "preparing"
           ? [button("dictate-start", "Start dictating")]
           : []),
       ...view.lines.map((line, at) => text(`dictation-line-${at}`, line)),

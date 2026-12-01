@@ -15,9 +15,9 @@ import {
   type Transcriber,
 } from "./stt.ts";
 import { environment } from "./speaker.ts";
-import { ensureHelper } from "./system-stt.ts";
+import { ensureHelper, type HelperResult } from "./system-stt.ts";
 
-export type Phase = "idle" | "recording" | "transcribing" | "done" | "failed";
+export type Phase = "idle" | "preparing" | "recording" | "transcribing" | "done" | "failed";
 
 export interface DictationStatus {
   readonly phase: Phase;
@@ -32,7 +32,11 @@ export interface DictationStatus {
 }
 
 type Spawn = (command: string, args: readonly string[], options: object) => ChildProcess;
-type Run = { readonly code: number | null; readonly stdout: string; readonly stderr: string };
+type Run = {
+  readonly code: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+};
 
 const TRANSCRIBE_MS = 180_000;
 const OUTPUT_CAP = 1 << 20;
@@ -57,6 +61,8 @@ interface Session {
  */
 export class Dictation {
   private session: Session | undefined;
+  /** A start waiting for the speech helper to build; cancel() flips `cancelled` so it spawns nothing. */
+  private starting: { cancelled: boolean } | undefined;
   private phase: Phase = "idle";
   private text: string | undefined;
   private error: string | undefined;
@@ -67,6 +73,7 @@ export class Dictation {
     private readonly spawnProcess: Spawn = spawn,
     private readonly graceMs = 3000,
     private readonly dataFolder: string | undefined = process.env["SYPI_PLUGIN_DATA_DIR"],
+    private readonly helper: typeof ensureHelper = ensureHelper,
   ) {}
 
   get status(): DictationStatus {
@@ -81,13 +88,25 @@ export class Dictation {
 
   /** Starts recording; a problem comes back as the sentence that says what to install or change. */
   async start(config: Settings): Promise<{ readonly problem: string } | undefined> {
-    if (this.phase === "recording" || this.phase === "transcribing")
-      return { problem: "Already dictating; press Stop or run /dictate again." };
+    if (this.starting || this.phase === "recording" || this.phase === "transcribing")
+      return {
+        problem: "Already dictating; press Stop or run /dictate again.",
+      };
     const recorder = detectRecorder(config);
     if ("problem" in recorder) return this.fail(recorder.problem);
     let transcriber: Session["transcriber"];
     if (config.dictationEngine === "system") {
-      const helper = await ensureHelper(this.dataFolder);
+      const token = { cancelled: false };
+      this.starting = token;
+      this.phase = "preparing";
+      this.error = undefined;
+      let helper: HelperResult;
+      try {
+        helper = await this.helper(this.dataFolder);
+      } finally {
+        if (this.starting === token) this.starting = undefined;
+      }
+      if (token.cancelled) return { problem: "Cancelled." };
       if ("problem" in helper) return this.fail(helper.problem);
       transcriber = { kind: "system", path: helper.path };
     } else {
@@ -130,7 +149,11 @@ export class Dictation {
     });
     child.on("error", (cause) => this.abort(session, `${recorder.path}: ${cause.message}`));
     child.on("close", () => {
-      if (this.session !== session || !session.recording) return;
+      if (this.session !== session) {
+        rmSync(session.folder, { recursive: true, force: true });
+        return;
+      }
+      if (!session.recording) return;
       session.recording = false;
       const size = existsSync(audio) ? statSync(audio).size : 0;
       if (size <= EMPTY_WAV)
@@ -156,6 +179,12 @@ export class Dictation {
 
   /** Drops a recording or transcription in progress; whether there was one. */
   cancel(): boolean {
+    if (this.starting) {
+      this.starting.cancelled = true;
+      this.starting = undefined;
+      this.phase = "idle";
+      return true;
+    }
     const session = this.session;
     if (!session) return false;
     this.abort(session, undefined);

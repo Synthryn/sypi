@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_PATH } from "./engine.ts";
 
@@ -42,7 +42,10 @@ const PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 `;
 
 const run = (file: string, args: readonly string[], cwd?: string) => {
-  const { promise, resolve } = Promise.withResolvers<{ ok: boolean; output: string }>();
+  const { promise, resolve } = Promise.withResolvers<{
+    ok: boolean;
+    output: string;
+  }>();
   execFile(
     file,
     args,
@@ -57,13 +60,18 @@ const run = (file: string, args: readonly string[], cwd?: string) => {
   return promise;
 };
 
+export type HelperResult = { readonly path: string } | { readonly problem: string };
+
 /** The compiled helper inside `directory`, built from the bundled source when absent or out of date. */
 export async function ensureHelper(
   directory: string | undefined,
   platform: string = process.platform,
-): Promise<{ readonly path: string } | { readonly problem: string }> {
+  exec: typeof run = run,
+): Promise<HelperResult> {
   if (platform !== "darwin")
-    return { problem: "The system engine is macOS only; use dictationEngine local." };
+    return {
+      problem: "The system engine is macOS only; use dictationEngine local.",
+    };
   if (directory === undefined)
     return {
       problem: "The host gave the voice plugin no data folder to build the speech helper in.",
@@ -74,14 +82,16 @@ export async function ensureHelper(
   const current =
     existsSync(binary) && existsSync(source) && readFileSync(source, "utf8") === SWIFT_SOURCE;
   if (current) return { path: binary };
-  if (!(await run("/usr/bin/xcode-select", ["-p"])).ok)
+  if (!(await exec("/usr/bin/xcode-select", ["-p"])).ok)
     return {
       problem:
         "The system engine builds a small helper with Swift, which needs Xcode or the Command Line Tools (xcode-select --install). Or use dictationEngine local.",
     };
+  // A failed build must not leave the old binary next to the new source.
+  rmSync(binary, { force: true });
   writeFileSync(source, SWIFT_SOURCE);
   writeFileSync(join(directory, "Info.plist"), PLIST);
-  const built = await run(
+  const built = await exec(
     "/usr/bin/swiftc",
     [
       "-O",
@@ -101,5 +111,7 @@ export async function ensureHelper(
   );
   return built.ok
     ? { path: binary }
-    : { problem: `Building the speech helper failed: ${built.output.slice(0, 300)}` };
+    : {
+        problem: `Building the speech helper failed: ${built.output.slice(0, 300)}`,
+      };
 }

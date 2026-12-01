@@ -67,7 +67,14 @@ export function dictationView(
     lines.push(
       "ⓘ Over SSH: recording uses the microphone of the machine SyPi runs on, not the one you are sitting at.",
     );
-  return { phase: status.phase, ready, lines, text: status.text, error: status.error, models };
+  return {
+    phase: status.phase,
+    ready,
+    lines,
+    text: status.text,
+    error: status.error,
+    models,
+  };
 }
 
 /**
@@ -83,7 +90,10 @@ export async function dictate(
   if (word === "cancel")
     return dictation.cancel() ? "Dictation cancelled." : "Nothing is being dictated.";
   const now = dictation.status;
-  const active = now.phase === "recording" || now.phase === "transcribing";
+  const active =
+    now.phase === "preparing" || now.phase === "recording" || now.phase === "transcribing";
+  if (now.phase === "preparing")
+    return dictation.cancel() ? "Dictation cancelled." : "Not recording.";
   if (word === "stop" || active || now.unseen) {
     if (!active && !now.unseen) return "Not recording.";
     const done = await dictation.finish();

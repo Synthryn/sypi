@@ -1,9 +1,13 @@
-import { existsSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { settings } from "../src/config.ts";
 import { dictate, dictationView } from "../src/dictate.ts";
 import { Dictation } from "../src/dictation.ts";
 import { Speaker } from "../src/speaker.ts";
+import { ensureHelper } from "../src/system-stt.ts";
 import { fakeAudio, withPath } from "./fake-audio.ts";
 import { alive, until } from "./fake.ts";
 
@@ -16,7 +20,11 @@ function setup(options?: Parameters<typeof fakeAudio>[0], extra: Record<string, 
   process.env["HOME"] = fake.directory;
   const dictation = new Dictation(undefined, 200, undefined);
   dictations.push(dictation);
-  const config = settings({ dictationModel: fake.model, dictationStop: "press", ...extra });
+  const config = settings({
+    dictationModel: fake.model,
+    dictationStop: "press",
+    ...extra,
+  });
   return { fake, dictation, config, speaker: new Speaker() };
 }
 afterEach(() => {
@@ -40,7 +48,11 @@ it("records until the second /dictate, transcribes with the chosen model, cleans
       `TRANSCRIBE -m ${fake.model} -f ${wav} -l auto -nt -np`,
     );
     expect(existsSync(wav)).toBe(false);
-    expect(dictation.status).toMatchObject({ phase: "done", text: "hello there", unseen: false });
+    expect(dictation.status).toMatchObject({
+      phase: "done",
+      text: "hello there",
+      unseen: false,
+    });
   });
 });
 
@@ -85,7 +97,10 @@ it("a failing transcriber reports its own message; a missing model or recorder e
     expect(await dictate(failing.dictation, failing.speaker, failing.config, "stop")).toContain(
       "model load failed",
     );
-    expect(failing.dictation.status).toMatchObject({ phase: "failed", text: undefined });
+    expect(failing.dictation.status).toMatchObject({
+      phase: "failed",
+      text: undefined,
+    });
   });
   const bare = setup();
   const noModel = settings({ dictationStop: "press" });
@@ -93,7 +108,10 @@ it("a failing transcriber reports its own message; a missing model or recorder e
     expect(await dictate(bare.dictation, bare.speaker, noModel, "")).toContain("never downloads");
   });
   await withPath("/nonexistent", async () => {
-    const noRecorder = settings({ dictationModel: bare.fake.model, dictationRecorder: "sox" });
+    const noRecorder = settings({
+      dictationModel: bare.fake.model,
+      dictationRecorder: "sox",
+    });
     expect(await dictate(bare.dictation, bare.speaker, noRecorder, "")).toContain(
       "Install a recorder",
     );
@@ -132,4 +150,107 @@ it("the panel view says what is chosen and what is missing, and warns about SSH"
     "linux",
   );
   expect(system.lines.join("\n")).toContain("macOS only");
+});
+
+const helperOk = { path: "/nonexistent/stt" };
+function slowHelper() {
+  const gate = Promise.withResolvers<typeof helperOk>();
+  return { gate, helper: () => gate.promise };
+}
+function spying(): {
+  spawned: string[][];
+  spawn: ConstructorParameters<typeof Dictation>[0];
+} {
+  const spawned: string[][] = [];
+  return {
+    spawned,
+    spawn: (command, args, options) => {
+      spawned.push([command, ...args]);
+      return spawn(command, args, options);
+    },
+  };
+}
+
+it("cancel while the speech helper is still building spawns no recorder", async () => {
+  const { fake, config } = setup(undefined, { dictationEngine: "system" });
+  const { gate, helper } = slowHelper();
+  const spy = spying();
+  const dictation = new Dictation(spy.spawn, 200, undefined, helper);
+  dictations.push(dictation);
+  await withPath(fake.directory, async () => {
+    const starting = dictation.start(config);
+    expect(dictation.status.phase).toBe("preparing");
+    expect(await dictate(dictation, new Speaker(), config, "cancel")).toBe("Dictation cancelled.");
+    gate.resolve(helperOk);
+    expect(await starting).toEqual({ problem: "Cancelled." });
+    expect(spy.spawned).toEqual([]);
+    expect(dictation.status.phase).toBe("idle");
+  });
+});
+
+it("stop while preparing cancels, and two concurrent starts spawn one recorder", async () => {
+  const { fake, config } = setup(undefined, { dictationEngine: "system" });
+  const { gate, helper } = slowHelper();
+  const spy = spying();
+  const dictation = new Dictation(spy.spawn, 200, undefined, helper);
+  dictations.push(dictation);
+  await withPath(fake.directory, async () => {
+    const first = dictation.start(config);
+    expect(await dictation.start(config)).toMatchObject({
+      problem: expect.stringContaining("Already"),
+    });
+    gate.resolve(helperOk);
+    expect(await first).toBeUndefined();
+    expect(spy.spawned).toHaveLength(1);
+    dictation.cancel();
+  });
+  const again = slowHelper();
+  const stopped = new Dictation(spy.spawn, 200, undefined, again.helper);
+  dictations.push(stopped);
+  await withPath(fake.directory, async () => {
+    const pending = stopped.start(config);
+    expect(await dictate(stopped, new Speaker(), config, "stop")).toBe("Dictation cancelled.");
+    again.gate.resolve(helperOk);
+    expect(await pending).toEqual({ problem: "Cancelled." });
+    expect(spy.spawned).toHaveLength(1);
+  });
+});
+
+it("a recorder whose session is no longer current still has its folder deleted when it closes", async () => {
+  const { fake, config } = setup();
+  const spy = spying();
+  const owned = new Dictation(spy.spawn, 200, undefined);
+  dictations.push(owned);
+  await withPath(fake.directory, async () => {
+    await owned.start(config);
+    const audio = spy.spawned[0]?.find((a) => a.endsWith("speech.wav")) ?? "";
+    expect(audio).not.toBe("");
+    await until(() => existsSync(dirname(audio)), "the folder");
+    (owned as unknown as { session: undefined }).session = undefined;
+    await until(() => fake.lines().some((l) => l.startsWith("PID")), "the recorder");
+    process.kill(
+      Number(
+        fake
+          .lines()
+          .find((l) => l.startsWith("PID"))
+          ?.slice(4),
+      ),
+      "SIGINT",
+    );
+    await until(() => !existsSync(dirname(audio)), "the folder to be deleted");
+    expect(existsSync(dirname(audio))).toBe(false);
+  });
+});
+
+it("a failed helper rebuild does not leave the old binary in use", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "sypi-helper-"));
+  writeFileSync(join(directory, "stt"), "old");
+  writeFileSync(join(directory, "stt.swift"), "old source");
+  const result = await ensureHelper(directory, "darwin", async (file) => ({
+    ok: file.endsWith("xcode-select"),
+    output: "boom",
+  }));
+  expect(result).toMatchObject({ problem: expect.stringContaining("failed") });
+  expect(existsSync(join(directory, "stt"))).toBe(false);
+  rmSync(directory, { recursive: true, force: true });
 });
