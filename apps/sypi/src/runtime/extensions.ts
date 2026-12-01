@@ -205,8 +205,12 @@ export function inMemoryExtensions(
   packages: Readonly<Record<string, ExtensionDetails>>,
   offers: readonly ExtensionOffer[] = [],
   bundles: readonly ExtensionBundle[] = [],
+  preinstalled: readonly ExtensionDetails[] = [],
 ): ExtensionsSource {
-  let installed: InstalledExtension[] = [];
+  let installed: InstalledExtension[] = preinstalled.map((details) => ({
+    ...details,
+    enabled: true,
+  }));
   const pending = new Map<string, ExtensionReview>();
   let counter = 0;
   const listeners = new Set<() => void>();

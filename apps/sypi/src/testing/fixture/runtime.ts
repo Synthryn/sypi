@@ -57,6 +57,8 @@ export interface FixtureScript {
     readonly packages: Readonly<Record<string, ExtensionDetails>>;
     readonly offers: readonly ExtensionOffer[];
     readonly bundles: readonly ExtensionBundle[];
+    /** Packages that start installed and enabled. */
+    readonly installed?: readonly ExtensionDetails[];
   };
   run(turn: FixtureTurn): Promise<void>;
 }

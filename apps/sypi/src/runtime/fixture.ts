@@ -57,7 +57,7 @@ export function fixtureSession(
     extensions:
       catalog === undefined
         ? inMemoryExtensions({})
-        : inMemoryExtensions(catalog.packages, catalog.offers, catalog.bundles),
+        : inMemoryExtensions(catalog.packages, catalog.offers, catalog.bundles, catalog.installed),
     skills: () => inMemorySkills(),
     models: fixtureModels(),
     admin: fixtureProfileAdmin(`Fixture ${name}`),

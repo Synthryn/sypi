@@ -7,6 +7,7 @@ import { codemode } from "./codemode.ts";
 import { consent, goalActive, goalComplete, goalPaused } from "./goal.ts";
 import { plugins } from "./plugins.ts";
 import { polish } from "./polish.ts";
+import { surfaces } from "./surfaces.ts";
 import { todos } from "./todos.ts";
 import { web } from "./web.ts";
 
@@ -378,6 +379,7 @@ export const FIXTURE_SCRIPTS = {
   polish,
   codemode,
   catalog,
+  surfaces,
   "goal-active": goalActive,
   "goal-paused": goalPaused,
   "goal-complete": goalComplete,
