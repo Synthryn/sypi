@@ -56,18 +56,40 @@ function tonedOf(node: PublicClientNode): { text: string; tone: StatusTone } | u
   return { text: node.items.map((item) => item.label).join(" "), tone };
 }
 
-/** The status segments the packages publish now: `<package>/<view>`, its one line and its tone. */
-export function statusLines(
-  views: PluginViews,
-): readonly { id: string; text: string; tone: StatusTone }[] {
-  const status = statusViewKeys(views.records());
+/** The status segments the packages publish now: `<package>/<view>`, its one line, its tone and the own command a press runs. */
+export function statusLines(views: PluginViews): readonly {
+  id: string;
+  packageId: string;
+  text: string;
+  tone: StatusTone;
+  press?: string;
+}[] {
+  const records = views.records();
+  const status = statusViewKeys(records);
   return newestPerView(views.deliveries()).flatMap((delivery) => {
     const key = statusKey(delivery);
     if (key === undefined || !status.has(key) || delivery.delivery.kind === "notification")
       return [];
-    const { root } = delivery.delivery.view;
+    const { root, scope } = delivery.delivery.view;
     const toned = tonedOf(root);
     const text = (toned?.text ?? textOf(root)).replaceAll(/\s+/gu, " ").trim();
-    return [{ id: key.replace("/", "."), text, tone: toned?.tone ?? "neutral" }];
+    const press = records.find(
+      (record) =>
+        record.state === "eligible" &&
+        record.descriptor.kind === "view" &&
+        record.key.packageId === scope.pluginId &&
+        record.descriptor.viewId === scope.viewId,
+    )?.descriptor;
+    return [
+      {
+        id: key.replace("/", "."),
+        packageId: scope.pluginId,
+        text,
+        tone: toned?.tone ?? "neutral",
+        ...(press?.kind === "view" && press.pressCommand !== undefined
+          ? { press: press.pressCommand }
+          : {}),
+      },
+    ];
   });
 }

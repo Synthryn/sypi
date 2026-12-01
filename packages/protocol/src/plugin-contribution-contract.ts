@@ -158,6 +158,11 @@ export type ContributionDescriptor = NamedContribution &
         readonly root: PublicClientNode;
         readonly rich?: PublicRichView;
         readonly actionHandler?: PluginHostHandler | null;
+        /**
+         * A `running-work` view only: one of the package's OWN command names (`COMMAND_NAME`, never
+         * dotted) the host runs when the person presses its status segment.
+         */
+        readonly pressCommand?: string;
       }
     | {
         readonly kind: "component";

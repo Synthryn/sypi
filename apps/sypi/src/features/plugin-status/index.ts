@@ -1,6 +1,8 @@
 import type { Registration } from "../../slots/registry.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
 import type { Feature } from "../feature.ts";
+import { COMMAND_NAME } from "../../../../../packages/protocol/src/plugin-contribution-guards.ts";
+import { commandActionId } from "../plugin-views/commands.ts";
 import { statusLines } from "../plugin-views/status.ts";
 import { expandTemplate } from "./template.ts";
 
@@ -14,27 +16,41 @@ export function pluginStatusFeature(deps: { readonly views: PluginViews }): Feat
   return {
     id: "plugin-status",
     install({ slots }) {
-      const drawn = new Map<string, { text: string; tone: string; registration: Registration }>();
+      const drawn = new Map<
+        string,
+        { text: string; tone: string; press: string | undefined; registration: Registration }
+      >();
       function sync(): void {
         const now = new Map(statusLines(deps.views).map((line) => [line.id, line]));
         for (const [id, entry] of drawn) {
           const line = now.get(id);
-          if (line?.text === entry.text && line.tone === entry.tone) continue;
+          if (line?.text === entry.text && line.tone === entry.tone && line.press === entry.press)
+            continue;
           entry.registration.dispose();
           drawn.delete(id);
         }
-        for (const [id, { text, tone }] of now) {
+        for (const [id, { text, tone, press, packageId }] of now) {
           if (text === "" || drawn.has(id)) continue;
+          // Only the package's own command, by the same rule as a `client:run` button; a press runs it, nothing else does.
+          const action =
+            press !== undefined && COMMAND_NAME.test(press)
+              ? commandActionId(packageId, press)
+              : undefined;
           const result = slots.register({
             slot: `statusline.segment.${id}`,
             owner: "plugin-status",
             op: { kind: "add" },
             render: (data: { readonly now: number }) => {
               const shown = expandTemplate(text, data.now);
-              return { text: shown.text, tone, ...(shown.minute ? { refresh: "minute" } : {}) };
+              return {
+                text: shown.text,
+                tone,
+                ...(shown.minute ? { refresh: "minute" } : {}),
+                ...(action === undefined ? {} : { action }),
+              };
             },
           });
-          if (result.ok) drawn.set(id, { text, tone, registration: result.registration });
+          if (result.ok) drawn.set(id, { text, tone, press, registration: result.registration });
         }
       }
       const stop = deps.views.subscribe(sync);

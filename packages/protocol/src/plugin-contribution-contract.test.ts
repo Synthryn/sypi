@@ -495,6 +495,40 @@ it("interactive view requires declared action handler and portable bounds", () =
   expect(isContributionDescriptor(display, mode, true)).toBe(true);
 });
 
+it("a status view may name one of its own commands to run on press, and nothing else", () => {
+  const status = {
+    kind: "view",
+    contributionId: "status-view",
+    viewId: "status",
+    placement: { surface: "running-work", position: 0 },
+    requiredInteractions: ["text"],
+    fallback: { kind: "text", text: "Budget" },
+    root: { kind: "text", nodeId: "budget", text: "" },
+    actionHandler: null,
+    pressCommand: "budget",
+  };
+  expect(isContributionDescriptor(status, mode, true)).toBe(true);
+  const { actionHandler: _none, ...legacy } = status;
+  expect(isContributionDescriptor(legacy, mode)).toBe(true);
+  for (const pressCommand of [
+    "other.budget",
+    "plugin.command.other.budget",
+    "Budget",
+    "x".repeat(65),
+    "",
+    "two words",
+    7,
+  ])
+    expect(isContributionDescriptor({ ...status, pressCommand }, mode, true)).toBe(false);
+  expect(
+    isContributionDescriptor(
+      { ...status, placement: { surface: "session-panel", position: 0 } },
+      mode,
+      true,
+    ),
+  ).toBe(false);
+});
+
 it("rich tables require a portable tree and reject malformed or oversized data", () => {
   const descriptor = {
     kind: "view",

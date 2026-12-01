@@ -415,6 +415,7 @@ export function isContributionDescriptor(
               "root",
               "actionHandler",
               ...(Object.hasOwn(value, "rich") ? ["rich"] : []),
+              ...(Object.hasOwn(value, "pressCommand") ? ["pressCommand"] : []),
             ) &&
             (value["actionHandler"] === null || isPluginHostHandler(value["actionHandler"])) &&
             (!Array.isArray(value["requiredInteractions"]) ||
@@ -430,7 +431,13 @@ export function isContributionDescriptor(
               "fallback",
               "root",
               ...(Object.hasOwn(value, "rich") ? ["rich"] : []),
+              ...(Object.hasOwn(value, "pressCommand") ? ["pressCommand"] : []),
             )) &&
+        (!Object.hasOwn(value, "pressCommand") ||
+          (typeof value["pressCommand"] === "string" &&
+            COMMAND_NAME.test(value["pressCommand"]) &&
+            object(value["placement"]) &&
+            value["placement"]["surface"] === "running-work")) &&
         (!Object.hasOwn(value, "rich") ||
           (mode.features.includes("contribution.portable.v1") &&
             isPublicRichView(value["rich"]))) &&

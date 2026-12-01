@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Feature } from "../feature.ts";
 import { pluginViewsFeature } from "../plugin-views/index.tsx";
-import { delivery, fakeViews, startConversation, viewRecord } from "../plugin-views/testing.ts";
+import {
+  commandRecord,
+  delivery,
+  fakeViews,
+  startConversation,
+  viewRecord,
+} from "../plugin-views/testing.ts";
 import { statusLines } from "../plugin-views/status.ts";
 import { statusline } from "../statusline/index.tsx";
 import { configWith, mountFeature } from "../testing.tsx";
@@ -124,7 +130,7 @@ describe("status line segments from packages", () => {
     fake.set({ deliveries: [badges] });
     await m.settle();
     expect(statusLines(fake.views)).toEqual([
-      { id: "tracker.linked", text: "Budget 80% of $10", tone: "warning" },
+      { id: "tracker.linked", packageId: "tracker", text: "Budget 80% of $10", tone: "warning" },
     ]);
     expect(m.view.frame()).toContain("Budget 80% of $10");
     m.config.set(configWith({ statusline: { left: "", right: "", tones: false, chips: false } }));
@@ -168,6 +174,51 @@ describe("status line segments from packages", () => {
       vi.restoreAllMocks();
       vi.useRealTimers();
     }
+  });
+});
+
+describe("status segment press command", () => {
+  const shown = async (press?: string) => {
+    const t = await mount();
+    t.fake.set({
+      records: [
+        viewRecord("tracker", "linked", "running-work", press),
+        commandRecord("tracker", "board"),
+        commandRecord("other", "board"),
+      ],
+      deliveries: [line("WEB-1")],
+    });
+    await t.m.settle();
+    return t;
+  };
+
+  it("a press runs the package's own command as a user command, and only a press", async () => {
+    const { m, fake } = await shown("board");
+    expect(fake.runs).toEqual([]);
+    await m.view.user.press(m.view.getByRole("button", { name: "WEB-1" }));
+    expect(fake.runs).toEqual([{ packageId: "tracker", name: "board", text: undefined }]);
+  });
+
+  it("Enter on the focused segment runs it", async () => {
+    const { m, fake } = await shown("board");
+    await m.view.user.keyboard("{Tab}{Enter}");
+    expect(fake.runs).toEqual([{ packageId: "tracker", name: "board", text: undefined }]);
+  });
+
+  it("a segment without a press command stays text, as does one naming a command it lacks", async () => {
+    for (const press of [undefined, "missing"]) {
+      const { m, fake } = await shown(press);
+      expect(m.view.queryByRole("button", { name: "WEB-1" })).toBeNull();
+      expect(fake.runs).toEqual([]);
+      await unmount?.();
+    }
+  });
+
+  it("a dotted name that would reach another package's command is not drawn as a button", async () => {
+    const { m, fake } = await shown("other.board");
+    expect(m.view.frame()).toContain("WEB-1");
+    expect(m.view.queryByRole("button", { name: "WEB-1" })).toBeNull();
+    expect(fake.runs).toEqual([]);
   });
 });
 

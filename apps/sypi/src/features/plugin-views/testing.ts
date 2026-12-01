@@ -139,6 +139,7 @@ export const viewRecord = (
   packageId: string,
   viewId: string,
   surface: "session-panel" | "running-work",
+  pressCommand?: string,
 ): ContributionRecord =>
   record(packageId, `${viewId}-view`, {
     kind: "view",
@@ -148,6 +149,7 @@ export const viewRecord = (
     requiredInteractions: ["text"],
     fallback: { kind: "text", text: viewId },
     root: { kind: "text", nodeId: "t", text: viewId },
+    ...(pressCommand === undefined ? {} : { pressCommand }),
   });
 
 export const componentRecord = (

@@ -58,6 +58,7 @@ export const declarations: readonly ContributionDescriptor[] = [
     fallback: { kind: "text", text: "Budget" },
     root: { kind: "text", nodeId: "budget", text: "" },
     actionHandler: null,
+    pressCommand: COMMAND,
   },
   {
     kind: "view",

@@ -343,6 +343,18 @@ A `badges` root draws the segment toned: its labels are the text and the most se
 The package lists `badges` in `optionalInteractions` when it negotiates; an empty segment is a plain
 `text` root.
 
+#### Press to open (`pressCommand`)
+
+A status view may set `pressCommand` to the name of one of its OWN commands (the same name rule as
+`client:run`: lowercase letters, digits and `-`, at most 64 characters, never dotted, so it cannot
+reach another package's command). When the person presses or taps the segment, or focuses it with Tab and
+presses Enter, the host runs that command as if its slash command were typed and sent, with no
+argument. Nothing runs without a press. The field is accepted only on a `running-work` view; a
+malformed or foreign name makes the descriptor invalid, and a name the package has not registered as a
+command leaves the segment plain text. The segment is a quiet button, a full-size tap target on a phone.
+The official cost-guard, containers and terraform packages use it to open `/budget`, `/containers`
+and `/tf`.
+
 #### Time tokens (the host's minute tick)
 
 A package must not run timers at idle, so a clock or countdown would go stale between events. Instead
