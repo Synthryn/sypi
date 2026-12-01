@@ -49,6 +49,7 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
   const endedHosts = new WeakSet<ProcessPluginHost>();
   const crashes = new Map<string, number[]>();
   const crashHalts = new Map<string, string>();
+  const settingsNotices = new Map<string, string>();
   const crashed = new Set<string>();
   const restarting = new Set<string>();
   const disabled = new Set<string>();
@@ -187,6 +188,7 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
     endedHosts,
     crashes,
     crashHalts,
+    settingsNotices,
     crashed,
     restarting,
     disabled,

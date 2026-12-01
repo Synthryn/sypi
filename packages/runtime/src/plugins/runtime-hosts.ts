@@ -360,6 +360,9 @@ export function createHostSupervisor(
                 true),
           ),
         });
+        ctx.settingsNotices.delete(
+          packageKey(binding.instance.package.origin, binding.instance.package.id),
+        );
         const host = await resources.retainHost(
           ProcessPluginHost.start({
             executable,
@@ -378,6 +381,11 @@ export function createHostSupervisor(
                 workspaceId,
                 packageId: binding.instance.package.id,
                 processEnv: process.env,
+                notify: (message) =>
+                  ctx.settingsNotices.set(
+                    packageKey(binding.instance.package.origin, binding.instance.package.id),
+                    message,
+                  ),
               }),
             },
             stateRoot: input.stateDirectory,

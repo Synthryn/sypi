@@ -100,6 +100,8 @@ export interface PluginRuntimeContext {
   readonly endedHosts: WeakSet<ProcessPluginHost>;
   readonly crashes: Map<string, number[]>;
   readonly crashHalts: Map<string, string>;
+  /** Package key to the notice that its host started with defaults in place of damaged settings. */
+  readonly settingsNotices: Map<string, string>;
   readonly crashed: Set<string>;
   readonly restarting: Set<string>;
   readonly disabled: Set<string>;

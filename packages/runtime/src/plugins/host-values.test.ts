@@ -1,4 +1,13 @@
-import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -52,8 +61,27 @@ it("reads settings by the package's own id and defaults to the workspace alone",
   expect(JSON.parse(settings["SYPI_PLUGIN_SETTINGS"] ?? "null")).toEqual({ workspace: "ws" });
 });
 
-it("refuses a settings file that is not an object instead of spreading it into the settings", () => {
+it.each([
+  ["array", "[1]"],
+  ["null", "null"],
+  ["number", "3"],
+  ["truncated", "{"],
+])("sets aside a settings file holding %s, uses defaults and says so", (_name, content) => {
   const given = context("broken");
-  writeFileSync(join(given.stateDirectory, "broken.json"), JSON.stringify(["a", "b"]));
-  expect(() => hostValueEnvironment(["packageSettings"], given)).toThrow(/must be a JSON object/u);
+  const file = join(given.stateDirectory, "broken.json");
+  writeFileSync(file, content);
+  const notices: string[] = [];
+  const settings = hostValueEnvironment(["packageSettings"], {
+    ...given,
+    notify: (message) => notices.push(message),
+  });
+  expect(JSON.parse(settings["SYPI_PLUGIN_SETTINGS"] ?? "null")).toEqual({ workspace: "ws" });
+  expect(existsSync(file)).toBe(false);
+  const aside = readdirSync(given.stateDirectory).find((name) =>
+    name.startsWith("broken.json.bad-"),
+  );
+  expect(aside).toBeDefined();
+  expect(readFileSync(join(given.stateDirectory, aside ?? ""), "utf8")).toBe(content);
+  expect(notices).toEqual([expect.stringContaining(`${file} did not hold a JSON object`)]);
+  expect(notices[0]).toContain("defaults are used");
 });

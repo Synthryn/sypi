@@ -23,7 +23,14 @@ export function createPluginManagement(
 ): PluginManagementHost {
   const { input, store, generations, registry, dispatcher, events, hosts, endedHosts, disabled } =
     ctx;
-  const { crashHalts, quiescing, disableFailures, approvingProfiles, retirementFailures } = ctx;
+  const {
+    crashHalts,
+    settingsNotices,
+    quiescing,
+    disableFailures,
+    approvingProfiles,
+    retirementFailures,
+  } = ctx;
   const { removing, updatePreparations, presentation, removal, retirements } = ctx;
   const { retainedWriterPackages } = ctx;
   const { workspaceId, activate, attachRunning, migrationPath, migrationRefusal } = ctx;
@@ -301,7 +308,10 @@ export function createPluginManagement(
       return selected.length && !remaining.length
         ? {
             state: "active",
-            remaining: selected.flatMap((target) => target.host.removalStatus().viewProblem ?? []),
+            remaining: [
+              ...[settingsNotices.get(packageKey(origin, id))].flatMap((notice) => notice ?? []),
+              ...selected.flatMap((target) => target.host.removalStatus().viewProblem ?? []),
+            ],
           }
         : { state: "failed", remaining: remaining.length ? remaining : ["no active host"] };
     },
