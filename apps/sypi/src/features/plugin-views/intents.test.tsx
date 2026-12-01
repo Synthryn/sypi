@@ -25,6 +25,7 @@ const ROOT: PublicClientNode = {
     { kind: "button", nodeId: "client:copy:src/a.ts", label: "Copy a" },
     { kind: "button", nodeId: "client:edit:src/a.ts", label: "Edit a" },
     { kind: "button", nodeId: "client:toast:Build ready", label: "Tell me" },
+    { kind: "button", nodeId: "client:connect:api", label: "Connect" },
     { kind: "button", nodeId: "plain", label: "Plain" },
   ],
 };
@@ -54,6 +55,11 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}) {
         id: "panes.nvim.open",
         title: "Open Neovim",
         run: (argument) => void opened.push(argument),
+      });
+      actions.register({
+        id: "http-setup.open",
+        title: "Connect an HTTP API",
+        run: () => void opened.push("connect"),
       });
     },
   });
@@ -106,6 +112,13 @@ describe("package buttons that ask the client", () => {
     expect(fake.actions).toEqual([]);
   });
 
+  it("open the guided connection form for a Connect button", async () => {
+    const { m, fake, opened } = await mount();
+    await press(m, /^Connect$/u);
+    expect(opened).toEqual(["connect"]);
+    expect(fake.actions).toEqual([]);
+  });
+
   it("go to the package as ordinary buttons when the setting is off", async () => {
     const { m, fake } = await mount({ pluginViews: { intents: false } });
     await press(m, /^Attach a$/u);
@@ -123,6 +136,7 @@ describe("package buttons that ask the client", () => {
     });
     expect(parseIntent("client:clipboard:grab")).toMatchObject({ verb: "clipboard", text: "grab" });
     expect(parseIntent("client:selection:grab")).toMatchObject({ verb: "selection", text: "grab" });
+    expect(parseIntent("client:connect:api")).toMatchObject({ verb: "connect", text: "api" });
     expect(parseIntent("client:send:hello")).toBeUndefined();
     expect(parseIntent("client:copy:")).toBeUndefined();
     expect(parseIntent("client:copy")).toBeUndefined();

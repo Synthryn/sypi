@@ -218,6 +218,8 @@ export function createPluginRuntime(input: {
   const crashHalts = new Map<string, string>();
   const crashed = new Set<string>();
   const restarting = new Set<string>();
+  /** Activations (enable, refresh) in flight: a package with no host yet is starting, not failed. */
+  let activating = 0;
   let recovering: Promise<void> | undefined;
   let closed = false;
   const disabled = new Set<string>();
@@ -1414,6 +1416,7 @@ export function createPluginRuntime(input: {
         return status.failure ? [status.failure] : [];
       });
       // An active package may report a refused view: it stays up with its earlier view.
+      if (!selected.length && activating > 0) return { state: "active", remaining: [] };
       return selected.length && !remaining.length
         ? {
             state: "active",
@@ -1451,6 +1454,7 @@ export function createPluginRuntime(input: {
       disabled.delete(packageKey(origin, id));
       disableFailures.delete(packageKey(origin, id));
       const graph = store.currentGraphRevisionForAdmission();
+      activating++;
       try {
         const packages = graph.packages.map(({ review, directory }) => ({
           review,
@@ -1466,6 +1470,8 @@ export function createPluginRuntime(input: {
       } catch (error) {
         disabled.add(packageKey(origin, id));
         throw error;
+      } finally {
+        activating--;
       }
     },
     purgeData: async (origin, id, recordedProfiles) => {
@@ -1638,19 +1644,25 @@ export function createPluginRuntime(input: {
         approvalReceipt: store.approve(review, "private-user"),
       }));
       const retainAll = retainUnchangedHosts || !bindingsUnchanged;
-      const result = await activateLocalGraph(store, {
-        ...host.activation,
-        ready: (candidate, resources) => ready(candidate, resources, retainAll, false, automatic),
-        generations: {
-          registry: generations,
-          bindings: (candidate) => generations.preparedBindings(candidate.revision),
-          stateIdentity: (identity) => pluginStateWriterIdentity(input.stateDirectory, identity),
-          replacesWriters: (candidate, identity) => replacesWriters(candidate, identity, retainAll),
-        },
-        packages,
-        requested: packages.map(({ review }) => review.manifest.identity),
-      });
-      store.acknowledge(result.transactionId);
+      activating++;
+      try {
+        const result = await activateLocalGraph(store, {
+          ...host.activation,
+          ready: (candidate, resources) => ready(candidate, resources, retainAll, false, automatic),
+          generations: {
+            registry: generations,
+            bindings: (candidate) => generations.preparedBindings(candidate.revision),
+            stateIdentity: (identity) => pluginStateWriterIdentity(input.stateDirectory, identity),
+            replacesWriters: (candidate, identity) =>
+              replacesWriters(candidate, identity, retainAll),
+          },
+          packages,
+          requested: packages.map(({ review }) => review.manifest.identity),
+        });
+        store.acknowledge(result.transactionId);
+      } finally {
+        activating--;
+      }
       await settleDrainedRetirements();
     },
     /** Retries one halted or failed package; its reason stays until the restart succeeds. */

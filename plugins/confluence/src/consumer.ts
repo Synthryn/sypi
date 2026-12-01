@@ -42,6 +42,7 @@ export class Consumer {
     if (!found) {
       found = {
         notice: "",
+        connected: true,
         query: "",
         hits: undefined,
         spaces: undefined,
@@ -67,6 +68,7 @@ export class Consumer {
   private async publishNow(occurrenceId: string, scope: PluginHostScope, session: Session) {
     const children = panelChildren({
       notice: session.notice,
+      connected: session.connected,
       query: session.query,
       hits: session.hits,
       spaces: session.spaces,
@@ -150,6 +152,7 @@ export class Consumer {
     const given = typeof said === "string" ? said.trim() : "";
     const session = this.session(scope);
     const config = await this.host.settings(occurrenceId, scope);
+    session.connected = config !== null;
     try {
       if (!config) throw new ConfluenceError(SETUP);
       const api = this.api(occurrenceId, config);

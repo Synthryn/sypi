@@ -153,7 +153,11 @@ describe("/notion", () => {
   it("tells a person who has not connected where to start", async () => {
     const h = createHarness({ settings: null });
     await h.command("anything");
-    expect(h.panel()).toContain("Notion is not connected");
+    expect(h.panel()).toContain("Connect Notion");
+    expect(h.panelNodes("button").map((node) => node.nodeId)).toEqual([
+      "client:connect:api",
+      "refresh",
+    ]);
     expect(h.sent).toHaveLength(0);
   });
 

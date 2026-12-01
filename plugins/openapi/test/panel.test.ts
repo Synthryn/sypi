@@ -134,6 +134,8 @@ it("Send puts the exact request on an approval card and sends nothing until Appr
   expect(card).not.toContain('"name"');
   expect(box.texts()).toContainEqual(expect.stringContaining('{"name":"string"'));
   expect(box.buttons()).toEqual(expect.arrayContaining(["approve", "discard"]));
+  // The card leads the view, so a panel scrolled to its top shows what is about to be sent.
+  expect(box.buttons().slice(0, 2)).toEqual(["approve", "discard"]);
   expect(network(box)).toHaveLength(0);
   await box.press("approve");
   expect(network(box)).toEqual([

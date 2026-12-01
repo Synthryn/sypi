@@ -148,6 +148,7 @@ describe("/confluence", () => {
     };
     const view = {
       notice: "",
+      connected: true,
       query: "",
       hits: undefined,
       spaces: undefined,
@@ -170,7 +171,11 @@ describe("/confluence", () => {
   it("tells how to connect when nothing is, and says a stale or unknown press is gone", async () => {
     const off = createHarness({ settings: null });
     await off.command("x");
-    expect(off.panel()).toContain("Connect an HTTP API");
+    expect(off.panel()).toContain("Connect Confluence");
+    expect(off.panelNodes("button").map((node) => node.nodeId)).toEqual([
+      "client:connect:api",
+      "refresh",
+    ]);
     expect(off.sent).toEqual([]);
     const h = createHarness();
     await h.command();

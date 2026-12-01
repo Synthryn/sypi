@@ -62,7 +62,13 @@ describe("/gitlab", () => {
   it("tells how to connect while the package has no destinations", async () => {
     const h = start({}, undefined, { destinations: [] });
     expect(await status(h)).toMatch(/not connected/u);
-    expect(h.panel()).toContain("GitLab is not connected");
+    expect(h.panel()).toContain("Connect GitLab");
+    expect(h.panelIds().slice(1)).toEqual([
+      "connect",
+      "connect-why",
+      "client:connect:api",
+      "refresh",
+    ]);
   });
 
   it("lists merge requests as a phone-sized column: one button and one line of facts a row", async () => {

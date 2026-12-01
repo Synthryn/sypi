@@ -87,6 +87,7 @@ export class Consumer {
       })),
       drawn: this.drawn,
       canCreate: (config?.parent ?? "") !== "",
+      connected: config !== null,
     });
     const key = JSON.stringify([scope.operationId, scope.runId]);
     const delivery = viewDelivery(this.instance, scope, VIEW, {

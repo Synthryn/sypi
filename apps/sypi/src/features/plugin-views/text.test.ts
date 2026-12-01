@@ -129,6 +129,25 @@ describe("the primary button of a view", () => {
     expect(primaryButtonId(root)).toBeUndefined();
   });
 
+  it("is the affirmative half of a staged request, among other runs", () => {
+    const staged = group(
+      "write",
+      { kind: "text", nodeId: "t", text: "Post it?" },
+      btn("Post"),
+      btn("Discard"),
+    );
+    const root = group(
+      "root",
+      staged,
+      btn("a"),
+      { kind: "text", nodeId: "x", text: "row" },
+      btn("b"),
+    );
+    expect(primaryButtonId(root)).toBe("Post");
+    const two = group("root", staged, group("write2", btn("Send"), btn("Discard")), btn("c"));
+    expect(primaryButtonId(two)).toBeUndefined();
+  });
+
   it("is none for a view with no button", () => {
     expect(
       primaryButtonId(group("root", { kind: "text", nodeId: "t", text: "hi" })),

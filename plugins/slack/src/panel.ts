@@ -31,9 +31,15 @@ export interface View {
   /** What the person has typed in the message field. */
   readonly compose: string;
   readonly waiting: readonly Waiting[];
-  readonly config: Pick<Configuration, "panelChannels" | "panelMessages" | "messageChars">;
+  readonly config: Pick<
+    Configuration,
+    "panelChannels" | "panelMessages" | "messageChars" | "destinations"
+  >;
 }
 
+/** What the panel says until Slack is connected: one action, not the setup steps (the command reports those). */
+export const CONNECT_WHY =
+  "Read channels, search messages and post with your approval. Connect with your Slack token.";
 export const IDLE =
   "Use /slack to see your Slack channels; /slack #channel reads one, /slack search words finds messages, /slack post #channel text sends one after you approve it.";
 export const INTERACTIONS = ["group", "text", "button", "input"] as const;
@@ -125,6 +131,14 @@ function openedNode(opened: Opened, shown: number, chars: number, compose: strin
 }
 
 function build(view: View, channels: number, messages: number): Node[] {
+  if (view.config.destinations.length === 0)
+    return [
+      group("connect", "Connect Slack", [
+        text("connect-why", CONNECT_WHY),
+        button("client:connect:api", "Connect", "plug"),
+        button("refresh", "Refresh"),
+      ]),
+    ];
   const head: Node[] = [];
   if (view.notice !== "") head.push(text("notice", clip(view.notice, 600)));
   for (const entry of view.waiting.slice(0, 4))

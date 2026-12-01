@@ -31,6 +31,8 @@ export interface Compose {
 /** What a session's panel shows; it outlives the runs that publish it. */
 export interface Session {
   notice: string;
+  /** False while the package has no destination to reach Confluence with. */
+  connected: boolean;
   query: string;
   hits: readonly Hit[] | undefined;
   spaces: readonly Space[] | undefined;

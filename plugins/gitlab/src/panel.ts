@@ -37,7 +37,12 @@ export interface View {
   readonly compose: string;
   readonly waiting: readonly Waiting[];
   readonly drawn: Drawn;
-  readonly config: { panelRows: number; comments: number; textChars: number };
+  readonly config: {
+    panelRows: number;
+    comments: number;
+    textChars: number;
+    destinations: readonly unknown[];
+  };
 }
 
 export const IDLE =
@@ -312,6 +317,17 @@ function build(view: View, rows: number, comments: number, chars: number): Node[
 
 /** The panel's nodes, with the lists cut (halving) until the view fits what the host takes. */
 export function panelChildren(view: View): Node[] {
+  if (view.config.destinations.length === 0)
+    return [
+      group("connect", "Connect GitLab", [
+        text(
+          "connect-why",
+          "Browse merge requests, issues and pipelines, and comment with your approval. Connect with a personal access token.",
+        ),
+        button("client:connect:api", "Connect", "plug"),
+        button("refresh", "Refresh"),
+      ]),
+    ];
   let { panelRows: rows, comments, textChars: chars } = view.config;
   for (;;) {
     const children = build(view, rows, comments, chars);

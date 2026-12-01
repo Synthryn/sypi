@@ -20,6 +20,8 @@ const EDIT_ACTION = "panes.nvim.open";
 const ATTACH_ACTION = "images.attach";
 const FOCUS_ACTION = "composer.focus";
 const TOAST_ACTION = "toast.show";
+/** The guided HTTP API setup action, which `client:connect:*` opens. */
+const CONNECT_ACTION = "http-setup.open";
 
 export type Intent = {
   readonly verb:
@@ -31,6 +33,7 @@ export type Intent = {
     | "clipboard"
     | "selection"
     | "open"
+    | "connect"
     | "run";
   readonly text: string;
   readonly nodeId: string;
@@ -64,6 +67,7 @@ export function parseIntent(nodeId: string): Intent | undefined {
       verb !== "clipboard" &&
       verb !== "selection" &&
       verb !== "open" &&
+      verb !== "connect" &&
       verb !== "run")
   )
     return undefined;
@@ -94,6 +98,11 @@ export async function runIntent(
   if (!(shared || intent.verb === "open") || deps.pending.current !== intent.nodeId)
     deps.pending.current = undefined;
   if (shared) return shareText(intent, deps);
+  if (intent.verb === "connect") {
+    if (actions.get(CONNECT_ACTION) === undefined) return labels.intentRefusedText;
+    const result = await actions.run(CONNECT_ACTION);
+    return result.ok ? "" : result.reason;
+  }
   if (intent.verb === "open") return openAddress(intent, deps);
   if (intent.verb === "run") {
     const [command = "", ...rest] = intent.text.split(" ");

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Connect state of service panels, and no false "failed" while a plugin starts
+
+- A panel button `client:connect:api` opens the guided "Connect an HTTP API" form. Slack, Notion, GitLab and Confluence
+  show one card (what it does, **Connect**, Refresh) until a destination exists, instead of the setup paragraph above a
+  working-looking search form; the command's status line still carries the full instructions.
+- A package that is enabled and still starting (after install, enable or a settings refresh) is reported as active, not
+  as `failed: no active host`, which made the extensions list and its toast claim a start failure that a refresh cleared.
+
 ### Plugin tabs
 
 - Buttons may carry `selected` (true/false on every button of a run): the host draws such a run as one compact

@@ -207,6 +207,7 @@ export interface Waiting {
 }
 export interface View {
   readonly notice: string;
+  readonly connected: boolean;
   readonly query: string;
   readonly hits: readonly Hit[] | undefined;
   readonly spaces: readonly Space[] | undefined;
@@ -334,6 +335,17 @@ function resultsNode(view: View): Node[] {
 
 /** The panel's children: notices and approvals first, then the draft, the open page, or the search. */
 export function panelChildren(view: View): Node[] {
+  if (!view.connected)
+    return [
+      group("connect", "Connect Confluence", [
+        text(
+          "connect-why",
+          "Search and read pages, and add to them with your approval. Connect with your Atlassian email and API token.",
+        ),
+        button("client:connect:api", "Connect", "plug"),
+        button("refresh", "Refresh"),
+      ]),
+    ];
   const head: Node[] = [];
   if (view.notice !== "") head.push(text("notice", clip(view.notice, 600)));
   for (const entry of view.waiting.slice(0, 2))

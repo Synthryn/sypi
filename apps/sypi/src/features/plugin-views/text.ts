@@ -227,17 +227,31 @@ function buttonRuns(node: PublicClientNode, out: PublicClientNode[][] = []): Pub
   return out;
 }
 
+const DECLINES = new Set(["discard", "cancel", "deny", "reject", "decline", "dismiss", "skip"]);
+const firstWord = (button: PublicClientNode): string =>
+  (button.kind === "button" ? button.label : "").trim().toLowerCase().split(/\s+/u)[0] ?? "";
+
 /**
  * The one button of a view drawn as primary: the first affirmative button of the view's only run
  * of buttons. A view with several runs (row actions repeated per item) or only looking-around
- * buttons (Refresh, Open) has none, so a panel never shows rows of accent buttons.
+ * buttons (Refresh, Open) has none, so a panel never shows rows of accent buttons. The exception
+ * is a staged request waiting for an answer: the only run that is an affirmative button followed by
+ * a decline (Post, Discard) is the primary, however much else the view holds.
  */
 export function primaryButtonId(node: PublicClientNode): string | undefined {
   const runs = buttonRuns(node);
+  const affirmative = (button: PublicClientNode) =>
+    button.kind === "button" && !QUIET.has(firstWord(button));
   const only = runs.length === 1 ? runs[0] : undefined;
-  return only?.find(
-    (button) =>
-      button.kind === "button" &&
-      !QUIET.has(button.label.trim().toLowerCase().split(/\s+/u)[0] ?? ""),
-  )?.nodeId;
+  const found = only?.find(affirmative);
+  if (found !== undefined || only !== undefined) return found?.nodeId;
+  const asks = runs.filter(
+    ([yes, no, ...rest]) =>
+      yes !== undefined &&
+      no !== undefined &&
+      rest.length === 0 &&
+      affirmative(yes) &&
+      DECLINES.has(firstWord(no)),
+  );
+  return asks.length === 1 ? asks[0]?.[0]?.nodeId : undefined;
 }

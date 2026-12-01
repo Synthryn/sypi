@@ -220,10 +220,9 @@ function detail(
   if (spec.path !== "") actions.push(...intent("edit", spec.path, "Open the spec file"));
   out.push(group("op-actions", "Operation", actions));
   if (view.session.trying && view.draft) {
-    const { notice, staged, reply } = view.session;
+    const { notice, reply } = view.session;
     const key = `${spec.name}|${op.key}`;
     if (notice !== "") out.push(text("notice", clip(notice, 600)));
-    if (staged?.key === key) out.push(approvalNodes(staged, spec.name, drawn));
     if (reply?.key === key) out.push(replyNodes(reply, config, drawn, scale));
     out.push(tryNodes(spec, op, view.draft, config, drawn));
   }
@@ -290,6 +289,15 @@ function tryNodes(
 export function panelChildren(view: View, config: Configuration, drawn: Drawn, scale = 1): Node[] {
   const out: Node[] = [];
   const { session, spec } = view;
+  // A request waiting for Approve leads the view: a panel scrolled to its top must show what is about to be sent.
+  if (
+    spec &&
+    view.op &&
+    session.trying &&
+    view.draft &&
+    session.staged?.key === `${spec.name}|${view.op.key}`
+  )
+    out.push(approvalNodes(session.staged, spec.name, drawn));
   // With the form open the notice, the approval card and the reply sit above the form, where the person just pressed.
   if (session.notice !== "" && !(session.trying && view.draft))
     out.push(text("notice", clip(session.notice, 600)));

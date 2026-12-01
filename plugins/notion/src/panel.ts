@@ -214,6 +214,8 @@ export interface View {
   readonly drawn: Drawn;
   /** Whether a `parent` setting names where `/notion new` puts a page. */
   readonly canCreate: boolean;
+  /** False until the package has a destination to reach Notion with. */
+  readonly connected: boolean;
 }
 
 /** The buttons that fill the message or copy the link, run by the client. */
@@ -339,6 +341,17 @@ function composeNode(draft: Compose): Node {
 
 /** The panel's children: notices and approvals first, then the draft, the open page or database, or the search. */
 export function panelChildren(view: View): Node[] {
+  if (!view.connected)
+    return [
+      group("connect", "Connect Notion", [
+        text(
+          "connect-why",
+          "Search, read and add to pages and databases, with your approval. Connect with your integration token.",
+        ),
+        button("client:connect:api", "Connect", "plug"),
+        button("refresh", "Refresh"),
+      ]),
+    ];
   const nodes: Node[] = [];
   if (view.notice !== "") nodes.push(text("notice", clip(view.notice, 600)));
   for (const entry of view.waiting.slice(0, 4))
