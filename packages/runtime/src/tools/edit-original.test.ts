@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { openJournal } from "../storage/journal.ts";
 import { createOriginalStore } from "../artifacts/originals.ts";
-import { createManagedFileTools, retainedFileEditOriginal } from "./managed-files.ts";
+import { createManagedFileTools } from "./managed-files.ts";
+import { retainedFileEditOriginal } from "./managed-files/retained.ts";
 
 it.each([false, true])(
   "retains receipt-bound edit diffs without rereading or rewriting the producer (credentials=%s)",

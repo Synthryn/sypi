@@ -9,11 +9,8 @@ import {
   withPrivateFileLock,
   writePrivateJsonAtomic,
 } from "../storage/private-files.ts";
-import {
-  ProfileDraftCatalog,
-  type ProfileRevision,
-  type PrivateSavedSidebarState,
-} from "./drafts.ts";
+import { ProfileDraftCatalog } from "./drafts.ts";
+import { type ProfileRevision, type PrivateSavedSidebarState } from "./drafts/types.ts";
 import {
   REMOVE,
   PROFILE_SECTIONS,

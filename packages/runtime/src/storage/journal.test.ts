@@ -15,13 +15,9 @@ import {
   type JournalScope,
   type QueueJournal,
 } from "./journal.ts";
-import {
-  assertJournalSchemaVersion,
-  LATEST_ADMISSION_QUERY,
-  upgradeJournalSchema,
-  type JournalCommand,
-  type JournalMessage,
-} from "./journal-worker.ts";
+import { assertJournalSchemaVersion, upgradeJournalSchema } from "./journal/schema.ts";
+import { LATEST_ADMISSION_QUERY } from "./journal/submissions.ts";
+import type { JournalCommand, JournalMessage } from "./journal/types.ts";
 
 it("recovery preserves one admitted submission and unknown effects", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-journal-candidate-"));

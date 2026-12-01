@@ -16,7 +16,7 @@ import {
   type SessionMetadata,
   type SessionMetadataResult,
 } from "../../../protocol/src/session-catalog.ts";
-import type { JournalSessionDiscoveryScope } from "./journal-worker.ts";
+import type { JournalSessionDiscoveryScope } from "./journal/types.ts";
 
 export const SESSION_CATALOG_SCHEMA_OBJECTS = Object.freeze([
   "session_catalogue_v1",

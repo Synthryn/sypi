@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { openJournal } from "./journal.ts";
-import { assertJournalSchemaVersion } from "./journal-worker.ts";
+import { assertJournalSchemaVersion } from "./journal/schema.ts";
 import { compactionDigest, type CompactionPlan } from "./compaction.ts";
 
 async function fixture() {

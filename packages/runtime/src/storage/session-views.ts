@@ -15,7 +15,7 @@ import type {
   JournalEffect,
   JournalSubmission,
   RecoveryState,
-} from "./journal-worker.ts";
+} from "./journal/types.ts";
 
 const SESSION_VIEW_LIMIT = 4 * 1_048_576;
 const MAX_FAILURE_DETAIL = 400;

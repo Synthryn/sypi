@@ -1,576 +1,64 @@
+import {
+  assertPluginLayoutLayers,
+  assertSidebarLayers,
+  resolveDraftProfile,
+  type ResolutionContext,
+} from "./drafts/resolution.ts";
+import { captureRevisions, changedRevisions, revisionList } from "./drafts/revisions.ts";
+import {
+  checkDraftGuard,
+  getEditorState,
+  readSavedSidebarFrom,
+  type EditorStateHost,
+} from "./drafts/editor-state.ts";
+import * as sources from "./drafts/section-sources.ts";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import {
-  normalizeSidebarRailWidths,
-  validateSidebarLayout,
-  type SidebarLayoutV1,
-} from "./appearance-settings.ts";
-import { isPluginSlotSelections } from "../../../protocol/src/plugin-customization-contract.ts";
-
+import { validateSidebarLayout } from "./appearance-settings.ts";
 import {
   deleteProfileDefinition,
   PROFILE_SECTIONS,
-  resolveProfile,
   snapshotSection,
   type ProfileDefinition,
   type ProfileDraft,
   type ProfileEntry,
   type ProfileSection,
   type SectionSource,
-  type FieldProvenance,
   type ResolutionInput,
   type ResolvedProfile,
-  type ResolvedSection,
   type SectionDefinition,
 } from "./resolve.ts";
-
-type CatalogInput = Omit<ResolutionInput, "profileId" | "draft">;
-type RevisionStatus = ProfileEntry["status"] | "missing";
-
-function assertSidebarLayer(value: unknown): void {
-  const result = validateSidebarLayout(normalizeSidebarRailWidths(value));
-  if (result.status === "invalid") throw new TypeError(result.reason);
-}
-
-function assertPluginLayoutLayers(appearance: SectionDefinition | undefined): void {
-  for (const value of [
-    appearance?.local?.["hostLayout"],
-    appearance?.source?.kind === "snapshot"
-      ? appearance.source.section.values["hostLayout"]
-      : undefined,
-  ]) {
-    if (value !== undefined && !isPluginSlotSelections(value))
-      throw new TypeError("invalid plugin layout");
-  }
-}
-
-export interface PrivateProfileDraftGuard {
-  readonly profileId: string;
-  readonly lifetime: string;
-  readonly baseRevision: string;
-  readonly revision: string;
-}
-export interface PrivateProfileEditorState {
-  readonly profileId: string;
-  readonly savedRevision: string;
-  readonly guard: PrivateProfileDraftGuard | null;
-  readonly changedSections: readonly ProfileSection[];
-  readonly nameChanged: boolean;
-  readonly sidebar:
-    | {
-        readonly status: "ready";
-        readonly value: SidebarLayoutV1 | null;
-        readonly localOverridePresent: boolean;
-        readonly provenance: Readonly<Record<string, FieldProvenance>>;
-      }
-    | {
-        readonly status: "invalid";
-        readonly reason: "invalid-sidebar" | "unsupported-sidebar-version";
-      };
-}
-type PrivateProfileGuardFailure =
-  | {
-      readonly status: "conflict";
-      readonly reason:
-        | "draft-replaced"
-        | "draft-changed"
-        | "saved-base-changed"
-        | "dependency-changed";
-      readonly editorState: PrivateProfileEditorState | null;
-    }
-  | {
-      readonly status: "invalid";
-      readonly reason: "invalid-input" | "invalid-sidebar" | "unsupported-sidebar-version";
-      readonly editorState: PrivateProfileEditorState | null;
-    }
-  | {
-      readonly status: "unavailable";
-      readonly reason: "profile-unavailable" | "draft-missing";
-      readonly editorState: PrivateProfileEditorState | null;
-    };
-export type GuardedReply<T> =
-  | {
-      readonly result: {
-        readonly status: "updated" | "opened" | "saved" | "discarded";
-        readonly editorState: PrivateProfileEditorState;
-      };
-      readonly view?: T;
-    }
-  | { readonly result: PrivateProfileGuardFailure };
-
-export function parsePrivateProfileDraftGuard(
-  value: unknown,
-): PrivateProfileDraftGuard | undefined {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const raw = value as Record<string, unknown>;
-  if (Object.keys(raw).length !== 4) return undefined;
-  for (const key of ["profileId", "lifetime", "baseRevision", "revision"]) {
-    const field = raw[key];
-    if (
-      typeof field !== "string" ||
-      field.length === 0 ||
-      field.length > 256 ||
-      field.includes("\0")
-    )
-      return undefined;
-  }
-  return raw as unknown as PrivateProfileDraftGuard;
-}
-
-export type ProfileRevision =
-  | { readonly profileId: string; readonly status: "available"; readonly revision: string }
-  | { readonly profileId: string; readonly status: Exclude<RevisionStatus, "available"> };
-
-export type PrivateSavedSidebarState =
-  | {
-      readonly profileId: string;
-      readonly status: "ready";
-      readonly basis: {
-        readonly savedRevision: string;
-        readonly builtinRevision: string;
-        readonly configuredRevision: string | null;
-        readonly revisions: readonly ProfileRevision[];
-      };
-      readonly value: SidebarLayoutV1 | null;
-      readonly localOverridePresent: boolean;
-      readonly provenance: Readonly<Record<string, FieldProvenance>>;
-      readonly warnings: readonly {
-        readonly profileId: string;
-        readonly reason: "deleted-source";
-      }[];
-    }
-  | {
-      readonly profileId: string;
-      readonly status: "invalid";
-      readonly reason: "invalid-sidebar" | "unsupported-sidebar-version" | "invalid-saved-profile";
-    }
-  | {
-      readonly profileId: string;
-      readonly status: "unavailable";
-      readonly reason:
-        | "profile-missing"
-        | "profile-deleted"
-        | "profile-corrupt"
-        | "profile-unreadable"
-        | "dependency-unavailable"
-        | "runtime-unavailable"
-        | "projection-too-large";
-    };
-
-export interface PrivateSavedSidebarRead {
-  readonly producer: { readonly epoch: string; readonly sequence: number };
-  readonly state: PrivateSavedSidebarState;
-}
-
-function savedText(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= 256 &&
-    !value.includes("\0") &&
-    !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(value) &&
-    Buffer.byteLength(value, "utf8") <= 1024
-  );
-}
-
-function savedObject(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    Object.keys(value).length === keys.length &&
-    keys.every((key) => Object.hasOwn(value, key))
-  );
-}
-
-export function parseSavedSidebarProducer(
-  value: unknown,
-): PrivateSavedSidebarRead["producer"] | undefined {
-  if (
-    !savedObject(value, ["epoch", "sequence"]) ||
-    typeof value["epoch"] !== "string" ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(value["epoch"]) ||
-    !Number.isSafeInteger(value["sequence"]) ||
-    (value["sequence"] as number) < 0
-  )
-    return undefined;
-  return value as unknown as PrivateSavedSidebarRead["producer"];
-}
-
-export function parsePrivateSavedSidebarRead(
-  value: unknown,
-  profileId: string,
-): PrivateSavedSidebarRead | undefined {
-  if (
-    !savedObject(value, ["producer", "state"]) ||
-    !parseSavedSidebarProducer(value["producer"]) ||
-    Buffer.byteLength(JSON.stringify(value), "utf8") > 16_384
-  )
-    return undefined;
-  const state = value["state"];
-  if (
-    !savedObject(state, ["profileId", "status", "reason"]) &&
-    !savedObject(state, [
-      "profileId",
-      "status",
-      "basis",
-      "value",
-      "localOverridePresent",
-      "provenance",
-      "warnings",
-    ])
-  )
-    return undefined;
-  if (!savedText(state["profileId"]) || state["profileId"] !== profileId) return undefined;
-  if (state["status"] !== "ready") {
-    if (!savedObject(state, ["profileId", "status", "reason"])) return undefined;
-    const reasons =
-      state["status"] === "invalid"
-        ? ["invalid-sidebar", "unsupported-sidebar-version", "invalid-saved-profile"]
-        : state["status"] === "unavailable"
-          ? [
-              "profile-missing",
-              "profile-deleted",
-              "profile-corrupt",
-              "profile-unreadable",
-              "dependency-unavailable",
-              "runtime-unavailable",
-              "projection-too-large",
-            ]
-          : [];
-    return reasons.includes(state["reason"] as string)
-      ? (value as unknown as PrivateSavedSidebarRead)
-      : undefined;
-  }
-  const basis = state["basis"];
-  if (
-    !savedObject(basis, ["savedRevision", "builtinRevision", "configuredRevision", "revisions"]) ||
-    !savedText(basis["savedRevision"]) ||
-    !savedText(basis["builtinRevision"]) ||
-    (basis["configuredRevision"] !== null && !savedText(basis["configuredRevision"])) ||
-    !Array.isArray(basis["revisions"]) ||
-    basis["revisions"].length > 32 ||
-    typeof state["localOverridePresent"] !== "boolean"
-  )
-    return undefined;
-  let previous: string | undefined;
-  let root = false;
-  for (const entry of basis["revisions"] as unknown[]) {
-    if (
-      !savedObject(entry, ["profileId", "status", "revision"]) &&
-      !savedObject(entry, ["profileId", "status"])
-    )
-      return undefined;
-    const id = entry["profileId"];
-    if (!savedText(id) || (previous !== undefined && previous >= id)) return undefined;
-    previous = id;
-    if (entry["status"] === "available") {
-      if (!savedObject(entry, ["profileId", "status", "revision"]) || !savedText(entry["revision"]))
-        return undefined;
-      if (id === profileId) root = entry["revision"] === basis["savedRevision"];
-    } else if (!savedObject(entry, ["profileId", "status"]) || entry["status"] !== "deleted")
-      return undefined;
-  }
-  if (!root) return undefined;
-  const layout = validateSidebarLayout(state["value"] === null ? undefined : state["value"]);
-  if (layout.status === "invalid" || (state["value"] !== null && layout.status !== "valid"))
-    return undefined;
-  const provenance = state["provenance"];
-  if (
-    provenance === null ||
-    typeof provenance !== "object" ||
-    Array.isArray(provenance) ||
-    Object.keys(provenance).length > 10
-  )
-    return undefined;
-  for (const [pointer, source] of Object.entries(provenance)) {
-    if (
-      ![
-        "/sidebar",
-        "/sidebar/version",
-        "/sidebar/modules",
-        "/sidebar/rails",
-        "/sidebar/rails/left",
-        "/sidebar/rails/right",
-        "/sidebar/rails/left/width",
-        "/sidebar/rails/left/collapsed",
-        "/sidebar/rails/right/width",
-        "/sidebar/rails/right/collapsed",
-      ].includes(pointer) ||
-      !savedObject(source, ["kind", "profileId", "revision", "state"]) ||
-      !["builtin", "configured", "saved"].includes(source["kind"] as string) ||
-      (source["profileId"] !== null && !savedText(source["profileId"])) ||
-      !savedText(source["revision"]) ||
-      !["value", "removed"].includes(source["state"] as string)
-    )
-      return undefined;
-  }
-  if (!Array.isArray(state["warnings"]) || state["warnings"].length > 32) return undefined;
-  const warnings = new Set<string>();
-  for (const warning of state["warnings"] as unknown[]) {
-    if (
-      !savedObject(warning, ["profileId", "reason"]) ||
-      !savedText(warning["profileId"]) ||
-      warning["reason"] !== "deleted-source" ||
-      warnings.has(warning["profileId"]) ||
-      !(basis["revisions"] as ProfileRevision[]).some(
-        (entry) => entry.profileId === warning["profileId"] && entry.status === "deleted",
-      )
-    )
-      return undefined;
-    warnings.add(warning["profileId"]);
-  }
-  return value as unknown as PrivateSavedSidebarRead;
-}
-
-export interface ProfileAdmissionSnapshot {
-  readonly profile: ResolvedProfile;
-  readonly revisions: readonly ProfileRevision[];
-}
-
-type ProfileAdmissionResult =
-  | { readonly status: "admitted"; readonly snapshot: ProfileAdmissionSnapshot }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | { readonly status: "invalid"; readonly error: string };
-
-export type ProfileDraftSaveResult =
-  | { readonly status: "saved"; readonly profile: ProfileDefinition }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | { readonly status: "invalid"; readonly error: string };
-
-export type ProfileDraftNameResult =
-  | { readonly status: "updated" }
-  | { readonly status: "invalid"; readonly error: string };
-
-export type ProfileDraftCreateResult =
-  | { readonly status: "created"; readonly profile: ProfileDefinition }
-  | { readonly status: "invalid"; readonly error: string };
-
-export type ProfileDraftCopyResult =
-  | { readonly status: "copied"; readonly profile: ProfileDefinition }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | { readonly status: "invalid"; readonly error: string };
-
-export type ProfileDraftAppearanceFreezeResult =
-  | { readonly status: "frozen" }
-  | { readonly status: "not-followed" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | { readonly status: "invalid"; readonly error: string };
-
-export type ProfileDraftAppearanceDetachResult =
-  | { readonly status: "detached" }
-  | { readonly status: "not-attached" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | { readonly status: "invalid"; readonly error: string };
-
-export type ProfileDraftAppearanceFollowResult =
-  | { readonly status: "updated" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | {
-      readonly status: "invalid";
-      readonly reason:
-        | "missing-source"
-        | "deleted-source"
-        | "unavailable-source"
-        | "identity-mismatch"
-        | "cycle"
-        | "invalid-draft";
-      readonly error: string;
-    };
-
-export type ProfileDraftAuthReferencesFreezeResult =
-  | { readonly status: "frozen" }
-  | { readonly status: "not-followed" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | { readonly status: "invalid"; readonly error: string };
-
-export type ProfileDraftAuthReferencesDetachResult =
-  | { readonly status: "detached" }
-  | { readonly status: "not-attached" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | { readonly status: "invalid"; readonly error: string };
-
-export type ProfileDraftAuthReferencesFollowResult =
-  | { readonly status: "updated" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | {
-      readonly status: "invalid";
-      readonly reason:
-        | "missing-source"
-        | "deleted-source"
-        | "unavailable-source"
-        | "identity-mismatch"
-        | "cycle"
-        | "invalid-draft";
-      readonly error: string;
-    };
-
-export type ProfileDraftPluginConfigurationFreezeResult =
-  | { readonly status: "frozen" }
-  | { readonly status: "not-followed" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | { readonly status: "invalid"; readonly error: string };
-
-export type ProfileDraftPluginConfigurationDetachResult =
-  | { readonly status: "detached" }
-  | { readonly status: "not-attached" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | { readonly status: "invalid"; readonly error: string };
-
-export type ProfileDraftPluginConfigurationFollowResult =
-  | { readonly status: "updated" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | {
-      readonly status: "invalid";
-      readonly reason:
-        | "missing-source"
-        | "deleted-source"
-        | "unavailable-source"
-        | "identity-mismatch"
-        | "cycle"
-        | "invalid-draft";
-      readonly error: string;
-    };
-
-export type ProfileDraftInstructionsFreezeResult =
-  | { readonly status: "frozen" }
-  | { readonly status: "not-followed" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | { readonly status: "invalid"; readonly error: string };
-
-export type ProfileDraftInstructionsDetachResult =
-  | { readonly status: "detached" }
-  | { readonly status: "not-attached" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | { readonly status: "invalid"; readonly error: string };
-
-export type ProfileDraftInstructionsFollowResult =
-  | { readonly status: "updated" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | {
-      readonly status: "invalid";
-      readonly reason:
-        | "missing-source"
-        | "deleted-source"
-        | "unavailable-source"
-        | "identity-mismatch"
-        | "cycle"
-        | "invalid-draft";
-      readonly error: string;
-    };
-
-export type ProfileDraftSkillsFollowResult = ProfileDraftInstructionsFollowResult;
-export type ProfileDraftSkillsFreezeResult = ProfileDraftInstructionsFreezeResult;
-export type ProfileDraftSkillsDetachResult = ProfileDraftInstructionsDetachResult;
-
-interface DraftRecord {
-  readonly guard?: PrivateProfileDraftGuard;
-  readonly draft: ProfileDraft;
-  readonly savedSections: ProfileDefinition["sections"];
-  readonly draftName: string;
-  readonly savedName: string;
-  readonly revisions: ReadonlyMap<string, ProfileRevision>;
-}
-
-type FollowSourceCheck =
-  | { readonly status: "ready"; readonly record: DraftRecord }
-  | {
-      readonly status: "invalid";
-      readonly reason:
-        | "missing-source"
-        | "deleted-source"
-        | "unavailable-source"
-        | "identity-mismatch"
-        | "invalid-draft";
-      readonly error: string;
-    }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] };
-
-type SourceMutationCheck =
-  | { readonly status: "ready"; readonly record: DraftRecord }
-  | { readonly status: "invalid"; readonly error: string }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] };
-
-type CatalogPersistence = {
-  create(profile: ProfileDefinition, revisions: readonly ProfileRevision[]): readonly string[];
-  save(profile: ProfileDefinition, revisions: readonly ProfileRevision[]): readonly string[];
-  delete(profileId: string): boolean;
-};
-
-function clone<T>(value: T, active = new Set<object>()): T {
-  if (Array.isArray(value)) {
-    if (active.has(value)) throw new TypeError("cyclic profile data");
-    active.add(value);
-    const result = value.map((item: unknown) => clone(item, active));
-    active.delete(value);
-    return result as T;
-  }
-  if (value === null || typeof value !== "object") return value;
-  if (active.has(value)) throw new TypeError("cyclic profile data");
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null)
-    throw new TypeError("profile data must use plain objects");
-  active.add(value);
-  const result: Record<string, unknown> = Object.create(null);
-  for (const [key, item] of Object.entries(value)) result[key] = clone(item, active);
-  active.delete(value);
-  return result as T;
-}
-
-function freeze<T>(value: T, seen = new Set<object>()): T {
-  if (value === null || typeof value !== "object" || seen.has(value)) return value;
-  seen.add(value);
-  for (const child of Object.values(value)) freeze(child, seen);
-  return Object.freeze(value);
-}
-
-function frozenCopy<T>(value: T): T {
-  return freeze(clone(value));
-}
-
-function sameRevision(left: ProfileRevision, right: ProfileRevision): boolean {
-  if (left.status !== right.status) return false;
-  return (
-    left.status !== "available" ||
-    (right.status === "available" && left.revision === right.revision)
-  );
-}
-
-function compareIds(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
-}
-
-function markDraftProvenance(
-  profile: ResolvedProfile,
-  profileId: string,
-  revision: string,
-): ResolvedProfile {
-  let changed = false;
-  const sections = Object.fromEntries(
-    Object.entries(profile.sections).map(([section, resolved]) => {
-      const provenance: Record<string, FieldProvenance> = Object.create(null);
-      let sectionChanged = false;
-      for (const [path, source] of Object.entries(resolved.provenance)) {
-        const draftSource: FieldProvenance =
-          source.kind === "saved" && source.profileId === profileId && source.revision === revision
-            ? Object.freeze({ ...source, kind: "draft" })
-            : source;
-        sectionChanged ||= draftSource !== source;
-        provenance[path] = draftSource;
-      }
-      if (!sectionChanged) return [section, resolved] as const;
-      changed = true;
-      return [
-        section,
-        Object.freeze({
-          values: resolved.values,
-          provenance: Object.freeze(provenance),
-        }) satisfies ResolvedSection,
-      ] as const;
-    }),
-  ) as ResolvedProfile["sections"];
-  return changed ? Object.freeze({ ...profile, sections: Object.freeze(sections) }) : profile;
-}
+import {
+  type CatalogInput,
+  type CatalogPersistence,
+  type DraftRecord,
+  type PrivateProfileDraftGuard,
+  type PrivateProfileEditorState,
+  type PrivateProfileGuardFailure,
+  type PrivateSavedSidebarState,
+  type ProfileAdmissionResult,
+  type ProfileDraftAppearanceDetachResult,
+  type ProfileDraftAppearanceFollowResult,
+  type ProfileDraftAppearanceFreezeResult,
+  type ProfileDraftAuthReferencesDetachResult,
+  type ProfileDraftAuthReferencesFollowResult,
+  type ProfileDraftAuthReferencesFreezeResult,
+  type ProfileDraftCopyResult,
+  type ProfileDraftCreateResult,
+  type ProfileDraftInstructionsDetachResult,
+  type ProfileDraftInstructionsFollowResult,
+  type ProfileDraftInstructionsFreezeResult,
+  type ProfileDraftNameResult,
+  type ProfileDraftPluginConfigurationDetachResult,
+  type ProfileDraftPluginConfigurationFollowResult,
+  type ProfileDraftPluginConfigurationFreezeResult,
+  type ProfileDraftSaveResult,
+  type ProfileDraftSkillsDetachResult,
+  type ProfileDraftSkillsFollowResult,
+  type ProfileDraftSkillsFreezeResult,
+  type ProfileRevision,
+} from "./drafts/types.ts";
+import { clone, compareIds, frozenCopy } from "./drafts/snapshots.ts";
 
 /** In-memory profile drafts. Persistence and plugin effects belong to other boundaries. */
 export class ProfileDraftCatalog {
@@ -583,6 +71,36 @@ export class ProfileDraftCatalog {
   readonly #drafts = new Map<string, Map<string, DraftRecord>>();
   readonly #issuedRevisions = new Set<string>();
   #revisionSerial = 0;
+  get #resolution(): ResolutionContext {
+    return {
+      schemas: this.#schemas,
+      builtin: this.#builtin,
+      bindings: this.#bindings,
+      configured: this.#configured,
+    };
+  }
+  readonly #editor: EditorStateHost = {
+    profiles: () => this.#profiles,
+    builtin: () => this.#builtin,
+    configured: () => this.#configured,
+    draftRecord: (clientId, profileId) => this.#draftRecord(clientId, profileId),
+    resolve: (profileId, draft, profiles, unavailableBindings) =>
+      this.#resolve(profileId, draft, profiles, unavailableBindings),
+    captureRevisions: (rootProfileId, rootSections, previous, profiles, limit) =>
+      this.#captureRevisions(rootProfileId, rootSections, previous, profiles, limit),
+    revisionList: (revisions) => this.#revisionList(revisions),
+    changedRevisions: (revisions) => this.#changedRevisions(revisions),
+  };
+  readonly #sources: sources.SectionSourceHost = {
+    profiles: () => this.#profiles,
+    checkId: (id, kind) => this.#checkId(id, kind),
+    draftRecord: (clientId, profileId) => this.#draftRecord(clientId, profileId),
+    changedRevisions: (revisions) => this.#changedRevisions(revisions),
+    editableDefinition: (profileId) => this.#editableDefinition(profileId),
+    resolve: (profileId, draft) => this.#resolve(profileId, draft),
+    makeDraft: (sections) => this.#makeDraft(sections),
+    updateDraft: (clientId, profileId, sections) => this.updateDraft(clientId, profileId, sections),
+  };
 
   constructor(input: CatalogInput, persistence?: CatalogPersistence) {
     this.#schemas = clone(input.schemas);
@@ -665,67 +183,7 @@ export class ProfileDraftCatalog {
     profileId: string,
     profiles: ReadonlyMap<string, ProfileEntry>,
   ): PrivateSavedSidebarState {
-    const entry = profiles.get(profileId);
-    if (entry?.status !== "available")
-      return { profileId, status: "unavailable", reason: `profile-${entry?.status ?? "missing"}` };
-    if (entry.definition.id !== profileId)
-      return { profileId, status: "invalid", reason: "invalid-saved-profile" };
-    try {
-      const revisions = this.#revisionList(
-        this.#captureRevisions(profileId, entry.definition.sections, undefined, profiles, 32),
-      );
-      if (revisions.some((revision) => !["available", "deleted"].includes(revision.status)))
-        return { profileId, status: "unavailable", reason: "dependency-unavailable" };
-      const resolved = this.#resolve(profileId, undefined, profiles);
-      const checked = validateSidebarLayout(resolved.sections.appearance.values["sidebar"]);
-      if (checked.status === "invalid") return { profileId, ...checked };
-      const state: PrivateSavedSidebarState = {
-        profileId,
-        status: "ready",
-        basis: {
-          savedRevision: entry.definition.revision,
-          builtinRevision: this.#builtin.revision,
-          configuredRevision: this.#configured?.revision ?? null,
-          revisions,
-        },
-        value: checked.status === "valid" ? checked.value : null,
-        localOverridePresent: Object.hasOwn(
-          entry.definition.sections.appearance?.local ?? {},
-          "sidebar",
-        ),
-        provenance: Object.fromEntries(
-          Object.entries(resolved.sections.appearance.provenance).filter(
-            ([path]) => path === "/sidebar" || path.startsWith("/sidebar/"),
-          ),
-        ),
-        warnings: [
-          ...new Set(
-            resolved.warnings
-              .filter((warning) => warning.section === "appearance")
-              .map((warning) => warning.profileId),
-          ),
-        ].map((id) => ({ profileId: id, reason: "deleted-source" as const })),
-      };
-      const read = {
-        producer: { epoch: "00000000-0000-4000-8000-000000000000", sequence: 0 },
-        state,
-      };
-      return parsePrivateSavedSidebarRead(read, profileId)
-        ? frozenCopy(state)
-        : { profileId, status: "unavailable", reason: "projection-too-large" };
-    } catch (error) {
-      if (error instanceof RangeError)
-        return { profileId, status: "unavailable", reason: "projection-too-large" };
-      return {
-        profileId,
-        status: "invalid",
-        reason:
-          error instanceof TypeError &&
-          (error.message === "invalid-sidebar" || error.message === "unsupported-sidebar-version")
-            ? error.message
-            : "invalid-saved-profile",
-      };
-    }
+    return readSavedSidebarFrom(this.#editor, profileId, profiles);
   }
 
   getDraftGuard(clientId: string, profileId: string): PrivateProfileDraftGuard | null {
@@ -733,52 +191,7 @@ export class ProfileDraftCatalog {
   }
 
   getEditorState(clientId: string, profileId: string): PrivateProfileEditorState | null {
-    const entry = this.#profiles.get(profileId);
-    if (entry?.status !== "available") return null;
-    const record = this.#draftRecord(clientId, profileId);
-    let sidebar: PrivateProfileEditorState["sidebar"];
-    try {
-      const resolved = this.#resolve(profileId, record?.draft, this.#profiles, "omit");
-      const checked = validateSidebarLayout(resolved.sections.appearance.values["sidebar"]);
-      sidebar =
-        checked.status === "invalid"
-          ? checked
-          : {
-              status: "ready",
-              value: checked.status === "valid" ? checked.value : null,
-              localOverridePresent: Object.hasOwn(
-                (record?.draft.sections ?? entry.definition.sections).appearance?.local ?? {},
-                "sidebar",
-              ),
-              provenance: resolved.sections.appearance.provenance,
-            };
-    } catch (error) {
-      if (
-        !(error instanceof TypeError) ||
-        !["invalid-sidebar", "unsupported-sidebar-version"].includes(error.message)
-      )
-        throw error;
-      sidebar = {
-        status: "invalid",
-        reason:
-          error instanceof Error && error.message === "unsupported-sidebar-version"
-            ? "unsupported-sidebar-version"
-            : "invalid-sidebar",
-      };
-    }
-    return frozenCopy({
-      profileId,
-      savedRevision: entry.definition.revision,
-      guard: record?.guard ?? null,
-      changedSections: record
-        ? PROFILE_SECTIONS.filter(
-            (section) =>
-              !isDeepStrictEqual(record.draft.sections[section], record.savedSections[section]),
-          )
-        : [],
-      nameChanged: record !== undefined && record.draftName !== record.savedName,
-      sidebar,
-    });
+    return getEditorState(this.#editor, clientId, profileId);
   }
 
   checkDraftGuard(
@@ -786,31 +199,7 @@ export class ProfileDraftCatalog {
     profileId: string,
     guard: PrivateProfileDraftGuard,
   ): { readonly status: "ready" } | PrivateProfileGuardFailure {
-    let editorState: PrivateProfileEditorState | null = null;
-    try {
-      editorState = this.getEditorState(clientId, profileId);
-    } catch (error) {
-      if (!(error instanceof TypeError)) throw error;
-    }
-    if (guard.profileId !== profileId)
-      return { status: "invalid", reason: "invalid-input", editorState };
-    const entry = this.#profiles.get(profileId);
-    if (entry?.status !== "available")
-      return { status: "unavailable", reason: "profile-unavailable", editorState };
-    const record = this.#draftRecord(clientId, profileId);
-    if (!record?.guard) return { status: "unavailable", reason: "draft-missing", editorState };
-    let reason: Extract<PrivateProfileGuardFailure, { status: "conflict" }>["reason"] | undefined;
-    if (guard.lifetime !== record.guard.lifetime) reason = "draft-replaced";
-    else if (
-      guard.baseRevision !== record.guard.baseRevision ||
-      entry.definition.revision !== record.guard.baseRevision
-    )
-      reason = "saved-base-changed";
-    else if (guard.revision !== record.guard.revision) reason = "draft-changed";
-    else if (this.#changedRevisions(record.revisions).length > 0) reason = "dependency-changed";
-    if (reason) return { status: "conflict", reason, editorState };
-    if (!editorState) return { status: "invalid", reason: "invalid-input", editorState };
-    return { status: "ready" };
+    return checkDraftGuard(this.#editor, clientId, profileId, guard);
   }
 
   getDraftName(clientId: string, profileId: string): string | undefined {
@@ -943,85 +332,18 @@ export class ProfileDraftCatalog {
     profileId: string,
     sourceProfileId: string,
   ): ProfileDraftAppearanceFollowResult {
-    const check = this.#checkFollowSource(clientId, profileId, sourceProfileId, "appearance");
-    if (check.status !== "ready") return check;
-    const { record } = check;
-
-    try {
-      const draft = this.updateDraft(clientId, profileId, {
-        ...record.draft.sections,
-        appearance: {
-          ...record.draft.sections.appearance,
-          source: { kind: "follow", profileId: sourceProfileId, section: "appearance" },
-        },
-      });
-      const resolved = this.#resolve(profileId, draft);
-      return resolved.draftError
-        ? {
-            status: "invalid",
-            reason: resolved.draftError.startsWith("section inheritance cycle at ")
-              ? "cycle"
-              : "invalid-draft",
-            error: resolved.draftError,
-          }
-        : { status: "updated" };
-    } catch (error) {
-      if (error instanceof TypeError)
-        return { status: "invalid", reason: "invalid-draft", error: error.message };
-      throw error;
-    }
+    return sources.setAppearanceFollowSource(this.#sources, clientId, profileId, sourceProfileId);
   }
 
   freezeFollowedAppearance(
     clientId: string,
     profileId: string,
   ): ProfileDraftAppearanceFreezeResult {
-    const check = this.#checkSourceMutation(clientId, profileId);
-    if (check.status !== "ready") return check;
-    const { record } = check;
-
-    try {
-      if (this.#resolve(profileId, record.draft).draftError)
-        return { status: "invalid", error: "profile draft is invalid" };
-
-      const appearance = record.draft.sections.appearance;
-      const source = appearance?.source;
-      if (source?.kind !== "follow") return { status: "not-followed" };
-
-      this.#editableDefinition(source.profileId);
-      const followed = this.#resolve(source.profileId);
-      this.updateDraft(clientId, profileId, {
-        ...record.draft.sections,
-        appearance: {
-          ...appearance,
-          source: { kind: "snapshot", section: snapshotSection(followed.sections[source.section]) },
-        },
-      });
-      return { status: "frozen" };
-    } catch (error) {
-      if (error instanceof TypeError) return { status: "invalid", error: error.message };
-      throw error;
-    }
+    return sources.freezeFollowedAppearance(this.#sources, clientId, profileId);
   }
 
   detachAppearanceSource(clientId: string, profileId: string): ProfileDraftAppearanceDetachResult {
-    const check = this.#checkSourceMutation(clientId, profileId);
-    if (check.status !== "ready") return check;
-    const { record } = check;
-
-    try {
-      const appearance = record.draft.sections.appearance;
-      if (!appearance?.source || appearance.source.kind === "none")
-        return { status: "not-attached" };
-      this.updateDraft(clientId, profileId, {
-        ...record.draft.sections,
-        appearance: { ...appearance, source: { kind: "none" } },
-      });
-      return { status: "detached" };
-    } catch (error) {
-      if (error instanceof TypeError) return { status: "invalid", error: error.message };
-      throw error;
-    }
+    return sources.detachAppearanceSource(this.#sources, clientId, profileId);
   }
 
   setAuthReferencesFollowSource(
@@ -1029,97 +351,26 @@ export class ProfileDraftCatalog {
     profileId: string,
     sourceProfileId: string,
   ): ProfileDraftAuthReferencesFollowResult {
-    const check = this.#checkFollowSource(clientId, profileId, sourceProfileId, "auth reference");
-    if (check.status !== "ready") return check;
-    const { record } = check;
-
-    const sections = {
-      ...record.draft.sections,
-      authReferences: {
-        ...record.draft.sections.authReferences,
-        source: {
-          kind: "follow" as const,
-          profileId: sourceProfileId,
-          section: "authReferences" as const,
-        },
-      },
-    };
-    const candidate = this.#makeDraft(sections);
-    const resolved = this.#resolve(profileId, candidate);
-    if (resolved.draftError)
-      return {
-        status: "invalid",
-        reason: resolved.draftError.startsWith("section inheritance cycle at ")
-          ? "cycle"
-          : "invalid-draft",
-        error: resolved.draftError,
-      };
-
-    this.updateDraft(clientId, profileId, sections);
-    return { status: "updated" };
+    return sources.setAuthReferencesFollowSource(
+      this.#sources,
+      clientId,
+      profileId,
+      sourceProfileId,
+    );
   }
 
   freezeFollowedAuthReferences(
     clientId: string,
     profileId: string,
   ): ProfileDraftAuthReferencesFreezeResult {
-    const check = this.#checkSourceMutation(clientId, profileId);
-    if (check.status !== "ready") return check;
-    const { record } = check;
-
-    try {
-      if (this.#resolve(profileId, record.draft).draftError)
-        return { status: "invalid", error: "profile draft is invalid" };
-
-      const authReferences = record.draft.sections.authReferences;
-      const source = authReferences?.source;
-      if (source?.kind !== "follow") return { status: "not-followed" };
-
-      this.#editableDefinition(source.profileId);
-      const followed = this.#resolve(source.profileId);
-      const sections = {
-        ...record.draft.sections,
-        authReferences: {
-          ...authReferences,
-          source: {
-            kind: "snapshot" as const,
-            section: snapshotSection(followed.sections[source.section]),
-          },
-        },
-      };
-      const candidate = this.#makeDraft(sections);
-      if (this.#resolve(profileId, candidate).draftError)
-        return { status: "invalid", error: "profile draft is invalid" };
-
-      this.updateDraft(clientId, profileId, sections);
-      return { status: "frozen" };
-    } catch (error) {
-      if (error instanceof TypeError) return { status: "invalid", error: error.message };
-      throw error;
-    }
+    return sources.freezeFollowedAuthReferences(this.#sources, clientId, profileId);
   }
 
   detachAuthReferencesSource(
     clientId: string,
     profileId: string,
   ): ProfileDraftAuthReferencesDetachResult {
-    const check = this.#checkSourceMutation(clientId, profileId);
-    if (check.status !== "ready") return check;
-    const { record } = check;
-
-    try {
-      const authReferences = record.draft.sections.authReferences;
-      if (!authReferences?.source || authReferences.source.kind === "none")
-        return { status: "not-attached" };
-      this.updateDraft(clientId, profileId, {
-        ...record.draft.sections,
-        authReferences: { ...authReferences, source: { kind: "none" } },
-      });
-      return { status: "detached" };
-    } catch (error) {
-      if (error instanceof TypeError) return { status: "invalid", error: error.message };
-      throw error;
-    }
+    return sources.detachAuthReferencesSource(this.#sources, clientId, profileId);
   }
 
   setPluginConfigurationFollowSource(
@@ -1127,104 +378,26 @@ export class ProfileDraftCatalog {
     profileId: string,
     sourceProfileId: string,
   ): ProfileDraftPluginConfigurationFollowResult {
-    const check = this.#checkFollowSource(
+    return sources.setPluginConfigurationFollowSource(
+      this.#sources,
       clientId,
       profileId,
       sourceProfileId,
-      "plugin configuration",
     );
-    if (check.status !== "ready") return check;
-    const { record } = check;
-
-    const sections = {
-      ...record.draft.sections,
-      pluginConfiguration: {
-        ...record.draft.sections.pluginConfiguration,
-        source: {
-          kind: "follow" as const,
-          profileId: sourceProfileId,
-          section: "pluginConfiguration" as const,
-        },
-      },
-    };
-    const candidate = this.#makeDraft(sections);
-    const resolved = this.#resolve(profileId, candidate);
-    if (resolved.draftError)
-      return {
-        status: "invalid",
-        reason: resolved.draftError.startsWith("section inheritance cycle at ")
-          ? "cycle"
-          : "invalid-draft",
-        error: resolved.draftError,
-      };
-
-    this.updateDraft(clientId, profileId, sections);
-    return { status: "updated" };
   }
 
   freezeFollowedPluginConfiguration(
     clientId: string,
     profileId: string,
   ): ProfileDraftPluginConfigurationFreezeResult {
-    const check = this.#checkSourceMutation(clientId, profileId);
-    if (check.status !== "ready") return check;
-    const { record } = check;
-
-    try {
-      if (this.#resolve(profileId, record.draft).draftError)
-        return { status: "invalid", error: "profile draft is invalid" };
-
-      const pluginConfiguration = record.draft.sections.pluginConfiguration;
-      const source = pluginConfiguration?.source;
-      if (source?.kind !== "follow") return { status: "not-followed" };
-      if (source.section !== "pluginConfiguration")
-        return { status: "invalid", error: "plugin configuration source uses another section" };
-
-      this.#editableDefinition(source.profileId);
-      const followed = this.#resolve(source.profileId);
-      const sections = {
-        ...record.draft.sections,
-        pluginConfiguration: {
-          ...pluginConfiguration,
-          source: {
-            kind: "snapshot" as const,
-            section: snapshotSection(followed.sections[source.section]),
-          },
-        },
-      };
-      const candidate = this.#makeDraft(sections);
-      if (this.#resolve(profileId, candidate).draftError)
-        return { status: "invalid", error: "profile draft is invalid" };
-
-      this.updateDraft(clientId, profileId, sections);
-      return { status: "frozen" };
-    } catch (error) {
-      if (error instanceof TypeError) return { status: "invalid", error: error.message };
-      throw error;
-    }
+    return sources.freezeFollowedPluginConfiguration(this.#sources, clientId, profileId);
   }
 
   detachPluginConfigurationSource(
     clientId: string,
     profileId: string,
   ): ProfileDraftPluginConfigurationDetachResult {
-    const check = this.#checkSourceMutation(clientId, profileId);
-    if (check.status !== "ready") return check;
-    const { record } = check;
-
-    try {
-      const pluginConfiguration = record.draft.sections.pluginConfiguration;
-      if (!pluginConfiguration?.source || pluginConfiguration.source.kind === "none")
-        return { status: "not-attached" };
-      this.updateDraft(clientId, profileId, {
-        ...record.draft.sections,
-        pluginConfiguration: { ...pluginConfiguration, source: { kind: "none" } },
-      });
-      return { status: "detached" };
-    } catch (error) {
-      if (error instanceof TypeError) return { status: "invalid", error: error.message };
-      throw error;
-    }
+    return sources.detachPluginConfigurationSource(this.#sources, clientId, profileId);
   }
 
   setInstructionsFollowSource(
@@ -1232,7 +405,13 @@ export class ProfileDraftCatalog {
     profileId: string,
     sourceProfileId: string,
   ): ProfileDraftInstructionsFollowResult {
-    return this.#setSectionFollowSource(clientId, profileId, sourceProfileId, "instructions");
+    return sources.setSectionFollowSource(
+      this.#sources,
+      clientId,
+      profileId,
+      sourceProfileId,
+      "instructions",
+    );
   }
 
   setSkillsFollowSource(
@@ -1240,41 +419,53 @@ export class ProfileDraftCatalog {
     profileId: string,
     sourceProfileId: string,
   ): ProfileDraftSkillsFollowResult {
-    return this.#setSectionFollowSource(clientId, profileId, sourceProfileId, "skills");
+    return sources.setSectionFollowSource(
+      this.#sources,
+      clientId,
+      profileId,
+      sourceProfileId,
+      "skills",
+    );
   }
 
   freezeFollowedInstructions(
     clientId: string,
     profileId: string,
   ): ProfileDraftInstructionsFreezeResult {
-    return this.#freezeFollowedSection(clientId, profileId, "instructions");
+    return sources.freezeFollowedSection(this.#sources, clientId, profileId, "instructions");
   }
 
   freezeFollowedSkills(clientId: string, profileId: string): ProfileDraftSkillsFreezeResult {
-    return this.#freezeFollowedSection(clientId, profileId, "skills");
+    return sources.freezeFollowedSection(this.#sources, clientId, profileId, "skills");
   }
 
   detachInstructionsSource(
     clientId: string,
     profileId: string,
   ): ProfileDraftInstructionsDetachResult {
-    return this.#detachSectionSource(clientId, profileId, "instructions");
+    return sources.detachSectionSource(this.#sources, clientId, profileId, "instructions");
   }
 
   detachSkillsSource(clientId: string, profileId: string): ProfileDraftSkillsDetachResult {
-    return this.#detachSectionSource(clientId, profileId, "skills");
+    return sources.detachSectionSource(this.#sources, clientId, profileId, "skills");
   }
 
   setContextFollowSource(clientId: string, profileId: string, sourceProfileId: string) {
-    return this.#setSectionFollowSource(clientId, profileId, sourceProfileId, "context");
+    return sources.setSectionFollowSource(
+      this.#sources,
+      clientId,
+      profileId,
+      sourceProfileId,
+      "context",
+    );
   }
 
   freezeFollowedContext(clientId: string, profileId: string) {
-    return this.#freezeFollowedSection(clientId, profileId, "context");
+    return sources.freezeFollowedSection(this.#sources, clientId, profileId, "context");
   }
 
   detachContextSource(clientId: string, profileId: string) {
-    return this.#detachSectionSource(clientId, profileId, "context");
+    return sources.detachSectionSource(this.#sources, clientId, profileId, "context");
   }
 
   /**
@@ -1585,224 +776,13 @@ export class ProfileDraftCatalog {
     this.#profiles = new Map(deleteProfileDefinition(this.#profiles, profileId));
   }
 
-  #checkFollowSource(
-    clientId: string,
-    profileId: string,
-    sourceProfileId: string,
-    sectionName: string,
-  ): FollowSourceCheck {
-    this.#checkId(clientId, "client");
-    this.#checkId(profileId, "profile");
-    this.#checkId(sourceProfileId, "profile");
-    const record = this.#draftRecord(clientId, profileId);
-    if (!record)
-      return {
-        status: "invalid",
-        reason: "invalid-draft",
-        error: `client ${clientId} has no draft for ${profileId}`,
-      };
-
-    const changedProfileIds = this.#changedRevisions(record.revisions);
-    if (changedProfileIds.length > 0)
-      return Object.freeze({
-        status: "conflict",
-        changedProfileIds: Object.freeze(changedProfileIds),
-      });
-
-    const source = this.#profiles.get(sourceProfileId);
-    if (source?.status !== "available") {
-      const reason: Extract<FollowSourceCheck, { status: "invalid" }>["reason"] =
-        source === undefined
-          ? "missing-source"
-          : source.status === "deleted"
-            ? "deleted-source"
-            : "unavailable-source";
-      return {
-        status: "invalid",
-        reason,
-        error: `${sectionName} source profile ${sourceProfileId} is ${source?.status ?? "missing"}`,
-      };
-    }
-    if (source.definition.id !== sourceProfileId)
-      return {
-        status: "invalid",
-        reason: "identity-mismatch",
-        error: `profile identity mismatch for ${sourceProfileId}`,
-      };
-
-    return { status: "ready", record };
-  }
-
-  #setSectionFollowSource(
-    clientId: string,
-    profileId: string,
-    sourceProfileId: string,
-    section: ProfileSection,
-  ): ProfileDraftInstructionsFollowResult {
-    const check = this.#checkFollowSource(clientId, profileId, sourceProfileId, section);
-    if (check.status !== "ready") return check;
-    const sections = {
-      ...check.record.draft.sections,
-      [section]: {
-        ...check.record.draft.sections[section],
-        source: { kind: "follow" as const, profileId: sourceProfileId, section },
-      },
-    } as ProfileDefinition["sections"];
-    const candidate = this.#makeDraft(sections);
-    const resolved = this.#resolve(profileId, candidate);
-    if (resolved.draftError)
-      return {
-        status: "invalid",
-        reason: resolved.draftError.startsWith("section inheritance cycle at ")
-          ? "cycle"
-          : "invalid-draft",
-        error: resolved.draftError,
-      };
-    this.updateDraft(clientId, profileId, sections);
-    return { status: "updated" };
-  }
-
-  #freezeFollowedSection(
-    clientId: string,
-    profileId: string,
-    section: ProfileSection,
-  ): ProfileDraftInstructionsFreezeResult {
-    const check = this.#checkSourceMutation(clientId, profileId);
-    if (check.status !== "ready") return check;
-    const { record } = check;
-    try {
-      if (this.#resolve(profileId, record.draft).draftError)
-        return { status: "invalid", error: "profile draft is invalid" };
-      const definition = record.draft.sections[section];
-      const source = definition?.source;
-      if (source?.kind !== "follow") return { status: "not-followed" };
-      if (source.section !== section)
-        return { status: "invalid", error: `${section} source uses another section` };
-
-      this.#editableDefinition(source.profileId);
-      const followed = this.#resolve(source.profileId);
-      const sections = {
-        ...record.draft.sections,
-        [section]: {
-          ...definition,
-          source: {
-            kind: "snapshot" as const,
-            section: snapshotSection(followed.sections[section]),
-          },
-        },
-      } as ProfileDefinition["sections"];
-      const candidate = this.#makeDraft(sections);
-      if (this.#resolve(profileId, candidate).draftError)
-        return { status: "invalid", error: "profile draft is invalid" };
-      this.updateDraft(clientId, profileId, sections);
-      return { status: "frozen" };
-    } catch (error) {
-      if (error instanceof TypeError) return { status: "invalid", error: error.message };
-      throw error;
-    }
-  }
-
-  #detachSectionSource(
-    clientId: string,
-    profileId: string,
-    section: ProfileSection,
-  ): ProfileDraftInstructionsDetachResult {
-    const check = this.#checkSourceMutation(clientId, profileId);
-    if (check.status !== "ready") return check;
-    const { record } = check;
-    try {
-      const definition = record.draft.sections[section];
-      if (!definition?.source || definition.source.kind === "none")
-        return { status: "not-attached" };
-      const sections = {
-        ...record.draft.sections,
-        [section]: { ...definition, source: { kind: "none" as const } },
-      } as ProfileDefinition["sections"];
-      this.updateDraft(clientId, profileId, sections);
-      return { status: "detached" };
-    } catch (error) {
-      if (error instanceof TypeError) return { status: "invalid", error: error.message };
-      throw error;
-    }
-  }
-
-  #checkSourceMutation(clientId: string, profileId: string): SourceMutationCheck {
-    this.#checkId(clientId, "client");
-    this.#checkId(profileId, "profile");
-    const record = this.#draftRecord(clientId, profileId);
-    if (!record)
-      return { status: "invalid", error: `client ${clientId} has no draft for ${profileId}` };
-
-    const changedProfileIds = this.#changedRevisions(record.revisions);
-    if (changedProfileIds.length > 0)
-      return Object.freeze({
-        status: "conflict",
-        changedProfileIds: Object.freeze(changedProfileIds),
-      });
-
-    try {
-      this.#editableDefinition(profileId);
-    } catch (error) {
-      if (error instanceof TypeError) return { status: "invalid", error: error.message };
-      throw error;
-    }
-    return { status: "ready", record };
-  }
-
   #resolve(
     profileId: string,
     draft?: ProfileDraft,
     profiles: ReadonlyMap<string, ProfileEntry> = this.#profiles,
     unavailableBindings: "refuse" | "omit" = "refuse",
   ): ResolvedProfile {
-    const entryForSidebar = profiles.get(profileId);
-    if (entryForSidebar?.status === "available") {
-      this.#assertSidebarLayers(
-        profileId,
-        draft?.sections ?? entryForSidebar.definition.sections,
-        profiles,
-      );
-    }
-    const input: Omit<ResolutionInput, "draft"> = {
-      profileId,
-      profiles,
-      schemas: this.#schemas,
-      builtin: this.#builtin,
-      bindings: this.#bindings,
-      unavailableBindings,
-      ...(this.#configured === undefined ? {} : { configured: this.#configured }),
-    };
-    if (!draft) {
-      const resolved = resolveProfile(input);
-      const checked = validateSidebarLayout(resolved.sections.appearance.values["sidebar"]);
-      if (checked.status === "invalid") throw new TypeError(checked.reason);
-      return resolved;
-    }
-    const entry = profiles.get(profileId);
-    if (entry?.status !== "available") return resolveProfile({ ...input, draft });
-
-    const candidate = frozenCopy({
-      ...entry.definition,
-      revision: draft.revision,
-      sections: draft.sections,
-    });
-    const candidateProfiles = new Map(profiles);
-    candidateProfiles.set(profileId, { status: "available", definition: candidate });
-    try {
-      // Draft edits must name configured bindings; only the saved fallback may omit them.
-      const resolved = resolveProfile({
-        ...input,
-        profiles: candidateProfiles,
-        unavailableBindings: "refuse",
-      });
-      const checked = validateSidebarLayout(resolved.sections.appearance.values["sidebar"]);
-      if (checked.status === "invalid") throw new TypeError(checked.reason);
-      return markDraftProvenance(resolved, profileId, draft.revision);
-    } catch (error) {
-      if (!(error instanceof TypeError)) throw error;
-      const saved = resolveProfile(input);
-      return Object.freeze({ ...saved, draftError: error.message });
-    }
+    return resolveDraftProfile(this.#resolution, profileId, draft, profiles, unavailableBindings);
   }
 
   #makeDraft(sections: ProfileDefinition["sections"]): ProfileDraft {
@@ -1817,23 +797,7 @@ export class ProfileDraftCatalog {
     sections: ProfileDefinition["sections"],
     profiles: ReadonlyMap<string, ProfileEntry>,
   ): void {
-    assertSidebarLayer(this.#builtin.sections.appearance["sidebar"]);
-    assertSidebarLayer(this.#configured?.sections.appearance?.["sidebar"]);
-    const visited = new Set<string>();
-    const visit = (id: string, current: ProfileDefinition["sections"]): void => {
-      if (visited.has(id)) return;
-      visited.add(id);
-      const appearance = current.appearance;
-      assertSidebarLayer(appearance?.local?.["sidebar"]);
-      if (appearance?.source?.kind === "snapshot")
-        assertSidebarLayer(appearance.source.section.values["sidebar"]);
-      if (appearance?.source?.kind === "follow") {
-        const source = profiles.get(appearance.source.profileId);
-        if (source?.status === "available")
-          visit(appearance.source.profileId, source.definition.sections);
-      }
-    };
-    visit(profileId, sections);
+    return assertSidebarLayers(this.#resolution, profileId, sections, profiles);
   }
 
   #captureRevisions(
@@ -1843,32 +807,7 @@ export class ProfileDraftCatalog {
     profiles: ReadonlyMap<string, ProfileEntry> = this.#profiles,
     limit = Number.POSITIVE_INFINITY,
   ): ReadonlyMap<string, ProfileRevision> {
-    const revisions = new Map<string, ProfileRevision>();
-    const visited = new Set<string>();
-    const observe = (profileId: string): ProfileRevision => {
-      const existing = revisions.get(profileId);
-      if (existing) return existing;
-      if (revisions.size >= limit) throw new RangeError("saved projection revision limit");
-      const revision = previous?.get(profileId) ?? this.#currentRevision(profileId, profiles);
-      revisions.set(profileId, revision);
-      return revision;
-    };
-    const visit = (profileId: string, section: ProfileSection): void => {
-      const edge = JSON.stringify([profileId, section]);
-      if (visited.has(edge)) return;
-      visited.add(edge);
-      const revision = observe(profileId);
-      if (revision.status !== "available") return;
-      const entry = profiles.get(profileId);
-      if (entry?.status !== "available") return;
-      const definition = entry.definition;
-      const current =
-        profileId === rootProfileId ? rootSections[section] : definition.sections[section];
-      const source = current?.source;
-      if (source?.kind === "follow") visit(source.profileId, source.section);
-    };
-    for (const section of PROFILE_SECTIONS) visit(rootProfileId, section);
-    return revisions;
+    return captureRevisions(profiles, rootProfileId, rootSections, previous, limit);
   }
 
   #retainSources(
@@ -1887,29 +826,12 @@ export class ProfileDraftCatalog {
     return sections;
   }
 
-  #currentRevision(
-    profileId: string,
-    profiles: ReadonlyMap<string, ProfileEntry> = this.#profiles,
-  ): ProfileRevision {
-    const entry = profiles.get(profileId);
-    if (!entry) return { profileId, status: "missing" };
-    if (entry.status !== "available") return { profileId, status: entry.status };
-    return { profileId, status: "available", revision: entry.definition.revision };
-  }
-
   #revisionList(revisions: ReadonlyMap<string, ProfileRevision>): readonly ProfileRevision[] {
-    return Object.freeze(
-      [...revisions.values()]
-        .toSorted((left, right) => compareIds(left.profileId, right.profileId))
-        .map((revision) => Object.freeze({ ...revision })),
-    );
+    return revisionList(revisions);
   }
 
   #changedRevisions(revisions: ReadonlyMap<string, ProfileRevision>): string[] {
-    return [...revisions]
-      .filter(([profileId, revision]) => !sameRevision(revision, this.#currentRevision(profileId)))
-      .map(([profileId]) => profileId)
-      .toSorted(compareIds);
+    return changedRevisions(this.#profiles, revisions);
   }
 
   #editableDefinition(profileId: string): ProfileDefinition {

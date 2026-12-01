@@ -7,7 +7,8 @@ import { createOriginalStore } from "../artifacts/originals.ts";
 import { openJournal, type JournalScope } from "../storage/journal.ts";
 import { MAX_FILE_READ_BYTES, readFileRange } from "./file-read.ts";
 import { searchFileRange } from "./file-search.ts";
-import { createManagedFileTools, type ManagedFileOwnerPort } from "./managed-files.ts";
+import { createManagedFileTools } from "./managed-files.ts";
+import { type ManagedFileOwnerPort } from "./managed-files/types.ts";
 
 interface FileReadObservation {
   readonly bufferBytes: number;

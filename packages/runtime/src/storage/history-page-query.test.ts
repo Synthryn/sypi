@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
 import { openJournal } from "./journal.ts";
-import { readConversationHistoryPage, upgradeJournalSchema } from "./journal-worker.ts";
+import { readConversationHistoryPage } from "./journal/conversation-history.ts";
+import { upgradeJournalSchema } from "./journal/schema.ts";
 
 it("migrates display-only history seeks without rewriting records and bounds tool-heavy pages", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-history-query-"));

@@ -1,12 +1,12 @@
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, relative, sep } from "node:path";
 import { inside, refuseAddedRoot } from "../context/added-root-policy.ts";
+import { createManagedFileTools } from "./managed-files.ts";
 import {
-  createManagedFileTools,
   type ManagedFileOwnerPort,
   type ManagedFileToolPort,
   type ManagedFileToolsInput,
-} from "./managed-files.ts";
+} from "./managed-files/types.ts";
 
 type WriteCall = Parameters<NonNullable<ManagedFileToolPort["write"]>>[0];
 

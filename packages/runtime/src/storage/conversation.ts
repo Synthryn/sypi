@@ -1,6 +1,6 @@
 import type { CompactionCheckpoint } from "./compaction.ts";
 import { parseControlFrame, type ControlValue } from "../../../protocol/src/session-contract.ts";
-import type { JournalScope } from "./journal-worker.ts";
+import type { JournalScope } from "./journal/types.ts";
 
 const MAX_IDENTIFIER_LENGTH = 256;
 const MAX_RECORD_BYTES = 1_048_576;

@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { JournalSessionDiscoveryScope, RecoveryState } from "./journal-worker.ts";
+import type { JournalSessionDiscoveryScope, RecoveryState } from "./journal/types.ts";
 
 export interface SessionFilter {
   readonly profileId: string | null;

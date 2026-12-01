@@ -1,0 +1,201 @@
+import { lstat, realpath } from "node:fs/promises";
+import { relative, sep } from "node:path";
+import type { GrantClaim } from "../../service/grants.ts";
+import { JournalConflictError } from "../../storage/journal.ts";
+import { searchExclusions } from "../workspace-search.ts";
+import {
+  type ManagedFileToolResult,
+  type ManagedFileToolsInput,
+  type PermissionGrant,
+} from "./types.ts";
+import { ownerHasCurrentAuthority, ownerIsRevoked, permissionGrants } from "./authority.ts";
+import {
+  WRITE_TAILS,
+  digest,
+  executionSnapshot,
+  inside,
+  journalScopeSnapshot,
+} from "./identity.ts";
+import { cancelIntent } from "./intent.ts";
+
+async function withWriteLock<T>(key: string, action: () => Promise<T>): Promise<T> {
+  const previous = WRITE_TAILS.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((resolveGate) => {
+    release = resolveGate;
+  });
+  const tail = previous.then(() => gate);
+  WRITE_TAILS.set(key, tail);
+  await previous;
+  try {
+    return await action();
+  } finally {
+    release();
+    if (WRITE_TAILS.get(key) === tail) WRITE_TAILS.delete(key);
+  }
+}
+
+/** Per-tools-instance state: grants, consent claims, call de-duplication and write locks shared by every operation. */
+export async function createManagedFileContext(options: ManagedFileToolsInput) {
+  const root = await realpath(options.root);
+  const rootInfo = await lstat(root, { bigint: true });
+  if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) {
+    throw new TypeError("managed file root must be a real directory");
+  }
+  const execution = executionSnapshot(options.execution);
+  const scope = journalScopeSnapshot(options.scope);
+  const grants = permissionGrants(root, options.policy);
+  const configuredExcludes = [
+    ...searchExclusions(options.policy.searchExcludes?.profile ?? []),
+    ...searchExclusions(options.policy.searchExcludes?.workspace ?? []),
+  ];
+  const consent = options.consent;
+  const claims = new Map<string, GrantClaim>();
+  const consentGrants = new Map<
+    string,
+    {
+      readonly base: PermissionGrant;
+      readonly operation: "read" | "write" | "edit";
+      readonly path: string;
+    }
+  >();
+  const activeCalls = new Map<
+    string,
+    { readonly signature: string; readonly promise: Promise<ManagedFileToolResult> }
+  >();
+  const grantFor = (
+    operation: "read" | "edit" | "write",
+    path: string,
+    callId: string,
+    required?: PermissionGrant,
+  ): PermissionGrant | undefined => {
+    const base =
+      required ??
+      grants.find((grant) => grant.operations.has(operation) && inside(grant.directory, path));
+    if (!base || !consent) return base;
+    const id = `consent:${digest(Buffer.from(JSON.stringify([operation, callId, path])))}`;
+    consentGrants.set(id, {
+      base,
+      operation,
+      path: options.addedRoot ? path : relative(root, path).split(sep).join("/"),
+    });
+    return { ...base, id };
+  };
+  const consentCurrent = (id: string): boolean => {
+    if (!consent || !consentGrants.has(id)) return true;
+    return (
+      claims.get(id)?.current() ??
+      consent.enforcement.current(execution.profileId, consent.authority)
+    );
+  };
+  const approve = async <T extends { readonly approvalId: string }>(
+    id: string,
+    request: () => Promise<T | undefined>,
+    remembered: () => T,
+    binding: string,
+  ): Promise<T | undefined> => {
+    if (!consent) return request();
+    const resource = consentGrants.get(id);
+    if (!resource || !consentCurrent(id)) return undefined;
+    const persistent = consent.enforcement.match(execution.profileId, consent.authority, {
+      family: "file",
+      operation: resource.operation,
+      path: resource.path,
+    });
+    if (persistent) {
+      claims.set(id, persistent);
+      return remembered();
+    }
+    const response = await request();
+    if (!response) return undefined;
+    const claim = await consent.enforcement.approved(
+      execution.profileId,
+      consent.authority,
+      response.approvalId,
+      execution,
+      binding,
+    );
+    if (!claim) return undefined;
+    claims.set(id, claim);
+    return response;
+  };
+  const writeEnabled =
+    options.owner.requestWrite !== undefined &&
+    grants.some((grant) => grant.operations.has("write"));
+
+  const revoked = async (...ids: readonly string[]): Promise<boolean> => {
+    return (
+      ids.some((id) => !consentCurrent(id)) ||
+      (await ownerIsRevoked(
+        options.owner,
+        ...ids.map((id) => consentGrants.get(id)?.base.id ?? id),
+      ))
+    );
+  };
+
+  const hasCurrentAuthority = (...ids: readonly string[]): boolean => {
+    return (
+      ids.every(consentCurrent) &&
+      ownerHasCurrentAuthority(
+        options.owner,
+        ...ids.map((id) => consentGrants.get(id)?.base.id ?? id),
+      )
+    );
+  };
+
+  const cancelWrite = async (
+    callId: string,
+    result: ManagedFileToolResult,
+  ): Promise<ManagedFileToolResult> =>
+    (await cancelIntent(options.journal, scope, callId)) ?? result;
+
+  const withCall = (
+    callId: string,
+    signature: string,
+    action: () => Promise<ManagedFileToolResult>,
+  ): Promise<ManagedFileToolResult> => {
+    const key = JSON.stringify([
+      scope.identity.runtimeId,
+      scope.identity.historyId,
+      scope.identity.sessionId,
+      scope.clientId,
+      scope.submissionId,
+      callId,
+    ]);
+    const current = activeCalls.get(key);
+    if (current) {
+      if (current.signature !== signature)
+        throw new JournalConflictError("file call identity conflicts with active operation");
+      return current.promise;
+    }
+    const promise = Promise.resolve()
+      .then(action)
+      .finally(() => {
+        if (activeCalls.get(key)?.promise === promise) activeCalls.delete(key);
+      });
+    activeCalls.set(key, { signature, promise });
+    return promise;
+  };
+
+  return {
+    options,
+    root,
+    rootInfo,
+    execution,
+    scope,
+    grants,
+    configuredExcludes,
+    consent,
+    consentGrants,
+    grantFor,
+    approve,
+    writeEnabled,
+    revoked,
+    hasCurrentAuthority,
+    cancelWrite,
+    withCall,
+    withWriteLock,
+  };
+}
+
+export type ManagedFileContext = Awaited<ReturnType<typeof createManagedFileContext>>;

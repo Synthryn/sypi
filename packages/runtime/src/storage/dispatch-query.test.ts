@@ -4,11 +4,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
 import { openJournal } from "./journal.ts";
-import {
-  assertJournalSchemaVersion,
-  captureConversationCut,
-  upgradeJournalSchema,
-} from "./journal-worker.ts";
+import { captureConversationCut } from "./journal/conversation-cut.ts";
+import { assertJournalSchemaVersion, upgradeJournalSchema } from "./journal/schema.ts";
 
 it("upgrades v9 dispatch evidence atomically, preserves receipts and refuses binary rollback", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-dispatch-upgrade-"));

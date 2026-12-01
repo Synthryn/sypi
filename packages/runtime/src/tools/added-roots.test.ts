@@ -16,7 +16,7 @@ import type {
   ManagedFileApprovalRequest,
   ManagedFileOwnerPort,
   ManagedFileWriteApprovalRequest,
-} from "./managed-files.ts";
+} from "./managed-files/types.ts";
 
 const scope: JournalScope = {
   identity: { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" },

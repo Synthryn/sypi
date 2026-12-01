@@ -13,12 +13,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { JournalConflictError, openJournal, type JournalScope } from "../storage/journal.ts";
+import { createManagedFileTools } from "./managed-files.ts";
+import { retainedFileReadOriginal } from "./managed-files/retained.ts";
 import {
-  createManagedFileTools,
-  retainedFileReadOriginal,
   type ManagedFileApprovalRequest,
   type ManagedFileOwnerPort,
-} from "./managed-files.ts";
+} from "./managed-files/types.ts";
 import { createGrantService } from "../service/grants.ts";
 import { grantConsent } from "../../../../tests/helpers/grant-consent.ts";
 import { createOriginalStore } from "../artifacts/originals.ts";

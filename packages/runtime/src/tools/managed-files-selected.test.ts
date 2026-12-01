@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { openJournal, type JournalScope } from "../storage/journal.ts";
-import { createManagedFileTools, type ManagedFileOwnerPort } from "./managed-files.ts";
+import { createManagedFileTools } from "./managed-files.ts";
+import { type ManagedFileOwnerPort } from "./managed-files/types.ts";
 
 const sha = (text: string) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
 

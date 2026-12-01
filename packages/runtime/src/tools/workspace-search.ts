@@ -1,7 +1,7 @@
 import { opendir } from "node:fs/promises";
 import { join } from "node:path";
 import { validateFileSearchQuery, validateFileSearchResultLimit } from "./file-search.ts";
-import type { ManagedFileToolResult } from "./managed-files.ts";
+import type { ManagedFileToolResult } from "./managed-files/types.ts";
 
 export type WorkspaceSearchInput = {
   readonly callId: string;

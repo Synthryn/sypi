@@ -9,7 +9,7 @@ import {
   type SessionCatalogRow,
 } from "../../../protocol/src/session-catalog.ts";
 import { openJournal, type PrivateJournal, type ConversationScope } from "./journal.ts";
-import { assertJournalSchemaVersion, upgradeJournalSchema } from "./journal-worker.ts";
+import { assertJournalSchemaVersion, upgradeJournalSchema } from "./journal/schema.ts";
 
 const collection = { runtimeId: "runtime", historyId: "history", clientId: "client" };
 function scope(sessionId: string, profileId = "profile-a"): ConversationScope {

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import { captureConversationCut } from "./journal-worker.ts";
+import { captureConversationCut } from "./journal/conversation-cut.ts";
 import {
   JournalConflictError,
   openJournal,

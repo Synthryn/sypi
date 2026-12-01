@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { openJournal } from "../../storage/journal.ts";
-import { createManagedFileTools, type ManagedFileToolPort } from "../managed-files.ts";
+import { createManagedFileTools } from "../managed-files.ts";
+import { type ManagedFileToolPort } from "../managed-files/types.ts";
 import { clearRunEditFormat, type EditFormat, setRunEditFormat } from "./index.ts";
 import { lineHash } from "./hashline.ts";
 

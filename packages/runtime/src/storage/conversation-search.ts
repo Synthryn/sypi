@@ -1,4 +1,4 @@
-import type { JournalSessionDiscoveryScope } from "./journal-worker.ts";
+import type { JournalSessionDiscoveryScope } from "./journal/types.ts";
 
 export interface ConversationSearchHit {
   readonly sessionId: string;
