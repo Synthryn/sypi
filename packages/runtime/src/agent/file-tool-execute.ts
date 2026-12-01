@@ -529,15 +529,19 @@ async function runFileToolBatch(
                 kind: "command",
                 callId: `${call.callId}-exec`,
                 executable: realpathSync(process.execPath),
-                argv: ["write", call.path],
+                argv: ["write", call.path, call.content],
                 cwd: ".",
-                why: `The model asks to write to ${call.path}, which acts on a running command`,
+                why: `The model asks to write to ${call.path}, which acts on a running command; the text is the last argument`,
               },
               requestId,
               ...(signal ? { signal } : {}),
             })));
         toolResult = !approved
-          ? { status: "denied", reason: "policy" }
+          ? {
+              status: "denied",
+              reason: "policy",
+              detail: `writing to ${call.path} needs the person's approval or a command grant for the runtime`,
+            }
           : write
             ? await write({
                 callId: call.callId,

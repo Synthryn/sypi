@@ -61,8 +61,8 @@ export interface OwnedCommandInput {
   // Synchronous observers receive every byte; retained output remains separately capped.
   readonly onStdout?: (chunk: Buffer) => void;
   readonly onStderr?: (chunk: Buffer) => void;
-  /** Opens a stdin pipe (otherwise none) and hands over its writer; writes after the process ends are dropped. */
-  readonly onStdin?: (write: (text: string) => void) => void;
+  /** Opens a stdin pipe (otherwise none) and hands over its writer and closer; writes after the process ends are dropped. */
+  readonly onStdin?: (write: (text: string) => void, end: () => void) => void;
 }
 
 interface OwnedCommandOutput {
@@ -510,9 +510,14 @@ async function runProcess(
   if (stdin) {
     // A write to a process that already ended is not an error the job has to answer for.
     stdin.on("error", () => {});
-    input.onStdin?.((text) => {
-      if (stdin.writable) stdin.write(text);
-    });
+    input.onStdin?.(
+      (text) => {
+        if (stdin.writable) stdin.write(text);
+      },
+      () => {
+        if (stdin.writable) stdin.end();
+      },
+    );
   }
 
   const stdoutChunks: Buffer[] = [];

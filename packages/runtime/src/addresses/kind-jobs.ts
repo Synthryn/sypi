@@ -42,7 +42,10 @@ export function jobsKind(jobs: JobManager): AddressKindSpec {
           detail: `what it wrote to ${name}`,
         })),
         ...(jobs.acceptsInput(run.sessionKey, id)
-          ? [{ path: `${id}/stdin`, detail: "write text to send as input" }]
+          ? [
+              { path: `${id}/stdin`, detail: "write text to send as input" },
+              { path: `${id}/eof`, detail: "write anything to close its stdin" },
+            ]
           : []),
       ];
       return more.filter((entry) => entry.path.startsWith(prefix));
@@ -51,8 +54,8 @@ export function jobsKind(jobs: JobManager): AddressKindSpec {
       const [id, sub, which, extra] = parts(address.path);
       if (id === undefined) return listing("jobs", await this.list(run));
       const job = own(run, id);
-      if (sub === "stdin")
-        throw new AddressError(`@jobs/${id}/stdin is write-only: write the text to send`);
+      if (sub === "stdin" || sub === "eof")
+        throw new AddressError(`@jobs/${id}/${sub} is write-only`);
       if (sub !== undefined && (sub !== "streams" || extra !== undefined))
         throw new AddressError(`@jobs/${id}/${sub}: use @jobs/${id}/streams or @jobs/${id}/stdin`);
       const stream = which as JobStream | undefined;
@@ -97,6 +100,15 @@ export function jobsKind(jobs: JobManager): AddressKindSpec {
         const [id, sub, extra] = parts(address.path);
         if (id === undefined) throw new AddressError("name the job: @jobs/<id>");
         own(run, id);
+        if (sub === "eof" && extra === undefined) {
+          const closed = jobs.closeInput(run.sessionKey, id);
+          if (closed === "closed") return `closed stdin of job ${id}`;
+          throw new AddressError(
+            closed === "ended"
+              ? `job ${id} is not running`
+              : `job ${id} has no stdin to close; only a running interactive job does`,
+          );
+        }
         if (sub === "stdin" && extra === undefined) {
           const sent = jobs.sendInput(run.sessionKey, id, content);
           if (sent === "sent") return `sent ${Buffer.byteLength(content)} bytes to job ${id}`;
@@ -107,7 +119,9 @@ export function jobsKind(jobs: JobManager): AddressKindSpec {
           );
         }
         if (sub !== undefined)
-          throw new AddressError(`write to @jobs/${id} ("stop") or @jobs/${id}/stdin`);
+          throw new AddressError(
+            `write to @jobs/${id} ("stop"), @jobs/${id}/stdin or @jobs/${id}/eof`,
+          );
         if (content.trim() !== "stop")
           throw new AddressError('write "stop" to stop a job; nothing else can be written to one');
         return jobs.cancel(run.sessionKey, id)

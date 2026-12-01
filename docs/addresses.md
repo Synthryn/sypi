@@ -144,8 +144,9 @@ for artifacts, and `>` redirects in a command), do exactly these things to its o
 - `@out/<name>`: create, replace or edit an artifact of its own session (a real file in the session's
   private folder; letters, digits, `.` `_` `-`, up to 256 KiB, 64 per session);
 - `@jobs/<id>`: write `stop` to stop one of its own background jobs, or write text to
-  `@jobs/<id>/stdin` to send input to one of its own running service jobs (the person's approval for
-  the `exec` tier applies; a job that takes no input says so).
+  `@jobs/<id>/stdin` to send input to one of its own running service jobs, or write anything to
+  `@jobs/<id>/eof` to close an interactive job's stdin (the person's approval for the `exec` tier
+  applies and shows the exact text; a job that takes no input says so).
 
 Other sessions, finished subagents and package kinds are never writable through an address,
 whatever the setting says. The runtime takes the setting when a run is admitted, so changing it

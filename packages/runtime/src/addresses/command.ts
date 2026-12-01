@@ -42,6 +42,8 @@ export function prepareCommandAddresses(
   const { runtime, run } = deps;
   const known = new Set(runtime.kinds(run));
   const seen = new Map<string, AddressTier>();
+  /** Labels read by a command that could also change them. */
+  const changeable = new Set<string>();
   const written: { readonly path: string; readonly label: string; readonly maxBytes: number }[] =
     [];
   let tier: AddressTier = "read";
@@ -61,6 +63,13 @@ export function prepareCommandAddresses(
       written.push({ path, label, maxBytes: spec.write.maxBytes });
     } else if (runtime.readLocated(run, token) === undefined) {
       throw new AddressError(`${label} is not a file to read; read it with the read tool`);
+    } else if (spec.write !== undefined) {
+      // A bare token still hands the command the real file: `cp a @out/x`, `tee`, `sed -i` can change it.
+      written.push({ path, label, maxBytes: spec.write.maxBytes });
+      if (run.writes) {
+        spec.write.validate?.(run, address, "replace");
+        use = spec.write.tier;
+      } else changeable.add(label);
     }
     const before = seen.get(label);
     if (before === undefined || rank[use] > rank[before]) seen.set(label, use);
@@ -79,7 +88,7 @@ export function prepareCommandAddresses(
       : rewrite(word),
   );
   if (seen.size === 0) return undefined;
-  const note = ` [addresses: ${[...seen].map(([label, use]) => `${label} (${use})`).join(", ")}]`;
+  const note = ` [addresses: ${[...seen].map(([label, use]) => `${label} (${use}${changeable.has(label) && use === "read" ? "; the command can change it" : ""})`).join(", ")}]`;
   const room = Math.max(0, WHY_BYTES - Buffer.byteLength(note));
   const why = `${Buffer.from(call.why)
     .subarray(0, room)

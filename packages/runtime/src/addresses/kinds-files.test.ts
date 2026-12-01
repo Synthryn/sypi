@@ -210,6 +210,30 @@ describe("@jobs streams and stdin", () => {
     jobs.cancel("key-1", plain);
   });
 
+  it("closes an interactive job's stdin through @jobs/<id>/eof", async () => {
+    const job = jobs.start({
+      sessionKey: "key-1",
+      scope: { clientId: "c", submissionId: "s" },
+      callId: "svc-eof",
+      label: "cat",
+      sink: undefined,
+      interactive: true,
+      command: { executable: "/bin/cat", argv: [], cwd: state, env: {} },
+    });
+    if (job === undefined) throw new Error("job did not start");
+    const run = makeRun({ writes: true });
+    while (!jobs.acceptsInput("key-1", job.jobId))
+      await new Promise((accept) => setTimeout(accept, 10));
+    await runtime.write(run, `@jobs/${job.jobId}/stdin`, "hi\n", "create");
+    expect(await runtime.write(run, `@jobs/${job.jobId}/eof`, "eof", "create")).toContain("closed");
+    for (let tries = 0; tries < 100; tries += 1) {
+      if (!jobs.acceptsInput("key-1", job.jobId)) break;
+      await new Promise((accept) => setTimeout(accept, 50));
+    }
+    expect(jobs.acceptsInput("key-1", job.jobId)).toBe(false);
+    expect(jobs.output("key-1", job.jobId, { offset: 0, limit: 100 })?.text).toContain("hi");
+  });
+
   it("sends stdin only to the session's own running job that takes input, once writes are allowed", async () => {
     const sent: string[] = [];
     const id = start((text) => void sent.push(text));

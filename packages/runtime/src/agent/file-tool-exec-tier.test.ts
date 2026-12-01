@@ -71,6 +71,33 @@ it("asks for command approval before an exec-tier address write and writes only 
   expect(unasked.write).not.toHaveBeenCalled();
 });
 
+it("shows the exact text in the approval, so consent cannot cover other text", async () => {
+  const approved = rig("exec");
+  const yes = executor(true);
+  await executeFileToolBatch(approved.admitted, [stdin], undefined, yes.executor, "req");
+  expect(yes.decide).toHaveBeenCalledWith(
+    expect.objectContaining({
+      call: expect.objectContaining({ argv: ["write", "@jobs/j1/stdin", "hi\n"] }),
+    }),
+  );
+});
+
+it("tells the model why a refused exec-tier write was refused", async () => {
+  const refused = rig("exec");
+  const no = executor(false);
+  const denied = await executeFileToolBatch(
+    refused.admitted,
+    [stdin],
+    undefined,
+    no.executor,
+    "req",
+  );
+  expect(denied.toolResults[0]?.result).toMatchObject({
+    status: "denied",
+    detail: expect.stringContaining("approval or a command grant"),
+  });
+});
+
 it("does not ask for a write-tier address", async () => {
   const plain = rig("write");
   const none = executor(false);

@@ -214,12 +214,14 @@ export class AddressRuntime {
       : undefined;
     const out: { address: string; text: string }[] = [];
     let more = false;
+    let tried = 0;
     for (const entry of await spec.list(run)) {
       if (pattern !== undefined && !pattern.test(entry.path)) continue;
-      if (out.length >= MAX_SEARCH_ENTRIES) {
+      if (tried >= MAX_SEARCH_ENTRIES) {
         more = true;
         break;
       }
+      tried += 1;
       const path = entry.path.split("/");
       const name = formatMetaAddress({ kind: spec.kind, path, query: {} });
       try {

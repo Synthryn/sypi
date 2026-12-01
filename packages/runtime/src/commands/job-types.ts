@@ -37,9 +37,11 @@ export interface Job {
   readonly streams: { stdout?: OutputWindow; stderr?: OutputWindow };
   readonly controller: AbortController;
   readonly settled: Promise<void>;
-  /** Set for a job a package runs itself: it is told to stop and reports its own output and end. */
   /** Writes to the command's stdin; set once an interactive command has started. */
   stdin?: (text: string) => void;
+  /** Closes that stdin. */
+  endStdin?: () => void;
+  /** Set for a job a package runs itself: it is told to stop and reports its own output and end. */
   readonly external?: {
     readonly stoppable: boolean;
     readonly finish: () => void;

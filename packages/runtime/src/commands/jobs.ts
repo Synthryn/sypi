@@ -68,7 +68,12 @@ export class JobManager {
           onStdout: observe("stdout"),
           onStderr: observe("stderr"),
           ...(input.interactive
-            ? { onStdin: (write: (text: string) => void) => void (job.stdin = write) }
+            ? {
+                onStdin: (write: (text: string) => void, end: () => void) => {
+                  job.stdin = write;
+                  job.endStdin = end;
+                },
+              }
             : {}),
         });
         job.exitCode = result.exitCode;
@@ -288,6 +293,16 @@ export class JobManager {
     if (write === undefined) return "no-input";
     write(text);
     return "sent";
+  }
+
+  /** Closes a running interactive job's stdin so the command sees end of input. */
+  closeInput(sessionKey: string, jobId: string): "closed" | "unknown" | "ended" | "no-input" {
+    const job = this.#own(sessionKey, jobId);
+    if (job === undefined) return "unknown";
+    if (job.status !== "running") return "ended";
+    if (job.endStdin === undefined) return "no-input";
+    job.endStdin();
+    return "closed";
   }
 
   #append(job: Job, chunk: Buffer, stream?: JobStream): void {

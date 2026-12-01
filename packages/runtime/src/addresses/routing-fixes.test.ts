@@ -155,6 +155,25 @@ describe("searching entries", () => {
     expect(found?.entries).toHaveLength(200);
     expect(found?.more).toBe(true);
   });
+
+  it("counts entries it tried to read, not only the ones that read", async () => {
+    const many = Array.from({ length: 250 }, (_, index) => ({ path: `f${index}`, detail: "" }));
+    let reads = 0;
+    const runtime = new AddressRuntime([
+      spec({
+        backing: "file",
+        locate: () => undefined,
+        list: async () => many,
+        read: async () => {
+          reads += 1;
+          throw new Error("unreadable");
+        },
+      }),
+    ]);
+    const found = await runtime.entries(makeRun(), "@skills");
+    expect(reads).toBe(200);
+    expect(found?.more).toBe(true);
+  });
 });
 
 describe("shell output redirections", () => {
