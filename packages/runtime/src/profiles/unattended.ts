@@ -14,7 +14,7 @@ export interface UnattendedRuns {
 export const MAX_UNATTENDED_GRANTS = 64;
 export const READ_ONLY_RUNS: UnattendedRuns = Object.freeze({
   mode: "read-only",
-  grantIds: Object.freeze([]) as readonly string[],
+  grantIds: Object.freeze([]),
 });
 
 export function isUnattendedRuns(value: unknown): value is UnattendedRuns {
