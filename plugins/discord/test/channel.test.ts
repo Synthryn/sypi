@@ -34,7 +34,9 @@ describe("Gateway link", () => {
     const before = ops(r, 1).length;
     r.server.push({ op: 1, d: null });
     await until(() => ops(r, 1).length > before, "the requested beat");
-    expect(ops(r, 1).every((f) => f.d === null || typeof f.d === "number")).toBe(true);
+    const beats = ops(r, 1);
+    expect(beats.length).toBeGreaterThan(0);
+    expect(beats.every((f) => f.d === null || typeof f.d === "number")).toBe(true);
   });
 
   it("opens a new link when a beat is never acknowledged, and resumes the session on it", async () => {
