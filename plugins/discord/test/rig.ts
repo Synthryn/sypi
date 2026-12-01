@@ -59,11 +59,11 @@ export async function startRig(
       "POST /interactions/i1/tok/callback": { status: 204, body: "" },
     },
   });
-  const toHost: ToHost = (method, params) =>
+  const toHost: ToHost = (call) =>
     full.hub.handle(instance, {
       jsonrpc: "2.0",
-      method,
-      params: { instanceId: "i", channelId: CHANNEL, ...params },
+      method: call.method,
+      params: { instanceId: "i", channelId: CHANNEL, ...call.params },
     } as never);
   const channel = new DiscordChannel(h.host, toHost, { jitter: () => 0.25, settle: () => 0 });
   const failed = (error: unknown) => void full.errors.push(error);

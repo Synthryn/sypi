@@ -126,8 +126,11 @@ export class DiscordChannel {
 
   private connect(): void {
     this.stop();
-    this.toHost("plugin.channel.connect", {
-      url: `${(this.resumeUrl ?? this.gateway).replace(/\/+$/u, "")}/${VERSION}`,
+    this.toHost({
+      method: "plugin.channel.connect",
+      params: {
+        url: `${(this.resumeUrl ?? this.gateway).replace(/\/+$/u, "")}/${VERSION}`,
+      },
     });
   }
 
@@ -146,7 +149,7 @@ export class DiscordChannel {
   }
 
   private frame(op: number, d: unknown): void {
-    this.toHost("plugin.channel.send", { data: JSON.stringify({ op, d }) });
+    this.toHost({ method: "plugin.channel.send", params: { data: JSON.stringify({ op, d }) } });
   }
 
   /** Opens a new link; a session the Gateway voided is forgotten first. */
@@ -287,17 +290,21 @@ export class DiscordChannel {
     );
     if (body === "" || !this.fresh(id)) return;
     const word = /^(approve|deny)\s+(\S+)$/iu.exec(body);
-    const offer = word ? this.offers.get(word[2] ?? "") : undefined;
+    const code = word?.[2];
+    const offer = code === undefined ? undefined : this.offers.get(code);
     // A reply word quotes the offer's code; the answer is for the offer's own conversation (a mention's reply
     // or a thread has its own message id), and only from the place the offer was posted in.
     const home = offer !== undefined && split(offer.conversation).channel === channel;
-    if (word && offer && home) {
-      this.toHost("plugin.channel.answer", {
-        sender,
-        conversation: offer.conversation,
-        approvalId: offer.approvalId,
-        nonce: word[2],
-        decision: word[1]?.toLowerCase() === "approve" ? "approve" : "deny",
+    if (word && code !== undefined && offer && home) {
+      this.toHost({
+        method: "plugin.channel.answer",
+        params: {
+          sender,
+          conversation: offer.conversation,
+          approvalId: offer.approvalId,
+          nonce: code,
+          decision: word[1]?.toLowerCase() === "approve" ? "approve" : "deny",
+        },
       });
       return;
     }
@@ -305,7 +312,7 @@ export class DiscordChannel {
       channel,
       direct || this.replyMode === "channel" ? undefined : id || undefined,
     );
-    this.toHost("plugin.channel.inbound", { sender, conversation, text: body });
+    this.toHost({ method: "plugin.channel.inbound", params: { sender, conversation, text: body } });
   }
 
   /** An Approve or Deny button of an approval this package posted. */
@@ -321,12 +328,15 @@ export class DiscordChannel {
     const channel = text(d["channel_id"]);
     const reference = text(record(record(d["message"])["message_reference"])["message_id"]);
     if (sender === "" || channel === "" || nonce === "" || approvalId === "") return;
-    this.toHost("plugin.channel.answer", {
-      sender,
-      conversation: conversationOf(channel, reference || undefined),
-      approvalId,
-      nonce,
-      decision: kind === APPROVE ? "approve" : "deny",
+    this.toHost({
+      method: "plugin.channel.answer",
+      params: {
+        sender,
+        conversation: conversationOf(channel, reference || undefined),
+        approvalId,
+        nonce,
+        decision: kind === APPROVE ? "approve" : "deny",
+      },
     });
     if (this.approvers.includes(sender)) void this.acknowledge(text(d["id"]), text(d["token"]));
   }

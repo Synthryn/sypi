@@ -18,15 +18,30 @@ export interface Offer extends Wake {
   readonly summary: string;
   readonly expiresAt: number;
 }
-/** Sends a notification to the host; the instance and channel ids are filled in by the caller. */
-export type ToHost = (
-  method:
-    | "plugin.channel.connect"
-    | "plugin.channel.send"
-    | "plugin.channel.inbound"
-    | "plugin.channel.answer",
-  params: Record<string, unknown>,
-) => void;
+/** What the package tells the host over the channel; the instance and channel ids are filled in by the caller. */
+export type ChannelCall =
+  | { readonly method: "plugin.channel.connect"; readonly params: { readonly url: string } }
+  | { readonly method: "plugin.channel.send"; readonly params: { readonly data: string } }
+  | {
+      readonly method: "plugin.channel.inbound";
+      readonly params: {
+        readonly sender: string;
+        readonly conversation: string;
+        readonly text: string;
+      };
+    }
+  | {
+      readonly method: "plugin.channel.answer";
+      readonly params: {
+        readonly sender: string;
+        readonly conversation: string;
+        readonly approvalId: string;
+        readonly nonce: string;
+        readonly decision: "approve" | "deny";
+      };
+    };
+/** Sends a notification to the host. */
+export type ToHost = (call: ChannelCall) => void;
 /** `value` cut to at most `bytes` UTF-8 bytes on a code-point boundary; a lone surrogate becomes U+FFFD. */
 export const cutBytes = (value: string, bytes: number): string => {
   let used = 0;
