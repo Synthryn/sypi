@@ -147,6 +147,7 @@ export async function admitChild(
     edit: async (request) =>
       allowed.has("edit") ? result.tools.edit(request) : { status: "denied", reason: "policy" },
     ...(allowed.has("write") && result.tools.write ? { write: result.tools.write } : {}),
+    ...(result.tools.writeTier ? { writeTier: result.tools.writeTier } : {}),
   };
   return Object.freeze({
     ...result,

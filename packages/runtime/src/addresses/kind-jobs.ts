@@ -42,10 +42,10 @@ export function jobsKind(jobs: JobManager): AddressKindSpec {
           detail: `what it wrote to ${name}`,
         })),
         ...(jobs.acceptsInput(run.sessionKey, id)
-          ? [
-              { path: `${id}/stdin`, detail: "write text to send as input" },
-              { path: `${id}/eof`, detail: "write anything to close its stdin" },
-            ]
+          ? [{ path: `${id}/stdin`, detail: "write text to send as input" }]
+          : []),
+        ...(jobs.closesInput(run.sessionKey, id)
+          ? [{ path: `${id}/eof`, detail: "write anything to close its stdin" }]
           : []),
       ];
       return more.filter((entry) => entry.path.startsWith(prefix));

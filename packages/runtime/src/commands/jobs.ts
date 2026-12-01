@@ -302,7 +302,15 @@ export class JobManager {
     if (job.status !== "running") return "ended";
     if (job.endStdin === undefined) return "no-input";
     job.endStdin();
+    delete job.endStdin;
+    delete job.stdin;
     return "closed";
+  }
+
+  /** Whether the session's running job still has a stdin it can close. */
+  closesInput(sessionKey: string, jobId: string): boolean {
+    const job = this.#own(sessionKey, jobId);
+    return job?.status === "running" && job.endStdin !== undefined;
   }
 
   #append(job: Job, chunk: Buffer, stream?: JobStream): void {

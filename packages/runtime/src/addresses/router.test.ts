@@ -264,8 +264,7 @@ describe("the shell and addresses", () => {
       expect(await runtime.read(run, "@out/x.txt")).toBe("hi\n");
       // The file is now readable by another command as its real path.
       const reader = prepareCommandAddresses({ runtime, run }, command(["-c", "cat @out/x.txt"]));
-      // A bare token hands the command the real file, which it could change: same tier as a write.
-      expect(reader?.tier).toBe("write");
+      expect(reader?.tier).toBe("read");
       expect(execFileSync("sh", [...(reader?.call.argv ?? [])]).toString()).toBe("hi\n");
     } finally {
       await close();
@@ -311,45 +310,30 @@ describe("the shell and addresses", () => {
     }
   });
 
-  it("treats a bare artifact token as changeable: limit enforced, note honest", async () => {
-    const { runtime, run, close } = await open(true);
-    try {
-      await runtime.write(run, "@out/x", "small", "create");
-      const prepared = prepareCommandAddresses(
-        { runtime, run },
-        command(["-c", "head -c 300000 /dev/zero > $(echo @out/x)"]),
-      );
-      expect(prepared?.call.why).toContain("@out/x (write)");
-      const copy = prepareCommandAddresses(
-        { runtime, run },
-        command(["-c", "head -c 300000 /dev/zero | tee @out/x > /dev/null"]),
-      );
-      execFileSync("sh", [...(copy?.call.argv ?? [])]);
-      expect(copy?.finish()).toContain("limited to");
-      expect(await runtime.list(run, "out")).toEqual([]);
-    } finally {
-      await close();
-    }
-  });
-
-  it("words the note when writes are off and the command could still change the artifact", async () => {
-    const writer = await open(true);
-    const reader = await open(false);
-    try {
-      await writer.runtime.write(writer.run, "@out/x", "small", "create");
-      const path = writer.runtime.locate(writer.run, "@out/x");
-      const prepared = prepareCommandAddresses(
-        { runtime: writer.runtime, run: { ...writer.run, writes: false } },
-        command(["-c", "cat @out/x"]),
-      );
-      expect(path).toBeDefined();
-      expect(prepared?.tier).toBe("read");
-      expect(prepared?.call.why).toContain("the command can change it");
-    } finally {
-      await writer.close();
-      await reader.close();
-    }
-  });
+  it.each([true, false])(
+    "gives a bare artifact token a read-only copy and leaves the artifact alone (writes %s)",
+    async (writes) => {
+      const { runtime, run, close } = await open(true);
+      try {
+        await runtime.write(run, "@out/x", "small", "create");
+        const path = runtime.locate(run, "@out/x");
+        const live = { ...run, writes };
+        expect(
+          prepareCommandAddresses({ runtime, run: live }, command(["-c", "cat @out/x"]))?.tier,
+        ).toBe("read");
+        for (const script of ["echo a > a.txt; cp a.txt @out/x", "echo more | tee @out/x"]) {
+          const prepared = prepareCommandAddresses({ runtime, run: live }, command(["-c", script]));
+          expect(prepared?.tier).toBe("read");
+          expect(prepared?.call.argv.join(" ")).not.toBe(path);
+          execFileSync("sh", [...(prepared?.call.argv ?? [])], { cwd: run.workspaceRoot });
+          expect(prepared?.finish()).toContain("changes were discarded");
+          expect(await runtime.read(run, "@out/x")).toBe("small");
+        }
+      } finally {
+        await close();
+      }
+    },
+  );
 });
 
 describe("model instructions", () => {

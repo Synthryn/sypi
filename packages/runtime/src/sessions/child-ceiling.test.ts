@@ -1,4 +1,10 @@
 import { expect, test } from "vitest";
+import { AddressRuntime } from "../addresses/runtime.ts";
+import { jobsKind } from "../addresses/kind-jobs.ts";
+import { join } from "node:path";
+import { TodoStore } from "../tools/todo.ts";
+import { configureRunTools, RunTools } from "../agent/run-tools.ts";
+import { JobManager } from "../commands/jobs.ts";
 import { isReadOnlySubmission, unattendedGrantIds } from "./admission-ceiling.ts";
 import { caller, fixture } from "./child-work.fixture.ts";
 
@@ -64,4 +70,35 @@ test("a child of a pre-approved unattended run keeps the root's ceiling and list
 
 test("a child of a read-only run is read-only too", async () => {
   expect(await childOf("read-only")).toMatchObject({ readOnly: true, ceiling: "read-only" });
+});
+
+test("a child's tool port keeps the exec tier of job stdin writes, so they ask for approval", async () => {
+  let tier: string | undefined;
+  let configured = false;
+  const f = await fixture({
+    execute: async (admitted) => {
+      configured = true;
+      tier = admitted.tools.writeTier?.("@jobs/x/stdin");
+      return { outcome: "completed", text: "done", retirement: "quiescent" };
+    },
+  });
+  try {
+    const tools = new RunTools({
+      todos: new TodoStore(join(f.directory, "todos")),
+      heartbeatMs: 0,
+    });
+    configureRunTools(f.journal, tools);
+    tools.addresses.runtime = new AddressRuntime([jobsKind(new JobManager())]);
+    const child = await f.children.start(f.start("k"), caller, () => {});
+    await f.children.awaitChild(
+      f.parent.execution.runId,
+      child.child.execution.runId,
+      caller,
+      new AbortController().signal,
+    );
+    expect(configured).toBe(true);
+    expect(tier).toBe("exec");
+  } finally {
+    await f.close();
+  }
 });

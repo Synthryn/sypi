@@ -226,12 +226,48 @@ describe("@jobs streams and stdin", () => {
       await new Promise((accept) => setTimeout(accept, 10));
     await runtime.write(run, `@jobs/${job.jobId}/stdin`, "hi\n", "create");
     expect(await runtime.write(run, `@jobs/${job.jobId}/eof`, "eof", "create")).toContain("closed");
+    expect(jobs.acceptsInput("key-1", job.jobId)).toBe(false);
     for (let tries = 0; tries < 100; tries += 1) {
-      if (!jobs.acceptsInput("key-1", job.jobId)) break;
+      if (jobs.output("key-1", job.jobId, { offset: 0, limit: 100 })?.text.includes("hi")) break;
       await new Promise((accept) => setTimeout(accept, 50));
     }
-    expect(jobs.acceptsInput("key-1", job.jobId)).toBe(false);
     expect(jobs.output("key-1", job.jobId, { offset: 0, limit: 100 })?.text).toContain("hi");
+  });
+
+  it("stops taking input after EOF and lists eof only while stdin is closable", async () => {
+    const job = jobs.start({
+      sessionKey: "key-1",
+      scope: { clientId: "c", submissionId: "s" },
+      callId: "svc-eof-late",
+      label: "cat; sleep",
+      sink: undefined,
+      interactive: true,
+      command: { executable: "/bin/sh", argv: ["-c", "cat; sleep 5"], cwd: state, env: {} },
+    });
+    if (job === undefined) throw new Error("job did not start");
+    const run = makeRun({ writes: true });
+    while (!jobs.acceptsInput("key-1", job.jobId))
+      await new Promise((accept) => setTimeout(accept, 10));
+    const eof = { path: `${job.jobId}/eof` };
+    expect(await runtime.complete(run, "jobs", `${job.jobId}/`)).toContainEqual(
+      expect.objectContaining(eof),
+    );
+    await runtime.write(run, `@jobs/${job.jobId}/eof`, "eof", "create");
+    await expect(runtime.write(run, `@jobs/${job.jobId}/stdin`, "late", "create")).rejects.toThrow(
+      /takes no input/u,
+    );
+    expect(await runtime.complete(run, "jobs", `${job.jobId}/`)).not.toContainEqual(
+      expect.objectContaining(eof),
+    );
+    jobs.cancel("key-1", job.jobId);
+  });
+
+  it("does not list eof for a package job that cannot close input", async () => {
+    const id = start(() => undefined);
+    const rows = await runtime.complete(makeRun({ writes: true }), "jobs", `${id}/`);
+    expect(rows).toContainEqual(expect.objectContaining({ path: `${id}/stdin` }));
+    expect(rows).not.toContainEqual(expect.objectContaining({ path: `${id}/eof` }));
+    jobs.cancel("key-1", id);
   });
 
   it("sends stdin only to the session's own running job that takes input, once writes are allowed", async () => {
