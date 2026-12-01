@@ -78,6 +78,7 @@ export async function handleProfileEditRequest(
     runtime,
     workspaceDirectory,
     addedRoots,
+    persistedProfileChanged,
   } = ctx;
   switch (call.method) {
     case "client.profile.open": {
@@ -543,16 +544,19 @@ export async function handleProfileEditRequest(
       if (profileCatalog.loadProfile(profileId)?.status !== "available")
         return rpcError(call, -32004, "profile is unavailable");
       profileCatalog.openDraft(connectionId, profileId);
-      const draft = profileCatalog.getDraft(connectionId, profileId);
-      if (!draft) return rpcError(call, -32004, "profile is unavailable");
-      const section = draft.sections.pluginConfiguration;
-      profileCatalog.updateDraft(connectionId, profileId, {
-        ...draft.sections,
-        pluginConfiguration: {
-          ...section,
-          local: { ...section?.local, hostUnattended: controlValue(params["unattended"]) },
-        },
-      });
+      // Saved on its own: the person's other unsaved edits to this profile stay unsaved.
+      const saved = profileCatalog.saveLocalSetting(
+        profileId,
+        "hostUnattended",
+        controlValue(params["unattended"]),
+      );
+      if (saved.status !== "saved")
+        return rpcError(
+          call,
+          -32004,
+          saved.status === "invalid" ? saved.error : "the profile changed elsewhere",
+        );
+      await persistedProfileChanged();
       return response(
         call,
         resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),

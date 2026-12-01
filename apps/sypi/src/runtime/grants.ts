@@ -107,13 +107,8 @@ export function peerGrants(peer: Peer, profile: () => string | undefined): Grant
       try {
         if (peer.setUnattendedRuns === undefined) return { ok: false, reason: UNAVAILABLE };
         await peer.openDraft(profileId);
+        // The runtime saves this setting by itself; other unsaved edits in the draft stay unsaved.
         await peer.setUnattendedRuns(profileId, value);
-        const saved = await peer.saveDraft(profileId);
-        if (saved.status !== "saved")
-          return {
-            ok: false,
-            reason: saved.status === "invalid" ? saved.error : "the profile changed elsewhere",
-          };
         return { ok: true, value: draftUnattended(peer, profileId) };
       } catch (error) {
         return { ok: false, reason: reasonOf(error) };

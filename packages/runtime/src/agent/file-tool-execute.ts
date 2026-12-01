@@ -5,7 +5,8 @@ import {
   RequestTransformRefusal,
   transformToolCall,
 } from "../plugins/request-transforms.ts";
-import { isReadOnlySubmission } from "../sessions/admission-ceiling.ts";
+import { isReadOnlySubmission, isUnattendedSubmission } from "../sessions/admission-ceiling.ts";
+import { noteRefusal } from "../sessions/unattended-refusals.ts";
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
 import type { ManagedFileToolResult } from "../tools/managed-files/types.ts";
@@ -64,6 +65,26 @@ function fileToolCall(tool: PluginHookTool): TransformableCall {
 
 /** Runs a validated batch, announcing intent, start, heartbeats and finish for each call. */
 export async function executeFileToolBatch(
+  admitted: AdmittedSubmission,
+  calls: readonly FileToolCall[],
+  signal?: AbortSignal,
+  commandExecutor?: CommandToolExecutor,
+  requestId?: string,
+  journal?: Journal,
+): Promise<FileToolBatchExecution> {
+  const run = await executeBatch(admitted, calls, signal, commandExecutor, requestId, journal);
+  if (isUnattendedSubmission(admitted)) {
+    const why = isReadOnlySubmission(admitted) ? "read-only run" : "not pre-approved";
+    for (const { callId, result } of run.toolResults) {
+      const call = calls.find((item) => item.callId === callId);
+      if (call && result.status === "denied" && result.reason !== "stopped")
+        noteRefusal(admitted.admission.scope.submissionId, call, why);
+    }
+  }
+  return run;
+}
+
+async function executeBatch(
   admitted: AdmittedSubmission,
   calls: readonly FileToolCall[],
   signal?: AbortSignal,

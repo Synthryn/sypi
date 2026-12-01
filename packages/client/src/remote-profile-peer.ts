@@ -425,7 +425,7 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   setPluginExecutionOrder?(profileId: string, order: readonly PluginOrderEntry[]): Promise<void>;
   /** Replace the model tools the draft offers; each call still asks for consent. */
   setPluginTools?(profileId: string, tools: readonly PluginSelector[]): Promise<void>;
-  /** Replace what scheduled and heartbeat runs may do unattended; only this person's client has the call. */
+  /** Save what scheduled and heartbeat runs may do unattended, by itself: other unsaved draft edits stay unsaved. Only this person's client has the call. */
   setUnattendedRuns?(profileId: string, unattended: UnattendedRuns): Promise<void>;
   setInstructionsText(profileId: string, text: string): Promise<void>;
   setInstructionsFollowSource(

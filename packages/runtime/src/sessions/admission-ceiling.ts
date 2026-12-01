@@ -24,6 +24,10 @@ export function unattendedGrantIds(
   return policy.mode === "pre-approved" ? new Set(policy.grantIds) : undefined;
 }
 
+export function isUnattendedSubmission(admitted: Admitted): boolean {
+  return admitted.admission.receipt.queue?.enqueue.references["admissionCeiling"] === "unattended";
+}
+
 /** An unattended run is read-only unless its admitted profile pre-approved grants. */
 export function isReadOnlySubmission(admitted: Admitted): boolean {
   const ceiling = admitted.admission.receipt.queue?.enqueue.references["admissionCeiling"];

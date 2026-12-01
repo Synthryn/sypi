@@ -13,6 +13,7 @@ import {
 } from "./drafts/editor-state.ts";
 import * as sources from "./drafts/section-sources.ts";
 import { randomUUID } from "node:crypto";
+import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import { isDeepStrictEqual } from "node:util";
 import { validateSidebarLayout } from "./appearance-settings.ts";
 import {
@@ -645,6 +646,57 @@ export class ProfileDraftCatalog {
     profiles.set(profileId, { status: "available", definition: saved });
     this.#profiles = profiles;
     this.discardDraft(clientId, profileId);
+    return Object.freeze({ status: "saved", profile: saved });
+  }
+
+  /**
+   * Save one value of the saved profile's `pluginConfiguration` and nothing else. Every open draft
+   * of the profile takes the same value in both its saved and edited sides, so its other unsaved
+   * edits stay unsaved and its later save does not conflict with this one.
+   */
+  saveLocalSetting(profileId: string, key: string, value: ControlValue): ProfileDraftSaveResult {
+    this.#checkId(profileId, "profile");
+    const withValue = (sections: ProfileDefinition["sections"]): ProfileDefinition["sections"] => {
+      const section = sections.pluginConfiguration;
+      return {
+        ...sections,
+        pluginConfiguration: { ...section, local: { ...section?.local, [key]: value } },
+      };
+    };
+    const current = this.#editableDefinition(profileId);
+    const candidate = frozenCopy({ ...current, sections: withValue(current.sections) });
+    const profiles = new Map(this.#profiles);
+    profiles.set(profileId, { status: "available", definition: candidate });
+    try {
+      this.#resolve(profileId, undefined, profiles);
+    } catch (error) {
+      if (error instanceof TypeError) return { status: "invalid", error: error.message };
+      throw error;
+    }
+    const saved = frozenCopy({ ...candidate, revision: this.#nextRevision("saved") });
+    const persistedConflicts = this.#persistence?.save(
+      saved,
+      this.#revisionList(this.#captureRevisions(profileId, saved.sections)),
+    );
+    if (persistedConflicts && persistedConflicts.length > 0)
+      return Object.freeze({
+        status: "conflict",
+        changedProfileIds: Object.freeze([...persistedConflicts].toSorted(compareIds)),
+      });
+    profiles.set(profileId, { status: "available", definition: saved });
+    this.#profiles = profiles;
+    for (const [clientId, records] of this.#drafts) {
+      const record = records.get(profileId);
+      if (!record) continue;
+      const draft = this.#makeDraft(withValue(record.draft.sections));
+      this.#setDraft(clientId, profileId, {
+        ...record,
+        draft,
+        savedSections: saved.sections,
+        savedName: saved.displayName,
+        revisions: this.#captureRevisions(profileId, draft.sections),
+      });
+    }
     return Object.freeze({ status: "saved", profile: saved });
   }
 

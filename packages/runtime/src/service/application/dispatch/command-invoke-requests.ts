@@ -1,4 +1,5 @@
 import { askContinuationConsent } from "../../continuation-consent.ts";
+import { takeRefusals } from "../../../sessions/unattended-refusals.ts";
 import { resolveChildWork } from "../../../profiles/child-work.ts";
 import { randomUUID } from "node:crypto";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../../../protocol/src/rpc-envelope.ts";
@@ -195,9 +196,13 @@ export async function handleCommandInvokeRequest(
               submissionId,
               profileId: instance.profileId,
             });
-            if (!saved) throw new Error("Package model submission produced no assistant text");
-            return saved;
+            // What the run was refused is part of its result, not left to the model to mention.
+            const refused = takeRefusals(submissionId);
+            if (!saved && refused.length === 0)
+              throw new Error("Package model submission produced no assistant text");
+            return [...refused, saved ?? ""].join("\n\n").trim();
           } finally {
+            takeRefusals(submissionId);
             signal.removeEventListener("abort", cancel);
             packageSubmissions.delete(submissionId);
           }
