@@ -35,6 +35,7 @@ export async function mount(
   graphics = false,
   rows?: number,
   columns?: number,
+  before?: NonNullable<Parameters<typeof mountFeature>[2]>["before"],
 ) {
   const m = await mountFeature(toolCards, ["stop"], {
     // Cards open at once here; the height animation has its own test.
@@ -42,6 +43,7 @@ export async function mount(
     graphics,
     ...(rows === undefined ? {} : { rows }),
     ...(columns === undefined ? {} : { columns }),
+    ...(before === undefined ? {} : { before }),
   });
   mounted = m;
   m.client.switchSession("s1");

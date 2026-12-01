@@ -55,6 +55,17 @@ export async function handleRunToolRequest(
       return rpcError(call, -32008, error instanceof AddressError ? error.message : "unavailable");
     }
   }
+  if (call.method === "client.address.kinds") {
+    const runtime = runTools.addresses.runtime;
+    if (objectParams(call.params, []) === undefined || runtime === undefined)
+      return rpcError(call, -32602, "invalid address request");
+    try {
+      // Core kinds and the live packages' own: what an address in a reply may name right now.
+      return response(call, { kinds: runtime.kinds(userAddressRun(ctx, rpcRequest.connectionId)) });
+    } catch (error) {
+      return rpcError(call, -32008, error instanceof AddressError ? error.message : "unavailable");
+    }
+  }
   if (call.method === "client.job.cancel") {
     const params = objectParams(call.params, ["jobId"]);
     if (!params || !identifier(params["jobId"])) return rpcError(call, -32602, "invalid job");

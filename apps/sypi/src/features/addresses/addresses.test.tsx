@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import { mountFeature } from "../testing.tsx";
 import type { Feature } from "../feature.ts";
-import { linkAddresses } from "../transcript/address-links.ts";
+import { addressOfLink, linkAddresses } from "../transcript/address-links.ts";
 import { transcriptFeature } from "../transcript/index.ts";
 import { addressesFeature } from "./index.tsx";
 
@@ -82,8 +82,8 @@ describe("address links in replies", () => {
 describe("linkAddresses", () => {
   it("links known kinds and leaves everything else as it was", () => {
     const linked = linkAddresses("read @out/call_1:10-20, then @help.");
-    expect(linked).toContain("[@out/call\\_1:10-20](https://address.sypi.invalid/");
-    expect(linked).toContain("[@help](https://address.sypi.invalid/%40help).");
+    expect(linked).toContain("[@out/call\\_1:10-20](sypi-address:");
+    expect(linked).toContain("[@help](sypi-address:%40help).");
     for (const plain of [
       "mail me@session/x",
       "an @unknown/kind here",
@@ -93,5 +93,21 @@ describe("linkAddresses", () => {
       "@./agents is a file",
     ])
       expect(linkAddresses(plain)).toBe(plain);
+  });
+});
+
+describe("address link targets", () => {
+  it("are in-app links, never an address a terminal could open", () => {
+    const linked = linkAddresses("See @session/abc and https://example.com/@docs/x and `@jobs/1`.");
+    expect(linked).toContain("[@session/abc](sypi-address:%40session%2Fabc)");
+    expect(linked).toContain("https://example.com/@docs/x");
+    expect(linked).not.toContain("sypi.invalid");
+    expect(addressOfLink("sypi-address:%40session%2Fabc")).toBe("@session/abc");
+    expect(addressOfLink("https://example.com/%40session")).toBeUndefined();
+  });
+
+  it("link a package kind only when the runtime listed it", () => {
+    expect(linkAddresses("Open @notion/page-1.")).toBe("Open @notion/page-1.");
+    expect(linkAddresses("Open @notion/page-1.", ["notion"])).toContain("(sypi-address:");
   });
 });

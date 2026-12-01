@@ -4,7 +4,7 @@ import { failure, type RuntimeControl } from "./control.ts";
 /** Reads what a meta address names through the runtime's `client.address.read` call. */
 export function addressControl(
   request: (method: string, params: ControlObject) => Promise<unknown>,
-): Pick<RuntimeControl, "readAddress"> {
+): Pick<RuntimeControl, "readAddress" | "addressKinds"> {
   return {
     async readAddress(address) {
       try {
@@ -14,6 +14,17 @@ export function addressControl(
           : { ok: false, reason: "the runtime sent an unreadable answer" };
       } catch (error) {
         return failure(error);
+      }
+    },
+    async addressKinds() {
+      try {
+        const reply = (await request("client.address.kinds", {})) as { kinds?: unknown };
+        return Array.isArray(reply?.kinds) &&
+          reply.kinds.every((kind): kind is string => typeof kind === "string")
+          ? reply.kinds
+          : undefined;
+      } catch {
+        return undefined;
       }
     },
   };

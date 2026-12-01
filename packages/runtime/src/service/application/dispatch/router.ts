@@ -152,6 +152,7 @@ export async function dispatchCore(
     "client.job.cancel",
     "client.job.output",
     "client.address.read",
+    "client.address.kinds",
     "client.profile.authReferences.follow",
     "client.profile.authReferences.freeze",
     "client.profile.authReferences.detach",

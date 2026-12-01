@@ -5,37 +5,41 @@ import {
 } from "../../../../../packages/protocol/src/meta-address.ts";
 import type { AddressesConfig } from "../../config/domains/addresses.ts";
 
-/** Links to an address carry this reserved, never-resolving host; a press is routed by it, not opened. */
-const HOST = "https://address.sypi.invalid/";
+/** The scheme the client handles itself (never handed to the terminal); a press is routed by it. */
+export const ADDRESS_SCHEME = "sypi-address";
+const PREFIX = `${ADDRESS_SCHEME}:`;
+/** What Markdown is told to treat as an in-app link. */
+export const ADDRESS_SCHEMES: readonly string[] = [ADDRESS_SCHEME];
 
 /**
  * What to leave alone, then an address: code spans, existing links, web addresses (none of them
  * are rewritten), and `@kind` or `@kind/path` not glued to a word, a path or an e-mail name.
  */
 const SCAN =
-  /(`+)[^`]*?\1|\[[^\]\n]*\]\([^)\n]*\)|<?https?:\/\/[^\s)>]+|(?<![\w@/.:~-])@[a-z][a-z-]*(?:\/[^\s()[\]<>`]*)?/gu;
+  /(`+)[^`]*?\1|\[[^\]\n]*\]\([^)\n]*\)|<?https?:\/\/[^\s)>]+|(?<![\w@/.:~-])@[a-z][a-z0-9-]*(?:\/[^\s()[\]<>`]*)?/gu;
 const TRAILING = /[.,;:!?)\]}'"]+$/u;
 
 /**
  * `text` with each known `@kind/...` address as a markdown link to this client's address route.
- * A first segment that names no core kind stays text, as does anything the shared parser refuses.
+ * A first segment outside `kinds` (core and enabled packages') stays text, as does anything the
+ * shared parser refuses.
  */
-export function linkAddresses(text: string): string {
+export function linkAddresses(text: string, kinds: readonly string[] = META_KIND_NAMES): string {
   if (!text.includes("@")) return text;
   return text.replace(SCAN, (found: string) => {
     if (!found.startsWith("@")) return found;
     const token = found.replace(TRAILING, "");
-    if (!parseMetaAddress(token, META_KIND_NAMES).ok) return found;
+    if (!parseMetaAddress(token, kinds).ok) return found;
     const label = token.replace(/[\\*_~]/gu, "\\$&");
-    return `[${label}](${HOST}${encodeURIComponent(token)})${found.slice(token.length)}`;
+    return `[${label}](${PREFIX}${encodeURIComponent(token)})${found.slice(token.length)}`;
   });
 }
 
 /** The address a pressed link stands for; `undefined` for any other link. */
 export function addressOfLink(uri: string): string | undefined {
-  if (!uri.startsWith(HOST)) return undefined;
+  if (!uri.startsWith(PREFIX)) return undefined;
   try {
-    return decodeURIComponent(uri.slice(HOST.length));
+    return decodeURIComponent(uri.slice(PREFIX.length));
   } catch {
     return undefined;
   }

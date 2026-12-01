@@ -130,6 +130,9 @@ function CopyHunks({ patch }: { readonly patch: string }): ReactElement {
   );
 }
 
+/** Most address links one search card offers. */
+const MAX_ADDRESS_LINKS = 8;
+
 const plain = (text: string): ReactElement => <p className="text-ink break-words">{text}</p>;
 
 export interface BodyProps {
@@ -281,7 +284,22 @@ export function Body(props: BodyProps): ReactElement | null {
     }
     case "search": {
       const found = searchMatches(output, config.search);
-      if (found === undefined) return rows(linesOf(output), mono);
+      const own = str(args, "path", "file", "filePath", "file_path");
+      // The searched address and the addresses that matched, each a line that opens it.
+      const links = [...new Set([own, ...(found?.paths ?? [])])]
+        .filter((path) => path.startsWith("@"))
+        .slice(0, MAX_ADDRESS_LINKS);
+      const opens = links.map((path) => <AddressLink key={path} path={path} />);
+      if (found === undefined) {
+        return opens.length === 0 ? (
+          rows(linesOf(output), mono)
+        ) : (
+          <div className="flex flex-col">
+            {opens}
+            {rows(linesOf(output), mono)}
+          </div>
+        );
+      }
       return (
         <div className="flex flex-col">
           <span className="text-subtle">
@@ -289,6 +307,7 @@ export function Body(props: BodyProps): ReactElement | null {
               .replace("{n}", String(found.lines.length))
               .replace("{files}", String(found.files))}
           </span>
+          {opens}
           {rows(found.lines, mono)}
           {found.truncated && <span className="text-warning">{config.search.truncatedLabel}</span>}
         </div>

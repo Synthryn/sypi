@@ -6,4 +6,6 @@ export interface AddressControl {
   ): Promise<
     { readonly ok: true; readonly text: string } | { readonly ok: false; readonly reason: string }
   >;
+  /** The address kinds the runtime resolves now, core and enabled packages'; `undefined` when it cannot say. */
+  addressKinds?(): Promise<readonly string[] | undefined>;
 }

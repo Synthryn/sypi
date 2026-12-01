@@ -229,6 +229,15 @@ it("answers the person's own address reads with the policy it was told, refusing
   });
 });
 
+it("tells the client which address kinds are enabled", async () => {
+  const run = await start();
+  const reply = await run.call("client.address.kinds", {});
+  expect(reply).toMatchObject({ result: { kinds: expect.arrayContaining(["agents", "docs"]) } });
+  expect(await run.call("client.address.kinds", { extra: 1 })).toMatchObject({
+    error: { code: -32602 },
+  });
+});
+
 it("masks the user's own pattern in an address the person reads", async () => {
   const run = await start();
   await run.call("client.runtime.policy.set", {

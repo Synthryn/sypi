@@ -9,8 +9,9 @@ import { barItems } from "../message-actions/bar.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { segments, type CodeBlock as Block } from "./code-blocks.ts";
+import { useAddressKinds } from "../addresses/kinds.ts";
 import { ADDRESS_VIEW } from "../addresses/model.ts";
-import { addressOfLink, linkAddresses, linkClasses } from "./address-links.ts";
+import { ADDRESS_SCHEMES, addressOfLink, linkAddresses, linkClasses } from "./address-links.ts";
 import { DiagramBlock, diagramKind } from "../diagrams/view.tsx";
 import { fill } from "../../text/template.ts";
 
@@ -138,6 +139,7 @@ export function MessageMarkdown({
   const { config, actions } = useEnvironment();
   const parts = useMemo(() => segments(text), [text]);
   const codeBlock = codeBlockProps(config.chat, config.transcript.codeLineNumbers);
+  const kinds = useAddressKinds();
   const links = config.addresses.links && actions.get(ADDRESS_VIEW) !== undefined;
   const base = markdownClasses(config.chat);
   const look = linkClasses(config.addresses.linkStyle);
@@ -155,9 +157,9 @@ export function MessageMarkdown({
         ) : (
           <Markdown
             key={at}
-            source={links ? linkAddresses(part.text) : part.text}
+            source={links ? linkAddresses(part.text, kinds) : part.text}
             streaming={streaming}
-            {...(links ? { onOpenLink: open } : {})}
+            {...(links ? { onOpenLink: open, appLinkSchemes: ADDRESS_SCHEMES } : {})}
             codeBlock={codeBlock}
             {...(classes === undefined ? {} : { classes })}
           />

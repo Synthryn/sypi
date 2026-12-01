@@ -8,6 +8,7 @@
 - Addresses in replies and `read` cards are links that open what they name, read-only, in a sheet (Esc returns); the runtime answers a new `client.address.read` with the agent's profile scoping and masks. Settings `addresses.links` and `addresses.linkStyle`.
 - New setting `addresses.modelWrites` (default `read-only`): when `allowed` the model may message its own subagents, write its own artifacts under `@out` and stop its own jobs through an address. Settings, other sessions and package kinds are never writable. The runtime reads it when a run is admitted; models and packages cannot change it.
 - Packages may offer read-only `@<package>/...` kinds through the new `sypi/sdk/addresses` entry; they follow the package's consent and vanish when it is disabled.
+- Address links are in-app links (`sypi-address:`) that no terminal is handed, so web links in the same reply keep their own behaviour. Enabled package kinds are linked too (the client asks the runtime through `client.address.kinds` when the session or its packages change), and `search` cards link the address searched and each address that matched.
 
 ### Scheduled and heartbeat runs: pre-approved grants
 

@@ -8,6 +8,6 @@ import { jobControl } from "./job-control.ts";
 export function agentControls(
   call: (method: string, params: ControlObject) => Promise<ControlResult>,
   request: (method: string, params: ControlObject) => Promise<unknown>,
-): Pick<RuntimeControl, "answerAsk" | "cancelJob" | "jobOutput" | "readAddress"> {
+): Pick<RuntimeControl, "answerAsk" | "cancelJob" | "jobOutput" | "readAddress" | "addressKinds"> {
   return { ...askControl(call), ...jobControl(call, request), ...addressControl(request) };
 }

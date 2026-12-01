@@ -4,6 +4,8 @@ import type { SearchConfig } from "../../config/domains/search.ts";
 export interface SearchMatches {
   readonly lines: readonly string[];
   readonly files: number;
+  /** Each distinct path matched, in order of first match. */
+  readonly paths: readonly string[];
   readonly truncated: boolean;
 }
 
@@ -41,5 +43,10 @@ export function searchMatches(output: string, t: SearchConfig): SearchMatches | 
         .replace("{offset}", typeof offset === "number" ? String(offset) : ""),
     ];
   });
-  return { lines, files: paths.size, truncated: record(value)?.["truncated"] === true };
+  return {
+    lines,
+    files: paths.size,
+    paths: [...paths],
+    truncated: record(value)?.["truncated"] === true,
+  };
 }

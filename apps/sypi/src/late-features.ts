@@ -19,6 +19,7 @@ import { pluginSecretsFeature } from "./features/plugin-secrets/index.tsx";
 import { pluginSettingsFeature } from "./features/plugin-settings/index.tsx";
 import { createClientExtensions } from "./client-extensions/manager.ts";
 import { clientModules } from "./client-extensions/modules.ts";
+import { addressKindsFeature } from "./features/addresses/kinds.ts";
 import { extensionsFeature } from "./features/extensions/index.tsx";
 import type { Feature } from "./features/feature.ts";
 import { goalFeature } from "./features/goal/index.tsx";
@@ -195,6 +196,7 @@ export function lateFeatures(deps: {
     forkFeature({ control }),
     lazyHandoff({ control }),
     lazyAddresses({ control }),
+    addressKindsFeature({ control, extensions: session.extensions }),
     directoriesFeature({ control }),
     promptHistoryFeature({ control }),
     usageFeature({ control }),
