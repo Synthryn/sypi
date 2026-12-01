@@ -214,6 +214,14 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                 {fill(text.storageWarning, { warning: state.storageWarning })}
               </span>
             )}
+            {(provider.notes ?? []).map((note) => (
+              <span
+                key={note}
+                className={note.startsWith("WARNING:") ? "text-warning" : "text-subtle"}
+              >
+                {note}
+              </span>
+            ))}
             <div className={`flex flex-row ${gap}`}>
               {button(
                 takesKey || flow === "keyless" ? text.saveButton : text.startButton,

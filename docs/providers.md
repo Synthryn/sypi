@@ -34,7 +34,7 @@ GitLab Duo (Claude).
 not allow third-party sign-in to it and accounts have been suspended for it; the registry says to
 use a Gemini API key or Vertex AI instead).
 
-**Chat Completions family (53 providers):** `xai` xAI, `deepseek` DeepSeek, `groq` Groq,
+**Chat Completions family (54 providers):** `xai` xAI, `deepseek` DeepSeek, `groq` Groq,
 `cerebras` Cerebras, `fireworks` Fireworks, `together` Together AI, `mistral` Mistral, `nvidia`
 NVIDIA, `novita` Novita, `moonshot` Moonshot (Kimi), `siliconflow` and `siliconflow-cn`
 SiliconFlow, `venice` Venice, `baseten` Baseten, `huggingface` Hugging Face Inference,
@@ -46,10 +46,31 @@ CoreWeave Serverless Inference, `aiand` ai&, `wafer-serverless` Wafer Serverless
 Hyperbolic, `nebius` Nebius Token Factory, `parasail` Parasail, `cloudflare-workers-ai`
 Cloudflare Workers AI, `snowflake-cortex` Snowflake Cortex, `modal` Modal, `bedrock-mantle` Amazon
 Bedrock Mantle, `kilo` Kilo Gateway,
-`opencode-zen` OpenCode Zen, `opencode-go` OpenCode Go, `litellm` LiteLLM proxy,
+`opencode-zen` OpenCode Zen, `opencode-go` OpenCode Go, `litellm` LiteLLM proxy, `custom-endpoint`
+Custom endpoint (any OpenAI-compatible server, see below),
 `github-copilot` GitHub Copilot, `github-copilot-enterprise` GitHub Copilot Enterprise,
 `kimi-code` Kimi Code, `devin` Devin, `cursor` Cursor, `qwen-portal` Qwen Portal,
 `alibaba-coding-plan` and `alibaba-coding-plan-cn` Alibaba Coding Plan.
+
+### Custom endpoint
+
+`custom-endpoint` signs in to an OpenAI-compatible server you name. Everything is set in your own
+sign-in sheet; no model or plugin can set or change it.
+
+| Setting         | What it is                                                                              |
+| --------------- | --------------------------------------------------------------------------------------- |
+| `route.url`     | The full chat route, e.g. `http://127.0.0.1:8080/v1/chat/completions`                   |
+| `route.confirm` | For an `https` host: that host's origin, typed to confirm it (empty for loopback)       |
+| Account         | The display name of the account                                                         |
+| Model           | The default model id (`signInModels` in the settings sets the one offered per provider) |
+| Key             | Optional; a bearer token                                                                |
+
+A loopback address (`127.x.x.x`, `[::1]`) may use plain `http`. Any other host must be `https`;
+plain `http` to it is refused. A remote host receives your prompts and the code in them, so the
+sheet warns and the account is only created after you type the host's origin in `route.confirm`.
+The key belongs to that one address: a request for any other URL is refused, a redirect is an error
+and is never followed, so the key never reaches another origin. The model list is read from
+`/models` beside the chat route.
 
 ### Providers with per-account settings
 

@@ -64,6 +64,7 @@ const EXPECTED_IDS = [
   "opencode-zen",
   "opencode-go",
   "litellm",
+  "custom-endpoint",
   "github-copilot",
   "kimi-code",
   "github-copilot-enterprise",

@@ -818,16 +818,44 @@ export function text(value: unknown, label: string, max = 256): string {
   return value;
 }
 
-function captureLocalEndpoint(value: unknown): string {
+const LOCAL_ENDPOINT_MESSAGE =
+  "local endpoint must be an explicit HTTP loopback URL with a port and path, or an HTTPS URL with a path (plain HTTP to another host is refused)";
+
+/** An HTTPS address on any host; the account layer decides which hosts the user confirmed. */
+function captureHttpsEndpoint(endpoint: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(endpoint);
+  } catch {
+    throw new TypeError(LOCAL_ENDPOINT_MESSAGE);
+  }
+  if (
+    !/^https:\/\/[^/?#\\@]+\/[^?#\\]*$/u.test(endpoint) ||
+    parsed.protocol !== "https:" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.search !== "" ||
+    parsed.hash !== ""
+  ) {
+    throw new TypeError(LOCAL_ENDPOINT_MESSAGE);
+  }
+  return `https://${parsed.host}${parsed.pathname}`;
+}
+
+/** Whether a captured local endpoint is on the loopback interface (plain HTTP). */
+export function isLoopbackEndpoint(endpoint: string): boolean {
+  return endpoint.startsWith("http://");
+}
+
+export function captureLocalEndpoint(value: unknown): string {
   const endpoint = text(value, "local endpoint", 2048);
+  if (endpoint.startsWith("https://")) return captureHttpsEndpoint(endpoint);
   const match =
     /^http:\/\/(127(?:\.(?:0|[1-9][0-9]{0,2})){3}|\[::1\]):([1-9][0-9]{0,4})(\/[^?#]*)$/u.exec(
       endpoint,
     );
   if (!match || endpoint.includes("\\")) {
-    throw new TypeError(
-      "local endpoint must be an explicit HTTP loopback URL with a port and path",
-    );
+    throw new TypeError(LOCAL_ENDPOINT_MESSAGE);
   }
   const host = match[1];
   const port = Number(match[2]);
@@ -837,17 +865,13 @@ function captureLocalEndpoint(value: unknown): string {
     port > 65_535 ||
     (host !== "[::1]" && host.split(".").some((octet) => Number(octet) > 255))
   ) {
-    throw new TypeError(
-      "local endpoint must be an explicit HTTP loopback URL with a port and path",
-    );
+    throw new TypeError(LOCAL_ENDPOINT_MESSAGE);
   }
   let parsed: URL;
   try {
     parsed = new URL(endpoint);
   } catch {
-    throw new TypeError(
-      "local endpoint must be an explicit HTTP loopback URL with a port and path",
-    );
+    throw new TypeError(LOCAL_ENDPOINT_MESSAGE);
   }
   if (
     parsed.protocol !== "http:" ||
@@ -858,9 +882,7 @@ function captureLocalEndpoint(value: unknown): string {
     parsed.hash !== "" ||
     (parsed.port !== String(port) && !(port === 80 && parsed.port === ""))
   ) {
-    throw new TypeError(
-      "local endpoint must be an explicit HTTP loopback URL with a port and path",
-    );
+    throw new TypeError(LOCAL_ENDPOINT_MESSAGE);
   }
   return `${parsed.protocol}//${host}:${port}${parsed.pathname}`;
 }

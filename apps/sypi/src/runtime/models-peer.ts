@@ -234,9 +234,12 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
           accounts: accountsOf(entry.id, "subscription"),
         }));
         for (const entry of catalogue) {
+          // Only the disclosures meant for the person at sign-in; the rest of the quirks are docs.
+          const notes = entry.quirks.filter((quirk) => /^(?:WARNING|HINT): /u.test(quirk));
           const base = {
             id: entry.id,
             requires: entry.requires ?? [],
+            ...(notes.length > 0 ? { notes } : {}),
             ...(entry.routable ? {} : { refusal: entry.refusal ?? "not available yet" }),
           };
           if (entry.auth !== "login") {

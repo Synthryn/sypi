@@ -61,6 +61,15 @@ export interface ChatProviderDescriptor extends ModelListing {
   readonly login?: LoginMethod;
   /** Identity headers the host requires on every request beside the credential. */
   readonly headers?: (accountId: string) => Readonly<Record<string, string>>;
+  /**
+   * Turns the account's checked `route` settings into the dialect options it is stored with and the
+   * normalised settings; throws a message for the person when a setting is not acceptable. Only the
+   * signed-in person's settings reach it.
+   */
+  readonly accountOptions?: (
+    route: unknown,
+    keyed: boolean,
+  ) => { readonly options: ChatCompletionsOptions; readonly route: Record<string, string> };
 }
 
 export function builtInModel(
@@ -155,6 +164,7 @@ type DescriptorInput = Pick<
       | "quirks"
       | "login"
       | "headers"
+      | "accountOptions"
     >
   >;
 

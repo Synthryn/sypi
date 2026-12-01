@@ -21,6 +21,7 @@ import {
   cloudflareWorkersAiTransport,
 } from "./cloudflare-workers-ai/index.ts";
 import { snowflakeCortexProvider, snowflakeCortexTransport } from "./snowflake-cortex/index.ts";
+import { customEndpointProvider, customEndpointTransport } from "./custom-endpoint/index.ts";
 import { modalProvider, modalTransport } from "./modal/index.ts";
 import { bedrockMantleProvider, bedrockMantleTransport } from "./bedrock-mantle/index.ts";
 import { llamaCppProvider } from "./llama-cpp/index.ts";
@@ -154,6 +155,7 @@ const HOST_TRANSPORTS: Readonly<Record<string, HostTransport>> = {
   "cloudflare-workers-ai": cloudflareWorkersAiTransport,
   "snowflake-cortex": snowflakeCortexTransport,
   modal: modalTransport,
+  "custom-endpoint": customEndpointTransport,
   "bedrock-mantle": bedrockMantleTransport,
 };
 export function hostTransport(provider: string): HostTransport | undefined {
@@ -207,6 +209,7 @@ export const CHAT_PROVIDERS: readonly ChatProviderDescriptor[] = [
   opencodeZenProvider,
   opencodeGoProvider,
   litellmProvider,
+  customEndpointProvider,
   githubCopilotProvider,
   kimiCodeProvider,
   githubCopilotEnterpriseProvider,

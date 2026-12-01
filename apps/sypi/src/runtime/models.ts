@@ -56,6 +56,8 @@ export interface ProviderEntry {
   readonly secretOptional: boolean;
   /** Present when the runtime cannot create an account for this provider yet, and why. */
   readonly refusal?: string;
+  /** Sign-in disclosures from the runtime (`WARNING: …` where prompts go, `HINT: …`); shown on the form. */
+  readonly notes?: readonly string[];
   readonly accounts: readonly SignedInAccount[];
 }
 

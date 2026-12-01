@@ -98,6 +98,17 @@ function expectedService(provider: string): string {
   return chatProvider(provider)?.options?.service ?? provider;
 }
 
+/** Whether stored options point the `local` service at an HTTPS address instead of loopback. */
+function remoteLocalEndpoint(optionsJson: string | undefined): boolean {
+  try {
+    const dialect: unknown = JSON.parse(optionsJson ?? "{}")?.["chat-completions"];
+    const local = isRecord(dialect) ? dialect["local"] : undefined;
+    return isRecord(local) && String(local["endpoint"]).startsWith("https://");
+  } catch {
+    return false;
+  }
+}
+
 /** A keyless account sends no credential; its stored secret is an unused placeholder. */
 function isKeyless(binding: CredentialBinding): boolean {
   const descriptor = chatProvider(binding.provider);
@@ -254,6 +265,14 @@ export class ProviderAccounts {
       }
     } else if (!optionsJson && (kind === "messages" || kind === "generate-content"))
       optionsJson = JSON.stringify({ [kind]: { maxOutputTokens: 4096 } });
+    if (descriptor?.accountOptions !== undefined) {
+      const custom = descriptor.accountOptions(splitRouteOptions(optionsJson).route, keyed);
+      optionsJson = JSON.stringify({ "chat-completions": custom.options, route: custom.route });
+    } else if (kind === "chat-completions" && remoteLocalEndpoint(optionsJson)) {
+      throw new Error(
+        `${descriptor?.label ?? input.provider} is loopback only; use the custom endpoint provider for a remote host`,
+      );
+    }
     if (!optionsJson && kind === "chat-completions") {
       if (descriptor !== undefined && descriptor.options === null)
         throw new Error(

@@ -3557,7 +3557,6 @@ it("Moonshot preserves explicit model controls, tool deltas, and cache usage", a
 it("selected anonymous loopback endpoint rejects unapproved destinations", async () => {
   const localSelection = { ...selection, apiKey: "" };
   const rejectedEndpoints = [
-    "https://127.0.0.1:1234/v1/chat/completions",
     "http://localhost:1234/v1/chat/completions",
     "http://127.1:1234/v1/chat/completions",
     "http://127.0.0.256:1234/v1/chat/completions",
