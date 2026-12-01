@@ -9,17 +9,25 @@ import { createStore } from "../state/create-store.ts";
 export const tooltipsReady = createStore(true);
 
 /**
+ * Load react-stately now. Requiring it from SyTUI's location fills the same module cache entry
+ * SyTUI's own lazy load reads; where it is not resolvable from here, SyTUI loads it on the first
+ * tooltip, as before.
+ */
+export function preloadTooltips(): void {
+  try {
+    createRequire(import.meta.resolve("sytui"))("react-stately");
+  } catch {
+    // SyTUI loads it itself
+  }
+}
+
+/**
  * Turn the tooltips on, loading react-stately first in a task of its own, so the stall lands while
  * the screen is idle instead of inside the first hover or keystroke that renders a tooltip.
- * Requiring it from SyTUI's location fills the same module cache entry SyTUI's own lazy load reads.
  */
 export function enableTooltips(): void {
   setImmediate(() => {
-    try {
-      createRequire(import.meta.resolve("sytui"))("react-stately");
-    } catch {
-      // not resolvable from here: SyTUI loads it on the first tooltip, as before
-    }
+    preloadTooltips();
     tooltipsReady.set(true);
   });
 }

@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useCallback, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import { useStore } from "../../state/store.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -42,6 +42,8 @@ export function ReplayView({
   const t = config.replay;
   const { columns, rows } = useRenderContext().viewport;
   const state = useStore(replay.state, (s) => s);
+  // One function for every render, so the rows and scrubber cells that take it can stay as drawn.
+  const select = useCallback((id: string) => replay.select(id), [replay]);
   const entities = useStore(client, (s) => s.entities);
   const frame = replay.frame();
   const { all, visible, at } = frame;
@@ -111,7 +113,7 @@ export function ReplayView({
       ) : (
         <>
           {t.showSummary && <span className={`${px(pad)} text-subtle`}>{summary}</span>}
-          <Scrubber frame={frame} select={(id) => replay.select(id)} />
+          <Scrubber frame={frame} select={select} />
           <div className={`flex flex-row flex-wrap items-center ${px(pad)} ${gap}`}>
             {EVENT_KINDS.map((kind) => (
               <Button
@@ -149,7 +151,7 @@ export function ReplayView({
                   frame={frame}
                   rows={listRows}
                   longest={stats.longestMs}
-                  select={(id) => replay.select(id)}
+                  select={select}
                 />
               </div>
               <div

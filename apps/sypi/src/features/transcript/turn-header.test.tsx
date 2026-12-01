@@ -111,11 +111,13 @@ describe("turn headers", () => {
   });
 
   it("counts how long ago in relative mode", async () => {
-    const { view, emit, settle } = await mount({ turns: { timestamps: "relative" } });
+    const { view, emit, settle, config } = await mount({ turns: { timestamps: "relative" } });
     emit(...turn(1));
     await settle();
     expect(view.frame()).toContain("just now");
     vi.setSystemTime(new Date(2026, 10, 28, 9, 12, 0));
+    // Headers are drawn on a change, not on a clock: a settings change is what draws them again.
+    config.set((current) => ({ ...current }));
     await settle();
     expect(view.frame()).toContain("7m ago");
   });

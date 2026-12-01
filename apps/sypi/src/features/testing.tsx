@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useMemo, type ReactElement } from "react";
 import { ThemeProvider } from "sytui";
 import { render } from "sytui/testing";
 import { createActionRegistry, type ActionRegistry } from "../actions/registry.ts";
@@ -9,6 +9,7 @@ import { createAppStore } from "../state/app-state.ts";
 import { createClientStore } from "../state/client-store.ts";
 import { useStore } from "../state/store.ts";
 import { createStore, type Store } from "../state/create-store.ts";
+import { preloadTooltips } from "../ui/tooltips.ts";
 import { testConfig } from "../testing/settings.ts";
 import { EnvironmentProvider } from "../theme/context.tsx";
 import { tailwindThemeCss, themeVariables } from "../theme/css.ts";
@@ -60,12 +61,15 @@ export async function mountFeature(
 
   function Harness(): ReactElement {
     const current = useStore(config, (value) => value);
+    // Stable like the app's own: a fresh object per render would redraw every consumer of the context.
+    const environment = useMemo(
+      () => ({ theme, config: current, actions, graphics: options.graphics ?? false }),
+      [current],
+    );
     return (
       <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>
         <SlotsProvider value={slots}>
-          <EnvironmentProvider
-            value={{ theme, config: current, actions, graphics: options.graphics ?? false }}
-          >
+          <EnvironmentProvider value={environment}>
             <div className="flex flex-col h-full w-full bg-canvas text-ink">
               {options.shellRows === true && <span>HEADER</span>}
               {slotIds.map((id) => (
@@ -78,6 +82,8 @@ export async function mountFeature(
       </ThemeProvider>
     );
   }
+  // The app loads the tooltip machinery before its first screen is used; a timed page open must not pay for it.
+  preloadTooltips();
   const view = await render(<Harness />, {
     columns: options.columns ?? 100,
     rows: options.rows ?? 24,

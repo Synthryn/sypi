@@ -1,9 +1,40 @@
-import type { ReactElement } from "react";
+import { memo, type ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
-import { bucketKinds } from "./model.ts";
+import { bucketKinds, type EventKind, type Visible } from "./model.ts";
 import type { Frame } from "./state.ts";
 import { toneOf } from "./present.ts";
 import { fill } from "../../text/template.ts";
+
+/** One cell of the strip; only the cell under the cursor changes on a step, so the others are not redrawn. */
+const Cell = memo(function Cell({
+  cell,
+  cells,
+  kind,
+  active,
+  visible,
+  select,
+}: {
+  readonly cell: number;
+  readonly cells: number;
+  readonly kind: EventKind;
+  readonly active: boolean;
+  readonly visible: Visible;
+  readonly select: (id: string) => void;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const t = config.replay;
+  return (
+    <button
+      className={active ? "text-ink bg-selected" : toneOf(t, kind)}
+      onClick={() => {
+        const first = visible.list[Math.floor((cell * visible.list.length) / cells)];
+        if (first !== undefined) select(first.id);
+      }}
+    >
+      {active ? t.cursor : t.cell}
+    </button>
+  );
+});
 
 /** A strip with a cell per run of events, coloured by what the run holds; pressing a cell selects its first event. */
 export function Scrubber({
@@ -23,17 +54,16 @@ export function Scrubber({
     <div className="flex flex-row items-center gap-2 px-2">
       <div className={`flex flex-row ${theme.typography.mono}`}>
         {kinds.map((kind, cell) => (
-          <button
-            // Cells have no identity but their place in the strip.
+          // Cells have no identity but their place in the strip.
+          <Cell
             key={cell}
-            className={cell === here ? "text-ink bg-selected" : toneOf(t, kind)}
-            onClick={() => {
-              const first = list[Math.floor((cell * list.length) / kinds.length)];
-              if (first !== undefined) select(first.id);
-            }}
-          >
-            {cell === here ? t.cursor : t.cell}
-          </button>
+            cell={cell}
+            cells={kinds.length}
+            kind={kind}
+            active={cell === here}
+            visible={frame.visible}
+            select={select}
+          />
         ))}
       </div>
       <span className="text-subtle shrink-0">

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createRuntimeAdapter, type RuntimeEntry } from "../../runtime/adapter.ts";
+import { createClientStore } from "../../state/client-store.ts";
+import { createGrouper } from "./groups.ts";
 import { configWith, mountFeature } from "../testing.tsx";
 import { transcriptFeature } from "./index.ts";
 
@@ -97,5 +99,40 @@ describe("a long turn", () => {
     await m.settle();
     await m.view.user.scroll(m.view.getByText("step 15"), -50);
     expect(labels(m.view.frame())).toBe(1);
+  });
+});
+
+describe("grouping a long session", () => {
+  it("looks each reply up from its neighbour, not by searching the session's ids", () => {
+    const client = createClientStore({ schedule: () => () => undefined });
+    client.switchSession("s1");
+    let seq = 0;
+    for (let n = 0; n < 200; n++) {
+      const role = n % 2 === 0 ? "user" : "assistant";
+      client.push(
+        { sessionId: "s1", seq: ++seq, type: "message.started", messageId: `m${n}`, role },
+        {
+          sessionId: "s1",
+          seq: ++seq,
+          type: "block.delta",
+          messageId: `m${n}`,
+          blockId: `b${n}`,
+          text: "x",
+        },
+      );
+    }
+    client.flush();
+    const state = client.get();
+    const ids = state.entities.sessions["s1"]?.messageIds ?? [];
+    let searches = 0;
+    Object.defineProperty(ids, "indexOf", {
+      value: () => {
+        searches++;
+        return -1;
+      },
+    });
+    const groups = createGrouper()(state, "s1", ids, true, 50);
+    expect(groups).toHaveLength(200);
+    expect(searches).toBe(0);
   });
 });

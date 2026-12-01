@@ -28,16 +28,22 @@ export function packageRequest(text: string): PackageRequest | undefined {
 export function isPackageReply(state: ClientState, messageId: string): boolean {
   const message = selectMessage(state, messageId);
   const ids = state.entities.sessions[message?.sessionId ?? ""]?.messageIds;
-  const before = ids?.[(ids?.indexOf(messageId) ?? 0) - 1];
-  const text = (selectMessage(state, before ?? "")?.blockIds ?? [])
-    .map((id) => selectBlock(state, id)?.text ?? "")
-    .join("\n");
-  return (
-    message?.role === "assistant" &&
-    message.failure === undefined &&
-    selectMessage(state, before ?? "")?.role === "user" &&
-    packageRequest(text) !== undefined
-  );
+  return repliesToPackage(state, messageId, ids?.[(ids?.indexOf(messageId) ?? 0) - 1]);
+}
+
+/** `isPackageReply` for a caller that already knows the message just before `messageId`. */
+export function repliesToPackage(
+  state: ClientState,
+  messageId: string,
+  before: string | undefined,
+): boolean {
+  const message = selectMessage(state, messageId);
+  const asked = selectMessage(state, before ?? "");
+  if (message?.role !== "assistant" || message.failure !== undefined || asked?.role !== "user") {
+    return false;
+  }
+  const text = asked.blockIds.map((id) => selectBlock(state, id)?.text ?? "").join("\n");
+  return packageRequest(text) !== undefined;
 }
 
 /**

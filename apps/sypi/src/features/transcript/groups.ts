@@ -1,6 +1,6 @@
 import type { ClientState } from "../../state/client-store.ts";
 import { selectMessage, shallowEqualArray } from "../../state/selectors.ts";
-import { isPackageReply } from "./package-request.tsx";
+import { repliesToPackage } from "./package-request.tsx";
 
 /** Message ids drawn as one chat-app bubble: the first is the leader, the rest follow it. */
 export interface Group extends ReadonlyArray<string> {
@@ -35,7 +35,7 @@ function groupsOf(
       !saved.has(id) &&
       message?.role === "assistant" &&
       message.failure === undefined &&
-      !(selectMessage(state, previous ?? "")?.role === "user" && isPackageReply(state, id));
+      !repliesToPackage(state, id, previous);
     if (joins && open !== undefined && open.length < chunk) open.push(id);
     else if (joins && open !== undefined) {
       open.continues = true;

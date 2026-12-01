@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { memo, type ReactElement } from "react";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -14,7 +14,7 @@ import { fill } from "../../text/template.ts";
 export const windowStart = (at: number, total: number, rows: number): number =>
   Math.max(0, Math.min(at - Math.floor(rows / 2), total - rows));
 
-function Row({
+const Row = memo(function Row({
   state,
   event,
   selected,
@@ -56,7 +56,7 @@ function Row({
       )}
     </button>
   );
-}
+});
 
 /** The visible events, `rows` of them at a time around the selection: a long session costs no more than a short one. */
 export function EventList({

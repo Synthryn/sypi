@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { memo, useCallback, useEffect, useRef, type ReactElement } from "react";
 import { useRenderContext, type DirectHandle } from "sytui";
 import type { LibrarySession } from "../../runtime/control.ts";
 import type { SessionForkLink } from "../../runtime/fork-control.ts";
@@ -26,12 +26,14 @@ interface KeyEvent {
   stopPropagation(): void;
 }
 
-function Row({
+/** Memoized: a step of the selection redraws the two rows it touches, not the whole window. */
+const Row = memo(function Row({
   library,
   session,
   selected,
   marked,
   link,
+  depth,
   refocus,
   roomy,
 }: {
@@ -42,6 +44,8 @@ function Row({
   readonly marked: boolean | undefined;
   /** Where the session was forked from, when forks are nested. */
   readonly link: SessionForkLink | undefined;
+  /** How many listed ancestors the session has. */
+  readonly depth: number;
   /** Gives the page's key field the focus back after a tap. */
   readonly refocus: () => void;
   /** The row is tall enough to carry where a fork came from under its title. */
@@ -52,7 +56,6 @@ function Row({
   const marks = [session.pinned ? ui.pinned : "", session.archived ? ui.archived : ""].filter(
     (mark) => mark !== "",
   );
-  const depth = link === undefined ? 0 : library.depthOf(session.id);
   const indent = config.fork.treeIndent.repeat(Math.max(0, depth - 1));
   const forked = link === undefined ? "" : linkLine(link, config);
   return (
@@ -77,7 +80,7 @@ function Row({
       }}
     />
   );
-}
+});
 
 /** The full-screen session library: search, pin, archive, rename, sort and open. */
 export function LibraryView({ library }: { readonly library: Library }): ReactElement {
@@ -105,6 +108,7 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
   const field = useRef<DirectHandle>(null);
   // The page took the composer's place: the field takes its focus, again after each mode switch.
   useEffect(() => field.current?.focus(), [renaming]);
+  const refocus = useCallback(() => field.current?.focus(), []);
 
   const onKeyDown = (event: KeyEvent): void => {
     const consume = (): void => {
@@ -266,7 +270,8 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
               selected={session.id === state.selected}
               marked={state.marked.size === 0 ? undefined : state.marked.has(session.id)}
               link={nested ? state.forks.get(session.id) : undefined}
-              refocus={() => field.current?.focus()}
+              depth={nested && state.forks.has(session.id) ? library.depthOf(session.id) : 0}
+              refocus={refocus}
               roomy={rowHeight > 1}
             />
           ))}
