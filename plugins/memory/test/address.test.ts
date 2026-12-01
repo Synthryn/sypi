@@ -1,0 +1,54 @@
+import { expect, it } from "vitest";
+import manifest from "../sypi-plugin.json" with { type: "json" };
+import { fakeHost, scope, seed, type FakeHost } from "./fake-host.ts";
+
+const read = async (host: FakeHost, path: string, at = scope()) =>
+  (
+    (await host.consumer.invoke(
+      "address",
+      "occurrence-a",
+      at,
+      { path, query: "" },
+      () => true,
+    )) as {
+      text: string;
+    }
+  ).text;
+
+it("declares a read-only address tool, so the host reads it through the package's consent", () => {
+  expect(manifest.tools.find((tool) => tool.contributionId === "address")?.consent).toEqual({
+    family: "plugin",
+    capability: "tool.invoke",
+    readOnly: true,
+  });
+});
+
+it("lists the profile's memories and reads one with its source", async () => {
+  const host = fakeHost();
+  await seed(host);
+  await host.save("db-port", "The database listens on port 5432", "ops notes");
+  const list = await read(host, "");
+  expect(list).toContain("4 memories");
+  expect(list).toContain("style-tabs: The user prefers tabs for indentation");
+  expect(await read(host, "db-port")).toBe(
+    "db-port\nSource: ops notes\n\nThe database listens on port 5432",
+  );
+});
+
+it("reads nothing that is not there and nothing of another profile", async () => {
+  const host = fakeHost();
+  await seed(host);
+  await expect(read(host, "missing")).rejects.toThrow(/No memory missing/u);
+  await expect(read(host, "", { ...scope(), profileId: "other" })).rejects.toThrow(
+    /Foreign memory scope/u,
+  );
+});
+
+it("changes nothing in the store", async () => {
+  const host = fakeHost();
+  await seed(host);
+  const before = JSON.stringify([...host.state]);
+  await read(host, "");
+  await read(host, "db-port");
+  expect(JSON.stringify([...host.state])).toBe(before);
+});

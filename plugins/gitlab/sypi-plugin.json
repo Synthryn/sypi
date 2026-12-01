@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "displayName": "GitLab",
   "toolTitles": {
+    "address": "Read GitLab address",
     "gitlab_read": "Read GitLab",
     "gitlab_comment": "Comment on GitLab"
   },
@@ -246,6 +247,49 @@
         "family": "plugin",
         "capability": "tool.invoke",
         "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "address",
+      "description": "Read GitLab merge requests and issues: @gitlab/<group>/<project>/merge_requests|issues[/<n>]",
+      "handler": {
+        "id": "address",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "required": ["path", "query"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 262144
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "readOnly": true
       }
     }
   ],

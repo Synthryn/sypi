@@ -42,6 +42,13 @@ files. Plugin views offer text, groups and buttons only, so cards use those with
 The repository is `repository` (`owner/name`) in a call, else the package setting, else the
 workspace `origin` remote when it is on the configured host.
 
+## Address kind
+
+The model can read `@github/<owner>/<repo>/issues[/<n>]`, `@github/<owner>/<repo>/pulls[/<n>]` and
+`@github/<owner>/<repo>/pulls/<n>/diff` as text; a list takes `?state=open|closed|all&limit=<n>`.
+It is a read-only tool (`address`) that uses the same `gh` login or read destination as the other
+reads, asks for the same consent, and exists only while the package is enabled.
+
 ## Two ways to reach GitHub
 
 1. **The GitHub CLI** (preferred when it is signed in). The package runs `gh api` itself with fixed

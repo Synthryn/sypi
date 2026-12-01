@@ -8,6 +8,7 @@ import {
   toHostJson,
 } from "sypi/sdk/host";
 import type { ContributionDelivery } from "sypi/sdk/contributions";
+import { ADDRESS_CONTRIBUTION_ID, addressRequest } from "sypi/sdk/addresses";
 import { IDLE, root } from "./declarations.ts";
 import { allHosts, approvalKey, isApproved, parseAdded, type Host } from "./hosts.ts";
 import { interactionsOf, panelChildren } from "./panel.ts";
@@ -216,6 +217,36 @@ export class SshConsumer {
     }
   }
 
+  /** `@ssh-hosts/<host>/<path>`: `ssh.read` of an approved host, answered as text; a refusal is the text. */
+  private async address(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    input: PluginHostJson,
+    remainingMs: number,
+    signal?: AbortSignal,
+  ): Promise<PluginHostJson> {
+    const [host = "", ...rest] = addressRequest(input).path.split("/");
+    const path = rest.join("/");
+    const args = { host, path: /^(~|\.)\//u.test(path) ? path : `/${path}` };
+    const found = (await this.invoke(
+      occurrenceId,
+      scope,
+      "ssh.read",
+      args,
+      remainingMs,
+      signal,
+    )) as {
+      refused: boolean;
+      exitCode: number | null;
+      content: string;
+      stderr: string;
+      truncated: boolean;
+    };
+    if (found.refused || found.exitCode !== 0)
+      return { text: `Not read: ${found.stderr || `exit ${found.exitCode}`}` };
+    return { text: found.truncated ? `${found.content}\n[cut at the output cap]` : found.content };
+  }
+
   async invoke(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -224,6 +255,8 @@ export class SshConsumer {
     remainingMs: number,
     signal?: AbortSignal,
   ): Promise<PluginHostJson> {
+    if (tool === ADDRESS_CONTRIBUTION_ID)
+      return this.address(occurrenceId, scope, input, remainingMs, signal);
     try {
       return await this.run(occurrenceId, scope, tool, input, remainingMs, signal);
     } catch (error) {

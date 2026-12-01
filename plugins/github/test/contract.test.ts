@@ -35,6 +35,7 @@ const READS: Record<string, unknown> = {
   "github.search.code": { query: "Cache" },
   "github.release.list": {},
   "github.release.view": { tag: "v1.0.0" },
+  address: { path: "acme/app/pulls/7/diff", query: "" },
 };
 const WRITE_CALLS: Record<string, unknown> = {
   "github.issue.create": { title: "Crash", body: "Steps", labels: ["bug"] },

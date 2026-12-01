@@ -4,6 +4,8 @@ import type {
   PluginHostMethodMap,
   PluginHostScope,
 } from "sypi/sdk/host";
+import { ADDRESS_CONTRIBUTION_ID, addressRequest } from "sypi/sdk/addresses";
+import { readAddress } from "./address.ts";
 import { Github, type Repository } from "./api.ts";
 import { repositoryOf, type ToolContext } from "./args.ts";
 import { pullList, runList } from "./cards.ts";
@@ -130,6 +132,8 @@ export class GithubConsumer {
     const ctx = this.toolContext(config, new Github(gateway.transport));
     if (WRITES.includes(handlerId))
       return this.stage(occurrenceId, scope, handlerId, args, ctx, config, gateway, remainingMs);
+    if (handlerId === ADDRESS_CONTRIBUTION_ID)
+      return { text: await readAddress(addressRequest(input), ctx) };
     const result = await readTool(handlerId, args, ctx);
     if (result.card) {
       const context = this.context(scope);

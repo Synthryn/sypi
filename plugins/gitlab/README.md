@@ -19,6 +19,14 @@ comment). A pipeline opens with its jobs; a failed job has a **Retry** button. T
 single-line rows with whole-row buttons, so it works at 45 columns on a phone; a client that draws no badges
 shows them as plain words.
 
+## Address kind
+
+The model can read `@gitlab/<group>/<project>/merge_requests[/<n>]`, `.../issues[/<n>]` and
+`.../pipelines[/<id>]` as text (leave the project out for this checkout's); a list takes
+`?state=opened|closed|merged|all&limit=<n>`. It is a read-only tool (`address`) that uses the same
+read destination as `gitlab_read`, asks for the same consent, and exists only while the package is
+enabled.
+
 ## Connect it
 
 1. In GitLab create a personal access token (_Preferences > Access tokens_): scope `read_api` to read, `api` to

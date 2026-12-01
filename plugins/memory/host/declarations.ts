@@ -1,4 +1,9 @@
 import type { ContributionDescriptor, ToolSchema } from "sypi/sdk/contributions";
+import {
+  ADDRESS_CONTRIBUTION_ID,
+  ADDRESS_INPUT_SCHEMA,
+  ADDRESS_OUTPUT_SCHEMA,
+} from "sypi/sdk/addresses";
 import type { PluginTransformInput } from "sypi/sdk/hooks";
 
 /** Observer phases that read the store into the process's copy before the first request needs it. */
@@ -20,7 +25,22 @@ const outputSchema = object({ result: { type: "string" } }, ["result"]);
 const query = { type: "string" as const, minLength: 1, maxLength: 1024 };
 /** Memory tools that only look things up. */
 const READ_ONLY: ReadonlySet<string> = new Set(["read", "search", "recall"]);
-export const tools = [
+const addressTool = {
+  kind: "tool" as const,
+  contributionId: ADDRESS_CONTRIBUTION_ID,
+  description: "Read saved memories: @memory lists them, @memory/<note> reads one",
+  handler: { id: ADDRESS_CONTRIBUTION_ID, inputContract: "json-v1", outputContract: "json-v1" },
+  inputSchemaRevision: "json-v1",
+  outputSchemaRevision: "json-v1",
+  inputSchema: ADDRESS_INPUT_SCHEMA,
+  outputSchema: ADDRESS_OUTPUT_SCHEMA,
+  consent: {
+    family: "plugin" as const,
+    capability: "tool.invoke" as const,
+    readOnly: true as const,
+  },
+};
+const memoryTools = [
   {
     name: "write",
     description: "Store or replace profile memory with source provenance",
@@ -88,6 +108,7 @@ export const tools = [
     ...(READ_ONLY.has(name) ? { readOnly: true as const } : {}),
   },
 }));
+export const tools = [...memoryTools, addressTool];
 const commandDescriptions: Readonly<Record<string, string>> = {
   list: "List profile memories and provenance",
   delete: "Delete a profile memory by id",

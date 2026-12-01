@@ -13,12 +13,17 @@ describe("what the host is told", () => {
     expect(placeholderValid()).toBe(true);
   });
 
-  it("names a read-only tool, and a writing one that asks on every call", () => {
+  it("names read-only tools, and a writing one that asks on every call", () => {
     expect(manifest.tools.map((tool) => [tool.contributionId, tool.consent])).toEqual([
       ["gitlab_read", { family: "plugin", capability: "tool.invoke", readOnly: true }],
       ["gitlab_comment", { family: "plugin", capability: "tool.invoke", everyCall: true }],
+      ["address", { family: "plugin", capability: "tool.invoke", readOnly: true }],
     ]);
-    expect(Object.keys(manifest.toolTitles).toSorted()).toEqual(["gitlab_comment", "gitlab_read"]);
+    expect(Object.keys(manifest.toolTitles).toSorted()).toEqual([
+      "address",
+      "gitlab_comment",
+      "gitlab_read",
+    ]);
   });
 
   it("asks for the network and the panel only, and offers the guided HTTP setup", () => {

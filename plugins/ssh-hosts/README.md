@@ -33,6 +33,13 @@ forgets its approval.
 A command that exits non-zero is a normal result (`exitCode`); `255` is ssh itself failing (unreachable
 host, rejected key, unknown host key). Output is capped while it is read, stdout and stderr separately.
 
+## Address kind
+
+`@ssh-hosts/<host>/<path>` reads a remote file as text (a path with no `~/` or `./` start is absolute,
+so `@ssh-hosts/web/etc/hosts` is `/etc/hosts`). It is `ssh.read` behind a read-only `address` tool: the
+host must be known and approved, the file is cut at the `maxOutput` setting (at most 20000 bytes, one
+host frame), and a refusal comes back as the text. No new host, destination or consent is involved.
+
 ## What ssh is told
 
 `ssh -T -o BatchMode=yes -o ConnectTimeout=N -o ClearAllForwardings=yes [-p port] -- <destination> <command>`

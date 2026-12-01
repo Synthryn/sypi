@@ -394,3 +394,28 @@ describe("the SSH agent", () => {
     expect(await socketOf(t)).toBe("/home/me/own.sock");
   });
 });
+
+const address = async (t: ReturnType<typeof setup>, path: string) =>
+  ((await t.call("address", { path, query: "" })) as { text: string }).text;
+
+describe("@ssh-hosts address", () => {
+  it("reads a file of an approved host as text, and says when it is cut", async () => {
+    const t = await configured();
+    await t.press("approve:web");
+    const file = join(root, "address.txt");
+    writeFileSync(file, "alpha\nbeta\n");
+    expect(await address(t, `web${file}`)).toBe("alpha\nbeta\n");
+    await t.press("set", { kind: "input", text: "maxOutput 1000" });
+    writeFileSync(file, "x".repeat(1500));
+    expect(await address(t, `web${file}`)).toBe(`${"x".repeat(1000)}\n[cut at the output cap]`);
+  });
+
+  it("runs nothing until the host is approved, and names a missing file", async () => {
+    const t = await configured();
+    const before = fake.calls().length;
+    expect(await address(t, "web/etc/hosts")).toMatch(/^Not read: .*not approved/u);
+    expect(fake.calls()).toHaveLength(before);
+    await t.press("approve:web");
+    expect(await address(t, "web/no/such/file")).toMatch(/^Not read: cannot read regular file/u);
+  });
+});

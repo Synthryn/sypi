@@ -16,6 +16,8 @@ import {
   type MemoryAction,
   type MemoryRecord,
 } from "../src/protocol.ts";
+import { ADDRESS_CONTRIBUTION_ID, type AddressReply } from "sypi/sdk/addresses";
+import { memoryAddress } from "./address.ts";
 import { Publisher, textNode } from "./panel.ts";
 import { AutoRecall, type Outcome } from "./auto-recall.ts";
 import { Recall, type Fits, type Output, type Port } from "./recall.ts";
@@ -353,7 +355,7 @@ export class MemoryConsumer implements Port {
     input: unknown,
     fits: Fits,
     remainingMs: number,
-  ): Promise<Output | undefined> {
+  ): Promise<Output | AddressReply | undefined> {
     const args = input as {
       id?: string;
       query?: string;
@@ -363,6 +365,8 @@ export class MemoryConsumer implements Port {
       arguments?: { text?: string } | null;
     };
     switch (handlerId) {
+      case ADDRESS_CONTRIBUTION_ID:
+        return memoryAddress(input, (await this.read(occurrenceId)).snapshot, fits);
       case "memory.recall":
         return this.recall.recall(occurrenceId, scope, args as { query: string }, fits);
       case "memory.pin":
