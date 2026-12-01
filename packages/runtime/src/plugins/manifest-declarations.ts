@@ -25,13 +25,12 @@ import {
   MAX_MANIFEST_BYTES,
   stringArray,
 } from "./manifest-values.ts";
+import { COMMAND_ICON, COMMAND_NAME } from "../../../protocol/src/plugin-contribution-guards.ts";
 import {
-  COMMAND_ICON,
-  COMMAND_NAME,
   type ContributionMode,
   type ContributionDescriptor,
-  isContributionDescriptor,
 } from "../../../protocol/src/plugin-contribution-contract.ts";
+import { isContributionDescriptor } from "../../../protocol/src/plugin-contribution-validation.ts";
 import type { PluginSettingField } from "../../../protocol/src/schemas/plugin-settings.ts";
 
 export function parseIdentity(value: unknown): PluginManifestIdentity | undefined {

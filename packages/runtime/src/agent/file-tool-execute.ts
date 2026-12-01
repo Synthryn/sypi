@@ -8,7 +8,7 @@ import {
 import { isReadOnlySubmission } from "../sessions/admission-ceiling.ts";
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
-import type { ManagedFileToolResult } from "../tools/managed-files.ts";
+import type { ManagedFileToolResult } from "../tools/managed-files/types.ts";
 import {
   BatchActivity,
   batchIntentsOf,

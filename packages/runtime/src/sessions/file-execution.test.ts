@@ -2,7 +2,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
+import type {
+  ManagedFileApprovalRequest,
+  ManagedFileOwnerPort,
+} from "../tools/managed-files/types.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
 import { openJournal, type JournalScope } from "../storage/journal.ts";

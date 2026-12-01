@@ -43,7 +43,7 @@ import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
 } from "../service/application.ts";
-import type { ManagedFileOwnerPort } from "../tools/managed-files.ts";
+import type { ManagedFileOwnerPort } from "../tools/managed-files/types.ts";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

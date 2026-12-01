@@ -1,5 +1,5 @@
 import type { PluginManagementPeer } from "../../../../packages/client/src/plugins.ts";
-import type { PublicClientNode } from "../../../../packages/protocol/src/public-session-contract.ts";
+import type { PublicClientNode } from "../../../../packages/protocol/src/public-session-nodes.ts";
 import type { ContributionRecord } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import type { PluginManifest } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import { catalogManifestMatches } from "../../../../packages/runtime/src/plugins/catalog.ts";

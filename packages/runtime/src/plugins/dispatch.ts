@@ -24,7 +24,7 @@ import { invokeCommand } from "./dispatch-command.ts";
 import { invokeCustomization } from "./dispatch-customization.ts";
 import { invokeTool } from "./dispatch-tool.ts";
 import { type PresentationDelivery, viewAction } from "./dispatch-presentation.ts";
-import type { PublicParams } from "../../../protocol/src/public-session-contract.ts";
+import type { PublicParams } from "../../../protocol/src/public-session-methods.ts";
 import { randomUUID } from "node:crypto";
 
 export interface CommandOwner {

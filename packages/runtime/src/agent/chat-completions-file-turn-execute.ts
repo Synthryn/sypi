@@ -1,3 +1,13 @@
+import {
+  appendAssistantMessage,
+  appendToolResults,
+  closeStoppedConversation,
+  closeFailedProviderRequest,
+  completeRefusedConversationIfSafe,
+  preflightAssistantMessage,
+  completeConversationSubmission,
+} from "../context/request-conversation.ts";
+import { ProviderRequestContextError } from "../context/request-records.ts";
 import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
 import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
 import {
@@ -16,17 +26,9 @@ import {
 import { safeFailureUsage } from "../providers/_dialects/chat-completions-results.ts";
 import type { FileToolDescriptions } from "../context/tool-descriptions.ts";
 import {
-  appendAssistantMessage,
-  appendToolResults,
   buildProviderRequestIntent,
   captureProviderRequestContext,
-  closeStoppedConversation,
-  closeFailedProviderRequest,
-  completeConversationSubmission,
-  completeRefusedConversationIfSafe,
   hasCurrentSkillAuthority,
-  preflightAssistantMessage,
-  ProviderRequestContextError,
   validateProviderRequestCapacity,
 } from "../context/request-context.ts";
 import { continueBeforeSettle } from "./settle.ts";

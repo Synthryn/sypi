@@ -1,5 +1,5 @@
 import type { ContributionRecord } from "../../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
-import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import type { PluginViews, ViewDelivery } from "../../runtime/plugin-views.ts";
 import { newestPerView } from "./text.ts";
 

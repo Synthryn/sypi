@@ -7,7 +7,10 @@ import type { ControlObject, ControlValue } from "../../../protocol/src/session-
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
-import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
+import type {
+  ManagedFileApprovalRequest,
+  ManagedFileOwnerPort,
+} from "../tools/managed-files/types.ts";
 import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
 import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";

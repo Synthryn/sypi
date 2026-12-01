@@ -1,6 +1,6 @@
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
-import { replayEventProjection } from "../../../protocol/src/event-contract.ts";
-import { parsePrivateSavedSidebarRead } from "../../../runtime/src/profiles/drafts.ts";
+import { replayEventProjection } from "../../../protocol/src/event-projection.ts";
+import { parsePrivateSavedSidebarRead } from "../../../runtime/src/profiles/drafts/saved-sidebar.ts";
 import type { RemoteWorkspaceSnapshot } from "../remote-profile-peer.ts";
 import { type SavedDemand, StaleProfileReply, settleSavedDemand } from "./peer-state.ts";
 import { resultObject, text } from "./wire.ts";

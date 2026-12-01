@@ -1,3 +1,4 @@
+import { appendAdmittedUserMessage } from "../context/request-conversation.ts";
 import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
 import type { RecordContributors } from "../usage/contributors.ts";
 import type { RecordUsage } from "../usage/reported.ts";
@@ -11,7 +12,7 @@ import {
   captureFileToolDescriptions,
   type FileToolDescriptions,
 } from "../context/tool-descriptions.ts";
-import { appendAdmittedUserMessage } from "../context/request-context.ts";
+
 import type { OpenJournal } from "../storage/journal.ts";
 import {
   assertFileTurnIdentitySecretFree,

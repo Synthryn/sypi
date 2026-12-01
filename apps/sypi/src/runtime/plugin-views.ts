@@ -7,7 +7,7 @@ import type {
   PublicParams,
   PublicView,
   PublicViewBinding,
-} from "../../../../packages/protocol/src/public-session-contract.ts";
+} from "../../../../packages/protocol/src/public-session-methods.ts";
 import type { ControlResult } from "./control.ts";
 
 /** One thing a package published for the session, with the handles that make its controls live. */

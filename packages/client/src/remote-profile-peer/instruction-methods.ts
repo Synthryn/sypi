@@ -6,7 +6,7 @@ import type {
   ProfileDraftInstructionsFollowResult,
   ProfileDraftInstructionsFreezeResult,
   ProfileDraftSaveResult,
-} from "../../../runtime/src/profiles/drafts.ts";
+} from "../../../runtime/src/profiles/drafts/types.ts";
 import { resultObject } from "./wire.ts";
 import { definition } from "./profile-wire.ts";
 import type { PeerContext } from "./peer-context.ts";

@@ -1,3 +1,12 @@
+import {
+  appendAssistantMessage,
+  appendToolResults,
+  closeStoppedConversation as closeStoppedSubmission,
+  completeRefusedConversationIfSafe,
+  closeFailedProviderRequest,
+  completeConversationSubmission,
+} from "../context/request-conversation.ts";
+import { ProviderRequestContextError } from "../context/request-records.ts";
 import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
 import {
   withToolContributors,
@@ -13,16 +22,9 @@ import {
 } from "../providers/_dialects/responses.ts";
 import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
 import {
-  appendAssistantMessage,
-  appendToolResults,
   buildProviderRequestIntent,
   captureProviderRequestContext,
-  closeStoppedConversation as closeStoppedSubmission,
-  completeRefusedConversationIfSafe,
   hasCurrentSkillAuthority,
-  closeFailedProviderRequest,
-  completeConversationSubmission,
-  ProviderRequestContextError,
   validateProviderRequestCapacity,
 } from "../context/request-context.ts";
 import { continueBeforeSettle } from "./settle.ts";

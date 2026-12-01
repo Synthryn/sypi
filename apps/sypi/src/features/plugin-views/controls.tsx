@@ -1,4 +1,4 @@
-import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { useContext, useRef, useState, type ReactElement, type RefCallback } from "react";
 import { TextArea, useRenderContext, type DirectHandle } from "sytui";
 import { ICON_IDS, type IconId } from "../../theme/tokens.ts";

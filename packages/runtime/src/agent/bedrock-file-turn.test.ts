@@ -18,7 +18,10 @@ import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import type { ConversationRecord } from "../storage/conversation.ts";
 import { openJournal, type Journal, type OpenJournal } from "../storage/journal.ts";
-import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
+import type {
+  ManagedFileApprovalRequest,
+  ManagedFileOwnerPort,
+} from "../tools/managed-files/types.ts";
 import { CurrentMcpCatalogue } from "../mcp/tool-catalogue.ts";
 import type { CurrentMcpTransport } from "../mcp/current-lifecycle.ts";
 import type { ContributorObservation } from "../usage/contributors.ts";

@@ -8,19 +8,23 @@ import {
   PLUGIN_HOST_BOOTSTRAP_LIMITS,
   type PluginHostProtocol,
   type PluginHostFeature,
-  isPluginHostInstance,
   type PluginHostMethod,
   type PluginHostMethodMap,
-  encodePluginHostFrame,
   type PluginHostVersion,
   type PluginHostGrants,
   type PluginHostEnvelope,
-  decodePluginHostFrame,
-  negotiatePluginHost,
-  isPluginHostHandler,
-  isPluginHostScope,
   PLUGIN_HOST_MAX_DEADLINE_MS,
 } from "../../../protocol/src/plugin-host-contract.ts";
+import {
+  isPluginHostInstance,
+  isPluginHostHandler,
+  isPluginHostScope,
+} from "../../../protocol/src/plugin-host-guards.ts";
+import {
+  encodePluginHostFrame,
+  decodePluginHostFrame,
+  negotiatePluginHost,
+} from "../../../protocol/src/plugin-host-codec.ts";
 import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import {
   refuse,

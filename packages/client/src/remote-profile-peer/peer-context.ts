@@ -8,7 +8,7 @@ import type {
   PrivateSavedSidebarRead,
   GuardedReply,
   PrivateProfileEditorState,
-} from "../../../runtime/src/profiles/drafts.ts";
+} from "../../../runtime/src/profiles/drafts/types.ts";
 import type { PrivateLocalConnection } from "../local-connection.ts";
 import type { CachedProfileView, SavedDemand } from "./peer-state.ts";
 import type { McpApproval, DisplayedGrantChoice } from "./approval-wire.ts";

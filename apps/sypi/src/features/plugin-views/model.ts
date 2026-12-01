@@ -1,9 +1,7 @@
-import {
-  matchPublicAction,
-  type PublicActionValue,
-  type PublicClientNode,
-  type PublicParams,
-} from "../../../../../packages/protocol/src/public-session-contract.ts";
+import { matchPublicAction } from "../../../../../packages/protocol/src/public-session-bindings.ts";
+import { type PublicActionValue } from "../../../../../packages/protocol/src/public-session-views.ts";
+import { type PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
+import { type PublicParams } from "../../../../../packages/protocol/src/public-session-methods.ts";
 import type { PluginViewsConfig } from "../../config/domains/plugin-views.ts";
 import type { PluginViews, ViewDelivery } from "../../runtime/plugin-views.ts";
 import { createStore, type Store } from "../../state/create-store.ts";

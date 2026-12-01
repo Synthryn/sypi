@@ -1,12 +1,12 @@
 import { lstat, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { captureManagedFileSnapshotForAdmission } from "../tools/managed-files/snapshot.ts";
 import {
-  captureManagedFileSnapshotForAdmission,
   type ManagedFileAdmissionSnapshot,
   type ManagedFileExecution,
   type ManagedFileOwnerPort,
   type ManagedFileUserPolicy,
-} from "../tools/managed-files.ts";
+} from "../tools/managed-files/types.ts";
 import type { SkillDocumentInspection } from "../skills/discovery.ts";
 
 export interface RuntimeSkillInstruction {

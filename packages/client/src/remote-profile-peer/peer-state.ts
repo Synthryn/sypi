@@ -1,11 +1,11 @@
 import type { McpContextRequest } from "../../../protocol/src/mcp-context.ts";
 import { parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { PrivateNextDestination } from "../../../protocol/src/provider-destination.ts";
+import { parseSavedSidebarProducer } from "../../../runtime/src/profiles/drafts/saved-sidebar.ts";
 import {
-  parseSavedSidebarProducer,
   type PrivateSavedSidebarRead,
   type PrivateProfileEditorState,
-} from "../../../runtime/src/profiles/drafts.ts";
+} from "../../../runtime/src/profiles/drafts/types.ts";
 import type { ResolvedProfile } from "../../../runtime/src/profiles/resolve.ts";
 import { record } from "./wire.ts";
 import type { PeerContext } from "./peer-context.ts";

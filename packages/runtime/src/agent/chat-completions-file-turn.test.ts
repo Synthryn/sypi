@@ -24,7 +24,7 @@ import type { ConversationRecord } from "../storage/conversation.ts";
 import { openJournal, type Journal, type OpenJournal } from "../storage/journal.ts";
 import type { CurrentMcpTransport } from "../mcp/current-lifecycle.ts";
 import { CurrentMcpCatalogue } from "../mcp/tool-catalogue.ts";
-import type { ManagedFileOwnerPort } from "../tools/managed-files.ts";
+import type { ManagedFileOwnerPort } from "../tools/managed-files/types.ts";
 import type { SelectedMcpTool } from "./file-turn-core.ts";
 import type { CommandToolExecutor, CommandToolResult } from "./file-tool-prepare.ts";
 import { runAdmittedChatCompletionsFileLoop } from "./chat-completions-file-turn-loop.ts";

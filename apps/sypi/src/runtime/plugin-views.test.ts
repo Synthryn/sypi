@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type {
   PublicParams,
   PublicResult,
-} from "../../../../packages/protocol/src/public-session-contract.ts";
+} from "../../../../packages/protocol/src/public-session-methods.ts";
 import { commandRecord, delivery } from "../features/plugin-views/testing.ts";
 import { IDENTITY } from "../testing/plugin-runtime.ts";
 import { openPluginSurface, type PluginPort } from "./plugins.ts";

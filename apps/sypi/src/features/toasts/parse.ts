@@ -1,4 +1,4 @@
-import { COMMAND_NAME } from "../../../../../packages/protocol/src/plugin-contribution-contract.ts";
+import { COMMAND_NAME } from "../../../../../packages/protocol/src/plugin-contribution-guards.ts";
 import { commandActionId } from "../plugin-views/commands.ts";
 import type { ToastButton, ToastRequest, ToastTone } from "./hub.ts";
 

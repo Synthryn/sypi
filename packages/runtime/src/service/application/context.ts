@@ -1,3 +1,4 @@
+import { type PluginConsentTarget } from "../../plugins/dispatch-effects.ts";
 import type { PluginManifest } from "../../../../protocol/src/schemas/plugin-manifest.ts";
 import type { SessionHistoryPages } from "../../sessions/history-pages.ts";
 import type { McpOAuth } from "../../mcp/oauth.ts";
@@ -36,7 +37,7 @@ import type { RuntimeSubmissionAdmission } from "../../sessions/admission.ts";
 import type { EventHistoryIdentity } from "../../../../protocol/src/event-contract.ts";
 import type { RpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject, ControlValue } from "../../../../protocol/src/session-contract.ts";
-import type { ProfileAdmissionSnapshot } from "../../profiles/drafts.ts";
+import type { ProfileAdmissionSnapshot } from "../../profiles/drafts/types.ts";
 import type {
   openPrivateProfileCatalog,
   PrivateProfileCatalog,
@@ -71,8 +72,8 @@ import type { createRuntimeClientPeer } from "../../sessions/client-turn-peer.ts
 import type {
   ManagedFileApprovalRequest,
   ManagedFileWriteApprovalRequest,
-} from "../../tools/managed-files.ts";
-import type { PluginConsentTarget } from "../../plugins/dispatch.ts";
+} from "../../tools/managed-files/types.ts";
+
 import type { CommittedPluginEvent } from "../../plugins/hooks.ts";
 import type { GenerationLease } from "../../plugins/generations.ts";
 import type { EffectBackendContext } from "../../plugins/effects.ts";

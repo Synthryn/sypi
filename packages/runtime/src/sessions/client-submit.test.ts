@@ -11,7 +11,10 @@ import {
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
-import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
+import type {
+  ManagedFileApprovalRequest,
+  ManagedFileOwnerPort,
+} from "../tools/managed-files/types.ts";
 import { openJournal, type Journal, type QueueJournal } from "../storage/journal.ts";
 import { RuntimeFileExecutionOwner } from "./file-execution.ts";
 import { createClientSubmitHandler, issueClientSelectionToken } from "./client-submit.ts";

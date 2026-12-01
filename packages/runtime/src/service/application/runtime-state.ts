@@ -8,7 +8,7 @@ import type {
   ManagedFileApprovalRequest,
   ManagedFileSelected,
   ManagedFileWriteApprovalRequest,
-} from "../../tools/managed-files.ts";
+} from "../../tools/managed-files/types.ts";
 import type { PrivateRuntimeCommandApproval, PrivateRuntimeProvider } from "../application.ts";
 
 export const CLIENT_ID = "private-user";

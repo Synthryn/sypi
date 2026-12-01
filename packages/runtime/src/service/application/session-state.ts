@@ -11,8 +11,8 @@ import { LOOP_REQUEST_PREFIX as BEDROCK_REQUEST_PREFIX } from "../../agent/bedro
 import { LOOP_REQUEST_PREFIX as CHAT_REQUEST_PREFIX } from "../../agent/chat-completions-file-turn.ts";
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
+import { replayEventProjection } from "../../../../protocol/src/event-projection.ts";
 import {
-  replayEventProjection,
   type EventHistoryIdentity,
   type LifecycleEvent,
 } from "../../../../protocol/src/event-contract.ts";
@@ -21,7 +21,8 @@ import {
   type PrivateNextDestination,
 } from "../../../../protocol/src/provider-destination.ts";
 import { parseControlFrame } from "../../../../protocol/src/session-contract.ts";
-import type { ProfileDraftCatalog, PrivateSavedSidebarRead } from "../../profiles/drafts.ts";
+import type { ProfileDraftCatalog } from "../../profiles/drafts.ts";
+import type { PrivateSavedSidebarRead } from "../../profiles/drafts/types.ts";
 import type { openPrivateProfileCatalog } from "../../profiles/private-store.ts";
 import type { ProfileDefinition } from "../../profiles/resolve.ts";
 import type { Journal, JournalDiscoveryBatch } from "../../storage/journal.ts";

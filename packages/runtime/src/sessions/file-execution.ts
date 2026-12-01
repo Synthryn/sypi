@@ -24,8 +24,9 @@ import type {
   ManagedFileOwnerPort,
   ManagedFileToolPort,
   ManagedFileUserPolicy,
-} from "../tools/managed-files.ts";
-import type { ProfileAdmissionSnapshot, ProfileDraftCatalog } from "../profiles/drafts.ts";
+} from "../tools/managed-files/types.ts";
+import type { ProfileDraftCatalog } from "../profiles/drafts.ts";
+import type { ProfileAdmissionSnapshot } from "../profiles/drafts/types.ts";
 import {
   canonicalSkillProjectIdentity,
   resolveEffectiveSkillSettings,

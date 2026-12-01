@@ -14,7 +14,7 @@ import { issueClientSelectionToken } from "../../sessions/client-submit.ts";
 import { displayText } from "../../sessions/user-context.ts";
 import { placeUserCommands, UserShellLog } from "../../sessions/user-shell.ts";
 import { pluginToolLabel, retainedCall, type RetainedCall } from "../../sessions/retained-call.ts";
-import { retainedFileEditOriginal } from "../../tools/managed-files.ts";
+import { retainedFileEditOriginal } from "../../tools/managed-files/retained.ts";
 import type {
   PrivateRuntimeSnapshot,
   PrivateRuntimeProvider,

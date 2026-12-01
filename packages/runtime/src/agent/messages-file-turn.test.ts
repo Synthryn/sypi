@@ -16,7 +16,7 @@ import type {
   ManagedFileApprovalRequest,
   ManagedFileOwnerPort,
   ManagedFileWriteApprovalRequest,
-} from "../tools/managed-files.ts";
+} from "../tools/managed-files/types.ts";
 import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";
 import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";

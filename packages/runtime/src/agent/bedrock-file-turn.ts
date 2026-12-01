@@ -1,3 +1,14 @@
+import {
+  appendAdmittedUserMessage,
+  appendAssistantMessage,
+  appendToolResults,
+  completeRefusedConversationIfSafe,
+  closeStoppedConversation,
+  closeFailedProviderRequest,
+  preflightAssistantMessage,
+  completeConversationSubmission,
+} from "../context/request-conversation.ts";
+import { ProviderRequestContextError } from "../context/request-records.ts";
 import { WORKSPACE_SEARCH_DEFINITION } from "../tools/workspace-search.ts";
 import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
 import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
@@ -22,18 +33,9 @@ import {
   type FileToolDescriptions,
 } from "../context/tool-descriptions.ts";
 import {
-  appendAdmittedUserMessage,
-  appendAssistantMessage,
-  appendToolResults,
   buildProviderRequestIntent,
   captureProviderRequestContext,
-  completeRefusedConversationIfSafe,
   hasCurrentSkillAuthority,
-  closeStoppedConversation,
-  closeFailedProviderRequest,
-  completeConversationSubmission,
-  preflightAssistantMessage,
-  ProviderRequestContextError,
   validateProviderRequestCapacity,
 } from "../context/request-context.ts";
 import { continueBeforeSettle } from "./settle.ts";

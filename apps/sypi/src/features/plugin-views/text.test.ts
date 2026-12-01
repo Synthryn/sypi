@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { configWith } from "../testing.tsx";
-import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import {
   blocksOf,
   columnWidths,

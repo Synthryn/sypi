@@ -15,7 +15,7 @@ import { digest, mcpContextDeclarationBinding } from "./context-consent.ts";
 import type { SelectedMcpContext } from "./context-operation.ts";
 import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
 import type { OwnedSession } from "../commands/process-runner.ts";
-import type { ManagedFileExecution } from "../tools/managed-files.ts";
+import type { ManagedFileExecution } from "../tools/managed-files/types.ts";
 import type {
   EffectiveMcpSettings,
   McpServerSetting,

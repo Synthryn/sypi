@@ -7,7 +7,10 @@ import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.
 import { encodeRpcRequest } from "../../../protocol/src/rpc-envelope.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
-import type { ManagedFileApprovalRequest, ManagedFileOwnerPort } from "../tools/managed-files.ts";
+import type {
+  ManagedFileApprovalRequest,
+  ManagedFileOwnerPort,
+} from "../tools/managed-files/types.ts";
 import { openJournal, type Journal } from "../storage/journal.ts";
 import { createClientSubmitHandler, issueClientSelectionToken } from "./client-submit.ts";
 import { RuntimeFileExecutionOwner } from "./file-execution.ts";

@@ -1,3 +1,7 @@
+import {
+  appendAdmittedUserMessage,
+  completeRefusedConversationIfSafe,
+} from "../../context/request-conversation.ts";
 import { debitContinuationAllowance } from "../../plugins/continuation-allowance.ts";
 import { takeRequestRefusal } from "../../plugins/request-transforms.ts";
 import type { ModelRole } from "../../../../protocol/src/model-controls.ts";
@@ -28,11 +32,7 @@ import {
   setRunEditFormat,
 } from "../../tools/edit-formats/index.ts";
 import { captureFileToolDescriptions } from "../../context/tool-descriptions.ts";
-import {
-  appendAdmittedUserMessage,
-  completeRefusedConversationIfSafe,
-  registerPrivateConversationOrigin,
-} from "../../context/request-context.ts";
+import { registerPrivateConversationOrigin } from "../../context/request-context.ts";
 import {
   createRuntimeClientPeer,
   type ClientTurnDisplayResult,

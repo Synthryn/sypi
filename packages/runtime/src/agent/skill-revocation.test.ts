@@ -11,7 +11,7 @@ import {
   type RuntimeFileExecutionResult,
 } from "../sessions/file-execution.ts";
 import { openJournal, type JournalEffect, type OpenJournal } from "../storage/journal.ts";
-import type { ManagedFileOwnerPort } from "../tools/managed-files.ts";
+import type { ManagedFileOwnerPort } from "../tools/managed-files/types.ts";
 import { runAdmittedResponsesFileLoop } from "./file-turn-loop.ts";
 import { runAdmittedMessagesFileLoop } from "./messages-file-turn.ts";
 import { runAdmittedChatCompletionsFileLoop } from "./chat-completions-file-turn-loop.ts";

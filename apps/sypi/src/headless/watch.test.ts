@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import { replayEventProjection } from "../../../../packages/protocol/src/event-projection.ts";
 import { createRuntimeAdapter } from "../runtime/adapter.ts";
 import { createClientStore } from "../state/client-store.ts";
 import { watchRun, type HeadlessEvent } from "./watch.ts";

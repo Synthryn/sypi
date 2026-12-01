@@ -1,7 +1,10 @@
 import { relative } from "node:path";
 import { isExpiredOriginal } from "../artifacts/originals.ts";
 import { isRecord } from "../migration/history/model.ts";
-import { retainedFileEditOriginal, retainedFileReadOriginal } from "../tools/managed-files.ts";
+import {
+  retainedFileEditOriginal,
+  retainedFileReadOriginal,
+} from "../tools/managed-files/retained.ts";
 import { matchesJournalOperation } from "../storage/journal.ts";
 import type { RuntimeCommandExecutionOwner } from "./command-execution.ts";
 

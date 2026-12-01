@@ -30,7 +30,8 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
-import { ProfileDraftCatalog, parsePrivateSavedSidebarRead } from "../profiles/drafts.ts";
+import { ProfileDraftCatalog } from "../profiles/drafts.ts";
+import { parsePrivateSavedSidebarRead } from "../profiles/drafts/saved-sidebar.ts";
 import {
   PrivateProfileCatalog,
   openPrivateProfileCatalog,
@@ -46,7 +47,7 @@ import {
 import * as journalModule from "../storage/journal.ts";
 import { openJournal } from "../storage/journal.ts";
 import { openSessionViewStore } from "../storage/session-views.ts";
-import type { ManagedFileOwnerPort, ManagedFileUserPolicy } from "../tools/managed-files.ts";
+import type { ManagedFileOwnerPort, ManagedFileUserPolicy } from "../tools/managed-files/types.ts";
 import type { FileToolDescriptions } from "../context/tool-descriptions.ts";
 import { captureProviderRequestContext } from "../context/request-context.ts";
 import { appendAdmittedUserMessage } from "../context/request-conversation.ts";

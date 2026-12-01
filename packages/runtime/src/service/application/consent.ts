@@ -1,3 +1,4 @@
+import { type PluginConsentTarget } from "../../plugins/dispatch-effects.ts";
 import { reapStaleSessions, sessionRegistryDirectory } from "../../commands/session-registry.ts";
 import { createContextControl } from "../context-control.ts";
 import { resolveAddedRoots } from "../../tools/added-roots.ts";
@@ -26,8 +27,8 @@ import {
 import type {
   ManagedFileApprovalRequest,
   ManagedFileWriteApprovalRequest,
-} from "../../tools/managed-files.ts";
-import type { PluginConsentTarget } from "../../plugins/dispatch.ts";
+} from "../../tools/managed-files/types.ts";
+
 import type { EffectBackendContext } from "../../plugins/effects.ts";
 import type {
   PendingApproval,

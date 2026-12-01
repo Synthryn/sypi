@@ -1,9 +1,7 @@
+import { privateRuntimeQueue } from "../../../../packages/client/src/remote-profile-peer/queue-wire.ts";
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
-import {
-  privateRuntimeQueue,
-  type createRemoteProfilePeer,
-} from "../../../../packages/client/src/remote-profile-peer.ts";
+import { type createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createQueueSource, type QueuePort, type QueueSource } from "./queue.ts";
 import type { SubagentSource } from "./subagents.ts";
 

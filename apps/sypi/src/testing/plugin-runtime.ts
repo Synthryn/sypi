@@ -1,10 +1,10 @@
+import type { PublicClientNode } from "../../../../packages/protocol/src/public-session-nodes.ts";
 import type {
-  PublicClientNode,
   PublicIdentity,
   PublicParams,
   PublicResult,
   PublicView,
-} from "../../../../packages/protocol/src/public-session-contract.ts";
+} from "../../../../packages/protocol/src/public-session-methods.ts";
 import type { CommandOutcome } from "../../../../packages/client/src/plugin-client.ts";
 import type { ContributionRecord } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import { openPluginSurface, type PluginPort } from "../runtime/plugins.ts";

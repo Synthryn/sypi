@@ -12,7 +12,7 @@ import type {
   ProfileDraftSkillsFollowResult,
   ProfileDraftSkillsFreezeResult,
   ProfileDraftSkillsDetachResult,
-} from "../../../runtime/src/profiles/drafts.ts";
+} from "../../../runtime/src/profiles/drafts/types.ts";
 import type { ResolvedProfile } from "../../../runtime/src/profiles/resolve.ts";
 import { resultObject } from "./wire.ts";
 import { skillIds } from "./skills-wire.ts";

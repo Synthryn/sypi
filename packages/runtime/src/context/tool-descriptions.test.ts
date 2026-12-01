@@ -16,7 +16,7 @@ import {
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
 import { openJournal, type Journal, type OpenJournal } from "../storage/journal.ts";
 import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
-import type { ManagedFileOwnerPort } from "../tools/managed-files.ts";
+import type { ManagedFileOwnerPort } from "../tools/managed-files/types.ts";
 import {
   createRuntimeClientPeer,
   type ClientTurnDisplayResult,

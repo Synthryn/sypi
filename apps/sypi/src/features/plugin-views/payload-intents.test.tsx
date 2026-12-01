@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { selectDraft } from "../../state/selectors.ts";
 import { readSink, copySink, type ClipboardText } from "../tool-cards/copy.ts";
 import { mountFeature } from "../testing.tsx";

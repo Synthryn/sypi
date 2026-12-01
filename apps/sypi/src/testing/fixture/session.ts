@@ -1,8 +1,6 @@
-import {
-  isActivity,
-  replayEventProjection,
-  type EventProjection,
-} from "../../../../../packages/protocol/src/event-contract.ts";
+import { isActivity } from "../../../../../packages/protocol/src/event-decode.ts";
+import { replayEventProjection } from "../../../../../packages/protocol/src/event-projection.ts";
+import { type EventProjection } from "../../../../../packages/protocol/src/event-contract.ts";
 import {
   applyActivity,
   EMPTY_RUN_ACTIVITY,

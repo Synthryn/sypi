@@ -3,12 +3,12 @@ import type {
   ContributionRecord,
 } from "../../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import type { PluginSlotSelection } from "../../../../../packages/protocol/src/plugin-customization-contract.ts";
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import type {
-  PublicClientNode,
   PublicParams,
   PublicView,
   PublicViewBinding,
-} from "../../../../../packages/protocol/src/public-session-contract.ts";
+} from "../../../../../packages/protocol/src/public-session-methods.ts";
 import type { ControlResult } from "../../runtime/control.ts";
 import type { UiEvent } from "../../state/events.ts";
 import type { ClientStore } from "../../state/client-store.ts";

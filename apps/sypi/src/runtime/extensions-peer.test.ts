@@ -7,7 +7,7 @@ import type { PluginManagementPeer } from "../../../../packages/client/src/plugi
 import { createPluginClient } from "../../../../packages/client/src/plugin-client.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
-import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import { replayEventProjection } from "../../../../packages/protocol/src/event-projection.ts";
 import {
   encodeRpcRequest,
   parseRpcEnvelope,

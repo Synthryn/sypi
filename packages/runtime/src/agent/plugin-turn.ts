@@ -1,4 +1,9 @@
 import {
+  appendAdmittedUserMessage,
+  closeStoppedConversation,
+  completeConversationSubmission,
+} from "../context/request-conversation.ts";
+import {
   hasRequestTransforms,
   RequestTransformRefusal,
   transformRequestInstructions,
@@ -46,10 +51,7 @@ import {
 import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
 import type { CapturedChatCompletionsOptions } from "../providers/_dialects/chat-completions-request.ts";
 import {
-  appendAdmittedUserMessage,
   captureProviderRequestContext,
-  completeConversationSubmission,
-  closeStoppedConversation,
   validateProviderRequestCapacity,
   buildProviderRequestIntent,
 } from "../context/request-context.ts";

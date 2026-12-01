@@ -1,5 +1,5 @@
-import { PluginLimitError } from "../../../plugins/host-state.ts";
-import { McpHttpConnectionError } from "../../../mcp/streamable-http-transport.ts";
+import { PluginLimitError } from "../../../plugins/host-reservations.ts";
+import { McpHttpConnectionError } from "../../../mcp/http-transport-shared.ts";
 import {
   parseRpcEnvelope,
   type RpcCallEnvelope,

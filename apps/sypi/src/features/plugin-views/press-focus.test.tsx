@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { mountFeature } from "../testing.tsx";
 import { pluginViewsFeature } from "./index.tsx";
 import { delivery, fakeViews, holdBack } from "./testing.ts";

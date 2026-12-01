@@ -1,3 +1,5 @@
+import { type PluginPresentationBackend } from "../plugins/dispatch-presentation.ts";
+import { type PluginConsentTarget } from "../plugins/dispatch-effects.ts";
 import type { SubscriptionUsage } from "../../../protocol/src/subscription-usage.ts";
 import type { ChildWorkStatus } from "../../../protocol/src/child-work-contract.ts";
 import type { ModelContextLimits } from "../context/capacity.ts";
@@ -8,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import type { EventHistoryIdentity, TodoPhase } from "../../../protocol/src/event-contract.ts";
 import type { PrivateNextDestination } from "../../../protocol/src/provider-destination.ts";
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
-import type { PrivateSavedSidebarRead } from "../profiles/drafts.ts";
+import type { PrivateSavedSidebarRead } from "../profiles/drafts/types.ts";
 import type { ResolvedProfile } from "../profiles/resolve.ts";
 import { startPrivateLocalService, type PrivateLocalService } from "./local-service.ts";
 import type {
@@ -23,7 +25,10 @@ import type {
 } from "../sessions/command-execution.ts";
 import type { FileToolDescriptions } from "../context/tool-descriptions.ts";
 import type { createRuntimeClientPeer } from "../sessions/client-turn-peer.ts";
-import type { ManagedFileApprovalRequest, ManagedFileUserPolicy } from "../tools/managed-files.ts";
+import type {
+  ManagedFileApprovalRequest,
+  ManagedFileUserPolicy,
+} from "../tools/managed-files/types.ts";
 import type { GenerateContentSelection } from "../providers/_dialects/generate-content.ts";
 import type { MessagesSelection } from "../providers/_dialects/messages.ts";
 import type { BedrockConverseSelection } from "../providers/amazon-bedrock/converse.ts";
@@ -32,15 +37,11 @@ import type {
   ChatCompletionsOptions,
   ChatCompletionsSelection,
 } from "../providers/_dialects/chat-completions-request.ts";
-import type {
-  PluginCommandDispatcher,
-  PluginPresentationBackend,
-  PluginConsentTarget,
-} from "../plugins/dispatch.ts";
+import type { PluginCommandDispatcher } from "../plugins/dispatch.ts";
 import type { PluginEventPublisher } from "../plugins/hooks.ts";
 import type { EffectCapability, EffectBackendContext } from "../plugins/effects.ts";
 import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
-import type { PublicIdentity } from "../../../protocol/src/public-session-contract.ts";
+import type { PublicIdentity } from "../../../protocol/src/public-session-methods.ts";
 import type { WakeSession } from "../wake/views.ts";
 import type { PrivatePluginManagement } from "./plugin-management.ts";
 import type {

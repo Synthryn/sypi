@@ -1,4 +1,4 @@
-import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import type { ButtonTone } from "./controls.tsx";
 import { isHiddenNode } from "./payloads.ts";

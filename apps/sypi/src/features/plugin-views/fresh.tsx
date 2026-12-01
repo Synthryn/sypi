@@ -8,10 +8,8 @@ import {
 } from "react";
 import type { DirectHandle } from "sytui";
 import { onFrame } from "../../state/frame.ts";
-import type {
-  PublicClientNode,
-  PublicView,
-} from "../../../../../packages/protocol/src/public-session-contract.ts";
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
+import type { PublicView } from "../../../../../packages/protocol/src/public-session-methods.ts";
 
 /**
  * Brings a card a package just added into view, so a button that stages one (a request to approve,

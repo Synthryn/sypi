@@ -8,7 +8,7 @@ import {
 import type {
   ProfileDraftCopyResult,
   ProfileDraftCreateResult,
-} from "../../../runtime/src/profiles/drafts.ts";
+} from "../../../runtime/src/profiles/drafts/types.ts";
 import { resultObject, record, text } from "./wire.ts";
 import { privateOmissions } from "./queue-wire.ts";
 import { importedDefinition, definition } from "./profile-wire.ts";

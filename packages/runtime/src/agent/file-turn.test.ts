@@ -26,7 +26,7 @@ import type {
   ManagedFileWriteApproval,
   ManagedFileOwnerPort,
   ManagedFileWriteApprovalRequest,
-} from "../tools/managed-files.ts";
+} from "../tools/managed-files/types.ts";
 import { MAX_FILE_READ_BYTES } from "../tools/file-read.ts";
 import { MAX_FILE_SEARCH_RESULTS } from "../tools/file-search.ts";
 import { createClientSubmitHandler, issueClientSelectionToken } from "../sessions/client-submit.ts";

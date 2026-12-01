@@ -1,10 +1,10 @@
 import { parsePrivateNextDestination } from "../../../protocol/src/provider-destination.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import { parsePrivateProfileDraftGuard } from "../../../runtime/src/profiles/drafts/saved-sidebar.ts";
 import {
-  parsePrivateProfileDraftGuard,
   type GuardedReply,
   type PrivateProfileEditorState,
-} from "../../../runtime/src/profiles/drafts.ts";
+} from "../../../runtime/src/profiles/drafts/types.ts";
 import { validateSidebarLayout } from "../../../runtime/src/profiles/appearance-settings.ts";
 import { resultObject, text, record } from "./wire.ts";
 import { StaleProfileReply, type CachedProfileView } from "./peer-state.ts";

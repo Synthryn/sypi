@@ -1,5 +1,6 @@
+import { privateRuntimeQueue } from "../../../../packages/client/src/remote-profile-peer/queue-wire.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
-import { privateRuntimeQueue } from "../../../../packages/client/src/remote-profile-peer.ts";
+
 import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snapshot.ts";
 import type { RuntimeEntry } from "./adapter.ts";
 import { record } from "./connect-shared.ts";

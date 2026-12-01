@@ -1,3 +1,4 @@
+import { supportedOpenRouterReasoningDetails } from "../providers/_dialects/chat-completions-body.ts";
 import type { ConversationRecord } from "../storage/journal.ts";
 import { type ControlValue, parseControlFrame } from "../../../protocol/src/session-contract.ts";
 import { userContent, imageParts } from "../sessions/image-parts.ts";
@@ -10,10 +11,7 @@ import {
 } from "./request-records.ts";
 import { nativeOpaque, encodedToolResult } from "./request-opaque.ts";
 import { validateMetaResponsesInput } from "../providers/_dialects/responses.ts";
-import {
-  type ChatCompletionsService,
-  supportedOpenRouterReasoningDetails,
-} from "../providers/_dialects/chat-completions-request.ts";
+import { type ChatCompletionsService } from "../providers/_dialects/chat-completions-request.ts";
 
 const BEDROCK_TOOL_USE_ID = /^[A-Za-z0-9_.:-]{1,64}$/u;
 

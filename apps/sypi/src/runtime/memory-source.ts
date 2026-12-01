@@ -1,7 +1,7 @@
 import type {
   PublicParams,
   PublicView,
-} from "../../../../packages/protocol/src/public-session-contract.ts";
+} from "../../../../packages/protocol/src/public-session-methods.ts";
 import type { ControlResult } from "./control.ts";
 import type { MemoryItem, MemorySource, PendingReflection } from "./memory.ts";
 import { nextMemoryPage, parseMemoryPanel, parsePendingReflection } from "./memory-panel.ts";

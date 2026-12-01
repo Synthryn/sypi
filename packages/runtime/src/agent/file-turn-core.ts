@@ -6,7 +6,7 @@ import type { CurrentMcpCatalogue, CurrentMcpCatalogueEntry } from "../mcp/tool-
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { Journal, JournalScope, OpenJournal } from "../storage/journal.ts";
-import type { ManagedFileToolResult } from "../tools/managed-files.ts";
+import type { ManagedFileToolResult } from "../tools/managed-files/types.ts";
 import type { TodoToolResult } from "./run-tools.ts";
 import { todoSessionKey } from "../tools/todo.ts";
 import type { HarCallResult } from "../tools/har/execute.ts";

@@ -5,15 +5,17 @@ import {
   type PluginHostHandler,
   type PluginHostMethodMap,
   type PluginHostScope,
-  PluginHostFramer,
   type PluginHostLimits,
   PLUGIN_HOST_BOOTSTRAP_LIMITS,
   type PluginHostMethod,
   type PluginHostSuccess,
   type PluginHostEnvelope,
   type PluginHostRequest,
-  encodePluginHostFrame,
 } from "../../../protocol/src/plugin-host-contract.ts";
+import {
+  PluginHostFramer,
+  encodePluginHostFrame,
+} from "../../../protocol/src/plugin-host-codec.ts";
 import { type PluginHostModelReadiness, PluginHostStateModel } from "./host-state.ts";
 import type { PluginHostReservationModel } from "./host-reservations.ts";
 import { type PluginEffectLedger, type EffectOccurrenceInput, EffectRefusal } from "./effects.ts";

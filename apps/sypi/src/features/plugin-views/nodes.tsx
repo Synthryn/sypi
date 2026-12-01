@@ -8,10 +8,8 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import type {
-  PublicActionValue,
-  PublicClientNode,
-} from "../../../../../packages/protocol/src/public-session-contract.ts";
+import type { PublicActionValue } from "../../../../../packages/protocol/src/public-session-views.ts";
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { useStore } from "../../state/store.ts";
 import { displayNameOf, pluginNames } from "../tool-cards/plugin-names.ts";
 import { useEnvironment } from "../../theme/context.tsx";

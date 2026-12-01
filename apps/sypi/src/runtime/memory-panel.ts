@@ -1,4 +1,4 @@
-import type { PublicClientNode } from "../../../../packages/protocol/src/public-session-contract.ts";
+import type { PublicClientNode } from "../../../../packages/protocol/src/public-session-nodes.ts";
 import type { MemoryItem, PendingReflection } from "./memory.ts";
 
 export const textOf = (node: PublicClientNode): string => (node.kind === "text" ? node.text : "");

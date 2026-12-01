@@ -1,6 +1,6 @@
 import { parseToast } from "../toasts/parse.ts";
 import { afterEach, describe, expect, it } from "vitest";
-import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectDraft } from "../../state/selectors.ts";
 import { copySink } from "../tool-cards/copy.ts";

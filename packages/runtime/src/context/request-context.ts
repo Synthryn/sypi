@@ -1,3 +1,5 @@
+import { captureChatCompletionsOptions } from "../providers/_dialects/chat-completions-options.ts";
+import { serializeChatCompletionsRequestBody } from "../providers/_dialects/chat-completions-body.ts";
 import {
   type AdmittedSubmission,
   contextUnavailable,
@@ -43,8 +45,6 @@ import { withRuleFiles } from "./rule-files.ts";
 import {
   type ChatCompletionsService,
   type CapturedChatCompletionsOptions,
-  captureChatCompletionsOptions,
-  serializeChatCompletionsRequestBody,
 } from "../providers/_dialects/chat-completions-request.ts";
 import type { CompactionCheckpoint } from "../storage/compaction.ts";
 import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";

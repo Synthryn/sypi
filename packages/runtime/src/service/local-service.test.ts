@@ -32,7 +32,8 @@ import {
 } from "../../../protocol/src/rpc-envelope.ts";
 import { createPrivateStreamReader } from "../../../protocol/src/private-stream.ts";
 import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
-import { ProfileDraftCatalog, type ProfileAdmissionSnapshot } from "../profiles/drafts.ts";
+import { ProfileDraftCatalog } from "../profiles/drafts.ts";
+import { type ProfileAdmissionSnapshot } from "../profiles/drafts/types.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
 import { startPrivateLocalService, type PrivateLocalDispatcher } from "./local-service.ts";
 import { recordRuntimeWorkspace, runtimeWorkspace } from "./runtime-workspace.ts";

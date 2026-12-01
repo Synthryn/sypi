@@ -5,7 +5,7 @@ import type {
   PublicParams,
   PublicResult,
   PublicView,
-} from "../../../../packages/protocol/src/public-session-contract.ts";
+} from "../../../../packages/protocol/src/public-session-methods.ts";
 import type { ContributionFeed } from "./extensions-peer.ts";
 import {
   PLUGIN_ROLE_VIEWS,

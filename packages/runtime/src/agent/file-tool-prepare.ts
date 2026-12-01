@@ -16,7 +16,7 @@ import {
   validateManagedFilePath,
   validateManagedFileRelativePath,
   validateManagedFileReplacement,
-} from "../tools/managed-files.ts";
+} from "../tools/managed-files/identity.ts";
 import type { OwnedCommandCleanup } from "../commands/process-runner.ts";
 import { cleanIntent, rememberBatchIntents } from "./run-tools.ts";
 import { parseTodoArguments, type TodoArguments } from "../tools/todo.ts";

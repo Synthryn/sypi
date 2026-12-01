@@ -7,7 +7,7 @@ import {
   retainedWorkspaceSearchOriginal,
   retainedFileReadOriginal,
   retainedFileEditOriginal,
-} from "../../tools/managed-files.ts";
+} from "../../tools/managed-files/retained.ts";
 import type { SessionContext } from "./runtime-state.ts";
 import type { RuntimeContext } from "./context.ts";
 

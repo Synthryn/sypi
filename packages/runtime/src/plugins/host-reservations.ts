@@ -1,7 +1,5 @@
-import {
-  type PluginHostInstance,
-  isPluginHostInstance,
-} from "../../../protocol/src/plugin-host-contract.ts";
+import { type PluginHostInstance } from "../../../protocol/src/plugin-host-contract.ts";
+import { isPluginHostInstance } from "../../../protocol/src/plugin-host-guards.ts";
 import type { PluginHostPhase } from "./host-state.ts";
 
 type Resource = "protocol" | "observer" | "cache" | "diagnostic" | "staged";

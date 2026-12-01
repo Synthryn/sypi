@@ -1,4 +1,4 @@
-import { appendContinuationMessage } from "../context/request-context.ts";
+import { appendContinuationMessage } from "../context/request-conversation.ts";
 import { contextSettings } from "../profiles/context-settings.ts";
 import {
   continuationAllowance,

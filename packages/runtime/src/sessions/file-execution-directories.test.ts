@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
 import { openJournal, type JournalScope } from "../storage/journal.ts";
-import type { ManagedFileOwnerPort } from "../tools/managed-files.ts";
+import type { ManagedFileOwnerPort } from "../tools/managed-files/types.ts";
 import { RuntimeFileExecutionOwner } from "./file-execution.ts";
 
 const schemas: SectionSchemas = {

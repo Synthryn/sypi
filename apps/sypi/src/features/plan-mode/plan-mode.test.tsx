@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import { setPluginProviders } from "../../runtime/roles.ts";
 import { delivery, fakeViews } from "../plugin-views/testing.ts";

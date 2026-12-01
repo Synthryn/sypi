@@ -7,7 +7,8 @@ import {
   type JournalSubmission,
   type JournalFrozenSelection,
 } from "../storage/journal.ts";
-import type { ProfileAdmissionSnapshot, ProfileDraftCatalog } from "../profiles/drafts.ts";
+import type { ProfileDraftCatalog } from "../profiles/drafts.ts";
+import type { ProfileAdmissionSnapshot } from "../profiles/drafts/types.ts";
 import type { SkillSettingsSnapshot } from "../skills/settings.ts";
 import type { GenerationLease, PluginGenerationRegistry } from "../plugins/generations.ts";
 

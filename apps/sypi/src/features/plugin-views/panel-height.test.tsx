@@ -1,6 +1,6 @@
 import { render } from "sytui/testing";
 import { describe, expect, it } from "vitest";
-import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { registerDefaultActions } from "../../actions/defaults.ts";
 import { createActionRegistry } from "../../actions/registry.ts";
 import { App } from "../../app.tsx";

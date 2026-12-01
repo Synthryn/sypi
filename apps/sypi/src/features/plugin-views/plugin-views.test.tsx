@@ -1,6 +1,6 @@
 import { setPluginNames } from "../tool-cards/plugin-names.ts";
 import { afterEach, describe, expect, it } from "vitest";
-import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { configWith, mountFeature } from "../testing.tsx";
 import { pluginViewsFeature } from "./index.tsx";
 import { createPluginViews } from "./model.ts";

@@ -17,8 +17,8 @@ import {
   isProfilePluginSettings,
 } from "../../../profiles/plugin-packages.ts";
 import type { ControlObject } from "../../../../../protocol/src/session-contract.ts";
+import { parsePrivateProfileDraftGuard } from "../../../profiles/drafts/saved-sidebar.ts";
 import {
-  parsePrivateProfileDraftGuard,
   type ProfileDraftAuthReferencesDetachResult,
   type ProfileDraftAuthReferencesFreezeResult,
   type ProfileDraftAuthReferencesFollowResult,
@@ -35,7 +35,7 @@ import {
   type ProfileDraftSkillsFreezeResult,
   type ProfileDraftSkillsFollowResult,
   type ProfileDraftNameResult,
-} from "../../../profiles/drafts.ts";
+} from "../../../profiles/drafts/types.ts";
 import {
   APPEARANCE_COLOR_ROLES,
   parseAppearanceSettingsPatch,

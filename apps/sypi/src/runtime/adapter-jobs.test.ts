@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import { replayEventProjection } from "../../../../packages/protocol/src/event-projection.ts";
 import { createClientStore } from "../state/client-store.ts";
 import type { JobActivity } from "../../../../packages/client/src/run-activity.ts";
 import { createRuntimeAdapter } from "./adapter.ts";

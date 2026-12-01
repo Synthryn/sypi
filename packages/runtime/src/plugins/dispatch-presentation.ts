@@ -12,7 +12,7 @@ import type {
 } from "../../../protocol/src/plugin-host-contract.ts";
 import { randomUUID } from "node:crypto";
 import type { PluginCommandDispatcher } from "./dispatch.ts";
-import type { PublicParams } from "../../../protocol/src/public-session-contract.ts";
+import type { PublicParams } from "../../../protocol/src/public-session-methods.ts";
 
 /** Request hooks run per model request, so their publishes are bounded: this many per window. */
 const HOOK_PUBLISH_LIMIT = 20;

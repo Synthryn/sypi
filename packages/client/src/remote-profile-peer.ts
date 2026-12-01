@@ -1,3 +1,4 @@
+import { type PluginConsentTarget } from "../../runtime/src/plugins/dispatch-effects.ts";
 import type { SessionHistoryPage } from "../../runtime/src/sessions/history-page.ts";
 import type {
   SessionMetadata,
@@ -33,7 +34,7 @@ import type {
   Starter,
   StarterOffer,
 } from "../../runtime/src/service/grants.ts";
-import type { PluginConsentTarget } from "../../runtime/src/plugins/dispatch.ts";
+
 import type { McpContextApproval } from "../../runtime/src/mcp/context-consent.ts";
 import type {
   McpContextPage,
@@ -104,7 +105,7 @@ import type {
   ProfileDraftSkillsFreezeResult,
   ProfileDraftSkillsDetachResult,
   ProfileDraftSaveResult,
-} from "../../runtime/src/profiles/drafts.ts";
+} from "../../runtime/src/profiles/drafts/types.ts";
 import type {
   AppearanceSettingName,
   OptionalAppearanceSettings,

@@ -2,7 +2,7 @@ import { realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 import { createContext, useContext, useEffect, useState, type ReactElement } from "react";
 import { CodeBlock, useRenderContext } from "sytui";
-import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { FileImage } from "../images/results.tsx";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { panelRows } from "../../shell/shell-classes.ts";

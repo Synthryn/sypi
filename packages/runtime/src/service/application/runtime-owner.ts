@@ -19,7 +19,7 @@ import {
 import { canonicalSkillProjectIdentity } from "../../skills/settings.ts";
 import type { RuntimeCommandApprovalOptions } from "../../sessions/command-execution.ts";
 import type { TrustedClientSubmitContext } from "../../sessions/client-submit.ts";
-import type { ManagedFileOwnerPort } from "../../tools/managed-files.ts";
+import type { ManagedFileOwnerPort } from "../../tools/managed-files/types.ts";
 import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contract.ts";
 import { initialSession, appendEvent } from "./session-state.ts";
 import { assertChildProviderBinding, providerBindingFor, rolesOf } from "./provider-binding.ts";

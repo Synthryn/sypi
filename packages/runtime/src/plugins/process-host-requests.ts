@@ -2,13 +2,13 @@ import type { ProcessPluginHost } from "./process-host.ts";
 import {
   type PluginHostRequest,
   type PluginHostHandler,
-  isPluginHostJson,
 } from "../../../protocol/src/plugin-host-contract.ts";
+import { isPluginHostJson } from "../../../protocol/src/plugin-host-guards.ts";
 import { EffectRefusal } from "./effects.ts";
 import {
   negotiateContributions,
   fitsContributionEnvelope,
-} from "../../../protocol/src/plugin-contribution-contract.ts";
+} from "../../../protocol/src/plugin-contribution-validation.ts";
 
 /** Answers one request the package made of the host: effects, configuration, contributions and event subscriptions. */
 export async function answerHostRequest(

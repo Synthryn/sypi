@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { PublicClientNode } from "../../../../packages/protocol/src/public-session-contract.ts";
+import type { PublicClientNode } from "../../../../packages/protocol/src/public-session-nodes.ts";
 import {
   IDENTITY,
   fakeRuntime,

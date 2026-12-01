@@ -14,7 +14,8 @@ import { PrivateNetworkDestinations } from "../../plugins/backends/destinations.
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
-import type { ProfileDraftCatalog, ProfileAdmissionSnapshot } from "../../profiles/drafts.ts";
+import type { ProfileDraftCatalog } from "../../profiles/drafts.ts";
+import type { ProfileAdmissionSnapshot } from "../../profiles/drafts/types.ts";
 import type { ResolvedProfile } from "../../profiles/resolve.ts";
 import { resolveEffectiveSkillSettings } from "../../skills/settings.ts";
 import { issueClientSelectionToken } from "../../sessions/client-submit.ts";

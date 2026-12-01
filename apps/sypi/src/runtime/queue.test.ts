@@ -1,6 +1,7 @@
+import { privateRuntimeQueue } from "../../../../packages/client/src/remote-profile-peer/queue-wire.ts";
 import { describe, expect, it } from "vitest";
 import { fakeQueuePort, queueOf, queuedRow } from "../testing/queue.ts";
-import { privateRuntimeQueue } from "../../../../packages/client/src/remote-profile-peer.ts";
+
 import { createQueueSource } from "./queue.ts";
 
 describe("the queue source", () => {

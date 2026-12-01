@@ -1,3 +1,5 @@
+import { appendAdmittedUserMessage } from "../context/request-conversation.ts";
+import { ProviderRequestContextError } from "../context/request-records.ts";
 import type { PluginCommandDispatcher } from "../plugins/dispatch.ts";
 import { runPluginTurn } from "../agent/plugin-turn.ts";
 import type { RecordContributors } from "../usage/contributors.ts";
@@ -19,10 +21,7 @@ import {
   captureFileToolDescriptions,
   type FileToolDescriptions,
 } from "../context/tool-descriptions.ts";
-import {
-  appendAdmittedUserMessage,
-  ProviderRequestContextError,
-} from "../context/request-context.ts";
+
 import {
   captureMetaResponsesOptions,
   type ResponsesSelection,
@@ -37,7 +36,7 @@ import {
 import { captureChatCompletionsOptions } from "../providers/_dialects/chat-completions-options.ts";
 import type { ClientSubmitResult } from "./client-submit.ts";
 import type { JournalScope, OpenJournal } from "../storage/journal.ts";
-import type { ManagedFileExecution } from "../tools/managed-files.ts";
+import type { ManagedFileExecution } from "../tools/managed-files/types.ts";
 
 interface ClientTurnDisplayIdentity {
   readonly identity: EventHistoryIdentity;

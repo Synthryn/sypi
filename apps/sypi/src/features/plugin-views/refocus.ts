@@ -1,4 +1,4 @@
-import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 
 /** The control a person pressed in a panel, so the panel's next view can hand it the keyboard back. */
 export interface PendingFocus {

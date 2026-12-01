@@ -10,7 +10,7 @@ import type {
   ProfileDraftCopyResult,
   ProfileDraftCreateResult,
   ProfileDraftSaveResult,
-} from "../../../profiles/drafts.ts";
+} from "../../../profiles/drafts/types.ts";
 import { REMOVE } from "../../../profiles/resolve.ts";
 import {
   objectParams,

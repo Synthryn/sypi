@@ -1,7 +1,5 @@
-import {
-  parsePrivateProfileDraftGuard,
-  type ProfileDraftSaveResult,
-} from "../../../profiles/drafts.ts";
+import { parsePrivateProfileDraftGuard } from "../../../profiles/drafts/saved-sidebar.ts";
+import { type ProfileDraftSaveResult } from "../../../profiles/drafts/types.ts";
 import {
   parseAppearanceSettingsPatch,
   validateSidebarLayout,

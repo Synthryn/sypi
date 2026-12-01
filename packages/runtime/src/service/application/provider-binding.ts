@@ -1,3 +1,5 @@
+import { captureChatCompletionsOptions } from "../../providers/_dialects/chat-completions-options.ts";
+import { validateChatCompletionsOptionsForModel } from "../../providers/_dialects/chat-completions-models.ts";
 import { withModelControls, providerFamily } from "../../providers/_shared/model-controls.ts";
 import type { ChildRoleBinding } from "../../../../protocol/src/child-work-contract.ts";
 import { parseRoleSetting, type ModelRoles } from "../../profiles/model-roles.ts";
@@ -10,10 +12,7 @@ import {
   captureMetaResponsesOptions,
 } from "../../providers/_dialects/responses.ts";
 import { reflectsSelectedCredential } from "../../providers/_shared/safe-progress.ts";
-import {
-  captureChatCompletionsOptions,
-  validateChatCompletionsOptionsForModel,
-} from "../../providers/_dialects/chat-completions-request.ts";
+
 import type {
   PrivateRuntimeProvider,
   PrivateRuntimeProviderBindingSummary,

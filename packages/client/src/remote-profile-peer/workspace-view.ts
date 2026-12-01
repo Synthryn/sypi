@@ -1,8 +1,5 @@
-import {
-  replayEventProjection,
-  parseTodoPhases,
-  parseAskRequest,
-} from "../../../protocol/src/event-contract.ts";
+import { replayEventProjection } from "../../../protocol/src/event-projection.ts";
+import { parseTodoPhases, parseAskRequest } from "../../../protocol/src/event-decode.ts";
 import { parsePrivateNextDestination } from "../../../protocol/src/provider-destination.ts";
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { RuntimeClientSnapshot } from "../snapshot.ts";
