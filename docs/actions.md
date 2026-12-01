@@ -44,7 +44,7 @@ Type `/` at the start of a prompt for the command list. Typing narrows it (fuzzy
 | `/theme studio`, `/studio` | `theme.studio`         | The theme studio: edit design tokens with a live preview and save a user theme                                              |
 | `/usage`                   | `usage.open`           | Token, cost and context-window use of the session                                                                           |
 | `/receipts`                | `usage.receipts.open`  | Saved requests and their receipts                                                                                           |
-| `/stats`                   | `stats.open`           | Tokens, cost, models, tools and activity by day (a page with a chart and tables)                                            |
+| `/stats`                   | `page.stats.stats`     | Tokens, cost, models, tools and activity by day (a page with a chart and tables); added by the `stats` package              |
 | `/instructions`            | `instructions.preview` | Preview the instructions of the next request                                                                                |
 | `/prompts`                 | `prompts.open`         | Saved prompts: search, preview, new, edit, duplicate, delete; each prompt is also a `/name` command ([prompts](prompts.md)) |
 | `/older`                   | `transcript.older`     | Load older saved messages                                                                                                   |

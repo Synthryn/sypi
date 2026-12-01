@@ -7,12 +7,17 @@ import { defaultMeta } from "../apps/sypi/src/actions/defaults.ts";
 import { defaultConfig } from "../apps/sypi/src/config/schema.ts";
 import { isContributionDescriptor } from "../packages/protocol/src/plugin-contribution-validation.ts";
 import { portableContributionMode } from "../packages/protocol/src/plugin-contribution-contract.ts";
+import { clientModules } from "../apps/sypi/src/client-extensions/modules.ts";
 import { validatePluginManifestGraph } from "../packages/runtime/src/plugins/manifest.ts";
 
 interface Manifest {
   readonly identity: { readonly id: string };
   readonly commands: readonly { readonly name: string; readonly aliases?: readonly string[] }[];
   readonly tools: readonly { readonly contributionId: string }[];
+  readonly clientSurfaces?: {
+    readonly module: string;
+    readonly pages: readonly { readonly slash: readonly string[] }[];
+  };
 }
 interface Declared {
   readonly kind: string;
@@ -31,9 +36,11 @@ function claimed(own: string): Set<string> {
     try {
       const other = JSON.parse(readFileSync(join(plugins, id, "sypi-plugin.json"), "utf8")) as {
         commands?: Manifest["commands"];
+        clientSurfaces?: Manifest["clientSurfaces"];
       };
       for (const { name, aliases } of other.commands ?? [])
         [name, ...(aliases ?? [])].forEach((n) => names.add(n));
+      for (const page of other.clientSurfaces?.pages ?? []) page.slash.forEach((n) => names.add(n));
     } catch {
       // Not a package directory.
     }
@@ -57,6 +64,15 @@ export function checkManifest(manifest: Manifest, declarations?: readonly Declar
   for (const { name, aliases } of manifest.commands ?? [])
     for (const slash of [name, ...(aliases ?? [])])
       expect(taken.has(slash), `/${slash} is already a command or alias`).toBe(false);
+  if (manifest.clientSurfaces !== undefined) {
+    // The client half must ship with the client, and a page's slash names are as taken as a command's.
+    expect(
+      Object.hasOwn(clientModules, manifest.clientSurfaces.module),
+      `no client module "${manifest.clientSurfaces.module}" ships with the client`,
+    ).toBe(true);
+    for (const slash of manifest.clientSurfaces.pages.flatMap((page) => page.slash))
+      expect(taken.has(slash), `/${slash} is already a command, alias or page`).toBe(false);
+  }
 }
 
 function checkDeclarations(manifest: Manifest, declarations: readonly Declared[]): void {

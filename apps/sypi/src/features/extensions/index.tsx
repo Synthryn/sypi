@@ -2,7 +2,8 @@ import { createElement } from "react";
 import type { ExtensionsSource } from "../../runtime/extensions.ts";
 import type { PluginProfileSource } from "../../runtime/plugin-profile.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
-import type { Feature } from "../feature.ts";
+import type { ClientExtensions } from "../../client-extensions/manager.ts";
+import type { Feature, FeatureContext } from "../feature.ts";
 import { showToast } from "../toasts/hub.ts";
 import { createContributions } from "./contributions.ts";
 import { setPluginMenus } from "../context-menu/plugin-items.ts";
@@ -26,10 +27,14 @@ export function extensionsFeature(deps: {
   readonly source: ExtensionsSource;
   /** The profile draft behind the plugin order and layout controls, with what packages register. */
   readonly profile?: { readonly source: PluginProfileSource; readonly views: PluginViews };
+  /** Runs the client half of enabled packages that add pages or terminals. */
+  readonly clients?: (context: FeatureContext) => ClientExtensions;
 }): Feature {
   return {
     id: "extensions",
-    install({ slots, actions, config, app }) {
+    install(context) {
+      const { slots, actions, config, app } = context;
+      const clients = deps.clients?.(context);
       const extensions = createExtensions(
         deps.source,
         () => config.get().extensions,
@@ -69,6 +74,7 @@ export function extensionsFeature(deps: {
           }
         }
         contributions.sync(installed);
+        clients?.sync(installed);
         setPluginNames(installed);
         setPluginMenus(installed);
         setPluginProviders(installed);
@@ -102,6 +108,7 @@ export function extensionsFeature(deps: {
         setPluginMenus([]);
         setPluginProviders([]);
         contributions.dispose();
+        clients?.dispose();
         extensions.close();
         extensions.dispose();
         for (const result of [section, sheet]) if (result.ok) result.registration.dispose();

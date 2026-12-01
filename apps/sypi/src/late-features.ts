@@ -4,13 +4,7 @@ import type { Settings } from "./config/settings.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { DEFERRED } from "./features/deferred.ts";
 import { directoriesFeature } from "./features/directories/index.tsx";
-import {
-  lazyHandoff,
-  lazyOriginals,
-  lazyReplay,
-  lazySplit,
-  lazyStats,
-} from "./features/lazy-features.ts";
+import { lazyHandoff, lazyOriginals, lazyReplay } from "./features/lazy-features.ts";
 import { createContextMenuFeature } from "./features/context-menu/index.tsx";
 import { createPaletteFeature } from "./features/palette/index.tsx";
 import { changesReviewFeature } from "./features/changes-review/index.tsx";
@@ -23,6 +17,8 @@ import { pluginEditorFeature } from "./features/plugin-editor/index.ts";
 import { pluginUrlFeature } from "./features/plugin-url/index.tsx";
 import { pluginSecretsFeature } from "./features/plugin-secrets/index.tsx";
 import { pluginSettingsFeature } from "./features/plugin-settings/index.tsx";
+import { createClientExtensions } from "./client-extensions/manager.ts";
+import { clientModules } from "./client-extensions/modules.ts";
 import { extensionsFeature } from "./features/extensions/index.tsx";
 import type { Feature } from "./features/feature.ts";
 import { goalFeature } from "./features/goal/index.tsx";
@@ -135,6 +131,8 @@ export function lateFeatures(deps: {
     memoryFeature({ source: session.memory }),
     extensionsFeature({
       source: session.extensions,
+      clients: (context) =>
+        createClientExtensions({ context, control, home, loaders: clientModules }),
       ...(session.pluginProfile === undefined || session.pluginViews === undefined
         ? {}
         : { profile: { source: session.pluginProfile, views: session.pluginViews } }),
@@ -189,12 +187,10 @@ export function lateFeatures(deps: {
     directoriesFeature({ control }),
     promptHistoryFeature({ control }),
     usageFeature({ control }),
-    lazyStats({ control, home }),
     homeFeature({ control, home }),
     projectsFeature({ home }),
     lazyOriginals({ control }),
     instructionsFeature({ control }),
-    lazySplit({ control }),
     findBarFeature,
   ];
 }

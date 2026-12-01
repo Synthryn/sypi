@@ -3,7 +3,7 @@ import { changes } from "./changes/index.tsx";
 import { lazyExplorer } from "./explorer/lazy.ts";
 import { contextMenuFeature } from "./context-menu/index.tsx";
 import type { Feature } from "./feature.ts";
-import { lazyMultiplexers, lazyPanes } from "./lazy-features.ts";
+import { lazyMultiplexers } from "./lazy-features.ts";
 import { keyPresetsFeature } from "./key-presets/index.ts";
 import { messageActionsFeature } from "./message-actions/index.tsx";
 import { outline } from "./outline/index.tsx";
@@ -29,7 +29,6 @@ export const DEFERRED: readonly Feature[] = [
   cheatsheetFeature,
   notificationsFeature,
   promptsFeature,
-  lazyPanes(),
   lazyMultiplexers(),
   toastsFeature,
   notificationCenter,

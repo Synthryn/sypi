@@ -195,6 +195,20 @@ export function ReviewBody({
         )}
       />
       <Listed
+        heading={labels.clientSurfacesLabel}
+        items={[
+          ...(details.clientSurfaces?.pages ?? []).map((page) =>
+            fill(labels.clientPageLine, {
+              title: page.title,
+              slash: page.slash.map((name) => `/${name}`).join(" "),
+            }),
+          ),
+          ...(details.clientSurfaces?.terminals ?? []).map((terminal) =>
+            fill(labels.clientTerminalLine, { title: terminal.title }),
+          ),
+        ]}
+      />
+      <Listed
         heading={labels.commandsLabel}
         items={details.commands.map((c) => ({ name: `/${c.name}`, detail: c.description }))}
       />

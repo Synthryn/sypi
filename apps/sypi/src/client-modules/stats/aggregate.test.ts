@@ -7,7 +7,7 @@ import {
   emptyLedger,
   UNDATED,
   type RequestRow,
-} from "./ledger.ts";
+} from "../../features/ledger/ledger.ts";
 
 const NOW = Date.UTC(2026, 10, 20, 12);
 const row = (over: Partial<RequestRow> = {}): RequestRow => ({

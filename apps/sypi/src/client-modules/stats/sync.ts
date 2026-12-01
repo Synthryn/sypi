@@ -1,7 +1,7 @@
 import type { ReceiptCall } from "../../runtime/saved-requests.ts";
 import type { StatsSession, StatsSource } from "../../runtime/stats-source.ts";
-import type { StatsBook } from "./book.ts";
-import { addRequest, dayKey, UNDATED, type RequestRow } from "./ledger.ts";
+import type { StatsBook } from "../../features/ledger/book.ts";
+import { addRequest, dayKey, UNDATED, type RequestRow } from "../../features/ledger/ledger.ts";
 
 const field = (call: ReceiptCall, ...names: readonly string[]): number | null => {
   for (const name of names) {

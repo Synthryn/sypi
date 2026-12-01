@@ -78,4 +78,10 @@ export {
   isPluginHostSelections,
   isPluginSlotSelections,
 } from "../../protocol/src/plugin-customization-contract.ts";
-export type { PluginManifest } from "../../protocol/src/schemas/plugin-manifest.ts";
+export type {
+  PluginManifest,
+  PluginManifestClientSurfaces,
+  PluginClientPage,
+  PluginClientTerminal,
+} from "../../protocol/src/schemas/plugin-manifest.ts";
+export { CLIENT_SURFACES_VERSION } from "../../protocol/src/schemas/plugin-manifest.ts";

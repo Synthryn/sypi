@@ -2,7 +2,7 @@ import type { RuntimeControl, LibrarySession } from "../../runtime/control.ts";
 import type { Feature } from "../feature.ts";
 import { mountFeature } from "../testing.tsx";
 import { transcriptFeature } from "../transcript/index.ts";
-import type { LedgerStorage } from "../stats/book.ts";
+import type { LedgerStorage } from "../ledger/book.ts";
 import { homeFeature } from "./index.tsx";
 import type { WorkspaceInfo } from "./workspace.ts";
 

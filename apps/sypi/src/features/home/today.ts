@@ -1,5 +1,5 @@
 import type { StatsConfig } from "../../config/domains/stats.ts";
-import { dayKey, parseLedger } from "../stats/ledger.ts";
+import { dayKey, parseLedger } from "../ledger/ledger.ts";
 
 export interface Today {
   readonly requests: number;

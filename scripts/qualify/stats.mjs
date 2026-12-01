@@ -3,7 +3,15 @@
 // opens /stats. The days come from the finish times the runtime recorded, not from watching.
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { capture, check, connect, sendMessage, sleep, useFakeModel } from "./lib.mjs";
+import {
+  capture,
+  check,
+  connect,
+  installPlugin,
+  sendMessage,
+  sleep,
+  useFakeModel,
+} from "./lib.mjs";
 
 const DAY = 86_400_000;
 export const scripts = {};
@@ -19,6 +27,8 @@ function receiptFiles(dir) {
 
 export async function stats({ run, out, model, log }) {
   const client = await connect(run.state);
+  // The /stats page is the stats package's.
+  await installPlugin(client, "stats");
   await useFakeModel(client, model);
   for (const text of ["first question", "second question", "third question", "fourth question"])
     await sendMessage(client, text);

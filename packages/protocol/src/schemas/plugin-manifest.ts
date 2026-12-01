@@ -185,6 +185,38 @@ export interface PluginManifestMenu {
   readonly prefill?: string;
 }
 
+/** Version of the `clientSurfaces` declaration; a package naming another is refused. */
+export const CLIENT_SURFACES_VERSION = 1;
+
+/** A full-screen page the package adds: opened from the palette or by `/<slash>`, closed with Esc. */
+export interface PluginClientPage {
+  /** Lower case letters, digits and `-`, starting with a letter; unique among the package's pages. */
+  readonly id: string;
+  readonly title: string;
+  /** Slash names (at most 4) that open the page; they may not shadow another command. */
+  readonly slash: readonly string[];
+  /** A semantic icon id of the client's icon pack, drawn beside the palette entry. */
+  readonly icon?: string;
+}
+
+/** A program kind the package may open on the host's terminal surface; its command line is the person's setting, never the package's. */
+export interface PluginClientTerminal {
+  readonly id: string;
+  readonly title: string;
+}
+
+/**
+ * Screens a package adds to the client itself: full-screen pages and terminal surfaces. `module`
+ * names the client-side half that ships with the client; a package naming a module the client does
+ * not have adds nothing. The surfaces exist only while the package is enabled.
+ */
+export interface PluginManifestClientSurfaces {
+  readonly version: typeof CLIENT_SURFACES_VERSION;
+  readonly module: string;
+  readonly pages: readonly PluginClientPage[];
+  readonly terminals: readonly PluginClientTerminal[];
+}
+
 export interface PluginManifest {
   readonly manifestVersion: 1;
   readonly identity: PluginManifestIdentity;
@@ -232,6 +264,8 @@ export interface PluginManifest {
   readonly toolTitles?: Readonly<Record<string, string>>;
   /** Context menu items the package adds; absent means none. */
   readonly menus?: readonly PluginManifestMenu[];
+  /** Pages and terminal surfaces the package adds to the client; absent means none. */
+  readonly clientSurfaces?: PluginManifestClientSurfaces;
   /** Absent means the exact requestedCapabilities list; inheritance requires an empty list. */
   readonly permissionMode?: "inherit-profile";
   readonly impact: {

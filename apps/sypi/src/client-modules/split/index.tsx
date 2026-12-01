@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import type { RuntimeControl } from "../../runtime/control.ts";
-import type { Feature } from "../feature.ts";
+import type { Feature } from "../../features/feature.ts";
 import { createSplit } from "./model.ts";
 import { SplitArea, type SplitProps } from "./view.tsx";
 

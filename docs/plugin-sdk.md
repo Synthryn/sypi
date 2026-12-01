@@ -411,6 +411,54 @@ at the next wall-clock minute and redraws on each tick; with no such segment dra
 hidden, or empty) there is no timer at all. Put a plain-text rendering in the view's `fallback` for
 hosts that do not expand tokens. Only these tokens are expanded; other `{...}` text is shown as written.
 
+### Client surfaces: pages and terminals
+
+A manifest may add `clientSurfaces` to put screens on the client itself, beyond panels and status
+segments. It is versioned (`"version": 1`; any other value refuses the manifest) and lists
+`pages` and `terminals` (at least one, at most 8 of each):
+
+```json
+"clientSurfaces": {
+  "version": 1,
+  "module": "usage-stats",
+  "pages": [{ "id": "stats", "title": "Stats", "slash": ["stats"], "icon": "chart" }],
+  "terminals": [{ "id": "lazygit", "title": "lazygit" }]
+}
+```
+
+- **`module`** names the client half that ships with the client (`apps/sypi/src/client-extensions/modules.ts`).
+  A package never ships code into the client: a module name the client does not have adds nothing, and
+  `plugins/manifest-contract.ts` refuses a manifest that names one.
+- **A page** (`id`, `title`, at most 4 `slash` names, optional `icon`) is a full-screen route that replaces the
+  conversation while open. The host adds its palette entry and slash names, so keyboard, palette and pointer all
+  reach it; the page draws at 40 to 200 columns and Esc (or its close button) returns to the conversation. Slash
+  names may not shadow a command, an alias or another package's page.
+- **A terminal** (`id`, `title`) is a program kind the package may open on the host's terminal surface. Its
+  command line comes from the person's settings (`panes.kinds.<id>`), never from the package, and it starts only
+  when the person asks; the package cannot widen or bypass that.
+- Everything is tied to the package being **enabled**. Disabling, removing or updating it removes its pages and
+  entries, closes an open page, ends the process group of every terminal it had open, and returns focus to the
+  message box, all without a restart; enabling it brings them back. The protected controls (Search, Approvals,
+  Stop, restore default layout) are never part of a page and stay reachable.
+- The install review lists each page and terminal under **Adds to SyPi's screen**.
+
+The client half receives a `ClientExtensionApi` and registers the content for what the manifest declared;
+declaring nothing for an id throws:
+
+```tsx
+export const statsModule: ClientModule = {
+  activate({ pages }) {
+    return pages.register("stats", {
+      render: ({ close }) => <StatsView close={close} />,
+      onOpen: () => refresh(),
+      onClose: () => stopReading(),
+    });
+  },
+};
+```
+
+A package with no program uses `"entry": {"kind": "declarative"}` (see `plugins/stats`).
+
 ### Panel node kinds
 
 A portable view's `root` tree is made of nodes. Beside `text`, `group`, `input`, `choice` and

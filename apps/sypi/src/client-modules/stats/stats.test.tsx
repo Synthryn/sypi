@@ -2,11 +2,20 @@ import { graphemes } from "../../text/graphemes.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import { testConfig } from "../../testing/settings.ts";
-import { mountFeature } from "../testing.tsx";
+import { mountFeature } from "../../features/testing.tsx";
 import { FakeSource, callOf, memoryStorage, session } from "./harness.ts";
-import { STATS_OPEN, statsFeature } from "./index.tsx";
-import { addMessage, addRequest, addTool, emptyLedger, type RequestRow } from "./ledger.ts";
+import { moduleFeature } from "../../client-extensions/testing.ts";
+import { pageActionId } from "../../client-extensions/pages.ts";
+import { statsModuleWith } from "./index.tsx";
+import {
+  addMessage,
+  addRequest,
+  addTool,
+  emptyLedger,
+  type RequestRow,
+} from "../../features/ledger/ledger.ts";
 
+const STATS_OPEN = pageActionId("fixture", "stats");
 const NOW = Date.UTC(2026, 10, 20, 12);
 /** A short plot and a 160-cell screen keep both tables, side by side, on the 24-row test screen. */
 const UTC = { stats: { dayBoundary: "utc", chartHeight: 2 } };
@@ -52,7 +61,15 @@ async function mountStats(
   columns = 160,
 ) {
   const m = await mountFeature(
-    statsFeature({ control: control as RuntimeControl, storage, now: () => NOW }),
+    moduleFeature(statsModuleWith({ storage: () => storage, now: () => NOW }), {
+      control,
+      surfaces: {
+        version: 1,
+        module: "usage-stats",
+        pages: [{ id: "stats", title: "Stats", slash: ["stats"] }],
+        terminals: [],
+      },
+    }),
     ["transcript", "composer"],
     {
       columns,

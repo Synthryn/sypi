@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import type { Feature } from "../feature.ts";
-import { fileStorage } from "../stats/file-storage.ts";
+import { fileStorage } from "../ledger/file-storage.ts";
 import {
   TABS_CLOSE,
   TABS_GOTO_COUNT,

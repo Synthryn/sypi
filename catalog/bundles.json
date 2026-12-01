@@ -17,7 +17,9 @@
         "review",
         "task-runner",
         "auto-format",
-        "init"
+        "init",
+        "stats",
+        "panes"
       ]
     },
     {

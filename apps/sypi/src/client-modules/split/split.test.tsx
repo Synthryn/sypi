@@ -5,9 +5,9 @@ import { defaultMeta } from "../../actions/defaults.ts";
 import { columnOf, mountShell } from "../../shell/testing.tsx";
 import { zenFeature } from "../../shell/zen.ts";
 import { testConfig } from "../../testing/settings.ts";
-import { FakeLibrary, FakeRecorded, fixture } from "../library/harness.tsx";
-import { toastsFeature } from "../toasts/index.tsx";
-import { transcriptFeature } from "../transcript/index.ts";
+import { FakeLibrary, FakeRecorded, fixture } from "../../features/library/harness.tsx";
+import { toastsFeature } from "../../features/toasts/index.tsx";
+import { transcriptFeature } from "../../features/transcript/index.ts";
 import { splitFeature } from "./index.tsx";
 
 type Mounted = Awaited<ReturnType<typeof mountShell>>;

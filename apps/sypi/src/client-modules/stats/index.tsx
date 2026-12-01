@@ -1,35 +1,35 @@
+import { join } from "node:path";
+import type { ClientModule } from "../../client-extensions/api.ts";
+import { createStatsBook } from "../../features/ledger/book.ts";
+import { fileStorage } from "../../features/ledger/file-storage.ts";
+import { dayKey, prune } from "../../features/ledger/ledger.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
-import type { Feature } from "../feature.ts";
-import { bindPage } from "../page.ts";
-import { createStatsBook, type LedgerStorage } from "./book.ts";
-import { dayKey, prune } from "./ledger.ts";
 import { createQueue, watchRuns } from "./live.ts";
 import { createStatsPage } from "./page.ts";
 import { syncAll } from "./sync.ts";
 import { StatsView } from "./view.tsx";
 
-export const STATS_OPEN = "stats.open";
-
 /**
- * `/stats`: tokens, cost, models, cache use, sessions, messages and tools by day, over a time range
- * chosen on the page. Totals come from a ledger kept on disk and updated incrementally: opening the
- * page reads at most one budget of older saved requests, and drawing it reads none.
+ * The `/stats` page: tokens, cost, models, cache use, sessions, messages and tools by day, over a
+ * time range chosen on the page. Totals come from a ledger kept on disk and updated incrementally:
+ * opening the page reads at most one budget of older saved requests, and drawing it reads none.
+ * `storage` and `now` are for tests; the module reads the client's state folder and the clock.
  */
-export function statsFeature(deps: {
-  readonly control: RuntimeControl;
-  readonly storage: LedgerStorage;
-  /** Clock; the ledger dates what happens by it. */
+export function statsModuleWith(deps?: {
+  readonly storage?: (home: string) => ReturnType<typeof fileStorage>;
   readonly now?: () => number;
-}): Feature {
+}): ClientModule {
   return {
-    id: "stats",
-    install({ slots, actions, client, app, config }) {
-      const now = deps.now ?? Date.now;
-      const book = createStatsBook(deps.storage);
+    activate({ context, control, home, pages }) {
+      const { client, app, config } = context;
+      const now = deps?.now ?? Date.now;
+      const book = createStatsBook(
+        (deps?.storage ?? ((dir) => fileStorage(join(dir, "stats-ledger.json"))))(home),
+      );
       prune(book.ledger, dayKey(now(), config.get().stats.utc), config.get().stats.retainDays);
       const page = createStatsPage();
       const queue = createQueue();
-      const source = (): RuntimeControl["stats"] => deps.control.stats;
+      const source = (): RuntimeControl["stats"] => control.stats;
       let reading: AbortController | undefined;
 
       const read = (): void => {
@@ -62,31 +62,15 @@ export function statsFeature(deps: {
           }
         });
       };
-      const close = (): void => {
-        reading?.abort();
-        page.set((s) => ({ ...s, open: false }));
-      };
 
-      const unbind = bindPage(slots, "stats", page, () => (
-        <StatsView page={page} book={book} actions={{ close, read }} now={now} />
-      ));
-      const stopWatching = watchRuns({
-        client,
-        app,
-        config,
-        book,
-        source,
-        queue,
-        now,
-      });
-      const undo = actions.provide({
-        id: STATS_OPEN,
-        title: "Stats",
-        slash: ["stats"],
-        run() {
+      const stopWatching = watchRuns({ client, app, config, book, source, queue, now });
+      const removePage = pages.register("stats", {
+        render: ({ close }) => (
+          <StatsView page={page} book={book} actions={{ close, read }} now={now} />
+        ),
+        onOpen() {
           const ui = config.get().stats;
           page.set({
-            open: true,
             range: ui.defaultRange,
             metric: ui.defaultMetric,
             reading: false,
@@ -97,14 +81,16 @@ export function statsFeature(deps: {
           });
           if (ui.autoRead) read();
         },
+        onClose: () => reading?.abort(),
       });
       return () => {
-        undo();
+        removePage();
         stopWatching();
-        unbind();
         reading?.abort();
         book.dispose();
       };
     },
   };
 }
+
+export const statsModule: ClientModule = statsModuleWith();

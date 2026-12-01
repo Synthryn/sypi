@@ -22,7 +22,9 @@ import { composerFeature } from "../composer/index.ts";
 import type { Feature } from "../feature.ts";
 import { installFeatures } from "../index.ts";
 import { toolCards } from "../tool-cards/index.tsx";
-import { panesFeature } from "./index.tsx";
+import { moduleFeature } from "../../client-extensions/testing.ts";
+import { panesModule } from "../../client-modules/panes/index.ts";
+import { PANES_SURFACES } from "../../client-modules/panes/surfaces.ts";
 
 const catalog = buildCatalog(builtinThemes());
 
@@ -97,12 +99,14 @@ export async function mount(
   registerDefaultActions(actions, { store, catalog, exit: () => undefined });
   const slots = createSlotRegistry();
   slots.declare("transcript", (): ReactElement => <Transcript client={client} />);
+  const packageFeature = moduleFeature(panesModule, { surfaces: PANES_SURFACES, id: "panes" });
   installFeatures({ slots, client, app: store, config: configStore, actions }, [
     composerFeature,
     toolCards,
-    panesFeature,
+    packageFeature,
     ...extra,
   ]);
+  await packageFeature.ready();
   const first = catalog.get(config.theme.id);
   if (first === undefined) throw new Error("theme missing");
   const app = (
@@ -122,5 +126,15 @@ export async function mount(
     });
     return pid;
   };
-  return { view, actions, client, app: store, workspace, settle, setPanes, grandchild };
+  return {
+    view,
+    actions,
+    client,
+    app: store,
+    workspace,
+    settle,
+    setPanes,
+    grandchild,
+    panes: packageFeature,
+  };
 }

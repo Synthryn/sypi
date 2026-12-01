@@ -1,7 +1,7 @@
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { firstRequest } from "../session-tabs/model.ts";
-import type { LedgerStorage } from "../stats/book.ts";
+import type { LedgerStorage } from "../ledger/book.ts";
 
 /** What the catalogue does not list about a session: where it ran, how many messages, when it last moved. */
 export interface Activity {

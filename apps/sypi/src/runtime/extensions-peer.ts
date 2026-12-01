@@ -94,6 +94,7 @@ function detailsOf(manifest: PluginManifest, description: string): ExtensionDeta
     ...(manifest.menus === undefined || manifest.menus.length === 0
       ? {}
       : { menus: manifest.menus }),
+    ...(manifest.clientSurfaces === undefined ? {} : { clientSurfaces: manifest.clientSurfaces }),
     ...(manifest.provides === undefined || manifest.provides.length === 0
       ? {}
       : { provides: manifest.provides }),

@@ -13,15 +13,7 @@ import { createClientStore } from "../state/client-store.ts";
 import { createStore } from "../state/create-store.ts";
 import { testConfig } from "../testing/settings.ts";
 import type { Feature, FeatureContext } from "./feature.ts";
-import {
-  lazyHandoff,
-  lazyMultiplexers,
-  lazyOriginals,
-  lazyPanes,
-  lazyReplay,
-  lazySplit,
-  lazyStats,
-} from "./lazy-features.ts";
+import { lazyHandoff, lazyMultiplexers, lazyOriginals, lazyReplay } from "./lazy-features.ts";
 import { lazyExplorer } from "./explorer/lazy.ts";
 import { lazyTour } from "./tour/lazy.ts";
 
@@ -61,25 +53,14 @@ async function real(name: string, home: string): Promise<Feature> {
   switch (name) {
     case "explorer":
       return (await import("./explorer/index.tsx")).explorerFeature;
-    case "panes":
-      return (await import("./panes/index.tsx")).panesFeature;
     case "multiplexers":
       return (await import("./multiplexers/index.ts")).multiplexersFeature();
     case "replay":
       return (await import("./session-replay/index.tsx")).sessionReplay;
     case "handoff":
       return (await import("./handoff/index.tsx")).handoffFeature({ control });
-    case "split":
-      return (await import("./split/index.tsx")).splitFeature({ control });
     case "originals":
       return (await import("./originals/index.tsx")).originalsFeature({ control });
-    case "stats": {
-      const { fileStorage } = await import("./stats/file-storage.ts");
-      return (await import("./stats/index.tsx")).statsFeature({
-        control,
-        storage: fileStorage(join(home, "stats-ledger.json")),
-      });
-    }
     default: {
       const settings = new Settings({ registry: SETTINGS, home });
       return (await import("./tour/index.tsx")).tourFeature({ settings, auto: true });
@@ -89,14 +70,11 @@ async function real(name: string, home: string): Promise<Feature> {
 
 const home = root();
 const lazy: Record<string, () => Feature> = {
-  panes: lazyPanes,
   explorer: lazyExplorer,
   multiplexers: lazyMultiplexers,
   replay: lazyReplay,
   handoff: () => lazyHandoff({ control }),
-  split: () => lazySplit({ control }),
   originals: () => lazyOriginals({ control }),
-  stats: () => lazyStats({ control, home }),
   tour: () => lazyTour({ settings: new Settings({ registry: SETTINGS, home }), auto: true }),
 };
 
@@ -122,10 +100,14 @@ describe("lazy features", () => {
 
   it("runs the action that loaded it", async () => {
     const actions = createActionRegistry();
-    const stop = lazySplit({ control }).install(context(actions));
-    const before = actions.get("split.toggle");
-    expect(await actions.run("split.toggle")).toEqual({ ok: true });
-    expect(actions.get("split.toggle")).not.toBe(before);
+    const stop = lazyReplay().install(context(actions));
+    const before = actions.get("session.timeline");
+    // The real feature answered (with its own refusal: the context has no session).
+    expect(await actions.run("session.timeline")).toEqual({
+      ok: false,
+      reason: "There is no session .",
+    });
+    expect(actions.get("session.timeline")).not.toBe(before);
     stop();
   });
 });

@@ -93,6 +93,21 @@ const labels = labelSettings("extensions", "Extensions", "Extension manager", {
     "Receives from SyPi",
     "Heading over the values SyPi hands a package when it starts.",
   ],
+  clientSurfacesLabel: [
+    "Screens heading",
+    "Adds to SyPi's screen",
+    "Heading over the pages and terminals a package adds to the client itself.",
+  ],
+  clientPageLine: [
+    "Page line",
+    "Page: {title} ({slash})",
+    "One full-screen page a package adds; {title} is its name and {slash} the commands that open it.",
+  ],
+  clientTerminalLine: [
+    "Terminal line",
+    "Terminal: {title} (runs the command in your settings)",
+    "One terminal a package may open; the program it runs is always your setting.",
+  ],
   hostValueUserThemesDirectory: [
     "Themes folder text",
     "Your themes folder",

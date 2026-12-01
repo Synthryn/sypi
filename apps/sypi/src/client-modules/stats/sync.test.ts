@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aggregate } from "./aggregate.ts";
-import { dayKey, UNDATED } from "./ledger.ts";
+import { dayKey, UNDATED } from "../../features/ledger/ledger.ts";
 import { FakeSource, callOf, newBook, session } from "./harness.ts";
 import { rowOf, syncActive, syncAll } from "./sync.ts";
 

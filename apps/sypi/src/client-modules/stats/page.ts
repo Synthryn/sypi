@@ -2,7 +2,6 @@ import type { StatsMetric, StatsRange } from "../../config/domains/stats.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 
 export interface StatsState {
-  readonly open: boolean;
   readonly range: StatsRange;
   readonly metric: StatsMetric;
   /** History is being read. */
@@ -18,7 +17,6 @@ export interface StatsState {
 
 export const createStatsPage = (): Store<StatsState> =>
   createStore<StatsState>({
-    open: false,
     range: "medium",
     metric: "tokens",
     reading: false,

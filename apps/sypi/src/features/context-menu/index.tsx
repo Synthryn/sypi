@@ -6,7 +6,7 @@ import { messageEntries } from "./items-message.ts";
 import { deriveRefs, refEntries } from "./items-refs.ts";
 import { toolEntries } from "./items-tool.ts";
 import { createRegistry } from "./registry.ts";
-import { fileStorage } from "../stats/file-storage.ts";
+import { fileStorage } from "../ledger/file-storage.ts";
 import { createPins, type PinStorage } from "./pins.ts";
 import { PinsList } from "./pins-view.tsx";
 import { SaveView, type SaveSheet } from "./save.tsx";

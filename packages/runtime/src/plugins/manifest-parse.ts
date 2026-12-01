@@ -31,6 +31,7 @@ import {
   parseConditionalPrompt,
   parseContribution,
 } from "./manifest-declarations.ts";
+import { parseClientSurfaces } from "./manifest-client-surfaces.ts";
 import { parsePluginSettings } from "../../../protocol/src/schemas/plugin-settings.ts";
 
 export function parseManifest(value: ControlValue): PluginManifest {
@@ -68,6 +69,7 @@ export function parseManifest(value: ControlValue): PluginManifest {
       "displayName",
       "toolTitles",
       "menus",
+      "clientSurfaces",
     ].filter((key) => fields && Object.hasOwn(fields, key)),
   ];
   if (!fields || !exactKeys(fields, keys)) reject("invalid-metadata");
@@ -184,6 +186,10 @@ export function parseManifest(value: ControlValue): PluginManifest {
     new Set(commands.map((command) => command.name)),
   );
   if (provides === undefined) reject("invalid-metadata");
+
+  const clientSurfaces = parseClientSurfaces(fields["clientSurfaces"]);
+  if (clientSurfaces === undefined && Object.hasOwn(fields, "clientSurfaces"))
+    reject("invalid-metadata");
 
   const guidedSetup = fields["guidedSetup"];
   if (guidedSetup !== undefined && !PLUGIN_GUIDED_SETUPS.some((known) => known === guidedSetup))
@@ -330,6 +336,7 @@ export function parseManifest(value: ControlValue): PluginManifest {
     ...(Object.hasOwn(fields, "toolTitles") ? { toolTitles } : {}),
     ...(Object.hasOwn(fields, "menus") ? { menus } : {}),
     ...(Object.hasOwn(fields, "provides") ? { provides } : {}),
+    ...(clientSurfaces === undefined ? {} : { clientSurfaces }),
     ...(permissionMode === "inherit-profile" ? { permissionMode } : {}),
     impact: {
       staticPrompt,

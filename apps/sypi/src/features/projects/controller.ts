@@ -2,7 +2,7 @@ import type { ActionRegistry } from "../../actions/registry.ts";
 import type { ProjectsConfig } from "../../config/domains/projects.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
-import type { LedgerStorage } from "../stats/book.ts";
+import type { LedgerStorage } from "../ledger/book.ts";
 import { parseActivity, type ActivityBook } from "../home/activity.ts";
 import { readFolder } from "./folder.ts";
 import {

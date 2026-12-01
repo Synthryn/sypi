@@ -8,6 +8,35 @@ const lazygit = (file: string, extra: Record<string, unknown> = {}) => ({
   panes: { lazygitCommand: file, ...extra },
 });
 
+describe("panes package", () => {
+  it("ends the program and its process when turned off, and brings the entries back when turned on", async () => {
+    const bin = folder();
+    const t = await mount(lazygit(script(bin, "fakegit", PROBE)));
+    try {
+      await t.actions.run("panes.lazygit.open");
+      await t.settle();
+      const pid = await t.grandchild();
+      expect(alive(pid)).toBe(true);
+
+      t.panes.setEnabled(false);
+      await t.settle();
+      await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 5000 });
+      expect(t.view.frame()).not.toContain("MARK-fakegit");
+      // The catalog still names the action (its keys stay bindable) but nothing answers it.
+      expect(await t.actions.run("panes.lazygit.open")).toMatchObject({ ok: false });
+      expect(t.actions.get("split.pick")?.run()).toMatchObject({ ok: false });
+
+      t.panes.setEnabled(true);
+      await t.panes.ready();
+      await t.actions.run("panes.lazygit.open");
+      await t.settle();
+      await vi.waitFor(() => expect(t.view.frame()).toContain("MARK-fakegit"));
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});
+
 describe("panes: lazygit", () => {
   it("opens from its action, runs in the session workspace and shows what the program prints", async () => {
     const bin = folder();

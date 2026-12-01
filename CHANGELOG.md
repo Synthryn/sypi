@@ -6,6 +6,11 @@
 
 - New profile setting `unattended runs` (Settings > Grants): `read-only` (default, as before) or `pre-approved`, where a scheduled or heartbeat run may write, run commands and send only with grants you list ahead of time. Anything else is refused, not queued for a person, and recorded in the run's tool results. The runtime enforces it from the admitted profile; a change reaches runs that start later, and revoking a grant blocks the next action of a run already admitted. Packages and models cannot select the mode or add grants.
 
+### Client surfaces: pages and terminals from packages
+
+- A package manifest may declare `clientSurfaces` (versioned): full-screen pages (palette entry, slash names, Esc returns) and terminals on the client's terminal surface. They exist only while the package is enabled; turning it off removes the page, ends the programs it opened and returns focus to the message box, without a restart. The install review lists them under "Adds to SyPi's screen". See the plugin SDK docs.
+- `/stats` is now the official `stats` package, and lazygit, Neovim panes and split view are the official `panes` package (both in the Coding bundle); settings, keys and behaviour are unchanged. Install the packages to keep them: the client no longer carries these screens itself.
+
 ### Plugin SDK: drawing entry and frame ids
 
 - `sypi/sdk/draw` exports the raster `Canvas`, built-in font and PNG encoder; the git graph and usage charts import it instead of reaching into `packages/plugin-sdk` by path.

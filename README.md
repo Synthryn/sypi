@@ -83,7 +83,7 @@ A project adds `<workspace>/.sypi/*.toml` for settings that belong to the projec
 - The agent can stop and ask you a question (a card above the composer), start long commands in
   the background (the Jobs tray, `/jobs`) and delegate to subagents; `/fork` copies a session
   from any message and `/tree` shows its family. See [agents and work](docs/agent-work.md).
-- `/plan` (with the plan package) holds edits until you approve a plan, `/stats` charts tokens, cost,
+- `/plan` (with the plan package) holds edits until you approve a plan, `/stats` (with the stats package) charts tokens, cost,
   models and tools by day, and Profiles → **Find other tools** imports MCP servers, rules and skills
   other tools left on this machine ([importing settings](docs/import-settings.md#find-other-tools)).
 

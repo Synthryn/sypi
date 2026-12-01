@@ -128,7 +128,6 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "onboarding.run": "rocket",
   "tour.run": "rocket",
   "prompts.open": "note",
-  "stats.open": "chart",
   "usage.open": "status",
   "status.open": "status",
   "subscription.resume": "refresh",

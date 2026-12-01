@@ -80,6 +80,8 @@ export interface PaneHost {
   /** Runs an exited pane's program again in the same tab. */
   restart(id: string): void;
   closeAll(): void;
+  /** Closes every pane of these kinds, ending their programs. */
+  closeKinds(kinds: readonly string[]): void;
   activate(id: string): void;
   next(): void;
   exited(id: string, run: number, exit: PaneExit): void;
@@ -216,6 +218,9 @@ export function createPaneHost(deps: {
       if (store.get().panes.length === 0) return;
       fullscreen(false);
       store.set((state) => ({ ...EMPTY, focusSeq: state.focusSeq }));
+    },
+    closeKinds(kinds) {
+      for (const pane of store.get().panes) if (kinds.includes(pane.kind)) host.close(pane.id);
     },
     activate(id) {
       store.set((state) =>

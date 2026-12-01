@@ -1,4 +1,4 @@
-import { dayKey, UNDATED, type Ledger } from "./ledger.ts";
+import { dayKey, UNDATED, type Ledger } from "../../features/ledger/ledger.ts";
 
 export interface DayFigures {
   readonly day: string;

@@ -8,7 +8,7 @@ import {
 } from "../registry.ts";
 
 /** The pane kinds that run an external program; each has its own `<kind>*` settings. */
-const PANE_KINDS = ["lazygit", "nvim"] as const;
+export const PANE_KINDS = ["lazygit", "nvim"] as const;
 export type PaneKind = (typeof PANE_KINDS)[number];
 
 const ui = (group: string, label: string) => ({ tab: "Interface", group, label });

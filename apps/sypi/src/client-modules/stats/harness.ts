@@ -1,6 +1,6 @@
 import type { Receipt, ReceiptCall, SavedRequest } from "../../runtime/saved-requests.ts";
 import type { StatsSession, StatsSource } from "../../runtime/stats-source.ts";
-import { createStatsBook, type LedgerStorage, type StatsBook } from "./book.ts";
+import { createStatsBook, type LedgerStorage, type StatsBook } from "../../features/ledger/book.ts";
 
 export const memoryStorage = (
   initial?: string,

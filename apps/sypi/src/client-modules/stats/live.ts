@@ -4,8 +4,8 @@ import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { Entities, RunEntity } from "../../state/entities.ts";
 import type { Store } from "../../state/create-store.ts";
-import type { StatsBook } from "./book.ts";
-import { addMessage, addTool, dayKey } from "./ledger.ts";
+import type { StatsBook } from "../../features/ledger/book.ts";
+import { addMessage, addTool, dayKey } from "../../features/ledger/ledger.ts";
 import { syncActive } from "./sync.ts";
 
 /** Runs jobs one after another; a failed job does not stop the ones behind it. */

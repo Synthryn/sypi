@@ -2,6 +2,7 @@ import type {
   PluginGuidedSetup,
   PluginManifestProvision,
   PluginHostValue,
+  PluginManifestClientSurfaces,
   PluginManifestMenu,
   PluginSecretSetting,
 } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
@@ -54,6 +55,8 @@ export interface ExtensionDetails {
   readonly displayName?: string;
   /** Context menu items the package adds. */
   readonly menus?: readonly PluginManifestMenu[];
+  /** Pages and terminals the package adds to the client; drawn only while it is enabled. */
+  readonly clientSurfaces?: PluginManifestClientSurfaces;
   /** Roles the package fills with its own commands. */
   readonly provides?: readonly PluginManifestProvision[];
   readonly tools: readonly {

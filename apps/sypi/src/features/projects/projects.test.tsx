@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { testConfig } from "../../testing/settings.ts";
 import { mountFeature } from "../testing.tsx";
-import type { LedgerStorage } from "../stats/book.ts";
+import type { LedgerStorage } from "../ledger/book.ts";
 import { projectsFeature, PROJECTS_OPEN } from "./index.tsx";
 import { forget, parseProjects, remember, rowsOf, seed, togglePin, type Project } from "./model.ts";
 import { readFolder } from "./folder.ts";

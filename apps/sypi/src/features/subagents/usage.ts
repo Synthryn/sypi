@@ -1,6 +1,6 @@
 import type { ChildUsage } from "../../../../../packages/protocol/src/child-work-contract.ts";
 import type { StatsConfig } from "../../config/domains/stats.ts";
-import { formatCost, formatTokens } from "../stats/format.ts";
+import { formatCost, formatTokens } from "../ledger/format.ts";
 
 /** `9.1k tokens · $0.04`: the total and cost only, for rows with little room. */
 export function briefUsage(usage: ChildUsage | undefined, stats: StatsConfig): string | undefined {

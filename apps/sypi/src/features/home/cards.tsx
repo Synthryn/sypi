@@ -8,7 +8,7 @@ import { Card as Raised, Chip } from "../../ui/surfaces.tsx";
 import type { SessionRow } from "./data.ts";
 import type { WorkspaceInfo } from "./workspace.ts";
 import type { Today } from "./today.ts";
-import { formatCost, formatTokens } from "../stats/format.ts";
+import { formatCost, formatTokens } from "../ledger/format.ts";
 import { fill } from "../../text/template.ts";
 
 type Words = HomeConfig["text"];
