@@ -1,4 +1,5 @@
 import type { ApprovalConsentTarget, GrantEnforcement } from "../service/grants.ts";
+import { restrictGrants, unattendedRunGrants } from "../service/unattended-grants.ts";
 import type { GrantSelector } from "../permissions/grants.ts";
 import type {
   PluginHostJson,
@@ -74,6 +75,9 @@ export function pluginConsentPreparation(
 ) => Promise<{ epoch: number; current(): boolean; revalidate(): Promise<boolean> }> {
   return async (effect, context, epoch) => {
     const { occurrence } = context;
+    // A pre-approved unattended run's effects see only its listed grants and are never put to a person.
+    const listed = occurrence.runId ? unattendedRunGrants(occurrence.runId) : undefined;
+    const enforced = listed ? restrictGrants(grants, listed) : grants;
     const profileId = occurrence.instance.profileId;
     const snapshot = await grants.capture(profileId);
     if (snapshot.epoch !== epoch || context.signal.aborted)
@@ -117,10 +121,10 @@ export function pluginConsentPreparation(
       occurrence.permissionMode === "declared" &&
       effect.kind !== "tool.invoke" &&
       !consentEffect(effect)
-        ? grants.snapshotClaim(profileId, snapshot)
+        ? enforced.snapshotClaim(profileId, snapshot)
         : effect.kind === "tool.invoke" && effect.everyCall
           ? undefined
-          : grants.match(profileId, snapshot, selector);
+          : enforced.match(profileId, snapshot, selector);
     if (!claim) {
       const approvalId = randomUUID();
       const binding = createHash("sha256")
@@ -164,8 +168,8 @@ export function pluginConsentPreparation(
           selector,
         },
       };
-      if (!(await request(target, context))) throw new EffectRefusal("not-authorized");
-      claim = await grants.approved(profileId, snapshot, approvalId, execution, binding);
+      if (listed || !(await request(target, context))) throw new EffectRefusal("not-authorized");
+      claim = await enforced.approved(profileId, snapshot, approvalId, execution, binding);
     }
     let fresh = await grants.capture(profileId);
     if (!claim?.current() || context.signal.aborted) throw new EffectRefusal("not-authorized");

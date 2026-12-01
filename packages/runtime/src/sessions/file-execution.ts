@@ -19,6 +19,8 @@ import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { PluginGenerationRegistry } from "../plugins/generations.ts";
 import type { AuthoritySnapshot } from "../permissions/grants.ts";
 import type { GrantEnforcement } from "../service/grants.ts";
+import { restrictGrants } from "../service/unattended-grants.ts";
+import { unattendedGrantIds } from "./admission-ceiling.ts";
 import type {
   ManagedFileExecution,
   ManagedFileOwnerPort,
@@ -718,6 +720,7 @@ export class RuntimeFileExecutionOwner {
             ),
           ),
         });
+        const listed = unattendedGrantIds(admission, frozen?.grantAuthority !== undefined);
         const tools = await createRootedFileTools({
           directories: frozen?.directories ?? [],
           root: frozen?.workspaceRoot ?? this.#workspaceRoot,
@@ -727,7 +730,12 @@ export class RuntimeFileExecutionOwner {
           owner: this.#owner,
           journal: this.#journal,
           ...(this.#grants && frozen?.grantAuthority
-            ? { consent: { enforcement: this.#grants, authority: frozen.grantAuthority } }
+            ? {
+                consent: {
+                  enforcement: listed ? restrictGrants(this.#grants, listed) : this.#grants,
+                  authority: frozen.grantAuthority,
+                },
+              }
             : {}),
           skillSources:
             skillInstructions.status === "ready"
@@ -740,9 +748,11 @@ export class RuntimeFileExecutionOwner {
                 }))
               : [],
           ...(originalStore === undefined ? {} : { originalStore }),
-          // Only a run the person is talking to may ask them questions; a child agent never does.
+          // Only a run the person is talking to may ask them questions: not a child agent, not a
+          // pre-approved unattended run.
           askUser:
             admission.receipt.queue?.enqueue.child === undefined &&
+            listed === undefined &&
             runToolsFor(this.#journal)?.asks.settings.enabled === true,
         });
         const ruleFiles = await loadRuleFiles(

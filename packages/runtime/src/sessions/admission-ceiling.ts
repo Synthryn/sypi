@@ -1,11 +1,37 @@
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import { unattendedRunsOf } from "../profiles/unattended.ts";
 import type { ClientSubmitResult } from "./client-submit.ts";
 
 type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
 
-/** The host persists the requested ceiling with the frozen queue admission. */
+/**
+ * The grants a pre-approved unattended run may act on, read from the profile the run was admitted
+ * with (a later change of the setting reaches only later runs); `undefined` when the run is not
+ * unattended, is read-only, or the runtime holds no grants to pre-approve.
+ */
+export function unattendedGrantIds(
+  admission: Admitted["admission"],
+  holdsGrants: boolean,
+): ReadonlySet<string> | undefined {
+  if (
+    admission.receipt.queue?.enqueue.references["admissionCeiling"] !== "unattended" ||
+    !holdsGrants
+  )
+    return undefined;
+  const policy = unattendedRunsOf(
+    admission.profile.profile.sections.pluginConfiguration.values["hostUnattended"],
+  );
+  return policy.mode === "pre-approved" ? new Set(policy.grantIds) : undefined;
+}
+
+/** An unattended run is read-only unless its admitted profile pre-approved grants. */
 export function isReadOnlySubmission(admitted: Admitted): boolean {
-  return admitted.admission.receipt.queue?.enqueue.references["admissionCeiling"] === "read-only";
+  const ceiling = admitted.admission.receipt.queue?.enqueue.references["admissionCeiling"];
+  return (
+    ceiling === "read-only" ||
+    (ceiling === "unattended" &&
+      unattendedGrantIds(admitted.admission, admitted.grantAuthority !== undefined) === undefined)
+  );
 }
 
 function object(value: ControlValue | undefined): ControlObject | undefined {

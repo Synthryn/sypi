@@ -56,6 +56,11 @@ hides the notification. Posting is off by default; the address is only reached a
 - A check-in is `model.submit` with `admission: read-only`. A read that needs your approval waits like any run; nobody is
   attached to answer, so the turn ends at two minutes, is recorded as failed and raises the alert (`The check-in could
 not finish: …`). Keep the checklist to what the agent may read without asking.
+- **Unattended runs** (Settings > Grants > Scheduled and heartbeat runs): `Read only` (the default) is what this page
+  describes. `Pre-approved` lets a check-in write, run commands or send only with the grants you list there ahead of
+  time; anything else is refused instead of waiting for you, and is recorded in the check-in's result. The profile owns
+  the choice (this package, a model and a plugin cannot change it); a change applies to check-ins that start after it,
+  and revoking a grant blocks the next action of a check-in already running.
 - A late wake (the machine slept, the runtime was down) runs once and the next one is one interval after it.
 - Outside the active hours a check-in that still arrives is recorded as skipped and not run; `/heartbeat now` ignores
   the hours.
@@ -66,5 +71,5 @@ not finish: …`). Keep the checklist to what the agent may read without asking.
 
 - Runs while the SyPi runtime lives. Closing the client ends the runtime after 30 s; start it with
   `sypi-runtime --state-directory <dir> --workspace <dir> --background` to keep check-ins coming while SyPi is closed.
-- Check-ins are read-only and take the profile's selected model; they appear in the session like any turn.
+- Check-ins are read-only unless you pre-approved grants (see above) and take the profile's selected model; they appear in the session like any turn.
 - One check-in runs at a time.

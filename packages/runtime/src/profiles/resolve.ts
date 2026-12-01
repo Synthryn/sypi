@@ -5,6 +5,7 @@ import {
 import { isProfilePluginPackages } from "./plugin-packages.ts";
 import { CONTEXT_SCHEMA, DEFAULT_CONTEXT_SETTINGS, contextSettings } from "./context-settings.ts";
 import { isPluginExecutionOrder } from "./plugin-order.ts";
+import { isUnattendedRuns } from "./unattended.ts";
 import {
   isPluginHostSelections,
   isPluginProviderChoice,
@@ -370,6 +371,11 @@ function validate(
       !isPluginHostSelections(namespaces["hostSelections"])
     )
       throw new TypeError("invalid host-owned plugin selections");
+    if (
+      Object.hasOwn(namespaces, "hostUnattended") &&
+      !isUnattendedRuns(namespaces["hostUnattended"])
+    )
+      throw new TypeError("invalid host-owned unattended run settings");
     if (
       Object.hasOwn(namespaces, "hostExecutionOrder") &&
       !isPluginExecutionOrder(namespaces["hostExecutionOrder"])

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Scheduled and heartbeat runs: pre-approved grants
+
+- New profile setting `unattended runs` (Settings > Grants): `read-only` (default, as before) or `pre-approved`, where a scheduled or heartbeat run may write, run commands and send only with grants you list ahead of time. Anything else is refused, not queued for a person, and recorded in the run's tool results. The runtime enforces it from the admitted profile; a change reaches runs that start later, and revoking a grant blocks the next action of a run already admitted. Packages and models cannot select the mode or add grants.
+
 ### Plugin SDK: drawing entry and frame ids
 
 - `sypi/sdk/draw` exports the raster `Canvas`, built-in font and PNG encoder; the git graph and usage charts import it instead of reaching into `packages/plugin-sdk` by path.

@@ -1,4 +1,5 @@
 import { isPluginExecutionOrder } from "../../../runtime/src/profiles/plugin-order.ts";
+import { isUnattendedRuns } from "../../../runtime/src/profiles/unattended.ts";
 import { isProfilePluginSettings } from "../../../runtime/src/profiles/plugin-packages.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import type {
@@ -23,6 +24,7 @@ export function instructionMethods(
   | "getPluginExecutionOrder"
   | "setPluginExecutionOrder"
   | "setPluginTools"
+  | "setUnattendedRuns"
   | "setInstructionsText"
   | "setInstructionsFollowSource"
   | "freezeFollowedInstructions"
@@ -127,6 +129,15 @@ export function instructionMethods(
         await call("client.profile.pluginOrder.set", {
           profileId,
           order: order.map((entry) => ({ origin: entry.origin, packageId: entry.packageId })),
+        }),
+      );
+    },
+    async setUnattendedRuns(profileId, unattended) {
+      if (!isUnattendedRuns(unattended)) throw new Error("invalid unattended run settings");
+      cacheView(
+        await call("client.profile.unattended.set", {
+          profileId,
+          unattended: { mode: unattended.mode, grantIds: [...unattended.grantIds] },
         }),
       );
     },

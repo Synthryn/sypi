@@ -172,6 +172,8 @@ export interface GrantClaim {
   ) => Promise<boolean>;
 }
 export interface GrantEnforcement {
+  /** Set on the view a pre-approved unattended run gets: it never asks a person. */
+  readonly unattended?: true;
   capture(profileId: string): Promise<AuthoritySnapshot>;
   current(profileId: string, snapshot: AuthoritySnapshot): boolean;
   snapshotClaim(profileId: string, snapshot: AuthoritySnapshot): GrantClaim;

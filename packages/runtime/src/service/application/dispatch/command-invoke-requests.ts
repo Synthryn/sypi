@@ -166,7 +166,8 @@ export async function handleCommandInvokeRequest(
                 ),
                 payload: {
                   text: `[Package ${instance.package.origin}/${instance.package.id}]\n${text}`,
-                  admission: "read-only",
+                  // A wake runs with nobody there; the profile decides whether that stays read-only.
+                  admission: connectionId.startsWith("runtime-wake-") ? "unattended" : "read-only",
                 },
               }),
               "user",

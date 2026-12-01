@@ -825,6 +825,8 @@ export function createCommandTurnExecutor(
           return context;
         },
         requestUserApproval: async (approval) => {
+          // Nobody is there to answer: a command outside the pre-approved grants is refused.
+          if (consent?.unattended) return { status: "denied", binding: approval.bindings.decision };
           const response = await input.requestUserApproval(
             {
               ...approval,

@@ -65,6 +65,7 @@ async function mount(
   const m = await mountFeature(grantsFeature({ source: watched }), ["palette"], {
     settings,
     columns: 110,
+    rows: 70,
   });
   unmount = () => m.view.unmount();
   await m.actions.run(GRANTS_OPEN, profile);
@@ -165,5 +166,41 @@ describe("effective grants", () => {
     const words = lines.findIndex((l) => l.includes("No permission is"));
     expect(words).toBeGreaterThan(-1);
     expect(lines.findIndex((l) => l.includes("Refresh grants"))).toBeGreaterThan(words);
+  });
+
+  it("scheduled runs stay read only until pre-approved, then follow the grants the person allows", async () => {
+    const source = inMemoryGrants({ profile: "main", grants: [FILE, COMMAND] });
+    const m = await mount(source);
+    expect(await source.unattended("main")).toEqual({
+      ok: true,
+      value: { mode: "read-only", grantIds: [] },
+    });
+    expect(m.view.frame()).toContain("Scheduled and heartbeat runs");
+    expect(m.view.frame()).not.toContain("Warning: with pre-approved on");
+    await press(m, /^Pre-approved$/u);
+    expect(m.view.frame()).toContain("Warning: with pre-approved on");
+    expect(m.view.frame()).toContain("Saved. Runs that start from now on follow it.");
+    await press(m, /Allow grant-7 in scheduled runs/u);
+    expect(await source.unattended("main")).toEqual({
+      ok: true,
+      value: { mode: "pre-approved", grantIds: ["grant-7"] },
+    });
+    expect(m.view.frame()).toContain("Stop allowing grant-7");
+    await press(m, /Stop allowing grant-7/u);
+    await press(m, /^Read only$/u);
+    expect(await source.unattended("main")).toEqual({
+      ok: true,
+      value: { mode: "read-only", grantIds: [] },
+    });
+    expect(m.view.frame()).not.toContain("Warning: with pre-approved on");
+  });
+
+  it("the scheduled-runs wording is a setting", async () => {
+    const m = await mount(inMemoryGrants({ profile: "main", grants: [FILE] }), {
+      grants: { unattendedTitle: "While you are away", unattendedPreApproved: "Pre-agreed" },
+    });
+    expect(m.view.frame()).toContain("While you are away");
+    await press(m, /^Pre-agreed$/u);
+    expect(m.view.frame()).toContain("Allow grant-7 in scheduled runs");
   });
 });

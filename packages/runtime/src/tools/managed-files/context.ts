@@ -106,6 +106,8 @@ export async function createManagedFileContext(options: ManagedFileToolsInput) {
       claims.set(id, persistent);
       return remembered();
     }
+    // Nobody is there to answer: what is not pre-approved is refused, not queued.
+    if (consent.enforcement.unattended) return undefined;
     const response = await request();
     if (!response) return undefined;
     const claim = await consent.enforcement.approved(

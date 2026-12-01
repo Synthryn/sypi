@@ -102,7 +102,7 @@ export function consentMcpTools(
                   selector,
                 },
               };
-              if (!(await request(target))) return { status: "denied" };
+              if (grants.unattended || !(await request(target))) return { status: "denied" };
               claim = await grants.approved(
                 execution.profileId,
                 snapshot,

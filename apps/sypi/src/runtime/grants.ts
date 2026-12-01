@@ -4,7 +4,13 @@ import type {
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { GrantRecord } from "../../../../packages/runtime/src/permissions/grants.ts";
 import type { Starter, StarterOffer } from "../../../../packages/runtime/src/service/grants.ts";
+import {
+  READ_ONLY_RUNS,
+  unattendedRunsOf,
+  type UnattendedRuns,
+} from "../../../../packages/runtime/src/profiles/unattended.ts";
 
+export { READ_ONLY_RUNS, type UnattendedRuns };
 export type { GrantRecord, ProfileGrants, Starter, StarterOffer };
 
 export type GrantsListing =
@@ -13,6 +19,10 @@ export type GrantsListing =
 
 export type StarterStart =
   | { readonly ok: true; readonly profileId: string; readonly offer: StarterOffer }
+  | { readonly ok: false; readonly reason: string };
+
+export type UnattendedListing =
+  | { readonly ok: true; readonly value: UnattendedRuns }
   | { readonly ok: false; readonly reason: string };
 
 /** The permissions the runtime holds for a profile, and the starter set a new profile may ask for. */
@@ -29,6 +39,10 @@ export interface GrantsSource {
    */
   start(name: string, starter: Starter): Promise<StarterStart>;
   confirm(offer: StarterOffer): Promise<GrantsListing>;
+  /** What scheduled and heartbeat runs may do with nobody there; read from the profile's draft. */
+  unattended(profileId: string): Promise<UnattendedListing>;
+  /** Save the setting with the profile; runs admitted later follow it, runs already admitted keep theirs. */
+  setUnattended(profileId: string, value: UnattendedRuns): Promise<UnattendedListing>;
 }
 
 const UNAVAILABLE = "this runtime does not manage permissions";
@@ -42,11 +56,18 @@ export function unavailableGrants(): GrantsSource {
     revoke: refused,
     start: refused,
     confirm: refused,
+    unattended: refused,
+    setUnattended: refused,
   };
 }
 
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : "the runtime refused the request";
+
+const draftUnattended = (peer: Peer, profileId: string): UnattendedRuns =>
+  unattendedRunsOf(
+    peer.resolveDraft(profileId).sections.pluginConfiguration.values["hostUnattended"],
+  );
 
 /** The runtime's grants over the private peer. */
 export function peerGrants(peer: Peer, profile: () => string | undefined): GrantsSource {
@@ -74,6 +95,30 @@ export function peerGrants(peer: Peer, profile: () => string | undefined): Grant
       }
     },
     confirm: (offer) => listing(() => peer.confirmStarter(offer)),
+    unattended: async (profileId) => {
+      try {
+        await peer.openDraft(profileId);
+        return { ok: true, value: draftUnattended(peer, profileId) };
+      } catch (error) {
+        return { ok: false, reason: reasonOf(error) };
+      }
+    },
+    async setUnattended(profileId, value) {
+      try {
+        if (peer.setUnattendedRuns === undefined) return { ok: false, reason: UNAVAILABLE };
+        await peer.openDraft(profileId);
+        await peer.setUnattendedRuns(profileId, value);
+        const saved = await peer.saveDraft(profileId);
+        if (saved.status !== "saved")
+          return {
+            ok: false,
+            reason: saved.status === "invalid" ? saved.error : "the profile changed elsewhere",
+          };
+        return { ok: true, value: draftUnattended(peer, profileId) };
+      } catch (error) {
+        return { ok: false, reason: reasonOf(error) };
+      }
+    },
   };
 }
 
@@ -101,6 +146,7 @@ export function inMemoryGrants(options: {
     grants: [...(options.grants ?? [])],
   };
   let failure: string | undefined;
+  let unattended: UnattendedRuns = READ_ONLY_RUNS;
   const revoked: string[] = [];
   const ok = (): GrantsListing => ({ ok: true, view });
   return {
@@ -108,6 +154,11 @@ export function inMemoryGrants(options: {
     failNext: (message) => (failure = message),
     profile: () => current,
     list: () => Promise.resolve(ok()),
+    unattended: () => Promise.resolve({ ok: true, value: unattended }),
+    setUnattended(_profileId, value) {
+      unattended = value;
+      return Promise.resolve({ ok: true, value });
+    },
     revoke(displayed, grant) {
       if (failure !== undefined) {
         const reason = failure;

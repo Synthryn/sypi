@@ -38,7 +38,7 @@ interface ValidSubmission {
   readonly sequenceId: string;
   readonly payload: {
     readonly text: string;
-    readonly admission?: "read-only";
+    readonly admission?: "read-only" | "unattended";
     readonly attachments?: readonly AttachmentRef[];
     readonly images?: readonly PromptImage[];
   };
@@ -148,7 +148,9 @@ function parseSubmission(params: RpcParams | undefined): SubmissionParseResult {
     ) ||
     attachments === undefined ||
     images === undefined ||
-    (Object.hasOwn(payload, "admission") && payload["admission"] !== "read-only") ||
+    (Object.hasOwn(payload, "admission") &&
+      payload["admission"] !== "read-only" &&
+      payload["admission"] !== "unattended") ||
     typeof payload["text"] !== "string" ||
     payload["text"].length === 0 ||
     payload["text"].length > MAX_TEXT_LENGTH ||
@@ -162,7 +164,9 @@ function parseSubmission(params: RpcParams | undefined): SubmissionParseResult {
       sequenceId,
       payload: {
         text: payload["text"],
-        ...(payload["admission"] === "read-only" ? { admission: "read-only" as const } : {}),
+        ...(payload["admission"] === "read-only" || payload["admission"] === "unattended"
+          ? { admission: payload["admission"] }
+          : {}),
         ...(attachments.length === 0 ? {} : { attachments }),
         ...(images.images.length === 0 ? {} : { images: images.images }),
       },
@@ -237,9 +241,9 @@ export function createClientSubmitHandler(input: {
           currentSelectionRevision: trusted.selectionRevision,
           selectionReferences: {
             ...trusted.selectionReferences,
-            ...(submission.payload.admission === "read-only"
-              ? { admissionCeiling: "read-only" }
-              : {}),
+            ...(submission.payload.admission === undefined
+              ? {}
+              : { admissionCeiling: submission.payload.admission }),
           },
         },
         trusted.profileDraftClientId,

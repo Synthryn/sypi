@@ -16,6 +16,7 @@ import type {
   ProviderAuthRequest,
   ProviderAuthResult,
 } from "../../protocol/src/provider-auth-contract.ts";
+import type { UnattendedRuns } from "../../runtime/src/profiles/unattended.ts";
 import type { PluginOrderEntry } from "../../runtime/src/profiles/plugin-order.ts";
 import type { ProfilePluginSettings } from "../../runtime/src/profiles/plugin-packages.ts";
 import type { ContextReadback, CompactionChoice } from "../../runtime/src/context/compaction.ts";
@@ -424,6 +425,8 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   setPluginExecutionOrder?(profileId: string, order: readonly PluginOrderEntry[]): Promise<void>;
   /** Replace the model tools the draft offers; each call still asks for consent. */
   setPluginTools?(profileId: string, tools: readonly PluginSelector[]): Promise<void>;
+  /** Replace what scheduled and heartbeat runs may do unattended; only this person's client has the call. */
+  setUnattendedRuns?(profileId: string, unattended: UnattendedRuns): Promise<void>;
   setInstructionsText(profileId: string, text: string): Promise<void>;
   setInstructionsFollowSource(
     profileId: string,

@@ -94,14 +94,16 @@ it("model submission requires a user command binding and rejects a wider ceiling
     reason: "not-authorized",
   });
   const occurrenceId = issue("invocation");
-  expect(() =>
-    ledger.admit({
-      instanceId: "instance",
-      occurrenceId,
-      remainingMs: 1000,
-      effect: { ...effect, admission: "unrestricted" } as unknown as PluginHostEffectSpec,
-    }),
-  ).toThrow("invalid plugin host frame");
+  // A package asks for read-only and nothing else: the unattended mode is the profile's, not its.
+  for (const wider of ["unrestricted", "unattended", "pre-approved"])
+    expect(() =>
+      ledger.admit({
+        instanceId: "instance",
+        occurrenceId,
+        remainingMs: 1000,
+        effect: { ...effect, admission: wider } as unknown as PluginHostEffectSpec,
+      }),
+    ).toThrow("invalid plugin host frame");
   expect(await perform(occurrenceId)).toMatchObject({
     status: "completed",
     value: { text: "Final review" },

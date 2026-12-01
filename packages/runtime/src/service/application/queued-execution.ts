@@ -15,6 +15,8 @@ import type { SelectedModelTool } from "../../plugins/tools.ts";
 import type { SelectedMcpTool } from "../../agent/file-turn-core.ts";
 import { runToolsFor } from "../../agent/run-tools.ts";
 import { consentMcpTools } from "../../mcp/tool-consent.ts";
+import { restrictGrants, registerUnattendedRun } from "../../service/unattended-grants.ts";
+import { unattendedGrantIds } from "../../sessions/admission-ceiling.ts";
 import type { ContributorObservation } from "../../usage/contributors.ts";
 import { neutralUsage, type UsageObservation } from "../../usage/reported.ts";
 import { toolDefinitionsWithDescriptions } from "../../agent/file-turn.ts";
@@ -67,6 +69,11 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         runtimeId: current.identity.runtimeId,
       });
     const actualExecution = executionOf(admitted);
+    // A pre-approved unattended run sees only its listed grants and is never put to a person.
+    const listed = unattendedGrantIds(admitted.admission, admitted.grantAuthority !== undefined);
+    const grants = listed
+      ? restrictGrants(ctx.grantService.enforcement, listed)
+      : ctx.grantService.enforcement;
     const priorSubmission = current.projection.submissions.find(
       (submission) =>
         submission.clientId === admitted.admission.scope.clientId &&
@@ -92,7 +99,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         approval: approvalSettingsForRequest,
         ...(ctx.usageReceipts === undefined ? {} : { usageReceipts: ctx.usageReceipts }),
         requestUserApproval: ctx.requestCommandApproval,
-        grants: ctx.grantService.enforcement,
+        grants,
       });
       return Object.freeze({
         timeoutMs: ctx.commandExecution.commandTimeoutMs,
@@ -264,7 +271,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
                   execution: actualExecution,
                   scope: admitted.admission.scope,
                 },
-                ctx.grantService.enforcement,
+                grants,
                 (target) =>
                   ctx.runTools.awaitingApproval(
                     actualExecution.runId,
@@ -462,6 +469,9 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       }),
     });
     const root = admitted.admission.receipt.queue?.enqueue.child === undefined;
+    const releaseUnattended = listed
+      ? registerUnattendedRun(actualExecution.runId, listed)
+      : undefined;
     try {
       if (root) {
         ctx.childFamilies.set(actualExecution.runId, {
@@ -642,6 +652,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       };
     } finally {
       releaseActivity?.();
+      releaseUnattended?.();
       turnPeer.dispose();
       clearRunEditFormat(admitted.execution.runId);
       if (root) {

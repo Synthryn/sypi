@@ -1,5 +1,11 @@
 import type { GrantsConfig } from "../../config/domains/grants.ts";
-import type { GrantRecord, GrantsSource, ProfileGrants } from "../../runtime/grants.ts";
+import {
+  READ_ONLY_RUNS,
+  type GrantRecord,
+  type GrantsSource,
+  type ProfileGrants,
+  type UnattendedRuns,
+} from "../../runtime/grants.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
 
@@ -10,6 +16,8 @@ export interface GrantsState {
   readonly profileId: string | undefined;
   /** The list as the runtime sent it; a revoke names exactly this one. */
   readonly view: ProfileGrants | undefined;
+  /** What scheduled and heartbeat runs may do with nobody there, as the profile holds it. */
+  readonly unattended: UnattendedRuns;
   readonly error: string | undefined;
   readonly notice: string | undefined;
   /** A revoke got no answer: nothing more is sent until the list is read again. */
@@ -21,6 +29,7 @@ const START: GrantsState = {
   status: "idle",
   profileId: undefined,
   view: undefined,
+  unattended: READ_ONLY_RUNS,
   error: undefined,
   notice: undefined,
   unconfirmed: false,
@@ -33,6 +42,10 @@ export interface Grants {
   readonly close: () => void;
   readonly refresh: () => Promise<void>;
   readonly revoke: (grant: GrantRecord) => Promise<void>;
+  /** Choose what unattended runs may do; runs admitted from now on follow it. */
+  readonly setMode: (mode: UnattendedRuns["mode"]) => Promise<void>;
+  /** Add `grant` to, or take it off, the list a pre-approved unattended run may act on. */
+  readonly toggleApproved: (grant: GrantRecord) => Promise<void>;
 }
 
 export function createGrants(source: GrantsSource, config: () => GrantsConfig): Grants {
@@ -43,10 +56,30 @@ export function createGrants(source: GrantsSource, config: () => GrantsConfig): 
     if (profileId === undefined) return patch({ status: "failed", error: "no profile is open" });
     patch({ status: "loading", profileId });
     const listing = await source.list(profileId);
+    // One profile call at a time: opening the draft supersedes a reply still in flight.
+    const unattended = listing.ok ? await source.unattended(profileId) : undefined;
     if (state.get().profileId !== profileId) return;
     if (listing.ok)
-      patch({ status: "ready", view: listing.view, error: undefined, unconfirmed: false });
+      patch({
+        status: "ready",
+        view: listing.view,
+        unattended: unattended?.ok ? unattended.value : READ_ONLY_RUNS,
+        error: unattended?.ok === false ? unattended.reason : undefined,
+        unconfirmed: false,
+      });
     else patch({ status: "failed", view: undefined, error: listing.reason });
+  };
+  const saveUnattended = async (next: UnattendedRuns): Promise<void> => {
+    const { profileId } = state.get();
+    if (profileId === undefined) return;
+    const saved = await source.setUnattended(profileId, next);
+    if (saved.ok)
+      patch({ unattended: saved.value, error: undefined, notice: config().unattendedSaved });
+    else
+      patch({
+        error: fill(config().unattendedFailed, { reason: saved.reason }),
+        notice: undefined,
+      });
   };
   return {
     state,
@@ -72,6 +105,17 @@ export function createGrants(source: GrantsSource, config: () => GrantsConfig): 
           notice: undefined,
           error: fill(config().unconfirmed, { reason: listing.reason }),
         });
+    },
+    setMode: (mode) => saveUnattended({ ...state.get().unattended, mode }),
+    toggleApproved(grant) {
+      const { unattended } = state.get();
+      const listed = unattended.grantIds.includes(grant.id);
+      return saveUnattended({
+        ...unattended,
+        grantIds: listed
+          ? unattended.grantIds.filter((id) => id !== grant.id)
+          : [...unattended.grantIds, grant.id],
+      });
     },
   };
 }

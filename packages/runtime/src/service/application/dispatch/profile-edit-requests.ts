@@ -9,6 +9,7 @@ import {
   isPluginExecutionOrder,
   resolvePluginExecutionOrder,
 } from "../../../profiles/plugin-order.ts";
+import { isUnattendedRuns } from "../../../profiles/unattended.ts";
 import { loadRuleFiles, parseRuleFileSetting, withRuleFiles } from "../../../context/rule-files.ts";
 import { withDirectories } from "../../../context/added-directories.ts";
 import { DEFAULT_CONTEXT_SETTINGS, contextSettings } from "../../../profiles/context-settings.ts";
@@ -532,6 +533,30 @@ export async function handleProfileEditRequest(
           options.pluginRoute?.dispatcher.discover(profileId) ?? [],
         ),
       });
+    }
+    case "client.profile.unattended.set": {
+      // Only the person's client sets this; a package or a model has no route to it.
+      const params = objectParams(call.params, ["profileId", "unattended"]);
+      if (!params || !identifier(params["profileId"]) || !isUnattendedRuns(params["unattended"]))
+        return rpcError(call, -32602, "invalid unattended run settings");
+      const profileId = params["profileId"];
+      if (profileCatalog.loadProfile(profileId)?.status !== "available")
+        return rpcError(call, -32004, "profile is unavailable");
+      profileCatalog.openDraft(connectionId, profileId);
+      const draft = profileCatalog.getDraft(connectionId, profileId);
+      if (!draft) return rpcError(call, -32004, "profile is unavailable");
+      const section = draft.sections.pluginConfiguration;
+      profileCatalog.updateDraft(connectionId, profileId, {
+        ...draft.sections,
+        pluginConfiguration: {
+          ...section,
+          local: { ...section?.local, hostUnattended: controlValue(params["unattended"]) },
+        },
+      });
+      return response(
+        call,
+        resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
+      );
     }
     case "client.profile.pluginTools.set": {
       const params = objectParams(call.params, ["profileId", "tools"]);

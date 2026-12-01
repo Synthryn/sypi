@@ -127,6 +127,61 @@ const labels = labelSettings("grants", "Grants", "Grants", {
     "and {count} more",
     "Shown after the listed grants; {count} is how many.",
   ],
+  unattendedTitle: [
+    "Scheduled runs title",
+    "Scheduled and heartbeat runs",
+    "Heading of the card that sets what runs do while you are away.",
+  ],
+  unattendedIntro: [
+    "Scheduled runs intro",
+    "A scheduled or heartbeat run has nobody to ask. Choose what it may do alone. A change applies to runs that start after it.",
+    "Explains the scheduled-runs card.",
+  ],
+  unattendedReadOnly: [
+    "Read only button",
+    "Read only",
+    "Mode where a scheduled run can read but never write, run commands or send.",
+  ],
+  unattendedPreApproved: [
+    "Pre-approved button",
+    "Pre-approved",
+    "Mode where a scheduled run may act only on the grants you pick.",
+  ],
+  unattendedWarning: [
+    "Pre-approved warning",
+    "Warning: with pre-approved on, a scheduled run can write files, run commands and send with no one watching, using only the grants you allow below. Anything else is refused and noted in the run's result. Revoking a grant stops it at once.",
+    "Warning shown while pre-approved is chosen.",
+  ],
+  unattendedPick: [
+    "Pick text",
+    "Grants a scheduled run may use:",
+    "Heading over the list of grants to pre-approve.",
+  ],
+  unattendedNoGrants: [
+    "No grants text",
+    "No active grants yet. Approve something in a session first; it will be listed here.",
+    "Shown in pre-approved mode when the profile has no active grant to pick.",
+  ],
+  unattendedAllow: [
+    "Allow button",
+    "Allow {id} in scheduled runs",
+    "Adds a grant to the pre-approved list; {id} is the grant.",
+  ],
+  unattendedRemove: [
+    "Remove button",
+    "Stop allowing {id}",
+    "Takes a grant off the pre-approved list; {id} is the grant.",
+  ],
+  unattendedSaved: [
+    "Saved notice",
+    "Saved. Runs that start from now on follow it.",
+    "Shown after the scheduled-runs setting was saved.",
+  ],
+  unattendedFailed: [
+    "Failed text",
+    "Scheduled runs setting not saved: {reason}",
+    "Shown when saving failed; {reason} is the error.",
+  ],
 });
 
 const grantsListLimit = intSetting({

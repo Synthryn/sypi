@@ -41,6 +41,13 @@ A field to add a schedule, and one group per schedule: what it does, **Next** (t
 - A due prompt is a job in the Jobs tray (`/jobs`): `model.submit` with `admission: read-only`, so the agent can read but
   not edit, write or run commands; its answer is the job's output and the schedule's last result. One prompt runs per
   call; a second that is due runs right after. A prompt that takes more than two minutes fails.
+- **Unattended runs** (Settings > Grants > Scheduled and heartbeat runs) decide what a due prompt may do with nobody
+  there. `Read only` is the default and is what is described above. `Pre-approved` lets it write, run commands and send
+  only with the grants you pick in that list ahead of time; the same grants a session offers (files, commands, MCP
+  tools, plugin destinations). Anything outside the list is refused, never queued for a person, and shows up in the
+  run's tool results and its answer. The choice is the profile's: this package, a model and a plugin cannot select it
+  or add a grant. A change applies to runs that start after it; revoking a grant stops an already running prompt at its
+  next action.
 - A due reminder is a notification (`/inbox` keeps it).
 - Schedules, their numbers and last results are in `schedules.json` in the package's data folder; a file that does not
   parse is set aside as `schedules.json.bad`.
@@ -58,7 +65,7 @@ No new code: four packages compose a morning briefing.
    ```
 
 2. **Search and fetch** (`@sypi/search-fetch`) gives that run `web.search` and `web.fetch`; **Memory** (`@sypi/memory`)
-   gives it `memory.recall`. A scheduled prompt runs read-only, so it can read both but writes nothing; save what you
+   gives it `memory.recall`. A scheduled prompt runs read-only unless you pre-approved grants (Settings > Grants), so it can read both but writes nothing; save what you
    want remembered yourself with `memory.write` in a normal session.
 3. The answer is the job's output (`/jobs`) and the schedule's **Last** result. **Notifications** (`/notifications`)
    sets how SyPi tells you when something needs attention, and `/schedule remind` adds a plain reminder alongside:

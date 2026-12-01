@@ -4,6 +4,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Card, Row } from "../extensions/kit.tsx";
 import { describeScope, describeSelector, describeSource } from "./describe.ts";
+import { UnattendedCard } from "./unattended.tsx";
 import { SheetPage } from "../sheet-page.tsx";
 import { Button, Chip, EmptyState } from "../ui.tsx";
 import type { Grants } from "./model.ts";
@@ -103,6 +104,7 @@ export function GrantsManager({
           {fill(labels.moreLabel, { count: shown.length - listed.length })}
         </span>
       )}
+      <UnattendedCard grants={grants} />
     </div>
   );
 }
