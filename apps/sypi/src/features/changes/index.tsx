@@ -30,7 +30,7 @@ export const changes: Feature = {
       slot: "statusline.segment.changes",
       owner: "changes",
       op: { kind: "add" },
-      render: segment() as never,
+      render: segment(),
     });
     let offered: Registration | undefined;
     const sync = (): void => {
@@ -38,7 +38,7 @@ export const changes: Feature = {
       // The status line draws segments again when its slots change, so new totals are announced that way.
       if (!sameChanges(next, latest)) {
         latest = next;
-        if (bar.ok) bar.registration.update(segment() as never);
+        if (bar.ok) bar.registration.update(segment());
       }
       const want = config.get().changes.inSidebar && latest.length > 0;
       if (want && offered?.active !== true) {

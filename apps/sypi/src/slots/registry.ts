@@ -1,8 +1,7 @@
-import type { ReactNode } from "react";
 import { isKnownSlot, PROTECTED_SLOTS } from "./ids.ts";
 
-/** What a contributor draws; `props` are whatever the surface passes to `<Slot props>`. */
-export type SlotRender = (props: never) => ReactNode;
+/** What a contributor draws (a view, or the data a surface such as the status line reads); `props` are whatever the surface passes to `<Slot props>`. */
+export type SlotRender = (props: never) => unknown;
 
 export type SlotOp =
   /** Draw in addition to the default (`before` or `after` it, default `after`). */

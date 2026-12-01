@@ -19,19 +19,19 @@ const crowd = (composerRows: number): Feature => ({
         slot: "composer",
         owner: "status-row",
         op: { kind: "replace" },
-        render: lines("COMPOSER", composerRows) as never,
+        render: lines("COMPOSER", composerRows),
       }),
       slots.register({
         slot: "hero.below",
         owner: "status-row",
         op: { kind: "add" },
-        render: lines("BELOW", 30) as never,
+        render: lines("BELOW", 30),
       }),
       slots.register({
         slot: "plugin.views",
         owner: "status-row",
         op: { kind: "add" },
-        render: lines("PANEL", 30) as never,
+        render: lines("PANEL", 30),
       }),
     ];
     app.set((state) => ({

@@ -76,7 +76,7 @@ async function landing(
     slot: "composer",
     owner: "test",
     op: { kind: "replace" },
-    render: bar as never,
+    render: bar,
   });
   shell.client.switchSession("s1");
   // The artwork is read when the landing first draws: let that finish before looking.
@@ -235,7 +235,7 @@ describe("the landing's settings", () => {
 
   it("draws what sits under the composer unless it is turned off", async () => {
     const { shell } = await landing();
-    shell.slots.declare("home", (() => createElement("span", null, "UNDER-THE-COMPOSER")) as never);
+    shell.slots.declare("home", () => createElement("span", null, "UNDER-THE-COMPOSER"));
     await shell.settle();
     expect(rowOf(shell.view.frame(), "UNDER-THE-COMPOSER")).toBeGreaterThan(
       rowOf(shell.view.frame(), "COMPOSER"),
@@ -263,7 +263,7 @@ describe("the landing's settings", () => {
 
   it("gives its artwork and the space under the composer to a plugin panel that is open", async () => {
     const { shell } = await landing();
-    shell.slots.declare("home", (() => createElement("span", null, "UNDER-THE-COMPOSER")) as never);
+    shell.slots.declare("home", () => createElement("span", null, "UNDER-THE-COMPOSER"));
     await shell.settle();
     expect(art(shell.view.frame())).toBeGreaterThan(0);
     expect(shell.view.frame()).toContain("UNDER-THE-COMPOSER");

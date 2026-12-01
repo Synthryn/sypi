@@ -79,7 +79,7 @@ describe("status line", () => {
       slot: "statusline.segment.x",
       owner: "plugin:demo",
       op: { kind: "add" },
-      render: (() => "from-plugin") as never,
+      render: () => "from-plugin",
     });
     await settle();
     expect(result.ok).toBe(true);
@@ -101,7 +101,7 @@ describe("status line", () => {
       slot: "statusline.segment.weather",
       owner: "plugin:demo",
       op: { kind: "add" },
-      render: (() => "sunny") as never,
+      render: () => "sunny",
     });
     await settle();
     expect(view.frame()).toContain("sunny");
@@ -163,7 +163,7 @@ describe("status line press", () => {
       slot: "statusline.segment.weather",
       owner: "plugin:demo",
       op: { kind: "add" },
-      render: (() => ({ text: "sunny", tone: "neutral", action: "weather.open" })) as never,
+      render: () => ({ text: "sunny", tone: "neutral", action: "weather.open" }),
     });
     await t.settle();
     await t.view.user.press(t.view.getByRole("button", { name: "sunny" }));

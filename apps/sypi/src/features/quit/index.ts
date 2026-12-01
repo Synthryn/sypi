@@ -26,7 +26,7 @@ export function quitFeature(deps: { readonly source: QuitSource; readonly exit: 
         slot: "palette",
         owner: "quit",
         op: { kind: "add" },
-        render: (() => createElement(QuitDialog, { control })) as never,
+        render: () => createElement(QuitDialog, { control }),
       });
       const undo = [
         actions.provide({ id: QUIT_ACTION, title: "Quit", run: () => control.request() }),

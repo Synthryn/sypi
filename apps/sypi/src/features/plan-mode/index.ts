@@ -48,7 +48,7 @@ export function planModeFeature(deps: { readonly views: PluginViews }): Feature 
       };
       let shown = client.get().activeSessionId;
       mirror(handled?.session === client.get().activeSessionId ? handled : undefined);
-      slots.declare("statusline.segment.plan", segment as never);
+      slots.declare("statusline.segment.plan", segment);
       const stops = [
         deps.views.subscribe(sync),
         pluginProviders.subscribe(sync),

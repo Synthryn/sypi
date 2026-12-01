@@ -48,16 +48,22 @@ function scene(files: { home: Record<string, string>; project: Record<string, st
 
 async function openSheet(m: Mounted): Promise<void> {
   await m.actions.run("profile.pick");
-  await vi.waitFor(async () => {
-    await m.settle();
-    expect(m.frame()).toContain("Instructions");
-  });
+  await vi.waitFor(
+    async () => {
+      await m.settle();
+      expect(m.frame()).toContain("Instructions");
+    },
+    { timeout: 10_000 },
+  );
   await m.keys("o");
   // The scan reads files: wait for its result, a sheet or a notice.
-  await vi.waitFor(async () => {
-    await m.settle();
-    expect(m.frame()).toMatch(/Found in other tools|No other tool/u);
-  });
+  await vi.waitFor(
+    async () => {
+      await m.settle();
+      expect(m.frame()).toMatch(/Found in other tools|No other tool/u);
+    },
+    { timeout: 10_000 },
+  );
 }
 
 describe("import sheet from other tools", () => {

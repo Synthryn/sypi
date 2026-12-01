@@ -64,8 +64,8 @@ export async function mountEditors(files: { global?: string } = {}, rows = 36, c
     slot: "statusline.segment.probe",
     owner: "plugin:probe",
     op: { kind: "add" },
-    render: ((data: { theme: { colors: { subtle: string; ink: string } } }) =>
-      `ink=${data.theme.colors.ink} subtle=${data.theme.colors.subtle}`) as never,
+    render: (data: { theme: { colors: { subtle: string; ink: string } } }) =>
+      `ink=${data.theme.colors.ink} subtle=${data.theme.colors.subtle}`,
   });
   const unbind = bindSettings(settings, home, { config, app });
   settings.start();

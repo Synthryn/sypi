@@ -46,14 +46,30 @@ const GONE: GrantRecord = {
   selector: { family: "file", operations: ["write"], resource: { kind: "glob", path: "docs/**" } },
 };
 
+/** The listings the page asked for: the mounted page also reads the list from an effect, which can land after the test's next step. */
+const listed: Promise<unknown>[] = [];
+
 async function mount(
   source: InMemoryGrants,
   settings: Record<string, Record<string, unknown>> = {},
   profile?: string,
 ) {
-  const m = await mountFeature(grantsFeature({ source }), ["palette"], { settings, columns: 110 });
+  const watched: InMemoryGrants = {
+    ...source,
+    list: (...args) => {
+      const answer = source.list(...args);
+      listed.push(answer);
+      return answer;
+    },
+  };
+  const m = await mountFeature(grantsFeature({ source: watched }), ["palette"], {
+    settings,
+    columns: 110,
+  });
   unmount = () => m.view.unmount();
   await m.actions.run(GRANTS_OPEN, profile);
+  await m.settle();
+  await Promise.all(listed.splice(0));
   await m.settle();
   return { ...m, source };
 }

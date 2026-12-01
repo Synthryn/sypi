@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   inMemoryExtensions,
   type ExtensionData,
@@ -112,12 +112,11 @@ const install = async (m: Mounted) => {
   await press(m, /^Review$/u);
   await press(m, /^Install$/u);
 };
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("update progress", () => {
   it("offers draining by pointer and cancelling by keyboard, and reads progress until it is done", async () => {
     const held = source({ update: { state: "draining", runs: 2, writers: 1 } });
-    const m = await mount(held, { extensionOps: { pollMs: 20 } });
+    const m = await mount(held, { extensionOps: { pollMs: 250 } });
     await install(m);
     expect(m.view.frame()).toContain("Installed Clock 1.0.0");
     expect(m.view.frame()).toContain("Clock 1.0.0 is on; the old version is still finishing");
@@ -137,13 +136,14 @@ describe("update progress", () => {
     expect(held.settled.at(-1)).toBe("cancel");
     // Progress is read again by itself; once done, a cleanup problem is a note, not a refusal.
     held.extras.update = { state: "done", runs: 0, writers: 0, reason: "cleanup failed" };
-    await wait(120);
-    await m.settle();
+    await vi.waitFor(async () => {
+      await m.settle();
+      expect(m.view.frame()).toContain("Committed cleanup: cleanup failed");
+    });
     const frame = m.view.frame();
-    expect(frame).toContain("Committed cleanup: cleanup failed");
     expect(frame).not.toContain("Refused: cleanup failed");
     expect(frame).not.toContain("Drain old work");
-  }, 20_000);
+  });
 
   it("a refused update says so, and the wording follows the settings", async () => {
     const held = source({

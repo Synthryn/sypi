@@ -33,7 +33,7 @@ export const keyPresetsFeature: Feature = {
         actions.provide({ id, title: id, palette: false, run: () => actions.run(target) }),
       ),
     ];
-    slots.declare("statusline.segment.mode", modeSegment as never);
+    slots.declare("statusline.segment.mode", modeSegment);
     return () => {
       for (const step of undo.toReversed()) step();
     };

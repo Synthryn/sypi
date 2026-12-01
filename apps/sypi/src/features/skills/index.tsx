@@ -21,13 +21,13 @@ export function skillsFeature(deps: { readonly source: SkillsSource }): Feature 
         slot: "settings.section.skills",
         owner: "skills",
         op: { kind: "add" },
-        render: (() => createElement(SkillsManager, { skills })) as never,
+        render: () => createElement(SkillsManager, { skills }),
       });
       const sheet = slots.register({
         slot: "palette",
         owner: "skills",
         op: { kind: "add" },
-        render: (() => createElement(SkillsSheet, { skills })) as never,
+        render: () => createElement(SkillsSheet, { skills }),
       });
       const undo = actions.provide({ id: SKILLS_OPEN, title: "Skills", run: () => skills.open() });
       return () => {

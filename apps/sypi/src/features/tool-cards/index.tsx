@@ -11,9 +11,9 @@ const card = (client: ClientStore, kind: ToolKind | undefined) => (props: ToolCa
 
 /** The family default draws any tool, MCP tools and unknown ones included. */
 export function declareCards(slots: SlotRegistry, client: ClientStore): void {
-  slots.declare("tool.card.", card(client, undefined) as never);
+  slots.declare("tool.card.", card(client, undefined));
   for (const [id, kind] of Object.entries(KIND_SLUGS)) {
-    slots.declare(`tool.card.${id}`, card(client, kind) as never);
+    slots.declare(`tool.card.${id}`, card(client, kind));
   }
 }
 

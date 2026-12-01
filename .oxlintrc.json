@@ -77,7 +77,6 @@
     // JSX uses the automatic runtime; React need not be in scope.
     "react/react-in-jsx-scope": "off",
     // Cards built as a conditional array get their keys in the flatMap that follows.
-    "react/jsx-key": "off",
     "typescript/no-misused-promises": "error",
     "typescript/restrict-plus-operands": "error",
     "typescript/restrict-template-expressions": "error",

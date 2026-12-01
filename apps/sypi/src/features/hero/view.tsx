@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { Image, type DirectHandle, type DirectLayoutEvent } from "sytui";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { Image, type DirectLayoutEvent } from "sytui";
 import { mix } from "../../theme/color.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fitBox } from "../images/view.tsx";
@@ -19,7 +19,6 @@ const FADE_STEPS = 8;
 /** A blank that is never collapsed or trimmed, so the rows of cells keep their shape. */
 const NO_BREAK = "\u00a0";
 /** Looks for the artwork's room this many times, 30 ms apart. */
-const MEASURE_TRIES = 20;
 
 /** The size of a PNG from its header, when `data` is one. */
 function pngSize(data: string): { width: number; height: number } | undefined {
@@ -168,23 +167,8 @@ export function HeroArt({ opacity }: { readonly opacity: number }): ReactElement
       return now?.columns === next.columns && now.rows === next.rows ? now : next;
     });
   };
-  // The host reports an element's placement some time after it mounts, and the artwork mounts after
-  // the first draw: look for it until it is there (a bounded number of times, so nothing ticks at idle).
-  const holder = useRef<DirectHandle>(null);
-  const [tries, again] = useState(0);
-  useEffect(() => {
-    if (room !== undefined || tries >= MEASURE_TRIES) return undefined;
-    const rect = holder.current?.getRect();
-    if (rect !== null && rect !== undefined) {
-      setRoom({ columns: rect.width, rows: rect.height });
-      return undefined;
-    }
-    const retry = setTimeout(() => again((count) => count + 1), 30);
-    return () => clearTimeout(retry);
-  }, [room, tries]);
   const frame = (child: ReactElement | null): ReactElement => (
     <div
-      ref={holder}
       className="flex flex-col flex-1 w-full items-center justify-center"
       onLayoutChange={measure}
     >

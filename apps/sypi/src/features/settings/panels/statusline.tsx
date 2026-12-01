@@ -6,6 +6,7 @@ import { useStore } from "../../../state/store.ts";
 import { createStore } from "../../../state/create-store.ts";
 import { useEnvironment } from "../../../theme/context.tsx";
 import { statuslineConfig } from "../../../config/domains/statusline.ts";
+import type { SettingDefinition } from "../../../config/registry.ts";
 import { PRESETS } from "../../statusline/presets.ts";
 import { BUILTIN_SEGMENTS } from "../../statusline/segments.ts";
 import { StatusLine } from "../../statusline/view.tsx";
@@ -117,7 +118,9 @@ export function createStatuslinePanel(ctx: PanelContext): Panel {
     const rows = rowsOf(shown);
     const at = current(rows);
     /** Every status line setting as staged in this page, so the previews show unsaved choices. */
-    const preview = statuslineConfig((definition) => page.get(definition.id) as never);
+    const preview = statuslineConfig(
+      <T,>(definition: SettingDefinition<T>) => page.get(definition.id) as T,
+    );
     useEffect(() => {
       if (row.current !== null) revealIn(box.current, row.current);
     }, [at]);

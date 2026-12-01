@@ -20,7 +20,7 @@ export function createContributions(deps: { readonly slots: SlotRegistry }) {
         slot: `statusline.segment.${extension.id}.${segment.id}`,
         owner: owner(extension.id),
         op: { kind: "add" },
-        render: (() => segment.text) as never,
+        render: () => segment.text,
       });
     }
   };

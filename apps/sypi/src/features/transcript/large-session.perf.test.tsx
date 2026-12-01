@@ -60,7 +60,7 @@ it("a 10,000-message session mounts and scrolls within frame budget", async () =
   await t.settle();
   const mountMs = performance.now() - started;
   expect(t.view.frame()).toContain("message number 9999");
-  const target = t.view.getByText("message number 9999");
+  const target = t.view.getByText(/message number 9999/u);
   const times: number[] = [];
   for (let i = 0; i < 20; i++) {
     const t0 = performance.now();

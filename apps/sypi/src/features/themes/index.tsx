@@ -22,13 +22,13 @@ export function themeStudioFeature(deps: { readonly catalog: ThemeCatalog }): Fe
         slot: "palette",
         owner: OWNER,
         op: { kind: "add" },
-        render: (() => createElement(StudioView, { studio })) as never,
+        render: () => createElement(StudioView, { studio }),
       });
       const section = slots.register({
         slot: "settings.section.appearance",
         owner: OWNER,
         op: { kind: "add" },
-        render: (() => createElement(StudioButton, { studio })) as never,
+        render: () => createElement(StudioButton, { studio }),
       });
       const undoOpen = actions.provide({
         id: THEME_STUDIO_OPEN,

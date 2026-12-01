@@ -165,19 +165,14 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
     (table(name) as Record<string, unknown>)[entity.id] = entity;
   };
   /** `known` is false when `value` cannot be in the list yet, which spares a scan of a long one. */
-  const append = (
-    parent: { [k: string]: unknown },
-    key: string,
-    value: string,
-    known = true,
-  ): void => {
-    const list = parent[key] as string[];
+  const append = (parent: object, key: string, value: string, known = true): void => {
+    const list = (parent as Record<string, string[]>)[key] ?? [];
     if (known && list.includes(value)) return;
     if (owned.has(list)) list.push(value);
     else {
       const copy = [...list, value];
       owned.add(copy);
-      parent[key] = copy;
+      (parent as Record<string, string[]>)[key] = copy;
     }
   };
   const ensureMessage = (
@@ -196,7 +191,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
     });
     const owner = edit("sessions", event.sessionId) as Mutable<Entities["sessions"][string]>;
     const at = before === undefined ? -1 : owner.messageIds.indexOf(before);
-    if (at < 0) append(owner as never, "messageIds", messageId, false);
+    if (at < 0) append(owner, "messageIds", messageId, false);
     else owner.messageIds = owner.messageIds.toSpliced(at, 0, messageId);
   };
 
@@ -241,7 +236,8 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
             kind: event.kind ?? "text",
             text: event.text,
           });
-          append(edit("messages", event.messageId) as never, "blockIds", event.blockId);
+          const message = edit("messages", event.messageId);
+          if (message !== undefined) append(message, "blockIds", event.blockId);
         } else block.text = event.replace === true ? event.text : block.text + event.text;
         break;
       }
@@ -257,7 +253,8 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
             status: "running",
             ...(event.original === undefined ? {} : { original: event.original }),
           });
-          append(edit("messages", event.messageId) as never, "toolCallIds", event.toolCallId);
+          const message = edit("messages", event.messageId);
+          if (message !== undefined) append(message, "toolCallIds", event.toolCallId);
         }
         break;
       case "toolcall.output": {
@@ -335,7 +332,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
       case "run.started":
         if (tables.runs[event.runId] === undefined) {
           add("runs", { id: event.runId, sessionId: event.sessionId, status: "running" });
-          append(session as never, "runIds", event.runId);
+          append(session, "runIds", event.runId);
         }
         if (tables.activity[event.sessionId] !== undefined) {
           (edit("activity", event.sessionId) ?? { intent: "" }).intent = "";

@@ -22,13 +22,13 @@ export function pluginCredentialsFeature(deps: { readonly source: DestinationsSo
         slot: "settings.section.destinations",
         owner: "plugin-credentials",
         op: { kind: "add" },
-        render: (() => createElement(PluginCredentials, { credentials })) as never,
+        render: () => createElement(PluginCredentials, { credentials }),
       });
       const sheet = slots.register({
         slot: "palette",
         owner: "plugin-credentials",
         op: { kind: "add" },
-        render: (() => createElement(PluginCredentialsSheet, { credentials })) as never,
+        render: () => createElement(PluginCredentialsSheet, { credentials }),
       });
       const undo = actions.provide({
         id: PLUGIN_CREDENTIALS_OPEN,

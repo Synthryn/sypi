@@ -218,7 +218,7 @@ describe("home dashboard cards", () => {
       slot: "home.card.news",
       owner: "news",
       op: { kind: "add" },
-      render: (() => <span>NEWS CARD</span>) as never,
+      render: () => <span>NEWS CARD</span>,
     });
     await t.settle();
     expect(t.view.frame()).toContain("NEWS CARD");

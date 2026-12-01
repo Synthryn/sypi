@@ -154,25 +154,38 @@ export function HomeView(props: HomeViewProps): ReactElement {
   const shown = [
     // The landing has no use for an empty list: the suggestions above are what to do.
     ui.show.sessions &&
-      !(landing && state.sessions !== undefined && recent.length === 0 && !failed) &&
-      sessionCard(ui.text.sessionsTitle, recent, state.sessionsError),
-    ui.show.pinned && pinned.length > 0 && sessionCard(ui.text.pinnedTitle, pinned),
-    config.projects.card && <Slot id={PROJECTS_CARD} />,
+      !(landing && state.sessions !== undefined && recent.length === 0 && !failed) && {
+        id: "sessions",
+        card: sessionCard(ui.text.sessionsTitle, recent, state.sessionsError),
+      },
+    ui.show.pinned &&
+      pinned.length > 0 && { id: "pinned", card: sessionCard(ui.text.pinnedTitle, pinned) },
+    config.projects.card && { id: "projects", card: <Slot id={PROJECTS_CARD} /> },
     // A phone's landing is the suggestions; the rest is a tap on the menu away.
-    ui.show.actions && buttons.length > 0 && !(landing && touch) && (
-      <ActionsCard heading={ui.text.actionsTitle} buttons={buttons} />
-    ),
-    ui.show.workspace && directory !== undefined && (
-      <WorkspaceCard
-        heading={ui.text.workspaceTitle}
-        directory={directory}
-        info={state.workspace}
-        words={ui.text}
-      />
-    ),
-    ui.show.usage && <UsageCard heading={ui.text.usageTitle} usage={state.usage} words={ui.text} />,
-    ui.show.tips && <TipCard data={data} actions={actions} />,
-  ].flatMap((card, at) => (card === false ? [] : [{ at, card }]));
+    ui.show.actions &&
+      buttons.length > 0 &&
+      !(landing && touch) && {
+        id: "actions",
+        card: <ActionsCard heading={ui.text.actionsTitle} buttons={buttons} />,
+      },
+    ui.show.workspace &&
+      directory !== undefined && {
+        id: "workspace",
+        card: (
+          <WorkspaceCard
+            heading={ui.text.workspaceTitle}
+            directory={directory}
+            info={state.workspace}
+            words={ui.text}
+          />
+        ),
+      },
+    ui.show.usage && {
+      id: "usage",
+      card: <UsageCard heading={ui.text.usageTitle} usage={state.usage} words={ui.text} />,
+    },
+    ui.show.tips && { id: "tips", card: <TipCard data={data} actions={actions} /> },
+  ].flatMap((entry, at) => (entry === false ? [] : [{ ...entry, at }]));
   // Under the centred composer the dashboard is as wide as the composer and sits in a window of
   // its own: it needs no heading, and it stacks by the width it has.
   const width = landing ? Math.min(ui.width, config.hero.composerWidth) : ui.width;
@@ -182,8 +195,8 @@ export function HomeView(props: HomeViewProps): ReactElement {
 
   const column = (list: typeof shown, ref: typeof left) => (
     <div ref={ref} className={`flex flex-col flex-1 min-w-0 ${gap}`}>
-      {list.map(({ at, card }) => (
-        <div key={at} className="flex flex-col">
+      {list.map(({ id, card }) => (
+        <div key={id} className="flex flex-col">
           {card}
         </div>
       ))}

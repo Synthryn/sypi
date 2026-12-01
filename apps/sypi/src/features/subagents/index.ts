@@ -48,7 +48,7 @@ export function subagentsFeature(deps: { readonly source: SubagentSource }): {
             slot: "sidebar.right",
             owner: "subagents",
             op: { kind: "add" },
-            render: (() => createElement(AgentTray, props)) as never,
+            render: () => createElement(AgentTray, props),
           });
           tray = result.ok ? result.registration : undefined;
         } else if (!want) {
@@ -61,15 +61,15 @@ export function subagentsFeature(deps: { readonly source: SubagentSource }): {
         slot: "session.dock",
         owner: "subagents",
         op: { kind: "add", placement: "before" },
-        render: (() => createElement(AgentViewer, props)) as never,
+        render: () => createElement(AgentViewer, props),
       });
       const picker = slots.register({
         slot: "palette",
         owner: "subagents",
         op: { kind: "add" },
-        render: (() => createElement(AgentList, props)) as never,
+        render: () => createElement(AgentList, props),
       });
-      slots.declare("statusline.segment.agents", segment as never);
+      slots.declare("statusline.segment.agents", segment);
       // The status line redraws on app changes, so a changed agent list nudges it.
       const nudge = () => app.set((state) => ({ ...state }));
       const stopMirroring = deps.source.agents.subscribe(nudge);

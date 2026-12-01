@@ -28,7 +28,7 @@ export function queueFeature(deps: { readonly source: QueueSource }): {
         slot: "stop",
         owner: "queue",
         op: { kind: "add", placement: "before" },
-        render: (() => createElement(QueuePanel, { view: scoped.view, control })) as never,
+        render: () => createElement(QueuePanel, { view: scoped.view, control }),
       });
       const undo = [
         actions.provide({

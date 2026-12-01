@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { selectDraft } from "../../state/selectors.ts";
 import { mountMenu, unmountMenu } from "../context-menu/harness.tsx";
 
@@ -145,7 +145,8 @@ describe("code block toolbar", () => {
   it("opens the block in the editor pane and the save sheet for Save", async () => {
     const m = await mount(NAMED, { copy: { toolbar: "always" } });
     await press(m, "Open");
-    expect(m.calls["panes.nvim.open"]).toHaveLength(1);
+    // The block is written to a scratch file first: real I/O that outlasts the press.
+    await vi.waitFor(() => expect(m.calls["panes.nvim.open"]).toHaveLength(1), { timeout: 10_000 });
     expect(m.calls["panes.nvim.open"]?.[0]).toMatch(/\.ts$/u);
     await press(m, "Save");
     expect(m.view.frame()).toContain("Save code block");

@@ -46,7 +46,9 @@ export function DiagramBlock({
   // Every setting and colour that changes the picture; a change elsewhere must not redraw it.
   // The effect reads the live settings and theme through this ref; `look` decides when to redraw.
   const latest = useRef({ t, theme });
-  latest.current = { t, theme };
+  useEffect(() => {
+    latest.current = { t, theme };
+  });
   const look = JSON.stringify([
     t.scale,
     t.maxWidth,

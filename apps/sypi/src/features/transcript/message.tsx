@@ -1,4 +1,4 @@
-import { memo, useState, type ReactElement, type ReactNode } from "react";
+import { memo, useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { Slot } from "../../slots/slot.tsx";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import { selectBlock, selectMessage } from "../../state/selectors.ts";
@@ -48,6 +48,8 @@ interface MessageItemProps {
   readonly group?: Group | undefined;
   /** Arrived while the feed was open: it fades in where text can be dimmed. */
   readonly fresh?: boolean;
+  /** Called once the message is on screen, so a later render of it no longer fades it in. */
+  readonly onShown?: (messageId: string) => void;
 }
 
 /** True while this message is the newest of its session and a run of that session is still going. */
@@ -339,9 +341,11 @@ export const MessageItem = memo(function MessageItem({
   messageId,
   group,
   fresh = false,
+  onShown,
 }: MessageItemProps): ReactElement {
   const { config } = useEnvironment();
   const fade = useFadeIn(fresh);
+  useEffect(() => onShown?.(messageId), [onShown, messageId]);
   const role = useStore(client, (s) => selectMessage(s, messageId)?.role);
   const hidden = useStore(client, (s) => isPackageReply(s, messageId));
   const live = useStore(client, (s) => isStreaming(s, group?.at(-1) ?? messageId));

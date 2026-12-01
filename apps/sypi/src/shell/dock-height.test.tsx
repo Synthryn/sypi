@@ -17,13 +17,13 @@ const stack = (dock: "approval" | "ask", count: number): Feature => ({
       slot: "plugin.views",
       owner: "dock-height",
       op: { kind: "add" },
-      render: lines("PANEL", 30) as never,
+      render: lines("PANEL", 30),
     });
     const approval = slots.register({
       slot: dock,
       owner: "dock-height",
       op: { kind: "add" },
-      render: lines("ASK", count) as never,
+      render: lines("ASK", count),
     });
     return () => {
       if (panels.ok) panels.registration.dispose();
@@ -61,7 +61,7 @@ it("the panel's home share applies live when the setting changes", async () => {
         slot: "plugin.views",
         owner: "home-share",
         op: { kind: "add" },
-        render: lines("PANEL", 40) as never,
+        render: lines("PANEL", 40),
       });
       return () => {
         if (result.ok) result.registration.dispose();

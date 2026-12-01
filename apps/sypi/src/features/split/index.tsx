@@ -15,8 +15,9 @@ export function splitFeature(deps: { readonly control: RuntimeControl }): Featur
     id: "split",
     install({ slots, actions, client, app, config }) {
       const split = createSplit({ client, app, config, control: deps.control });
-      slots.declare("split", ((props?: SplitProps) =>
-        createElement(SplitArea, { split, client, props })) as never);
+      slots.declare("split", (props?: SplitProps) =>
+        createElement(SplitArea, { split, client, props }),
+      );
       const undo = [
         actions.provide({ id: "split.toggle", title: "Split view", run: () => split.toggle() }),
         actions.provide({

@@ -61,18 +61,18 @@ export function projectsFeature(
         slot: "palette",
         owner: "projects",
         op: { kind: "add" },
-        render: (() => createElement(ProjectsSheet, { projects, app })) as never,
+        render: () => createElement(ProjectsSheet, { projects, app }),
       });
       const card = slots.register({
         slot: "home.card.projects",
         owner: "projects",
         op: { kind: "add" },
-        render: (() =>
+        render: () =>
           createElement(ProjectsCard, {
             projects,
             app,
             openSheet: () => projects.open(),
-          })) as never,
+          }),
       });
       const undo = actions.provide({
         id: PROJECTS_OPEN,

@@ -29,7 +29,7 @@ export function tourFeature(deps: {
         slot: "palette",
         owner: "tour",
         op: { kind: "add" },
-        render: (() => createElement(TourView, { tour, app, actions })) as never,
+        render: () => createElement(TourView, { tour, app, actions }),
       });
       const undo = actions.provide({
         id: TOUR_RUN,

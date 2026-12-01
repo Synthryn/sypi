@@ -19,9 +19,9 @@ export function declareMessages(
   client: ClientStore,
   metas: Store<TurnMetas>,
 ): void {
-  slots.declare("message.user", userMessage(client, metas) as never);
-  slots.declare("message.assistant", assistantMessage(client, metas) as never);
-  slots.declare("message.thinking", thinkingBlock(client) as never);
+  slots.declare("message.user", userMessage(client, metas));
+  slots.declare("message.assistant", assistantMessage(client, metas));
+  slots.declare("message.thinking", thinkingBlock(client));
 }
 /** Declared by the transcript; the palette's message results run it with a message id. */
 export const REVEAL_ACTION = "transcript.reveal";
@@ -65,7 +65,7 @@ export function createTranscriptFeature(
       slots.declare("transcript", () =>
         createElement(Transcript, { client, app, actions, control, paging }),
       );
-      slots.declare("home", ((props: HomeProps) => createElement(WelcomeCard, props)) as never);
+      slots.declare("home", (props: HomeProps) => createElement(WelcomeCard, props));
       declareMessages(slots, client, turns.store);
       /** The scroll steps, sized by the live key settings so a change applies without a restart. */
       const scrollActions = () => {

@@ -29,10 +29,10 @@ export function pluginStatusFeature(deps: { readonly views: PluginViews }): Feat
             slot: `statusline.segment.${id}`,
             owner: "plugin-status",
             op: { kind: "add" },
-            render: ((data: { readonly now: number }) => {
+            render: (data: { readonly now: number }) => {
               const shown = expandTemplate(text, data.now);
               return { text: shown.text, tone, ...(shown.minute ? { refresh: "minute" } : {}) };
-            }) as never,
+            },
           });
           if (result.ok) drawn.set(id, { text, tone, registration: result.registration });
         }

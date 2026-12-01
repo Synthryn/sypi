@@ -44,7 +44,7 @@ export function jobsFeature(deps: { readonly control: RuntimeControl }): Feature
             slot: "sidebar.right",
             owner: "jobs",
             op: { kind: "add" },
-            render: (() => createElement(JobTray, props)) as never,
+            render: () => createElement(JobTray, props),
           });
           tray = result.ok ? result.registration : undefined;
         } else if (!want) {
@@ -57,11 +57,11 @@ export function jobsFeature(deps: { readonly control: RuntimeControl }): Feature
         slot: "session.dock",
         owner: "jobs",
         op: { kind: "add", placement: "before" },
-        render: (() => createElement(JobViewer, props)) as never,
+        render: () => createElement(JobViewer, props),
       });
       const segment: SegmentRender = ({ config: current, now }) =>
         segmentText(selectJobs(client.get()), now, current.jobs);
-      slots.declare("statusline.segment.jobs", segment as never);
+      slots.declare("statusline.segment.jobs", segment);
       // The status line redraws on app changes, so a changed job count nudges it.
       let counted = -1;
       const nudge = (): void => {

@@ -19,7 +19,7 @@ export function pluginSecretsFeature(deps: { readonly source: PluginSecretsSourc
         slot: "settings.section.plugins",
         owner: "plugin-secrets",
         op: { kind: "add" },
-        render: (() => createElement(PluginSecretsSection, { secrets })) as never,
+        render: () => createElement(PluginSecretsSection, { secrets }),
       });
       return () => {
         if (section.ok) section.registration.dispose();

@@ -20,7 +20,7 @@ export const explorerFeature: Feature = {
       slot: "palette",
       owner: OWNER,
       op: { kind: "add" },
-      render: (() => <ExplorerSheet explorer={explorer} />) as never,
+      render: () => <ExplorerSheet explorer={explorer} />,
     });
     const undo = actions.provide({
       id: EXPLORER_OPEN,

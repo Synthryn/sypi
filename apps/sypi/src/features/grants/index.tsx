@@ -21,13 +21,13 @@ export function grantsFeature(deps: { readonly source: GrantsSource }): Feature 
         slot: "settings.section.grants",
         owner: "grants",
         op: { kind: "add" },
-        render: (() => createElement(GrantsManager, { grants })) as never,
+        render: () => createElement(GrantsManager, { grants }),
       });
       const sheet = slots.register({
         slot: "palette",
         owner: "grants",
         op: { kind: "add" },
-        render: (() => createElement(GrantsSheet, { grants })) as never,
+        render: () => createElement(GrantsSheet, { grants }),
       });
       const undo = actions.provide({
         id: GRANTS_OPEN,

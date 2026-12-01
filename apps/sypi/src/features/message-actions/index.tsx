@@ -9,9 +9,7 @@ import { ActionBar, type BarProps } from "./bar.tsx";
 export const messageActionsFeature: Feature = {
   id: "message-actions",
   install({ slots, client }) {
-    slots.declare("message.actions", ((props: BarProps) => (
-      <ActionBar client={client} {...props} />
-    )) as never);
+    slots.declare("message.actions", (props: BarProps) => <ActionBar client={client} {...props} />);
     return () => undefined;
   },
 };

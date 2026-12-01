@@ -77,14 +77,13 @@ export function extensionsFeature(deps: {
         slot: "settings.section.extensions",
         owner: "extensions",
         op: { kind: "add" },
-        render: (() =>
-          createElement(ExtensionsManager, { extensions, bundles, ...panel })) as never,
+        render: () => createElement(ExtensionsManager, { extensions, bundles, ...panel }),
       });
       const sheet = slots.register({
         slot: "palette",
         owner: "extensions",
         op: { kind: "add" },
-        render: (() => createElement(ExtensionsSheet, { extensions, bundles, ...panel })) as never,
+        render: () => createElement(ExtensionsSheet, { extensions, bundles, ...panel }),
       });
       const undo = actions.provide({
         id: EXTENSIONS_OPEN,

@@ -34,9 +34,9 @@ export function promptHistoryFeature(deps: { readonly control: RuntimeControl })
         render: () => <SearchView state={state} recall={recall} />,
       });
       slots.declare("composer.banner", () => <EditBanner client={client} />);
-      slots.declare("message.user.actions", ((props: { readonly messageId: string }) => (
+      slots.declare("message.user.actions", (props: { readonly messageId: string }) => (
         <EditButton client={client} messageId={props.messageId} />
-      )) as never);
+      ));
       const undo = [
         actions.provide({
           id: PROMPT_SEARCH,

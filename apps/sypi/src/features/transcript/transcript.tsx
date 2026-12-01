@@ -58,12 +58,15 @@ function Feed({
   // (messages, not groups: a long turn is one group that keeps growing).
   const total = useStore(client, (s) => selectMessageIds(s, sessionId).length);
   const atLeave = useRef(total);
-  if (atTail) atLeave.current = total;
   const glide = useRef<() => void>(() => undefined);
-  jumpMsRef.current = config.progress.smoothJump ? durationMs(theme, config, "standard") : 0;
+  const jumpMs = config.progress.smoothJump ? durationMs(theme, config, "standard") : 0;
+  useEffect(() => {
+    if (atTail) atLeave.current = total;
+    jumpMsRef.current = jumpMs;
+  });
   // Messages already on screen when the feed opened (or seen once) do not fade in again.
-  const shown = useRef<Set<string> | undefined>(undefined);
-  shown.current ??= new Set(ids);
+  const [shown] = useState(() => new Set(ids));
+  const markShown = useCallback((id: string) => void shown.add(id), [shown]);
 
   const remember = useCallback(() => {
     const messageId = idsRef.current[first.current];
@@ -130,9 +133,15 @@ function Feed({
         items={ids}
         getKey={(id) => id}
         renderItem={(id, at) => {
-          const fresh = !(shown.current?.has(id) ?? true);
-          shown.current?.add(id);
-          return <MessageItem client={client} messageId={id} group={groups[at]} fresh={fresh} />;
+          return (
+            <MessageItem
+              client={client}
+              messageId={id}
+              group={groups[at]}
+              fresh={!shown.has(id)}
+              onShown={markShown}
+            />
+          );
         }}
         initialPosition={savedAnchor.current === undefined ? "tail" : "head"}
         onTailChange={(tail) => {

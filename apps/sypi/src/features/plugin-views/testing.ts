@@ -115,7 +115,12 @@ export const toolRecord = (
   contributionId: string,
   description: string,
 ): ContributionRecord => {
-  const schema = { type: "object", properties: {}, required: [] } as never;
+  const schema = {
+    type: "object" as const,
+    properties: {},
+    required: [],
+    additionalProperties: false as const,
+  };
   return record(packageId, contributionId, {
     kind: "tool",
     contributionId,

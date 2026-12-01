@@ -109,8 +109,7 @@ export function pluginViewsFeature(deps: {
               slot: side === "home" ? "home.card.plugins" : `sidebar.${side}`,
               owner: "plugin-views",
               op: { kind: "add" },
-              render: (() =>
-                createElement(Modules, { store: modules, side, toggle, client })) as never,
+              render: () => createElement(Modules, { store: modules, side, toggle, client }),
             });
             if (result.ok) shown.set(side, result.registration);
           }
@@ -131,7 +130,7 @@ export function pluginViewsFeature(deps: {
           slot: `sidebar.${ui.dockSide}`,
           owner: "plugin-views",
           op: { kind: "add" },
-          render: (() => createElement(DockedViews, { model, client })) as never,
+          render: () => createElement(DockedViews, { model, client }),
         });
         if (result.ok) docked = { side: ui.dockSide, registration: result.registration };
       }
@@ -156,7 +155,7 @@ export function pluginViewsFeature(deps: {
         slot: "plugin.views",
         owner: "plugin-views",
         op: { kind: "add" },
-        render: (() => createElement(ViewsHost, { model, client, app })) as never,
+        render: () => createElement(ViewsHost, { model, client, app }),
       });
       const stops = [
         views.subscribe(sync),

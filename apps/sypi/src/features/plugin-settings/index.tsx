@@ -22,7 +22,7 @@ export function pluginSettingsFeature(deps: {
         slot: "settings.section.plugins",
         owner: "plugin-settings",
         op: { kind: "add" },
-        render: (() => createElement(PluginSettingsSection, { settings })) as never,
+        render: () => createElement(PluginSettingsSection, { settings }),
       });
       return () => {
         settings.dispose();

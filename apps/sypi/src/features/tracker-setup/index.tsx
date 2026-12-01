@@ -26,7 +26,7 @@ export function trackerSetupFeature(deps: {
         slot: "palette",
         owner: "tracker-setup",
         op: { kind: "add" },
-        render: (() => createElement(TrackerSetupSheet, { setup })) as never,
+        render: () => createElement(TrackerSetupSheet, { setup }),
       });
       const undo = actions.provide({
         id: TRACKER_SETUP_OPEN,

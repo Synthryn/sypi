@@ -60,8 +60,16 @@ async function mount(
   return { ...m, source };
 }
 type Mounted = Awaited<ReturnType<typeof mount>>;
+/** The button an earlier press asked the source for may not be drawn yet: wait until it is. */
 const press = async (m: Mounted, name: RegExp) => {
-  await m.view.user.press(m.view.getByRole("button", { name }));
+  const button = await vi.waitFor(
+    async () => {
+      await m.settle();
+      return m.view.getByRole("button", { name });
+    },
+    { timeout: 10_000 },
+  );
+  await m.view.user.press(button);
   await m.settle();
 };
 const type = async (m: Mounted, text: string) => {

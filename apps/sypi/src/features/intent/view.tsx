@@ -1,4 +1,4 @@
-import { useRef, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -22,12 +22,13 @@ export function IntentLine({ client }: { readonly client: ClientStore }): ReactE
   const smooth = active && smoothElapsed && model.tool !== undefined;
   const step = waiting ? waitingTickMs : tickMs;
   useTicker(smooth, step);
-  const seen = useRef({ elapsedMs: -1, at: 0 });
-  if (model !== undefined && seen.current.elapsedMs !== model.elapsedMs) {
-    seen.current = { elapsedMs: model.elapsedMs, at: Date.now() };
+  const [seen, setSeen] = useState({ elapsedMs: -1, at: 0 });
+  // Re-stamped during render, so the counter restarts from the step in this very render.
+  if (model !== undefined && seen.elapsedMs !== model.elapsedMs) {
+    setSeen({ elapsedMs: model.elapsedMs, at: Date.now() });
   }
   if (!config.intent.enabled || model === undefined) return null;
-  const run = smooth ? Math.floor((Date.now() - seen.current.at) / step) * step : 0;
+  const run = smooth ? Math.floor((Date.now() - seen.at) / step) * step : 0;
   const glyph = spinner.length === 0 ? "" : (spinner[frame % spinner.length] ?? "");
   // One row: what is happening, and at the right how to stop it (a phone has the Stop button).
   return (

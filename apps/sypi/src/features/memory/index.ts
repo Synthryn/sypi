@@ -20,7 +20,7 @@ export function memoryFeature(deps: { readonly source: MemorySource }): Feature 
         slot: "palette",
         owner: "memory",
         op: { kind: "add" },
-        render: (() => createElement(MemorySheet, { memory })) as never,
+        render: () => createElement(MemorySheet, { memory }),
       });
       const undo = actions.provide({
         id: MEMORY_OPEN,

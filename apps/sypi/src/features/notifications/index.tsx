@@ -40,7 +40,7 @@ export const notificationsFeature: Feature = {
       slot: "stop",
       owner: "notifications",
       op: { kind: "add", placement: "before" },
-      render: (() => createElement(TerminalBridge, { link })) as never,
+      render: () => createElement(TerminalBridge, { link }),
     });
     const stop = watchEvents({
       client,

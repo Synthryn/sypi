@@ -26,7 +26,7 @@ export function httpSetupFeature(deps: {
         slot: "palette",
         owner: "http-setup",
         op: { kind: "add" },
-        render: (() => createElement(HttpSetupSheet, { setup })) as never,
+        render: () => createElement(HttpSetupSheet, { setup }),
       });
       const undo = actions.provide({
         id: HTTP_SETUP_OPEN,

@@ -64,7 +64,7 @@ export function modelsFeature(deps: {
         slot: "palette",
         owner: "models",
         op: { kind: "add" },
-        render: (() => (
+        render: () => (
           <>
             <PickerView
               picker={picker}
@@ -72,7 +72,7 @@ export function modelsFeature(deps: {
             />
             <LoginView login={login} />
           </>
-        )) as never,
+        ),
       });
       // The status line names the model from the start, not only after the first pick, and again
       // when the runtime attaches after the screen was drawn.

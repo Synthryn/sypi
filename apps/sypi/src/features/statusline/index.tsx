@@ -19,7 +19,7 @@ export function createStatusline(
     id: "statusline",
     install({ slots, app, client, actions, config }) {
       for (const [id, render] of Object.entries(BUILTIN_SEGMENTS)) {
-        slots.declare(`statusline.segment.${id}`, render as never);
+        slots.declare(`statusline.segment.${id}`, render);
       }
       slots.declare("statusline", () => <StatusLine app={app} client={client} />);
       const detach = probes.attach({

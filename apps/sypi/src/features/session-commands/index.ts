@@ -59,7 +59,7 @@ export function sessionCommandsFeature(deps: {
     install: ({ slots, actions, app, config }) => {
       const commands = createSessionCommands({ ...deps, app, config });
       slots.declare("session.dock", () => createElement(SessionDock, { commands, actions }));
-      slots.declare("statusline.segment.context", usage as never);
+      slots.declare("statusline.segment.context", usage);
       const undo = (Object.values(SESSION_ACTIONS) as SessionActionId[]).map((id) =>
         actions.provide({
           id,

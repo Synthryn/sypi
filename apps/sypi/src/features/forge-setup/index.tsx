@@ -35,7 +35,7 @@ export function forgeSetupFeature(deps: {
           slot: "palette",
           owner: `forge-setup:${recipe}`,
           op: { kind: "add" },
-          render: (() => createElement(ForgeSetupSheet, { setup })) as never,
+          render: () => createElement(ForgeSetupSheet, { setup }),
         });
         const undo = actions.provide({ id: action, title, run: () => setup.open() });
         return () => {

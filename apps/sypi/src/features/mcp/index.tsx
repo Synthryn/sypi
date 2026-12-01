@@ -49,14 +49,13 @@ export function mcpFeature(deps: {
         slot: "settings.section.mcp",
         owner: "mcp",
         op: { kind: "add" },
-        render: (() =>
-          createElement(McpManager, { mcp, ...(context ? { context } : {}) })) as never,
+        render: () => createElement(McpManager, { mcp, ...(context ? { context } : {}) }),
       });
       const sheet = slots.register({
         slot: "palette",
         owner: "mcp",
         op: { kind: "add" },
-        render: (() => createElement(McpSheet, { mcp, ...(context ? { context } : {}) })) as never,
+        render: () => createElement(McpSheet, { mcp, ...(context ? { context } : {}) }),
       });
       const contextSheet =
         context === undefined
@@ -65,7 +64,7 @@ export function mcpFeature(deps: {
               slot: "palette",
               owner: "mcp-context",
               op: { kind: "add" },
-              render: (() => createElement(McpContextSheet, { context })) as never,
+              render: () => createElement(McpContextSheet, { context }),
             });
       const undo = actions.provide({ id: MCP_OPEN, title: "MCP servers", run: () => mcp.open() });
       const unguard = prompts?.guardSend();

@@ -70,7 +70,7 @@ export const notificationCenter: Feature = {
         .join(" ");
       return text === "" ? null : { text, tone: held ? "warning" : "info" };
     };
-    slots.declare("statusline.segment.notifications", segment as never);
+    slots.declare("statusline.segment.notifications", segment);
     // The status line redraws on app changes, so a changed count or mode nudges it.
     const nudge = (): void => app.set((state) => ({ ...state }));
     const stopNudge = [history.subscribe(nudge), dnd.subscribe(nudge)];

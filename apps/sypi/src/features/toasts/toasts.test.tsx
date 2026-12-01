@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SlotRegistry } from "../../slots/registry.ts";
 import type { JobEntity } from "../../state/entities.ts";
 import { useCopy } from "../tool-cards/copy.ts";
@@ -32,7 +32,6 @@ function CopyButton(): ReactElement {
   return <button onClick={() => copy("text")}>copy-me</button>;
 }
 const copyProbe = (slots: SlotRegistry): void => slots.declare("probe", () => <CopyButton />);
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const job = (status: JobEntity["status"], exitCode: number | null) => ({
   id: "job-1",
@@ -112,20 +111,30 @@ describe("toasts", () => {
   });
 
   it("goes away after the duration, but a failure stays until dismissed", async () => {
-    const t = await mount({ toasts: { durationMs: 40 } });
+    const t = await mount({ toasts: { durationMs: 1500 } });
     showToast(t.app, { text: "brief toast" });
     showToast(t.app, { tone: "danger", text: "failed toast" });
     await t.settle();
     expect(t.view.frame()).toContain("brief toast");
-    await wait(120);
-    await t.settle();
-    expect(t.view.frame()).not.toContain("brief toast");
+    await vi.waitFor(
+      async () => {
+        await t.settle();
+        expect(t.view.frame()).not.toContain("brief toast");
+      },
+      { timeout: 10_000 },
+    );
     expect(t.view.frame()).toContain("failed toast");
     t.config.set((c) => ({ ...c, toasts: { ...c.toasts, stickyErrors: false } }));
     showToast(t.app, { tone: "danger", text: "second failure" });
-    await wait(120);
     await t.settle();
-    expect(t.view.frame()).not.toContain("second failure");
+    expect(t.view.frame()).toContain("second failure");
+    await vi.waitFor(
+      async () => {
+        await t.settle();
+        expect(t.view.frame()).not.toContain("second failure");
+      },
+      { timeout: 10_000 },
+    );
   });
 
   it("runs its action when clicked, then closes", async () => {

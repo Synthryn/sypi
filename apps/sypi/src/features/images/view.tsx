@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
-import { Image, type DirectHandle } from "sytui";
+import { useState, type ReactElement } from "react";
+import { Image } from "sytui";
 import type { ImagesConfig } from "../../config/domains/images.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { formatSize } from "../tool-cards/web-model.ts";
@@ -12,8 +12,6 @@ const DRAWABLE_BYTES = 1024 * 1024;
 const DRAWABLE_TYPES = ["image/png", "image/jpeg"];
 
 /** The box of `columns` x `rows` cells that holds a picture of `width` x `height` pixels within the limits. */
-const MEASURE_TRIES = 20;
-
 export function fitBox(
   image: Pick<ImageData, "width" | "height">,
   limits: { readonly columns: number; readonly rows: number; readonly ratio: number },
@@ -100,23 +98,8 @@ export function ImageView({
 }): ReactElement {
   const { config, graphics } = useEnvironment();
   const t = config.images;
-  const holder = useRef<DirectHandle>(null);
+  // The width the card has, reported by the host on first layout and whenever the box changes.
   const [room, setRoom] = useState(0);
-  const [tries, again] = useState(0);
-  // The host reports geometry some time after a commit, and nothing else may redraw a still screen:
-  // until it has (a null rect) look again shortly, a bounded number of times so a picture the host
-  // never lays out costs no timer at idle.
-  // oxlint-disable-next-line react-hooks/exhaustive-deps -- re-measures after every commit on purpose: a resize reaches this card only as a re-render
-  useEffect(() => {
-    const rect = holder.current?.getRect();
-    if (rect === null || rect === undefined) {
-      if (tries >= MEASURE_TRIES) return undefined;
-      const retry = setTimeout(() => again((count) => count + 1), 30);
-      return () => clearTimeout(retry);
-    }
-    if (rect.width !== room) setRoom(rect.width);
-    return undefined;
-  });
   if (!graphics || !t.enabled) return <PlaceholderCard image={image} path={path} />;
   const reason = undrawable(image, t);
   if (reason !== undefined)
@@ -135,7 +118,10 @@ export function ImageView({
   });
   return (
     <div className="flex flex-col w-full">
-      <div className="flex flex-row w-full" ref={holder}>
+      <div
+        className="flex flex-row w-full"
+        onLayoutChange={(event) => setRoom(event.contentRect.width)}
+      >
         <Image
           alt={fill(t.alt, { name: image.name })}
           bounds={box}

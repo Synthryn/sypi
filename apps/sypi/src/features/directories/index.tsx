@@ -20,13 +20,13 @@ export function directoriesFeature(deps: { readonly control: RuntimeControl }): 
         slot: "palette",
         owner: OWNER,
         op: { kind: "add" },
-        render: (() => (
+        render: () => (
           <DirectoriesView
             app={app}
             sheet={model.sheet}
             onRemove={(path) => void model.remove(path)}
           />
-        )) as never,
+        ),
       });
       const undo = [
         actions.provide({

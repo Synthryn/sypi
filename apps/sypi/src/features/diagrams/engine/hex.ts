@@ -27,7 +27,6 @@ export const toHex = (rgb: Rgb) => `#${hex(rgb[0])}${hex(rgb[1])}${hex(rgb[2])}`
 export function blend(top: string, under: string): string {
   const a = parseHex(top);
   const b = parseHex(under).rgb;
-  return toHex(
-    [0, 1, 2].map((i) => (a.rgb[i] ?? 0) * a.alpha + (b[i] ?? 0) * (1 - a.alpha)) as never,
-  );
+  const mix = (i: 0 | 1 | 2) => a.rgb[i] * a.alpha + b[i] * (1 - a.alpha);
+  return toHex([mix(0), mix(1), mix(2)]);
 }

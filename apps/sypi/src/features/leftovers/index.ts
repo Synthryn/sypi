@@ -21,7 +21,7 @@ export function leftoversFeature(deps: { readonly source: LeftoverSource }): {
         slot: "stop",
         owner: "leftovers",
         op: { kind: "add", placement: "before" },
-        render: (() => createElement(LeftoverCard, { source: deps.source, control })) as never,
+        render: () => createElement(LeftoverCard, { source: deps.source, control }),
       });
       const undo = [
         actions.provide({

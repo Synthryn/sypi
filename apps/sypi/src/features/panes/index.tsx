@@ -22,15 +22,15 @@ export const panesFeature: Feature = {
   id: "panes",
   install({ slots, actions, app, client, config }) {
     const host = createPaneHost({ app, config, actions, mux: createMux({ config }) });
-    slots.declare("pane.", ((props: PaneProps) => <PaneTerminal {...props} />) as never);
-    slots.declare("panes", ((props?: { readonly reservedColumns?: number }) => (
+    slots.declare("pane.", (props: PaneProps) => <PaneTerminal {...props} />);
+    slots.declare("panes", (props?: { readonly reservedColumns?: number }) => (
       <PaneArea
         host={host}
         app={app}
         actions={actions}
         reservedColumns={props?.reservedColumns ?? 0}
       />
-    )) as never);
+    ));
     const undo = [
       actions.provide({
         id: PANES_LAZYGIT,

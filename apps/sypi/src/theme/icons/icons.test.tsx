@@ -101,7 +101,13 @@ describe("file glyphs in mentions", () => {
           graphics: false,
         }}
       >
-        <CompletionList matches={matches} first={0} selected={0} />
+        <CompletionList
+          matches={matches}
+          first={0}
+          selected={0}
+          rows={10}
+          onPick={() => undefined}
+        />
       </EnvironmentProvider>,
       { columns: 60, rows: 10 },
     );

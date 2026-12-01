@@ -20,13 +20,13 @@ export function destinationsFeature(deps: { readonly source: DestinationsSource 
         slot: "settings.section.destinations",
         owner: "destinations",
         op: { kind: "add" },
-        render: (() => createElement(DestinationsManager, { destinations })) as never,
+        render: () => createElement(DestinationsManager, { destinations }),
       });
       const sheet = slots.register({
         slot: "palette",
         owner: "destinations",
         op: { kind: "add" },
-        render: (() => createElement(DestinationsSheet, { destinations })) as never,
+        render: () => createElement(DestinationsSheet, { destinations }),
       });
       const undo = actions.provide({
         id: DESTINATIONS_OPEN,

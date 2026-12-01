@@ -35,12 +35,12 @@ export function subscriptionFeature(deps: { readonly source: SubscriptionSource 
         );
       mirror();
       const stopMirroring = deps.source.pauses.subscribe(mirror);
-      slots.declare("statusline.segment.subscription", segment as never);
+      slots.declare("statusline.segment.subscription", segment);
       const banner = slots.register({
         slot: "stop",
         owner: "subscription",
         op: { kind: "add", placement: "before" },
-        render: (() => createElement(PauseBanner, { app, control })) as never,
+        render: () => createElement(PauseBanner, { app, control }),
       });
       const undo = [
         actions.provide({

@@ -318,7 +318,7 @@ export function createPaletteFeature(deps: PaletteDeps = {}): Feature {
         owner: "palette",
         op: { kind: "add" },
         priority: -1000,
-        render: (() => (
+        render: () => (
           <Palette
             open={open}
             actions={actions}
@@ -327,7 +327,7 @@ export function createPaletteFeature(deps: PaletteDeps = {}): Feature {
             recents={recents}
             profile={profile}
           />
-        )) as never,
+        ),
       });
       const undoClear = actions.provide({
         id: PALETTE_CLEAR_RECENTS,
