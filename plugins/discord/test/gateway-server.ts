@@ -13,7 +13,7 @@ export interface FakeGateway {
   /** Sends one Gateway frame to the connected client. */
   push(payload: unknown): void;
   /** Ends the connection from the server side, as the Gateway does when it drops a client. */
-  hangUp(): void;
+  hangUp(code?: number): void;
   /** While true the server does not acknowledge heartbeats (a link that went quiet). */
   mute: boolean;
   close(): Promise<void>;
@@ -89,8 +89,13 @@ export async function fakeGateway(interval = 60): Promise<FakeGateway> {
     push: (payload) => {
       for (const socket of sockets) socket.write(frame(JSON.stringify(payload)));
     },
-    hangUp: () => {
-      for (const socket of sockets) socket.destroy();
+    hangUp: (code) => {
+      // A close frame carries the code the Gateway ends with; without one the connection just drops.
+      const end = code === undefined ? undefined : Buffer.from([0x88, 2, code >> 8, code & 255]);
+      for (const socket of sockets) {
+        if (end) socket.end(end);
+        else socket.destroy();
+      }
     },
     close: () =>
       new Promise<void>((resolve) => {

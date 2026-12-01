@@ -117,7 +117,7 @@ describe("discord_post needs the user's word", () => {
       code: "const a = 1;\n```\nconst b = 2;\n\n",
     }) as Promise<unknown> as Promise<Outcome>;
     await until(() => button(h, "approve"));
-    const expected = "The fix:\n```\nconst a = 1;\n``\u200b`\nconst b = 2;\n```";
+    const expected = "The fix:\n```\nconst a = 1;\n`\u200b`\u200b`\u200b\nconst b = 2;\n```";
     expect(card(h)).toBe(expected);
     await h.press(button(h, "approve") ?? "");
     expect((await call).preview).toBe(expected);

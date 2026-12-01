@@ -20,6 +20,7 @@ describe("configuration", () => {
       gateway: "wss://gateway.discord.gg",
       channels: [],
       mentionReply: "reply",
+      approvers: [],
     });
   });
 
@@ -31,11 +32,13 @@ describe("configuration", () => {
         discordChannels: "1, 2  3",
         discordMentionReply: "channel",
         discordSenders: "5",
+        discordApprovers: "7, 8",
       }),
     ).toMatchObject({
       gateway: "ws://127.0.0.1:9",
       channels: ["1", "2", "3"],
       mentionReply: "channel",
+      approvers: ["7", "8"],
     });
     expect(() => configuration({ destinations: D, gateway: "https://x" })).toThrow(/gateway/u);
     expect(() => configuration({ destinations: D, discordMentionReply: "thread" })).toThrow(

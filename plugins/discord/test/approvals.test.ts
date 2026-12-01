@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { connect, dispatch, dm, offer, press, refused, startRig, until } from "./rig.ts";
+import {
+  ROOM,
+  connect,
+  dispatch,
+  dm,
+  mention,
+  offer,
+  posts,
+  press,
+  refused,
+  startRig,
+  until,
+} from "./rig.ts";
 
 describe("approvals from Discord", () => {
   it("posts Approve and Deny buttons, and a press from the approver settles the approval once", async () => {
@@ -29,13 +41,61 @@ describe("approvals from Discord", () => {
   it("a forged value, a wrong button or a malformed press settles nothing", async () => {
     const r = await startRig();
     await connect(r);
+    const card = await offer(r, "create notes.md");
+    expect(card.components).toBeDefined();
     press(r, "111", "sypi_approve:a1:guess");
     press(r, "111", "other_button:a1:guess");
     press(r, "111", "sypi_approve");
     r.server.push(dispatch("INTERACTION_CREATE", { type: 2, id: "i1", token: "tok" }));
     await until(() => refused(r) === 1, "the refusal");
     expect(r.decisions).toEqual([]);
+    r.finish?.();
   });
+
+  it("settles a reply word sent as a reply in a server, and only from the offer's own channel", async () => {
+    const r = await startRig();
+    await connect(r);
+    r.hold = true;
+    r.server.push(mention("111", "write the file", { id: "m-ask" }));
+    await until(() => r.delivered.length >= 1, "the delivery");
+    r.hub.offerApproval({ submissionId: "s1", approvalId: "a1", summary: "create notes.md" });
+    await until(() => posts(r, ROOM).length >= 1, "the offer");
+    const nonce = /approve (\S+)`/u.exec(String(posts(r, ROOM)[0]?.body["content"]))?.[1] ?? "";
+    expect(nonce).not.toBe("");
+    // Another channel's message with the code settles nothing.
+    r.server.push(
+      mention("111", `approve ${nonce}`, { id: "m-else", channel_id: "400000000000000077" }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(r.decisions).toEqual([]);
+    r.server.push(mention("111", `approve ${nonce}`, { id: "m-reply", type: 19 }));
+    await until(() => r.decisions.length === 1, "the decision");
+    expect(r.decisions).toEqual([["a1", "approve"]]);
+    r.finish?.();
+  });
+
+  it("a press shows the counted-press mark only for an approver", async () => {
+    const r = await startRig();
+    await connect(r);
+    const card = await offer(r, "create notes.md");
+    const id = card.components?.[0]?.components[0]?.custom_id ?? "";
+    press(r, "222", id);
+    await until(() => refused(r) === 1, "the refusal");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(r.h.calls("POST /interactions/i1/tok/callback")).toHaveLength(0);
+    r.finish?.();
+  });
+
+  it.each(["```", "`````", "``````", "`".repeat(9)])(
+    "an approval summary with %s inside keeps exactly one opening and one closing fence",
+    async (run) => {
+      const r = await startRig();
+      await connect(r);
+      const card = await offer(r, `ls ${run}||boom||${run}`);
+      expect(card.content.match(/```/gu)).toHaveLength(2);
+      r.finish?.();
+    },
+  );
 
   it("takes where a press came from from Discord, not from the button", async () => {
     const r = await startRig();

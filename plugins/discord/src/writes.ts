@@ -15,9 +15,9 @@ export interface Staged {
 }
 const FENCE = "```";
 
-/** A code block as Discord draws it; a fence inside the code is broken with a zero-width space so it cannot end the block. */
+/** A code block as Discord draws it; a zero-width space after every backtick keeps any run of them from forming a fence, so the code cannot end the block. */
 export const fenced = (code: string): string =>
-  `${FENCE}\n${code.replaceAll(FENCE, "``\u200b`").replace(/\n+$/u, "")}\n${FENCE}`;
+  `${FENCE}\n${code.replaceAll("`", "`\u200b").replace(/\n+$/u, "")}\n${FENCE}`;
 
 export async function describePost(
   args: Args,

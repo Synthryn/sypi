@@ -68,8 +68,8 @@ export type ChannelNote = (
 export interface ChannelSocket {
   send(data: string): void;
   close(): void;
-  /** Registers the three things a link can tell: it opened, a text frame came, it ended. */
-  listen(handlers: { open(): void; message(data: string): void; close(): void }): void;
+  /** Registers the three things a link can tell: it opened, a text frame came, it ended (with the WebSocket close code, when there is one). */
+  listen(handlers: { open(): void; message(data: string): void; close(code?: number): void }): void;
 }
 
 export interface ChannelDelivery {

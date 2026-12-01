@@ -183,9 +183,9 @@ process.stdin.on("data", (bytes: Buffer) => {
         const wake = frame.params;
         later(() => channel.wake(wake));
       } else if (frame.method === "plugin.channel.event") {
-        const { kind, data } = frame.params;
+        const { kind, data, code } = frame.params;
         if (kind === "message" && data !== undefined) later(() => channel.receive(data));
-        else if (kind === "closed") later(() => channel.closed());
+        else if (kind === "closed") later(() => channel.closed(code));
       } else if (frame.method === "plugin.channel.reply") {
         const reply = frame.params;
         later(() => channel.reply(reply));

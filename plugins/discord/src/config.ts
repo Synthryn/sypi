@@ -32,6 +32,8 @@ export interface Configuration {
   readonly channels: readonly string[];
   /** Where a mention is answered: as a reply to the message, or as a plain post in the channel. */
   readonly mentionReply: "reply" | "channel";
+  /** Who may answer approvals (the host decides; the package only acknowledges their button presses). */
+  readonly approvers: readonly string[];
 }
 
 export const SETUP =
@@ -50,6 +52,7 @@ const DEFAULTS: Omit<Configuration, "destinations"> = {
   gateway: "wss://gateway.discord.gg",
   channels: [],
   mentionReply: "reply",
+  approvers: [],
 };
 const RANGES: Readonly<Record<string, readonly [number, number]>> = {
   limit: [1, 50],
@@ -142,6 +145,11 @@ export function configuration(value: unknown): Configuration | null {
   if (reply !== undefined) {
     if (reply !== "reply" && reply !== "channel") bad("discordMentionReply is reply or channel");
     out["mentionReply"] = reply;
+  }
+  const approvers = input["discordApprovers"];
+  if (approvers !== undefined) {
+    if (typeof approvers !== "string") bad("discordApprovers is text");
+    out["approvers"] = (approvers as string).split(/[\s,]+/u).filter((id) => id !== "");
   }
   return { ...(out as Omit<Configuration, "destinations">), destinations };
 }

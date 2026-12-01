@@ -29,6 +29,8 @@ const MAX_OFFERS = 64;
 /** A button's custom id is at most 100 characters. */
 const MAX_CUSTOM_ID = 100;
 const VERSION = "?v=10&encoding=json";
+/** Gateway close codes that mean "do not reconnect": authentication failed (4004) and 4010-4014 (invalid shard, sharding required, invalid API version, invalid or disallowed intents). */
+const REFUSED = [4004, 4010, 4011, 4012, 4013, 4014];
 
 export interface Pacing {
   /** The share of the first heartbeat interval to wait (the Gateway asks for a random one). */
@@ -56,7 +58,7 @@ const button = (label: string, style: number, id: string) => ({
 export class DiscordChannel {
   private readonly seen: string[] = [];
   /** Approvals offered here, by code, so a reply word can quote them back. */
-  private readonly offers = new Map<string, string>();
+  private readonly offers = new Map<string, { approvalId: string; conversation: string }>();
   private readonly host: Host;
   private readonly toHost: ToHost;
   private readonly pacing: Pacing;
@@ -69,6 +71,9 @@ export class DiscordChannel {
   /** Settings the Gateway side needs, as of the latest wake, reply or offer. */
   private channels: readonly string[] = [];
   private replyMode: Configuration["mentionReply"] = "reply";
+  private approvers: readonly string[] = [];
+  /** The Gateway and token a close code refused for good; no new link until either changes. */
+  private refused: string | undefined;
   private beat: NodeJS.Timeout | undefined;
   private acked = true;
   /** Counts links, so a timer or a delayed reconnect of an older link does nothing. */
@@ -103,6 +108,7 @@ export class DiscordChannel {
     this.gateway = config.gateway;
     this.channels = config.channels;
     this.replyMode = config.mentionReply;
+    this.approvers = config.approvers;
   }
 
   /** The host wants the link: read the token, then open the Gateway (the session's own address after a drop). */
@@ -110,7 +116,11 @@ export class DiscordChannel {
     this.remember(wake);
     const config = await this.host.channelSettings(wake.occurrenceId);
     this.settings(config);
-    this.token = await this.host.token(wake.occurrenceId);
+    const token = await this.host.token(wake.occurrenceId);
+    // The same token at the same Gateway was refused (bad token, intents, sharding): asking again only repeats it.
+    if (this.refused === `${this.gateway} ${token}`) return;
+    this.refused = undefined;
+    this.token = token;
     this.connect();
   }
 
@@ -121,8 +131,10 @@ export class DiscordChannel {
     });
   }
 
-  /** The link ended: no heartbeat, no token kept. The session survives for the host's next wake. */
-  closed(): void {
+  /** The link ended (`code` is the Gateway's close code): no heartbeat, no token kept. The session survives for the host's next wake, unless the Gateway refused this login for good. */
+  closed(code?: number): void {
+    if (code !== undefined && REFUSED.includes(code) && this.token !== undefined)
+      this.refused = `${this.gateway} ${this.token}`;
     this.stop();
     this.token = undefined;
   }
@@ -275,21 +287,24 @@ export class DiscordChannel {
     );
     if (body === "" || !this.fresh(id)) return;
     const word = /^(approve|deny)\s+(\S+)$/iu.exec(body);
-    const approvalId = word ? this.offers.get(word[2] ?? "") : undefined;
-    const conversation = conversationOf(
-      channel,
-      direct || this.replyMode === "channel" ? undefined : id || undefined,
-    );
-    if (word && approvalId !== undefined) {
+    const offer = word ? this.offers.get(word[2] ?? "") : undefined;
+    // A reply word quotes the offer's code; the answer is for the offer's own conversation (a mention's reply
+    // or a thread has its own message id), and only from the place the offer was posted in.
+    const home = offer !== undefined && split(offer.conversation).channel === channel;
+    if (word && offer && home) {
       this.toHost("plugin.channel.answer", {
         sender,
-        conversation,
-        approvalId,
+        conversation: offer.conversation,
+        approvalId: offer.approvalId,
         nonce: word[2],
         decision: word[1]?.toLowerCase() === "approve" ? "approve" : "deny",
       });
       return;
     }
+    const conversation = conversationOf(
+      channel,
+      direct || this.replyMode === "channel" ? undefined : id || undefined,
+    );
     this.toHost("plugin.channel.inbound", { sender, conversation, text: body });
   }
 
@@ -313,7 +328,7 @@ export class DiscordChannel {
       nonce,
       decision: kind === APPROVE ? "approve" : "deny",
     });
-    void this.acknowledge(text(d["id"]), text(d["token"]));
+    if (this.approvers.includes(sender)) void this.acknowledge(text(d["id"]), text(d["token"]));
   }
 
   /**
@@ -346,7 +361,7 @@ export class DiscordChannel {
     }
   }
 
-  /** An approval with two buttons; the code that makes an answer count rides inside the buttons and is shown for a reply. */
+  /** An approval with two buttons; the code that makes an answer count rides inside the buttons and is also shown in the text, for a reply. */
   async approval(offer: Offer): Promise<void> {
     const { channel, reply } = split(offer.conversation);
     const review = offer.summary.length <= MAX_SUMMARY;
@@ -362,7 +377,10 @@ export class DiscordChannel {
     const { api } = await this.api(offer);
     if (review) {
       if (this.offers.size >= MAX_OFFERS) this.offers.delete(this.offers.keys().next().value ?? "");
-      this.offers.set(offer.nonce, offer.approvalId);
+      this.offers.set(offer.nonce, {
+        approvalId: offer.approvalId,
+        conversation: offer.conversation,
+      });
     }
     await api.post(
       channel,

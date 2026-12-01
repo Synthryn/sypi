@@ -64,8 +64,8 @@ No new code: four packages compose a morning briefing.
    sets how SyPi tells you when something needs attention, and `/schedule remind` adds a plain reminder alongside:
    `/schedule every weekday 8:25 remind: your briefing runs in five minutes`.
 
-The consent for the web tools is the profile's ordinary policy; allow them once (not per run) for the unattended run to
-work. A prompt is at most 1500 characters; keep the topics short and let memory hold the detail.
+The consent for the web tools is the profile's ordinary policy; save a grant for those two tools so the unattended run can
+use them (an "allow once" answer is spent on one call). A prompt is at most 1500 characters; keep the topics short and let memory hold the detail.
 
 ## Limits
 

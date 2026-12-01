@@ -217,7 +217,7 @@ export function openWebSocket(url: URL): ChannelSocket {
         if (typeof event.data === "string") handlers.message(event.data);
       });
       // An error is always followed by a close event; that one ends the link.
-      ws.addEventListener("close", () => handlers.close());
+      ws.addEventListener("close", (event) => handlers.close(event.code));
     },
   };
 }

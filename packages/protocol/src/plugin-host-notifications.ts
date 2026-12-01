@@ -68,7 +68,7 @@ export const notifications: Record<PluginHostNotification["method"], Guard> = {
         channelId: isPluginHostId,
         kind: oneOf("open", "message", "closed"),
       },
-      { data: (d) => text(d, CHANNEL_DATA_BYTES) },
+      { data: (d) => text(d, CHANNEL_DATA_BYTES), code: integer(0, 65535) },
     ),
   "plugin.channel.reply": (value) =>
     shape(value, {

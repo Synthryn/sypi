@@ -70,6 +70,27 @@ describe("Gateway link", () => {
     expect(r.errors).toEqual([]);
   });
 
+  it("stops asking for a link after a close code that refuses the login, until the token changes", async () => {
+    const r = await startRig();
+    await connect(r);
+    r.server.hangUp(4004);
+    await until(() => r.records.some((e) => e.event === "closed"), "the close");
+    r.hub.attach(instance);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(r.server.connections()).toBe(1);
+    expect(r.errors).toEqual([]);
+  });
+
+  it("asks again after a drop without a refusing code", async () => {
+    const r = await startRig();
+    await connect(r);
+    r.server.hangUp(1006);
+    await until(() => r.records.some((e) => e.event === "closed"), "the close");
+    r.hub.attach(instance);
+    await until(() => r.server.connections() === 2, "the second link");
+    expect(ops(r, 2)).toHaveLength(1);
+  });
+
   it("delivers nothing and opens nothing when no user is listed", async () => {
     const r = await startRig({ settings: {} });
     r.hub.attach(instance);

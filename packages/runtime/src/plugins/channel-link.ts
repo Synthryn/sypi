@@ -15,11 +15,14 @@ import {
 
 const MAX_DATA = 32768;
 const BACKOFF_MS = [2_000, 10_000, 30_000, 60_000, 120_000];
+/** A link must stay up this long before its next drop starts the backoff over; one that opens and closes at once (a refused login) keeps advancing it. */
+const STABLE_MS = 60_000;
 
 interface Link {
   readonly socket: ChannelSocket;
   readonly instance: ChannelInstance;
   open: boolean;
+  openedAt: number | undefined;
 }
 
 /** The host's outbound connections for channel packages, with their reconnect backoff. */
@@ -52,8 +55,20 @@ export class ChannelLinks {
   send(instance: ChannelInstance, channel: string, data: string): void {
     const key = channelKey(instance, channel);
     const link = this.links.get(key);
-    if (!live(this.ports, instance, channel)) this.drop(key);
+    if (!live(this.ports, instance, channel)) this.revoke(instance, channel);
     else if (link?.open) link.socket.send(data);
+  }
+
+  /** Access ended under an existing link: it is dropped and the package is told, so it clears its token and timers. */
+  private revoke(instance: ChannelInstance, channel: string): void {
+    const key = channelKey(instance, channel);
+    if (!this.links.has(key)) return;
+    this.drop(key);
+    this.note(instance, channel, "closed", "channel is no longer allowed");
+    this.ports.notify(instance.instanceId, {
+      method: "plugin.channel.event",
+      params: { channelId: channel, kind: "closed" },
+    });
   }
 
   close(instance: ChannelInstance, channel: string): void {
@@ -91,12 +106,12 @@ export class ChannelLinks {
     const key = channelKey(instance, channel);
     this.drop(key);
     const socket = this.ports.open(url);
-    const link: Link = { socket, instance, open: false };
+    const link: Link = { socket, instance, open: false, openedAt: undefined };
     this.links.set(key, link);
     socket.listen({
       open: () => {
         link.open = true;
-        this.retries.delete(key);
+        link.openedAt = this.ports.now();
         this.note(instance, channel, "connected", `connected to ${url.hostname}`);
         this.ports.notify(instance.instanceId, {
           method: "plugin.channel.event",
@@ -107,8 +122,7 @@ export class ChannelLinks {
         if (this.links.get(key) !== link) return;
         // Revoked, disabled or emptied since the link opened: it ends here, nothing is relayed.
         if (!live(this.ports, instance, channel)) {
-          this.drop(key);
-          this.note(instance, channel, "closed", "channel is no longer allowed");
+          this.revoke(instance, channel);
           return;
         }
         if (Buffer.byteLength(data) > MAX_DATA) {
@@ -120,14 +134,16 @@ export class ChannelLinks {
           params: { channelId: channel, kind: "message", data },
         });
       },
-      close: () => {
+      close: (code) => {
         if (this.links.get(key) !== link) return;
         this.links.delete(key);
         this.note(instance, channel, "closed", "connection ended");
         this.ports.notify(instance.instanceId, {
           method: "plugin.channel.event",
-          params: { channelId: channel, kind: "closed" },
+          params: { channelId: channel, kind: "closed", ...(code === undefined ? {} : { code }) },
         });
+        if (link.openedAt !== undefined && this.ports.now() - link.openedAt >= STABLE_MS)
+          this.retries.delete(key);
         this.retry(instance, channel);
       },
     });

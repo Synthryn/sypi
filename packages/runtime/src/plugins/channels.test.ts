@@ -150,6 +150,48 @@ it("relays frames both ways, drops oversize frames and retries a closed link aft
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it("keeps advancing the backoff for a link that opens and closes at once, and passes the close code", () => {
+  vi.useFakeTimers();
+  const h = harness();
+  const wakes = () => h.notices.filter((n) => n.method === "plugin.channel.wake").length;
+  const flap = () => {
+    h.hub.handle(instance, connectFrame("wss://a.chat.example/l"));
+    const socket = h.sockets.at(-1);
+    socket?.handlers?.open();
+    h.tick(1000);
+    socket?.handlers?.close(4004);
+  };
+  flap();
+  expect(h.notices.at(-1)).toMatchObject({ params: { kind: "closed", code: 4004 } });
+  vi.advanceTimersByTime(2000);
+  expect(wakes()).toBe(1);
+  flap();
+  // The second drop waits 10 s, not 2 s again.
+  vi.advanceTimersByTime(2000);
+  expect(wakes()).toBe(1);
+  vi.advanceTimersByTime(8000);
+  expect(wakes()).toBe(2);
+  // A link that stayed up a minute starts the backoff over.
+  h.hub.handle(instance, connectFrame("wss://a.chat.example/l"));
+  const socket = h.sockets.at(-1);
+  socket?.handlers?.open();
+  h.tick(60_000);
+  socket?.handlers?.close();
+  vi.advanceTimersByTime(2000);
+  expect(wakes()).toBe(3);
+  h.hub.closeInstance("i1");
+});
+
+it("tells the package when access is revoked under an open link", () => {
+  const h = harness();
+  h.hub.handle(instance, connectFrame("wss://a.chat.example/l"));
+  h.sockets[0]?.handlers?.open();
+  h.setHosted(false);
+  h.sockets[0]?.handlers?.message("late");
+  expect(h.notices.at(-1)).toMatchObject({ params: { kind: "closed" } });
+  h.hub.closeInstance("i1");
+});
+
 it("starts a package's channel only when senders are listed", () => {
   const on = harness();
   on.hub.attach(instance);

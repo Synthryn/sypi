@@ -52,7 +52,7 @@ export async function startRig(
   const server = await fakeGateway();
   const reply = { body: POSTED };
   const h = createHarness({
-    settings: { ...SETTINGS, gateway: server.url, ...options.config },
+    settings: { ...SETTINGS, gateway: server.url, discordApprovers: "111", ...options.config },
     routes: {
       [`POST /channels/${DM}/messages`]: reply,
       [`POST /channels/${ROOM}/messages`]: reply,
@@ -74,7 +74,7 @@ export async function startRig(
       channel.approval(notice.params).catch(failed);
     else if (notice.params.kind === "message" && notice.params.data)
       channel.receive(notice.params.data);
-    else if (notice.params.kind === "closed") channel.closed();
+    else if (notice.params.kind === "closed") channel.closed(notice.params.code);
   };
   const hosts = manifest.channels.map((entry) => ({
     ...entry,

@@ -601,6 +601,8 @@ export type PluginHostNotification =
         readonly channelId: PluginHostId;
         readonly kind: "open" | "message" | "closed";
         readonly data?: string;
+        /** For `closed`: the WebSocket close code the far end sent, when the connection gave one. */
+        readonly code?: number;
       };
     }
   | {

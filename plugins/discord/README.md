@@ -44,7 +44,10 @@ The host opens one outbound `wss:` connection to Discord's Gateway (no listening
 the Gateway on it. It identifies with the bot token, heartbeats at the interval the Gateway names while the link lives
 (a duty of the link, not a UI timer: nothing runs when no link is open), resumes the session after a drop and starts a
 fresh one when Discord voids it. When the link ends the host reconnects after 2, 10, 30, 60 and 120 seconds, then stops
-until the package starts again. The intents are **guild messages** and **direct messages**; a DM or a message that
+until the package starts again; a link that stayed up for a minute starts that count over, one that opens and closes at
+once (for example a wrong token) does not. When Discord ends the link with a code that refuses the login (4004
+authentication failed, 4010 to 4014 invalid shard, sharding required, invalid API version, invalid or disallowed intents)
+the package asks for no new link until the token or the Gateway address changes. The intents are **guild messages** and **direct messages**; a DM or a message that
 mentions the bot arrives with its text, so the privileged Message Content intent is not needed for this.
 
 1. **Enter the bot token for receiving** under Plugins → Package secrets → **Discord bot token**. The Gateway wants the
@@ -65,7 +68,9 @@ words `approve <code>` / `deny <code>` to reply with. Only the offer's own conve
 single-use code count; it is allow-once or deny, never a saved grant. Use direct messages: in a channel everyone can read the
 summary. An approval too long to review in full (or with a button id over Discord's 100 characters) is offered by reply
 words only, or stays on the screen. The button press is acknowledged to Discord with the latest effect occurrence the
-host issued; if that has lapsed the decision still counts but Discord shows the button as failed (reply words avoid it).
+host issued, and only for a listed approver's press (anyone else's press is left alone); if that has lapsed the decision
+still counts but Discord shows the button as failed (reply words avoid it). A reply word in a server is accepted from the
+channel or thread the offer was posted in (it answers the offer's own conversation, even when sent as a reply to the card).
 
 The model of trust is the SDK's channel contract (docs/plugin-sdk.md, "Channels"): granting `channel` trusts the package.
 
@@ -93,17 +98,17 @@ whole, so repeating a post is safe.
 
 Package settings (the guided setup writes `destinations`; the rest are optional):
 
-| Setting                                          | Default                            | What it does                                                              |
-| ------------------------------------------------ | ---------------------------------- | ------------------------------------------------------------------------- |
-| `endpoint`                                       | `https://discord.com/api/v10`      | API root; a `GET` and a `POST` destination must cover it.                 |
-| `limit`                                          | 15 (1–50)                          | Messages a read tool returns when the call gives none.                    |
-| `panelChannels`, `panelMessages`, `messageChars` | 20 (1–30), 8 (1–20), 400 (50–1000) | How much the panel shows.                                                 |
-| `timeoutSeconds`, `retryWaitSeconds`             | 30 (1–110), 20 (0–60)              | A request's time, and the longest Retry-After waited out.                 |
-| `gateway`                                        | `wss://gateway.discord.gg`         | The Gateway address (`ws:` only to this machine, in a development build). |
-| `discordSenders`                                 | empty (receiving off)              | User ids who may message the bot; read live by the host.                  |
-| `discordApprovers`                               | empty (approve on screen only)     | User ids who may answer approvals; read live by the host.                 |
-| `discordChannels`                                | empty (any channel)                | Server channel ids where a mention is answered.                           |
-| `discordMentionReply`                            | `reply`                            | `reply` to the mention's message, or a plain `channel` post.              |
+| Setting                                          | Default                            | What it does                                                                                                     |
+| ------------------------------------------------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `endpoint`                                       | `https://discord.com/api/v10`      | API root; a `GET` and a `POST` destination must cover it.                                                        |
+| `limit`                                          | 15 (1–50)                          | Messages a read tool returns when the call gives none.                                                           |
+| `panelChannels`, `panelMessages`, `messageChars` | 20 (1–30), 8 (1–20), 400 (50–1000) | How much the panel shows.                                                                                        |
+| `timeoutSeconds`, `retryWaitSeconds`             | 30 (1–110), 20 (0–60)              | A request's time, and the longest Retry-After waited out.                                                        |
+| `gateway`                                        | `wss://gateway.discord.gg`         | The Gateway address (`ws:` only to the loopback address 127.0.0.1, in a development build; never in production). |
+| `discordSenders`                                 | empty (receiving off)              | User ids who may message the bot; read live by the host.                                                         |
+| `discordApprovers`                               | empty (approve on screen only)     | User ids who may answer approvals; read live by the host.                                                        |
+| `discordChannels`                                | empty (any channel)                | Server channel ids where a mention is answered.                                                                  |
+| `discordMentionReply`                            | `reply`                            | `reply` to the mention's message, or a plain `channel` post.                                                     |
 
 `discordChannels` and `discordMentionReply` apply from the next wake, reply or approval after they change.
 

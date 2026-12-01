@@ -1128,7 +1128,7 @@ reaches the machine that it did not ask for.
   visible to everyone who can read the conversation. Use direct messages for approvals. Text the host sends back
   (replies, summaries) passes through the same secret redaction as the screen.
 - `hosts` are the only hosts the link may reach: an exact name or `*.suffix` (never a bare `*`). The address must be
-  `wss:`, without a user name or password (`ws:` to this machine only when a development build turns on the
+  `wss:`, without a user name or password (`ws:` only to a loopback address such as 127.0.0.1 when a development build turns on the
   loopback opt-in; never in production).
 - `<id>Senders` and `<id>Approvers` are **text package settings you must declare** (the host refuses the manifest
   otherwise): ids separated by commas or spaces, up to 64 each. The person edits them in Settings > Plugins; the host
@@ -1138,23 +1138,24 @@ reaches the machine that it did not ask for.
 
 All of it is notifications; each carries `instanceId` and `channelId`.
 
-| Direction      | Method                    | Params                                                                                       | Meaning                                                                                            |
-| -------------- | ------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| host → package | `plugin.channel.wake`     | `occurrenceId`, `remainingMs`                                                                | Connect now. The occurrence lets the package use effects (a secret, a network call).               |
-| package → host | `plugin.channel.connect`  | `url`                                                                                        | Open the link at `url` (checked against `hosts`). One link per channel; a new one replaces it.     |
-| host → package | `plugin.channel.event`    | `kind` (`open`, `message`, `closed`), `data?`                                                | What the link did; `data` is one text frame from the far end (at most 32 KiB, larger are dropped). |
-| package → host | `plugin.channel.send`     | `data`                                                                                       | One text frame to the far end (for example an acknowledgement).                                    |
-| package → host | `plugin.channel.close`    |                                                                                              | End the link; it is not retried.                                                                   |
-| package → host | `plugin.channel.inbound`  | `sender`, `conversation`, `text`                                                             | A person's message. `sender` is the service's own member id; `conversation` says where to answer.  |
-| host → package | `plugin.channel.reply`    | `conversation`, `text`, `occurrenceId`, `remainingMs`                                        | The agent's answer to a routed message.                                                            |
-| host → package | `plugin.channel.approval` | `conversation`, `approvalId`, `nonce`, `summary`, `expiresAt`, `occurrenceId`, `remainingMs` | Offer the approval with Approve and Deny. The package quotes `approvalId` and `nonce` back.        |
-| package → host | `plugin.channel.answer`   | `sender`, `conversation`, `approvalId`, `nonce`, `decision`                                  | A person pressed Approve or Deny (`approve` or `deny`).                                            |
+| Direction      | Method                    | Params                                                                                       | Meaning                                                                                                                                                                                                                                        |
+| -------------- | ------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| host → package | `plugin.channel.wake`     | `occurrenceId`, `remainingMs`                                                                | Connect now. The occurrence lets the package use effects (a secret, a network call).                                                                                                                                                           |
+| package → host | `plugin.channel.connect`  | `url`                                                                                        | Open the link at `url` (checked against `hosts`). One link per channel; a new one replaces it.                                                                                                                                                 |
+| host → package | `plugin.channel.event`    | `kind` (`open`, `message`, `closed`), `data?`, `code?`                                       | What the link did; `data` is one text frame from the far end (at most 32 KiB, larger are dropped); `code` is the WebSocket close code on `closed` when there is one. A `closed` also follows a link the host ended because access was revoked. |
+| package → host | `plugin.channel.send`     | `data`                                                                                       | One text frame to the far end (for example an acknowledgement).                                                                                                                                                                                |
+| package → host | `plugin.channel.close`    |                                                                                              | End the link; it is not retried.                                                                                                                                                                                                               |
+| package → host | `plugin.channel.inbound`  | `sender`, `conversation`, `text`                                                             | A person's message. `sender` is the service's own member id; `conversation` says where to answer.                                                                                                                                              |
+| host → package | `plugin.channel.reply`    | `conversation`, `text`, `occurrenceId`, `remainingMs`                                        | The agent's answer to a routed message.                                                                                                                                                                                                        |
+| host → package | `plugin.channel.approval` | `conversation`, `approvalId`, `nonce`, `summary`, `expiresAt`, `occurrenceId`, `remainingMs` | Offer the approval with Approve and Deny. The package quotes `approvalId` and `nonce` back.                                                                                                                                                    |
+| package → host | `plugin.channel.answer`   | `sender`, `conversation`, `approvalId`, `nonce`, `decision`                                  | A person pressed Approve or Deny (`approve` or `deny`).                                                                                                                                                                                        |
 
 A package cannot start effects on its own (there is no session or call to hold them), so the host issues a short
 occurrence (60 s) with each wake, reply and offer, and the package makes its secret reads and network requests under it
 as usual (consent for a network destination still applies; save it as "always" so a wake is not left waiting for a
 screen). After a link closes the host sends another `wake` after 2, 10, 30, 60 and 120 seconds, then stops until the
-package starts again; while a link is open or no sender is listed there is no timer at all.
+package starts again; the count starts over only when the link stayed up for at least 60 seconds, so a link that opens and
+closes at once keeps backing off. While a link is open or no sender is listed there is no timer at all.
 
 ### Routing
 
@@ -1174,7 +1175,8 @@ An approval can be answered from a channel only when **all** of these hold, each
 
 1. The approval belongs to a run a channel message started, and that message's sender is in `<id>Approvers`.
 2. The offer carries a fresh 128-bit code (`nonce`), good for 5 minutes, bound to the approval, the package, the channel
-   and the conversation it was offered to. The package only displays it in the buttons.
+   and the conversation it was offered to. The package shows it to people (in the buttons and in the message text, for a
+   reply word) and quotes it back.
    An approval is **not offered remotely** (it stays on the screen) when its summary would be cut (over 1000 characters
    or over 2048 UTF-8 bytes, the frame limit) or the action's arguments are redacted or truncated: a person must be able
    to review the whole of it before answering. A command's summary names where it runs (`Run <command> in <directory>`,
