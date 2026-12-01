@@ -18,7 +18,7 @@ const serialFiles = [
   "packages/runtime/src/service/plugin-permissions.test.ts",
 ];
 
-function run(args = [], exits = [0, 0, 0]) {
+function run(args = [], exits = [0, 0, 0], workers = "3") {
   const root = mkdtempSync(join(tmpdir(), "sypi-unit-lanes-"));
   try {
     for (const path of ["scripts", "catalog", "node_modules/vitest", "apps/sypi"])
@@ -39,7 +39,12 @@ process.exit(${JSON.stringify(exits)}[prior] ?? 0);
       cwd: root,
       encoding: "utf8",
       timeout: 10000,
-      env: { ...process.env, SYPI_UNIT_WORKERS: "3" },
+      env:
+        workers === undefined
+          ? Object.fromEntries(
+              Object.entries(process.env).filter(([key]) => key !== "SYPI_UNIT_WORKERS"),
+            )
+          : { ...process.env, SYPI_UNIT_WORKERS: workers },
     });
     assert.ifError(result.error);
     const log = join(root, "calls.jsonl");
@@ -70,6 +75,14 @@ void test("full unit run excludes lease-heavy suites from the pool and runs them
     assert.equal(parallel.filter((arg) => arg === file).length, 1);
     assert.equal(parallel[parallel.indexOf(file) - 1], "--exclude");
   }
+});
+
+const poolSize = (result) => Number(result.calls[0][result.calls[0].indexOf("--maxWorkers") + 1]);
+
+void test("SYPI_UNIT_WORKERS wins; unset, workers follow machine load within 1..6", () => {
+  assert.equal(poolSize(run([], [0, 0, 0], "5")), 5);
+  const derived = poolSize(run([], [0, 0, 0], undefined));
+  assert.ok(Number.isInteger(derived) && derived >= 1 && derived <= 6, String(derived));
 });
 
 void test("any lane failure remains a failure while every lane executes", () => {

@@ -15,6 +15,7 @@
 // tests; a missing one stops the run with the command that builds it.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { availableParallelism, loadavg } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -108,10 +109,14 @@ const serialFiles = [
   "packages/runtime/src/service/plugin-permissions.test.ts",
 ];
 const args = process.argv.slice(2);
+// SYPI_UNIT_WORKERS wins; otherwise leave the cores the machine's current load already uses.
+const workers =
+  process.env["SYPI_UNIT_WORKERS"] ??
+  String(Math.min(6, Math.max(1, availableParallelism() - Math.ceil(loadavg()[0] ?? 0))));
 // The client runs under its own config: JSX, its setup file (which keeps tests off the host's
 // multiplexer), its timeout and its perf exclusion. Explicit client paths go there too.
 const client = (selection) => ({
-  workers: process.env["SYPI_UNIT_WORKERS"] ?? "6",
+  workers,
   config: "apps/sypi/vitest.config.ts",
   cwd: join(root, "apps/sypi"),
   selection,
@@ -135,14 +140,14 @@ const lanes = args.length
     ? [client(clientArgs)]
     : [
         {
-          workers: process.env["SYPI_UNIT_WORKERS"] ?? "6",
+          workers,
           // Positional selectors are substrings: keep a filter like "panes" from reaching client tests.
           selection: ["--exclude", "apps/**", ...args],
         },
       ]
   : [
       {
-        workers: process.env["SYPI_UNIT_WORKERS"] ?? "6",
+        workers,
         selection: [
           ...serialFiles.flatMap((path) => ["--exclude", path]),
           // Positional selectors are substrings ("test" matches client paths); the client lane owns apps.
