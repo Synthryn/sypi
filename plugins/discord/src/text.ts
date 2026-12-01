@@ -42,7 +42,7 @@ export const cutBytes = (value: string, bytes: number): string => {
 
 /** `body` in pieces Discord takes; what does not fit in the last piece is cut. */
 export const pieces = (body: string): string[] => {
-  const points = [...body];
+  const points = Array.from(body);
   const out: string[] = [];
   for (let at = 0; at < points.length && out.length < MAX_PIECES; at += PIECE)
     out.push(points.slice(at, at + PIECE).join(""));
