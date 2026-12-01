@@ -18,9 +18,12 @@ export function retargetChild(
     providerBindingForReferences(ref.credentialReference, ref.modelReference, ctx.providers);
   const current = bind(target.current);
   if (current === undefined) throw new AddressError("the child's current model is unavailable");
+  // An ACP agent acts outside SyPi's tools and grants: a child only stays on one it already runs on.
   const options = target.allowed.flatMap((ref) => {
     const binding = bind(ref);
-    return binding === undefined ? [] : [{ ref, binding }];
+    return binding === undefined || (binding.kind === "acp" && current.kind !== "acp")
+      ? []
+      : [{ ref, binding }];
   });
   const model = change.model ?? current.selection.model;
   const matching = options.filter(

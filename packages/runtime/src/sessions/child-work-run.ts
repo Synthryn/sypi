@@ -107,8 +107,13 @@ export async function executeChild(
           ...(host.input.validateRole === undefined ? {} : { validate: host.input.validateRole }),
           onFallback: (model, fellBackFrom) =>
             record(host, entry, { served: { model, fellBackFrom } }),
-          attempt: async (candidate) => {
-            const use = effectiveRole(entry, candidate);
+          take: (base) => {
+            const { pending } = entry;
+            if (pending === undefined || pending.used) return undefined;
+            pending.used = true;
+            return { ...base, ...pending.binding, effort: pending.effort };
+          },
+          attempt: async (use) => {
             if (use === entry.snapshot.role)
               return host.input.execute(entry.admitted, use, entry.controller.signal);
             const retry = await readmit(host, family, entry, use);
@@ -122,7 +127,7 @@ export async function executeChild(
             return attempted;
           },
         });
-        served = chain.length > 0 ? chained.served : undefined;
+        served = chain.length > 0 || entry.pending?.used ? chained.served : undefined;
         outcome = chained.outcome ?? { outcome: "failed", text: null, retirement: "quiescent" };
       } catch {
         outcome = { outcome: "unknown", text: null, retirement: "unknown" };

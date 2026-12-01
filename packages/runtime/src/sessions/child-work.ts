@@ -316,7 +316,7 @@ export class RuntimeChildWork {
       modelReference: binding.modelReference,
     };
     this.input.validateRole?.({ ...entry.snapshot.role, ...chosen, effort });
-    entry.pending = { binding: chosen, effort };
+    entry.pending = { binding: chosen, effort, used: false };
   }
   stop(runId: string): void {
     const family = this.families.get(runId);

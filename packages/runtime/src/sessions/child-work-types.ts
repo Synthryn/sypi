@@ -37,8 +37,8 @@ export interface ChildEntry {
   };
   /** Set for an isolated child; `state` ends at `applied` or `discarded`. */
   worktree?: { readonly tree: ChildWorktree; state: "active" | "applied" | "discarded" };
-  /** A model or effort chosen after admission; the next attempt runs on it. */
-  pending?: { readonly binding: ChildModelRef; readonly effort: string | null };
+  /** A model or effort chosen after admission; the next attempt runs on it (`used` once one has). */
+  pending?: { readonly binding: ChildModelRef; readonly effort: string | null; used: boolean };
 }
 export interface ChildCaller {
   readonly origin: string;

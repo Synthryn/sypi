@@ -29,6 +29,8 @@ export async function runChain<O extends AttemptOutcome>(input: {
   readonly validate?: (role: ChildRoleBinding) => void;
   /** Called before each model that follows a passed-over one, with the models passed over so far. */
   readonly onFallback?: (model: string, passedOver: readonly ChildFallbackNote[]) => Promise<void>;
+  /** Hands over a model chosen mid-run, once, to run in place of the next candidate. */
+  readonly take?: (base: ChildRoleBinding) => ChildRoleBinding | undefined;
   readonly attempt: (role: ChildRoleBinding) => Promise<O>;
 }): Promise<ChainResult<O>> {
   const chain = [input.role, ...input.fallbacks.map((step) => ({ ...input.role, ...step }))];
@@ -36,8 +38,11 @@ export async function runChain<O extends AttemptOutcome>(input: {
   let ran: { outcome: O; model: string } | undefined;
   // Notes recorded before the model that finally served: its own failed attempt is not one of them.
   let before = 0;
-  for (const candidate of chain) {
+  for (const base of chain) {
+    const candidate = input.take?.(base) ?? base;
     const model = candidate.modelReference;
+    // A model that already failed is not retried further down the chain.
+    if (passedOver.some((note) => note.model === model)) continue;
     try {
       input.validate?.(candidate);
     } catch {

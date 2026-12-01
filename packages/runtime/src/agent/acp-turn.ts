@@ -52,6 +52,16 @@ function userText(message: unknown): string | undefined {
   return typeof text === "string" && text !== "" ? text : undefined;
 }
 
+const FULL_CHILD_TOOLS = ["read", "search", "workspace_search", "edit", "write", "command"];
+
+/** Whether the run is a child whose role holds back any core tool: the agent would ignore that. */
+function narrowsChildRole(admitted: AdmittedSubmission): boolean {
+  const role = admitted.admission.receipt.queue?.enqueue.child?.snapshot.role;
+  if (role === undefined) return false;
+  const held = new Set(role.tools.flatMap((tool) => (tool.kind === "core" ? [tool.id] : [])));
+  return FULL_CHILD_TOOLS.some((id) => !held.has(id));
+}
+
 /**
  * Runs one admitted message on the provider's own agent. The agent edits and runs commands itself:
  * those actions are mirrored as ordinary tool cards, and everything it asks of SyPi (permission,
@@ -85,6 +95,11 @@ export function runAdmittedAcpTurn(input: AcpTurnInput): Promise<AcpTurnResult> 
         return closeFailed(
           "provider-unreachable",
           `${agent.label} edits files and runs commands itself, so it cannot take a read-only or unattended run.`,
+        );
+      if (narrowsChildRole(admitted))
+        return closeFailed(
+          "provider-unreachable",
+          `${agent.label} acts outside SyPi's tools and file grants, so it cannot take a child run whose role narrows them.`,
         );
       const controller = new AbortController();
       const forward = () => controller.abort();

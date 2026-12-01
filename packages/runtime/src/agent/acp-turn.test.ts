@@ -166,6 +166,8 @@ function commands(allow: boolean) {
   return { executor, asked };
 }
 
+type BoxAdmitted = Awaited<ReturnType<typeof setup>>["admitted"];
+
 describe("a turn on the provider's own agent", () => {
   it("streams the reply and mirrors the agent's edit with its diff and its command, settled at the message end", async () => {
     const box = await setup({
@@ -391,5 +393,39 @@ describe("a turn on the provider's own agent", () => {
     expect(failures).toHaveLength(1);
     expect(failures[0]?.[0]).toBe("provider-unreachable");
     expect(failures[0]?.[1]).toMatch(/not installed.*Approve its install/u);
+  });
+
+  const asChild = (admitted: BoxAdmitted, tools: string[]): BoxAdmitted => {
+    const { queue } = admitted.admission.receipt;
+    const child = { snapshot: { role: { tools: tools.map((id) => ({ kind: "core", id })) } } };
+    return {
+      ...admitted,
+      admission: {
+        ...admitted.admission,
+        receipt: {
+          ...admitted.admission.receipt,
+          queue: { ...queue, enqueue: { ...queue?.enqueue, child } },
+        },
+      },
+    } as unknown as BoxAdmitted;
+  };
+
+  it("refuses a child run whose role narrows the tools, but not one that holds them all", async () => {
+    const run = async (tools: string[]) => {
+      const box = await setup(undefined);
+      const failures: string[] = [];
+      await runAdmittedAcpTurn({
+        admitted: asChild(box.admitted, tools),
+        journal: box.journal,
+        selection,
+        agent: box.agent,
+        workspaceDirectory: box.workspace,
+        onFailure: (_failure, detail) => void failures.push(detail),
+      });
+      return failures;
+    };
+    expect(await run(["read"])).toEqual([expect.stringMatching(/child run whose role narrows/u)]);
+    const all = ["read", "search", "workspace_search", "edit", "write", "command"];
+    expect(await run(all)).toEqual([expect.stringMatching(/not installed/u)]);
   });
 });
