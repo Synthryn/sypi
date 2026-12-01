@@ -176,7 +176,7 @@ it("private SiliconFlow CN completion preserves receipts and replay", async () =
     expect(requests[0]?.body).not.toHaveProperty("stream_options");
     const messages = requests[1]?.body["messages"];
     if (!Array.isArray(messages)) throw new Error("CN continuation omitted native tool history");
-    expect(messages[1]).toEqual({
+    expect(messages[2]).toEqual({
       role: "assistant",
       content: null,
       tool_calls: [
@@ -187,8 +187,8 @@ it("private SiliconFlow CN completion preserves receipts and replay", async () =
         },
       ],
     });
-    expect(messages[2]).toMatchObject({ role: "tool", tool_call_id: callId });
-    expect(JSON.parse(object(messages[2])["content"] as string)).toMatchObject({
+    expect(messages[3]).toMatchObject({ role: "tool", tool_call_id: callId });
+    expect(JSON.parse(object(messages[3])["content"] as string)).toMatchObject({
       status: "completed",
       operation: "read",
       text: initialText,

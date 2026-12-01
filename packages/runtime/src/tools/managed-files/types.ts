@@ -8,6 +8,8 @@ import { type FileReadRange, type FileReadResult } from "../file-read.ts";
 import { type WorkspaceSearchInput, type WorkspaceSearchResult } from "../workspace-search.ts";
 import type { AddressRuntime } from "../../addresses/runtime.ts";
 import type { AddressRun } from "../../addresses/types.ts";
+import type { PreparedCommand } from "../../addresses/command.ts";
+import type { CommandToolCall } from "../../agent/file-tool-prepare.ts";
 
 export interface ManagedFileExecution {
   readonly profileId: string;
@@ -148,6 +150,8 @@ export interface ManagedFileToolPort {
     readonly expectedRevision: string;
     readonly replacement: string;
   }): Promise<ManagedFileToolResult>;
+  /** Lets a command name addresses: file-backed ones become real files; throws when one cannot be used. */
+  readonly prepareCommand?: (call: CommandToolCall) => PreparedCommand | undefined;
   /** Queries a HAR capture the user attached; absent where the run may not (child runs). */
   readonly har?: (input: {
     readonly callId: string;

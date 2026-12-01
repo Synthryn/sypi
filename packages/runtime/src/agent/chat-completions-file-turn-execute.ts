@@ -122,6 +122,7 @@ export async function executeTurn(
         admitted,
         requestId,
         provider: "chat-completions",
+        addressKinds: builtinToolDefinitions !== undefined,
         service: options.service,
         model: selection.model,
         chatCompletionsOptions: options,

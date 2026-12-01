@@ -1,63 +1,215 @@
+import { createHash } from "node:crypto";
+import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import {
+  formatMetaAddress,
   META_KIND_NAMES,
   parseMetaAddress,
+  selectorError,
+  type AddressTier,
   type MetaAddress,
 } from "../../../protocol/src/meta-address.ts";
-import { AddressError, type AddressEntry, type AddressRun, type KindResolver } from "./types.ts";
+import { validateKindSpec, type AddressKindSpec } from "./spec.ts";
+import {
+  AddressError,
+  type AddressAvailability,
+  type AddressEntry,
+  type AddressRun,
+} from "./types.ts";
 
 /** Package-owned kinds; the port answers only for packages that are enabled right now. */
 export interface PluginAddressPort {
   /** The namespaces (`@<name>/...`) live packages offer. */
-  kinds(run: AddressRun): readonly string[];
+  kinds(run: AddressAvailability): readonly string[];
   read(run: AddressRun, kind: string, address: MetaAddress): Promise<string>;
   /** Ids a package offers under its kind, for completion. */
   list?(run: AddressRun, kind: string): Promise<readonly AddressEntry[]>;
+  /** The one line a package gives for its kind in the model's instructions. */
+  summary?(run: AddressAvailability, kind: string): string | undefined;
 }
 
-const READ_ONLY =
+export const ADDRESS_READ_ONLY =
   "addresses are read-only for the model; the user can allow writes with the setting meta addresses: model writes";
+const PACKAGE_SUMMARY = "a package's own kind";
+/** The most text a reader may take from an address to make an edit against. */
+const MAX_EDIT_BYTES = 4 * 1024 * 1024;
 
+const revisionOf = (text: string): string =>
+  `sha256:${createHash("sha256").update(text).digest("hex")}`;
+
+/** A package's kind as the router sees it: read-only text behind the package's own tool, `:from-to` lines. */
+function packageSpec(
+  port: PluginAddressPort,
+  run: AddressAvailability,
+  kind: string,
+): AddressKindSpec {
+  return {
+    kind,
+    summary: port.summary?.(run, kind) ?? PACKAGE_SUMMARY,
+    backing: "remote",
+    selector: "lines",
+    list: async (listRun) => (await port.list?.(listRun, kind)) ?? [],
+    read: (readRun, address) => port.read(readRun, kind, address),
+  };
+}
+
+/** What the tools need to know about one address before they act on it. */
+export interface ResolvedAddress {
+  readonly address: MetaAddress;
+  readonly spec: AddressKindSpec;
+}
+
+/**
+ * The one place an address is understood. Each kind registers an `AddressKindSpec` (backing,
+ * selector grammar, list/complete hooks, optional write policy and `locate`); every model tool
+ * (read, write, edit, search, shell) asks the router instead of knowing any kind by name.
+ */
 export class AddressRuntime {
-  readonly #core: ReadonlyMap<string, KindResolver>;
+  readonly #kinds = new Map<string, AddressKindSpec>();
   readonly #plugins: () => PluginAddressPort | undefined;
 
   constructor(
-    resolvers: readonly KindResolver[],
+    specs: readonly AddressKindSpec[] = [],
     plugins: () => PluginAddressPort | undefined = () => undefined,
   ) {
-    this.#core = new Map(resolvers.map((resolver) => [resolver.kind, resolver]));
     this.#plugins = plugins;
+    for (const spec of specs) this.register(spec);
+  }
+
+  /**
+   * Adds a core kind. Its name must be one the protocol reserves (a reserved name always wins over
+   * a package's) and unused; the spec must be consistent (`validateKindSpec`).
+   */
+  register(spec: AddressKindSpec): this {
+    validateKindSpec(spec);
+    if (!META_KIND_NAMES.includes(spec.kind))
+      throw new TypeError(`address kind "${spec.kind}" is not a reserved kind name`);
+    if (this.#kinds.has(spec.kind))
+      throw new TypeError(`address kind "${spec.kind}" is already registered`);
+    this.#kinds.set(spec.kind, Object.freeze(spec));
+    return this;
   }
 
   /** Core kinds first, then the live package namespaces that do not shadow a core kind or each other. */
-  kinds(run: AddressRun): readonly string[] {
+  kinds(run: AddressAvailability): readonly string[] {
     const names = new Set<string>(META_KIND_NAMES);
     for (const name of this.#plugins()?.kinds(run) ?? []) names.add(name);
     return [...names];
   }
 
-  /** The text an address names. Throws `AddressError` with a message the model can act on. */
+  /** The kinds this run can use, in registration order: what its instructions and `@help` show. */
+  describe(
+    run: AddressAvailability,
+  ): readonly { readonly kind: string; readonly summary: string; readonly writable: boolean }[] {
+    const rows = [...this.#kinds.values()]
+      .filter((spec) => spec.available?.(run) !== false)
+      .map((spec) => ({
+        kind: spec.kind,
+        summary: spec.summary,
+        writable: run.writes && spec.write !== undefined,
+      }));
+    const port = this.#plugins();
+    if (port !== undefined)
+      for (const name of port.kinds(run))
+        if (!rows.some((row) => row.kind === name) && !this.#kinds.has(name))
+          rows.push({ kind: name, summary: packageSpec(port, run, name).summary, writable: false });
+    return rows;
+  }
+
+  /** The text for the model's instructions: one short line per enabled kind and a pointer to `@help`. */
+  instructions(run: AddressAvailability): string {
+    const rows = this.describe(run).filter((row) => row.kind !== "help");
+    return [
+      "Meta addresses name things SyPi keeps. Use @kind/path as the path of read, search, edit or write, or inside a command. Kinds:",
+      ...rows.map((row) => `@${row.kind}  ${row.summary}${row.writable ? " (writable)" : ""}`),
+      "Read @help for the grammar.",
+    ].join("\n");
+  }
+
+  /** The spec behind a kind for this run: a core kind, or a live package's. */
+  spec(run: AddressRun, kind: string): AddressKindSpec | undefined {
+    const core = this.#kinds.get(kind);
+    if (core !== undefined) return core;
+    const port = this.#plugins();
+    return port !== undefined && this.kinds(run).includes(kind)
+      ? packageSpec(port, run, kind)
+      : undefined;
+  }
+
+  /** Parses a token and finds its spec; throws `AddressError` with a message the model can act on. */
+  resolve(run: AddressRun, token: string): ResolvedAddress {
+    const parsed = parseMetaAddress(token, this.kinds(run));
+    if (!parsed.ok) throw new AddressError(parsed.error);
+    const spec = this.spec(run, parsed.address.kind);
+    if (spec === undefined) throw new AddressError(`@${parsed.address.kind}: no such kind`);
+    const bad = selectorError(parsed.address, spec.selector);
+    if (bad !== undefined) throw new AddressError(bad);
+    return { address: parsed.address, spec };
+  }
+
+  /** The text an address names. */
   async read(run: AddressRun, token: string): Promise<string> {
-    const address = this.#parse(run, token);
-    const core = this.#core.get(address.kind);
-    if (core !== undefined) return core.read(run, address);
-    const plugins = this.#plugins();
-    if (plugins === undefined || !this.kinds(run).includes(address.kind))
-      throw new AddressError(`@${address.kind}: no such kind`);
-    return plugins.read(run, address.kind, address);
+    const { address, spec } = this.resolve(run, token);
+    return spec.read(run, address);
   }
 
   /** What `@kind` lists; also what completion offers after `@kind/`. */
   async list(run: AddressRun, kind: string): Promise<readonly AddressEntry[]> {
-    const core = this.#core.get(kind);
-    if (core !== undefined) return core.list(run);
-    return this.kinds(run).includes(kind) ? ((await this.#plugins()?.list?.(run, kind)) ?? []) : [];
+    return (await this.spec(run, kind)?.list(run)) ?? [];
+  }
+
+  /** The entries of `kind` whose path starts with `prefix`. */
+  async complete(run: AddressRun, kind: string, prefix: string): Promise<readonly AddressEntry[]> {
+    const spec = this.spec(run, kind);
+    if (spec === undefined) return [];
+    if (spec.complete !== undefined) return spec.complete(run, prefix);
+    return (await spec.list(run)).filter((entry) => entry.path.startsWith(prefix));
+  }
+
+  /** The real local file an address names (where it is, or would be created), if its kind locates one. */
+  locate(run: AddressRun, token: string): string | undefined {
+    const { address, spec } = this.resolve(run, token);
+    return spec.locate?.(run, address);
+  }
+
+  /** The tier a use of this address is judged at: `write` kinds count as their policy's tier. */
+  tier(run: AddressRun, token: string, use: "read" | "write"): AddressTier {
+    const { spec } = this.resolve(run, token);
+    return use === "write" ? (spec.write?.tier ?? "read") : "read";
+  }
+
+  /**
+   * Entries to search under a container or glob address (`@out`, `@out/*.md`), each with the text
+   * to search. A kind that reads whole entries serves them from `read`.
+   */
+  async entries(
+    run: AddressRun,
+    token: string,
+  ): Promise<readonly { readonly address: string; readonly text: string }[] | undefined> {
+    const { address, spec } = this.resolve(run, token);
+    const last = address.path.at(-1);
+    const glob = last?.includes("*") === true;
+    if (address.path.length > 0 && !glob) return undefined;
+    const pattern = glob
+      ? new RegExp(`^${last.replace(/[.+?^${}()|[\]\\]/gu, "\\$&").replace(/\*/gu, "[^/]*")}$`, "u")
+      : undefined;
+    const out: { address: string; text: string }[] = [];
+    for (const entry of await spec.list(run)) {
+      if (pattern !== undefined && !pattern.test(entry.path)) continue;
+      const name = formatMetaAddress({ kind: spec.kind, path: [entry.path], query: {} });
+      try {
+        out.push({ address: name, text: await spec.read(run, { ...address, path: [entry.path] }) });
+      } catch {
+        // An entry that cannot be read is simply not searched.
+      }
+    }
+    return out;
   }
 
   /**
    * A write to an address: refused unless the admitted run allows model writes, and then only for
-   * the few kinds that have a write (own subagents, own artifacts, own jobs). Settings, other
-   * sessions and package kinds never do.
+   * kinds whose spec has a write policy. A `workspace`-scope located file is the file tools' to
+   * write (`writeAddress` hands it over); everything else is done here.
    */
   async write(
     run: AddressRun,
@@ -65,17 +217,97 @@ export class AddressRuntime {
     content: string,
     mode: "create" | "replace",
   ): Promise<string> {
-    if (!run.writes) throw new AddressError(READ_ONLY);
-    const address = this.#parse(run, token);
-    const resolver = this.#core.get(address.kind);
-    if (resolver?.write === undefined)
+    if (!run.writes) throw new AddressError(ADDRESS_READ_ONLY);
+    const { address, spec } = this.resolve(run, token);
+    const policy = spec.write;
+    if (policy === undefined)
       throw new AddressError(`@${address.kind} cannot be written through an address`);
-    return resolver.write(run, address, content, mode);
+    if (Buffer.byteLength(content) > policy.maxBytes)
+      throw new AddressError(`a write to @${address.kind} is at most ${policy.maxBytes} bytes`);
+    if (policy.performer === "handler") {
+      if (policy.handler === undefined) throw new AddressError(`@${address.kind} has no writer`);
+      policy.validate?.(run, address, mode);
+      return policy.handler(run, address, content, mode);
+    }
+    if (policy.scope === "workspace")
+      throw new AddressError(
+        `@${address.kind} names a workspace file; use the file tools on its path`,
+      );
+    policy.validate?.(run, address, mode);
+    const path = spec.locate?.(run, address);
+    if (path === undefined) throw new AddressError(`${formatMetaAddress(address)} names no file`);
+    writeSandboxFile(path, content, mode, formatMetaAddress(address));
+    return `wrote ${Buffer.byteLength(content)} bytes to ${formatMetaAddress({ ...address, query: {} })}`;
   }
 
-  #parse(run: AddressRun, token: string): MetaAddress {
-    const parsed = parseMetaAddress(token, this.kinds(run));
-    if (!parsed.ok) throw new AddressError(parsed.error);
-    return parsed.address;
+  /** The whole text of an address that names an existing local file, whatever the run's write setting. */
+  readLocated(run: AddressRun, token: string): string | undefined {
+    const { address, spec } = this.resolve(run, token);
+    const path = spec.locate?.(run, address);
+    return path === undefined ? undefined : readRegular(path);
+  }
+
+  /**
+   * The workspace file a `workspace`-scope write policy locates: the file tools write and edit it
+   * under their own grants and approvals instead of the router.
+   */
+  workspaceFile(run: AddressRun, token: string): string | undefined {
+    const { address, spec } = this.resolve(run, token);
+    return spec.write?.scope === "workspace" ? spec.locate?.(run, address) : undefined;
+  }
+
+  /**
+   * The whole text and revision of an address the model may edit (an existing located file of a
+   * writable kind outside the workspace, with writes allowed), or undefined when it is not editable.
+   */
+  async editable(
+    run: AddressRun,
+    token: string,
+  ): Promise<{ readonly text: string; readonly revision: string } | undefined> {
+    if (!run.writes) return undefined;
+    const { spec } = this.resolve(run, token);
+    if (spec.write?.performer !== "located-file" || spec.write.scope === "workspace")
+      return undefined;
+    const text = this.readLocated(run, token);
+    return text === undefined ? undefined : { text, revision: revisionOf(text) };
+  }
+}
+
+function readRegular(path: string): string | undefined {
+  try {
+    const info = lstatSync(path);
+    if (!info.isFile() || info.size > MAX_EDIT_BYTES) return undefined;
+    return readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+/** Writes through a temporary sibling so a reader never sees half a file; refuses anything that is not a plain file. */
+function writeSandboxFile(
+  path: string,
+  content: string,
+  mode: "create" | "replace",
+  label: string,
+): void {
+  let exists = false;
+  try {
+    exists = lstatSync(path).isFile();
+    if (!exists) throw new AddressError(`${label} is not a plain file`);
+  } catch (error) {
+    if (error instanceof AddressError) throw error;
+  }
+  if (exists && mode === "create") throw new AddressError(`${label} exists; use replace`);
+  const temporary = join(dirname(path), `.write-${process.pid}-${Date.now()}`);
+  try {
+    writeFileSync(temporary, content, { mode: 0o600, flag: "wx" });
+    renameSync(temporary, path);
+  } catch (error) {
+    try {
+      unlinkSync(temporary);
+    } catch {
+      // Nothing was left behind.
+    }
+    throw error;
   }
 }

@@ -7,6 +7,9 @@ import type { ToolSchema } from "../../protocol/src/plugin-customization-contrac
  */
 export const ADDRESS_CONTRIBUTION_ID = "address";
 
+/** The longest summary the runtime takes from the `address` tool's description for the model's instructions. */
+export const ADDRESS_SUMMARY_MAX_LENGTH = 100;
+
 /** What the runtime sends: the path after the kind (`page/abc`) and the raw query text (`a=1&b=2`, or empty). */
 export interface AddressRequest {
   readonly path: string;

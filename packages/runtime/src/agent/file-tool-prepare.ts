@@ -30,7 +30,7 @@ import {
   isModelToolPublished,
 } from "./file-turn-core.ts";
 
-/** A path starting with @ is a meta address: the runtime resolves it, or refuses it with its reason. */
+/** A path starting with @ is a meta address (read, search, write and edit take one): the runtime resolves it, or refuses it with its reason. */
 function validateToolPath(path: string): void {
   if (path.startsWith("@") && path.length <= 4096 && !path.includes("\0")) return;
   validateManagedFilePath(path, "file path");
@@ -149,6 +149,8 @@ export type CommandToolResult =
   | {
       readonly status: "denied";
       readonly reason: "policy" | "revoked";
+      /** Why, in words the model can act on (an address the command named could not be used). */
+      readonly detail?: string;
     }
   | {
       readonly status: "reconcile";
@@ -575,7 +577,7 @@ export function prepareFileToolBatch(
         return { status: "invalid", reason: "malformed-call" };
       }
       try {
-        validateManagedFilePath(path, "file path");
+        validateToolPath(path);
         validateManagedFileReplacement(replacement);
       } catch {
         return { status: "invalid", reason: "malformed-call" };

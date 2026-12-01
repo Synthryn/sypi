@@ -311,27 +311,27 @@ it("private NVIDIA hosted runtime preserves selection streaming receipts and rep
 
     const continuation = requests[1]?.body["messages"];
     if (!Array.isArray(continuation)) throw new Error("NVIDIA continuation omitted history");
-    expect(object(continuation[1])).toMatchObject({
+    expect(object(continuation[2])).toMatchObject({
       role: "assistant",
       tool_calls: [
         { id: "nvidia-read-call", function: { name: "read" } },
         { id: "nvidia-edit-call", function: { name: "edit" } },
       ],
     });
-    expect(object(continuation[2])).toMatchObject({
+    expect(object(continuation[3])).toMatchObject({
       role: "tool",
       tool_call_id: "nvidia-read-call",
     });
-    expect(JSON.parse(object(continuation[2])["content"] as string)).toMatchObject({
+    expect(JSON.parse(object(continuation[3])["content"] as string)).toMatchObject({
       status: "completed",
       operation: "read",
       text: initialText,
     });
-    expect(object(continuation[3])).toMatchObject({
+    expect(object(continuation[4])).toMatchObject({
       role: "tool",
       tool_call_id: "nvidia-edit-call",
     });
-    expect(JSON.parse(object(continuation[3])["content"] as string)).toEqual({
+    expect(JSON.parse(object(continuation[4])["content"] as string)).toEqual({
       status: "denied",
       reason: "policy",
     });

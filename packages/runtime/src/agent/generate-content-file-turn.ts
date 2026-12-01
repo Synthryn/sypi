@@ -508,6 +508,7 @@ async function executeGenerateContentFileLoop(
         admitted,
         requestId,
         provider: "generate-content",
+        addressKinds: true,
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
       });

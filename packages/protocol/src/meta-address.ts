@@ -21,6 +21,24 @@ export const META_KINDS = {
 export type MetaKind = keyof typeof META_KINDS;
 export const META_KIND_NAMES: readonly string[] = Object.keys(META_KINDS);
 
+/**
+ * What stands behind a kind: real local files, text generated on demand, another party reached
+ * through a package or the network, or live runtime state that a write controls.
+ */
+export type AddressBacking = "file" | "generated" | "remote" | "live";
+
+/**
+ * What may follow the path: `lines` takes a `:from-to` range; `none` takes nothing; `opaque` takes
+ * whatever the kind's own reader understands (query selectors, a range, or both).
+ */
+export type AddressSelector = "lines" | "none" | "opaque";
+
+/** What a write reaches: workspace files, the session's artifacts, the agent's own agents, the user. */
+export type AddressWriteScope = "workspace" | "sandbox" | "coordination" | "reply";
+
+/** How risky an address is to touch; a command's approval is judged at the highest tier it involves. */
+export type AddressTier = "read" | "write" | "exec";
+
 /** `:from-to` after the path: 1-based inclusive lines, or the entries of a listing. */
 export interface MetaRange {
   readonly from: number;
@@ -142,4 +160,14 @@ export function formatMetaAddress(address: MetaAddress): string {
       : `:${address.range.from}${address.range.to === undefined ? "" : `-${address.range.to}`}`;
   const text = `${path}${query === "" ? "" : `?${query}`}`;
   return /\s/u.test(text) ? `@"${text}"${range}` : `@${text}${range}`;
+}
+
+/** Why `address` carries a selector its kind's grammar does not take, or undefined when it fits. */
+export function selectorError(address: MetaAddress, selector: AddressSelector): string | undefined {
+  if (selector === "opaque") return undefined;
+  const label = formatMetaAddress({ kind: address.kind, path: address.path, query: {} });
+  if (Object.keys(address.query).length > 0)
+    return `${label} takes no ?query selectors${selector === "lines" ? "; only :from-to lines" : ""}`;
+  if (selector === "none" && address.range !== undefined) return `${label} takes no :from-to range`;
+  return undefined;
 }

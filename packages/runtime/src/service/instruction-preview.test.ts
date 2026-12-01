@@ -160,7 +160,8 @@ it("instruction preview uses actual permitted sources without admitting work", a
     const followed = result(
       await rpc(user, "client.profile.instructions.preview", { profileId: followerId }),
     );
-    expect(followed).toMatchObject({ status: "ready", instructions: "Followed guidance." });
+    expect(followed).toMatchObject({ status: "ready" });
+    expect(followed["instructions"]).toMatch(/^Followed guidance\.\n\nMeta addresses name things/u);
     expect(followed["revisions"]).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ profileId: sourceId, status: "available" }),
@@ -230,11 +231,11 @@ it("instruction preview uses actual permitted sources without admitting work", a
     expect(result(await preview())).toEqual({ status: "unavailable" });
     expect(requests).toBe(1);
     await rpc(user, "client.profile.skills.set", { profileId, selectedSkillIds: [] });
-    expect(result(await preview())).toMatchObject({
-      status: "ready",
-      instructions: "Profile guidance.",
-      skillCount: 0,
-    });
+    const unselected = result(await preview());
+    expect(unselected).toMatchObject({ status: "ready", skillCount: 0 });
+    expect(unselected["instructions"]).toMatch(
+      /^Profile guidance\.\n\nMeta addresses name things/u,
+    );
     for (const client of clients.splice(0)) await client.close();
     await application.waitForActiveDispatches();
     await application.close();

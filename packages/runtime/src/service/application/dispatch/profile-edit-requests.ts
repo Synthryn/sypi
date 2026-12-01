@@ -12,6 +12,7 @@ import {
 import { isUnattendedRuns } from "../../../profiles/unattended.ts";
 import { loadRuleFiles, parseRuleFileSetting, withRuleFiles } from "../../../context/rule-files.ts";
 import { withDirectories } from "../../../context/added-directories.ts";
+import { withAddresses } from "../../../addresses/hint.ts";
 import { DEFAULT_CONTEXT_SETTINGS, contextSettings } from "../../../profiles/context-settings.ts";
 import {
   profilePluginSettings,
@@ -677,7 +678,10 @@ export async function handleProfileEditRequest(
           ) ?? [],
         );
         const instructions = composeInstructions(
-          withDirectories(withRuleFiles(text, rules), await addedRoots()),
+          withAddresses(
+            withDirectories(withRuleFiles(text, rules), await addedRoots()),
+            runtime.previewAddressInstructions(snapshot, skills.skills),
+          ),
           skills.skills,
           skills.skills.length > 0,
         );

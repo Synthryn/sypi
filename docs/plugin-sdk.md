@@ -696,6 +696,13 @@ package is enabled and disappears the moment it is disabled; a core kind (`@agen
 ...) cannot be shadowed, and when two packages would take the same name the first by package id
 keeps it. A package kind can never be written through an address.
 
+The runtime registers a package's kind on the [address router](addresses.md#the-router) as a
+read-only, remote-backed kind that takes `:from-to` lines. The `description` of the `address` tool
+is the kind's one-line summary in the model's instructions and `@help`: the runtime clips it to
+100 characters on one line, so write it as that line (`sypi/sdk/addresses` exports the limit as
+`ADDRESS_SUMMARY_MAX_LENGTH`). Package kinds are listed only while the package is enabled, and only
+for runs of profiles that have it enabled.
+
 ## User-command model submissions
 
 A package may request `model.submit` only directly inside a command invoked by

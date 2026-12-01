@@ -258,6 +258,7 @@ it("private Moonshot profile preserves configured history and does not replay", 
     const secondMessages = requests[1]?.body["messages"];
     if (!Array.isArray(secondMessages)) throw new Error("Moonshot follow-up omitted history");
     expect(secondMessages).toMatchObject([
+      { role: "system" },
       { role: "user", content: firstMessage },
       { role: "assistant", content: "First answer.", reasoning_content: "First reasoning." },
       { role: "user", content: followupMessage },

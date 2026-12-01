@@ -478,6 +478,7 @@ async function executeMessagesFileLoop(
         admitted,
         requestId,
         provider: "messages",
+        addressKinds: true,
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
       });

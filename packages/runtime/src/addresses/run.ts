@@ -43,6 +43,14 @@ export function renderOriginal(value: ControlValue | undefined): string | undefi
   return asText(result["value"] ?? result);
 }
 
+/** A read grant that covers the whole workspace root, so the repository may be shown. */
+export const readsWorkspace = (policy: ManagedFileUserPolicy, root: string): boolean =>
+  policy.grants.some(
+    (grant) =>
+      grant.operations.includes("read") &&
+      (root === grant.directory || root.startsWith(`${grant.directory}/`)),
+  );
+
 export function addressRunFor(input: {
   readonly services: AddressServices;
   readonly journal: Journal;
@@ -74,11 +82,7 @@ export function addressRunFor(input: {
     configRevision: input.execution.configRevision,
     writes: input.services.writes,
     workspaceRoot: input.root,
-    workspaceReadable: input.policy.grants.some(
-      (grant) =>
-        grant.operations.includes("read") &&
-        (input.root === grant.directory || input.root.startsWith(`${grant.directory}/`)),
-    ),
+    workspaceReadable: readsWorkspace(input.policy, input.root),
     settings: Object.freeze([...profileSettings(input.profile), ...input.services.policySettings]),
     skills: Object.freeze(input.skills.map((s) => ({ id: s.skillId, text: s.instructions }))),
     rules: () => input.ruleFiles,

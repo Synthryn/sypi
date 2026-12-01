@@ -19,6 +19,12 @@ export interface SettingEntry {
   readonly source: string;
 }
 
+/** The part of a run that decides which kinds it can use; the instruction preview builds it without admitting work. */
+export type AddressAvailability = Pick<
+  AddressRun,
+  "profileId" | "writes" | "workspaceReadable" | "skills"
+>;
+
 /**
  * What the admitted run lets an address see. Built once when the run is admitted, so a setting
  * changed afterwards (the model-writes switch included) never reaches work already admitted.
@@ -48,20 +54,6 @@ export interface AddressRun {
     read(callId: string): Promise<string | undefined>;
   };
   readonly signal?: AbortSignal | undefined;
-}
-
-/** What one kind knows how to do; `write` is only reached when the run's setting allows it. */
-export interface KindResolver {
-  readonly kind: string;
-  list(run: AddressRun): Promise<readonly AddressEntry[]>;
-  read(run: AddressRun, address: MetaAddress): Promise<string>;
-  /** Present only for kinds with a write the model may do to its own things. */
-  write?(
-    run: AddressRun,
-    address: MetaAddress,
-    content: string,
-    mode: "create" | "replace",
-  ): Promise<string>;
 }
 
 /** The 1-based inclusive line range of `text`, as the file tools show a ranged attachment. */

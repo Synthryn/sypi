@@ -476,6 +476,7 @@ async function executeFileLoop(
         admitted,
         requestId,
         provider: "bedrock-converse",
+        addressKinds: true,
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
         model: selection.model,

@@ -1,5 +1,5 @@
 import { createRootedFileTools } from "../tools/added-roots.ts";
-import { addressRunFor } from "../addresses/run.ts";
+import { addressRunFor, readsWorkspace } from "../addresses/run.ts";
 import { todoSessionKey } from "../tools/todo.ts";
 import { loadRuleFiles, parseRuleFileSetting, type RuleFiles } from "../context/rule-files.ts";
 import { contextSettings } from "../profiles/context-settings.ts";
@@ -69,6 +69,8 @@ export type RuntimeFileExecutionResult =
       readonly skillResources?: ManagedFileToolPort["skillResources"];
       /** Rule files of other tools read at admission; a queued message keeps what it saw. */
       readonly ruleFiles?: RuleFiles;
+      /** The kinds of meta address this run can use, as the model's instructions list them. */
+      readonly addressInstructions?: string;
       /** Added workspace roots this run was admitted with; the instructions name them. */
       readonly directories?: readonly string[];
     }
@@ -298,6 +300,20 @@ export class RuntimeFileExecutionOwner {
         };
         return frozen as unknown as ControlValue;
       },
+    });
+  }
+
+  /** The address kinds a run under `profile` with these skills would be told about; absent without addresses. */
+  previewAddressInstructions(
+    profile: ProfileAdmissionSnapshot,
+    skills: readonly { readonly skillId: string }[],
+  ): string | undefined {
+    const services = runToolsFor(this.#journal)?.addresses;
+    return services?.runtime?.instructions({
+      profileId: profile.profile.profileId,
+      writes: services.writes,
+      workspaceReadable: readsWorkspace(this.#policy, this.#workspaceRoot),
+      skills: skills.map((skill) => ({ id: skill.skillId, text: "" })),
     });
   }
 
@@ -732,6 +748,22 @@ export class RuntimeFileExecutionOwner {
           ) ?? [],
         );
         const addressServices = runToolsFor(this.#journal)?.addresses;
+        const addressRun = addressServices?.runtime
+          ? addressRunFor({
+              services: addressServices,
+              journal: this.#journal,
+              scope: admission.scope,
+              originals: originalStore,
+              execution,
+              sessionKey: todoSessionKey(admission.scope.identity),
+              child: admission.receipt.queue?.enqueue.child?.snapshot,
+              profile: admission.profile,
+              policy: frozen?.policy ?? this.#policy,
+              root: frozen?.workspaceRoot ?? this.#workspaceRoot,
+              skills: skillInstructions.skills,
+              ruleFiles: Promise.resolve(ruleFiles),
+            })
+          : undefined;
         const tools = await createRootedFileTools({
           directories: frozen?.directories ?? [],
           root: frozen?.workspaceRoot ?? this.#workspaceRoot,
@@ -766,26 +798,8 @@ export class RuntimeFileExecutionOwner {
             listed === undefined &&
             runToolsFor(this.#journal)?.asks.settings.enabled === true,
           // The run's view of meta addresses, fixed now: a setting changed later does not reach it.
-          ...(addressServices?.runtime
-            ? {
-                addresses: {
-                  runtime: addressServices.runtime,
-                  run: addressRunFor({
-                    services: addressServices,
-                    journal: this.#journal,
-                    scope: admission.scope,
-                    originals: originalStore,
-                    execution,
-                    sessionKey: todoSessionKey(admission.scope.identity),
-                    child: admission.receipt.queue?.enqueue.child?.snapshot,
-                    profile: admission.profile,
-                    policy: frozen?.policy ?? this.#policy,
-                    root: frozen?.workspaceRoot ?? this.#workspaceRoot,
-                    skills: skillInstructions.skills,
-                    ruleFiles: Promise.resolve(ruleFiles),
-                  }),
-                },
-              }
+          ...(addressRun && addressServices?.runtime
+            ? { addresses: { runtime: addressServices.runtime, run: addressRun } }
             : {}),
         });
         return Object.freeze({
@@ -798,6 +812,9 @@ export class RuntimeFileExecutionOwner {
           commandAuthorityAvailable: frozen?.commandAuthorityAvailable === true,
           skillInstructions,
           ruleFiles,
+          ...(addressRun && addressServices?.runtime
+            ? { addressInstructions: addressServices.runtime.instructions(addressRun) }
+            : {}),
           directories: frozen?.directories ?? [],
           ...(tools.skillResources ? { skillResources: tools.skillResources } : {}),
         });

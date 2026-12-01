@@ -7262,6 +7262,10 @@ it("private Google and Chat bindings continue plaintext history without replay o
     expect(chatRequests[0]?.headers.get("authorization")).toBe("Bearer synthetic-key-mistral");
     expect(chatRequests[0]?.body["model"]).toBe("model-mistral");
     expect(chatRequests[0]?.body["messages"]).toEqual([
+      {
+        role: "system",
+        content: expect.stringContaining("Meta addresses name things SyPi keeps."),
+      },
       { role: "user", content: firstQuestion },
       { role: "assistant", content: googleAnswer },
       { role: "user", content: chatQuestion },

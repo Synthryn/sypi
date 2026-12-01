@@ -41,6 +41,7 @@ import {
   type MetaResponsesOptions,
 } from "../providers/_dialects/responses.ts";
 import { withDirectories } from "./added-directories.ts";
+import { withAddresses } from "../addresses/hint.ts";
 import { withRuleFiles } from "./rule-files.ts";
 import {
   type ChatCompletionsService,
@@ -204,7 +205,10 @@ export function hasCurrentSkillAuthority(admitted: AdmittedSubmission): boolean 
   }
 }
 
-async function instructionsOf(admitted: AdmittedSubmission): Promise<string> {
+async function instructionsOf(
+  admitted: AdmittedSubmission,
+  withAddressKinds: boolean,
+): Promise<string> {
   const values = admitted.admission.profile.profile.sections.instructions.values;
   const instructions = values["text"];
   if (typeof instructions !== "string") {
@@ -231,7 +235,10 @@ async function instructionsOf(admitted: AdmittedSubmission): Promise<string> {
     );
   }
   return composeInstructions(
-    withDirectories(withRuleFiles(instructions, admitted.ruleFiles), admitted.directories),
+    withAddresses(
+      withDirectories(withRuleFiles(instructions, admitted.ruleFiles), admitted.directories),
+      withAddressKinds ? admitted.addressInstructions : undefined,
+    ),
     selected.skills,
     admitted.skillResources !== undefined,
   );
@@ -341,6 +348,8 @@ export async function captureProviderRequestContext(input: {
   readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
   readonly projection?: ConversationRequestCut;
   readonly planning?: boolean;
+  /** The request offers the file tools, so the instructions also list the address kinds they take. */
+  readonly addressKinds?: boolean;
   /** Extension requests apply hooks to their normalized request, not this planning projection. */
   readonly skipRequestTransforms?: boolean;
   /** Stop for the owning turn; it also cancels in-flight request transforms. */
@@ -411,7 +420,7 @@ export async function captureProviderRequestContext(input: {
     input.bedrockRegion,
     input.bedrockMaxOutputTokens,
   );
-  const coreInstructions = await instructionsOf(input.admitted);
+  const coreInstructions = await instructionsOf(input.admitted, input.addressKinds === true);
   let instructions = coreInstructions;
   try {
     if (

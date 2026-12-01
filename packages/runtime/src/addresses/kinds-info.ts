@@ -11,9 +11,9 @@ import {
   listing,
   type AddressEntry,
   type AddressRun,
-  type KindResolver,
   type SettingEntry,
 } from "./types.ts";
+import type { AddressKindSpec } from "./spec.ts";
 
 const MAX_TEXT_BYTES = 64 * 1024;
 const git = promisify(execFile);
@@ -39,9 +39,12 @@ const pluginEntry = (plugin: PluginInfo): AddressEntry => ({
 const section = (title: string, rows: readonly string[]): string[] =>
   rows.length === 0 ? [] : [`${title}:`, ...rows.map((row) => `  ${row}`)];
 
-export function pluginsKind(installed: () => readonly PluginInfo[]): KindResolver {
+export function pluginsKind(installed: () => readonly PluginInfo[]): AddressKindSpec {
   return {
     kind: "plugins",
+    summary: META_KINDS.plugins,
+    backing: "generated",
+    selector: "lines",
     async list() {
       return installed().map(pluginEntry);
     },
@@ -75,9 +78,12 @@ const settingRow = (setting: SettingEntry): AddressEntry => ({
 });
 
 /** Settings are read-only here: no kind below offers a write, whatever the model-writes setting says. */
-export function settingsKind(): KindResolver {
+export function settingsKind(): AddressKindSpec {
   return {
     kind: "settings",
+    summary: META_KINDS.settings,
+    backing: "generated",
+    selector: "lines",
     async list(run) {
       return run.settings.map(settingRow);
     },
@@ -97,7 +103,7 @@ export function settingsKind(): KindResolver {
 
 const PAGE = /^[a-z0-9][a-z0-9-]*$/u;
 
-export function docsKind(directory: string | undefined): KindResolver {
+export function docsKind(directory: string | undefined): AddressKindSpec {
   const pages = async (): Promise<string[]> =>
     directory === undefined
       ? []
@@ -107,6 +113,9 @@ export function docsKind(directory: string | undefined): KindResolver {
           .toSorted();
   return {
     kind: "docs",
+    summary: META_KINDS.docs,
+    backing: "generated",
+    selector: "lines",
     async list() {
       return (await pages()).map((page) => ({ path: page, detail: "documentation page" }));
     },
@@ -121,9 +130,13 @@ export function docsKind(directory: string | undefined): KindResolver {
   };
 }
 
-export function skillsKind(): KindResolver {
+export function skillsKind(): AddressKindSpec {
   return {
     kind: "skills",
+    summary: META_KINDS.skills,
+    backing: "generated",
+    selector: "lines",
+    available: (run) => run.skills.length > 0,
     async list(run) {
       return run.skills.map((skill) => ({ path: skill.id, detail: "selected for this run" }));
     },
@@ -137,9 +150,12 @@ export function skillsKind(): KindResolver {
   };
 }
 
-export function rulesKind(): KindResolver {
+export function rulesKind(): AddressKindSpec {
   return {
     kind: "rules",
+    summary: META_KINDS.rules,
+    backing: "generated",
+    selector: "lines",
     async list() {
       return [
         { path: "all", detail: "the composed rule text" },
@@ -201,9 +217,13 @@ async function runGit(root: string, args: readonly string[]): Promise<string> {
 /** Flags that keep a repository's diff drivers and signature programs from running. */
 const NO_PROGRAMS = ["--no-ext-diff", "--no-textconv", "--no-show-signature"];
 
-export function gitKind(): KindResolver {
+export function gitKind(): AddressKindSpec {
   return {
     kind: "git",
+    summary: META_KINDS.git,
+    backing: "generated",
+    selector: "opaque",
+    available: (run) => run.workspaceReadable,
     async list() {
       return [
         { path: "log", detail: "recent commits (?n=20)" },
@@ -251,26 +271,37 @@ export function gitKind(): KindResolver {
   };
 }
 
-export function helpKind(extra: (run: AddressRun) => readonly string[]): KindResolver {
+const GRAMMAR = [
+  "Meta addresses: @kind/path?query:from-to. The agent's own handles on things SyPi keeps.",
+  "read: the text (:from-to picks lines); a bare @kind lists it. @kind/<entry> reads one entry.",
+  "search: one address, or a container (@out) or glob (@out/*.md) to search its entries.",
+  "write, edit: only kinds marked writable below, only when the user allows model writes.",
+  "command: an @file-backed argument becomes its real path; `> @out/name` saves output as an artifact.",
+  'Names with spaces are quoted: @"out/my notes.md":3-9. A file named like a kind is @./name.',
+  "Selectors: :a-b is lines (1-based, inclusive); ?key=value is the kind's own (see @session, @git).",
+];
+
+/** The kinds this run can use, one line each, with the grammar; `kinds` is the router's view of the run. */
+export function helpKind(
+  kinds: (run: AddressRun) => readonly {
+    readonly kind: string;
+    readonly summary: string;
+    readonly writable: boolean;
+  }[],
+): AddressKindSpec {
   return {
     kind: "help",
+    summary: META_KINDS.help,
+    backing: "generated",
+    selector: "lines",
     async list() {
       return [];
     },
     async read(run, address) {
-      const rows = [
-        ...Object.entries(META_KINDS).map(([kind, text]) => `@${kind}  ${text}`),
-        ...extra(run).map((kind) => `@${kind}  a package's own kind`),
-      ];
-      return lineRange(
-        [
-          "Meta addresses: @kind/path?query:from-to. Pass one as the path of read or search.",
-          'A bare @kind lists it. A file named like a kind is @./name. Names with spaces: @"kind/a name".',
-          "",
-          ...rows,
-        ].join("\n"),
-        address.range,
+      const rows = kinds(run).map(
+        ({ kind, summary, writable }) => `@${kind}  ${summary}${writable ? " (writable)" : ""}`,
       );
+      return lineRange([...GRAMMAR, "", ...rows].join("\n"), address.range);
     },
   };
 }

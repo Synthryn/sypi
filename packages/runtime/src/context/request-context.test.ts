@@ -627,9 +627,15 @@ it.each(["responses", "messages", "generate-content"] as const)(
             : format === "messages"
               ? "system"
               : "systemInstruction";
-        expect(secondBody[instructionsField]).toEqual(
-          format === "generate-content" ? { parts: [{ text: instructions }] } : instructions,
-        );
+        // The saved instructions come first; the run's usable address kinds follow them.
+        const sent = secondBody[instructionsField];
+        const parts = isObject(sent) ? sent["parts"] : undefined;
+        const sentRaw = Array.isArray(parts) ? object(parts[0])["text"] : sent;
+        const sentText = typeof sentRaw === "string" ? sentRaw : "";
+        expect(
+          sentText.startsWith(`${instructions}\n\nMeta addresses name things SyPi keeps.`),
+        ).toBe(true);
+        expect(sentText).toContain("Read @help for the grammar.");
         expect(secondBody).not.toHaveProperty("accountId");
         expect(JSON.stringify(secondBody)).not.toContain(`synthetic-key-${format}`);
         await close(reopenedClient, reopenedApplication);

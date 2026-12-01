@@ -9,6 +9,7 @@ import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contra
 import type { AddressRuntime, PluginAddressPort } from "../../addresses/runtime.ts";
 import { createAddressRuntime } from "../../addresses/index.ts";
 import type { PluginInfo } from "../../addresses/kinds-info.ts";
+import { MAX_SUMMARY_LENGTH } from "../../addresses/spec.ts";
 import { createArtifactStore } from "../../addresses/kinds-runtime.ts";
 import { AgentInbox, type TranscriptTurn } from "../../addresses/kinds-session.ts";
 import { AddressError, lineRange, type AddressRun } from "../../addresses/types.ts";
@@ -79,6 +80,18 @@ export function pluginAddresses(ctx: RuntimeContext): PluginAddressPort | undefi
   };
   return {
     kinds: (run) => [...declared(run.profileId).keys()],
+    summary(run, kind) {
+      const text = declared(run.profileId).get(kind)?.descriptor;
+      // The package's own words reach the model's instructions: one clipped line, no control characters.
+      const line =
+        text?.kind === "tool"
+          ? text.description
+              .replace(/[\p{Cc}\s]+/gu, " ")
+              .trim()
+              .slice(0, MAX_SUMMARY_LENGTH)
+          : "";
+      return line === "" ? undefined : line;
+    },
     async read(run, kind, address) {
       const record = declared(run.profileId).get(kind);
       if (record === undefined) throw new AddressError(`@${kind}: that package is not enabled`);

@@ -1,8 +1,9 @@
 # Meta addresses
 
 An address names something SyPi itself keeps, the way a path names a file: `@kind/path`, optionally
-followed by `?selector=value` and `:from-to` lines. Addresses are for the agent: its `read` and
-`search` tools take one as their path. In the message box `@` is for workspace files only; a file
+followed by `?selector=value` and `:from-to` lines. Addresses are for the agent: its `read`,
+`search`, `write` and `edit` tools take one as their path, and a command may name one (see
+[Tools and the shell](#tools-and-the-shell)). In the message box `@` is for workspace files only; a file
 or folder called like a kind attaches as a file. A bare `@kind` lists that kind, and `@help` lists every kind.
 
 When the agent mentions a core address in a reply, or reads one in a tool card, it is a link: press
@@ -50,16 +51,89 @@ packages, which can offer `@memory/...` and `@ssh/...` themselves), and **histor
 covers saved conversations). Results of earlier runs are not listed under `@out`: only the current
 run's tool calls are.
 
+## The router
+
+Every kind registers one `AddressKindSpec` on the runtime's single address router, and every model
+tool asks the router instead of knowing a kind by name. A spec declares:
+
+| Field       | Meaning                                                                                                                             |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`      | The name after `@`: lowercase letters, digits and `-`. Core kinds use the names the protocol reserves                               |
+| `summary`   | One line (at most 100 characters) shown in the model's instructions and `@help`                                                     |
+| `backing`   | `file` (real local files, so `locate` is required), `generated` (built on demand), `remote` (another party), `live` (runtime state) |
+| `selector`  | `lines` (`:from-to` only), `none` (no selector), `opaque` (the kind's own `?query` and range)                                       |
+| `list`      | The entries under the kind: a bare `@kind`, and completion after `@kind/` (`complete` may narrow it)                                |
+| `read`      | The text an address names                                                                                                           |
+| `available` | Optional: false hides the kind from this run's instructions (for example `@git` without a workspace-wide read grant)                |
+| `locate`    | Optional, file-backed only: the real local file an address names (or would create)                                                  |
+| `write`     | Optional write policy, below                                                                                                        |
+
+A write policy is `{ performer, scope, tier, maxBytes, handler?, validate? }`:
+
+- `performer`: `handler` (the kind's own function does it) or `located-file` (the address is a real
+  file; the router writes it in the session sandbox, or the normal file tools write it for
+  workspace scope);
+- `scope`: `workspace` (workspace files; located-file only), `sandbox` (the session's artifacts),
+  `coordination` (messages and stops for the agent's own agents and jobs) or `reply` (an answer to
+  the user);
+- `tier`: `write` or `exec`, the risk a command is judged at when it involves this address;
+- `maxBytes`: the most one write carries; `validate` refuses a target that breaks the kind's rules.
+
+`register` validates the spec and throws on a contradiction: a file-backed kind without `locate`,
+`locate` on a kind that is not file-backed, a write on a remote kind, a handler write without its
+handler, a located-file write on a kind that is not file-backed, a workspace write by handler, or
+a coordination or reply write on a kind that is not live. Registration also refuses a name the
+protocol does not reserve and a name already taken. The selector grammar is enforced before a
+kind's reader runs, so a kind that takes `lines` never sees a `?query`.
+
+```ts
+router.register({
+  kind: "out",
+  summary: "saved tool outputs of this run and the artifacts the session wrote",
+  backing: "file",
+  selector: "lines",
+  list: async (run) => [...],
+  read: async (run, address) => "...",
+  locate: (run, address) => path | undefined,
+  write: { performer: "located-file", scope: "sandbox", tier: "write", maxBytes: 262_144,
+           validate: (run, address, mode) => { /* throw AddressError */ } },
+});
+```
+
+## Tools and the shell
+
+- `read` returns the text. A whole read of an address the model may edit (an artifact, with writes
+  allowed) returns the text with a revision, like a workspace file.
+- `write` follows the write policy; it is refused unless the admitted run allows model writes.
+- `edit` edits an existing located-file address (`@out/<name>`) with the same revision check and
+  edit formats as a workspace file. A stale revision answers with the current one.
+- `search` takes one address, a container (`@out`) or a glob (`@out/*.md`); a container or glob
+  searches every entry and reports matches as addresses. A located file is searched as the file.
+- `command`: an argument or script word naming a file-backed address (`cat @out/notes.md`) becomes
+  its real path; `echo hi > @out/x.txt` (or `>>`) makes the redirect target an artifact, which
+  needs the model-writes setting and the kind's write policy and is refused otherwise. A redirected
+  artifact that grows past its limit is removed. The command then goes through the shell's
+  normal review and approval; the addresses it involved, with their tier, are added to its stated
+  reason. Words that name no file-backed kind (`user@host`, `@types/node`) are left alone.
+
+## Model instructions
+
+A run whose tools offer files tells the model its usable kinds: one line per kind (`@kind summary`,
+marked `(writable)` when writes are allowed and the kind has a write policy), and a pointer to
+`@help`, which carries the full grammar. Kinds that are unavailable to the run (`@git` without a
+workspace-wide read grant, `@skills` with no skill selected) are left out. The instruction preview
+shows the same text.
+
 ## Model writes
 
 Addresses are read-only for the model. Setting `addresses.modelWrites` (Settings > Agents > Meta
-addresses, "Model writes") set to `allowed` lets the model, through the `write` tool, do exactly
-three things to its own things:
+addresses, "Model writes") set to `allowed` lets the model, through the `write` tool (and `edit`
+for artifacts, and `>` redirects in a command), do exactly three things to its own things:
 
 - `@agents/<id>`: leave a message for one of its own running subagents, which reads it at
   `@agents/inbox`;
-- `@out/<name>`: create or replace an artifact of its own session (letters, digits, `.` `_` `-`, up
-  to 256 KiB, 64 per session);
+- `@out/<name>`: create, replace or edit an artifact of its own session (a real file in the session's
+  private folder; letters, digits, `.` `_` `-`, up to 256 KiB, 64 per session);
 - `@jobs/<id>`: write `stop` to stop one of its own background jobs.
 
 Settings, other sessions, finished subagents and package kinds are never writable through an

@@ -6,8 +6,9 @@ import {
   lineRange,
   listing,
   type AddressEntry,
-  type KindResolver,
 } from "./types.ts";
+import type { AddressKindSpec } from "./spec.ts";
+import { META_KINDS } from "../../../protocol/src/meta-address.ts";
 
 const MAX_INBOX = 32;
 const MAX_MESSAGE_BYTES = 4096;
@@ -42,11 +43,14 @@ export class AgentInbox {
   }
 }
 
-export function agentsKind(port: AgentsPort, inbox: AgentInbox): KindResolver {
+export function agentsKind(port: AgentsPort, inbox: AgentInbox): AddressKindSpec {
   const own = (sessionId: string, id: string): ChildWorkSnapshot | undefined =>
     port.children(sessionId).find((child) => child.child.execution.runId === id);
   return {
     kind: "agents",
+    summary: META_KINDS.agents,
+    backing: "live",
+    selector: "lines",
     async list(run) {
       const entries: AddressEntry[] = [
         { path: "peers", detail: "other sessions open in this runtime" },
@@ -95,18 +99,22 @@ export function agentsKind(port: AgentsPort, inbox: AgentInbox): KindResolver {
       ];
       return lineRange(lines.join("\n"), address.range);
     },
-    async write(run, address, content) {
-      const [name] = address.path;
-      if (name === undefined || name === "peers" || name === "inbox")
-        throw new AddressError("only one of this session's own subagents can be messaged");
-      const child = own(run.sessionId, name);
-      if (child === undefined)
-        throw new AddressError(`@agents/${name}: not one of this session's subagents`);
-      if (child.lifecycle === "terminal") throw new AddressError(`@agents/${name} has finished`);
-      if (Buffer.byteLength(content) > MAX_MESSAGE_BYTES)
-        throw new AddressError(`a message is at most ${MAX_MESSAGE_BYTES} bytes`);
-      const count = inbox.post(name, content);
-      return `message ${count} left in the inbox of ${name}`;
+    write: {
+      performer: "handler",
+      scope: "coordination",
+      tier: "write",
+      maxBytes: MAX_MESSAGE_BYTES,
+      async handler(run, address, content) {
+        const [name] = address.path;
+        if (name === undefined || name === "peers" || name === "inbox")
+          throw new AddressError("only one of this session's own subagents can be messaged");
+        const child = own(run.sessionId, name);
+        if (child === undefined)
+          throw new AddressError(`@agents/${name}: not one of this session's subagents`);
+        if (child.lifecycle === "terminal") throw new AddressError(`@agents/${name} has finished`);
+        const count = inbox.post(name, content);
+        return `message ${count} left in the inbox of ${name}`;
+      },
     },
   };
 }
@@ -127,9 +135,12 @@ export interface SessionsPort {
   transcript(id: string, profileId: string): Promise<readonly TranscriptTurn[] | undefined>;
 }
 
-export function sessionKind(port: SessionsPort): KindResolver {
+export function sessionKind(port: SessionsPort): AddressKindSpec {
   return {
     kind: "session",
+    summary: META_KINDS.session,
+    backing: "generated",
+    selector: "opaque",
     async list(run) {
       return port
         .list(run.profileId)

@@ -876,7 +876,8 @@ for (const family of [
         family === "responses" ? "input" : family === "generate-content" ? "contents" : "messages";
       const history = dispatched[key];
       if (!Array.isArray(history)) throw new Error("Missing native history");
-      const checkpoint = object(history[0]);
+      // A chat-completions request leads with the address instructions as a system message.
+      const checkpoint = object(history[family === "chat-completions" ? 1 : 0]);
       const text = JSON.stringify(checkpoint);
       expect(text).toContain("omitted deterministically");
       const checkpointText = expect.stringContaining("omitted deterministically");

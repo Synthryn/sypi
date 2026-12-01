@@ -17,6 +17,8 @@ import {
   runToolsFor,
   type TodoToolResult,
 } from "./run-tools.ts";
+import { AddressError } from "../addresses/types.ts";
+import type { PreparedCommand } from "../addresses/command.ts";
 import type { HarCallResult } from "../tools/har/execute.ts";
 import { builtinRedact } from "../tools/har/query.ts";
 import { executeWait, type WaitToolResult } from "../tools/wait.ts";
@@ -412,11 +414,27 @@ async function runFileToolBatch(
           if (!checkedCall) {
             return { status: "reconcile", toolResults: Object.freeze(toolResults) };
           }
-          toolResult = await commandExecutor.execute({
-            call: checkedCall,
-            requestId,
-            ...(signal ? { signal } : {}),
-          });
+          // Addresses in the command become real files before review and approval see it.
+          let prepared: PreparedCommand | undefined;
+          let refused: string | undefined;
+          try {
+            prepared = admitted.tools.prepareCommand?.(checkedCall);
+          } catch (error) {
+            refused =
+              error instanceof AddressError ? error.message : "an address could not be used";
+          }
+          if (refused !== undefined) {
+            toolResult = { status: "denied", reason: "policy", detail: refused };
+          } else {
+            toolResult = await commandExecutor.execute({
+              call: prepared?.call ?? checkedCall,
+              requestId,
+              ...(signal ? { signal } : {}),
+            });
+            const note = prepared?.finish();
+            if (note !== undefined && toolResult.status === "completed")
+              toolResult = { ...toolResult, stderr: `${toolResult.stderr}\n${note}` };
+          }
         }
       } else if (call.kind === "todo") {
         toolResult = await executeTodo({

@@ -155,6 +155,7 @@ export async function executeTurn(
         admitted,
         requestId,
         provider: nativeProvider,
+        addressKinds: true,
         accountBindingId: selection.accountId,
         apiKey: selection.apiKey,
         ...(responsesService === undefined ? {} : { responsesService }),

@@ -94,7 +94,9 @@ it("rule files reach the preview and the next request, follow the setting, and a
       profileId,
       updates: { ruleFiles: "" },
     });
-    expect((await preview())["instructions"]).toBe("Profile text.");
+    expect((await preview())["instructions"]).toMatch(
+      /^Profile text\.\n\nMeta addresses name things/u,
+    );
     await rpc(connection, "client.profile.context.settings.set", {
       profileId,
       updates: { ruleFiles: "AGENTS.md,../x" },

@@ -30,22 +30,19 @@ export interface AddressPorts {
   readonly pluginKinds?: () => PluginAddressPort | undefined;
 }
 
-/** Every core kind over the stores the service hands in. */
+/** Every core kind, registered on one router over the stores the service hands in. */
 export function createAddressRuntime(ports: AddressPorts): AddressRuntime {
-  return new AddressRuntime(
-    [
-      agentsKind(ports.agents, ports.inbox),
-      sessionKind(ports.sessions),
-      outKind(ports.artifacts),
-      jobsKind(ports.jobs),
-      pluginsKind(ports.plugins),
-      settingsKind(),
-      docsKind(ports.docsDirectory),
-      skillsKind(),
-      rulesKind(),
-      gitKind(),
-      helpKind((run) => ports.pluginKinds?.()?.kinds(run) ?? []),
-    ],
-    ports.pluginKinds,
-  );
+  const router: AddressRuntime = new AddressRuntime([], ports.pluginKinds);
+  return router
+    .register(agentsKind(ports.agents, ports.inbox))
+    .register(sessionKind(ports.sessions))
+    .register(outKind(ports.artifacts))
+    .register(jobsKind(ports.jobs))
+    .register(pluginsKind(ports.plugins))
+    .register(settingsKind())
+    .register(docsKind(ports.docsDirectory))
+    .register(skillsKind())
+    .register(rulesKind())
+    .register(gitKind())
+    .register(helpKind((run) => router.describe(run)));
 }

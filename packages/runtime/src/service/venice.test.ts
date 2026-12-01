@@ -194,13 +194,13 @@ it("private Venice choices preserve receipts and replay", async () => {
     );
     const continuation = requests[1]?.body["messages"];
     if (!Array.isArray(continuation)) throw new Error("Venice continuation omitted native history");
-    expect(continuation[1]).toMatchObject({
+    expect(continuation[2]).toMatchObject({
       role: "assistant",
       content: null,
       tool_calls: [call],
     });
-    expect(continuation[2]).toMatchObject({ role: "tool", tool_call_id: callId });
-    expect(JSON.parse(object(continuation[2])["content"] as string)).toMatchObject({
+    expect(continuation[3]).toMatchObject({ role: "tool", tool_call_id: callId });
+    expect(JSON.parse(object(continuation[3])["content"] as string)).toMatchObject({
       status: "completed",
       operation: "read",
       text: initialText,

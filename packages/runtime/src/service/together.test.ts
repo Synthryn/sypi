@@ -290,20 +290,20 @@ it("together service preserves selected identity and bounded tool output", async
     expect(object(object(tools[0])["function"])).not.toHaveProperty("strict");
     const continuation = requests[1]?.body["messages"];
     if (!Array.isArray(continuation)) throw new Error("Together continuation omitted history");
-    expect(continuation).toHaveLength(4);
-    expect(object(continuation[1])).toMatchObject({
+    expect(continuation).toHaveLength(5);
+    expect(object(continuation[2])).toMatchObject({
       role: "assistant",
       tool_calls: [
         { id: "together-read-call", function: { name: "read" } },
         { id: "together-edit-call", function: { name: "edit" } },
       ],
     });
-    expect(JSON.parse(object(continuation[2])["content"] as string)).toMatchObject({
+    expect(JSON.parse(object(continuation[3])["content"] as string)).toMatchObject({
       status: "completed",
       operation: "read",
       text: initialText,
     });
-    expect(JSON.parse(object(continuation[3])["content"] as string)).toEqual({
+    expect(JSON.parse(object(continuation[4])["content"] as string)).toEqual({
       status: "denied",
       reason: "policy",
     });
@@ -390,18 +390,18 @@ it("together service preserves selected identity and bounded tool output", async
     expect(JSON.stringify(requests[2]?.body)).not.toContain(apiKey);
     const unknownMessages = requests[2]?.body["messages"];
     if (!Array.isArray(unknownMessages)) throw new Error("later Together request omitted history");
-    expect(object(unknownMessages[1])).toMatchObject({
+    expect(object(unknownMessages[2])).toMatchObject({
       role: "assistant",
       tool_calls: [
         { id: "together-read-call", function: { name: "read" } },
         { id: "together-edit-call", function: { name: "edit" } },
       ],
     });
-    expect(object(unknownMessages[2])).toMatchObject({
+    expect(object(unknownMessages[3])).toMatchObject({
       role: "tool",
       tool_call_id: "together-read-call",
     });
-    expect(object(unknownMessages[3])).toMatchObject({
+    expect(object(unknownMessages[4])).toMatchObject({
       role: "tool",
       tool_call_id: "together-edit-call",
     });

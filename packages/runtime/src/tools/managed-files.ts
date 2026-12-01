@@ -8,7 +8,15 @@ import { modelFileView, runEditFormat } from "./edit-formats/index.ts";
 import { executeHar } from "./har/execute.ts";
 import type { HarArguments } from "./har/tool.ts";
 import { type FileReadRange } from "./file-read.ts";
-import { isAddressPath, readAddress, searchAddress, writeAddress } from "../addresses/execute.ts";
+import { prepareCommandAddresses } from "../addresses/command.ts";
+import type { CommandToolCall } from "../agent/file-tool-prepare.ts";
+import {
+  editAddress,
+  isAddressPath,
+  readAddress,
+  searchAddress,
+  writeAddress,
+} from "../addresses/execute.ts";
 import {
   type ManagedFileToolPort,
   type ManagedFileToolResult,
@@ -20,6 +28,7 @@ export async function createManagedFileTools(
 ): Promise<ManagedFileToolPort> {
   const ctx = await createManagedFileContext(input);
   const { options, execution, scope, writeEnabled } = ctx;
+  const { addresses } = options;
   const { replace, write } = createWriteOperations(ctx);
   const { read, skillResources } = createReadOperations(ctx);
   const { search, workspaceSearch } = createSearchOperations(ctx);
@@ -30,11 +39,15 @@ export async function createManagedFileTools(
         journal: options.journal,
         scope,
         originals: options.originalStore,
+        editFormat: () => runEditFormat(execution.runId),
       }
     : undefined;
   return Object.freeze({
     ...(skillResources ? { skillResources } : {}),
     ...(options.askUser === true ? { askUser: true as const } : {}),
+    ...(addresses
+      ? { prepareCommand: (call: CommandToolCall) => prepareCommandAddresses(addresses, call) }
+      : {}),
     ...(options.originalStore ? { originals: options.originalStore } : {}),
     read: async function plainRead(readInput: {
       readonly callId: string;
@@ -70,12 +83,15 @@ export async function createManagedFileTools(
         : ({ status: "denied", reason: "policy" } as const);
     },
     workspaceSearch,
-    edit,
+    edit: (editInput: Parameters<typeof edit>[0]) =>
+      addressDeps && isAddressPath(editInput.path)
+        ? editAddress(addressDeps, editInput, (path) => edit({ ...editInput, path }))
+        : edit(editInput),
     ...(writeEnabled
       ? {
           write: (writeInput: Parameters<typeof write>[0]) =>
             addressDeps && isAddressPath(writeInput.path)
-              ? writeAddress(addressDeps, writeInput)
+              ? writeAddress(addressDeps, writeInput, (path) => write({ ...writeInput, path }))
               : write(writeInput),
         }
       : {}),

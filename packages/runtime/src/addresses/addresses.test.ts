@@ -378,19 +378,10 @@ describe("tool execution of addresses", () => {
   });
 
   it("writes only when the admitted run allows it", async () => {
-    const refused = await writeAddress(deps(false), {
-      callId: "6",
-      path: "@out/w.txt",
-      mode: "create",
-      content: "x",
-    });
+    const input = { path: "@out/w.txt", mode: "create", content: "x" } as const;
+    const refused = await writeAddress(deps(false), { callId: "6", ...input }, asFile);
     expect(refused).toMatchObject({ status: "rejected" });
-    const allowed = await writeAddress(deps(true), {
-      callId: "7",
-      path: "@out/w.txt",
-      mode: "create",
-      content: "x",
-    });
+    const allowed = await writeAddress(deps(true), { callId: "7", ...input }, asFile);
     expect(allowed).toMatchObject({ status: "completed", operation: "write" });
   });
 });
