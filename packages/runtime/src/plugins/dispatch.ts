@@ -470,6 +470,13 @@ export class PluginCommandDispatcher {
     } catch {
       return [];
     }
+    // Whether a host is eligible does not depend on the record, and asking costs a profile read: ask once per host.
+    const eligible = new Map<BoundHost, boolean>();
+    const eligibleHost = (binding: BoundHost, record: ContributionRecord) => {
+      let value = eligible.get(binding);
+      if (value === undefined) eligible.set(binding, (value = binding.eligible(record)));
+      return value;
+    };
     return this.registry
       .discover()
       .filter(
@@ -483,7 +490,7 @@ export class PluginCommandDispatcher {
               this.registry.ownedBy(record.registrationId, binding.instance.instanceId) &&
               binding.instance.package.digest === record.package.digest &&
               this.generations.declares(binding.instance, record.descriptor) &&
-              binding.eligible(record),
+              eligibleHost(binding, record),
           ),
       )
       .map((record) => ({ ...record, state: "eligible" as const }));

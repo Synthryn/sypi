@@ -1368,26 +1368,12 @@ export function createPluginRuntime(input: {
     status(origin, id) {
       const failures = [
         ...(() => {
-          const installed = store
-            .currentGraphRevisionForAdmission()
-            .packages.find(
-              ({ review }) =>
-                review.manifest.identity.origin === origin && review.manifest.identity.id === id,
-            );
-          if (!installed) return [];
-          const packageRefusal = migrationRefusal(
-            origin,
-            id,
-            installed.review.manifest.state.schema,
-          );
+          const schema = store.activeStateSchema(origin, id);
+          if (schema === undefined) return [];
+          const packageRefusal = migrationRefusal(origin, id, schema);
           if (packageRefusal) return [packageRefusal];
           return input.profiles().flatMap(({ profileId }) => {
-            const refusal = migrationRefusal(
-              origin,
-              id,
-              installed.review.manifest.state.schema,
-              profileId,
-            );
+            const refusal = migrationRefusal(origin, id, schema, profileId);
             return refusal ? [refusal] : [];
           });
         })(),

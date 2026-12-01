@@ -221,6 +221,7 @@ export function ExtensionsManager({
       )}
       {!onBundles && (
         <>
+          {state.reviewing && <span className="text-subtle">{labels.pendingLabel}</span>}
           {state.review !== undefined && (
             <ReviewSheet extensions={extensions} review={state.review} />
           )}

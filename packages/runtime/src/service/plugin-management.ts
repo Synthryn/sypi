@@ -266,6 +266,7 @@ export class PrivatePluginManagement {
   list(): InstalledPlugins {
     const settings = this.settings();
     const graph = this.store.currentGraphRevisionForAdmission();
+    const scan = this.state.scanOwners();
     return {
       generation: graph.revision,
       packages: [
@@ -279,6 +280,7 @@ export class PrivatePluginManagement {
           const { namespaces, unattributed } = this.state.packageData(
             review.manifest.identity.origin,
             review.manifest.identity.id,
+            scan,
           );
           const update = this.updates.get(key);
           const counts =
@@ -322,6 +324,7 @@ export class PrivatePluginManagement {
           const { namespaces, unattributed } = this.state.packageData(
             item.binding.manifest.identity.origin,
             item.binding.manifest.identity.id,
+            scan,
           );
           return { ...item, stateData: { namespaces, unattributed } };
         }),

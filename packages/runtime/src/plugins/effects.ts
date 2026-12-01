@@ -601,10 +601,9 @@ export class PrivateEffectState implements EffectBackend {
     this.publish = publish;
     this.directory = openPrivateSubdirectory(stateRoot, workspace, "plugin-effects");
   }
-  /** Older hash-only documents cannot be attributed safely and are never guessed. */
-  packageData(origin: string, packageId: string) {
-    const namespaces = new Map<string, { profileId: string; namespace: string }>();
-    const files: { path: string; owner: string[] }[] = [];
+  /** Older hash-only documents cannot be attributed safely and are never guessed. One pass over the directory. */
+  scanOwners() {
+    const owned: { path: string; owner: string[] }[] = [];
     let unattributed = false;
     for (const name of readdirSync(this.directory)) {
       if (!/^[a-f0-9]{64}\.json$/u.test(name)) continue;
@@ -622,13 +621,23 @@ export class PrivateEffectState implements EffectBackend {
         unattributed = true;
         continue;
       }
+      owned.push({ path, owner: owner as string[] });
+    }
+    return { owned, unattributed };
+  }
+  /** `scan` lets a caller asking for many packages read the directory once. */
+  packageData(origin: string, packageId: string, scan = this.scanOwners()) {
+    const namespaces = new Map<string, { profileId: string; namespace: string }>();
+    const files: { path: string; owner: string[] }[] = [];
+    for (const file of scan.owned) {
+      const { owner } = file;
       if (owner[1] !== origin || owner[2] !== packageId) continue;
       const profileId = owner[0] as string;
       const namespace = owner[3] as string;
       namespaces.set(JSON.stringify([profileId, namespace]), { profileId, namespace });
-      files.push({ path, owner: owner as string[] });
+      files.push(file);
     }
-    return { namespaces: [...namespaces.values()], unattributed, files };
+    return { namespaces: [...namespaces.values()], unattributed: scan.unattributed, files };
   }
   purgePackage(origin: string, packageId: string): readonly string[] {
     const data = this.packageData(origin, packageId);

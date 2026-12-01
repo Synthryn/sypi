@@ -20,6 +20,8 @@ export interface ExtensionsState {
   readonly path: string;
   /** What the person is being asked to approve; nothing installs without one. */
   readonly review: ExtensionReview | undefined;
+  /** A review is being read: a second press waits for it instead of starting another. */
+  readonly reviewing: boolean;
   /** The extension whose removal waits for a yes. */
   readonly confirming: string | undefined;
   /** The extension whose removal together with its data waits for an explicit yes. */
@@ -38,6 +40,7 @@ const START: ExtensionsState = {
   error: undefined,
   path: "",
   review: undefined,
+  reviewing: false,
   confirming: undefined,
   purging: undefined,
   switching: undefined,
@@ -125,9 +128,15 @@ export function createExtensions(
     } else patch({ error: result.reason ?? "the runtime refused" });
   };
   const reviewTarget = async (target: ExtensionTarget): Promise<void> => {
-    const result = await source.review(target);
-    if (result.ok) patch({ review: result.review, error: undefined, confirming: undefined });
-    else patch({ error: result.reason });
+    if (state.get().reviewing) return;
+    patch({ reviewing: true, error: undefined });
+    try {
+      const result = await source.review(target);
+      if (result.ok) patch({ review: result.review, error: undefined, confirming: undefined });
+      else patch({ error: result.reason });
+    } finally {
+      patch({ reviewing: false });
+    }
   };
   return {
     state,

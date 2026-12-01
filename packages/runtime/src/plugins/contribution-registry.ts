@@ -146,6 +146,8 @@ export class ContributionRegistry {
   #serial = 0;
   #records = new Map<string, ContributionRecord>();
   #owners = new Map<string, string>();
+  // Owner key -> its instance id: ownership is asked R x H times per discovery, so parse once.
+  #ownerInstances = new Map<string, string>();
   #layoutReferences = new Map<string, readonly ContributionReference[]>();
   #revoked = new Set<string>();
   #retained = new Map<string, ContributionRecord>();
@@ -189,7 +191,13 @@ export class ContributionRegistry {
 
   ownedBy(registrationId: string, instanceId: string): boolean {
     const owner = this.#owners.get(registrationId);
-    return owner !== undefined && (JSON.parse(owner) as unknown[])[0] === instanceId;
+    if (owner === undefined) return false;
+    let instance = this.#ownerInstances.get(owner);
+    if (instance === undefined) {
+      instance = (JSON.parse(owner) as string[])[0] as string;
+      this.#ownerInstances.set(owner, instance);
+    }
+    return instance === instanceId;
   }
 
   snapshot(): readonly ContributionRecord[] {
@@ -444,6 +452,7 @@ export class ContributionRegistry {
       return rejected("limit-exceeded");
     this.#records = draft;
     this.#owners = owners;
+    this.#ownerInstances.clear();
     this.#layoutReferences = layoutReferences;
     this.#revision = registryRevision;
     this.#serial = serial;

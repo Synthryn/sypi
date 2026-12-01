@@ -312,6 +312,13 @@ export class InstallReceiptStore {
   currentGraphRevisionForAdmission(): GraphRevision {
     return structuredClone(this.read().active);
   }
+  /** The state schema an installed package declares; reads without cloning the whole graph. */
+  activeStateSchema(origin: string, id: string): string | undefined {
+    return this.read().active.packages.find(
+      ({ review }) =>
+        review.manifest.identity.origin === origin && review.manifest.identity.id === id,
+    )?.review.manifest.state.schema;
+  }
   prepare(base: string, graph: GraphRevision): string {
     const id = randomUUID();
     this.update((state) => {
