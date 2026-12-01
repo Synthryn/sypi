@@ -106,6 +106,19 @@ describe("notification center", () => {
     expect(t.view.frame()).not.toContain("Mark all read");
   });
 
+  it("leaves a blank row between entries so unread tints do not run together", async () => {
+    const t = await mount({ toasts: { enabled: false } });
+    showToast(t.app, { text: "alpha" });
+    showToast(t.app, { text: "beta" });
+    await open(t);
+    const rows = t.view.frame().split("\n");
+    // An entry is its text and its source line; the gap makes the next entry start a row later.
+    expect(
+      rows.findIndex((row) => row.includes("alpha")) -
+        rows.findIndex((row) => row.includes("beta")),
+    ).toBe(3);
+  });
+
   it("filters by source and severity", async () => {
     const t = await mount({ toasts: { enabled: false } });
     announceNotice(t.app, runNotice);

@@ -63,4 +63,11 @@ describe("large diffs", () => {
     expect(m.view.frame()).toContain("30+ 30-");
     expect(m.view.frame()).toContain("view all");
   });
+
+  it("the full-screen view is titled by its own setting, not by the open button's label", async () => {
+    const m = await mount([edit(30)], { diff: { modalTitle: "Whole diff" } });
+    await m.view.user.press(m.view.getByRole("button", { name: /open diff/ }));
+    await m.settle();
+    expect(m.view.frame()).toContain("Whole diff");
+  });
 });

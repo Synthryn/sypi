@@ -40,8 +40,8 @@ export function LargeDiff({ diff }: { readonly diff: string }): ReactElement {
       </button>
       {open && (
         <ModalSheet
-          label={labels.openLabel}
-          title={labels.openLabel}
+          label={labels.modalTitle}
+          title={labels.modalTitle}
           onClose={() => setOpen(false)}
           width={140}
           footer={

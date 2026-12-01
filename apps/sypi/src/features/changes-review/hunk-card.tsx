@@ -105,7 +105,11 @@ export function HunkCard({
         </span>
         {!compact && <StatusChip ui={ui} decision={decision} />}
         {!stack && (
-          <div className="flex flex-row flex-nowrap shrink-0 flex-1 justify-end">{actions}</div>
+          <div
+            className={`flex flex-row flex-1 justify-end ${compact ? "flex-nowrap shrink-0" : "flex-wrap"}`}
+          >
+            {actions}
+          </div>
         )}
       </div>
       {stack && <div className={`flex flex-row flex-wrap px-2 ${columnGap(gap)}`}>{actions}</div>}

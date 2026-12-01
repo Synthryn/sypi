@@ -91,6 +91,16 @@ describe("toasts", () => {
     expect(t.view.frame()).not.toContain("never shown");
   });
 
+  it("keeps a blank row between stacked toasts so each reads as its own card", async () => {
+    const t = await mount();
+    showToast(t.app, { text: "first toast" });
+    showToast(t.app, { text: "second toast" });
+    await t.settle();
+    const frame = t.view.frame();
+    // A toast is three rows (one of padding above and below its line); the gap makes it four.
+    expect(where(frame, "first toast")[0] - where(frame, "second toast")[0]).toBe(4);
+  });
+
   it("moves to the corner the placement setting names", async () => {
     const t = await mount({ toasts: { placement: "bottom start" } });
     showToast(t.app, { text: "low toast" });

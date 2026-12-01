@@ -197,7 +197,7 @@ export function CenterPanel(props: PanelProps): ReactElement {
         >
           {days.length === 0 && <EmptyState title={words.empty} text={words.emptyHint} />}
           {days.map((day) => (
-            <div key={day.label} className="flex flex-col">
+            <div key={day.label} className="flex flex-col gap-1">
               <SectionHeader title={day.label} note={String(day.entries.length)} />
               {day.entries.map((entry) => (
                 <Row key={entry.id} entry={entry} run={run} />

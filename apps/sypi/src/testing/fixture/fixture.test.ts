@@ -123,6 +123,29 @@ describe("fixture runtime", () => {
     );
   });
 
+  it("bigdiff: one edit with three hunks whose headers match their lines, past the modal limit", async () => {
+    const run = await play("bigdiff");
+    const entry = run.outputs.flatMap((o) =>
+      o.kind === "entry" && o.entry.id === "tool-edit-1" && o.entry.kind === "tool"
+        ? [o.entry]
+        : [],
+    );
+    const diff = String((JSON.parse(entry.at(-1)?.title ?? "{}") as { diff?: string }).diff);
+    const lines = diff.split("\n");
+    expect(lines.length).toBeGreaterThan(40);
+    expect(lines.some((line) => line.length > 140)).toBe(true);
+    const hunks = lines.join("\n").split(/^@@ /mu).slice(1);
+    expect(hunks).toHaveLength(3);
+    for (const hunk of hunks) {
+      const [header = "", ...body] = hunk.split("\n");
+      const [, oldCount, newCount] = /^-\d+,(\d+) \+\d+,(\d+) @@$/u.exec(header) ?? [];
+      expect([Number(oldCount), Number(newCount)]).toEqual([
+        body.filter((line) => line.startsWith(" ") || line.startsWith("-")).length,
+        body.filter((line) => line.startsWith(" ") || line.startsWith("+")).length,
+      ]);
+    }
+  });
+
   it("parallel tools run concurrently and finish in duration order", async () => {
     const { outputs } = await play("parallel");
     const done = outputs.flatMap((o) =>

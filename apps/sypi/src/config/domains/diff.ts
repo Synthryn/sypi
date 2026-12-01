@@ -31,6 +31,12 @@ const diffOpenLabel = textSetting({
   description: "Button that opens a large diff in full screen.",
   ui: ui("Text", "Open button"),
 });
+const diffModalTitle = textSetting({
+  id: "diff.modalTitle",
+  default: "Diff",
+  description: "Title of the full-screen diff.",
+  ui: ui("Text", "Full-screen title"),
+});
 const diffCloseLabel = textSetting({
   id: "diff.closeLabel",
   default: "close (Esc)",
@@ -64,6 +70,7 @@ export const DIFF_SETTINGS = [
   diffLongLines,
   diffSummary,
   diffOpenLabel,
+  diffModalTitle,
   diffCloseLabel,
   diffUnifiedLabel,
   diffSplitLabel,
@@ -75,6 +82,7 @@ export interface DiffConfig {
   readonly longLines: "ellipsis" | "wrap";
   readonly summary: string;
   readonly openLabel: string;
+  readonly modalTitle: string;
   readonly closeLabel: string;
   readonly unifiedLabel: string;
   readonly splitLabel: string;
@@ -87,6 +95,7 @@ export function diffConfig(get: <T>(definition: SettingDefinition<T>) => T): Dif
     longLines: get(diffLongLines),
     summary: get(diffSummary),
     openLabel: get(diffOpenLabel),
+    modalTitle: get(diffModalTitle),
     closeLabel: get(diffCloseLabel),
     unifiedLabel: get(diffUnifiedLabel),
     splitLabel: get(diffSplitLabel),

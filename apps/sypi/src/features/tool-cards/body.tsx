@@ -169,8 +169,9 @@ export function Body(props: BodyProps): ReactElement | null {
   const { config, theme } = useEnvironment();
   const names = useStore(pluginNames, (s) => s);
   // Commands, paths and what a program printed are code: they never take the proportional face.
+  // The face goes on a text node of its own: on a wrapping paragraph it would not reach the text.
   const mono = (text: string): ReactElement => (
-    <p className={`text-ink break-words ${theme.typography.mono}`}>{text}</p>
+    <span className={`text-ink break-words ${theme.typography.mono}`}>{text}</span>
   );
   // Secrets in a call's text are masked as drawn; the call the runtime ran is untouched.
   const mask = (text: string): string => maskForDisplay(text, config);

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Visual leftovers: toasts, notification center, docks, command output
+
+- Stacked toasts keep a row between them (each reads as its own card, also on a cells route where they have no shadow), and the notification center leaves a row between entries.
+- The question and permission cards keep the page margin the composer and the approval card keep instead of touching the window's edge; a change review's worded action buttons wrap instead of running off the card's left edge.
+- A command's output and a tool's code text are drawn in the monospace face on a graphics route too (the face was lost on a wrapping paragraph); the full-screen diff has its own title (`diff.modalTitle`, "Diff") instead of the open button's lowercase label.
+- Known engine limit: one very long inline code span in a reply (a path with no spaces) cannot wrap and runs off the right edge.
+
 ### Discord is a two-way channel
 
 - The Discord package now receives over the Gateway (outbound `wss:` only): direct messages and mentions from the user ids in `discordSenders` become turns of the open session, answers come back over REST, and file or command approvals can be answered from Discord with buttons or `approve <code>` replies (`discordApprovers`). It identifies with a new package secret (the bot token), heartbeats while the link lives, and resumes after a drop. New settings: `discordSenders`, `discordApprovers`, `discordChannels`, `discordMentionReply`, `gateway`. The scheduler README gains a "Daily briefing" recipe.

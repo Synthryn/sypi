@@ -115,6 +115,13 @@ describe("question card", () => {
         expect(frame).toContain(text);
       expect(frame).toContain("Submit");
       expect(frame).toContain("Skip");
+      // Two columns of page margin, one of border and two of card padding: the card keeps off the edge.
+      expect(
+        frame
+          .split("\n")
+          .find((row) => row.includes("Which package"))
+          ?.indexOf("Which"),
+      ).toBe(5);
       await t.resolve("q1");
       expect(t.view.frame()).not.toContain("Which package manager");
     } finally {

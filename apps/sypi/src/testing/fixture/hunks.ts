@@ -22,3 +22,32 @@ export const hunks: FixtureScript = {
     await turn.say("assistant-2", "assistant", `The edit was ${decision}.`);
   },
 };
+
+const LONG = `const message = "${"a very long line that must end in an ellipsis or wrap, never run off the edge ".repeat(4)}";`;
+
+/** A finished edit with a long three-hunk diff, long lines included: the card shows the large-diff summary. */
+export const bigdiff: FixtureScript = {
+  async run(turn) {
+    turn.begin("Rework src/steps.ts.");
+    const hunk = (start: number, tag: string) => [
+      `@@ -${start},11 +${start},12 @@`,
+      ...Array.from({ length: 4 }, (_, i) => ` export const keep${start + i} = ${i};`),
+      ...Array.from({ length: 3 }, (_, i) => `-export const ${tag}${i} = ${i};`),
+      `-${LONG}`,
+      ...Array.from({ length: 4 }, (_, i) => `+export const ${tag}${i} = compute(${i});`),
+      `+${LONG.replace("very long", "much longer")}`,
+      ...Array.from({ length: 3 }, (_, i) => ` export const tail${start + i} = ${i};`),
+    ];
+    const diff = [
+      "--- a/src/steps.ts",
+      "+++ b/src/steps.ts",
+      ...hunk(3, "a"),
+      ...hunk(40, "b"),
+      ...hunk(90, "c"),
+    ].join("\n");
+    await turn.tool("tool-edit-1", "edit", JSON.stringify({ path: "src/steps.ts", diff }), [
+      "Applied 3 hunks to src/steps.ts\n",
+    ]);
+    await turn.say("assistant-1", "assistant", "Three hunks landed in src/steps.ts.");
+  },
+};

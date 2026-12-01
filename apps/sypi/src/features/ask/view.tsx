@@ -5,6 +5,7 @@ import type { AskEntity } from "../../state/entities.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { Button } from "../../ui/button.tsx";
+import { px } from "../../ui/space.ts";
 import { useMetrics } from "../../ui/metrics.ts";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -76,10 +77,16 @@ function PermissionOrAsk(props: {
   readonly asks: Asks;
   readonly actions: ActionRegistry;
 }): ReactElement {
-  return props.ask.origin === undefined ? (
-    <AskCard {...props} />
-  ) : (
-    <PermissionCard ask={props.ask} origin={props.ask.origin} asks={props.asks} />
+  const { page } = useMetrics();
+  // The docked card keeps the page margin the composer and the approval card keep.
+  return (
+    <div className={`flex flex-col min-h-0 shrink ${px(page)}`}>
+      {props.ask.origin === undefined ? (
+        <AskCard {...props} />
+      ) : (
+        <PermissionCard ask={props.ask} origin={props.ask.origin} asks={props.asks} />
+      )}
+    </div>
   );
 }
 
