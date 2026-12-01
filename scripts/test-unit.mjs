@@ -108,8 +108,25 @@ const serialFiles = [
   "packages/runtime/src/service/plugin-permissions.test.ts",
 ];
 const args = process.argv.slice(2);
+// The client runs under its own config: JSX, its setup file (which keeps tests off the host's
+// multiplexer), its timeout and its perf exclusion. Explicit client paths go there too.
+const client = (selection) => ({
+  workers: process.env["SYPI_UNIT_WORKERS"] ?? "6",
+  config: "apps/sypi/vitest.config.ts",
+  cwd: join(root, "apps/sypi"),
+  selection,
+});
+const clientArgs = args.filter((arg) => arg.startsWith("apps/sypi/"));
+const otherArgs = args.filter((arg) => !arg.startsWith("apps/sypi/"));
 const lanes = args.length
-  ? [{ workers: process.env["SYPI_UNIT_WORKERS"] ?? "6", selection: args }]
+  ? [
+      ...(otherArgs.length
+        ? [{ workers: process.env["SYPI_UNIT_WORKERS"] ?? "6", selection: otherArgs }]
+        : []),
+      ...(clientArgs.length
+        ? [client(clientArgs.map((arg) => arg.slice("apps/sypi/".length)))]
+        : []),
+    ]
   : [
       {
         workers: process.env["SYPI_UNIT_WORKERS"] ?? "6",
@@ -125,13 +142,7 @@ const lanes = args.length
           "bench",
         ],
       },
-      // The client runs under its own config: JSX, its setup file, its timeout and its perf exclusion.
-      {
-        workers: process.env["SYPI_UNIT_WORKERS"] ?? "6",
-        config: "apps/sypi/vitest.config.ts",
-        cwd: join(root, "apps/sypi"),
-        selection: [],
-      },
+      client([]),
       { workers: "1", selection: serialFiles },
     ];
 let status = 0;

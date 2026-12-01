@@ -85,6 +85,15 @@ void test("explicit Vitest selectors retain one invocation without adding unrela
   assert.equal(result.calls[0].includes(serialFiles[1]), false);
 });
 
+void test("an explicit client path runs only under the client config", () => {
+  const result = run(["apps/sypi/src/features/panes/panes.test.tsx"]);
+  assert.equal(result.status, 0, result.output);
+  assert.equal(result.calls.length, 1);
+  const [call] = result.calls;
+  assert.match(call[call.indexOf("--config") + 1], /apps\/sypi\/vitest\.config\.ts$/u);
+  assert.equal(call.at(-1), "src/features/panes/panes.test.tsx");
+});
+
 void test("node lane selects every tracked node:test file except those needing prepared inputs", () => {
   const tracked = execFileSync("git", ["ls-files", "-z", "--", "*.test.mjs"], {
     cwd: new URL("..", import.meta.url),
