@@ -6,6 +6,11 @@
 
 - The Discord package now receives over the Gateway (outbound `wss:` only): direct messages and mentions from the user ids in `discordSenders` become turns of the open session, answers come back over REST, and file or command approvals can be answered from Discord with buttons or `approve <code>` replies (`discordApprovers`). It identifies with a new package secret (the bot token), heartbeats while the link lives, and resumes after a drop. New settings: `discordSenders`, `discordApprovers`, `discordChannels`, `discordMentionReply`, `gateway`. The scheduler README gains a "Daily briefing" recipe.
 
+### Repository cleanup leftovers
+
+- A damaged state file is set aside by an atomic rename to a unique name first, then linked to its `.bad-<time>` name without replacing an earlier copy, so a good file another process wrote meanwhile is never deleted.
+- The root `package.json` is the only place declaring the client's dependencies; `csstype` (no importer) is gone; the capability inventory no longer carries a baseline commit and lists only claims checkable against the source.
+
 ### Landing moon
 
 - The landing's mountains show a pale crescent moon instead of the sun at night, by your local time (`hero.celestial` auto, sun or moon; `hero.nightStartHour` 19 and `hero.nightEndHour` 6; `hero.timeZone` an IANA name, else this machine's zone, else America/New_York). It is decided as the landing draws and when a setting changes; nothing ticks.
