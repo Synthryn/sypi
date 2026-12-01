@@ -9,6 +9,9 @@ import type { Feature } from "../feature.ts";
 const kinds = createStore<readonly string[]>(META_KIND_NAMES);
 
 /** The address kinds links are made for; follows the runtime's enabled packages. */
+/** The kinds links are made for right now. */
+export const currentAddressKinds = (): readonly string[] => kinds.get();
+
 export const useAddressKinds = (): readonly string[] => useStore(kinds, (value) => value);
 
 /**
@@ -24,33 +27,18 @@ export function addressKindsFeature(deps: {
     install({ client }) {
       let asked = 0;
       let session = client.get().activeSessionId;
-      // The enabled package ids last asked about; a panel update leaves them as they were.
-      let enabled: string | undefined;
+      // The kinds reply is a few names, far cheaper than re-reading the package list, so every
+      // package change asks again; an unchanged answer leaves the store (and its readers) alone.
       const refresh = async (): Promise<void> => {
         const mine = (asked += 1);
         const found = await deps.control.addressKinds?.();
-        if (mine === asked && found !== undefined) kinds.set(found);
-      };
-      const enabledKey = async (): Promise<string | undefined> => {
-        const listing = await deps.extensions?.list();
-        if (listing === undefined || !listing.ok) return undefined;
-        return listing.installed
-          .filter((item) => item.enabled)
-          .map((item) => item.id)
-          .toSorted()
-          .join("\n");
-      };
-      const packagesChanged = async (): Promise<void> => {
-        const key = await enabledKey();
-        if (key === undefined || key === enabled) return;
-        enabled = key;
-        void refresh();
+        if (mine !== asked || found === undefined) return;
+        const current = kinds.get();
+        if (found.length !== current.length || found.some((kind, at) => kind !== current[at])) {
+          kinds.set(found);
+        }
       };
       void refresh();
-      void enabledKey().then((key) => {
-        enabled ??= key;
-        return key;
-      });
       const stops = [
         client.subscribe(() => {
           const next = client.get().activeSessionId;
@@ -58,7 +46,7 @@ export function addressKindsFeature(deps: {
           session = next;
           void refresh();
         }),
-        ...[deps.extensions?.onChanged?.(() => void packagesChanged())].flatMap((stop) =>
+        ...[deps.extensions?.onChanged?.(() => void refresh())].flatMap((stop) =>
           stop ? [stop] : [],
         ),
       ];

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { ADDRESS_VIEW } from "../addresses/model.ts";
-import { addressKindsFeature } from "../addresses/kinds.ts";
+import { addressKindsFeature, currentAddressKinds as kindsSnapshot } from "../addresses/kinds.ts";
 import { mount, unmountCards } from "./harness.tsx";
 
 afterEach(unmountCards);
@@ -111,28 +111,18 @@ describe("package address kinds", () => {
     stop();
   });
 
-  it("asks again when the enabled packages change, not on other updates", async () => {
-    let asked = 0;
-    let enabled = ["a"];
+  it("follows the runtime's kinds after a package change and keeps an unchanged list", async () => {
+    let reply = ["docs"];
     const listeners = new Set<() => void>();
     const m = await mount([], {}, false, undefined, undefined, viewer([]));
     const extensions = {
-      list: async () => ({
-        ok: true,
-        installed: enabled.map((id) => ({ id, enabled: true })),
-      }),
       onChanged: (listener: () => void) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
       },
     };
     const stop = addressKindsFeature({
-      control: {
-        addressKinds: async () => {
-          asked += 1;
-          return ["docs"];
-        },
-      },
+      control: { addressKinds: async () => reply },
       extensions: extensions as never,
     }).install({
       slots: m.slots,
@@ -142,14 +132,15 @@ describe("package address kinds", () => {
       actions: m.actions,
     });
     await m.settle();
-    expect(asked).toBe(1);
+    const first = kindsSnapshot();
+    expect(first).toEqual(["docs"]);
     listeners.forEach((l) => l());
     await m.settle();
-    expect(asked).toBe(1);
-    enabled = ["a", "b"];
+    expect(kindsSnapshot()).toBe(first);
+    reply = ["docs", "github"];
     listeners.forEach((l) => l());
     await m.settle();
-    expect(asked).toBe(2);
+    expect(kindsSnapshot()).toEqual(["docs", "github"]);
     stop();
   });
 });
